@@ -94,6 +94,13 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
         onToggleService: (svc) => send(COMMANDS.DEVICE_TOGGLE, {
             endpoint_cid: svc.endpoint_cid, enabled: svc.enabled === 0 ? 1 : 0,
         }).catch(() => {}),
+        // Slide-left on a SERVICE row. A service is not a thing that can be
+        // removed — only the device it belongs to is — but refusing to move was
+        // read as the gesture being broken rather than the action being wrong,
+        // and now that a row has to be HELD before it slides, the user has
+        // already been told the row is live. So it slides, and spends the commit
+        // saying where the real action lives. Same shape as `blocked` above.
+        onDeleteServiceBlocked: () => showToast?.(t('devices.service_not_removable')),
     };
 
     return (

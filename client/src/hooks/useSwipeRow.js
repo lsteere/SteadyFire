@@ -41,10 +41,13 @@
 // finger touches it: the press must sit still for `holdMs` first, at which point
 // the row ARMS — it ticks the haptic, rings itself with `.swipe-armed`, and only
 // then does dragging move it. This is what keeps a thumb travelling down a list
-// from peeling rows open by accident. Any real movement BEFORE the arm forfeits
-// the whole gesture for that touch, so the list scrolls exactly as if the row
-// had no swipe on it at all. Arming claims the press, so releasing without
-// sliding does nothing rather than reading as a tap.
+// from peeling rows open by accident: VERTICAL movement before the arm forfeits
+// the whole gesture for that touch, so the list scrolls exactly as if the row had
+// no swipe on it at all. Sideways drift does not — it waits for the hold and is
+// absorbed, because a list does not scroll sideways and an early slide is intent,
+// not a miss. Arming claims the press, so releasing without sliding does nothing
+// rather than reading as a tap; and the slide is measured from where the finger
+// sits AT the arm, not where it first landed.
 // Pass `holdMs: 0` to opt out and get the old touch-and-slide behaviour — the
 // notes page does this, where slide-to-archive is the primary interaction and
 // the rows carry their own long-press.
@@ -66,11 +69,19 @@
 
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { isControlTarget } from '../utils/helpers.js';
+import { MOVE_SLOP as _ARM_SLOP } from './useLongPress.js';
 
-// Movement (px) tolerated between touch-down and the arm. Above this the finger
-// is scrolling or flicking, not holding — sits just above the 6px axis-lock so
-// the two don't fight, and well under anything that reads as a deliberate drag.
-const _ARM_SLOP  = 10;
+// _ARM_SLOP — VERTICAL movement (px) tolerated between touch-down and the arm;
+// past it the finger is scrolling, not holding, and the touch is forfeit.
+// Comes from useLongPress because it is the same question that hook asks, and
+// two answers to it is what made this gesture feel unreliable: a finger resting
+// on a phone drifts several px over 350ms, and the old local 10px limit
+// forfeited on a tremor with no cue and no way back short of lifting off.
+// Horizontal travel (px) after the arm that commits the gesture to a slide.
+// Deliberately small: by this point the press has already been held and claimed,
+// so the only question left is "has the finger started moving sideways yet",
+// not "which of two gestures is this".
+const _AXIS_LOCK = 4;
 // Marks the armed row so CSS can show it lifted; also suppresses the text
 // selection / callout a long press would otherwise raise (same job as .pressing).
 const _ARM_CLASS = 'swipe-armed';
@@ -116,7 +127,8 @@ export function useSwipeRow(
     const [pending, setPending] = useState(null);     // null | 'left' | 'right' | 'open' | 'close'
     const [armed, setArmed]     = useState(false);    // hold completed — the row will slide
     const dxRef         = useRef(restAt);
-    const startRef      = useRef(null);   // { x, y } or null while idle
+    const startRef      = useRef(null);   // { x, y } the slide is measured from, or null while idle
+    const lastPosRef    = useRef(null);   // { x, y } of the most recent move, for re-basing at the arm
     const axisRef       = useRef(null);   // 'x' | 'y' | null until locked
     const baseRef       = useRef(restAt); // resting offset captured at gesture start
     const draggingRef   = useRef(false);
@@ -124,6 +136,11 @@ export function useSwipeRow(
     const holdTimerRef  = useRef(null);   // arm-on-hold timeout handle
     const armedRef      = useRef(false);  // same as `armed`, readable inside handlers
     const elRef         = useRef(null);   // row element, for the armed class
+    // The pointer this gesture belongs to. A second finger landing mid-drag (a
+    // palm, the other thumb) fires its own pointerdown/move/up on the same
+    // element; without this it would re-home the gesture to the new contact
+    // point and the row would jump or forfeit under a finger that never moved.
+    const pointerRef    = useRef(null);
     // True once the current gesture locked to a horizontal swipe. The pointer
     // capture taken below retargets pointerup to the row, so the browser fires a
     // click ON THE ROW when the swipe ends — a row-level onClick would treat the
@@ -170,7 +187,9 @@ export function useSwipeRow(
     // Used when the row is taken out of the gesture (e.g. it becomes disabled
     // mid-swipe) so a leftover offset doesn't reappear when it returns.
     const reset = useCallback(() => {
+        pointerRef.current = null;
         startRef.current = null;
+        lastPosRef.current = null;
         axisRef.current  = null;
         draggingRef.current = false;
         setDragging(false);
@@ -185,6 +204,13 @@ export function useSwipeRow(
     }, []);
 
     const onPointerDown = useCallback((e) => {
+        // A SECOND finger is not this gesture's. It lands with isPrimary false,
+        // and without this it would re-home an in-flight drag to its own contact
+        // point — the row jumping or forfeiting under a finger that never moved.
+        // Checked first, so a stray contact can't even clear the state the
+        // primary one is using. A fresh primary press is always allowed to take
+        // over, so a lost pointerup can never leave the row permanently deaf.
+        if (e.isPrimary === false) return;
         // A press that starts ON A CONTROL (button, input, drag handle, a live
         // service control …) is that control's, not the row's — arm nothing, so
         // the touch reaches it untouched. This is the ONLY place the swipe opts
@@ -200,7 +226,9 @@ export function useSwipeRow(
             startRef.current = null;
             return;
         }
+        pointerRef.current = e.pointerId;
         startRef.current = { x: e.clientX, y: e.clientY };
+        lastPosRef.current = startRef.current;
         axisRef.current  = null;
         baseRef.current  = restAt;
         swipedRef.current = false;
@@ -212,6 +240,14 @@ export function useSwipeRow(
         elRef.current = e.currentTarget;
         holdTimerRef.current = setTimeout(() => {
             holdTimerRef.current = null;
+            // THE SLIDE IS MEASURED FROM HERE, not from where the finger landed.
+            // A finger resting for 350ms settles a few px, and every one of them
+            // used to count against the slide: the row jumped that far the
+            // instant it armed, and worse, the drift was still in ddx/ddy when
+            // the axis was decided — so a press that had crept downward could
+            // elect a vertical gesture before the user had moved at all. The
+            // hold's job is finished at this instant; the slide starts here.
+            if (lastPosRef.current) startRef.current = lastPosRef.current;
             armedRef.current = true;
             setArmed(true);
             elRef.current?.classList.add(_ARM_CLASS);
@@ -224,31 +260,44 @@ export function useSwipeRow(
     }, [restAt, holdMs, handleSelector]);
 
     const onPointerMove = useCallback((e) => {
+        if (pointerRef.current !== e.pointerId) return;
         if (!startRef.current) return;
         const ddx = e.clientX - startRef.current.x;
         const ddy = e.clientY - startRef.current.y;
 
-        // Not armed yet: the finger is meant to be holding still. Movement past
-        // the slop means it's a scroll or a flick, so forfeit this touch
-        // entirely — no axis lock, no pointer capture, nothing to preventDefault.
-        // The row is then invisible to the gesture and the list scrolls natively.
+        // Not armed yet: the finger is meant to be holding still.
+        //
+        // ★ ONLY VERTICAL TRAVEL FORFEITS. The forfeit exists for exactly one
+        // thing — a thumb scrolling the list must see these rows as if they had
+        // no gesture at all — and a list scrolls DOWN. Counting sideways travel
+        // toward it bought nothing and cost the impatient user everything: start
+        // the slide at 250ms instead of 350 and the touch was dead, with no cue,
+        // for as long as the finger stayed down. Now that drift simply waits for
+        // the hold to land and is absorbed by the re-base above.
+        //
+        // This does NOT re-open touch-and-slide: nothing arms early, nothing
+        // moves, and the row is as inert during those 350ms as it ever was.
         if (!armedRef.current) {
-            if (Math.abs(ddx) + Math.abs(ddy) > _ARM_SLOP) { startRef.current = null; disarm(); }
+            lastPosRef.current = { x: e.clientX, y: e.clientY };
+            if (Math.abs(ddy) > _ARM_SLOP) { startRef.current = null; disarm(); }
             return;
         }
 
-        // Decide the gesture axis once movement is meaningful; if it's vertical,
-        // bail out so the list keeps scrolling.
-        if (!axisRef.current && Math.abs(ddx) + Math.abs(ddy) > 6) {
-            axisRef.current = Math.abs(ddx) > Math.abs(ddy) ? 'x' : 'y';
-            // Only once we know it's a horizontal swipe do we capture the pointer,
-            // so the gesture keeps tracking even if it leaves the row.
-            if (axisRef.current === 'x') {
-                e.currentTarget.setPointerCapture?.(e.pointerId);
-                draggingRef.current = true;
-                swipedRef.current   = true;
-                setDragging(true);
-            }
+        // ★ ARMED — THE ONLY AXIS LEFT IS X. There is no vertical verdict to
+        // reach: the hold already claimed the press, and if the user does pan
+        // vertically the BROWSER decides that (touch-action: pan-y), takes the
+        // touch, and fires pointercancel, which ends the gesture cleanly. Voting
+        // on it ourselves off six pixels of travel was the fickleness — a 3px/4px
+        // wobble leaving the hold read as "vertical" and killed the slide for the
+        // rest of the touch, with the row sitting there ringed and unresponsive.
+        if (!axisRef.current && Math.abs(ddx) > _AXIS_LOCK) {
+            axisRef.current = 'x';
+            // Now that it IS a horizontal swipe, capture the pointer so the
+            // gesture keeps tracking even if it leaves the row.
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            draggingRef.current = true;
+            swipedRef.current   = true;
+            setDragging(true);
         }
         if (axisRef.current !== 'x') return;
 
@@ -282,7 +331,11 @@ export function useSwipeRow(
         }
     }, [fire, undoMs, restAt]);
 
-    const end = useCallback(() => {
+    const end = useCallback((e) => {
+        // Only the pointer that started the gesture can end it — see pointerRef.
+        // A synthetic call (reset paths) passes no event and always counts.
+        if (e && pointerRef.current !== e.pointerId) return;
+        pointerRef.current = null;
         const wasArmed = armedRef.current;
         disarm();
         if (!startRef.current) return;
@@ -304,8 +357,14 @@ export function useSwipeRow(
                 if (d <= restOpenPx / 2)           { set(0); return commit('close'); }
                 return set(restOpenPx);            // not far enough — stay open
             }
-            // Resting closed: full right exposure disables; left past threshold deletes.
-            if (d >= restOpenPx)               return commit('open');
+            // Resting closed: a right slide past the halfway point disables; left
+            // past threshold deletes. Halfway, NOT the full gutter: `d` is
+            // clamped to restOpenPx, so asking for the whole 44px meant asking
+            // the user to land exactly on the ceiling — a 40px slide sprang back
+            // and did nothing, which reads as the gesture ignoring you. Snap the
+            // row open first so it completes visually, rather than sitting
+            // half-slid until the `open` prop round-trips (mirrors 'close').
+            if (d >= restOpenPx / 2)           { set(restOpenPx); return commit('open'); }
             // Delete is transient (unlike disable/enable it fires no `open` prop
             // change to reset us), so snap the row back to rest before firing — else a
             // cancelled delete-confirm leaves the row stuck offset.

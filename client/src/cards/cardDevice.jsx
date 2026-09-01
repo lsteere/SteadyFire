@@ -69,9 +69,13 @@ import { useT } from '../context/I18nContext.jsx';
 //
 // The bridged-child line is the one that looks like an exception and isn't:
 // same rule, different referent. Sliding it at device level would take the
-// bridge and every sibling down with it — so on a bridged child the HEADER
-// carries only delete, and the out-of-service slide lives on its service row
-// where it belongs.
+// bridge and every sibling down with it — so what a bridged child mutes is
+// always the SERVICE's flag, never the node's.
+//
+// ⚠ WHICH FLAG, not which region. Those are two questions and the answer to the
+// first does not settle the second: with one service the flag rides up to the
+// header like any other sole service's, and the card behaves exactly like an
+// ordinary one-service card. See ★★ in deviceGestures.js.
 //
 // ★ A SOLE SERVICE SHOWS NO ROW-LEVEL STAR OR SLIDE. Both levels exist and both
 // are real, but with one service the row-level ones are a choice with no
@@ -81,12 +85,17 @@ import { useT } from '../context/I18nContext.jsx';
 // outcomes. The LAYOUT stays uniform; only these two affordances collapse, and
 // they are invisible when absent.
 //
-// ★ GRAB THE HEADER, MOVE THE WHOLE CARD. On a multi-service card the device
-// gesture is scoped to the header by `handle`, but the SwipeRow wraps the
-// entire container — so dragging the header slides the card, services and all.
-// It has to: what is going out of service is the device, and a header that slid
-// out from over its own service rows would read as the header being the thing
-// disabled.
+// ★ GRAB THE HEADER, MOVE THE WHOLE CARD. On a card whose service rows slide,
+// the device gesture is scoped to the header by `handle`, but the SwipeRow wraps
+// the entire container — so dragging the header slides the card, services and
+// all. It has to: what is going out of service is the device, and a header that
+// slid out from over its own service rows would read as the header being the
+// thing disabled.
+//
+// ⚠ ONLY WHEN THE ROWS ACTUALLY SLIDE. `handle` is a referee, and a referee with
+// nothing to arbitrate just makes the card hard to grab: a sole-service device
+// and a group both have inert rows, and scoping the gesture to the header there
+// left everything below the title dead to the touch. See rowsLive below.
 //
 // That same `handle` is what arbitrates the nesting, which is why nesting is
 // safe here. The outer gesture only ever arms on a press that landed in the
@@ -137,31 +146,66 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     // their own" is true of the rows and false of the header, and one name could
     // only ever say one of them.
     const rowGestures   = rowsSlideWithin(device) ? swipe : null;
-    const isBridgeChild = !!device.bridge_cid && !device.is_bridge;
 
     // Service level: no delete — a service isn't a thing you can remove, only
     // mute. Built per service because `open` reads that service's own flag.
+    //
+    // ★ IT STILL SLIDES LEFT, AND SAYS WHY. Withholding the handler made the row
+    // refuse to move at all, and a gesture that does nothing is indistinguishable
+    // from one that is broken — especially now the row has to be held before it
+    // will move, so the user has already been told the row IS live. So the slide
+    // tracks, and the commit spends itself on an explanation instead of a
+    // deletion. Same shape as an unremovable YoLink device on the header
+    // (pageDevices' removeBlockReason), for the same reason: the answer to "why
+    // didn't that work" belongs on the gesture that asked.
     const serviceSwipe = (svc) => (rowGestures?.onToggleService && svc?.endpoint_cid) ? {
+        onDelete:  rowGestures.onDeleteServiceBlocked,
         onDisable: svc.enabled !== 0 ? () => rowGestures.onToggleService(svc) : undefined,
         onEnable:  svc.enabled === 0 ? () => rowGestures.onToggleService(svc) : undefined,
         open:      svc.enabled === 0,
     } : null;
 
-    // Header level: delete, plus the node's own out-of-service flag when the
-    // header is the thing that HAS one. The two headers that don't — a bridged
-    // child and a member container — get delete alone. See deviceGestures.js.
-    const headerSwipe = headerSwipeFor(device, swipe);
-
     // With one service, the row-level star and slide are choices with no
-    // consequence — see the ★ in the block above. A bridged child is the
-    // exception and keeps its row slide: there, the row is the ONLY place its
-    // out-of-service flag can live.
+    // consequence — see the ★ in the block above.
+    //
+    // ⚠ AND THAT INCLUDES A BRIDGED CHILD, which used to be excepted here on the
+    // grounds that the row is the only place its out-of-service flag can live.
+    // The flag's home was never the argument — WHICH flag it is was. It is the
+    // service's either way, and headerSwipeFor now carries that one up, so a
+    // one-service bridged device answers to exactly the gestures a one-service
+    // ordinary device does. The old split gave the card two live regions for one
+    // physical thing (header deletes, row mutes) and no way to tell them apart
+    // by looking, which is the whole complaint.
     //
     // A service already muted on its own stays reachable either way: the detail
     // page shows a per-service banner carrying its own Enable button, which is
     // the path that can name WHICH thing it is putting back.
     const soleService  = services.length === 1 && !isMemberContainer;
-    const showRowSwipe = !soleService || isBridgeChild;
+    const showRowSwipe = !soleService;
+    // The one service, when there is exactly one — handed to headerSwipeFor so a
+    // bridged child can carry its flag on the header. See ★★ in deviceGestures.
+    const soleSvc      = soleService ? services[0].svc : null;
+
+    // Header level: delete, plus an out-of-service flag when the header is the
+    // thing that HAS one — the node's for an ordinary device, the sole service's
+    // for a bridged child. A member container gets delete alone; so does a
+    // bridged child with more than one service, whose rows carry their own.
+    // Declared after soleSvc, which it reads. See deviceGestures.js.
+    const headerSwipe = headerSwipeFor(device, swipe, soleSvc);
+
+    // ── Does anything INSIDE this card slide? ───────────────────────────────
+    // The header `handle` below exists for exactly one reason: to keep the
+    // device gesture from fighting the per-service ones nested in it. When no
+    // row is live there is no fight, and the scoping is pure cost — it left the
+    // whole body of the card (artwork, name, value line: nearly all of it)
+    // inert, with the gesture hiding in a thin title strip. Half the house is a
+    // one-service device, so "long-press does nothing" was the ordinary case.
+    //
+    // Note this asks whether the rows SLIDE, not whether they exist: a group's
+    // rows are foreign leaves that never slide here, so a container card is
+    // grabbable end to end too. Children keep their own taps — SwipeRow's
+    // capture-phase guard is what stops an armed release from firing them.
+    const rowsLive = showRowSwipe && !!rowGestures?.onToggleService;
     const showRowStar  = !isMemberContainer && !soleService && !!onToggleFavorite;
 
     // serviceCid → render ONE service of this device as a STANDALONE card: the
@@ -231,7 +275,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
             // regions, so nesting them costs nothing.
             <SwipeRow
                 style={{ display: 'flex', flexDirection: 'column', width: '100%' }}
-                handle="[data-device-handle]"
+                handle={rowsLive ? '[data-device-handle]' : null}
                 disabled={!headerSwipe}
                 onDelete={headerSwipe?.onDelete}
                 onDisable={headerSwipe?.onDisable}
@@ -309,10 +353,13 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                             {i > 0 && <div className="drawer-divider" />}
                             {/* The service leaf's own slide — this service only.
                                 Sibling of the header gesture above, never nested
-                                inside it. No onDelete: a service can be muted but
-                                not removed; removal is the device's to offer. */}
+                                inside it. `onDelete` here does NOT delete: a
+                                service can be muted but not removed, and the
+                                handler exists so the slide can say so. Removal is
+                                the device's to offer. See serviceSwipe. */}
                             <SwipeRow className={rowClass(i)}
                                 disabled={!rowSwipe}
+                                onDelete={rowSwipe?.onDelete}
                                 onDisable={rowSwipe?.onDisable}
                                 onEnable={rowSwipe?.onEnable}
                                 open={!!rowSwipe?.open}>

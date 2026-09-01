@@ -17,9 +17,17 @@
 import { useRef, useCallback } from 'react';
 
 const DURATION  = 600; // ms
-const MOVE_SLOP = 24;  // px — movement beyond this cancels the press (it's a swipe/scroll).
-                       // Generous enough to tolerate natural finger wobble during the hold;
-                       // a real scroll/swipe still travels well past this.
+
+// px — movement beyond this (straight-line, from the touch-down point) cancels a
+// hold. Generous enough to tolerate natural finger wobble over several hundred
+// ms; a real scroll/swipe still travels well past it.
+//
+// Exported because useSwipeRow's arm is the SAME question asked by a different
+// gesture — "is this finger holding still, or already travelling?" — and it used
+// to answer it with its own tighter number in a different metric (10px
+// Manhattan). A 6,5px tremor forfeited the arm there while sailing under the
+// limit here, which is most of why the slide felt like it ignored you.
+export const MOVE_SLOP = 24;
 const GHOST_MS  = 700; // ms — window after a touch during which synthesised mouse events
                        // (the browser's "ghost" mousedown/up) are ignored.
 

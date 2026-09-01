@@ -19,23 +19,52 @@
  * container, so a member's card cannot offer it. The whole is_group/is_kit
  * branch of pageDevices' requestRemove was unreachable.
  *
- * ★ TWO HEADERS GET DELETE ALONE, for the same reason said twice. A bridged
- * child's out-of-service flag belongs to the BRIDGE, shared with every sibling,
- * so it lives on its service row instead; a group/kit has no such flag to place
- * anywhere. Neither can disable from the header; both can still be removed.
+ * ★ NEITHER HEADER CARRIES THE DEVICE'S OWN out-of-service flag, for the same
+ * reason said twice. A bridged child's belongs to the BRIDGE, shared with every
+ * sibling; a group/kit has no such flag at all. Both can still be removed.
  *
- * @param {object}  device - device POJO (is_group / is_kit / bridge_cid / enabled)
- * @param {?object} swipe  - handlers from the page: onDelete, onToggleDevice
+ * ★★ BUT A BRIDGED CHILD WITH ONE SERVICE CARRIES THE SERVICE'S. This is not an
+ * exception to the rule above — it is the SAME rule the sole-service collapse in
+ * cardDevice.jsx already states: with one service, "the device" and "the
+ * service" are the same object to the person looking at it, and the two flags
+ * silence the same single thing. The old arrangement put delete on the header
+ * and out-of-service on the row, which meant a card with one row answered to two
+ * different gestures in two different places for one physical thing — and made a
+ * one-service BRIDGED device behave unlike a one-service ordinary one, which is
+ * a distinction the user has no way to see and no reason to learn. The flag we
+ * hand up is the SERVICE's, never the node's; that part of the rule is intact.
+ *
+ * @param {object}  device   - device POJO (is_group / is_kit / bridge_cid / enabled)
+ * @param {?object} swipe    - handlers from the page: onDelete, onToggleDevice,
+ *                             onToggleService
+ * @param {?object} sole_svc - this device's ONLY service, when it has exactly one
+ *                             (cardDevice owns that count — it filters out the
+ *                             untyped services first, and re-deriving it here
+ *                             would be a second copy of that rule)
  * @returns {?{onDelete?: function, onDisable?: function, onEnable?: function, open?: boolean}}
  */
-export function headerSwipeFor(device, swipe) {
+export function headerSwipeFor(device, swipe, sole_svc = null) {
     if (!device || !swipe) return null;
 
     const isMemberContainer = !!(device.is_group || device.is_kit);
     const isBridgeChild     = !!device.bridge_cid && !device.is_bridge;
 
     if (isMemberContainer || isBridgeChild) {
-        return swipe.onDelete ? { onDelete: swipe.onDelete } : null;
+        if (!swipe.onDelete) return null;
+        // The sole service's flag rides up to the header — see ★★ above. Only
+        // for a bridged child: a container's members are foreign leaves whose
+        // flags live on their own cards, so there is nothing to bring up even
+        // when it holds exactly one.
+        if (isBridgeChild && sole_svc && swipe.onToggleService) {
+            const off = sole_svc.enabled === 0;
+            return {
+                onDelete:  swipe.onDelete,
+                onDisable: off ? undefined : () => swipe.onToggleService(sole_svc),
+                onEnable:  off ? () => swipe.onToggleService(sole_svc) : undefined,
+                open:      off,
+            };
+        }
+        return { onDelete: swipe.onDelete };
     }
 
     return {

@@ -58,13 +58,39 @@ test('nothing inside a group or kit slides', () => {
     assert.equal(rowsSlideWithin({ node_cid: 'Matter.1.2' }), true);
 });
 
-test('a bridged child header offers delete but not out of service', () => {
-    // Same shape as a container, different reason: the flag belongs to the
-    // bridge, shared with every sibling, so it lives on the service row.
+test('a multi-service bridged child header offers delete but not out of service', () => {
+    // Same shape as a container, different reason: the NODE's flag belongs to
+    // the bridge, shared with every sibling, so with several services the only
+    // flags that mean anything are the rows' own.
     const Header_ = headerSwipeFor({ bridge_cid: 'Matter.1.9', enabled: 1 }, Swipe_);
     assert.equal(Header_.onDelete,  Swipe_.onDelete);
     assert.equal(Header_.onDisable, undefined);
     assert.equal(Header_.onEnable,  undefined);
+});
+
+test('a ONE-service bridged child header carries that service out of service', () => {
+    // The device and the service are the same object to the person looking at
+    // it, so the card must answer like any other one-service card. What comes up
+    // is the SERVICE's flag routed through onToggleService — never the node's,
+    // which would take the bridge and every sibling with it.
+    const Svc_ = { endpoint_cid: 'Matter.1.9.2', enabled: 1 };
+    const On_  = headerSwipeFor({ bridge_cid: 'Matter.1.9', enabled: 1 }, Swipe_, Svc_);
+    assert.equal(On_.onDelete, Swipe_.onDelete);
+    assert.equal(On_.onEnable, undefined, 'an in-service leaf offered Enable');
+    assert.equal(On_.open,     false);
+    assert.equal(On_.onDisable(), 'toggled-service', 'wrong level: not the service flag');
+
+    const Off_ = headerSwipeFor({ bridge_cid: 'Matter.1.9' }, Swipe_, { ...Svc_, enabled: 0 });
+    assert.equal(Off_.onDisable, undefined, 'an out-of-service leaf offered Disable');
+    assert.equal(Off_.open,      true);
+    assert.equal(Off_.onEnable(), 'toggled-service');
+
+    // A container is NOT included even holding exactly one member: a member is a
+    // foreign leaf whose flag lives on its own card, so there is nothing to
+    // bring up. Only the bridged case collapses.
+    const Group_ = headerSwipeFor({ is_group: true }, Swipe_, Svc_);
+    assert.equal(Group_.onDisable, undefined);
+    assert.equal(Group_.onEnable,  undefined);
 });
 
 test('an ordinary device header carries delete and its own out-of-service flag', () => {

@@ -64,6 +64,23 @@ export default function SwipeRow({
         ? (e) => { if (!swipe.wasSwipe()) rowProps.onClick(e); }
         : undefined;
 
+    // ★ AND THE SAME GUARD FOR CHILDREN THAT OWN THEIR OWN CLICK.
+    // The line above only protects a caller that hands its tap TO this row.
+    // Plenty don't — a device card's header and each ServiceCard carry their own
+    // onClick, one level down — and for those the arm was doing nothing: hold
+    // until the row unlatches, think better of it, lift, and the click that
+    // follows opened the page. `swipedRef` is set at the ARM precisely so that
+    // release means nothing, but nobody was reading it on the way past.
+    //
+    // Capture phase on the moving element, so it runs before any descendant's
+    // handler and can stop the whole thing — one guard covering every child,
+    // rather than each card re-plumbing wasSwipe() through its own tree.
+    const onClickCapture = (e) => {
+        if (!swipe.wasSwipe()) return;
+        e.stopPropagation();
+        e.preventDefault();
+    };
+
     // If the row is disabled mid-gesture — e.g. a long-press opens the inline
     // editor while a small offset already exists — the pointerup that would snap
     // it back never reaches us. Reset so it doesn't return offset once re-enabled.
@@ -138,6 +155,7 @@ export default function SwipeRow({
                 onPointerCancel={swipe.onPointerCancel}
                 {...rowProps}
                 onClick={onClick}
+                onClickCapture={onClickCapture}
             >
                 {children}
             </div>
