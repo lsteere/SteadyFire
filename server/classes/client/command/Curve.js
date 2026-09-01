@@ -37,13 +37,13 @@ export function curveHandlers(app) {
 
         [COMMANDS.CURVE_CREATE]: async (params, _user) => {
             requireParams(params, ['name']);
-            const curve = await app.Curve.create(params.name, params.rows ?? [], params.value_type ?? 'level_percent');
+            const curve = await app.Curve.create(params.name, params.rows ?? [], params.value_type ?? 'level_percent', params.description ?? null);
             return { curve };
         },
 
         [COMMANDS.CURVE_UPDATE]: async (params, _user) => {
             requireParams(params, ['curve_cid', 'name']);
-            const curve = await app.Curve.update(params.curve_cid, params.name, params.rows ?? [], params.value_type ?? 'level_percent');
+            const curve = await app.Curve.update(params.curve_cid, params.name, params.rows ?? [], params.value_type ?? 'level_percent', params.description ?? null);
             return { curve };
         },
 

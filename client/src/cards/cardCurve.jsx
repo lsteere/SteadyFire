@@ -71,6 +71,14 @@ export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplica
                 the light simply sits at the wrong level and nothing looks
                 wrong. The sentence is a link to the setting that fixes it. */}
             <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
+            {/* Same block, same classes as the Allow card: a curve describes
+                itself now (AutoName), and a description written for a record
+                that never shows it is a description nobody reads. */}
+            {curve.description && (
+                <div className="item-desc">
+                    <span className="font-sm dim">{curve.description}</span>
+                </div>
+            )}
         </EditableCard>
     );
 }

@@ -16,6 +16,8 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { SaveIcon, CurveIcon } from '../utils/Icons.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
+import { AutoField } from '../parts/autoNameFields.jsx';
+import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import CurveEditor  from '../parts/curveEditor.jsx';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import { specValid } from '../parts/timeSpec.js';
@@ -26,8 +28,8 @@ import ReasonLine from '../parts/reasonLine.jsx';
 
 // Signature of the editable state, for dirty detection. Rows reduce to their
 // meaningful fields so incidental object identity doesn't read as a change.
-function curveSig(name, rows) {
-    return `${(name ?? '').trim()}|${JSON.stringify((rows ?? []).map(r => [r.from, r.value]))}`;
+function curveSig(name, description, rows) {
+    return `${(name ?? '').trim()}|${(description ?? '').trim()}|${JSON.stringify((rows ?? []).map(r => [r.from, r.value]))}`;
 }
 
 export default function CurveEditPage({ open, initialCurve = null, send, onSaved, onClose, navGuardRef, active }) {
@@ -36,6 +38,9 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
     const curve_cid = initialCurve?.curve_cid ?? null;
 
     const [nameValue, setNameValue] = useState(initialCurve?.name ?? '');
+    // Handed to the server on a new curve — see the Allow editor: the marker
+    // alone IS auto, and only the description is ever the server's here.
+    const [descValue, setDescValue] = useState(initialCurve?.description ?? AUTO_NAME_PREFIX);
     const [rows,      setRows]      = useState(initialCurve?.rows ?? []);
     const [saving,    setSaving]    = useState(false);
     const [saveError, setSaveError] = useState(null);
@@ -56,8 +61,8 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
     // ── Dirty tracking + unsaved-changes guard ────────────────────────────────
     // The curve arrives fully in initialCurve (no async load), so the baseline
     // signature is captured once at mount.
-    const loadedSig = useRef(curveSig(initialCurve?.name, initialCurve?.rows));
-    const isDirty = open && curveSig(nameValue, rows) !== loadedSig.current;
+    const loadedSig = useRef(curveSig(initialCurve?.name, initialCurve?.description ?? AUTO_NAME_PREFIX, initialCurve?.rows));
+    const isDirty = open && curveSig(nameValue, descValue, rows) !== loadedSig.current;
 
 
     // Holds the navigation continuation (`proceed`) while the discard modal is
@@ -84,7 +89,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
 
         setSaving(true);
         setSaveError(null);
-        const params = { name: nameValue.trim(), rows, value_type: 'level_percent' };
+        const params = { name: nameValue.trim(), description: descValue.trim(), rows, value_type: 'level_percent' };
         try {
             const res = isNew
                 ? await send(COMMANDS.CURVE_CREATE, params)
@@ -123,6 +128,17 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                                 </div>
                             </div>
                         </div>
+                        {/* Written from the points below unless taken back — see
+                            the Allow editor, same control, same meaning. */}
+                        <AutoField
+                            label={t('common.description_optional')}
+                            value={descValue}
+                            onChange={setDescValue}
+                            placeholder={t('common.description_placeholder')}
+                            autoPlaceholder={t('common.description_auto_placeholder')}
+                            field="description"
+                            multiline
+                        />
                     </div>
 
                     <div className="separator-line">

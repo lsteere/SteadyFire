@@ -30,6 +30,8 @@ import { COMMANDS, DAYS } from '../../../shared/Shared.js';
 import { AddIcon, CancelIcon, SaveIcon, ScheduleAllowIcon } from '../utils/Icons.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
+import { AutoField } from '../parts/autoNameFields.jsx';
+import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import EditorFooter, { WatchImpacts } from '../parts/editorFooter.jsx';
 import BottomSheet  from '../parts/bottomSheet.jsx';
 import SwipeRow from '../parts/swipeRow.jsx';
@@ -51,7 +53,7 @@ const sortFrames = frames => [...frames].sort(byTime);
 // Signature of the editable state, for dirty detection. State objects are
 // built with stable shapes (segmentsToState / literal spreads), so a plain
 // stringify compares content reliably.
-const schedSig = (name, groups, specials) => JSON.stringify([(name ?? '').trim(), groups, specials]);
+const schedSig = (name, description, groups, specials) => JSON.stringify([(name ?? '').trim(), (description ?? '').trim(), groups, specials]);
 
 // ── segment <-> editor-state conversion ─────────────────────────────────────
 
@@ -180,6 +182,10 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
     const { t } = useT();
 
     const [nameValue, setNameValue] = useState(initialSchedule?.name ?? '');
+    // A NEW schedule starts with its description handed to the server — the
+    // marker alone, which is what "auto" is (shared/Utils.js). The name is not:
+    // an Allow's name has always been the user's, and nothing derives it.
+    const [descValue, setDescValue] = useState(initialSchedule?.description ?? AUTO_NAME_PREFIX);
     const [groups,    setGroups]    = useState([{ days: DAYS.ALL, holidays: 'ignore', frames: [emptyFrame()] }]);
     const [specials,  setSpecials]  = useState([]);
 
@@ -201,7 +207,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
     // schedule; the load effect below re-captures it once the saved schedule
     // arrives (edit is async, unlike the curve editor).
     const loadedSig = useRef(null);
-    if (loadedSig.current === null) loadedSig.current = schedSig(nameValue, groups, specials);
+    if (loadedSig.current === null) loadedSig.current = schedSig(nameValue, descValue, groups, specials);
 
     // Load the full schedule (edit) and the calendar's named dates (picker).
     useEffect(() => {
@@ -221,9 +227,10 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                         const { groups: g, specials: s } = segmentsToState(full.segments);
                         const gg = g.length ? g : [{ days: DAYS.ALL, holidays: 'ignore', frames: [emptyFrame()] }];
                         setNameValue(full.name ?? '');
+                        setDescValue(full.description ?? AUTO_NAME_PREFIX);
                         setGroups(gg);
                         setSpecials(s);
-                        loadedSig.current = schedSig(full.name ?? '', gg, s);
+                        loadedSig.current = schedSig(full.name ?? '', full.description ?? AUTO_NAME_PREFIX, gg, s);
                     }
                 } catch (e) { setSaveError(e.message); }
             }
@@ -311,7 +318,9 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
 
         setSaving(true);
         setSaveError(null);
-        const params = { name: nameValue.trim(), description: null, segments: stateToSegments(groups, specials) };
+        // The description goes up exactly as shown: blank or marked hands it to
+        // the server, which writes the segments back out in words.
+        const params = { name: nameValue.trim(), description: descValue.trim(), segments: stateToSegments(groups, specials) };
         try {
             const res = isNew
                 ? await send(COMMANDS.SCHEDULE_ALLOW_CREATE, params)
@@ -331,7 +340,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
         { value: ADD_SPECIFIC, label: t('schedallow.specific_date') },
     ];
 
-    const isDirty = open && schedSig(nameValue, groups, specials) !== loadedSig.current;
+    const isDirty = open && schedSig(nameValue, descValue, groups, specials) !== loadedSig.current;
 
 
     // Holds the navigation continuation (`proceed`) while the discard modal is
@@ -371,6 +380,19 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                                 </div>
                             </div>
                         </div>
+                        {/* The description writes itself from the segments below
+                            unless the user takes it back — the same control the
+                            watch and routine editors use, so "·" means one thing
+                            in every editor. */}
+                        <AutoField
+                            label={t('common.description_optional')}
+                            value={descValue}
+                            onChange={setDescValue}
+                            placeholder={t('common.description_placeholder')}
+                            autoPlaceholder={t('common.description_auto_placeholder')}
+                            field="description"
+                            multiline
+                        />
                     </div>
 
                     {/* ── Active times: weekly day-groups ── */}

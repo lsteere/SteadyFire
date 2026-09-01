@@ -27,6 +27,7 @@
 // ============================================================================
 
 import { log, buildCid }   from '../../../shared/Utils.js';
+import { AutoName }        from './AutoName.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { evaluateCurveRows } from '../domain/Curve.js';
 
@@ -48,7 +49,7 @@ export class Curve {
         let rows;
         try {
             rows = await this.App.Database.all(
-                `SELECT curve_cid, name, value_type, rows FROM curve`
+                `SELECT curve_cid, name, value_type, rows, description FROM curve`
             );
         } catch (e) {
             // The curve table is created by the baseline migration, so this should
@@ -63,9 +64,10 @@ export class Curve {
             const parsed = this._parseRows(row.rows, row.curve_cid);
             if (!parsed) continue;   // malformed — already logged
             this.CURVES[row.curve_cid] = {
-                name:       row.name,
-                value_type: row.value_type,
-                rows:       parsed,
+                name:        row.name,
+                value_type:  row.value_type,
+                rows:        parsed,
+                description: row.description ?? null,
             };
             loaded++;
         }
@@ -97,47 +99,74 @@ export class Curve {
 
     getAll() {
         return Object.entries(this.CURVES)
-            .map(([curve_cid, c]) => ({ curve_cid, name: c.name, value_type: c.value_type, rows: c.rows }))
+            .map(([curve_cid, c]) => ({ curve_cid, ...this._pojo(c) }))
             .sort((a, b) => a.name.localeCompare(b.name));
     }
 
     getById(curve_cid) {
         const c = this.CURVES[curve_cid];
-        return c ? { curve_cid, name: c.name, value_type: c.value_type, rows: c.rows } : null;
+        return c ? { curve_cid, ...this._pojo(c) } : null;
     }
 
-    async create(name, rows = [], value_type = 'level_percent') {
+    /** The shape a curve leaves this class in — one place, two readers. */
+    _pojo(c) {
+        return { name: c.name, value_type: c.value_type, rows: c.rows, description: c.description ?? null };
+    }
+
+    // ⚠ THE MEMORY MAP IS WRITTEN TWICE ON A SAVE, and it has to be. AutoName
+    // reads the curve back through getById() to describe it, so the rows must
+    // already be in the map before refresh() is called; refresh() then writes the
+    // derived description to the DATABASE, and the map has to be told what it
+    // now says. Describing from the row instead would mean parsing the rows a
+    // second time, from the copy that is not the one the follower reads.
+    async create(name, rows = [], value_type = 'level_percent', description = null) {
         if (!name?.trim()) throw new Error('Curve name cannot be empty');
         this._validateRows(rows);
 
         const curve_cid = buildCid(ENTITY.CURVE);
         const now       = new Date().toISOString();
         await this.App.Database.run(
-            `INSERT INTO curve (curve_cid, name, value_type, rows, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-            [curve_cid, name.trim(), value_type, JSON.stringify(rows), now, now]
+            `INSERT INTO curve (curve_cid, name, value_type, rows, description, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [curve_cid, name.trim(), value_type, JSON.stringify(rows),
+             AutoName.pending(description, 'description'), now, now]
         );
 
         this.CURVES[curve_cid] = { name: name.trim(), value_type, rows };
+        await this._describe(curve_cid);
         log(this.App, 'INFO', 'Curve', `Curve created: ${name}`);
         return this.getById(curve_cid);
     }
 
-    async update(curve_cid, name, rows, value_type = 'level_percent') {
+    async update(curve_cid, name, rows, value_type = 'level_percent', description = null) {
         if (!this.CURVES[curve_cid]) throw new Error(`Curve not found: ${curve_cid}`);
         if (!name?.trim()) throw new Error('Curve name cannot be empty');
         this._validateRows(rows);
 
         await this.App.Database.run(
-            `UPDATE curve SET name = ?, value_type = ?, rows = ?, updated_at = ? WHERE curve_cid = ?`,
-            [name.trim(), value_type, JSON.stringify(rows), new Date().toISOString(), curve_cid]
+            `UPDATE curve SET name = ?, value_type = ?, rows = ?, description = ?, updated_at = ?
+              WHERE curve_cid = ?`,
+            [name.trim(), value_type, JSON.stringify(rows),
+             AutoName.pending(description, 'description'), new Date().toISOString(), curve_cid]
         );
 
         this.CURVES[curve_cid] = { name: name.trim(), value_type, rows };
+        await this._describe(curve_cid);
         // Row times may have changed — re-arm the follower's next edge for it.
         this.App.CurveFollower?.rearm(curve_cid);
         log(this.App, 'INFO', 'Curve', `Curve updated: ${name}`);
         return this.getById(curve_cid);
+    }
+
+    /**
+     * Let AutoName rewrite the description if the user handed it over, and put
+     * whatever the row now says back into the memory map — the map is what
+     * getAll()/getById() answer from, so a derived description that only reached
+     * the database would be invisible until the next restart.
+     */
+    async _describe(curve_cid) {
+        const text = await this.App.AutoName?.refresh?.(ENTITY.CURVE, curve_cid);
+        if (this.CURVES[curve_cid]) this.CURVES[curve_cid].description = text?.description ?? null;
     }
 
     async delete(curve_cid) {

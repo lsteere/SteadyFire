@@ -34,6 +34,7 @@
 
 import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
+import { AutoName }   from './AutoName.js';
 import { DAYS }           from '../../../shared/Shared.js';
 
 // getDay() (0=Sun..6=Sat) -> the matching DAYS bit.
@@ -193,9 +194,15 @@ export class ScheduleAllow {
         const schedule_allow_cid = buildCid(ENTITY.SCHEDULE_ALLOW);
         await this.App.Database.run(
             `INSERT INTO schedule_allow (schedule_allow_cid, name, description, created_at) VALUES (?, ?, ?, ?)`,
-            [schedule_allow_cid, name.trim(), description ?? null, new Date().toISOString()]
+            [schedule_allow_cid, name.trim(),
+             AutoName.pending(description, 'description'), new Date().toISOString()]
         );
         await this._writeSegments(schedule_allow_cid, segments);
+        // ⚠ AFTER THE SEGMENTS, ALWAYS. The description IS the segments in
+        // words, so describing before they are written describes an empty
+        // schedule — and an empty description is exactly what a schedule with no
+        // segments correctly gets, which makes the mistake invisible.
+        await this.App.AutoName?.refresh?.(ENTITY.SCHEDULE_ALLOW, schedule_allow_cid);
 
         log(this.App, 'INFO', 'Schedule', `Schedule created: ${name}`);
         return await this.getById(schedule_allow_cid);
@@ -209,7 +216,7 @@ export class ScheduleAllow {
 
         await this.App.Database.run(
             `UPDATE schedule_allow SET name = ?, description = ? WHERE schedule_allow_cid = ?`,
-            [name.trim(), description ?? null, schedule_allow_cid]
+            [name.trim(), AutoName.pending(description, 'description'), schedule_allow_cid]
         );
 
         // Segments are replaced wholesale, like watch_mod.
@@ -217,6 +224,8 @@ export class ScheduleAllow {
             `DELETE FROM schedule_allow_segment WHERE schedule_allow_cid = ?`, [schedule_allow_cid]
         );
         await this._writeSegments(schedule_allow_cid, segments);
+        // See create(): the description is the segments, so it is written last.
+        await this.App.AutoName?.refresh?.(ENTITY.SCHEDULE_ALLOW, schedule_allow_cid);
 
         log(this.App, 'INFO', 'Schedule', `Schedule updated: ${name}`);
         return await this.getById(schedule_allow_cid);

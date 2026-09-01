@@ -33,7 +33,7 @@
 // - Protocol specifics — every device label goes through cidName()
 // ============================================================================
 
-import { COMMANDS }                     from '../../../shared/Shared.js';
+import { COMMANDS, DAYS }               from '../../../shared/Shared.js';
 import { ENTITY, parseId, baseCid, nodeCidOf } from '../../../shared/cid.js';
 import { log, cidName, endpointIdentity, productIdentity, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
@@ -88,6 +88,8 @@ const REFRESH_AFTER = new Set([
     COMMANDS.WATCH_CREATE,   COMMANDS.WATCH_UPDATE,   COMMANDS.WATCH_DELETE,
     COMMANDS.WATCH_SOURCE_ADD, COMMANDS.WATCH_SOURCE_DELETE, COMMANDS.WATCH_SOURCE_REORDER,
     COMMANDS.ROUTINE_CREATE, COMMANDS.ROUTINE_UPDATE, COMMANDS.ROUTINE_DELETE,
+    COMMANDS.SCHEDULE_ALLOW_CREATE, COMMANDS.SCHEDULE_ALLOW_UPDATE,
+    COMMANDS.CURVE_CREATE, COMMANDS.CURVE_UPDATE,
     // A service is named by the same rename that can UNname it — handing the
     // field back to the server is a rename to blank, and the sweep is what
     // fills it in.
@@ -99,6 +101,9 @@ const REFRESH_AFTER = new Set([
     COMMANDS.DEVICE_UPDATE,
     // Service type labels come from the catalog, so editing it renames devices
     COMMANDS.CATALOG_UPDATE,
+    // A holiday-anchored Allow segment quotes the holiday BY NAME, so renaming
+    // one in the calendar is a rename an Allow's description is quoting.
+    COMMANDS.CALENDAR_ADD_CUSTOM, COMMANDS.CALENDAR_UPDATE_CUSTOM, COMMANDS.CALENDAR_DELETE_CUSTOM,
 ]);
 
 // Sweeps coalesce: a save that fires several commands in a row should rebuild
@@ -136,6 +141,8 @@ export class AutoName {
         this._registerRoutine();
         this._registerDevice();
         this._registerService();
+        this._registerScheduleAllow();
+        this._registerCurve();
     }
 
     // ------------------------------------------------------------------
@@ -764,6 +771,69 @@ export class AutoName {
             name: await this._label(endpoint_cid, endpointIdentity(this.App, Endpoint)),
         };
     }
+
+    // ------------------------------------------------------------------
+    // ALLOW SCHEDULE  /  TIME-CURVE
+    // ------------------------------------------------------------------
+    // ★★ DESCRIPTION ONLY, AND THAT IS THE WHOLE POINT. `fields` names the
+    // columns the server may write, so leaving 'name' out of it is how a record
+    // says "my name is the user's". Both of these are met in a PICKLIST — a
+    // watch reaches for an Allow by name, a service reaches for a curve by name
+    // — and a name derived from segments or sun anchors is a sentence, which is
+    // the one thing a picklist row cannot be. The description is the half that
+    // can afford the length, and it is the half nobody wants to type twice after
+    // moving a time by ten minutes.
+    //
+    // Neither quotes another record's name, with one exception — a holiday
+    // segment names its holiday — so nothing outside the record itself can make
+    // these stale except a holiday rename, which REFRESH_AFTER covers.
+
+    _registerScheduleAllow() {
+        this._DERIVERS[ENTITY.SCHEDULE_ALLOW] = {
+            table:  'schedule_allow',
+            key:    'schedule_allow_cid',
+            fields: ['description'],
+            derive: (cid) => this._deriveScheduleAllow(cid),
+        };
+    }
+
+    /** "Every day, 00:00 to 12:00; Weekdays, sunset−30m to 23:00" */
+    async _deriveScheduleAllow(schedule_allow_cid) {
+        const schedule = await this.App.ScheduleAllow?.getById?.(schedule_allow_cid);
+        const parts = (schedule?.segments ?? []).map(seg => _segmentWords(seg)).filter(Boolean);
+        return { description: parts.length ? parts.join('; ') : null };
+    }
+
+    _registerCurve() {
+        this._DERIVERS[ENTITY.CURVE] = {
+            table:  'curve',
+            key:    'curve_cid',
+            fields: ['description'],
+            derive: (cid) => this._deriveCurve(cid),
+        };
+    }
+
+    /** "0% at sunrise+15m, 100% at 10:30, 50% at sunset" */
+    async _deriveCurve(curve_cid) {
+        // The in-memory map, not the row: Curve holds the parsed rows and is the
+        // authority the follower reads, so describing from anywhere else would
+        // be describing a second copy.
+        const curve = this.App.Curve?.getById?.(curve_cid);
+        const rows  = curve?.rows ?? [];
+        if (rows.length === 0) return { description: null };
+
+        const words = rows.map(r =>
+            `${_curveValueWords(r.value, curve.value_type)} at ${_specWords(r.from) ?? '?'}`);
+
+        // A curve is a handful of points, but nothing stops it being thirty, and
+        // a description is read in a card-width line. Past a few, the shape is
+        // the first ones plus how many more there are.
+        return {
+            description: words.length > _CURVE_POINTS_SHOWN
+                ? `${words.slice(0, _CURVE_POINTS_SHOWN).join(', ')}, +${words.length - _CURVE_POINTS_SHOWN} more`
+                : words.join(', '),
+        };
+    }
 }
 
 // ============================================================================
@@ -782,4 +852,89 @@ function _toWords(str) {
         .replace(/([A-Z])/g, ' $1')
         .replace(/^\s/, '')
         .replace(/^(.)/, s => s.toUpperCase());
+}
+
+// How many of a curve's points a description spells out before it counts the
+// rest instead.
+const _CURVE_POINTS_SHOWN = 5;
+
+const _DAY_ABBR   = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const _MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * One time anchor as text: "20:00", "sunrise", "sunset−30m".
+ *
+ * The same three shapes serve an Allow segment's ends and a curve point's start
+ * — they are one spec kind stored in two tables — so one reader describes both.
+ * Null (an Allow's "no start" / "no end") is the CALLER's to name, because the
+ * two callers name it differently: a missing end of a window is midnight, a
+ * missing curve anchor is a broken row.
+ */
+function _specWords(spec) {
+    if (!spec) return null;
+    if (spec.type === 'fixed') return spec.time ?? null;
+    if (spec.type !== 'sunrise' && spec.type !== 'sunset') return null;
+
+    const offset = Number(spec.offset_minutes ?? 0);
+    if (!offset) return spec.type;
+    // A true minus sign, matching the way an offset is shown in the editor —
+    // "sunset-30m" reads as a hyphenated word.
+    return `${spec.type}${offset > 0 ? '+' : '−'}${Math.abs(offset)}m`;
+}
+
+/** A day-of-week bitmask as words: "Every day", "Weekdays", "Mon, Wed, Fri". */
+function _dayWords(mask) {
+    const bits = Number(mask) || 0;
+    if (bits === DAYS.ALL)      return 'Every day';
+    if (bits === DAYS.WEEKDAYS) return 'Weekdays';
+    if (bits === DAYS.WEEKENDS) return 'Weekends';
+    const days = _DAY_ABBR.filter((_, i) => bits & (1 << i));
+    return days.length ? days.join(', ') : null;
+}
+
+/** The recurrence half of a segment: which days it lands on. */
+function _recurrenceWords(r) {
+    if (!r) return null;
+    if (r.type === 'weekly') {
+        const days = _dayWords(r.days);
+        if (!days) return null;
+        // The holiday rule changes WHICH of those days count, so it belongs to
+        // this half rather than reading as part of the window.
+        // Parenthesised, because the day list is itself comma-separated: "Sun,
+        // Tue, Thu, holidays only" reads as a fourth day.
+        if (r.holidays === 'skip') return `${days} (except holidays)`;
+        if (r.holidays === 'only') return `${days} (holidays only)`;
+        return days;
+    }
+    if (r.type === 'date') {
+        const date = `${_MONTH_ABBR[(r.month ?? 1) - 1] ?? '?'} ${r.day ?? '?'}`;
+        return r.year ? `${date}, ${r.year}` : date;
+    }
+    if (r.type === 'holiday') {
+        const offset = Number(r.offset_days ?? 0);
+        if (!offset) return r.name ?? null;
+        const days = Math.abs(offset) === 1 ? 'day' : 'days';
+        return `${offset > 0 ? offset : -offset} ${days} ${offset > 0 ? 'after' : 'before'} ${r.name ?? '?'}`;
+    }
+    return null;
+}
+
+/** One Allow segment: the days it lands on, then the window within the day. */
+function _segmentWords(seg) {
+    const when = _recurrenceWords(seg?.recurrence);
+    if (!when) return null;
+    // A null end is midnight and a null start is the top of the day — the same
+    // reading ScheduleAllow's occurrence math applies (see its file header), so
+    // an all-day segment describes itself as the whole day rather than as blank.
+    const from = _specWords(seg.start_spec) ?? '00:00';
+    const to   = _specWords(seg.end_spec)   ?? '24:00';
+    // "to" rather than a dash: an end can be "sunset−30m", and a dash between
+    // two anchors that already carry signs is unreadable.
+    return `${when}, ${from} to ${to}`;
+}
+
+/** A curve point's value, in the unit its curve is dialled in. */
+function _curveValueWords(value, value_type) {
+    return value_type === 'level_percent' ? `${value}%` : String(value);
 }
