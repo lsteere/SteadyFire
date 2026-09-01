@@ -20,7 +20,7 @@ import path   from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { playPlan, playCount, playLevel, playParts, loopCount, preempts, outputEndpointId,
-         isSoundFile, soundLoops, soundLabel, parseAplayOutputs, silenceSpec } from '../shared/Audio.js';
+         isSoundFile, soundLoops, soundLabel, parseAplayOutputs, leadInSpec, leadInSample } from '../shared/Audio.js';
 import { LEVEL } from '../shared/Severity.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -367,38 +367,51 @@ test('no output at all is an empty list, not a throw', () => {
     assert.deepEqual(parseAplayOutputs(undefined), []);
 });
 
-test('the wake-up pad is whole frames of real silence, in the clip\'s own format', () => {
+test('the wake-up pad is whole frames, in the clip\'s own format', () => {
     // 500ms of 44.1kHz stereo 16-bit: 22050 frames x 2 channels x 2 bytes.
-    assert.deepEqual(silenceSpec({ sample_rate: 44100, channels: 2, bit_depth: 16, ms: 500 }),
-        { bytes: 88200, fill: 0x00 });
+    const Stereo_ = leadInSpec({ sample_rate: 44100, channels: 2, bit_depth: 16, ms: 500 });
+    assert.equal(Stereo_.frames, 22050);
+    assert.equal(Stereo_.bytes, 88200);
     // Piper's mono 22.05kHz, the shape playTts pads.
-    assert.deepEqual(silenceSpec({ sample_rate: 22050, channels: 1, bit_depth: 16, ms: 500 }),
-        { bytes: 22050, fill: 0x00 });
-
-    // ⚠ 8-BIT WAV PCM IS UNSIGNED — silence is the midpoint, not zero. A zero
-    // fill here is full-scale negative, so the pad meant to protect the opening
-    // of the sound becomes a half-second of DC and a click in front of it.
-    // Break-tested: hardcoding fill 0 turns this red.
-    assert.equal(silenceSpec({ sample_rate: 8000, channels: 1, bit_depth: 8, ms: 100 }).fill, 0x80);
-    assert.equal(silenceSpec({ sample_rate: 8000, channels: 1, bit_depth: 8, ms: 100 }).bytes, 800);
-    // 24-bit is signed like the rest, and three bytes per sample.
-    assert.deepEqual(silenceSpec({ sample_rate: 48000, channels: 2, bit_depth: 24, ms: 1000 }),
-        { bytes: 288000, fill: 0x00 });
+    assert.equal(leadInSpec({ sample_rate: 22050, channels: 1, bit_depth: 16, ms: 500 }).bytes, 22050);
+    // 24-bit is three bytes per sample.
+    assert.equal(leadInSpec({ sample_rate: 48000, channels: 2, bit_depth: 24, ms: 1000 }).bytes, 288000);
 
     // A partial frame would shift every sample after it across the channels —
     // the same one-byte skew that turns gained speech into static. Rounded up.
-    assert.equal(silenceSpec({ sample_rate: 44100, channels: 2, bit_depth: 16, ms: 1 }).bytes % 4, 0);
+    assert.equal(leadInSpec({ sample_rate: 44100, channels: 2, bit_depth: 16, ms: 1 }).bytes % 4, 0);
+});
+
+test('the pad carries real signal, faded, or it wakes nothing', () => {
+    // ★★ THE POINT OF THE WHOLE THING. An amplifier with auto-standby sleeps
+    // through digital zeros, so a silent pad clips the opening exactly as an
+    // absent one does. Measured: silence and noise below -42 dBFS both failed.
+    const Spec_ = leadInSpec({ sample_rate: 22050, channels: 1, bit_depth: 16, ms: 750 });
+    const peak  = Math.max(...Array.from({ length: Spec_.frames },
+                                         (_, i) => Math.abs(leadInSample(i, Spec_))));
+    assert.ok(peak > 0.05, `lead-in peaked at ${peak}, too quiet to wake an amplifier`);
+
+    // Faded at both ends: a tone this loud arriving square is a click.
+    assert.ok(Math.abs(leadInSample(0, Spec_)) < 0.001);
+    assert.ok(Math.abs(leadInSample(Spec_.frames - 1, Spec_)) < peak);
+
+    // Out of range is silence, so a caller that miscounts writes nothing rather
+    // than noise.
+    assert.equal(leadInSample(-1, Spec_), 0);
+    assert.equal(leadInSample(Spec_.frames, Spec_), 0);
 });
 
 test('an output that needs no pad, or describes itself badly, gets no bytes', () => {
     // The default for every device the user has not given a start_silence_ms.
-    assert.equal(silenceSpec({ sample_rate: 44100, channels: 2, bit_depth: 16, ms: 0 }).bytes, 0);
-    assert.equal(silenceSpec({ sample_rate: 44100, channels: 2, bit_depth: 16, ms: null }).bytes, 0);
-    assert.equal(silenceSpec({ sample_rate: 44100, channels: 2, bit_depth: 16 }).bytes, 0);
-    assert.equal(silenceSpec({ sample_rate: 44100, channels: 2, bit_depth: 16, ms: -100 }).bytes, 0);
+    assert.equal(leadInSpec({ sample_rate: 44100, channels: 2, bit_depth: 16, ms: 0 }).bytes, 0);
+    assert.equal(leadInSpec({ sample_rate: 44100, channels: 2, bit_depth: 16, ms: null }).bytes, 0);
+    assert.equal(leadInSpec({ sample_rate: 44100, channels: 2, bit_depth: 16 }).bytes, 0);
+    assert.equal(leadInSpec({ sample_rate: 44100, channels: 2, bit_depth: 16, ms: -100 }).bytes, 0);
     // A malformed WAV must not produce a NaN-length allocation, which throws
     // inside Buffer.alloc and takes the whole play down instead of the pad.
-    assert.equal(silenceSpec({ sample_rate: 0, channels: 2, bit_depth: 16, ms: 500 }).bytes, 0);
-    assert.equal(silenceSpec({ ms: 500 }).bytes, 0);
-    assert.equal(silenceSpec().bytes, 0);
+    assert.equal(leadInSpec({ sample_rate: 0, channels: 2, bit_depth: 16, ms: 500 }).bytes, 0);
+    assert.equal(leadInSpec({ ms: 500 }).bytes, 0);
+    assert.equal(leadInSpec().bytes, 0);
+    // And a spec with no frames yields no signal.
+    assert.equal(leadInSample(0, leadInSpec()), 0);
 });

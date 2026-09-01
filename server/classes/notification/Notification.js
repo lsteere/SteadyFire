@@ -1224,7 +1224,7 @@ export class Notification {
     /**
      * How long an output needs to wake, looked up by its ALSA name.
      *
-     * The pad is a property of the speaker (see silenceSpec), so it is answered
+     * The pad is a property of the speaker (see leadInSpec), so it is answered
      * from config.audio_devices wherever a caller has only a device string —
      * a raw override, a test button. An unconfigured name legitimately gets 0:
      * we know nothing about a device the user has not described.

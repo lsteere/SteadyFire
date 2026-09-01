@@ -37,7 +37,7 @@ import fs              from 'fs';
 import path            from 'path';
 import { log }         from '../../../shared/Utils.js';
 import { LEVEL }       from '../../../shared/Severity.js';
-import { playPlan, loopCount, preempts, parseAplayOutputs, silenceSpec } from '../../../shared/Audio.js';
+import { playPlan, loopCount, preempts, parseAplayOutputs, leadInSpec, leadInSample } from '../../../shared/Audio.js';
 
 const execAsync = promisify(exec);
 
@@ -314,7 +314,7 @@ export class AudioPlayer {
         Proc_.stderr.on('data', chunk => { stderr += chunk.toString(); });
         Proc_.stdin.on('error', () => {});   // suppress EPIPE
 
-        this._padSilence(Proc_, {
+        this._padLeadIn(Proc_, {
             sample_rate: Wav_.sampleRate,
             channels:    Wav_.channels,
             bit_depth:   Wav_.bitDepth,
@@ -357,7 +357,7 @@ export class AudioPlayer {
     }
 
     /**
-     * Write an output's lead-in silence into a freshly spawned aplay.
+     * Write an output's lead-in into a freshly spawned aplay.
      *
      * ★ EVERY PATH THAT OPENS A SOUND DEVICE COMES THROUGH HERE. The pad used to
      * live inside playTts alone, so speech was protected and a chime was not:
@@ -366,13 +366,67 @@ export class AudioPlayer {
      * already been carrying all the way down onto every Job_ was dropped on the
      * floor by the file path. One rule, one place, both spawn sites.
      *
+     * ★★ WHAT IT WRITES IS A TONE, NOT SILENCE — see leadInSpec for the measured
+     * reason. Silence here does not wake an amplifier that has auto-standby, and
+     * that is the whole bug this pad exists to fix.
+     *
      * Unbuffered on purpose — this is a few tens of KB going into a device that
      * has not started consuming yet, and it must be in the pipe BEFORE the first
      * real sample, which is what the backpressure-aware writer cannot promise.
      */
-    _padSilence(Proc_, Fmt_, start_silence_ms) {
-        const { bytes, fill } = silenceSpec({ ...Fmt_, ms: start_silence_ms });
-        if (bytes > 0) Proc_.stdin.write(Buffer.alloc(bytes, fill));
+    _padLeadIn(Proc_, Fmt_, start_silence_ms) {
+        const Spec_ = leadInSpec({ ...Fmt_, ms: start_silence_ms });
+        if (Spec_.bytes > 0) Proc_.stdin.write(this._renderLeadIn(Spec_));
+    }
+
+    /**
+     * Render a lead-in spec into PCM in the clip's own format.
+     *
+     * ⚠ THE BUFFER STARTS AS SILENCE AND STAYS THAT WAY FOR A WIDTH WE CANNOT
+     * WRITE. A bit depth this does not know would otherwise be filled with
+     * samples laid out for a different width — full-scale noise in front of
+     * every announcement, which is far worse than the clipped syllable the pad
+     * exists to prevent. Falling back to silence only loses the fix.
+     */
+    _renderLeadIn(Spec_) {
+        const width = Math.ceil(Spec_.bit_depth / 8);
+        // WAV 8-bit PCM is UNSIGNED, so its silence is the midpoint 0x80; a zero
+        // fill there is full-scale negative and the pad becomes a click.
+        const buf = Buffer.alloc(Spec_.bytes, Spec_.bit_depth === 8 ? 0x80 : 0x00);
+
+        let offset = 0;
+        for (let i = 0; i < Spec_.frames; i++) {
+            const level = leadInSample(i, Spec_);
+            // The same value into every channel — this is a mono wake-up, and a
+            // phase difference between channels is what a stereo amp can cancel.
+            for (let c = 0; c < Spec_.channels; c++) {
+                this._writeSample(buf, offset, level, Spec_.bit_depth);
+                offset += width;
+            }
+        }
+        return buf;
+    }
+
+    /** One sample at one offset, in whichever width the clip uses. */
+    _writeSample(buf, offset, level, bit_depth) {
+        const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+        switch (bit_depth) {
+            case 8:
+                buf.writeUInt8(clamp(Math.round(128 + level * 127), 0, 255), offset);
+                break;
+            case 16:
+                buf.writeInt16LE(clamp(Math.round(level * 32767), -32768, 32767), offset);
+                break;
+            case 24: {
+                const n = clamp(Math.round(level * 8388607), -8388608, 8388607);
+                buf.writeUIntLE(n < 0 ? n + 0x1000000 : n, offset, 3);
+                break;
+            }
+            case 32:
+                buf.writeInt32LE(clamp(Math.round(level * 2147483647), -2147483648, 2147483647), offset);
+                break;
+            // default: leave the silent fill in place.
+        }
     }
 
     /** How long a parsed clip runs, in ms — bytes over the byte rate. */

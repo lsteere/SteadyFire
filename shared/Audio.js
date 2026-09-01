@@ -314,62 +314,117 @@ export function parseAplayOutputs(stdout) {
 }
 
 /**
- * The lead-in pad an output needs before its first real sample, as raw PCM.
- *
- * ★ SOUND HARDWARE IS NOT READY WHEN ALSA ACCEPTS THE FIRST BYTE. An HDMI sink
- * negotiates its signal path and a USB speaker's amplifier un-mutes itself out
- * of idle; both take a fraction of a second, during which the samples handed to
- * them are simply lost. So the opening of the first sound after a device has
- * been quiet gets eaten — a chime that starts mid-tone, a sentence missing its
- * first syllable. Writing silence first spends that latency on nothing.
- *
- * ⚠ IT IS A PROPERTY OF THE OUTPUT, NOT OF THE SOUND — hence `start_silence_ms`
- * on the config's audio_devices entry, and hence this being asked at the moment
- * the device is opened rather than by whoever chose the file. Every path that
- * opens an output must ask, or the pad protects speech and not chimes, which is
- * exactly the state this function was extracted to end.
- *
- * ⚠ SILENCE IS NOT ALWAYS ZERO. WAV 8-bit PCM is UNSIGNED, so its silence is the
- * midpoint 0x80; a zero fill there is full-scale negative and the pad meant to
- * protect the sound becomes a click in front of it. Everything wider is signed
- * and silent at 0.
- *
- * Returns a spec rather than a buffer because this file is loaded by the client
- * too, where there is no Buffer. The caller allocates.
- *
- * @returns {{bytes: number, fill: number}} whole frames of silence, and the byte
- *          value that means silence in this format
- */
-/**
  * The pad a newly added output starts with, in ms.
  *
  * ★ A NEW SPEAKER STARTS PADDED, NOT BARE. Zero is what every scanned device
  * used to get, and zero is silently wrong on real hardware — the failure is a
  * clipped opening that a person has to notice, diagnose and then find a setting
  * for. The failure in the other direction is a sound that starts a beat late,
- * which is visible, harmless, and one field away from being tuned down. Both
- * outputs on the machine this was measured on wanted about this much.
+ * which is visible, harmless, and one field away from being tuned down.
+ *
+ * ⚠ MEASURED AT THIS LENGTH, with the lead-in tone below: the first word
+ * survives on hardware whose amplifier un-mutes out of standby. A quieter pad
+ * needed longer — noise at -35 dBFS took about 500ms to wake the same amplifier
+ * — but the tone trips its detector fast enough that 500ms is whole. Raising
+ * this would delay every announcement to buy margin nothing has asked for.
  *
  * It is only a STARTING point: the Audio Devices card edits it per device, and
  * an entry that already carries a value is never overwritten by it.
  */
 export const DEFAULT_START_SILENCE_MS = 500;
 
-export function silenceSpec({ sample_rate, channels = 1, bit_depth = 16, ms } = {}) {
-    const fill = Number(bit_depth) === 8 ? 0x80 : 0x00;
+// The lead-in tone. 35 Hz is below what a speaker of this size reproduces, so
+// the level can sit far above the detector's threshold and still be inaudible.
+// The fade is what keeps a tone this loud from arriving as a click.
+const _LEAD_IN_HZ      = 35;
+const _LEAD_IN_LEVEL   = 0.09;   // ≈ -21 dBFS
+const _LEAD_IN_FADE_MS = 80;
+
+/**
+ * The lead-in an output needs before its first real sample.
+ *
+ * ★ SOUND HARDWARE IS NOT READY WHEN ALSA ACCEPTS THE FIRST BYTE. An HDMI sink
+ * negotiates its signal path and a powered speaker's amplifier un-mutes itself
+ * out of idle; both take a fraction of a second, during which the samples handed
+ * to them are simply lost. So the opening of the first sound after a device has
+ * been quiet gets eaten — a chime that starts mid-tone, a sentence missing its
+ * first syllable.
+ *
+ * ★★ THE LEAD-IN IS NOT SILENCE, AND MUST NEVER BE PUT BACK TO SILENCE. It was
+ * silence for exactly as long as it took to test it properly, and it did not
+ * work: an amplifier with auto-standby cannot be woken by digital zeros, because
+ * zeros are indistinguishable from no stream at all. It sleeps through the whole
+ * pad and starts un-muting only when the first real sample arrives, so the words
+ * are lost exactly as before — just later. MEASURED on this machine, by ear,
+ * with the first word of a counting phrase as the probe:
+ *
+ *     2500ms of zeros ............... still clipped
+ *     noise at -50 dBFS ............. still clipped
+ *     noise at -42 dBFS ............. still clipped
+ *     noise at -38 dBFS ............. clean, but the hiss is audible
+ *     35 Hz tone at -21 dBFS ........ clean, and nothing is heard
+ *
+ * The detector answers to broadband ENERGY rather than to anything in the speech
+ * band, which is what makes the last row possible: a tone below the speaker's
+ * reproduction range carries far more energy than the noise floor that worked,
+ * and costs the listener nothing. Anything quieter stops waking the amplifier;
+ * anything in the audible band is heard before every announcement.
+ *
+ * ⚠ IT IS A PROPERTY OF THE OUTPUT, NOT OF THE SOUND — hence `start_silence_ms`
+ * on the config's audio_devices entry, and hence this being asked at the moment
+ * the device is opened rather than by whoever chose the file. Every path that
+ * opens an output must ask, or the lead-in protects speech and not chimes, which
+ * is exactly the state this function was extracted to end.
+ *
+ * Returns a spec rather than a buffer because this file is loaded by the client
+ * too, where there is no Buffer. The caller renders the samples.
+ *
+ * @returns {{frames: number, bytes: number, channels: number, bit_depth: number,
+ *            sample_rate: number, hz: number, level: number, fade_frames: number}}
+ */
+export function leadInSpec({ sample_rate, channels = 1, bit_depth = 16, ms } = {}) {
     const rate = Number(sample_rate);
     const chan = Number(channels);
     const bits = Number(bit_depth);
     const pad  = Number(ms);
+
+    const None_ = { frames: 0, bytes: 0, channels: 0, bit_depth: 0, sample_rate: 0,
+                    hz: _LEAD_IN_HZ, level: _LEAD_IN_LEVEL, fade_frames: 0 };
     if (![rate, chan, bits, pad].every(Number.isFinite)
         || pad <= 0 || rate <= 0 || chan <= 0 || bits <= 0) {
-        return { bytes: 0, fill };
+        return None_;
     }
+
     // Rounded up to a whole FRAME: a partial frame would shift every sample that
     // follows it across the channels, which is the same one-byte skew that makes
     // gained speech come out as static.
     const frames = Math.ceil(rate * pad / 1000);
-    return { bytes: frames * chan * Math.ceil(bits / 8), fill };
+    return {
+        frames,
+        bytes:       frames * chan * Math.ceil(bits / 8),
+        channels:    chan,
+        bit_depth:   bits,
+        sample_rate: rate,
+        hz:          _LEAD_IN_HZ,
+        level:       _LEAD_IN_LEVEL,
+        // Never more than half the pad, or a short lead-in would be fading in
+        // and out at once and never reach the level that does the waking.
+        fade_frames: Math.min(Math.floor(frames / 2),
+                              Math.ceil(rate * _LEAD_IN_FADE_MS / 1000)),
+    };
+}
+
+/**
+ * One frame of the lead-in, as a level in -1..1. Out of range answers 0, so a
+ * caller that miscounts writes silence rather than noise.
+ */
+export function leadInSample(i, Spec_) {
+    const { frames, fade_frames, hz, level, sample_rate } = Spec_ ?? {};
+    if (!frames || !sample_rate || i < 0 || i >= frames) return 0;
+    const fade = fade_frames > 0
+        ? Math.min(1, (i + 1) / fade_frames, (frames - i) / fade_frames)
+        : 1;
+    return level * fade * Math.sin(2 * Math.PI * hz * i / sample_rate);
 }
 
 /**
