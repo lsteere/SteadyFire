@@ -25,7 +25,7 @@ import { nodeCidOf, isOffline, removeBlockReason, STATUS_LABELS } from '../utils
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
 import { useUser }            from '../context/UserContext.js';
-import { SortIcon } from '../utils/Icons.jsx';
+import { SortIcon, DeviceIcon, GroupIcon, KitIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useFilterFlash } from '../hooks/useFilterFlash.js';
 import FilterButton from '../parts/filterButton.jsx';
 import { useT } from '../context/I18nContext.jsx';
@@ -48,6 +48,12 @@ const _GROUPS_SORT_KEY = 'auto_groups_sort';
 
 // The three tabs, in bar order. Also the render order of their grids.
 const _TABS = ['devices', 'groups', 'kits'];
+
+// The glyph each tab is known by elsewhere — the same three the device cards
+// badge a group and a kit with (cardDevice.jsx) and the same one the menu puts
+// beside Devices. A tab that names a thing and a card that shows one have to
+// agree on its picture, or the badge on the card is a fourth thing to learn.
+const _TAB_ICONS = { devices: DeviceIcon, groups: GroupIcon, kits: KitIcon };
 
 // The Status filter's buckets, in offer order. Labels come from STATUS_LABELS
 // so "Offline" here is the same word the card's Offline label uses — a second
@@ -545,19 +551,29 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     // Tab bar — shown on every render branch (mirrors the event-card tabs).
     function renderTabs() {
         return (
-            <div className="tab-bar">
-                <button
-                    className={`tab tab-lg ${view === 'devices' ? 'tab-active' : ''}`}
-                    onClick={() => setView('devices')}
-                >{t('devices.tab_devices')}</button>
-                <button
-                    className={`tab tab-lg ${view === 'groups' ? 'tab-active' : ''}`}
-                    onClick={() => setView('groups')}
-                >{t('devices.tab_groups')}</button>
-                <button
-                    className={`tab tab-lg ${view === 'kits' ? 'tab-active' : ''}`}
-                    onClick={() => setView('kits')}
-                >{t('devices.tab_kits')}</button>
+            <div className="tab-bar" role="tablist">
+                {_TABS.map(k => {
+                    const Icon = _TAB_ICONS[k];
+                    return (
+                        <button
+                            key={k}
+                            role="tab"
+                            aria-selected={view === k}
+                            className={`tab tab-lg ${view === k ? 'tab-active' : ''}`}
+                            onClick={() => setView(k)}
+                        >
+                            {/* A row inside the button, because .tab itself is a
+                                COLUMN — the service tabs on the device page stack
+                                a name over a caption in it. Without the wrapper
+                                the glyph lands above the word instead of beside
+                                it. */}
+                            <span className="row gap-xs">
+                                <Icon size={ICON_SIZE_SM} />
+                                {t(`devices.tab_${k}`)}
+                            </span>
+                        </button>
+                    );
+                })}
             </div>
         );
     }

@@ -3194,6 +3194,13 @@ textarea:focus { border-color: var(--accent); }
     font-weight: var(--font-weight-semibold);
 }
 
+/* A tab's glyph tracks the tab's own colour — muted while inactive, accent
+   while selected — instead of holding the brand default in all of them. An
+   icon that looks identical in every tab argues with the word beside it about
+   which tab is the current one. Set on the container, the way .btn-primary and
+   the stateful menu rows do it. */
+.tab { --icon-color: currentColor; }
+
 .tab-name {
     line-height: 1.2;
 }
