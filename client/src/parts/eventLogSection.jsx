@@ -40,7 +40,7 @@ import { formatAttributeValue } from '../utils/display.js';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import { PowerIcon, ForwardIcon, ChevyRightIcon, LogsIcon, UserActionIcon, ButtonIcon, TimerIcon, WatchIcon, ScheduleIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, FingerprintIcon, KeypadIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { PowerIcon, ForwardIcon, ChevyRightIcon, LogsIcon, UserActionIcon, ButtonIcon, TimerIcon, WatchIcon, ScheduleDoIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, FingerprintIcon, KeypadIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from '../pages/pageDeviceDetail.module.css';
 
 // How the door was opened, as a glyph. The server sends a neutral method token
@@ -107,7 +107,7 @@ const ORIGIN_META = {
     [ORIGIN.CURVE_FOLLOW]: { Icon: CurveIcon,      labelKey: 'detail.origin_curve_follow' },
     [ORIGIN.INDICATOR]:    { Icon: EnabledIcon,    labelKey: 'detail.origin_indicator' },
     [ORIGIN.WATCH]:        { Icon: WatchIcon,      labelKey: 'detail.origin_watch' },
-    [ORIGIN.SCHEDULE_DO]:  { Icon: ScheduleIcon,   labelKey: 'detail.origin_schedule_do' },
+    [ORIGIN.SCHEDULE_DO]:  { Icon: ScheduleDoIcon, labelKey: 'detail.origin_schedule_do' },
     [ORIGIN.MODE]:         { Icon: ModeIcon,       labelKey: 'detail.origin_mode' },
     [ORIGIN.DEVICE]:       { Icon: null,           labelKey: 'detail.origin_device' },
 };

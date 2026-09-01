@@ -297,6 +297,10 @@ export const KitIcon              = (props) => <Glyph d={_d('Group')} {...props}
 export const KIND_ICONS = { device: DeviceIcon, group: GroupIcon, kit: KitIcon };
 export const ActionIcon           = (props) => <Glyph d={_d('Clapperboard')} {...props} />;
 export const WatchIcon          = (props) => <Glyph d={_d('Eye')} {...props} />;
+// THE WHOLE OF TIME, all three kinds — the menu row that opens the Schedules
+// page, and nothing narrower. A Do has its own glyph below (SCHEDULE_ICONS): a
+// calendar-clock fits an Allow just as well, so using it for a Do says only
+// "something time-based" exactly where the kind is the point.
 export const ScheduleIcon         = (props) => <Glyph d={_d('CalendarClock')} {...props} />;
 export const CurveIcon            = (props) => <Glyph d={_d('Curve')} {...props} />;
 
@@ -308,10 +312,11 @@ export const CurveIcon            = (props) => <Glyph d={_d('Curve')} {...props}
 // curve everywhere else, including the event log's origin marks. A second
 // spline would be a second curve.
 //
-// ⚠ NOT what the event log marks a Do WITH. There, a schedule_do origin wears
-// ScheduleIcon (the calendar-clock) alongside the other origins, which is the
-// generic "a schedule did this". These two say WHICH KIND of schedule, a
-// distinction the origin list has never had to draw.
+// ★ THE WAND IS THE Do EVERYWHERE, not just on the tab: the event log's
+// schedule_do origin, the Controls lens's invoker rows, the behaviour count
+// pills, and a time-only watch's row glyph all read from here. The
+// calendar-clock they used to wear says "a schedule" — which is equally true of
+// an Allow, so it could not tell the two apart in the one place a reader has to.
 export const ScheduleDoIcon       = (props) => <Glyph d={_d('Wand')} {...props} />;
 export const ScheduleAllowIcon    = (props) => <Glyph d={_d('Handshake')} {...props} />;
 export const SCHEDULE_ICONS = { do: ScheduleDoIcon, allow: ScheduleAllowIcon, curve: CurveIcon };

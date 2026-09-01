@@ -33,12 +33,13 @@ import { useState } from 'react';
 import { subjectBehaviorCounts } from '../utils/behavior.js';
 import { serviceLabel } from '../utils/labels.js';
 import CollapseCard from './collapseCard.jsx';
-import { ChevyRightIcon, WatchIcon, ScheduleIcon, ActionIcon, ICON_SIZE } from '../utils/Icons.jsx';
+import { ChevyRightIcon, WatchIcon, ScheduleDoIcon, ActionIcon, ICON_SIZE } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 // The lens counts as icon + amber pill, each icon naming the KIND of thing
-// counted: WatchIcon = "when this changes" sources, ScheduleIcon = control that
-// a schedule drives, ActionIcon = the remaining routines that control it. A
+// counted: WatchIcon = "when this changes" sources, ScheduleDoIcon = control a
+// Do schedule drives (the count is exactly the routines a schedule_do watch
+// reaches — subjectBehaviorCounts), ActionIcon = the remaining routines that control it. A
 // category is shown only when non-zero; all zero renders nothing. Icons carry a
 // title tooltip in lieu of a text label.
 function CountPills({ watches, schedules, routines, t }) {
@@ -51,7 +52,7 @@ function CountPills({ watches, schedules, routines, t }) {
     return (
         <span className="row-inline gap-md shrink-0">
             {pill(<WatchIcon    size={ICON_SIZE} />, watches,   'behaviors.count_watches')}
-            {pill(<ScheduleIcon size={ICON_SIZE} />, schedules, 'behaviors.count_schedules')}
+            {pill(<ScheduleDoIcon size={ICON_SIZE} />, schedules, 'behaviors.count_schedules')}
             {pill(<ActionIcon   size={ICON_SIZE} />, routines,  'behaviors.count_routines')}
         </span>
     );

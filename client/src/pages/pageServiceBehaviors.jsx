@@ -117,7 +117,7 @@ import Page          from '../parts/page.jsx';
 import CollapseCard  from '../parts/collapseCard.jsx';
 import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
 import CurvePicker   from '../parts/curvePicker.jsx';
-import { AddIcon, EyeIcon, ScheduleIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, HandIcon, LockIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { AddIcon, EyeIcon, ScheduleDoIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, HandIcon, LockIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useUser }   from '../context/UserContext.js';
@@ -572,7 +572,7 @@ export default function ServiceBehaviorsPage({
             // not a fixed 'do', so a condition watch (e.g. one whose sources
             // were removed) opens Edit Watch, not Edit Schedule.
             ? { label: inv.record.name,
-                icon:  inv.schedule ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />,
+                icon:  inv.schedule ? <ScheduleDoIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />,
                 onClick: () => onOpenWatchEdit({ watch: inv.record, presetSource, intent: inv.schedule ? 'do' : 'condition', controlTarget }),
                 disabled: inv.record.enabled === 0 }
             : inv.kind === 'mode'
@@ -742,7 +742,7 @@ export default function ServiceBehaviorsPage({
                                         presetSource: gc ? { cluster_group_cid: gc } : presetSource,
                                         intent: 'condition',
                                     }),
-                                    { icon: watchFireMode(watch) === 'schedule_do' ? <ScheduleIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true, disabled: watch.enabled === 0 },
+                                    { icon: watchFireMode(watch) === 'schedule_do' ? <ScheduleDoIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true, disabled: watch.enabled === 0 },
                                 ))}
                                 {routineChildren(rs, `blk-${key}`)}
                             </div>

@@ -7,7 +7,7 @@
 // Shared device-related components used across multiple pages.
 
 import { useState } from 'react';
-import { getServiceIcon, getEndpointIcon, serviceImageKey, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleIcon, KIND_ICONS, ICON_SIZE_XS } from '../utils/Icons.jsx';
+import { getServiceIcon, getEndpointIcon, serviceImageKey, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleDoIcon, KIND_ICONS, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
 import { primaryAttrText, isHotValue } from '../utils/display.js';
@@ -196,13 +196,14 @@ export function ServiceOptionLabel({ image_key, label, isGroup = false }) {
 
 // getWatchIcon — resolve the device-type image for a watch in a row or picker.
 // Returns: the type image of the watch's first device source (group badge for
-// group sources), or a schedule glyph for time-only watches. Builds through the
+// group sources), or the Do glyph for time-only watches — a watch with no
+// device source IS a Do schedule, which is narrower than "a schedule". Builds through the
 // shared deviceOrGroupOption so row and picker never diverge. Accepts optional
 // serviceImageByEp (endpoint_cid → resolved image key) to avoid re-deriving from
 // devices; both maps hold serviceImageKey values, not bare type keys.
 export function getWatchIcon(watch, groupImageByCid, serviceImageByEp) {
     const src = (watch?.sources || []).find(s => s.target_cid);
-    if (!src) return <ScheduleIcon />;
+    if (!src) return <ScheduleDoIcon />;
     if (src.target_type === 'group') {
         const group_cid = baseCid(src.target_cid);
         return deviceOrGroupOption({ is_group: true, cluster_group_cid: group_cid, name: '',
