@@ -16,8 +16,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { SaveIcon, CurveIcon } from '../utils/Icons.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
-import { AutoField } from '../parts/autoNameFields.jsx';
-import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
+import AutoTextarea from '../parts/autoTextarea.jsx';
 import CurveEditor  from '../parts/curveEditor.jsx';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import { specValid } from '../parts/timeSpec.js';
@@ -38,9 +37,11 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
     const curve_cid = initialCurve?.curve_cid ?? null;
 
     const [nameValue, setNameValue] = useState(initialCurve?.name ?? '');
-    // Handed to the server on a new curve — see the Allow editor: the marker
-    // alone IS auto, and only the description is ever the server's here.
-    const [descValue, setDescValue] = useState(initialCurve?.description ?? AUTO_NAME_PREFIX);
+    // ★ NO AUTO TOGGLE, deliberately — nothing derives a curve's description.
+    // The points below already say what the curve does, on this page and on its
+    // card, in the user's own clock format; a server sentence would be those
+    // same facts again. This field is for what the points cannot say.
+    const [descValue, setDescValue] = useState(initialCurve?.description ?? '');
     const [rows,      setRows]      = useState(initialCurve?.rows ?? []);
     const [saving,    setSaving]    = useState(false);
     const [saveError, setSaveError] = useState(null);
@@ -61,7 +62,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
     // ── Dirty tracking + unsaved-changes guard ────────────────────────────────
     // The curve arrives fully in initialCurve (no async load), so the baseline
     // signature is captured once at mount.
-    const loadedSig = useRef(curveSig(initialCurve?.name, initialCurve?.description ?? AUTO_NAME_PREFIX, initialCurve?.rows));
+    const loadedSig = useRef(curveSig(initialCurve?.name, initialCurve?.description ?? '', initialCurve?.rows));
     const isDirty = open && curveSig(nameValue, descValue, rows) !== loadedSig.current;
 
 
@@ -128,17 +129,14 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                                 </div>
                             </div>
                         </div>
-                        {/* Written from the points below unless taken back — see
-                            the Allow editor, same control, same meaning. */}
-                        <AutoField
-                            label={t('common.description_optional')}
-                            value={descValue}
-                            onChange={setDescValue}
-                            placeholder={t('common.description_placeholder')}
-                            autoPlaceholder={t('common.description_auto_placeholder')}
-                            field="description"
-                            multiline
-                        />
+                        <div className="field">
+                            <label className="font-sm dim">{t('common.description_optional')}</label>
+                            <AutoTextarea
+                                value={descValue}
+                                onChange={e => setDescValue(e.target.value)}
+                                placeholder={t('curveedit.description_placeholder')}
+                            />
+                        </div>
                     </div>
 
                     <div className="separator-line">

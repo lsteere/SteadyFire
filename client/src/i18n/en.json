@@ -47,6 +47,7 @@
   "curveedit.name_label": "Name",
   "curveedit.delete": "Delete Time-Curve",
   "curveedit.name_placeholder": "e.g. Evening Dim",
+  "curveedit.description_placeholder": "e.g. Kitchen counters — bright for cooking",
   "curveedit.hint": "Brightness (percent) by time of day. The last time of day carries over until the first; 0% means off.",
   "curveedit.need_name": "Give the time-curve a name.",
   "curveedit.need_row": "Add at least one time.",

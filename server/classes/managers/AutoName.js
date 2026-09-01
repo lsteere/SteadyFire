@@ -89,7 +89,6 @@ const REFRESH_AFTER = new Set([
     COMMANDS.WATCH_SOURCE_ADD, COMMANDS.WATCH_SOURCE_DELETE, COMMANDS.WATCH_SOURCE_REORDER,
     COMMANDS.ROUTINE_CREATE, COMMANDS.ROUTINE_UPDATE, COMMANDS.ROUTINE_DELETE,
     COMMANDS.SCHEDULE_ALLOW_CREATE, COMMANDS.SCHEDULE_ALLOW_UPDATE,
-    COMMANDS.CURVE_CREATE, COMMANDS.CURVE_UPDATE,
     // A service is named by the same rename that can UNname it — handing the
     // field back to the server is a rename to blank, and the sweep is what
     // fills it in.
@@ -142,7 +141,6 @@ export class AutoName {
         this._registerDevice();
         this._registerService();
         this._registerScheduleAllow();
-        this._registerCurve();
     }
 
     // ------------------------------------------------------------------
@@ -773,20 +771,31 @@ export class AutoName {
     }
 
     // ------------------------------------------------------------------
-    // ALLOW SCHEDULE  /  TIME-CURVE
+    // ALLOW SCHEDULE
     // ------------------------------------------------------------------
     // ★★ DESCRIPTION ONLY, AND THAT IS THE WHOLE POINT. `fields` names the
     // columns the server may write, so leaving 'name' out of it is how a record
-    // says "my name is the user's". Both of these are met in a PICKLIST — a
-    // watch reaches for an Allow by name, a service reaches for a curve by name
-    // — and a name derived from segments or sun anchors is a sentence, which is
-    // the one thing a picklist row cannot be. The description is the half that
-    // can afford the length, and it is the half nobody wants to type twice after
-    // moving a time by ten minutes.
+    // says "my name is the user's". An Allow is met in a PICKLIST — a watch
+    // reaches for one by name — and a name derived from five segments is a
+    // sentence, which is the one thing a picklist row cannot be. The description
+    // is the half that can afford the length, and the half nobody wants to
+    // retype after moving a time by ten minutes.
     //
-    // Neither quotes another record's name, with one exception — a holiday
-    // segment names its holiday — so nothing outside the record itself can make
-    // these stale except a holiday rename, which REFRESH_AFTER covers.
+    // ★★ A TIME-CURVE DELIBERATELY HAS NO DERIVER, and the reason is worth
+    // keeping: a curve is NOTHING BUT its points, and every surface that shows a
+    // curve already draws them — cardCurve renders them through specLabel, in
+    // the user's own 12/24-hour setting, live. A derived sentence there is the
+    // same three facts a second time, in English, going stale between saves. Its
+    // description column (migration 2082) holds what the points cannot say: a
+    // note the person writes. The lesson generalises — a record earns a deriver
+    // only where its own surfaces do not already state what the deriver would.
+    //
+    // An Allow escapes that test because its card summarises a COUNT ("2 time
+    // frames · 1 special date"), which is not what the description says.
+    //
+    // It quotes no other record's name, with one exception — a holiday segment
+    // names its holiday — so nothing outside the record can make it stale except
+    // a holiday rename, which REFRESH_AFTER covers.
 
     _registerScheduleAllow() {
         this._DERIVERS[ENTITY.SCHEDULE_ALLOW] = {
@@ -802,37 +811,6 @@ export class AutoName {
         const schedule = await this.App.ScheduleAllow?.getById?.(schedule_allow_cid);
         const parts = (schedule?.segments ?? []).map(seg => _segmentWords(seg)).filter(Boolean);
         return { description: parts.length ? parts.join('; ') : null };
-    }
-
-    _registerCurve() {
-        this._DERIVERS[ENTITY.CURVE] = {
-            table:  'curve',
-            key:    'curve_cid',
-            fields: ['description'],
-            derive: (cid) => this._deriveCurve(cid),
-        };
-    }
-
-    /** "0% at sunrise+15m, 100% at 10:30, 50% at sunset" */
-    async _deriveCurve(curve_cid) {
-        // The in-memory map, not the row: Curve holds the parsed rows and is the
-        // authority the follower reads, so describing from anywhere else would
-        // be describing a second copy.
-        const curve = this.App.Curve?.getById?.(curve_cid);
-        const rows  = curve?.rows ?? [];
-        if (rows.length === 0) return { description: null };
-
-        const words = rows.map(r =>
-            `${_curveValueWords(r.value, curve.value_type)} at ${_specWords(r.from) ?? '?'}`);
-
-        // A curve is a handful of points, but nothing stops it being thirty, and
-        // a description is read in a card-width line. Past a few, the shape is
-        // the first ones plus how many more there are.
-        return {
-            description: words.length > _CURVE_POINTS_SHOWN
-                ? `${words.slice(0, _CURVE_POINTS_SHOWN).join(', ')}, +${words.length - _CURVE_POINTS_SHOWN} more`
-                : words.join(', '),
-        };
     }
 }
 
@@ -854,10 +832,6 @@ function _toWords(str) {
         .replace(/^(.)/, s => s.toUpperCase());
 }
 
-// How many of a curve's points a description spells out before it counts the
-// rest instead.
-const _CURVE_POINTS_SHOWN = 5;
-
 const _DAY_ABBR   = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const _MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
                      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -865,11 +839,10 @@ const _MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
 /**
  * One time anchor as text: "20:00", "sunrise", "sunset−30m".
  *
- * The same three shapes serve an Allow segment's ends and a curve point's start
- * — they are one spec kind stored in two tables — so one reader describes both.
- * Null (an Allow's "no start" / "no end") is the CALLER's to name, because the
- * two callers name it differently: a missing end of a window is midnight, a
- * missing curve anchor is a broken row.
+ * A curve point stores the same three shapes, which is why this reads a `type`
+ * rather than an Allow's idea of one — but only the Allow deriver calls it (see
+ * the section header for why a curve has none). Null is the caller's to name: a
+ * window's missing end is midnight, not an error.
  */
 function _specWords(spec) {
     if (!spec) return null;
@@ -932,9 +905,4 @@ function _segmentWords(seg) {
     // "to" rather than a dash: an end can be "sunset−30m", and a dash between
     // two anchors that already carry signs is unreadable.
     return `${when}, ${from} to ${to}`;
-}
-
-/** A curve point's value, in the unit its curve is dialled in. */
-function _curveValueWords(value, value_type) {
-    return value_type === 'level_percent' ? `${value}%` : String(value);
 }
