@@ -2032,7 +2032,13 @@ header h1 {
 /* On/off — pegged to the BOTTOM-RIGHT corner of the card, out of the flow, so
    it stays put however many lines the text runs to. Its column is the full
    height of the card row (the icon column sets that), so bottom:0 is the card's
-   bottom edge. */
+   bottom edge.
+
+   ★ It also carries .icon-slot, which is what puts it on the SAME vertical line
+   as the favorite star floated above it. right:0 aligns the two boxes' EDGES,
+   and edges are not what the eye reads on a column of round glyphs — the toggle
+   keeps the full icon rung while the star runs one down, so equal edges left
+   their centres apart. The shared slot is one fixed width both centre inside. */
 .card-flow-power {
     position: absolute;
     right: 0;

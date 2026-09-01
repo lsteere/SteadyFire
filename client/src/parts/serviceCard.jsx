@@ -168,9 +168,14 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                     </div>
                 )}
 
+                {/* The toggle sits in the SAME fixed .icon-slot as the favorite/drag
+                    icons above it, so the two are centered on one vertical line. The
+                    glyphs differ in width (the toggle keeps the full rung, the star
+                    runs one down), so pegging the button's own edge to the card's
+                    left it half a rung off the star it lines up under. */}
                 {hasPower && (
                     <button
-                        className="btn-bare card-flow-power"
+                        className="btn-bare icon-slot card-flow-power"
                         title={isOn ? t('device.turn_off') : t('device.turn_on')}
                         onClick={e => { e.stopPropagation(); send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: onOffAttr.cluster_cid, command: 'Toggle' }).catch(() => {}); }}
                     >
