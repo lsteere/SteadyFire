@@ -744,22 +744,16 @@ export default function ServiceDetailPage({
             className="drawer-container--fullscreen"
             data-severity={sevLevel || undefined}
         >
+            {/* ★ NO STAR IN THIS HEADER. It carried the DEVICE favorite, twinned
+                with the SERVICE star in the action row below — two identical
+                glyphs on one page answering two different questions, which no
+                amount of placement or labelling fixes. Device-level favorites
+                are retired (migration 2081); the service star below is the only
+                one this page has. A group or kit keeps its container star, but
+                that lives on pageContainerDetail, not here. */}
             <Header
                 title={headerType}
                 onClose={onClose}
-                // The DEVICE favorite. Exclusive with its services' stars — the
-                // two are alternative representations of the same hardware, so
-                // Home must not show both. Its twin is the SERVICE star in the
-                // action row below, which excludes this one in return.
-                actions={device
-                    ? <FavoriteButton
-                          cid={device.device_cid}
-                          favorites={favorites}
-                          onToggle={onToggleFavorite && (cid => onToggleFavorite(cid, {
-                              exclusiveWith: (device.services || []).map(s => s.endpoint_cid),
-                          }))}
-                      />
-                    : undefined}
             />
 
             {loading && <p className="status-loading">Loading…</p>}
@@ -1116,11 +1110,10 @@ export default function ServiceDetailPage({
 
 
                 {/* Action row: Favorite · Offline status (centered) · Timer · Power.
-                    The DEVICE favorite lives in the page header; this one is the
-                    SERVICE favorite, keyed to the service the page is scoped to
-                    and mutually exclusive with it — the same pair the card draws
-                    (device star in the header, service star on the row), in the
-                    same relationship.
+                    THE page's only star, keyed to the service the page is scoped
+                    to. It had a twin in the page header holding the whole-device
+                    favorite; that granularity is retired (migration 2081) and the
+                    header star with it, so this one no longer excludes anything.
 
                     ★ margin-auto, not space-between. The row is flex-end so the
                     timer/power group stays right; pushing the star left with
@@ -1137,7 +1130,7 @@ export default function ServiceDetailPage({
                             <FavoriteButton
                                 cid={targetService.endpoint_cid}
                                 favorites={favorites}
-                                onToggle={cid => onToggleFavorite(cid, { exclusiveWith: [device.device_cid] })}
+                                onToggle={cid => onToggleFavorite(cid)}
                             />
                         </span>
                     )}

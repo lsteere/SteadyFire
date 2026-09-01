@@ -336,8 +336,14 @@ export const CID_REFERENCES = Object.freeze([
       note: 'membership of a removed kit' },
 
     // ---- user state -------------------------------------------------------
+    // ★ `endpoint`, not `device`. A real device's favorite is stored at SERVICE
+    // granularity (migration 2081) — and before that migration this list was
+    // simply WRONG: service favorites were already reachable, resolved to the
+    // `endpoint` authority, and were therefore never swept, so one pointing at
+    // a removed service survived forever. Retiring device favorites is what
+    // makes the omission load-bearing rather than latent.
     { table: 'user_favorites', column: 'cid', keys: ['user_id', 'cid'],
-      policy: 'delete',   accepts: ['device', 'group', 'kit', 'routine'],
+      policy: 'delete',   accepts: ['endpoint', 'group', 'kit', 'routine'],
       used_by: false,     // one person's bookmark — it neither drives nor reads
       note: 'favorite pointing at something removed' },
 

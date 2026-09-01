@@ -138,7 +138,6 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     // collective on/off — groups' is deferred, and a kit is a viewport rather
     // than a controllable unit — so power lives on the service rows either way.
     const isMemberContainer = device.is_group || device.is_kit;
-    const serviceEpCids = services.map(s => s.svc.endpoint_cid);
 
     // ── Gesture wiring (see the block above the component) ──────────────────
     // ⚠ ROWS ONLY — the header reads none of this. One `gestures` variable used
@@ -165,8 +164,10 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
         open:      svc.enabled === 0,
     } : null;
 
-    // With one service, the row-level star and slide are choices with no
-    // consequence — see the ★ in the block above.
+    // With one service, the row-level SLIDE is a choice with no consequence —
+    // see the ★ in the block above. (This once covered the row-level star too;
+    // it no longer can. The star is per-service and the device has none of its
+    // own, so a lone service's star is the only one there is.)
     //
     // ⚠ AND THAT INCLUDES A BRIDGED CHILD, which used to be excepted here on the
     // grounds that the row is the only place its out-of-service flag can live.
@@ -206,13 +207,17 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     // grabbable end to end too. Children keep their own taps — SwipeRow's
     // capture-phase guard is what stops an armed release from firing them.
     const rowsLive = showRowSwipe && !!rowGestures?.onToggleService;
-    const showRowStar  = !isMemberContainer && !soleService && !!onToggleFavorite;
+    // ★ NOT gated on !soleService any more. It used to be, because a lone
+    // service's star and the device's were interchangeable — but the DEVICE
+    // star is gone (migration 2081), so gating here would leave a one-service
+    // device with no way to be favourited at all.
+    const showRowStar  = !isMemberContainer && !!onToggleFavorite;
 
     // serviceCid → render ONE service of this device as a STANDALONE card: the
     // service shown outside its native device container (a per-service favorite
     // on Home, a SET member, …) — the service's own label dressed with the
-    // parent device's location/badges, its star keyed to the service and
-    // mutually exclusive with the whole-device favorite.
+    // parent device's location/badges, its star keyed to the service — which is
+    // the only granularity a real device has (migration 2081).
     //
     // ⚠ NOT THE SINGLE-VS-MULTI FORK. This is a service deliberately pulled OUT
     // of its device by something that asked for it that way, which is a
@@ -231,7 +236,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                 online={serviceOnline(device, svc)}
                 send={send}
                 onOpen={onOpenService ? () => onOpenService(svc) : null}
-                favorite={onToggleFavorite ? { cid: svc.endpoint_cid, favorites, onToggle: onToggleFavorite, exclusiveWith: [device.device_cid] } : null}
+                favorite={onToggleFavorite ? { cid: svc.endpoint_cid, favorites, onToggle: onToggleFavorite } : null}
                 standalone={{
                     label: serviceLabel(svc),
                     locationName,
@@ -305,15 +310,18 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     <div className="card-flow-text">
                         {/* Badges sit on the header's top row, inline with the favorite,
                             so a wrapping device title can't drag them onto a second line. */}
-                        {(onToggleFavorite || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.battery != null)) && (
+                        {((isMemberContainer && onToggleFavorite) || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.battery != null)) && (
                             <div className="row-actions card-flow-actions">
                                 <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} wifiRssi={device.wifi_rssi} battery={device.battery} online={online} />
-                                {onToggleFavorite && (
+                                {isMemberContainer && onToggleFavorite && (
                                     <span className="icon-slot">
-                                        {/* Whole-device favorite — mutually exclusive with its
-                                            services' favorites. Groups/kits have no per-service
-                                            stars, so nothing to exclude. */}
-                                        <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={() => onToggleFavorite(device.device_cid, { exclusiveWith: isMemberContainer ? [] : serviceEpCids })} />
+                                        {/* CONTAINER star only — a group or kit is favourited as
+                                            a whole, and its rows are foreign members that carry
+                                            no stars of their own, so nothing collides.
+                                            ★ A REAL DEVICE HAS NO HEADER STAR. Its star lives on
+                                            the service row, one per service. Two identical glyphs
+                                            on one card cannot answer two questions; see 2081. */}
+                                        <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={() => onToggleFavorite(device.device_cid)} />
                                     </span>
                                 )}
                                 {dragHandle && (
@@ -341,8 +349,8 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     render in STANDALONE format with their OWN parent-device
                     chrome (per-member label / location / badges / online). A
                     DEVICE is native to its services, so those stay embedded
-                    leaves (and carry per-service stars once there is more than
-                    one service for a star to distinguish). */}
+                    leaves — each carrying its OWN star, at every service count.
+                    The device header has none to compete with. */}
                 <div>
                     {services.map(({ svc, primaryAttr, onOffAttr, levelAttr }, i) => {
                       const rowSwipe = showRowSwipe ? serviceSwipe(svc) : null;
@@ -377,7 +385,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                                 deviceOnline={online}
                                 send={send}
                                 onOpen={onOpenService ? () => onOpenService(svc) : null}
-                                favorite={showRowStar ? { cid: svc.endpoint_cid, favorites, onToggle: onToggleFavorite, exclusiveWith: [device.device_cid] } : null}
+                                favorite={showRowStar ? { cid: svc.endpoint_cid, favorites, onToggle: onToggleFavorite } : null}
                                 standalone={isMemberContainer ? {
                                     label:        serviceLabel(svc),
                                     locationName: locationPathFull(svc.location_id, locations) || null,

@@ -222,11 +222,13 @@ export default function HomePage({
     // greys/colours by tier rather than disappearing (offline is exactly when
     // you want to see it).
     //
-    // Favorites coexist at device/group OR service granularity, so each home
-    // entry is { favCid, device, serviceCid? }: a whole-device/group card, or a
-    // single service rendered standalone. A device favorited as a whole and as
-    // individual services is mutually exclusive (enforced on toggle), but the
-    // else-branch keeps them from double-listing regardless.
+    // Each home entry is { favCid, device, serviceCid? }: a whole-container card
+    // (group / kit, favorited at device_cid) or a single service rendered
+    // standalone. A REAL DEVICE only ever reaches the else-branch now — device
+    // favorites are retired (migration 2081), so `favorites.has(d.device_cid)`
+    // can only be true for a container. The branch is kept as-is rather than
+    // narrowed to `is_group || is_kit`: it already reads "whatever was favorited
+    // at container level", which stays correct however containers grow.
     const favDevices = useMemo(() => {
         const entries = [];
         (devices || []).forEach(d => {

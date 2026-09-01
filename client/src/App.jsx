@@ -230,11 +230,17 @@ export default function App() {
         updateSetting('theme', theme === 'dark' ? 'light' : 'dark').catch(() => {});
     }
 
-    // Favorites coexist at device/group OR service (endpoint_cid) granularity.
-    // A device and its services are alternative representations, so favoriting
-    // one clears the others via `exclusiveWith` (favoriting a service drops the
-    // parent device favorite; favoriting the whole device drops its services').
-    async function toggleFavorite(cid, { exclusiveWith = [] } = {}) {
+    // Favorites are held at SERVICE (endpoint_cid) granularity for a real
+    // device, and at container granularity for a group or kit — never both for
+    // one thing, so a toggle is now a plain add or remove.
+    //
+    // ★ This used to take an `exclusiveWith` list and clear the other
+    // representation of the same hardware, because a device and its services
+    // could each be favorited and Home must not draw both. Device-level
+    // favorites are retired (migration 2081), which removed the only pair that
+    // could ever collide — and with it the cascade, its rollback and the
+    // follow-up removes. Nothing calls it with a second argument any more.
+    async function toggleFavorite(cid) {
         if (!user) return;
         const user_id = user.user_id;
         if (favorites.has(cid)) {
@@ -245,14 +251,12 @@ export default function App() {
                 setFavoritesOrder(prev => [...prev, cid]);
             });
         } else {
-            const drop = exclusiveWith.filter(c => favorites.has(c));
-            setFavorites(prev => { const next = new Set(prev); drop.forEach(c => next.delete(c)); next.add(cid); return next; });
-            setFavoritesOrder(prev => [...prev.filter(c => !drop.includes(c)), cid]);
+            setFavorites(prev => new Set([...prev, cid]));
+            setFavoritesOrder(prev => [...prev, cid]);
             await send(COMMANDS.FAVORITE_ADD, { user_id, cid }).catch(() => {
-                setFavorites(prev => { const next = new Set(prev); next.delete(cid); drop.forEach(c => next.add(c)); return next; }); // rollback
-                setFavoritesOrder(prev => [...prev.filter(c => c !== cid), ...drop]);
+                setFavorites(prev => { const next = new Set(prev); next.delete(cid); return next; }); // rollback
+                setFavoritesOrder(prev => prev.filter(c => c !== cid));
             });
-            for (const c of drop) send(COMMANDS.FAVORITE_REMOVE, { user_id, cid: c }).catch(() => {});
         }
     }
 

@@ -28,9 +28,9 @@
 //     devices, so the member is the only thing that can say WHICH one is down.
 //
 //   The favorite star is a first-class `favorite` prop ({cid, favorites,
-//   onToggle, exclusiveWith}) that works in BOTH modes — favoriting is
-//   per-service, so an embedded leaf in a multi-service device gets its own
-//   star keyed by its endpoint_cid.
+//   onToggle}) that works in BOTH modes — favoriting is per-service, and since
+//   migration 2081 it is the ONLY granularity a real device offers, so every
+//   embedded leaf gets its own star keyed by its endpoint_cid.
 //
 //   <ServiceCard svc primaryAttr onOffAttr levelAttr online send onOpen favorite />
 //
@@ -143,7 +143,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                         {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} repeaterRole={sa.repeaterRole} wifiRssi={sa.wifiRssi} battery={sa.battery} online={online} />}
                         {favorite && (
                             <span className="icon-slot">
-                                <FavoriteButton cid={favorite.cid} favorites={favorite.favorites} onToggle={() => favorite.onToggle(favorite.cid, { exclusiveWith: favorite.exclusiveWith })} />
+                                <FavoriteButton cid={favorite.cid} favorites={favorite.favorites} onToggle={() => favorite.onToggle(favorite.cid)} />
                             </span>
                         )}
                         {handle && (
