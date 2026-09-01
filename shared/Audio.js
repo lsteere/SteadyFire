@@ -333,10 +333,13 @@ export function parseAplayOutputs(stdout) {
  */
 export const DEFAULT_START_SILENCE_MS = 500;
 
-// The lead-in tone. 35 Hz is below what a speaker of this size reproduces, so
-// the level can sit far above the detector's threshold and still be inaudible.
-// The fade is what keeps a tone this loud from arriving as a click.
-const _LEAD_IN_HZ      = 35;
+// The lead-in tone. 10 Hz is below what ANY driver reproduces — not merely below
+// this speaker's range — so the level can sit far above the detector's threshold
+// and still be inaudible. The fade keeps a tone this loud from arriving as a
+// click. ⚠ Do not lower the level to match the frequency: the detector watches
+// the electrical signal, and everything ahead of it is AC-coupled, so a tone
+// this low reaches it already attenuated by the output capacitors.
+const _LEAD_IN_HZ      = 10;
 const _LEAD_IN_LEVEL   = 0.09;   // ≈ -21 dBFS
 const _LEAD_IN_FADE_MS = 80;
 
@@ -363,12 +366,19 @@ const _LEAD_IN_FADE_MS = 80;
  *     noise at -42 dBFS ............. still clipped
  *     noise at -38 dBFS ............. clean, but the hiss is audible
  *     35 Hz tone at -21 dBFS ........ clean, and nothing is heard
+ *     10 Hz tone at -21 dBFS ........ clean, and nothing is heard
  *
  * The detector answers to broadband ENERGY rather than to anything in the speech
- * band, which is what makes the last row possible: a tone below the speaker's
+ * band, which is what makes the last rows possible: a tone below the speaker's
  * reproduction range carries far more energy than the noise floor that worked,
  * and costs the listener nothing. Anything quieter stops waking the amplifier;
  * anything in the audible band is heard before every announcement.
+ *
+ * ★ 10 Hz WAS VERIFIED ON BOTH CHAINS — a USB dongle into a powered speaker, and
+ * an HDMI display — which are different mechanisms with the same cure: one is an
+ * amplifier leaving standby, the other a sink negotiating its signal path, and
+ * both need SIGNAL rather than time. It is preferred over 35 Hz because no driver
+ * reproduces it at any volume, so it cannot become audible on better speakers.
  *
  * ⚠ IT IS A PROPERTY OF THE OUTPUT, NOT OF THE SOUND — hence `start_silence_ms`
  * on the config's audio_devices entry, and hence this being asked at the moment
