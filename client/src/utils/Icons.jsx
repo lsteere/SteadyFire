@@ -284,6 +284,15 @@ export const BeginningIcon        = (props) => <Glyph d={_d('ArrowLeftToLine')} 
 export const DeviceIcon           = (props) => <Glyph d={_d('Device')} {...props} />;
 export const GroupIcon            = (props) => <Glyph d={_d('LayoutGrid')} {...props} />;
 export const KitIcon              = (props) => <Glyph d={_d('Group')} {...props} />;
+
+// The three kinds this product sorts everything it controls into, and the glyph
+// each one is known by. ONE registry because the same three kinds are named in
+// three places — the tabs on the Devices page, the badge on a card, the hero on
+// a detail page — and a kind wearing one picture in a tab and another in a hero
+// is two kinds to whoever is reading. Keyed by the kind's own word; the test
+// that reads it off a device POJO lives with the other device-shaped
+// presentation, in deviceComponents.jsx.
+export const KIND_ICONS = { device: DeviceIcon, group: GroupIcon, kit: KitIcon };
 export const ActionIcon           = (props) => <Glyph d={_d('Clapperboard')} {...props} />;
 export const WatchIcon          = (props) => <Glyph d={_d('Eye')} {...props} />;
 export const ScheduleIcon         = (props) => <Glyph d={_d('CalendarClock')} {...props} />;

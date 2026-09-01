@@ -20,7 +20,7 @@ import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColor
 import { deviceLabel, serviceLabel } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel } from '../utils/helpers.js';
-import { EndpointIcon, DeviceBadges, ServiceArtwork } from '../parts/deviceComponents.jsx';
+import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon } from '../parts/deviceComponents.jsx';
 import Header                          from '../parts/header.jsx';
 import BottomSheet, { ADD_LOCATION, locationOptions }  from '../parts/bottomSheet.jsx';
 import Sheet                           from '../parts/sheet.jsx';
@@ -763,6 +763,7 @@ export default function ServiceDetailPage({
 
                 <PageHero
                     label={displayLabel}
+                    titleIcon={<DeviceKindIcon device={device} />}
                     editable={!!device && canRun(user, COMMANDS.DEVICE_UPDATE)}
                     // A device names itself from its hardware identity now, so it
                     // carries the same Auto toggle its services do. A group has no

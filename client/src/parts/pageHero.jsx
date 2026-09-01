@@ -26,6 +26,13 @@
 //                  same control _autoNameFields.jsx draws, because a service is
 //                  named from its hero and a watch from a form field, and one
 //                  meaning cannot have two buttons.
+//   titleIcon    — a glyph naming the KIND of thing this page is about (device,
+//                  group, kit). Same slot name and same shape as collapseCard's,
+//                  because "what marks this thing's name" is one question and it
+//                  should not be answered by a differently-named prop per host.
+//                  Rendered while editing too: it is a property of the thing,
+//                  not of the name, and pulling it out mid-rename shifts the row
+//                  under the cursor.
 //   actions      — optional trailing content (e.g. a favorite star)
 
 import NameInput from './nameInput.jsx';
@@ -61,9 +68,10 @@ function HeroNameEditor({ value, onChange, onCommit, onCancel, showEditControls,
     );
 }
 
-export default function PageHero({ label, editable = false, editing = false, value, onChange, onStartEdit, onCommit, onCancel, showEditControls = true, autoName = false, actions }) {
+export default function PageHero({ label, editable = false, editing = false, value, onChange, onStartEdit, onCommit, onCancel, showEditControls = true, autoName = false, titleIcon, actions }) {
     return (
         <div className="page-hero">
+            {titleIcon}
             {editing ? (
                 <HeroNameEditor
                     value={value} onChange={onChange} onCommit={onCommit} onCancel={onCancel}

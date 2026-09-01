@@ -25,7 +25,7 @@ import { nodeCidOf, isOffline, removeBlockReason, STATUS_LABELS } from '../utils
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
 import { useUser }            from '../context/UserContext.js';
-import { SortIcon, DeviceIcon, GroupIcon, KitIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { SortIcon, KIND_ICONS, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useFilterFlash } from '../hooks/useFilterFlash.js';
 import FilterButton from '../parts/filterButton.jsx';
 import { useT } from '../context/I18nContext.jsx';
@@ -49,11 +49,11 @@ const _GROUPS_SORT_KEY = 'auto_groups_sort';
 // The three tabs, in bar order. Also the render order of their grids.
 const _TABS = ['devices', 'groups', 'kits'];
 
-// The glyph each tab is known by elsewhere — the same three the device cards
-// badge a group and a kit with (cardDevice.jsx) and the same one the menu puts
-// beside Devices. A tab that names a thing and a card that shows one have to
-// agree on its picture, or the badge on the card is a fourth thing to learn.
-const _TAB_ICONS = { devices: DeviceIcon, groups: GroupIcon, kits: KitIcon };
+// The glyph each tab is known by elsewhere — read off KIND_ICONS, the registry
+// the card badges and the detail-page heroes read too. A tab that names a thing
+// and a card that shows one have to agree on its picture, or the badge on the
+// card is a fourth thing to learn.
+const _TAB_ICONS = { devices: KIND_ICONS.device, groups: KIND_ICONS.group, kits: KIND_ICONS.kit };
 
 // The Status filter's buckets, in offer order. Labels come from STATUS_LABELS
 // so "Offline" here is the same word the card's Offline label uses — a second

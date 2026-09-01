@@ -37,7 +37,7 @@ import BehaviorsSection from '../parts/behaviorsSection.jsx';
 import { TelemetrySection } from '../parts/telemetryChart.jsx';
 import EventLogSection from '../parts/eventLogSection.jsx';
 import { AddIcon, DragIcon, SaveIcon, FavoriteButton, serviceImageKey } from '../utils/Icons.jsx';
-import { ServiceOptionIcon } from '../parts/deviceComponents.jsx';
+import { ServiceOptionIcon, DeviceKindIcon } from '../parts/deviceComponents.jsx';
 
 export default function ContainerDetailPage({
     open, active, device_cid, newGroup, newKind, connected, send, devices, locations = [],
@@ -452,6 +452,7 @@ export default function ContainerDetailPage({
                 <>
                 <PageHero
                     label={deviceLabel(device)}
+                    titleIcon={<DeviceKindIcon device={device} />}
                     editable={!!device}
                     editing={editingName}
                     value={nameInput}

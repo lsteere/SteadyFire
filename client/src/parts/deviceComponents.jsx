@@ -7,7 +7,7 @@
 // Shared device-related components used across multiple pages.
 
 import { useState } from 'react';
-import { getServiceIcon, getEndpointIcon, serviceImageKey, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleIcon, ICON_SIZE_XS } from '../utils/Icons.jsx';
+import { getServiceIcon, getEndpointIcon, serviceImageKey, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleIcon, KIND_ICONS, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
 import { primaryAttrText, isHotValue } from '../utils/display.js';
@@ -35,6 +35,17 @@ import { useT } from '../context/I18nContext.jsx';
 // name in ascending order (case-insensitive), with groups and devices
 // interleaved alphabetically.
 export const byDeviceName = (a, b) => compareLabels(a.name, b.name);
+
+// Which of the three kinds a device POJO IS, drawn as its glyph — the one place
+// the is_kit / is_group test is turned into a picture. The two flags are
+// mutually exclusive (Device.js builds a kit with is_kit alone) and a device
+// carries neither, so the chain is a plain three-way answer.
+export function DeviceKindIcon({ device, ...props }) {
+    const Icon = device?.is_kit ? KIND_ICONS.kit
+               : device?.is_group ? KIND_ICONS.group
+               : KIND_ICONS.device;
+    return <Icon {...props} />;
+}
 
 export function deviceOrGroupOption(entry) {
     if (entry.is_group) {
