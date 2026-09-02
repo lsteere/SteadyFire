@@ -596,9 +596,13 @@ export function nodeHandlers(app) {
                 const moving = await app.Remap.describeMoving(params.old_node_cid, params.same_unit);
 
                 return {
-                    ok: touched.untouched && structure.ok,
-                    untouched:  touched.untouched,
-                    touched_by: touched.touched_by,
+                    ok: touched.can_swap && structure.ok,
+                    can_swap:   touched.can_swap,
+                    // What refuses the swap, and what it will CLEAR on the way —
+                    // the second list is the one the confirm dialog must show, so
+                    // nobody loses a favourite or a name they typed by surprise.
+                    blocked_by: touched.blocked_by,
+                    discards:   touched.discards,
                     missing:    structure.missing,
                     moving,
                 };

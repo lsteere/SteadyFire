@@ -20,6 +20,7 @@
 import { useState, useCallback, useEffect, useRef, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
 import { COMMANDS, EVENTS, canRun, DISCLAIMER_VERSION } from '../../shared/Shared.js';
+import { CLEARS_AS, labelled } from './utils/remapLabels.js';
 import { parseId, ENTITY }  from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
 import { UserContext } from './context/UserContext.js';
@@ -1879,7 +1880,23 @@ export default function App() {
                 <ModalConfirm
                     open={!!remapOffer}
                     title={t('repair.offer_title')}
-                    body={<p>{t('repair.offer_body', { name: remapOffer?.name || t('repair.a_known_device') })}</p>}
+                    body={<>
+                        <p>{t('repair.offer_body', { name: remapOffer?.name || t('repair.a_known_device') })}</p>
+                        {/* ⚠ What adopting CLEARS on the device just paired. All
+                            but always empty — it is seconds old — but this prompt
+                            survives the commission modal closing, so it must be
+                            able to say so rather than assume it. */}
+                        {labelled(remapOffer?.discards, CLEARS_AS).length > 0 && (<>
+                            <p><strong>{t('replace.clearing', { name: remapOffer?.name || '' })}</strong></p>
+                            <ul>
+                                {labelled(remapOffer?.discards, CLEARS_AS).map(d => (
+                                    <li key={`${d.table}.${d.column}`}>
+                                        {t(CLEARS_AS[`${d.table}.${d.column}`])}
+                                    </li>
+                                ))}
+                            </ul>
+                        </>)}
+                    </>}
                     confirmLabel={t('repair.offer_confirm')}
                     cancelLabel={t('repair.offer_decline')}
                     onConfirm={acceptRemapOffer}

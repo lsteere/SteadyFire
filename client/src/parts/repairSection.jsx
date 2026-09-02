@@ -47,18 +47,8 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { useT } from '../context/I18nContext.jsx';
 import BottomSheet from './bottomSheet.jsx';
 import ModalConfirm from './modalConfirm.jsx';
-
-// Registry table → the words the user knows those rows by. A table with no
-// entry is not shown: the list exists to reassure, and a row reading
-// "watch_source: 2" reassures nobody.
-const MOVES_AS = {
-    cluster_group_member: 'discard.cluster_group_member',
-    kit_member:           'discard.kit_member',
-    user_favorites:       'discard.user_favorites',
-    timer:                'discard.timer',
-    service_settings:     'discard.service_settings',
-    service_interlock:    'discard.service_interlock',
-};
+import HelpButton, { HelpBody, HelpItem } from './helpBody.jsx';
+import { MOVES_AS, CLEARS_AS, labelled } from '../utils/remapLabels.js';
 
 export default function RepairSection({
     node_cid, devices = [], send, connected, showToast, onDone, part = 'notice',
@@ -158,7 +148,7 @@ export default function RepairSection({
                         {t('repair.superseded_body', { name: superseded.name || '' })}{' '}
                         {t('repair.superseded_hint')}
                     </span>
-                    {superseded.untouched && (
+                    {superseded.can_swap && (
                         <button
                             className="btn btn-secondary shrink-0"
                             disabled={busy}
@@ -171,13 +161,30 @@ export default function RepairSection({
             )}
 
             {!isNotice && (
-                <button
-                    className="btn btn-secondary"
-                    onClick={openPicker}
-                    disabled={busy || !connected}
-                >
-                    {t('replace.pick')}
-                </button>
+                <div className="row gap-sm">
+                    <button
+                        className="btn btn-secondary"
+                        onClick={openPicker}
+                        disabled={busy || !connected}
+                    >
+                        {t('replace.pick')}
+                    </button>
+                    {/* The picker shows what QUALIFIES; the list of reasons a
+                        device does not is far longer than the list itself, and
+                        without it an absent device reads as a bug. Same ⓘ sheet
+                        every other explanation in the app uses. */}
+                    <HelpButton title={t('help.replace.title')}>
+                        <HelpBody lead={t('help.replace.lead')}>
+                            <HelpItem term={t('help.replace.logic_term')}    desc={t('help.replace.logic')} />
+                            <HelpItem term={t('help.replace.container_term')} desc={t('help.replace.container')} />
+                            <HelpItem term={t('help.replace.timer_term')}    desc={t('help.replace.timer')} />
+                            <HelpItem term={t('help.replace.interlock_term')} desc={t('help.replace.interlock')} />
+                            <HelpItem term={t('help.replace.reachable_term')} desc={t('help.replace.reachable')} />
+                            <HelpItem term={t('help.replace.capable_term')}  desc={t('help.replace.capable')} />
+                            <HelpItem term={t('help.replace.cleared_term')}  desc={t('help.replace.cleared')} />
+                        </HelpBody>
+                    </HelpButton>
+                </div>
             )}
 
             <BottomSheet
@@ -202,6 +209,22 @@ export default function RepairSection({
                 body={(() => {
                     if (!pending) return '';
                     const { probe, name } = pending;
+                    // Two ways a replacement can fall short, and they read very
+                    // differently. `lacking` is what the device ISN'T, named as
+                    // the services it does not provide; `missing` is what the
+                    // configuration pointed at, said in cids. Kind-of-device
+                    // first — it is the one an ordinary user can act on.
+                    if (!probe.ok && probe.lacking?.length > 0) {
+                        return (<>
+                            <p><strong>{t('replace.lacking_title')}</strong></p>
+                            <p>{t('replace.lacking_body', { name: name || '' })}</p>
+                            <ul>
+                                {probe.lacking.map(l => (
+                                    <li key={`${l.endpoint_id}.${l.endpoint_type_id}`}>{l.name}</li>
+                                ))}
+                            </ul>
+                        </>);
+                    }
                     if (!probe.ok && probe.missing?.length > 0) {
                         return (<>
                             <p><strong>{t('replace.missing_title')}</strong></p>
@@ -212,12 +235,27 @@ export default function RepairSection({
                     if (!probe.ok) {
                         return <p>{t('repair.no_longer_available')}</p>;
                     }
-                    const named = (probe.moving || []).filter(m => MOVES_AS[m.table]);
+                    const named = labelled(probe.moving, MOVES_AS, m => m.table);
+                    // ⚠ WHAT THE INCOMING DEVICE LOSES, ALWAYS SHOWN WHEN THERE
+                    // IS ANY. These are the minor attachments the swap clears to
+                    // make room — small enough not to refuse the operation, far
+                    // too big to delete without saying so.
+                    const clearing = labelled(probe.discards, CLEARS_AS);
                     return (<>
                         <p>{t(pending.same_unit ? 'repair.offer_body' : 'replace.body', { name: name || '' })}</p>
                         {named.length > 0 && (<>
                             <p><strong>{t('replace.moving')}</strong></p>
                             <ul>{named.map(m => <li key={m.table}>{t(MOVES_AS[m.table])}</li>)}</ul>
+                        </>)}
+                        {clearing.length > 0 && (<>
+                            <p><strong>{t('replace.clearing', { name: name || '' })}</strong></p>
+                            <ul>
+                                {clearing.map(d => (
+                                    <li key={`${d.table}.${d.column}`}>
+                                        {t(CLEARS_AS[`${d.table}.${d.column}`])}
+                                    </li>
+                                ))}
+                            </ul>
                         </>)}
                     </>);
                 })()}

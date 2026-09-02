@@ -1033,13 +1033,18 @@ export class SyncService {
             if (result === 'inserted') {
                 try {
                     const Offer = await this.App.Remap?.offerFor(Node.node_cid);
-                    if (Offer?.direction === 'adopt' && Offer.untouched) {
+                    if (Offer?.direction === 'adopt' && Offer.can_swap) {
                         log(this.App, 'INFO', 'SyncService._syncNode',
                             `${Node.node_cid} carries the identity of ${Offer.node_cid} — offering re-pair`);
                         this.App.broadcastEvent(EVENTS.REMAP_OFFERED, {
                             new_node_cid: Node.node_cid,
                             old_node_cid: Offer.node_cid,
                             name:         Offer.name,
+                            // What adopting would CLEAR on the newcomer. Nearly
+                            // always empty here — the node is seconds old — but
+                            // the prompt outlives the commission modal, so it
+                            // must be able to say so rather than assume.
+                            discards:     Offer.discards,
                         });
                     }
                 } catch (error) {
