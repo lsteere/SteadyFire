@@ -46,7 +46,7 @@
 // sync matches it to that row. There is no ghost because nothing was deleted.
 
 import { log, isAutoName } from '../../../shared/Utils.js';
-import { parseId, isProtocolCid } from '../../../shared/cid.js';
+import { parseId, isProtocolCid, nodeCidOf } from '../../../shared/cid.js';
 import {
     CID_REFERENCES,
     sweepCidReferences,
@@ -234,42 +234,124 @@ export class RemapService {
     }
 
     /**
-     * Has the user done anything with this node yet?
+     * Every node the user has been to, and what they did — one pass, all nodes.
      *
-     * The `CID_REFERENCES` walk run BACKWARDS — everything pointing at the new
-     * node that sync did not put there itself. No second inventory to keep in
-     * step, and it fails in the safe direction: a cid column added later is
-     * unknown to `_SYNC_MINTED`, so it reads as evidence of touching, which
-     * withholds the courtesy rather than letting it delete something real.
+     * The `CID_REFERENCES` walk run BACKWARDS — everything pointing at a node
+     * that sync did not put there itself. No second inventory to keep in step,
+     * and it fails in the safe direction: a cid column added later is unknown to
+     * `_SYNC_MINTED`, so it reads as evidence of touching, which withholds the
+     * courtesy rather than letting it delete something real.
      *
      * A renamed device counts too — the leading "·" IS the flag that a name is
      * still the server's own (shared/Utils.js), so its absence is a human.
      *
-     * @param {string} node_cid
-     * @returns {Promise<{untouched: boolean, touched_by: string[]}>}
+     * ★ WHOLE-TREE BY DESIGN, and it is the ONLY implementation of "touched".
+     * describeTouched is a lookup in this map, and the candidate list is its
+     * complement, so the question "has a human been here" cannot be answered two
+     * ways. Asking per node instead would mean N × 46 prefixed counts to build a
+     * picker; this is 46 reads whatever the house size.
+     *
+     * ★ The node is taken from `nodeCidOf`, not a `LIKE` prefix. Parsing is
+     * exact where a prefix is not: node 3 is a prefix of node 30, which is the
+     * hazard the trailing "." guards against everywhere a LIKE survives here.
+     *
+     * @returns {Promise<Map<string, string[]>>} node_cid → what touched it
      */
-    async describeTouched(node_cid) {
-        const touched_by = [];
+    async _touchedNodes() {
+        const counts = new Map();                       // node_cid → Map(key → count)
+        const bump = (node_cid, key) => {
+            if (!counts.has(node_cid)) counts.set(node_cid, new Map());
+            const Seen = counts.get(node_cid);
+            Seen.set(key, (Seen.get(key) ?? 0) + 1);
+        };
 
         for (const Reference of CID_REFERENCES) {
             const key = `${Reference.table}.${Reference.column}`;
             if (_SYNC_MINTED.has(key)) continue;
             if (_HISTORY_TABLES.has(Reference.table)) continue;   // the device reporting is not the user acting
 
-            const n = await this._countPrefixed(this.App.Database, Reference.table, Reference.column, node_cid);
-            if (n > 0) touched_by.push(`${key} (${n})`);
+            let rows = [];
+            try {
+                rows = await this.App.Database.all(
+                    `SELECT ${Reference.column} AS v FROM ${Reference.table}
+                      WHERE ${Reference.column} IS NOT NULL`);
+            } catch (error) {
+                // A registry entry for a table this database has not migrated yet.
+                log(this.App, 'DEBUG', 'RemapService', `Skipped ${key}: ${error.message}`);
+                continue;
+            }
+
+            // A non-protocol cid (a Group, Routine or Mode) parses to no node and
+            // is skipped, which is why no column has to be classified first.
+            for (const row of rows) {
+                const node_cid = nodeCidOf(String(row.v));
+                if (node_cid) bump(node_cid, key);
+            }
         }
 
-        // A device the user renamed. The leading "·" IS the flag that the server
-        // still owns a name, so isAutoName is the whole test — there is no
-        // separate "was this edited" column to consult, and inventing one would
-        // be a second answer to a question the prefix already answers.
         const Named = await this.App.Database.all(
-            'SELECT name FROM device WHERE node_cid = ?', [node_cid]);
-        const renamed = Named.filter(row => !isAutoName(row.name)).length;
-        if (renamed > 0) touched_by.push(`device.name (${renamed})`);
+            'SELECT node_cid, name FROM device WHERE node_cid IS NOT NULL');
+        for (const row of Named) {
+            if (!isAutoName(row.name)) bump(row.node_cid, 'device.name');
+        }
 
+        const touched = new Map();
+        for (const [node_cid, Seen] of counts) {
+            touched.set(node_cid, [...Seen].map(([key, n]) => `${key} (${n})`));
+        }
+        return touched;
+    }
+
+    /**
+     * Has the user done anything with this node yet?
+     *
+     * @param {string} node_cid
+     * @returns {Promise<{untouched: boolean, touched_by: string[]}>}
+     */
+    async describeTouched(node_cid) {
+        const touched_by = (await this._touchedNodes()).get(node_cid) ?? [];
         return { untouched: touched_by.length === 0, touched_by };
+    }
+
+    /**
+     * Which nodes could take over this device's role?
+     *
+     * ★★ THE TEST IS UNENCUMBERED PLUS COMPATIBLE, NOT NEW. The client used to
+     * filter on `is_new` (commission_acked_at IS NULL), which was a proxy for
+     * this and wrong in both directions: it hid a device paired months ago and
+     * never configured — including the spare part a Replace itself creates, whose
+     * node row keeps its old acknowledgement — and it offered one still in the
+     * setup queue that the user had already named, which the probe then refused.
+     * The authority is `_touchedNodes`, which is what the commit path checks
+     * anyway; this list is now simply its complement.
+     *
+     * ★ COMPATIBLE MEANS THE REFERENCES RESOLVE, NEVER THAT THE TYPES MATCH —
+     * the same rule as checkStructure, sharing `_missingFor` so a candidate that
+     * appears here cannot be refused by the probe for a structural reason.
+     *
+     * Offline hardware is excluded: an offline node keeps its endpoints in the
+     * index as a last-known cache, so it would pass the structure check while not
+     * being there at all, and moving a working configuration onto it would look
+     * like a success.
+     *
+     * @param {string} old_node_cid - the device being replaced
+     * @returns {Promise<string[]>} node cids, unordered — the client has the names
+     */
+    async listCandidates(old_node_cid) {
+        const Old = await this.App.Database.get(
+            'SELECT node_cid FROM node WHERE node_cid = ?', [old_node_cid]);
+        if (!Old) return [];
+
+        const touched = await this._touchedNodes();
+        const used    = await this._referencedCids(old_node_cid);
+        const rows    = await this.App.Database.all(
+            'SELECT node_cid FROM node WHERE status = 1 AND enabled = 1');
+
+        return rows
+            .map(row => row.node_cid)
+            .filter(node_cid => node_cid !== old_node_cid)
+            .filter(node_cid => !touched.has(node_cid))
+            .filter(node_cid => this._missingFor(used, old_node_cid, node_cid).length === 0);
     }
 
     /**
@@ -318,20 +400,31 @@ export class RemapService {
      * @returns {Promise<{ok: boolean, missing: Array<{cid: string, used_by: string}>}>}
      */
     async checkStructure(old_node_cid, new_node_cid) {
-        const used     = await this._referencedCids(old_node_cid);
-        const missing  = [];
+        const used    = await this._referencedCids(old_node_cid);
+        const missing = this._missingFor(used, old_node_cid, new_node_cid);
+        return { ok: missing.length === 0, missing };
+    }
+
+    /**
+     * The structural test over an already-read reference map.
+     *
+     * Split out so listCandidates can read the old device's references ONCE and
+     * then test every candidate against them in memory. Sharing it is also what
+     * makes the picker honest: a candidate the list offers cannot be refused by
+     * the probe for a structural reason, because both are this function.
+     */
+    _missingFor(used, old_node_cid, new_node_cid) {
+        const Endpoints = this.App.DeviceService?.getAllEndpoints?.() ?? {};
+        const missing   = [];
 
         for (const [cid, where] of used) {
             const moved = this._substitute(cid, old_node_cid, new_node_cid);
             const { endpoint_cid } = parseId(moved);
             if (!endpoint_cid) continue;                       // node-depth cid: moves by definition
 
-            if (!this.App.DeviceService?.getAllEndpoints?.()[endpoint_cid]) {
-                missing.push({ cid: moved, used_by: [...where].join(', ') });
-            }
+            if (!Endpoints[endpoint_cid]) missing.push({ cid: moved, used_by: [...where].join(', ') });
         }
-
-        return { ok: missing.length === 0, missing };
+        return missing;
     }
 
     // ========================================================================

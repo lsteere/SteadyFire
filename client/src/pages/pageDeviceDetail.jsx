@@ -1597,6 +1597,25 @@ export default function ServiceDetailPage({
                 {/* (Sibling services now live in the horizontal tab strip under the
                     hero — an in-page scope swap, no longer a push-navigation card.) */}
 
+                {/* Replace — the second instance of RepairSection (the first is
+                    the defunct notice at the top). Down HERE because it is a
+                    standing option on every device now, not a rarity, and this
+                    page's job above the fold is operating the device rather than
+                    re-pointing its configuration at other hardware. Gated on the
+                    command: a permanent button the server will refuse is worse
+                    than no button. */}
+                {!isGroup && device.node_cid && canRun(user, COMMANDS.NODE_REMAP) && (
+                    <RepairSection
+                        part="action"
+                        node_cid={device.node_cid}
+                        devices={devices}
+                        send={send}
+                        connected={connected}
+                        showToast={showToast}
+                        onDone={onClose}
+                    />
+                )}
+
                 {/* Developer — quick links to the matching Device Catalog type,
                     plus the raw Device Properties and Control pages. Requires the
                     dev-tools capability AND the personal Developer Mode toggle; not

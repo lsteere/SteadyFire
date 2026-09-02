@@ -5,7 +5,7 @@
 // repairSection.jsx — re-pair and replace, on a device's own page
 // ============================================================================
 // Two operations that both move a configuration onto different hardware, and
-// they are on the same page because from the user's side they answer the same
+// they are one component because from the user's side they answer the same
 // worry: "do I have to build all this again?"
 //
 //   RE-PAIR   this device was factory-reset and is back under a new id. The
@@ -14,16 +14,32 @@
 //             prompt or was not holding the phone at the time.
 //   REPLACE   different hardware takes over this device's role.
 //
-// ★ NOTHING HERE IS STORED. "Is this device superseded" is derived from the
-// identity columns every time the page opens, so the notice appears on its own
-// and disappears on its own — the moment the newcomer is configured, or either
-// node is removed. There is no flag to set, clear, or leave stale.
+// ★ NOTHING HERE IS STORED. "Is this device superseded" and "what could take it
+// over" are both derived every time the page opens, so the notice appears on its
+// own and disappears on its own — the moment the newcomer is configured, or
+// either node is removed. There is no flag to set, clear, or leave stale.
 //
 // ⚠ THE NOTICE IS THE POINT, not the button. A re-paired device leaves the GOOD
 // NAME ON THE CORPSE: pickers show "Kitchen Lamp" (dead) beside "· Dimmable
 // Light 3" (alive), and the one that looks right is the one that does nothing.
 // The old device is not offline — it is defunct — and this is the only place
 // that says so.
+//
+// ★★ THE TWO HALVES SIT IN DIFFERENT PLACES, WHICH IS WHAT `part` IS FOR. The
+// notice must be ABOVE the controls (it says the thing on this page is a
+// corpse); the Replace button must be BELOW them, because Replace is now a
+// standing option on every device rather than a rarity, and a permanent
+// config-mutating button above a device's own controls mis-sorts the page.
+// Rendering one component twice keeps ONE probe, ONE confirm dialog and ONE
+// commit path — each instance asks the server only for the half it draws.
+//
+// ★★ REPLACE IS NO LONGER LIMITED TO A JUST-COMMISSIONED DEVICE. The candidate
+// list used to be `devices.filter(d => d.is_new)`, a client-side proxy for the
+// real rule, and it was wrong in both directions — it hid a device paired months
+// ago and never configured, and it offered one already renamed in the setup
+// queue that the probe then refused. The server answers it now
+// (NODE_REMAP_CANDIDATES → RemapService.listCandidates), from the same
+// "is anything pointing at this" walk the commit path checks anyway.
 // ============================================================================
 
 import { useState, useEffect } from 'react';
@@ -44,32 +60,47 @@ const MOVES_AS = {
     service_interlock:    'discard.service_interlock',
 };
 
-export default function RepairSection({ node_cid, devices = [], send, connected, showToast, onDone }) {
+export default function RepairSection({
+    node_cid, devices = [], send, connected, showToast, onDone, part = 'notice',
+}) {
     const { t } = useT();
 
-    const [offer,     setOffer]     = useState(null);
-    const [pickOpen,  setPickOpen]  = useState(false);
-    const [pending,   setPending]   = useState(null);   // { new_node_cid, name, probe }
-    const [busy,      setBusy]      = useState(false);
+    const isNotice = part === 'notice';
 
-    // Derived server-side, so it is re-asked rather than cached across opens.
+    const [offer,      setOffer]      = useState(null);
+    const [offeredCid, setOfferedCid] = useState([]);
+    const [pickOpen,   setPickOpen]   = useState(false);
+    const [pending,    setPending]    = useState(null);   // { new_node_cid, name, same_unit, probe }
+    const [busy,       setBusy]       = useState(false);
+
+    // Both derived server-side, so they are re-asked rather than cached across
+    // opens — and each instance asks for only the half it draws.
     useEffect(() => {
-        if (!node_cid || !connected) { setOffer(null); return; }
+        if (!node_cid || !connected || !isNotice) { setOffer(null); return; }
         let live = true;
         send(COMMANDS.NODE_REMAP_OFFER, { node_cid })
             .then(result => { if (live) setOffer(result?.direction ? result : null); })
             .catch(() => { if (live) setOffer(null); });
         return () => { live = false; };
-    }, [node_cid, connected]);   // eslint-disable-line react-hooks/exhaustive-deps
+    }, [node_cid, connected, isNotice]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+    useEffect(() => {
+        if (!node_cid || !connected || isNotice) { setOfferedCid([]); return; }
+        let live = true;
+        send(COMMANDS.NODE_REMAP_CANDIDATES, { node_cid })
+            .then(result => { if (live) setOfferedCid(result?.candidates ?? []); })
+            .catch(() => { if (live) setOfferedCid([]); });
+        return () => { live = false; };
+    }, [node_cid, connected, isNotice]);   // eslint-disable-line react-hooks/exhaustive-deps
 
     const superseded = offer?.direction === 'superseded' ? offer : null;
 
-    // Only devices the user has not set up yet can take over a role: the whole
-    // operation deletes the newcomer's own rows, which is safe exactly while
-    // there is nothing there to lose. `is_new` is the server's existing flag for
-    // that (commission_acked_at IS NULL) — the probe is still the real gate.
+    // The server says WHICH nodes qualify; the names come from the device list
+    // the client already holds. Deriving them a second time on the server is how
+    // the two lists start disagreeing about what a device is called.
+    const offered    = new Set(offeredCid);
     const candidates = devices.filter(d =>
-        d.node_cid && d.node_cid !== node_cid && d.is_new && !d.is_group && !d.is_kit);
+        d.node_cid && offered.has(d.node_cid) && !d.is_group && !d.is_kit);
 
     async function probeAnd(new_node_cid, name, same_unit) {
         if (busy) return;
@@ -108,11 +139,19 @@ export default function RepairSection({ node_cid, devices = [], send, connected,
         }
     }
 
-    if (!superseded && candidates.length === 0) return null;
+    // The button is permanent, so it has to answer for an empty list rather than
+    // vanish: a control that is sometimes absent teaches the user the feature is
+    // not there. Saying WHY it cannot run is the whole reason it stays.
+    function openPicker() {
+        if (candidates.length === 0) { showToast?.(t('replace.no_candidates')); return; }
+        setPickOpen(true);
+    }
+
+    if (isNotice && !superseded) return null;
 
     return (
         <>
-            {superseded && (
+            {isNotice && superseded && (
                 <div className="notice-strip">
                     <span className="grow">
                         <strong>{t('repair.superseded_title')}</strong>{' '}
@@ -131,8 +170,12 @@ export default function RepairSection({ node_cid, devices = [], send, connected,
                 </div>
             )}
 
-            {candidates.length > 0 && (
-                <button className="btn btn-secondary" onClick={() => setPickOpen(true)} disabled={busy}>
+            {!isNotice && (
+                <button
+                    className="btn btn-secondary"
+                    onClick={openPicker}
+                    disabled={busy || !connected}
+                >
                     {t('replace.pick')}
                 </button>
             )}

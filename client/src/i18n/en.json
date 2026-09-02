@@ -1415,7 +1415,7 @@
   "replace.confirm": "Replace",
   "replace.done": "{{name}} now runs on the new hardware.",
   "replace.failed": "Could not replace: {{error}}",
-  "replace.no_candidates": "No other device is set up and unconfigured. Pair the replacement first, then come back.",
+  "replace.no_candidates": "Nothing here can take this over. A replacement has to be paired, online, and not yet used for anything \u2014 no name of its own, no groups, nothing pointed at it.",
   "replace.missing_title": "The replacement is missing something",
   "replace.missing_body": "{{name}} is pointed at parts this hardware does not have, so replacing it would break them:",
   "replace.moving": "What moves across",

@@ -71,6 +71,10 @@ export const COMMANDS = {
     // derived question "is this node one half of a re-pair", asked from either
     // end; REMAP performs it, probing first with force:false like NODE_REMOVE.
     NODE_REMAP_OFFER:       'node.remapOffer',
+    // Which hardware could take this device's role over: unencumbered (nobody
+    // points at it) and structurally able to carry what points at this one.
+    // Server-side because both halves are a walk of the reference registry.
+    NODE_REMAP_CANDIDATES:  'node.remapCandidates',
     NODE_REMAP:             'node.remap',
     // Device FIRMWARE — the manufacturer's, not ours. GET is a local read of what
     // is installed and how an install is progressing; UPDATE starts a transfer

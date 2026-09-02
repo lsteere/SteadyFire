@@ -553,6 +553,17 @@ export function nodeHandlers(app) {
             return await app.Remap.offerFor(params.node_cid) ?? { direction: null };
         },
 
+        // Which hardware could take this device's role over. Derived, like the
+        // offer above, so it is re-asked rather than cached: a candidate stops
+        // qualifying the moment anyone points anything at it.
+        //
+        // Node cids only — the client already holds the names, and deriving them
+        // a second time here is how the two lists start disagreeing.
+        [COMMANDS.NODE_REMAP_CANDIDATES]: async (params) => {
+            requireParams(params, ['node_cid']);
+            return { candidates: await app.Remap.listCandidates(params.node_cid) };
+        },
+
         // Perform a re-pair or a replace. Probe with force:false first, exactly
         // as NODE_REMOVE does — same convention, same dialog shape.
         [COMMANDS.NODE_REMAP]: async (params) => {
