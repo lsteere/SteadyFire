@@ -262,12 +262,32 @@ test/
   fabric. **Replace**: different hardware takes over a device's role; both node
   rows survive and the history stays with the unit that generated it.
   Spec: `design/Recommissioning_Design.md`.
-  ★★ Both run only while the newly-paired device is UNTOUCHED — once the user
-  names it, groups it, or points anything at it, the offer is gone. That
-  precondition is why there is no merge or conflict logic in the feature.
-  ★ The Replace gate is the **references**, not the device type: every cid the
-  old config points at must exist on the new hardware. There is no device-type
-  compatibility table and there should never be one.
+  ★★★ The Replace picklist gate is the **device type**: for every endpoint the
+  old device presents, the replacement must present that `endpoint_type_id` at
+  the same endpoint, or a type whose `endpoint_type_dict.superset` chain reaches
+  it. Extra endpoints and richer types are welcome — gaining functionality is a
+  reason to swap. This was built the wrong way twice, both times comparing
+  MECHANISM: endpoint addresses (every device has an endpoint 1, so a motion
+  sensor matched a plug), then reachable cluster states (a speaker hub
+  implements the same OnOff, so it matched a plug too). A plug switches mains
+  power and an annunciator makes noise; they share a boolean and nothing else.
+  ★ That is **not** a compatibility table and none should ever be written —
+  nothing says "an X may replace a Y". Each type declares what it REFINES, which
+  is the protocol's own device library. ⚠ `DimmablePlug-inUnit (267)` declares
+  `superset: null`, so it cannot yet replace an On/Off Plug-in Unit; that is a
+  DICTIONARY fix, never a code special case.
+  ★★ What the user has attached to the incoming device splits three ways,
+  declared per column as `on_swap` in `CidReferences.js` and audited at boot:
+  **block** (routine, watch, time-curve, group, kit, timer, interlock — each
+  decides when or whether something happens, or is read by something that does),
+  **clear** (its own settings, favourites, a typed name, its job as another
+  service's override indicator — removed first, by each column's own `policy`,
+  and NAMED in a confirm dialog before anything goes), and **structural**.
+  ⚠ Clearing is correctness, not tidying: three of those columns key on the cid,
+  so an incoming row left in place makes the rewrite COLLIDE and rolls the swap
+  back — and unconstrained ones survive silently pointing at the OLD role.
+  This retired an earlier UNTOUCHED precondition, which asked whether a device
+  was PRISTINE when the question is whether anything DEPENDS on it.
   ★ Both are taken *instead of* Remove, which destroys the config they preserve.
 - Cluster events end to end: protocol cluster events resolved to named fields and
   named enum values from the catalog, written to `event_log` when
