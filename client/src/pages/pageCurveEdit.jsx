@@ -16,7 +16,8 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { SaveIcon, CurveIcon } from '../utils/Icons.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
-import AutoTextarea from '../parts/autoTextarea.jsx';
+import { AutoField } from '../parts/autoNameFields.jsx';
+import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import CurveEditor  from '../parts/curveEditor.jsx';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import { specValid } from '../parts/timeSpec.js';
@@ -37,11 +38,12 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
     const curve_cid = initialCurve?.curve_cid ?? null;
 
     const [nameValue, setNameValue] = useState(initialCurve?.name ?? '');
-    // ★ NO AUTO TOGGLE, deliberately — nothing derives a curve's description.
-    // The points below already say what the curve does, on this page and on its
-    // card, in the user's own clock format; a server sentence would be those
-    // same facts again. This field is for what the points cannot say.
-    const [descValue, setDescValue] = useState(initialCurve?.description ?? '');
+    // Handed to the server on a curve nobody has described — the same default
+    // the Do and Allow editors use. ★ THE NAME IS NEVER THE SERVER'S here (no
+    // toggle beside it): a curve is met in a picklist, and a name derived from
+    // three sun anchors is a sentence. Only the description derives, and the
+    // marker alone IS auto — see _autoNameFields.js.
+    const [descValue, setDescValue] = useState(initialCurve?.description ?? AUTO_NAME_PREFIX);
     const [rows,      setRows]      = useState(initialCurve?.rows ?? []);
     const [saving,    setSaving]    = useState(false);
     const [saveError, setSaveError] = useState(null);
@@ -62,7 +64,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
     // ── Dirty tracking + unsaved-changes guard ────────────────────────────────
     // The curve arrives fully in initialCurve (no async load), so the baseline
     // signature is captured once at mount.
-    const loadedSig = useRef(curveSig(initialCurve?.name, initialCurve?.description ?? '', initialCurve?.rows));
+    const loadedSig = useRef(curveSig(initialCurve?.name, initialCurve?.description ?? AUTO_NAME_PREFIX, initialCurve?.rows));
     const isDirty = open && curveSig(nameValue, descValue, rows) !== loadedSig.current;
 
 
@@ -124,14 +126,20 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                             <label className="font-sm dim">{t('curveedit.name_label')}</label>
                             <NameInput value={nameValue} onChange={setNameValue} placeholder={t('curveedit.name_placeholder')} />
                         </div>
-                        <div className="field">
-                            <label className="font-sm dim">{t('common.description_optional')}</label>
-                            <AutoTextarea
-                                value={descValue}
-                                onChange={e => setDescValue(e.target.value)}
-                                placeholder={t('curveedit.description_placeholder')}
-                            />
-                        </div>
+                        {/* Written from the points below unless taken back — the
+                            same control, in the same place, as the Do and Allow
+                            editors. Typing in the box takes it back; the
+                            example placeholder is what to write once it is
+                            yours, which is what the points cannot say. */}
+                        <AutoField
+                            label={t('common.description_optional')}
+                            value={descValue}
+                            onChange={setDescValue}
+                            placeholder={t('curveedit.description_placeholder')}
+                            autoPlaceholder={t('common.description_auto_placeholder')}
+                            field="description"
+                            multiline
+                        />
                     </div>
 
                     <div className="separator-line">

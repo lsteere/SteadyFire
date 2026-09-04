@@ -27,6 +27,7 @@
 // ============================================================================
 
 import { log, buildCid }   from '../../../shared/Utils.js';
+import { AutoName }        from './AutoName.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { evaluateCurveRows } from '../domain/Curve.js';
 
@@ -112,11 +113,18 @@ export class Curve {
         return { name: c.name, value_type: c.value_type, rows: c.rows, description: c.description ?? null };
     }
 
-    // ★ THE DESCRIPTION IS THE USER'S, and no deriver writes it — see the ALLOW
-    // SCHEDULE section of AutoName.js. A curve is nothing but its points, and
-    // every surface that shows a curve already draws them, so a derived sentence
-    // is the same facts twice. This column holds only what the points cannot
-    // say.
+    // ⚠ THE MEMORY MAP IS WRITTEN TWICE ON A SAVE, and it has to be. AutoName
+    // reads the curve back through getById() to describe it, so the rows must
+    // already be in the map before refresh() is called; refresh() then writes the
+    // derived description to the DATABASE, and the map has to be told what it
+    // now says. Describing from the row instead would mean parsing the rows a
+    // second time, from the copy that is not the one the follower reads.
+    //
+    // ★ AutoName.pending() rather than a trim of our own: '' is a person saying
+    // "this one has no description" and must survive as '', while NULL is "never
+    // answered" and reads as auto (isAutoName / OPTIONAL_AUTO_FIELDS). A helper
+    // here that folded both spellings of empty into NULL would make turning the
+    // Auto toggle off impossible to keep.
     async create(name, rows = [], value_type = 'level_percent', description = null) {
         if (!name?.trim()) throw new Error('Curve name cannot be empty');
         this._validateRows(rows);
@@ -127,10 +135,11 @@ export class Curve {
             `INSERT INTO curve (curve_cid, name, value_type, rows, description, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,
             [curve_cid, name.trim(), value_type, JSON.stringify(rows),
-             _note(description), now, now]
+             AutoName.pending(description, 'description'), now, now]
         );
 
-        this.CURVES[curve_cid] = { name: name.trim(), value_type, rows, description: _note(description) };
+        this.CURVES[curve_cid] = { name: name.trim(), value_type, rows };
+        await this._describe(curve_cid);
         log(this.App, 'INFO', 'Curve', `Curve created: ${name}`);
         return this.getById(curve_cid);
     }
@@ -144,14 +153,38 @@ export class Curve {
             `UPDATE curve SET name = ?, value_type = ?, rows = ?, description = ?, updated_at = ?
               WHERE curve_cid = ?`,
             [name.trim(), value_type, JSON.stringify(rows),
-             _note(description), new Date().toISOString(), curve_cid]
+             AutoName.pending(description, 'description'), new Date().toISOString(), curve_cid]
         );
 
-        this.CURVES[curve_cid] = { name: name.trim(), value_type, rows, description: _note(description) };
+        this.CURVES[curve_cid] = { name: name.trim(), value_type, rows };
+        await this._describe(curve_cid);
         // Row times may have changed — re-arm the follower's next edge for it.
         this.App.CurveFollower?.rearm(curve_cid);
         log(this.App, 'INFO', 'Curve', `Curve updated: ${name}`);
         return this.getById(curve_cid);
+    }
+
+    /**
+     * Let AutoName rewrite the description if the user handed it over, and put
+     * whatever the row now says back into the memory map — the map is what
+     * getAll()/getById() answer from, so a derived description that only reached
+     * the database would be invisible until the next restart.
+     */
+    async _describe(curve_cid) {
+        const text = await this.App.AutoName?.refresh?.(ENTITY.CURVE, curve_cid);
+        this.applyDescription(curve_cid, text?.description);
+    }
+
+    /**
+     * What the description column now says, into the map that answers for it.
+     *
+     * Called from the save path above and from AutoName's SWEEP, which writes
+     * the row directly — the map is what getAll()/getById() answer from, so a
+     * write only one of the two hears about is a curve describing itself
+     * differently depending on who asks.
+     */
+    applyDescription(curve_cid, description) {
+        if (this.CURVES[curve_cid]) this.CURVES[curve_cid].description = description ?? null;
     }
 
     async delete(curve_cid) {
@@ -191,12 +224,4 @@ export class Curve {
             return null;
         }
     }
-}
-
-// The user's note, or nothing. NULL rather than '' so "never written" and
-// "cleared" are the same absence — nothing here reads them apart, and a column
-// holding both spellings of empty grows a reader that eventually does.
-function _note(text) {
-    const trimmed = String(text ?? '').trim();
-    return trimmed === '' ? null : trimmed;
 }
