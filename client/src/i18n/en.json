@@ -493,6 +493,7 @@
   "behaviors.edit_title": "Edit Behaviors",
   "behaviors.count_watches": "Watches",
   "behaviors.count_schedules": "Schedules",
+  "behaviors.count_curves": "Curves",
   "behaviors.count_routines": "Routines",
   "behaviors.watches": "Watch this service",
   "behaviors.interlocks": "Safety Interlocks",

@@ -141,6 +141,7 @@ export default function ServiceDetailPage({
     watches,
     routines,
     groups,
+    modes = [],
     onGroupsChange,
     onWatchesChange,
     active,
@@ -1418,6 +1419,7 @@ export default function ServiceDetailPage({
                         watches={watches}
                         routines={routines}
                         groups={groups}
+                        modes={modes}
                         ep_filter={serviceScoped ? activeEp : null}
                         onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
                     />

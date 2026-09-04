@@ -1438,6 +1438,7 @@ export default function App() {
                         watches={watches}
                         routines={routines}
                         groups={groups}
+                        modes={modes}
                         navGuardRef={navGuardRef}
                         onClose={popPage}
                         onOpenService={(svc) => pushPage({
@@ -1468,6 +1469,7 @@ export default function App() {
                         watches={watches}
                         routines={routines}
                         groups={groups}
+                        modes={modes}
                         onGroupsChange={setGroups}
                         onWatchesChange={setWatches}
                         active={active}

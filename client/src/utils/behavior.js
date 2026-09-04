@@ -298,17 +298,30 @@ export function watchControlsGroup(watch, cluster_group_cid, routineMap) {
 // the two can never drift. Returns the lens counts as distinct object kinds:
 //   watches   — watches with this subject as a SOURCE (the "When changes" lens);
 //               a service also inherits source-watches on groups it belongs to.
-//   schedules — of the routines that CONTROL this subject, those a schedule
-//               watch runs: what drives the service there is the CLOCK, so it
+//   schedules — of the RUNS that CONTROL this subject, those a schedule watch
+//               invokes: what drives the service there is the CLOCK, so it
 //               reports as a schedule rather than as a bare routine.
-//   routines  — the rest of the controlling routines (mode, device-change watch,
+//   routines  — the rest of the controlling runs (mode, device-change watch,
 //               manual / run-by-another-routine).
-// Every controlling routine lands in exactly ONE of the last two, so together
+//   curves    — the distinct time-curves the subject follows. A curve drives the
+//               service on a clock with no watch and no routine in the loop, so
+//               no other count can ever include it; the Controls lens leads with
+//               it and the card would otherwise say nothing at all.
+// Every controlling run lands in exactly ONE of schedules/routines, so together
 // they still total the "Control" lens; and that lens counts the opposite
 // direction from `watches`, so nothing is double-counted between them.
+//
+// ★ RUNS, NOT ROUTINES. The unit is the run key — the routine PLUS the value the
+// link supplies to its "?" — exactly as the lenses list, key and group on it.
+// One parameterized routine that two watches run at On and at Off is two
+// behaviors and shows as two rows; counting the routine record instead made this
+// card say 1 over a page listing 2, which is the drift this function exists to
+// prevent.
 //   subject — { endpoint_cid } | { endpoint_cids:[...] } for a service (set), or
-//             { cluster_group_cid } for a group.
-export function subjectBehaviorCounts(subject, { watches = [], routines = [], groups = [] } = {}) {
+//             { cluster_group_cid } for a group; plus level_curve_cid /
+//             level_curve_cids, the curve reference each of those services
+//             holds (a group is never dimmable, so it has none).
+export function subjectBehaviorCounts(subject, { watches = [], routines = [], groups = [], modes = [] } = {}) {
     const isGroup  = !!subject?.cluster_group_cid;
     const groupCid = subject?.cluster_group_cid ?? null;
     const epCids   = subject?.endpoint_cids ?? (subject?.endpoint_cid ? [subject.endpoint_cid] : []);
@@ -323,23 +336,61 @@ export function subjectBehaviorCounts(subject, { watches = [], routines = [], gr
         : (watchWatchesEndpoint(tg, epCids) || memberGroupCids.some(gc => watchWatchesGroup(tg, gc)))
     ).length;
 
+    const routineMap  = new Map((routines || []).map(r => [r.routine_cid, r]));
     const hitsSubject = (r) => isGroup
         ? routineControlsGroup(r, groupCid)
         : routineControlsEndpoint(r, epCids, groups);
 
-    // Split the controlling routines by their INVOKER: one run by a Do schedule
-    // is the clock driving this service, and the Controls lens already heads it
-    // with the schedule, so the card must say schedule too.
-    const routineMap = new Map((routines || []).map(r => [r.routine_cid, r]));
-    const scheduledCids = new Set((watches || [])
-        .filter(tg => watchFireMode(tg) === 'schedule_do')
-        .flatMap(tg => reachableRoutineCids(watchRoutineCids(tg), routineMap)));
-    const controlling = (routines || []).filter(hitsSubject);
+    // Everything an owner's links REACH that ENDS at this subject. The walk is
+    // the lenses' own (chain hops included, cycle-safe); the path rows a lens
+    // shows muted are dropped here, because a routine kept only to explain how
+    // an invoker gets here does not itself control the service.
+    const actingRuns = (runs) => expandRuns(runs, routineMap)
+        .filter(r => hitsSubject(routineMap.get(r.routine_cid)));
+
+    // Split the controlling runs by their INVOKER: one run by a Do schedule is
+    // the clock driving this service, and the Controls lens already heads it
+    // with the schedule, so the card must say schedule too. A run two invokers
+    // reach is still ONE behavior, and a schedule among them makes it the
+    // clock's — the finer half of the split wins.
+    const runs = new Map();          // run key → { routine_cid, scheduled }
+    const add  = (run, scheduled) => {
+        const seen = runs.get(run.key);
+        if (!seen) runs.set(run.key, { routine_cid: run.routine_cid, scheduled });
+        else if (scheduled) seen.scheduled = true;
+    };
+    for (const tg of (watches || [])) {
+        const scheduled = watchFireMode(tg) === 'schedule_do';
+        for (const run of actingRuns(watchRoutineRuns(tg))) add(run, scheduled);
+    }
+    for (const m of (modes || []))
+        for (const run of actingRuns(linkedRoutineRuns(m))) add(run, false);
+
+    // Run by hand: a controlling routine no invoker reaches. Matched on identity,
+    // not value — a routine one schedule runs at 67 is not ALSO a by-hand
+    // routine. And one that ANOTHER by-hand routine runs is reached by that one,
+    // so only the roots seed the walk; the walk supplies the rest.
+    const invokedCids = new Set([...runs.values()].map(r => r.routine_cid));
+    const byHand      = (routines || [])
+        .filter(r => hitsSubject(r) && !invokedCids.has(r.routine_cid));
+    const runByHand   = new Set(byHand.flatMap(r =>
+        reachableRoutineCids([r.routine_cid], routineMap).filter(c => c !== r.routine_cid)));
+    const manualRuns  = linkedRoutineRuns({
+        routine_cids: byHand.filter(r => !runByHand.has(r.routine_cid)).map(r => r.routine_cid),
+    });
+    for (const run of actingRuns(manualRuns)) add(run, false);
+
+    // Curves are counted by DISTINCT cid, the same rule the rest of a
+    // multi-service summary follows: one curve two of a device's services follow
+    // is one thing driving the device, not two.
+    const curveCids = new Set([subject?.level_curve_cid, ...(subject?.level_curve_cids || [])]
+        .filter(Boolean));
 
     return {
         watches:   watchCount,
-        schedules: controlling.filter(r =>  scheduledCids.has(r.routine_cid)).length,
-        routines:  controlling.filter(r => !scheduledCids.has(r.routine_cid)).length,
+        schedules: [...runs.values()].filter(r =>  r.scheduled).length,
+        routines:  [...runs.values()].filter(r => !r.scheduled).length,
+        curves:    curveCids.size,
     };
 }
 
