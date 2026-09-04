@@ -1,7 +1,7 @@
 # Re-Commissioning — Design
 
 Status: **COMPLETE.** Phase 0 @cb116aa (mig 2074), Phase 1 @b0ed22c, Phase 2 (mig 2075).
-Roadmap item: CLAUDE.md → In Progress → "Re-Commissioning"
+Roadmap item: CLAUDE.md → Completed → "Re-Commissioning"
 
 Grounded against the live database and the live matterjs-server on 2026-08-26;
 every anchor re-verified 2026-08-28.
@@ -9,6 +9,15 @@ every anchor re-verified 2026-08-28.
 > **Read §0 first.** The scope was narrowed and five decisions settled on
 > 2026-08-29. Sections written before that are marked where they now read
 > differently.
+>
+> ⚠⚠ **REPLACE IS REMOVED — 2026-09-03, migration 2085.** This spec once
+> described TWO operations sharing one `RemapService` and one `same_unit` flag.
+> Only **Re-pair** remains: the same physical unit, matched on identity. Moving
+> a configuration onto DIFFERENT hardware is gone, along with its picklist, its
+> `node.remapCandidates` command and its device-type gate; `same_unit` is gone
+> with it, because nothing can answer false. §11 records what was removed and
+> why re-adding it is not a small change. Everything §0–§10 says about Re-pair
+> is still current, minus the "Replace is exempt" carve-outs.
 
 ---
 
@@ -84,8 +93,8 @@ A failed unpair is **reported, not thrown** (`fabric_removed: false`): the
 re-pair itself committed and works, and the leftover is a separate recoverable
 problem. Swallowing it would hand the user the ghost with no way to know why.
 
-**Replace is exempt.** The old unit is alive, its node row stays, and the next
-sync matches it to that row — nothing was deleted, so there is no ghost.
+*(This carried a "Replace is exempt" carve-out — a live old unit keeping its
+row, so no ghost could appear. With Replace gone the unpair is unconditional.)*
 
 ### 0.4 "No" means no thanks
 
@@ -393,7 +402,7 @@ than required work. Phase 2 shrinks accordingly.
 |---|---|---|
 | **0 — Identity capture** | `serial_number`, `unique_id`, `hardware_id` on `node`, both protocols | @cb116aa, mig 2074 |
 | **1 — RemapService** | registry-driven prefix remap, ordering, flag re-derivation, fabric retirement, final sweep | @b0ed22c + @f81b6c5 |
-| **2 — Flow** | `NODE_REMAP_OFFER` / `NODE_REMAP`, the post-pair prompt, the defunct notice, Replace, and what Remove discards | mig 2075 |
+| **2 — Flow** | `NODE_REMAP_OFFER` / `NODE_REMAP`, the post-pair prompt, the defunct notice, and what Remove discards | mig 2075 |
 
 Nothing in this spec is outstanding. The one unmeasured assumption left is
 whether `hardware_id` survives a factory reset — it carries the two serial-less
@@ -407,19 +416,21 @@ Levitons on its own (§6.1).
    `notification_log`)? **Yes, with no checkbox.** The only reason this was a real
    question was that replacement hardware would merge two units' histories under
    one identity. Same unit ⇒ that is continuity, not a merge.
-3. **Different replacement hardware?** ★ **Reopened 2026-08-29 and answered as a
-   SEPARATE operation — see §11.** It is not a looser re-pair; it is a deliberate
-   user-initiated swap with a different gate and the opposite history rule.
+3. **Different replacement hardware?** ★★ **ANSWERED THREE TIMES AND NOW NO.**
+   Out of scope originally; reopened 2026-08-29 and built as a separate
+   operation (§11); **removed 2026-09-03**. It was never a looser re-pair — a
+   different gate and the opposite history rule — and that is exactly why it
+   could not survive as a flag on this one.
 4. **Does `UniqueID` survive a factory reset?** ★★ **MEASURED 2026-08-29: NO.**
    The device comes back reporting a different one, so `unique_id` is useless for
    the only question the match asks — the one moment it would be consulted is the
    one moment it has already changed. **It is excluded from matching** (§6.1) and
    must stay excluded. The column is still written, because "what does the vendor
    call this unit right now" is a different and still-useful question.
-5. **The user-facing word.** ✅ **Settled by §11.** The two words stop competing
-   for one feature because there are two features: **Re-pair** = the same unit
-   came back; **Replace** = different hardware takes over the role. "Re-Commission"
-   stays the internal/roadmap term and nothing user-facing had to be coined.
+5. **The user-facing word.** ✅ **Settled, then simplified.** For a week there
+   were two words for two features; with Replace gone there is one, and it is
+   **Re-pair** = the same unit came back. "Re-Commission" stays the
+   internal/roadmap term and nothing user-facing had to be coined.
 
 ## 10. Do not
 
@@ -439,87 +450,52 @@ Levitons on its own (§6.1).
 
 ---
 
-## 11. Replace — swapping in different hardware
+## 11. Replace — built, then removed
 
-Added 2026-08-29. The old unit died, or the user bought a better one. A
-**different** physical device takes over an existing device's role.
+Added 2026-08-29 (mig 2075), reworked 2026-09-02 (mig 2084), **removed
+2026-09-03 (mig 2085)**. A *different* physical device taking over an existing
+device's role: the user picked the replacement from a list, and the whole
+configuration moved onto it.
 
-This is not a re-pair with a looser gate. Re-pair collapses **one unit that has
-two rows** down to one; Replace moves **a configuration between two units that
-both really exist**. That difference is the whole spec:
+The full spec is in git — `git show 47c431a:design/Recommissioning_Design.md`,
+§11.1–§11.4 — and is not reproduced here, because a live design doc describing a
+feature that no longer exists is how a spec starts lying. (⚠ That copy's §11.1
+is itself stale: it argues for gating on the REFERENCES, which @def2a44
+overturned in favour of the device type. Read it as history, not as a plan.)
 
-| | Re-pair (§0) | Replace |
-|---|---|---|
-| Trigger | identity match, automatic | user picks: "replace X with Y" |
-| Gate | identity | structural (§11.1) |
-| Old `node` row | absorbed, then gone | **stays** — the hardware may still work |
-| Old FABRIC entry | **unpaired** (§0.3) | left alone — the unit is still in use |
-| History | moves (same unit ⇒ continuity) | **stays behind** (§11.2) |
-| `importance` | rides along on the row | copied to the new node |
+**What went, in code:** `listCandidates`, `checkStructure`, `_typesByNode`,
+`_typeAnswersTo`, `_lacksTypes`, `_referencedCids`, the `same_unit` flag and
+every branch it selected, `COMMANDS.NODE_REMAP_CANDIDATES` and its authz row,
+the picker and Help sheet in `repairSection.jsx`, its second mount on
+`pageDeviceDetail.jsx`, and 29 `replace.*` / `help.replace.*` strings.
 
-Everything else is shared: the `CID_REFERENCES` prefix walk, the untouched
-precondition (§0.1) on the new side, the ordering, the dangling re-derivation and
-the final sweep. One `RemapService`, one `same_unit` flag.
+**What stayed, and was never Replace's alone:** the `CID_REFERENCES` prefix
+walk, the block/clear/structural split (`on_remap`, renamed from `on_swap` in
+the same change), `describeTouched`, the clear-then-rewrite ordering, the
+dangling re-derivation, the final sweep, and the unpair-last rule. Re-pair uses
+all of it — a reader deleting "the Replace machinery" from these would break
+Re-pair instead.
 
-**The old device becomes a spare, for free.** `device.node_cid` moves, so the
-name, the location, the groups and the watches land on the new hardware, and
-`Device.syncNode()` mints the old unit a fresh auto-named bare row. A working
-device that lost its job is exactly a spare part with no configuration attached
-— nothing to clean up, and no decision to put to the user.
+### 11.1 Why re-adding it is not a small change
 
-§4 still binds: Replace, like Re-pair, is taken **instead of** Remove, while the
-old device's config is still there.
+The rewrite is the same rewrite, and that is the trap. A re-pair is the **same
+unit on the same firmware**, so the endpoint layout is guaranteed to come back
+identical — every cid maps by construction and the structure question never
+arises. Different hardware has to be *asked*, and that gate was got wrong twice
+before it was got right:
 
-### 11.1 Gate on the REFERENCES, never on the device type
+1. **Endpoint addresses.** Every device has an endpoint 1, so a motion sensor
+   matched a plug.
+2. **Reachable cluster states.** A speaker hub implements the same OnOff a plug
+   does, so it matched a plug too.
+3. **Device type** (`endpoint_type_dict.superset`) — correct, and what was
+   removed. Not a compatibility table: each type declares what it REFINES,
+   which is the protocol's own device library.
 
-The user's framing is "a different node of the same type", and type equality is
-the wrong test — it is a proxy for the real requirement and it is both too strict
-and too loose.
+History has the same shape. Re-pair moves `event_log`, `telemetry`,
+`telemetry_rollup` and `notification_log` because it is the same unit's history;
+Replace had to leave them behind, or the chart claims the new unit did things it
+never did. That is the opposite answer to the same question, which is why the
+two were never one operation with a looser gate.
 
-**Every cid the old config actually references must exist on the new device.**
-Walk `CID_REFERENCES` for the old node, collect the distinct cids in use
-(typically a handful), substitute the new node id, and ask the live index whether
-each result exists.
-
-- dimmer → **colour bulb**: passes. The extra clusters are capability nobody
-  references yet.
-- dimmer → **on/off-only switch**: fails, correctly — `…8` (LevelControl) is
-  referenced and absent — and the refusal can name the exact watch or routine.
-- → **same model**: trivially passes.
-
-So there is no device-type compatibility table, ever. That is a whole subsystem
-this test deletes.
-
-### 11.2 History stays with the unit that generated it
-
-Decision #2 chose "remap history, no checkbox" *because* replacement hardware was
-out of scope. Replace needs the opposite answer: leave `event_log`, `telemetry`,
-`telemetry_rollup` and `notification_log` on the old node. Moving them would make
-the chart claim the new unit did things it never did. A break in the line at the
-swap is honest — a different sensor started reporting that day. Those columns are
-`policy: 'keep'`, so they also survive the old node's eventual removal.
-
-This is the same `same_unit` flag as the row-collapse question, which is the
-point: both answers follow from "is this the same physical unit?"
-
-### 11.3 Endpoint renumbering — refuse, do not solve
-
-If the replacement numbers its endpoints differently (old on 1, new on 2), every
-referenced cid misses and the swap refuses, naming what did not exist.
-
-Do **not** build an endpoint matcher for v1. Matching endpoint-to-endpoint by
-device type is ambiguous the moment a device has two endpoints of the same type,
-and it is the "here's what didn't map, go re-point it" UX §0 deleted, returning
-through the side door.
-
-Live numbers say wait: config and user-logic references land on endpoint **1**
-45 times and on endpoints 2–5 sixteen times — and those higher ones are the
-bridge children and multi-endpoint devices, which are the cases least suited to
-auto-mapping anyway. When a real swap hits the refusal, that is when we learn
-what the mapping rule should be.
-
-### 11.4 What moves off the old node row
-
-`importance` moves — "how loudly do I care when this goes dark" is a property of
-the **role**, not the unit. `enabled` does not: it is a per-unit switch, and the
-old hardware may have been deliberately disabled.
+⚠ If this is wanted again, it is a feature to design, not a flag to re-add.

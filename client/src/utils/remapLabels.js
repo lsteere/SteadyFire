@@ -4,11 +4,11 @@
 // ============================================================================
 // remapLabels.js — registry columns → the words a user knows them by
 // ============================================================================
-// A swap reports what it MOVES and what it CLEARS as registry coordinates
+// A re-pair reports what it MOVES and what it CLEARS as registry coordinates
 // ({ table, column, count }), because those are the only names the server can
 // give them without inventing a second vocabulary. Turning them into English
-// happens once, here, because two surfaces ask: the Replace dialog on a device
-// page and the re-pair prompt that follows commissioning — which is exactly
+// happens once, here, because two surfaces ask: the prompt that follows
+// commissioning and the notice on a superseded device's page — which is exactly
 // why it carries no `_`: its surface is wider than one directory.
 //
 // ★ ANYTHING UNLISTED IS NOT SHOWN. The lists exist to reassure, and a row

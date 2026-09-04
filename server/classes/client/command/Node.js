@@ -476,9 +476,9 @@ export function nodeHandlers(app) {
                 // ★ The probe used to report only what SURVIVES. Watches and
                 // routines are flagged dangling and can be re-pointed; the sweep
                 // that follows removal DELETES everything below, and the user was
-                // never told. That asymmetry is the whole reason Re-pair and
-                // Replace exist — they are taken INSTEAD of Remove — so the one
-                // dialog standing between the user and the loss has to name it.
+                // never told. That asymmetry is the whole reason Re-pair exists
+                // — it is taken INSTEAD of Remove — so the one dialog standing
+                // between the user and the loss has to name it.
                 //
                 // Counted through CID_REFERENCES rather than a hand-written list:
                 // the previous hand list of this exact surface was stale on the
@@ -541,7 +541,7 @@ export function nodeHandlers(app) {
         },
 
         // ====================================================================
-        // RE-PAIR AND REPLACE — design/Recommissioning_Design.md
+        // RE-PAIR — design/Recommissioning_Design.md
         // ====================================================================
 
         // "Is this node one half of a re-pair?" Asked from either end: the
@@ -553,31 +553,15 @@ export function nodeHandlers(app) {
             return await app.Remap.offerFor(params.node_cid) ?? { direction: null };
         },
 
-        // Which hardware could take this device's role over. Derived, like the
-        // offer above, so it is re-asked rather than cached: a candidate stops
-        // qualifying the moment anyone points anything at it.
+        // Perform the re-pair. Probe with force:false first, exactly as
+        // NODE_REMOVE does — same convention, same dialog shape.
         //
-        // Node cids only — the client already holds the names, and deriving them
-        // a second time here is how the two lists start disagreeing.
-        [COMMANDS.NODE_REMAP_CANDIDATES]: async (params) => {
-            requireParams(params, ['node_cid']);
-            return { candidates: await app.Remap.listCandidates(params.node_cid) };
-        },
-
-        // Perform a re-pair or a replace. Probe with force:false first, exactly
-        // as NODE_REMOVE does — same convention, same dialog shape.
+        // ★ THE PAIR IS NEVER CHOSEN FROM A LIST. Both cids come from
+        // NODE_REMAP_OFFER, which derived them from the unit's own identity —
+        // that is what makes "the layout comes back identical" true, and every
+        // shortcut this file takes rests on it.
         [COMMANDS.NODE_REMAP]: async (params) => {
             requireParams(params, ['old_node_cid', 'new_node_cid']);
-
-            // ★ same_unit is REQUIRED and never inferred. It decides whether the
-            // old node row is absorbed, whether its history moves, and whether
-            // the old unit is unpaired from the fabric. Guessing it wrong either
-            // strands a live device or merges two units' histories, and the one
-            // thing that actually knows is the user's choice of button.
-            if (typeof params.same_unit !== 'boolean') {
-                throw new CommandError(ERRORS.INVALID_OPERATION,
-                    'same_unit must be stated: true for a re-pair, false for a replace');
-            }
 
             const OldNode = app.DeviceService.getNode(params.old_node_cid);
             const NewNode = app.DeviceService.getNode(params.new_node_cid);
@@ -585,25 +569,17 @@ export function nodeHandlers(app) {
             if (!NewNode) throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${params.new_node_cid}`);
 
             if (params.force !== true) {
-                const touched   = await app.Remap.describeTouched(params.new_node_cid);
-                // A re-pair is the same unit on the same firmware, so its layout
-                // returns identical and the structure check would only ever say
-                // yes. A replace is different hardware and this is its gate.
-                const structure = params.same_unit
-                    ? { ok: true, missing: [] }
-                    : await app.Remap.checkStructure(params.old_node_cid, params.new_node_cid);
-
-                const moving = await app.Remap.describeMoving(params.old_node_cid, params.same_unit);
+                const touched = await app.Remap.describeTouched(params.new_node_cid);
+                const moving  = await app.Remap.describeMoving(params.old_node_cid);
 
                 return {
-                    ok: touched.can_swap && structure.ok,
-                    can_swap:   touched.can_swap,
-                    // What refuses the swap, and what it will CLEAR on the way —
-                    // the second list is the one the confirm dialog must show, so
-                    // nobody loses a favourite or a name they typed by surprise.
+                    ok:         touched.can_remap,
+                    can_remap:  touched.can_remap,
+                    // What refuses the re-pair, and what it will CLEAR on the way
+                    // — the second list is the one the confirm dialog must show,
+                    // so nobody loses a favourite or a name they typed by surprise.
                     blocked_by: touched.blocked_by,
                     discards:   touched.discards,
-                    missing:    structure.missing,
                     moving,
                 };
             }
@@ -611,8 +587,7 @@ export function nodeHandlers(app) {
             const result = await app.Remap.remap({
                 old_node_cid: params.old_node_cid,
                 new_node_cid: params.new_node_cid,
-                same_unit:    params.same_unit,
-                reason:       params.same_unit ? 'repair' : 'replace',
+                reason:       'repair',
             });
 
             app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});

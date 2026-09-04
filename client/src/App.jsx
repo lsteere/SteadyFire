@@ -1204,7 +1204,6 @@ export default function App() {
             const probe = await send(COMMANDS.NODE_REMAP, {
                 old_node_cid: Offer.old_node_cid,
                 new_node_cid: Offer.new_node_cid,
-                same_unit:    true,
                 force:        false,
             });
             if (!probe.ok) {
@@ -1214,7 +1213,6 @@ export default function App() {
             const result = await send(COMMANDS.NODE_REMAP, {
                 old_node_cid: Offer.old_node_cid,
                 new_node_cid: Offer.new_node_cid,
-                same_unit:    true,
                 force:        true,
             });
             // fabric_removed === false means the old entry is still commissioned
@@ -1887,7 +1885,7 @@ export default function App() {
                             survives the commission modal closing, so it must be
                             able to say so rather than assume it. */}
                         {labelled(remapOffer?.discards, CLEARS_AS).length > 0 && (<>
-                            <p><strong>{t('replace.clearing', { name: remapOffer?.name || '' })}</strong></p>
+                            <p><strong>{t('repair.clearing', { name: remapOffer?.name || '' })}</strong></p>
                             <ul>
                                 {labelled(remapOffer?.discards, CLEARS_AS).map(d => (
                                     <li key={`${d.table}.${d.column}`}>

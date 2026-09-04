@@ -255,40 +255,32 @@ test/
 - Watch matching using modifiers (mode, time, day, device state)
 - Group management
 - Sunrise/sunset calculations with location data
-- **Re-Commissioning — Re-pair and Replace.** Two operations, one `RemapService`
-  (`App.Remap`), one `same_unit` flag. **Re-pair**: the same unit came back after
-  a factory reset, matched automatically on identity; the old node row is
-  absorbed, its history moves with it, and the old entry is unpaired from the
-  fabric. **Replace**: different hardware takes over a device's role; both node
-  rows survive and the history stays with the unit that generated it.
-  Spec: `design/Recommissioning_Design.md`.
-  ★★★ The Replace picklist gate is the **device type**: for every endpoint the
-  old device presents, the replacement must present that `endpoint_type_id` at
-  the same endpoint, or a type whose `endpoint_type_dict.superset` chain reaches
-  it. Extra endpoints and richer types are welcome — gaining functionality is a
-  reason to swap. This was built the wrong way twice, both times comparing
-  MECHANISM: endpoint addresses (every device has an endpoint 1, so a motion
-  sensor matched a plug), then reachable cluster states (a speaker hub
-  implements the same OnOff, so it matched a plug too). A plug switches mains
-  power and an annunciator makes noise; they share a boolean and nothing else.
-  ★ That is **not** a compatibility table and none should ever be written —
-  nothing says "an X may replace a Y". Each type declares what it REFINES, which
-  is the protocol's own device library. ⚠ `DimmablePlug-inUnit (267)` declares
-  `superset: null`, so it cannot yet replace an On/Off Plug-in Unit; that is a
-  DICTIONARY fix, never a code special case.
-  ★★ What the user has attached to the incoming device splits three ways,
-  declared per column as `on_swap` in `CidReferences.js` and audited at boot:
+- **Re-Commissioning — Re-pair.** One operation, one `RemapService`
+  (`App.Remap`). The same physical unit came back after a factory reset under a
+  new node id, matched **automatically on identity** and never chosen from a
+  list; the old node row is absorbed, its history moves with it, and the old
+  entry is unpaired from the fabric. Spec: `design/Recommissioning_Design.md`.
+  ★★★ **Replace is REMOVED** (2026-09-03, migration 2085) — moving a
+  configuration onto DIFFERENT hardware, with its device-type/`superset`
+  picklist gate, its candidate command and its picker. Do not reintroduce it on
+  the grounds that the cid rewrite is the same rewrite: a re-pair KNOWS the
+  endpoint layout comes back identical because it is the same unit on the same
+  firmware, and everything the remap skips rests on that. It was built three
+  times (endpoint addresses, then reachable cluster states, then device type)
+  and removed by decision, not by defect.
+  ★★ What the user has attached to the incoming node — the freshly-paired
+  stranger, not the old row carrying the config — splits three ways, declared
+  per column as `on_remap` in `CidReferences.js` and audited at boot:
   **block** (routine, watch, time-curve, group, kit, timer, interlock — each
   decides when or whether something happens, or is read by something that does),
   **clear** (its own settings, favourites, a typed name, its job as another
   service's override indicator — removed first, by each column's own `policy`,
   and NAMED in a confirm dialog before anything goes), and **structural**.
   ⚠ Clearing is correctness, not tidying: three of those columns key on the cid,
-  so an incoming row left in place makes the rewrite COLLIDE and rolls the swap
-  back — and unconstrained ones survive silently pointing at the OLD role.
-  This retired an earlier UNTOUCHED precondition, which asked whether a device
-  was PRISTINE when the question is whether anything DEPENDS on it.
-  ★ Both are taken *instead of* Remove, which destroys the config they preserve.
+  so an incoming row left in place makes the rewrite COLLIDE and rolls the
+  re-pair back — and unconstrained ones survive silently pointing at the OLD
+  role.
+  ★ Taken *instead of* Remove, which destroys the config it preserves.
 - Cluster events end to end: protocol cluster events resolved to named fields and
   named enum values from the catalog, written to `event_log` when
   `cluster_event_dict.log_changes = 1`, and selectable as watch sources in the UI

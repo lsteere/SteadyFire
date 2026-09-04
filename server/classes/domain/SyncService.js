@@ -1033,7 +1033,7 @@ export class SyncService {
             if (result === 'inserted') {
                 try {
                     const Offer = await this.App.Remap?.offerFor(Node.node_cid);
-                    if (Offer?.direction === 'adopt' && Offer.can_swap) {
+                    if (Offer?.direction === 'adopt' && Offer.can_remap) {
                         log(this.App, 'INFO', 'SyncService._syncNode',
                             `${Node.node_cid} carries the identity of ${Offer.node_cid} — offering re-pair`);
                         this.App.broadcastEvent(EVENTS.REMAP_OFFERED, {

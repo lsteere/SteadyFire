@@ -65,37 +65,38 @@
 // answering "nowhere, deliberately", which is then on record rather than an
 // omission nobody noticed.
 //
-// THE REGISTRY IS ALSO READ AT A SWAP. Replacing a device rewrites one node
-// segment of every cid here onto different hardware, which is only safe while
-// nothing the user authored sits on the incoming side — so every entry that can
-// name a service says what a swap does to it:
+// THE REGISTRY IS ALSO READ AT A RE-PAIR. A unit that came back from a factory
+// reset under a new node id has one node segment of every cid here rewritten
+// onto it, which is only safe while nothing the user authored sits on the
+// incoming side — so every entry that can name a service says what a re-pair
+// does to it:
 //
-//   on_swap: 'block'       a swap must not proceed while this row exists. It
+//   on_remap: 'block'      a re-pair must not proceed while this row exists. It
 //                          encodes a DECISION — when or whether something
 //                          happens — and re-pointing it would silently change
 //                          what the user's logic does. Group and kit membership
 //                          count: they are read BY things that decide, so a
 //                          routine fanning out to a group quietly does less.
-//   on_swap: 'clear'       the row is cleaned up first, by its own `policy`
+//   on_remap: 'clear'      the row is cleaned up first, by its own `policy`
 //                          (delete the row, or null out the pointer), and NAMED
 //                          in the confirm dialog. Reserved for attachments that
 //                          encode no decision, are restored in one gesture, and
 //                          are visibly absent afterwards.
-//   on_swap: 'structural'  sync mints it; it says nothing about whether a human
+//   on_remap: 'structural' sync mints it; it says nothing about whether a human
 //                          has been here.
 //
 // ⚠ THE THREE-WAY SPLIT IS NOT A CONVENIENCE, IT IS A CORRECTNESS RULE. Two of
 // these tables key on the cid (`service_settings.endpoint_cid` is a PRIMARY KEY,
 // `user_favorites` is PK (user_id, cid), and `timer` carries partial UNIQUE
 // indexes on target_cid), so leaving an incoming row in place does not merely
-// clutter — the rewrite collides with it and the whole swap rolls back. The
+// clutter — the rewrite collides with it and the whole re-pair rolls back. The
 // columns with no such constraint are worse: the row survives, still pointing at
 // a cid that now means the OLD device's role, and nothing errors. `clear` is how
 // "there is nothing to reconcile" is MADE true instead of merely required.
 //
-// auditUsedByDeclarations demands on_swap wherever `accepts` includes 'endpoint'
-// or 'node' — the only cid kinds that live under a node and can therefore name a
-// swap target. Anything undeclared is treated as `block`, which withholds the
+// auditUsedByDeclarations demands on_remap wherever `accepts` includes 'endpoint'
+// or 'node' — the only cid kinds that live under a node and can therefore be
+// re-pointed. Anything undeclared is treated as `block`, which withholds the
 // operation rather than quietly discarding something real.
 //
 // Policies:
@@ -243,37 +244,37 @@ export const CID_REFERENCES = Object.freeze([
     // ---- devices and services --------------------------------------------
     { table: 'device',         column: 'node_cid',    keys: ['device_cid'],
       policy: 'delete',   accepts: ['node'],
-      on_swap: 'structural',   // sync mints it the moment a node is commissioned
+      on_remap: 'structural',   // sync mints it the moment a node is commissioned
       used_by: false,     // structural: a device BELONGS to a node, it does not use it
       note: 'device on a removed node' },
 
     { table: 'device_service', column: 'device_cid',  keys: ['endpoint_cid'],
       policy: 'delete',   accepts: ['device'],
-      on_swap: 'structural',
+      on_remap: 'structural',
       used_by: false,     // structural ownership, not usage
       note: 'service on a removed device' },
 
     { table: 'device_service', column: 'endpoint_cid',
       policy: 'keep',
-      on_swap: 'structural',
+      on_remap: 'structural',
       used_by: false,     // the record's own identity
       note: 'AUTHORITY — device_service is the record that a service exists' },
 
     { table: 'device',         column: 'bridge_cid',  keys: ['device_cid'],
       policy: 'null_out', accepts: ['device'],
-      on_swap: 'structural',   // which bridge a child hangs off, written by sync
+      on_remap: 'structural',   // which bridge a child hangs off, written by sync
       used_by: { shown_by: 'device page — the bridge is part of how the device connects' },
       note: 'link to a removed bridge' },
 
     { table: 'service_settings', column: 'endpoint_cid', keys: ['endpoint_cid'],
       policy: 'delete',   accepts: ['endpoint'],
-      // ⚠ PRIMARY KEY, so an incoming row does not merely survive a swap — the
-      // rewrite collides with it. Cleared first, and named in the dialog.
+      // ⚠ PRIMARY KEY, so an incoming row does not merely survive a re-pair —
+      // the rewrite collides with it. Cleared first, and named in the dialog.
       // ★ ONE EXCEPTION lives on this same row: level_curve_cid. A settings row
       //   carrying a curve link is a device FOLLOWING a curve, which blocks —
       //   RemapService checks that field directly, because the column below
       //   names the CURVE and so can never be found by walking cids backwards.
-      on_swap: 'clear',
+      on_remap: 'clear',
       used_by: false,     // the service's own settings row
       note: 'settings for a removed service' },
 
@@ -286,7 +287,7 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'null_out', accepts: ['endpoint'],
       // A display link on another service's page: no decision, one picker to
       // restore, and plainly missing once gone.
-      on_swap: 'clear',
+      on_remap: 'clear',
       used_by: { lens: 'controls', kind: 'override_indicator', owner: 'endpoint_cid' },
       note: 'override indicator on a removed service' },
 
@@ -303,7 +304,7 @@ export const CID_REFERENCES = Object.freeze([
     // nothing left to refuse a command to — so the row goes with it.
     { table: 'service_interlock', column: 'cluster_cid', keys: ['interlock_cid'],
       policy: 'delete',   accepts: ['endpoint'],
-      on_swap: 'block',
+      on_remap: 'block',
 
       used_by: { shown_by: 'Safety Interlocks card on the guarded service' },
       note: 'interlock guarding a removed service' },
@@ -346,11 +347,12 @@ export const CID_REFERENCES = Object.freeze([
     //     boot audit now refuses that combination for exactly that reason.
     { table: 'service_interlock', column: 'target_cid',
       policy: 'keep', accepts: ['endpoint'],
-      // ★★ BLOCKS A SWAP, and the reason is the same one that makes this `keep`
-      // rather than `delete`: an interlock decides WHETHER a command is allowed,
-      // and a guard that is not there looks exactly like a guard that is. It is
-      // the one attachment whose loss is neither visible nor recoverable.
-      on_swap: 'block',
+      // ★★ BLOCKS A RE-PAIR, and the reason is the same one that makes this
+      // `keep` rather than `delete`: an interlock decides WHETHER a command is
+      // allowed, and a guard that is not there looks exactly like a guard that
+      // is. It is the one attachment whose loss is neither visible nor
+      // recoverable.
+      on_remap: 'block',
       used_by: { lens: 'watches', kind: 'interlock_target',
                  owner: 'cluster_cid', enabled_column: 'enabled' },
       note: 'fail-closed by construction — an unresolvable target REFUSES the ' +
@@ -365,7 +367,7 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'delete',   accepts: ['endpoint'],
       // Membership is not itself a decision, but it is READ by ones: a routine
       // fanning out to a group would quietly do less.
-      on_swap: 'block',
+      on_remap: 'block',
       used_by: { shown_by: 'Group Membership card on the device page' },
       note: 'group member whose service is gone' },
 
@@ -383,7 +385,7 @@ export const CID_REFERENCES = Object.freeze([
     { table: 'kit_member', column: 'endpoint_cid',
       keys: ['kit_cid', 'endpoint_cid'],
       policy: 'delete',   accepts: ['endpoint'],
-      on_swap: 'block',
+      on_remap: 'block',
       used_by: { shown_by: 'Kit Membership card on the device page' },
       note: 'kit member whose service is gone' },
 
@@ -404,7 +406,7 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'delete',   accepts: ['endpoint', 'group', 'kit', 'routine'],
       // No decision, one tap to restore, and its absence is visible on Home.
       // ⚠ PK is (user_id, cid), so an incoming favourite would collide.
-      on_swap: 'clear',
+      on_remap: 'clear',
       used_by: false,     // one person's bookmark — it neither drives nor reads
       note: 'favorite pointing at something removed' },
 
@@ -416,7 +418,7 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'delete',   accepts: ['endpoint', 'group'],
       // A pending timer decides WHEN something happens, so it blocks — even
       // though its own removal policy is `delete`. The two questions differ.
-      on_swap: 'block',
+      on_remap: 'block',
       used_by: { shown_by: 'Active Timers card, on the home and device pages' },
       note: 'pending timer aimed at something removed' },
 
@@ -429,7 +431,7 @@ export const CID_REFERENCES = Object.freeze([
     { table: 'routine_action', column: 'target_cid',
       keys: ['routine_cid', 'execution_order'],
       policy: 'flag', accepts: ['endpoint', 'group', 'mode'],
-      on_swap: 'block',
+      on_remap: 'block',
       used_by: { shown_by: 'behaviors Controls lens' },
       flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'action aimed at something removed' },
@@ -451,7 +453,7 @@ export const CID_REFERENCES = Object.freeze([
     // entry above — the asymmetry is what made it read as "only groups break".
     { table: 'watch_source',   column: 'target_cid', keys: ['watch_cid'],
       policy: 'flag', accepts: ['endpoint', 'group'],
-      on_swap: 'block',
+      on_remap: 'block',
       used_by: { shown_by: 'behaviors Watches lens' },
       flag_table: 'watch', flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'watch source aimed at something removed' },
@@ -1023,9 +1025,9 @@ async function _refreshMemory(App, summary) {
  *              never match it and the lens shows nothing while looking correct.
  *              `accepts` is easy to omit on a `keep` entry, because the sweep
  *              skips those before it reads the field. The reverse walk does not.
- *   unswapped — can name a service ('endpoint' or 'node' in accepts) but does not
- *              say what a swap does to it. Undeclared is TREATED as 'block', so
- *              the failure is a narrower picker rather than a silent discard —
+ *   unremapped — can name a service ('endpoint' or 'node' in accepts) but does
+ *              not say what a re-pair does to it. Undeclared is TREATED as
+ *              'block', so the failure is a refused re-pair, not a silent discard —
  *              but a column nobody classified is a column nobody thought about,
  *              and this is what makes the next one get thought about.
  */
@@ -1040,8 +1042,8 @@ export function auditUsedByDeclarations() {
         unusable: CID_REFERENCES
             .filter(Reference => Reference.used_by?.lens && !Reference.accepts?.length)
             .map(Reference => `${Reference.table}.${Reference.column}`),
-        unswapped: CID_REFERENCES
-            .filter(Reference => namesAService(Reference) && Reference.on_swap === undefined)
+        unremapped: CID_REFERENCES
+            .filter(Reference => namesAService(Reference) && Reference.on_remap === undefined)
             .map(Reference => `${Reference.table}.${Reference.column}`),
     };
 }
@@ -1066,14 +1068,14 @@ export async function auditCidCoverage(App, db = App.Database) {
             !table.endsWith('_dict'))
         .map(({ table, column }) => `${table}.${column}`);
 
-    const { unshown, unusable, unswapped } = auditUsedByDeclarations();
+    const { unshown, unusable, unremapped } = auditUsedByDeclarations();
 
-    if (unswapped.length > 0) {
+    if (unremapped.length > 0) {
         log(App, 'WARN', 'CidReferences',
-            `${unswapped.length} registry entr(ies) can name a service but do not declare ` +
-            `on_swap — a device swap will treat them as blocking, which is safe but ` +
-            `probably not deliberate. Add on_swap: 'block', 'clear' or 'structural' in ` +
-            `server/classes/storage/CidReferences.js: ${unswapped.join(', ')}`);
+            `${unremapped.length} registry entr(ies) can name a service but do not declare ` +
+            `on_remap — a re-pair will treat them as blocking, which is safe but ` +
+            `probably not deliberate. Add on_remap: 'block', 'clear' or 'structural' in ` +
+            `server/classes/storage/CidReferences.js: ${unremapped.join(', ')}`);
     }
 
     if (unusable.length > 0) {
