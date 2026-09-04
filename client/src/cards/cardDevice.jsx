@@ -311,7 +311,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                         {/* Badges sit on the header's top row, inline with the favorite,
                             so a wrapping device title can't drag them onto a second line. */}
                         {((isMemberContainer && onToggleFavorite) || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.battery != null)) && (
-                            <div className="row-actions card-flow-actions">
+                            <div className="row-actions gap-xs card-flow-actions">
                                 <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} wifiRssi={device.wifi_rssi} battery={device.battery} online={online} />
                                 {isMemberContainer && onToggleFavorite && (
                                     <span className="icon-slot">

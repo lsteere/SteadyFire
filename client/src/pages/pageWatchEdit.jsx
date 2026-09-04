@@ -1487,7 +1487,7 @@ export default function WatchEditPage({
                     </div>
                 )}
 
-                <div className="form-actions">
+                <div className="row-actions form-actions">
                     {sourceForm?.mode === 'edit' && editSources[sourceForm.index]?.target_type === 'group' && (
                         <button className="btn font-md text-accent mr-auto"
                             onClick={() => detachSource(sourceForm.index)}>{t('watchedit.detach_group')}</button>
@@ -1588,10 +1588,12 @@ export default function WatchEditPage({
                                     </button>
                                 ) : (<>{t('watchedit.when')}</>)}
                                 {!sourceForm && (
-                                    <button className="btn btn-icon btn-icon--small ml-sm" onClick={openAddSourceForm} title={t('watchedit.add_condition')}><AddIcon/></button>
-                                )}
-                                {!sourceForm && canSaveAsGroup && (
-                                    <button className="btn btn-icon btn-icon--small ml-xs" onClick={startSaveAsGroup} title={t('watchedit.save_as_group')}><GroupIcon/></button>
+                                    <span className="row-actions ml-sm">
+                                        <button className="btn btn-icon btn-icon--small" onClick={openAddSourceForm} title={t('watchedit.add_condition')}><AddIcon/></button>
+                                        {canSaveAsGroup && (
+                                            <button className="btn btn-icon btn-icon--small" onClick={startSaveAsGroup} title={t('watchedit.save_as_group')}><GroupIcon/></button>
+                                        )}
+                                    </span>
                                 )}
                             </div>
                         </div>

@@ -32,12 +32,19 @@ export default function Header({ title, onClose, actions, onAdd }) {
     if (onClose) {
         return (
             <div className="page-header" ref={barRef}>
-                <button className="btn btn-icon" onClick={onFavorites} title={t('common.home')}><HomeIcon /></button>
-                <button className="btn btn-icon" onClick={onClose} title={t('common.back')}><BackIcon /></button>
+                {/* Leading and trailing icons are each a cluster, so the header's
+                    own gap is left saying one thing only: how far the TITLE sits
+                    from the icons on either side of it. */}
+                <div className="row-actions">
+                    <button className="btn btn-icon" onClick={onFavorites} title={t('common.home')}><HomeIcon /></button>
+                    <button className="btn btn-icon" onClick={onClose} title={t('common.back')}><BackIcon /></button>
+                </div>
                 <h2 className="font-lg">{title}</h2>
-                {actions}
-                {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('common.add')}><AddIcon/></button>}
-                <MenuHamburger />
+                <div className="row-actions">
+                    {actions}
+                    {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('common.add')}><AddIcon/></button>}
+                    <MenuHamburger />
+                </div>
             </div>
         );
     }
@@ -47,9 +54,11 @@ export default function Header({ title, onClose, actions, onAdd }) {
             <div className="header-center">
                 <h1 className="font-xl">{BRAND}</h1>
             </div>
-            <button className="btn btn-icon" onClick={onNotes} title={t('menu.notes')}><NotesIcon/></button>
-            {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('devices.add_device')}><AddIcon/></button>}
-            <MenuHamburger />
+            <div className="row-actions">
+                <button className="btn btn-icon" onClick={onNotes} title={t('menu.notes')}><NotesIcon/></button>
+                {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('devices.add_device')}><AddIcon/></button>}
+                <MenuHamburger />
+            </div>
         </header>
     );
 }

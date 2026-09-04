@@ -503,6 +503,19 @@
 .row-inline { --gap: var(--space-sm); display: inline-flex; align-items: center; gap: var(--gap); }
 .col        { --gap: var(--space-sm); display: flex; flex-direction: column;     gap: var(--gap); }
 
+/* THE clickable icon cluster — two or more tappable icons side by side, at the
+   end of a row, in a card corner, under a form. ⚠ ONE GAP, EVERYWHERE: the same
+   Cancel/Save pair used to sit 16px apart under a form and 8px apart on a page
+   hero, because each cluster inherited the gap its PARENT had chosen for
+   spacing a title from a menu. The gap belongs to the icons, not to whatever
+   they landed in. Lives here, with the flex primitives, so a .gap-* modifier
+   (declared below) can still override it on the rare cluster that needs to —
+   see .card-flow-actions, the one that does.
+   Placement is a SEPARATE class that composes with this one (.card-flow-actions
+   floats it into a card corner, .form-actions pins it under a form); neither
+   sets a gap of its own. */
+.row-actions { --gap: var(--space-sm); display: flex; align-items: center; gap: var(--gap); flex-shrink: 0; }
+
 /* Alignment / wrap modifiers — apply to any flex container above */
 .items-center  { align-items: center; }
 .items-start   { align-items: flex-start; }
@@ -2020,7 +2033,11 @@ header h1 {
 /* Badges / favorite / drag — the top-right corner cluster the text wraps
    around. Combine with .row-actions, which lays the icons out in their row;
    this class only places that row. It comes FIRST in the DOM because a float
-   only affects the content that follows it. */
+   only affects the content that follows it.
+   ⚠ ITS TWO USERS DECLARE gap-xs, deliberately: this strip is mostly STATUS
+   (protocol / Thread / wifi / battery), not actions, so the one-gap rule for
+   clickable clusters does not reach it — and the float is the narrowest place
+   on a card, where widening the gap pushes the text it wraps around. */
 .card-flow-actions {
     float: right;
     margin-left: var(--space-sm);
@@ -2625,14 +2642,6 @@ header h1 {
     min-width: 0;
 }
 
-/* ── Row actions — icon button group at end of a row ── */
-.row-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-xs);
-    flex-shrink: 0;
-}
-
 /* Fixed-width slot that CENTERS one icon (favorite, drag handle) in a stack of
    them. The icons themselves differ in width, so right-aligning alone leaves
    the column ragged; the slot is the widest icon rung so they line up with each
@@ -2834,9 +2843,11 @@ textarea:focus { border-color: var(--accent); }
 .row-name-input { margin-top: var(--space-xs); }
 
 /* ── Form action row (Save / Cancel buttons) ── */
+/* PLACEMENT ONLY — pins the row under the form. Its six users are all icon
+   Cancel/Save pairs, so the gap now comes from .row-actions beside it; a
+   gap here would be a second answer to a question that already has one. */
 .form-actions {
     display: flex;
-    gap: var(--space-lg);
     justify-content: flex-end;
     margin-top: var(--space-xs);
 }

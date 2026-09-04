@@ -139,7 +139,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
                         the contentEditable: with no non-editable node inside the editable,
                         the caret model only ever sees the text, so new rows place the caret
                         correctly in Chrome/Samsung/Firefox. */}
-                    <span className={styles.todoIconFloat}>
+                    <span className={`row-actions ${styles.todoIconFloat}`}>
                         {canFlag && (
                             <button
                                 className={styles.todoCheck}
@@ -353,51 +353,53 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                     </span>
                 )}
 
-                {card.type === 'text' && canFlag && (
-                    <button
-                        className="btn btn-icon"
-                        title={flagged ? t('notes.unflag') : t('notes.flag')}
-                        onClick={onFlag}
-                        onPointerDown={e => e.stopPropagation()}
-                        style={{ flexShrink: 0, color: flagged ? 'var(--attention)' : undefined }}
-                    >
-                        {flagged ? <FlagFilledIcon /> : <FlagIcon />}
-                    </button>
-                )}
+                <div className="row-actions">
+                    {card.type === 'text' && canFlag && (
+                        <button
+                            className="btn btn-icon"
+                            title={flagged ? t('notes.unflag') : t('notes.flag')}
+                            onClick={onFlag}
+                            onPointerDown={e => e.stopPropagation()}
+                            style={{ flexShrink: 0, color: flagged ? 'var(--attention)' : undefined }}
+                        >
+                            {flagged ? <FlagFilledIcon /> : <FlagIcon />}
+                        </button>
+                    )}
 
-                {card.type === 'todo' && (
-                    <button className="btn btn-icon" title={t('fab.add_item')} onClick={onAddItem}><AddIcon /></button>
-                )}
+                    {card.type === 'todo' && (
+                        <button className="btn btn-icon" title={t('fab.add_item')} onClick={onAddItem}><AddIcon /></button>
+                    )}
 
-                {isOwner ? (
-                    <button
-                        className="btn btn-icon shrink-0"
-                        title={shared ? t('notes.sharing') : t('notes.share')}
-                        onClick={onShare}
-                        onPointerDown={e => e.stopPropagation()}
-                    >
-                        <ShareIcon tone={shared ? 'accent-amber' : undefined} />
-                    </button>
-                ) : shared && (
-                    <span
-                        className={styles.syncBadge}
-                        title={t('notes.shared_with_you')}
-                        style={{ flexShrink: 0, color: 'var(--accent)' }}
-                    >
-                        <ShareIcon />
-                    </span>
-                )}
+                    {isOwner ? (
+                        <button
+                            className="btn btn-icon shrink-0"
+                            title={shared ? t('notes.sharing') : t('notes.share')}
+                            onClick={onShare}
+                            onPointerDown={e => e.stopPropagation()}
+                        >
+                            <ShareIcon tone={shared ? 'accent-amber' : undefined} />
+                        </button>
+                    ) : shared && (
+                        <span
+                            className={styles.syncBadge}
+                            title={t('notes.shared_with_you')}
+                            style={{ flexShrink: 0, color: 'var(--accent)' }}
+                        >
+                            <ShareIcon />
+                        </span>
+                    )}
 
-                {canReorderCards && (
-                    <span
-                        className="btn btn-icon drag-handle shrink-0"
-                        title={t('common.drag_reorder')}
-                        onPointerDown={e => { e.stopPropagation(); cardDnd.onPointerDown(e, index); }}
-                        onPointerMove={cardDnd.onPointerMove}
-                        onPointerUp={cardDnd.onPointerUp}
-                        onPointerCancel={cardDnd.onPointerCancel}
-                    ><DragIcon /></span>
-                )}
+                    {canReorderCards && (
+                        <span
+                            className="btn btn-icon drag-handle shrink-0"
+                            title={t('common.drag_reorder')}
+                            onPointerDown={e => { e.stopPropagation(); cardDnd.onPointerDown(e, index); }}
+                            onPointerMove={cardDnd.onPointerMove}
+                            onPointerUp={cardDnd.onPointerUp}
+                            onPointerCancel={cardDnd.onPointerCancel}
+                        ><DragIcon /></span>
+                    )}
+                </div>
             </div>
 
             {!collapsed && (

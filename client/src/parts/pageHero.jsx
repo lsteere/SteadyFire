@@ -60,10 +60,12 @@ function HeroNameEditor({ value, onChange, onCommit, onCancel, showEditControls,
             <NameInput value={autoName ? fieldText({ auto, value }) : value}
                        onChange={autoName ? change : onChange} onCommit={onCommit} onCancel={onCancel}
                        autoFocus size="xl" />
-            {showEditControls && (<>
-                <button className="btn btn-icon" onClick={onCancel} title={t('common.cancel')}><CancelIcon /></button>
-                <button className="btn btn-icon" onClick={onCommit} title={t('common.save')}><SaveIcon /></button>
-            </>)}
+            {showEditControls && (
+                <div className="row-actions">
+                    <button className="btn btn-icon" onClick={onCancel} title={t('common.cancel')}><CancelIcon /></button>
+                    <button className="btn btn-icon" onClick={onCommit} title={t('common.save')}><SaveIcon /></button>
+                </div>
+            )}
         </>
     );
 }

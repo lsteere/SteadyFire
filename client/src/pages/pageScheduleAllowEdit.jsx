@@ -438,7 +438,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                                                         <label className="dim">{t('schedallow.times')}</label>
                                                         <FrameList frames={g.frames} settings={settings} onChange={frames => setGroup(i, { frames })} />
                                                     </div>
-                                                    <div className="form-actions">
+                                                    <div className="row-actions form-actions">
                                                         <button className="btn btn-icon" title={t('common.cancel')} onClick={() => closeGroup(false)}><CancelIcon /></button>
                                                         <button className="btn btn-icon" title={t('common.done')} onClick={() => closeGroup(true)}><SaveIcon /></button>
                                                     </div>
@@ -515,7 +515,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                                                         <label className="dim">{t('schedallow.times')}</label>
                                                         <FrameList frames={s.frames} settings={settings} onChange={frames => setSpecial(i, { frames })} />
                                                     </div>
-                                                    <div className="form-actions">
+                                                    <div className="row-actions form-actions">
                                                         <button className="btn btn-icon" title={t('common.cancel')} onClick={() => closeSpecial(false)}><CancelIcon /></button>
                                                         <button className="btn btn-icon" title={t('common.done')} onClick={() => closeSpecial(true)}><SaveIcon /></button>
                                                     </div>

@@ -125,12 +125,11 @@
 }
 
 /* Flag · star · drag, floated to the top-right so the to-do text wraps around
-   them. Drag sits rightmost. */
+   them. Drag sits rightmost. PLACEMENT ONLY — the icons are laid out by
+   .row-actions beside it, the one gap every clickable cluster uses. Same split
+   as .card-flow-actions in index.css. */
 .todoIconFloat {
     float: right;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-md);
     margin: 0 0 var(--space-xs) var(--space-sm);
 }
 

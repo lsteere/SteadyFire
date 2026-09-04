@@ -1916,7 +1916,7 @@ export default function RoutineEditPage({
                     </div>
                 )}
 
-                <div className="form-actions">
+                <div className="row-actions form-actions">
                     <button className="btn btn-icon" title={t('common.cancel')} onClick={cancelActionForm}><CancelIcon /></button>
                     <button className="btn btn-icon" title={t('common.save')} onClick={saveActionForm} disabled={!canSave}><SaveIcon /></button>
                 </div>

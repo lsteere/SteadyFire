@@ -91,7 +91,7 @@ export default function CurveEditor({ rows = [], onChange, title }) {
                         onChange={v => setForm(f => ({ ...f, value: v }))}
                     />
                 </div>
-                <div className="form-actions">
+                <div className="row-actions form-actions">
                     <button className="btn btn-icon" onClick={cancel} title={t('common.cancel')}><CancelIcon /></button>
                     <button className="btn btn-icon" onClick={save} disabled={!valid} title={t('common.done')}><SaveIcon /></button>
                 </div>

@@ -132,7 +132,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                     <p className="font-sm dim mt-xs">{t('specialdates.year_hint')}</p>
                 </div>
                 {formError && <p className="status-error">{formError}</p>}
-                <div className="form-actions">
+                <div className="row-actions form-actions">
                     <button className="btn btn-icon" title={t('common.cancel')} onClick={cancelForm}><CancelIcon /></button>
                     <button className="btn btn-icon" title={t('common.save')} onClick={saveForm}><SaveIcon /></button>
                 </div>

@@ -139,7 +139,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                     second line. The drag handle can come in as a top-level prop
                     (embedded member rows) or via standalone. */}
                 {hasTop && (
-                    <div className="row-actions card-flow-actions">
+                    <div className="row-actions gap-xs card-flow-actions">
                         {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} repeaterRole={sa.repeaterRole} wifiRssi={sa.wifiRssi} battery={sa.battery} online={online} />}
                         {favorite && (
                             <span className="icon-slot">

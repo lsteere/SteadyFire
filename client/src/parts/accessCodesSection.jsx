@@ -200,7 +200,7 @@ export default function AccessCodesSection({ cluster_cid, send }) {
                                 <span className="dim font-sm">{` · ${code.status}`}</span>
                             )}
                         </span>
-                        <span className="row shrink-0">
+                        <span className="row-actions">
                             {code ? (<>
                                 <button
                                     className="btn btn-icon btn-icon--small"
