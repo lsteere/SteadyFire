@@ -159,8 +159,10 @@ export function AutoField({ label, value, onChange, placeholder, autoPlaceholder
 
 /**
  * A name the server will never write: label, input. No Auto toggle, and no
- * glyph in the slot it vacated — what KIND of record this is is said once, by
- * the page header's title icon (see Page/Header `titleIcon`).
+ * glyph in the slot it vacated — what KIND of record this is is said once, in
+ * the page header's TITLE ("Edit Do Schedule"). It used to be said by the
+ * header's `titleIcon` instead; the schedule editors dropped theirs and put the
+ * kind into the words, where it needs no learning.
  */
 function PlainNameField({ label, value, onChange, placeholder }) {
     return (

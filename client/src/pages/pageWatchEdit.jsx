@@ -47,7 +47,7 @@ import { nodeCidOf, newKey } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
-import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, ScheduleDoIcon, serviceImageKey } from '../utils/Icons.jsx';
+import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel } from '../parts/deviceComponents.jsx';
 import Page                from '../parts/page.jsx';
 import NameInput           from '../parts/nameInput.jsx';
@@ -1516,7 +1516,6 @@ export default function WatchEditPage({
             title={isScheduleDo
                 ? (isNew ? t('scheddo.title_new') : t('scheddo.title_edit'))
                 : (isNew ? t('watchedit.title_new') : t('watchedit.title_edit'))}
-            titleIcon={isScheduleDo ? <ScheduleDoIcon /> : null}
             severity={sevLevel}
             onClose={onClose}
             actions={
@@ -1558,8 +1557,8 @@ export default function WatchEditPage({
                         because the derived name was the word "Schedule" on a card
                         already filed under Do. The description still derives: it
                         says the times and the modes, which is the half worth
-                        writing for you. The kind-of-record glyph is in the page
-                        header, not beside the name. */}
+                        writing for you. What KIND of record this is is said by
+                        the page title, not beside the name. */}
                     <AutoNameFields
                         name={nameValue}               onNameChange={onNameChange}
                         description={descriptionValue} onDescriptionChange={onDescChange}

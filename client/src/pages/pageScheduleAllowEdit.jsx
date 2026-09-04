@@ -27,7 +27,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, DAYS } from '../../../shared/Shared.js';
-import { AddIcon, CancelIcon, SaveIcon, ScheduleAllowIcon } from '../utils/Icons.jsx';
+import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
 import { AutoField } from '../parts/autoNameFields.jsx';
@@ -375,7 +375,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
 
     return (
         <Page open={open} title={isNew ? t('schedallow.title_new') : t('schedallow.title_edit')}
-            titleIcon={<ScheduleAllowIcon />} onClose={onClose}
+            onClose={onClose}
             actions={
                 <button className="btn btn-icon" title={t('common.save')}
                     onClick={handleSave} disabled={saving || !isDirty}>
