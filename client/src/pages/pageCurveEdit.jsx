@@ -13,7 +13,7 @@
 
 import { useState, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { SaveIcon, CurveIcon } from '../utils/Icons.jsx';
+import { SaveIcon } from '../utils/Icons.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
 import { AutoField } from '../parts/autoNameFields.jsx';
@@ -109,7 +109,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
 
     return (
         <Page open={open} title={isNew ? t('curveedit.title_new') : t('curveedit.title_edit')}
-            titleIcon={<CurveIcon />} onClose={onClose}
+            onClose={onClose}
             actions={
                 <button className="btn btn-icon" title={t('common.save')}
                     onClick={handleSave} disabled={saving || !isDirty}>
