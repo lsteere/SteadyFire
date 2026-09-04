@@ -43,13 +43,20 @@ export function watchFireMode(watch) {
 // Both are pure matchers over already-loaded watches/routines/groups so the
 // device page and the manager page share one definition of each relationship.
 
-// True if `watch` has a device-condition source (change/hold) reading an
-// attribute on any of `epCids`. Do sources have no device target, so they never
-// match here. This is the "When this changes" lens.
+// True if `watch` has a device source (change/hold) reading any of `epCids`.
+// Do sources have no device target, so they never match here. This is the
+// "When this changes" lens.
+//
+// ★ BOTH device source kinds count: an attribute condition (target_type
+// 'cluster') and a cluster EVENT ('event'). Testing for 'cluster' alone made a
+// lock watched on its Lock Operation event invisible on the lock's own
+// Behaviors page — and an event is the only way to watch some things at all, so
+// the lens was blind exactly where it was the only answer. Group sources are
+// the other lens (watchWatchesGroup) and the clock is 'moment'.
 export function watchWatchesEndpoint(watch, epCids) {
     return (watch.sources || []).some(s =>
         (s.fire_mode ?? 'change') !== 'schedule_do'
-        && (s.target_type ?? 'cluster') === 'cluster'
+        && ['cluster', 'event'].includes(s.target_type ?? 'cluster')
         && epCids.some(ep => (s.target_cid || '').startsWith(ep + '.')));
 }
 
