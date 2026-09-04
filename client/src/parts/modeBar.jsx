@@ -131,14 +131,18 @@ export default function ModeBar({
 
                         {/* The switch log. Reading history is a `read`, not an
                             edit, so it is gated on the command that fetches it
-                            rather than on the one that changes a mode. */}
-                        <Gate run={COMMANDS.EVENTS_GET}>
-                            <button
-                                className="btn btn-icon"
-                                title={t('modebar.mode_log')}
-                                onClick={() => setLogOpen(true)}
-                            ><LogsIcon /></button>
-                        </Gate>
+                            rather than on the one that changes a mode. Hidden
+                            while editing: edit mode is for arranging the bar,
+                            and a read-only button there is noise. */}
+                        {!editMode && (
+                            <Gate run={COMMANDS.EVENTS_GET}>
+                                <button
+                                    className="btn btn-icon"
+                                    title={t('modebar.mode_log')}
+                                    onClick={() => setLogOpen(true)}
+                                ><LogsIcon /></button>
+                            </Gate>
+                        )}
                     </>
                 )}
             />
