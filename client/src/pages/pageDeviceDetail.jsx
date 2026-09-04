@@ -19,7 +19,7 @@ import { commandLabel } from '../utils/args.js';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, infoBadgeAttrs, supportsOnOffActions, telemetryChartLabel } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
-import { IMPORTANCE_LEVELS, importanceLevel } from '../utils/helpers.js';
+import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason } from '../utils/helpers.js';
 import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon } from '../parts/deviceComponents.jsx';
 import Header                          from '../parts/header.jsx';
 import BottomSheet, { ADD_LOCATION, locationOptions }  from '../parts/bottomSheet.jsx';
@@ -44,6 +44,7 @@ import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import PageHero                     from '../parts/pageHero.jsx';
 import { AutoField }                from '../parts/autoNameFields.jsx';
 import DisabledBanner               from '../parts/disabledBanner.jsx';
+import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import RepairSection            from '../parts/repairSection.jsx';
 import { controlFor }                from '../controls/index.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
@@ -398,13 +399,18 @@ export default function ServiceDetailPage({
         }
     }
 
-    // ---- In service ---------------------------------------------------------
-    // Put the DEVICE, or ONE SERVICE, back into service — user intent, distinct
-    // from `status` (what the device itself is doing), which neither touches.
-    // Taking either OUT of service is the card's slide gesture; this page only
-    // ever puts things back, from the banner that says they are out (the same
-    // split routines and watches use: EditorFooter disables, the banner enables,
-    // so exactly one control for each direction is on screen at a time).
+    // ---- Enabled ------------------------------------------------------------
+    // Whether the DEVICE, or ONE SERVICE, is switched on for us — user intent,
+    // distinct from `status` (what the device itself is doing), which none of
+    // this touches.
+    //
+    // The same split routines and watches use, and for the same reason:
+    // <EditorFooter> at the foot of the page owns the one-way Disable, the
+    // banner at the top owns Enable, so exactly one control for each direction
+    // is on screen at a time. ⚠ The FOOTER IS DEVICE-LEVEL ONLY. A service is
+    // disabled by its own slide gesture on the card, because one button at the
+    // bottom of a page that can be scoped to any of six services cannot say
+    // which of them it means.
     //
     // The two levels are INDEPENDENT (migration 2009), so they get one function
     // each and neither writes the other's flag — re-enabling the device must
@@ -418,6 +424,17 @@ export default function ServiceDetailPage({
             await send(COMMANDS.DEVICE_TOGGLE, { node_cid: device.node_cid, enabled: 1 });
         } catch {
             setDevice(p => p && { ...p, enabled: 0 });
+        }
+    }
+
+    // Device-level only — see the note above. Optimistic like its opposite.
+    async function disableDevice() {
+        if (!device || device.enabled === 0) return;
+        setDevice(p => p && { ...p, enabled: 0 });
+        try {
+            await send(COMMANDS.DEVICE_TOGGLE, { node_cid: device.node_cid, enabled: 0 });
+        } catch {
+            setDevice(p => p && { ...p, enabled: 1 });
         }
     }
 
@@ -697,6 +714,24 @@ export default function ServiceDetailPage({
 
     // Group-of-services derived values (is_group only).
     const isGroup          = device?.is_group === true;
+    // A kit is the other synthetic container: no node behind it, so it deletes
+    // through its own command and has no enabled flag of its own to switch.
+    const isContainer      = isGroup || device?.is_kit === true;
+
+    // ── Record-lifecycle footer (Delete / Disable) ───────────────────────────
+    // Three commands, one for each thing this page can be showing. Delete is
+    // withheld by the SAME rule the devices list uses for its slide gesture
+    // (removeBlockReason: a bridged child has no pairing of its own, and a
+    // vendor-paired device is unpaired in the vendor's app) — one rule, read in
+    // two places, rather than a second opinion here.
+    const deleteCommand = isGroup           ? COMMANDS.GROUP_DELETE
+                        : device?.is_kit    ? COMMANDS.KIT_DELETE
+                        :                     COMMANDS.NODE_REMOVE;
+    const deleteIdParams = isGroup        ? { cluster_group_cid: device?.device_cid }
+                         : device?.is_kit ? { kit_cid:           device?.device_cid }
+                         :                  { node_cid:          device?.node_cid   };
+    const canDelete  = !!device && !removeBlockReason(device) && canRun(user, deleteCommand);
+    const canDisable = !!device && !isContainer && canRun(user, COMMANDS.DEVICE_TOGGLE);
     // All typed services on this real device — the sibling tab strip that
     // replaces the retired device page's service list. Switching among them is an
     // in-page scope swap (setActiveEp), so the strip is only worth showing when
@@ -1636,6 +1671,29 @@ export default function ServiceDetailPage({
                             <ForwardIcon />
                         </div>
                     </CollapseCard>
+                )}
+
+                {/* Delete / Disable — the two actions that act on this DEVICE
+                    rather than on anything it does, in the same footer, in the
+                    same order, as the Routine, Watch, Curve and Schedule
+                    editors. Rendered only when at least one of them is on
+                    offer, so a bridged child (no Delete) that the user also
+                    can't disable gets no empty rule across the foot of its page. */}
+                {(canDelete || canDisable) && (
+                    <EditorFooter
+                        send={send}
+                        command={canDelete ? deleteCommand : null}
+                        idParams={deleteIdParams}
+                        title={t(deviceDeleteTitleKey(device))}
+                        question={<DeviceDeleteQuestion device={device} />}
+                        renderImpacts={r => <DeviceImpacts impacts={r} />}
+                        enabled={device.enabled !== 0}
+                        onDisable={canDisable ? disableDevice : null}
+                        onDeleted={() => {
+                            showToast?.(t('devices.removed', { name: deviceLabel(device) }));
+                            onClose?.();
+                        }}
+                    />
                 )}
 
                 </div>

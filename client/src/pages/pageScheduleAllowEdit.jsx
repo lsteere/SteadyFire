@@ -554,7 +554,6 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                             command={COMMANDS.SCHEDULE_ALLOW_DELETE}
                             idParams={{ schedule_allow_cid }}
                             itemName={nameValue || initialSchedule?.name}
-                            label={t('schedallow.delete')}
                             title={t('schedules.delete_title')}
                             renderImpacts={r => (
                                 <WatchImpacts records={[...(r.watches ?? []), ...(r.routines ?? [])]}

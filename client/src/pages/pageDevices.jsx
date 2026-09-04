@@ -18,6 +18,7 @@ import DeviceSummary from '../cards/cardDevice.jsx';
 import Header from '../parts/header.jsx';
 import DiscoverySection from '../parts/discoverySection.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
+import { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
 import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
 import { deviceLabel, compareLabels } from '../utils/labels.js';
@@ -457,18 +458,6 @@ function DeviceTab({
     </>);
 }
 
-// Registry table → the words the user knows those rows by. A table absent here
-// is not listed: this exists to tell the user what they are about to lose, and
-// a raw table name does not do that.
-const DISCARD_LABELS = {
-    cluster_group_member: 'discard.cluster_group_member',
-    kit_member:           'discard.kit_member',
-    user_favorites:       'discard.user_favorites',
-    timer:                'discard.timer',
-    service_settings:     'discard.service_settings',
-    service_interlock:    'discard.service_interlock',
-};
-
 export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onNewGroup, onNewKit, showToast, discovered, onAddDiscovered, onDismissDiscovered }) {
     if (!open) return null;
     const { settings, updateSetting } = useUser();
@@ -630,73 +619,19 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         ))}
 
 
-        {/* Remove confirmation — same wording/dialog the detail page used. */}
+        {/* Delete confirmation. The question, the heading and the impact list all
+            come from editorFooter.jsx, because the device PAGE puts the same
+            three on screen through <EditorFooter>. */}
         <ModalConfirm
             open={removeConfirmOpen}
-            title={removeTarget?.is_group ? t('devices.delete_group_title') : removeTarget?.is_kit ? t('devices.delete_kit_title') : t('devices.remove_device_title')}
-            body={(() => {
-                const tgt = removeTarget;
-                if (!tgt) return '';
-                const impactStyle = { marginTop: 'var(--space-md)', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' };
-                const memberCount = tgt.services?.length ?? 0;
-                return (
-                    <>
-                        {tgt.is_group ? (
-                            <p>
-                                {t('devices.delete_group_q1')}<strong>{tgt.name}</strong>
-                                {memberCount > 0 ? ' ' + t('devices.group_members', { count: memberCount }) : ''}
-                                {t('devices.delete_group_q2')}
-                            </p>
-                        ) : tgt.is_kit ? (
-                            <p>
-                                {t('devices.delete_kit_q1')}<strong>{deviceLabel(tgt)}</strong>
-                                {t('devices.delete_kit_q2')}
-                            </p>
-                        ) : (
-                            <p>
-                                {t('devices.remove_device_q1')}<strong>{deviceLabel(tgt)}</strong>{t('devices.remove_device_q2')}
-                            </p>
-                        )}
-                        {removeImpacts.watches?.length > 0 && (
-                            <div style={impactStyle}>
-                                <p><strong>{t('devices.watches_break')}</strong></p>
-                                <ul>{removeImpacts.watches.map(x => <li key={x.watch_cid}>{x.name}</li>)}</ul>
-                            </div>
-                        )}
-                        {removeImpacts.routines?.length > 0 && (
-                            <div style={impactStyle}>
-                                <p><strong>{t('devices.routines_break')}</strong></p>
-                                <ul>{removeImpacts.routines.map(x => <li key={x.routine_cid}>{x.name}</li>)}</ul>
-                            </div>
-                        )}
-                        {/* ★ What removal DELETES. Watches and routines above are
-                            only flagged and can be re-pointed; everything here is
-                            gone for good, and the dialog used to be silent about
-                            all of it. Tables with no name of their own are left
-                            out — a line reading "watch_source: 2" tells nobody
-                            anything. */}
-                        {removeImpacts.discards?.length > 0 && (
-                            <div style={impactStyle}>
-                                <p><strong>{t('devices.remove_discards')}</strong></p>
-                                <ul>
-                                    {removeImpacts.discards
-                                        .filter(d => DISCARD_LABELS[d.table])
-                                        .map(d => <li key={d.table}>{t(DISCARD_LABELS[d.table])}</li>)}
-                                </ul>
-                            </div>
-                        )}
-                        {/* The alternative, offered where the loss is described:
-                            if this device's identity is already on a live node,
-                            Remove is almost certainly the wrong button. */}
-                        {removeImpacts.superseded_by && (
-                            <div style={impactStyle}>
-                                <p>{t('devices.remove_superseded', { name: removeImpacts.superseded_by.name || '' })}</p>
-                            </div>
-                        )}
-                    </>
-                );
-            })()}
-            confirmLabel={(removeTarget?.is_group || removeTarget?.is_kit) ? t('common.delete') : t('devices.remove')}
+            title={t(deviceDeleteTitleKey(removeTarget))}
+            body={
+                <>
+                    <DeviceDeleteQuestion device={removeTarget} />
+                    <DeviceImpacts impacts={removeImpacts} />
+                </>
+            }
+            confirmLabel={t('common.delete')}
             danger
             onConfirm={confirmRemove}
             onCancel={() => { setRemoveConfirmOpen(false); setRemoveTarget(null); }}

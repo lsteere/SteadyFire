@@ -1758,7 +1758,6 @@ export default function WatchEditPage({
                             command={COMMANDS.WATCH_DELETE}
                             idParams={{ watch_cid: watch.watch_cid }}
                             itemName={nameValue || watch.name}
-                            label={t(isScheduleDo ? 'schedallow.delete' : 'watchedit.delete')}
                             title={t(isScheduleDo ? 'schedules.delete_title' : 'watches.delete_title')}
                             enabled={enabled}
                             onDisable={toggleEnabled}

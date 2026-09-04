@@ -158,7 +158,6 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                             command={COMMANDS.CURVE_DELETE}
                             idParams={{ curve_cid }}
                             itemName={nameValue || initialCurve?.name}
-                            label={t('curveedit.delete')}
                             title={t('curves.delete_title')}
                             renderImpacts={r => (r.services?.length > 0 ? (
                                 <ImpactList heading={t('curves.used_by')}

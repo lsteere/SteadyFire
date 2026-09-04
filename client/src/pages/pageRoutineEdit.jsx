@@ -2191,7 +2191,6 @@ export default function RoutineEditPage({
                             command={COMMANDS.ROUTINE_DELETE}
                             idParams={{ routine_cid: auto.routine_cid }}
                             itemName={nameValue || auto?.name}
-                            label={t('routineedit.delete')}
                             title={t('routineedit.delete_title')}
                             enabled={enabled}
                             onDisable={toggleEnabled}

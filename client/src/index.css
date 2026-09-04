@@ -1174,23 +1174,25 @@ header h1 {
     padding: var(--space-md) 0 var(--space-xs);
 }
 
-/* Record-lifecycle actions ("Disable …" / "Delete …"), pinned to the bottom of
-   an editor's content. Stacked so each action gets its own full-width target. */
+/* Record-lifecycle actions ("Delete" / "Disable"), pinned to the bottom of an
+   editor's content. ONE ROW, destructive action leading — they are a pair of
+   record-level decisions, and stacking them read as two unrelated offers.
+   The pair shares the same 320px block a single button used to fill, so an
+   editor with no Disable (a Curve, a Schedule) still lands its Delete on the
+   same centre line rather than jumping wider. */
 .editor-footer {
     margin-top: var(--space-xl);
     padding-top: var(--space-lg);
     border-top: 1px solid var(--border);
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-sm);
+    justify-content: center;
+    gap: var(--space-md);
 }
 
 .editor-footer .btn {
-    width: 100%;
-    max-width: 320px;
+    flex: 1 1 0;
+    max-width: 160px;
     padding: var(--space-md);
-    justify-content: center;
 }
 
 /* A standing statement about the record, at the top of its page: amber, always
@@ -1231,6 +1233,10 @@ header h1 {
     display: flex;
     align-items: center;
     justify-content: center;
+    /* A button carrying a glyph AND a label spaces them here, once, rather than
+       each such button inventing its own margin. Icon-only buttons — nearly all
+       of them — have a single child, so the gap costs them nothing. */
+    gap: var(--space-sm);
     transition: background var(--t), color var(--t);
 }
 
