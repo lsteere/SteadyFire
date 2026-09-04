@@ -17,7 +17,7 @@ import { AutoName } from '../../managers/AutoName.js';
 export function watchHandlers(app) {
 
     // Attach every modifier row to a watch projection: mode_modifier (with
-    // resolved names) and schedule_allow_cids. Shared by GET and GET_ALL.
+    // resolved names) and schedule_allow_modifier. Shared by GET and GET_ALL.
     //
     // Reads readAllMods, not readMods: the editor has to show a switched-off
     // modifier as parked. Hand it the in-force set instead and a disabled mode
@@ -29,10 +29,21 @@ export function watchHandlers(app) {
         const mode_rows           = Mods.get('mode')           ?? [];
         const schedule_allow_rows = Mods.get('schedule_allow') ?? [];
 
-        // Allow schedules carry no per-row switch of their own yet, so this stays
-        // a plain cid list — the shape every existing reader expects.
-        watch.schedule_allow_cids = schedule_allow_rows.length > 0
-            ? schedule_allow_rows.map(r => r.ref_cid) : null;
+        // Both modifier types now project the SAME shape — rows carrying their
+        // own switch — because both have one. Reading an Allow as a bare cid is
+        // what let the editor send a parked row back as in-force; the read side
+        // is where that has to be fixed, not the save.
+        //
+        // No name is resolved here, unlike modes: the client's Allow picker
+        // already fetches the schedule list to populate its sheet, so a second
+        // copy of the same names on this projection could only disagree.
+        //
+        // The WRITE param stays `schedule_allow_cids`, matching `mode_cids` —
+        // read shape and write shape differ for the mode modifier too, and for
+        // the same reason: replaceMods takes either a bare cid or {cid, enabled}.
+        watch.schedule_allow_modifier = schedule_allow_rows.length > 0
+            ? schedule_allow_rows.map(r => ({ schedule_allow_cid: r.ref_cid, enabled: r.enabled }))
+            : null;
         watch.mode_modifier = null;
 
         if (mode_rows.length > 0) {
@@ -168,11 +179,10 @@ export function watchHandlers(app) {
     // as an array; only the storage differs. Shared by CREATE and UPDATE so the
     // two paths cannot drift into writing different shapes.
     //
-    // An entry is either a bare cid (in force — what schedule_allow always
-    // sends, and what any older client sends) or `{ cid, enabled }` for a
-    // modifier the user has parked. Accepting both is what lets one write path
-    // serve a type that has a per-row switch and one that does not, without the
-    // caller having to say which kind it is.
+    // An entry is either a bare cid (in force — what any older client sends)
+    // or `{ cid, enabled }` for a modifier the user has parked. Accepting both
+    // is what lets one write path serve every caller without having to say
+    // which kind it is; BOTH modifier types send the second shape now.
     //
     // ⚠ Wholesale replacement means a parked row survives a save ONLY if the
     // client sends its flag back. That is why attachWatchMods projects through

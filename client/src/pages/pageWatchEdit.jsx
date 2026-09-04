@@ -76,11 +76,12 @@ const ADD_MODE = '__add_mode__';
 // Dirty signature — a stable JSON snapshot of every editable field. Captured
 // once after the initial load (loadedSig) and recomputed each render; a
 // mismatch means the user has unsaved changes (drives the back-navigation guard).
-// `modes` takes the mode ROWS, not their cids: parking a modifier changes no
-// membership, so a cid-only signature would call that edit "no change" and the
-// dirty guard would let the user walk away from it without a prompt. Every other
-// switch in this signature (sources, routines) is folded in for the same reason.
-function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows, scheduleAllowCids, routines, scheduleDoRows }) {
+// `modes` and `scheds` take the modifier ROWS, not their cids: parking a
+// modifier changes no membership, so a cid-only signature would call that edit
+// "no change" and the dirty guard would let the user walk away from it without
+// a prompt. Every other switch in this signature (sources, routines) is folded
+// in for the same reason.
+function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows, scheduleAllows, routines, scheduleDoRows }) {
     return JSON.stringify({
         name:     (name || '').trim(),
         desc:     (description || '').trim(),
@@ -91,7 +92,7 @@ function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows,
                                              s.enabled === 0 ? 0 : 1]),
         logic:    sourceLogic,
         modes:    (modeRows || []).map(m => [m.cid, m.enabled === 0 ? 0 : 1]).sort((a, b) => a[0] < b[0] ? -1 : 1),
-        scheds:   [...(scheduleAllowCids || [])].sort(),
+        scheds:   (scheduleAllows || []).map(a => [a.cid, a.enabled === 0 ? 0 : 1]).sort((a, b) => a[0] < b[0] ? -1 : 1),
         routines: linkedSig(routines),
         do:       (scheduleDoRows || []).map(scheduleDoRowSig),
     });
@@ -355,7 +356,13 @@ export default function WatchEditPage({
     // Buffered picks in the open mode sheet — committed on Done, discarded on
     // Cancel (the Kit member / Run buffered multi-select pattern). Reset each open.
     const [pendingModeCids, setPendingModeCids] = useState([]);
-    const [selectedScheduleAllowCids, setSelectedScheduleAllowCids] = useState(() => watch.schedule_allow_cids ?? []);
+    // Allow-schedule modifier — the same row shape as the modes above, and for
+    // the same reason: each attachment carries its own switch (watch_mod.enabled),
+    // so parking one suspends that gate on THIS watch without disturbing the
+    // schedule itself or any other watch pointing at it.
+    const [selectedScheduleAllows, setSelectedScheduleAllows] = useState(
+        () => (watch.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled === 0 ? 0 : 1 }))
+    );
     const [editRoutines, setEditRoutines] = useState([]);
 
     // Armed while the user is off creating a new mode in its editor; baseline is
@@ -431,14 +438,14 @@ export default function WatchEditPage({
                     const deviceSrcs = (full.sources || []).filter(s => s.fire_mode !== 'schedule_do');
                     const sortedSources = deviceSrcs.slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }));
                     const modeRows     = (full.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: m.enabled === 0 ? 0 : 1 }));
-                    const scheduleAllowCids = full.schedule_allow_cids ?? [];
+                    const scheduleAllows = (full.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled === 0 ? 0 : 1 }));
                     const rows         = scheduleDoRowsFromSources(full.sources, acts);
 
                     setNameValue(full.name || '');
                     setDescriptionValue(full.description ?? AUTO_NAME_PREFIX);
                     setEnabled(full.enabled !== 0);
                     setSelectedModes(modeRows);
-                    setSelectedScheduleAllowCids(scheduleAllowCids);
+                    setSelectedScheduleAllows(scheduleAllows);
                     setEditRoutines(acts);
                     setEditSources(sortedSources);
                     setScheduleDoRows(rows);
@@ -448,7 +455,7 @@ export default function WatchEditPage({
                         name: full.name || '', description: full.description ?? AUTO_NAME_PREFIX,
                         mode: editorMode, sources: sortedSources,
                         sourceLogic: full.source_logic ?? 'or',
-                        modes: modeRows, scheduleAllowCids, routines: acts, scheduleDoRows: rows,
+                        modes: modeRows, scheduleAllows, routines: acts, scheduleDoRows: rows,
                     });
 
                     // "Add to existing": jump straight into the add-source form,
@@ -461,7 +468,7 @@ export default function WatchEditPage({
                 // New watch — baseline is the empty initial state.
                 loadedSig.current = sigOf({
                     name: '', description: AUTO_NAME_PREFIX, mode: editorMode, sources: [], sourceLogic,
-                    modes: [], scheduleAllowCids: [], routines: [], scheduleDoRows: [],
+                    modes: [], scheduleAllows: [], routines: [], scheduleDoRows: [],
                 });
                 if (!isScheduleDo && sourceLocked && (watch.sources || []).length === 0) {
                     // New condition watch on a device page — open the source form
@@ -1220,7 +1227,7 @@ export default function WatchEditPage({
                     enabled:      enabled ? 1 : 0,
                     source_logic: sourceLogic,
                     mode_cids:    selectedModes,
-                    schedule_allow_cids: selectedScheduleAllowCids,
+                    schedule_allow_cids: selectedScheduleAllows,
                     actions,
                     sources,
                 });
@@ -1229,7 +1236,7 @@ export default function WatchEditPage({
                     name, description,
                     source_logic: sourceLogic,
                     mode_cids:    selectedModes,
-                    schedule_allow_cids: selectedScheduleAllowCids,
+                    schedule_allow_cids: selectedScheduleAllows,
                     actions,
                     sources,
                 });
@@ -1263,7 +1270,7 @@ export default function WatchEditPage({
     // ── Unsaved-changes guard ─────────────────────────────────────────────────
     const currentSig = sigOf({
         name: nameValue, description: descriptionValue, mode: editorMode, sources: editSources, sourceLogic,
-        modes: selectedModes, scheduleAllowCids: selectedScheduleAllowCids,
+        modes: selectedModes, scheduleAllows: selectedScheduleAllows,
         routines: editRoutines, scheduleDoRows,
     });
     // Also dirty when a source form is open with committable content — on the
@@ -1738,11 +1745,12 @@ export default function WatchEditPage({
                         moments, so an "only during" window would be confusing. ── */}
                     {!isScheduleDo && (
                         <ScheduleAllowPicker
-                            value={selectedScheduleAllowCids}
-                            onChange={setSelectedScheduleAllowCids}
+                            value={selectedScheduleAllows}
+                            onChange={setSelectedScheduleAllows}
                             send={send}
                             active={active}
                             single
+                            parkable
                             onCreateSchedule={onCreateSchedule}
                             onOpenSchedule={onOpenSchedule}
                             newScheduleId={newScheduleId}

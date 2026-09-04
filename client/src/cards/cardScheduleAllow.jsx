@@ -26,7 +26,10 @@ import EditableCard from '../parts/editableCard.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 function summarize(schedule, t) {
-    const segs = schedule.segments || [];
+    // Held segments are left out of the counts: the card says what the schedule
+    // does, and a held one does nothing. A schedule with every row held
+    // therefore reads "no times", which is exactly what it now matches.
+    const segs = (schedule.segments || []).filter(s => s.enabled !== 0);
     const weekly  = segs.filter(s => s.recurrence?.type === 'weekly').length;
     const special = segs.filter(s => s.recurrence?.type && s.recurrence.type !== 'weekly').length;
     const parts = [];
@@ -40,11 +43,14 @@ export default function CardScheduleAllow({ schedule, send, onOpenEdit, onDelete
 
     async function duplicate() {
         const { schedule_allow: full } = await send(COMMANDS.SCHEDULE_ALLOW_GET, { schedule_allow_cid: schedule.schedule_allow_cid });
+        // Carries each segment's switch across — a duplicate should be the same
+        // schedule, including which of its times the user had held.
         const segments = (full.segments || []).map(s => ({
             recurrence: s.recurrence,
             start_spec: s.start_spec ?? null,
             end_spec:   s.end_spec   ?? null,
             label:      s.label      ?? null,
+            enabled:    s.enabled === 0 ? 0 : 1,
         }));
         const { schedule_allow: created } = await send(COMMANDS.SCHEDULE_ALLOW_CREATE, {
             name:        t('common.copy_of', { name: full.name }),

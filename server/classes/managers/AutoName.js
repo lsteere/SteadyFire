@@ -809,7 +809,12 @@ export class AutoName {
     /** "Every day, 00:00 to 12:00; Weekdays, sunset−30m to 23:00" */
     async _deriveScheduleAllow(schedule_allow_cid) {
         const schedule = await this.App.ScheduleAllow?.getById?.(schedule_allow_cid);
-        const parts = (schedule?.segments ?? []).map(seg => _segmentWords(seg)).filter(Boolean);
+        // Held segments are left out: the description says what the schedule
+        // DOES, and a held row does nothing. getById hands over every segment
+        // because the editor needs to see the held ones — this deriver is the
+        // caller that has to narrow it back down.
+        const parts = (schedule?.segments ?? []).filter(seg => seg.enabled !== 0)
+            .map(seg => _segmentWords(seg)).filter(Boolean);
         return { description: parts.length ? parts.join('; ') : null };
     }
 }

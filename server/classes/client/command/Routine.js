@@ -73,28 +73,37 @@ async function _refuseSystemRoutine(app, routine_cid, verb) {
  * a routine's name without having to know about its gate. An EMPTY ARRAY is a
  * real answer meaning "ungated", not the same as saying nothing.
  *
- * There is no per-row `enabled` to carry: unlike a watch's modifiers, a
- * routine's Allow cannot be parked, because a hand-run already ignores it. See
- * migration 2079.
+ * An entry is either a bare cid (in force — what any older client sends) or
+ * `{ cid, enabled }` for a gate the user has held, exactly as replaceMods on
+ * the watch side takes it. Migration 2086 added the column; 2079 had argued
+ * against one on the grounds that nothing could ever throw it, which stopped
+ * being true the moment the routine editor grew the same slide-to-hold the
+ * watch editor has.
  *
- * @param {object}   tx
- * @param {string}   routine_cid
- * @param {string[]} [cids]
+ * ⚠ Wholesale replacement means a held row survives a save ONLY if the client
+ * sends its flag back — which is why ROUTINE_GET projects
+ * schedule_allow_modifier rather than a cid list.
+ *
+ * @param {object} tx
+ * @param {string} routine_cid
+ * @param {Array<string|{cid: string, enabled: number}>} [entries]
  */
-async function _replaceAllowMods(tx, routine_cid, cids) {
-    if (cids === undefined) return;
+async function _replaceAllowMods(tx, routine_cid, entries) {
+    if (entries === undefined) return;
 
     await tx.run(
         `DELETE FROM routine_mod WHERE routine_cid = ? AND modifier = 'schedule_allow'`,
         [routine_cid]
     );
     const now = new Date().toISOString();
-    for (const ref_cid of cids ?? []) {
+    for (const entry of entries ?? []) {
+        const ref_cid = typeof entry === 'string' ? entry : entry?.cid;
+        const enabled = typeof entry === 'string' ? 1 : (entry?.enabled === 0 ? 0 : 1);
         if (!ref_cid) continue;
         await tx.run(
-            `INSERT INTO routine_mod (routine_cid, modifier, ref_cid, created_at)
-             VALUES (?, 'schedule_allow', ?, ?)`,
-            [routine_cid, ref_cid, now]
+            `INSERT INTO routine_mod (routine_cid, modifier, ref_cid, created_at, enabled)
+             VALUES (?, 'schedule_allow', ?, ?, ?)`,
+            [routine_cid, ref_cid, now, enabled]
         );
     }
 }
@@ -391,12 +400,16 @@ export function routineHandlers(app) {
                 app, routine.actions.map(a => a.target_cid));
             Object.assign(routine, _paramFields(app, routine.actions));
 
-            routine.schedule_allow_cids = (await app.Database.all(
-                `SELECT ref_cid FROM routine_mod
+            // Every row, held ones included, each with its switch — the same
+            // shape (and the same reason) as a watch's schedule_allow_modifier.
+            // Project a bare cid list and the editor cannot tell a held gate
+            // from a live one, so its next save resurrects it.
+            routine.schedule_allow_modifier = (await app.Database.all(
+                `SELECT ref_cid, enabled FROM routine_mod
                   WHERE routine_cid = ? AND modifier = 'schedule_allow'
                   ORDER BY ref_cid`,
                 [params.routine_cid]
-            )).map(row => row.ref_cid);
+            )).map(row => ({ schedule_allow_cid: row.ref_cid, enabled: row.enabled === 0 ? 0 : 1 }));
 
             return { routine };
         },

@@ -64,15 +64,22 @@ function segmentsToState(segments = []) {
     for (const seg of segments) {
         const r = seg.recurrence || {};
         const frame = { start: normalizeSpec(seg.start_spec), end: normalizeSpec(seg.end_spec) };
+        // ★ THE HELD FLAG IS PART OF THE GROUPING KEY. One editor row is N
+        // segments — the day-group is split one per time frame on save — and the
+        // editor always writes the flag uniformly across a group, so grouping on
+        // it costs nothing and a half-held group (only reachable by editing the
+        // database by hand) splits into two honest rows instead of silently
+        // collapsing into one whose switch is a coin toss.
+        const enabled = seg.enabled === 0 ? 0 : 1;
 
         if (r.type === 'weekly') {
             const holidays = r.holidays || 'ignore';
-            const key = `${r.days}|${holidays}`;
-            if (!weekly.has(key)) weekly.set(key, { days: r.days, holidays, frames: [] });
+            const key = `${r.days}|${holidays}|${enabled}`;
+            if (!weekly.has(key)) weekly.set(key, { days: r.days, holidays, enabled, frames: [] });
             weekly.get(key).frames.push(frame);
         } else {
-            const key = JSON.stringify(r);
-            if (!special.has(key)) special.set(key, { recurrence: r, frames: [] });
+            const key = `${JSON.stringify(r)}|${enabled}`;
+            if (!special.has(key)) special.set(key, { recurrence: r, enabled, frames: [] });
             special.get(key).frames.push(frame);
         }
     }
@@ -92,13 +99,15 @@ function stateToSegments(groups, specials) {
                 recurrence: { type: 'weekly', days: g.days, holidays: g.holidays || 'ignore' },
                 start_spec: f.start || null,
                 end_spec:   f.end   || null,
+                enabled:    g.enabled === 0 ? 0 : 1,
             });
         }
     }
     for (const s of specials) {
         const frames = s.frames.length ? s.frames : [emptyFrame()];
         for (const f of frames) {
-            segments.push({ recurrence: s.recurrence, start_spec: f.start || null, end_spec: f.end || null });
+            segments.push({ recurrence: s.recurrence, start_spec: f.start || null, end_spec: f.end || null,
+                            enabled: s.enabled === 0 ? 0 : 1 });
         }
     }
     return segments;
@@ -186,7 +195,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
     // marker alone, which is what "auto" is (shared/Utils.js). The name is not:
     // an Allow's name has always been the user's, and nothing derives it.
     const [descValue, setDescValue] = useState(initialSchedule?.description ?? AUTO_NAME_PREFIX);
-    const [groups,    setGroups]    = useState([{ days: DAYS.ALL, holidays: 'ignore', frames: [emptyFrame()] }]);
+    const [groups,    setGroups]    = useState([{ days: DAYS.ALL, holidays: 'ignore', enabled: 1, frames: [emptyFrame()] }]);
     const [specials,  setSpecials]  = useState([]);
 
     const [holidayNames, setHolidayNames] = useState([]);   // for the special-date picker
@@ -225,7 +234,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                     const full = res.schedule_allow;
                     if (full) {
                         const { groups: g, specials: s } = segmentsToState(full.segments);
-                        const gg = g.length ? g : [{ days: DAYS.ALL, holidays: 'ignore', frames: [emptyFrame()] }];
+                        const gg = g.length ? g : [{ days: DAYS.ALL, holidays: 'ignore', enabled: 1, frames: [emptyFrame()] }];
                         setNameValue(full.name ?? '');
                         setDescValue(full.description ?? AUTO_NAME_PREFIX);
                         setGroups(gg);
@@ -253,6 +262,15 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
     const setGroup   = (i, patch) => setGroups(prev => prev.map((g, j) => j === i ? { ...g, ...patch } : g));
     const setSpecial = (i, patch) => setSpecials(prev => prev.map((s, j) => j === i ? { ...s, ...patch } : s));
 
+    // ⚠ HOLDING EVERY ROW CLOSES THE GATE, it does not open it. A schedule with
+    // nothing in force matches no instant, so isActive() answers false and every
+    // watch and routine gated on it stops — the opposite of what holding the
+    // ATTACHMENT does on a watch, which suspends the constraint and lets that
+    // one record fire freely. Both rows are a slide apart, so the consequence is
+    // said in words rather than left to be discovered.
+    const allHeld = (groups.length + specials.length) > 0
+        && groups.every(g => g.enabled === 0) && specials.every(x => x.enabled === 0);
+
     // ── Day-group drawer open/close (with Cancel = discard) ─────────────────
     function openGroupEditor(i) { setGroupsBackup(groups); setOpenGroup(i); }
     function closeGroup(commit) {
@@ -266,7 +284,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
         setGroupsBackup(groups);   // pre-add snapshot — Cancel removes the new group
         setGroups(prev => {
             setOpenGroup(prev.length);
-            return [...prev, { days: 0, holidays: 'ignore', frames: [emptyFrame()] }];
+            return [...prev, { days: 0, holidays: 'ignore', enabled: 1, frames: [emptyFrame()] }];
         });
     }
 
@@ -287,7 +305,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
         setSpecialsBackup(specials);   // pre-add snapshot
         setSpecials(prev => {
             setOpenSpecial(prev.length);   // open the new row's drawer
-            return [...prev, { recurrence, frames: [emptyFrame()] }];
+            return [...prev, { recurrence, enabled: 1, frames: [emptyFrame()] }];
         });
     }
 
@@ -406,13 +424,17 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                         </div>
 
                         {groups.length === 0 && <p className="detail-empty">{t('schedallow.no_active_times')}</p>}
+                        {allHeld && <p className="detail-empty">{t('schedallow.all_held')}</p>}
 
                         {groups.map((g, i) => {
                             const isOpen = openGroup === i;
                             return (
                                 <div key={i}>
                                     <SwipeRow className="item-row item-row--compact" disabled={isOpen}
-                                        onDelete={() => { setGroupsBackup(null); setOpenGroup(null); setGroups(prev => prev.filter((_, j) => j !== i)); }}>
+                                        onDelete={() => { setGroupsBackup(null); setOpenGroup(null); setGroups(prev => prev.filter((_, j) => j !== i)); }}
+                                        onDisable={g.enabled !== 0 ? () => setGroup(i, { enabled: 0 }) : undefined}
+                                        onEnable={g.enabled === 0 ? () => setGroup(i, { enabled: 1 }) : undefined}
+                                        open={g.enabled === 0}>
                                         <div className="item-header">
                                             <span className="font-md flex-1 pointer"
                                                 onClick={() => isOpen ? closeGroup(true) : openGroupEditor(i)}>{groupSummary(g, settings, t)}</span>
@@ -468,7 +490,10 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                             return (
                                 <div key={i}>
                                     <SwipeRow className="item-row item-row--compact" disabled={isOpen}
-                                        onDelete={() => { setSpecialsBackup(null); setOpenSpecial(null); setSpecials(prev => prev.filter((_, j) => j !== i)); }}>
+                                        onDelete={() => { setSpecialsBackup(null); setOpenSpecial(null); setSpecials(prev => prev.filter((_, j) => j !== i)); }}
+                                        onDisable={s.enabled !== 0 ? () => setSpecial(i, { enabled: 0 }) : undefined}
+                                        onEnable={s.enabled === 0 ? () => setSpecial(i, { enabled: 1 }) : undefined}
+                                        open={s.enabled === 0}>
                                         <div className="item-header">
                                             <span className="font-md flex-1 pointer"
                                                 onClick={() => isOpen ? closeSpecial(true) : openSpecialEditor(i)}>

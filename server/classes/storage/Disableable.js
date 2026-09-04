@@ -6,7 +6,7 @@
 // ============================================================================
 // Everything a user can switch off, declared once.
 //
-// Ten things carry a disable, spread across ten tables and three editors,
+// Eleven things carry a disable, spread across eleven tables and four editors,
 // and until now each was known only to the code that reads it: Watch.js knew
 // `watch.enabled` because it filtered on it, Routine.js knew
 // `routine_action.enabled` because it skipped on it, and nothing anywhere knew
@@ -155,6 +155,7 @@ export const LEVEL = Object.freeze({
     RUN:         'run',           // Watch / Schedule → Run
     MODE:        'mode',          // the mode modifier
     ALLOW:       'allow',         // the Allow-schedule modifier
+    ACTIVE_TIMES: 'active_times',  // Schedule → Active times (an Allow's day-groups)
     ACTIONS:     'actions',       // Routine / Alert → Actions
     ON_SELECT:   'on_select',     // Mode → On Select
     ON_DESELECT: 'on_deselect',   // Mode → On Deselect
@@ -253,6 +254,43 @@ export const DISABLEABLE = Object.freeze([
         owner_sql: 't.watch_cid',
     },
 
+    // ── Allow schedule ──────────────────────────────────────────────────────
+    {
+        // A day-group inside an Allow schedule (migration 2086). Function is a
+        // constant here, unlike everything above it: an Allow schedule is only
+        // ever a Schedule. The Watch-vs-Schedule ambiguity is the `watch`
+        // table's alone, and this is a different table.
+        //
+        // ⚠⚠ HOLDING THESE POINTS THE OTHER WAY. Every other entry in this file
+        // makes something happen LESS when switched off, and this one makes a
+        // gated record fire less too — but it does it by CLOSING the gate, not
+        // by lifting it, which is the opposite of what the watch_mod entry
+        // directly above does with the same gesture on the same schedule. Hold
+        // every segment and isActive() has nothing to match, so every watch and
+        // routine pointing here goes quiet. That is why both levels are in this
+        // inventory: the row that says a schedule is held is often the only
+        // written record of why four unrelated records stopped.
+        //
+        // ★ ONE EDITOR ROW IS N OF THESE. The day-group is stored one segment
+        // per time frame, so the editor writes the flag uniformly across the
+        // group and regroups on the flag when reading back. The inventory lists
+        // the segments; that is a slight over-count against what the user sees
+        // and the honest one, since the segment is what the schedule evaluates.
+        //
+        // No parent_cids: `schedule_allow` carries no switch of its own — a
+        // schedule-level "off" would have to mean both directions at once — so
+        // there is no ancestor here that could ever be the one that silenced it.
+        table:     'schedule_allow_segment',
+        column:    'enabled',
+        id_column: 'segment_id',
+        function:  FUNCTION.SCHEDULE,
+        level:     LEVEL.ACTIVE_TIMES,
+        owner_cid: row => row.owner,
+        label_sql: 'p.name',
+        label_join: 'JOIN schedule_allow p ON p.schedule_allow_cid = t.schedule_allow_cid',
+        owner_sql: 't.schedule_allow_cid',
+    },
+
     // ── Routine ─────────────────────────────────────────────────────────────
     {
         table:     'routine',
@@ -278,6 +316,35 @@ export const DISABLEABLE = Object.freeze([
         // routine" step has no target_cid and names that routine instead.
         self_cid:  row => row.target_cid || row.target_routine_cid,
         extra_sql: 't.target_cid AS target_cid, t.target_routine_cid AS target_routine_cid',
+        label_join: 'JOIN routine p ON p.routine_cid = t.routine_cid',
+        parent_cids: row => [row.owner],
+        owner_sql: 't.routine_cid',
+    },
+    {
+        // A routine's Allow gate, held (migration 2086). The sibling of the
+        // watch_mod entry and identical in every respect but two: `modifier`
+        // needs no reading because 'schedule_allow' is the only value the table
+        // accepts, and the function is a constant because a routine is only ever
+        // a routine.
+        //
+        // ★ 2079 declined this column and said so at length. What it got right
+        // still holds — a hand-run ignores the gate, so "let it run tonight" is
+        // pressing Run. What it could not foresee is the other question: "stop
+        // asking the clock about this one until I say otherwise", which no
+        // hand-run expresses because a hand-run only covers the run you are
+        // standing there for. Its strongest objection was that this audit would
+        // demand an entry for a switch nothing could throw. Something throws it
+        // now, so here the entry is.
+        table:     'routine_mod',
+        column:    'enabled',
+        id_column: 'ref_cid',
+        function:  FUNCTION.ROUTINE,
+        level:     LEVEL.ALLOW,
+        owner_cid: row => row.owner,
+        label_sql: 'p.name',
+        // The row IS the Allow schedule it names, so nested it says that rather
+        // than repeating the routine printed above it.
+        self_cid:  row => row.id,
         label_join: 'JOIN routine p ON p.routine_cid = t.routine_cid',
         parent_cids: row => [row.owner],
         owner_sql: 't.routine_cid',

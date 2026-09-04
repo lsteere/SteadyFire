@@ -473,8 +473,13 @@ export class Routine {
      */
     async _allowCids(routine_cid) {
         const rows = await this.app.Database.all(
+            // The gates IN FORCE only. A held row is absent rather than marked,
+            // so the caller's "no cids ⇒ ungated" branch catches it for free —
+            // holding every Allow on a routine leaves it running unconstrained,
+            // which is what suspending a constraint means and matches what the
+            // same gesture does on a watch (Watch.readMods).
             `SELECT ref_cid FROM routine_mod
-              WHERE routine_cid = ? AND modifier = 'schedule_allow'
+              WHERE routine_cid = ? AND modifier = 'schedule_allow' AND enabled = 1
               ORDER BY ref_cid`,
             [routine_cid]
         );

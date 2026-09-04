@@ -339,7 +339,10 @@ export default function RoutineEditPage({
     // Saved with the routine rather than written through, so it follows Save and
     // Cancel like every other field on this page — the watch links are the odd
     // one out there, and only because they live on the other record.
-    const [selectedScheduleAllowCids, setSelectedScheduleAllowCids] = useState([]);
+    // Rows, not bare cids: each attachment carries its own switch
+    // (routine_mod.enabled, migration 2086), so holding one suspends the gate on
+    // this routine without touching the schedule or any other record using it.
+    const [selectedScheduleAllows, setSelectedScheduleAllows] = useState([]);
 
     // ── "＋ New …" create round-trips ─────────────────────────────────────────
     // Armed while the user is off creating a new watch (Fired by) in its
@@ -458,9 +461,9 @@ export default function RoutineEditPage({
             // without a re-fetch.
             let stored;
             if (cid) {
-                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, icon: iconValue, enabled: enabled ? 1 : 0, actions, schedule_allow_cids: selectedScheduleAllowCids });
+                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, icon: iconValue, enabled: enabled ? 1 : 0, actions, schedule_allow_cids: selectedScheduleAllows });
             } else {
-                stored = await send(COMMANDS.ROUTINE_CREATE, { name, description, icon: iconValue, actions, schedule_allow_cids: selectedScheduleAllowCids });
+                stored = await send(COMMANDS.ROUTINE_CREATE, { name, description, icon: iconValue, actions, schedule_allow_cids: selectedScheduleAllows });
                 cid = stored.routine_cid;
             }
             onSaved({ ...auto, routine_cid: cid,
@@ -508,6 +511,12 @@ export default function RoutineEditPage({
 
     // Signature of the loaded routine, captured on load for dirty detection.
     const loadedSig = useRef('');
+    // Takes the gate ROWS, not their cids: holding one changes no membership, so
+    // a cid-only signature would call that edit "no change" and let the user
+    // walk away from it unprompted.
+    function allowSig(list) {
+        return (list || []).map(a => `${a.cid}:${a.enabled === 0 ? 0 : 1}`).sort().join(',');
+    }
     function actionsSig(list) {
         return JSON.stringify((list || []).map(a => [
             a.action_type, a.target_cid ?? null, a.command ?? null, a.params ?? null,
@@ -573,10 +582,10 @@ export default function RoutineEditPage({
             setIconValue(full.icon ?? null);
             setEditActions(sorted);
             setActionForm(null);
-            const allowCids = full.schedule_allow_cids ?? [];
-            setSelectedScheduleAllowCids(allowCids);
+            const allows = (full.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled === 0 ? 0 : 1 }));
+            setSelectedScheduleAllows(allows);
             loadedSig.current = `${(full.name || '').trim()}|${(full.description ?? AUTO_NAME_PREFIX).trim()}|`
-                + `${full.icon ?? ''}|${allowCids.join(',')}|${actionsSig(sorted)}`;
+                + `${full.icon ?? ''}|${allowSig(allows)}|${actionsSig(sorted)}`;
 
             let cids = [];
             if (full.routine_cid) {
@@ -1929,7 +1938,7 @@ export default function RoutineEditPage({
     const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
     const isDirty = open && editAuto !== null && (
         `${nameValue.trim()}|${descValue.trim()}|${iconValue ?? ''}|`
-        + `${selectedScheduleAllowCids.join(',')}|${actionsSig(editActions)}` !== loadedSig.current
+        + `${allowSig(selectedScheduleAllows)}|${actionsSig(editActions)}` !== loadedSig.current
         || !sameSet(selectedWatchCids, origWatchCids)
         || !!actionForm?.dirty
     );
@@ -2159,11 +2168,12 @@ export default function RoutineEditPage({
                         designed to live. */}
                     {!isSystemRoutine(auto) && (
                         <ScheduleAllowPicker
-                            value={selectedScheduleAllowCids}
-                            onChange={setSelectedScheduleAllowCids}
+                            value={selectedScheduleAllows}
+                            onChange={setSelectedScheduleAllows}
                             send={send}
                             active={active}
                             single
+                            parkable
                             onCreateSchedule={onCreateSchedule}
                             onOpenSchedule={onOpenSchedule}
                             newScheduleId={newScheduleId}

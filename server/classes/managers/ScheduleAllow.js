@@ -16,6 +16,10 @@
 // (which window within the day). Per-day frames and multiple frames per day
 // are simply multiple segments.
 //
+// A segment can be HELD (`enabled` = 0, migration 2086): still stored, still
+// shown in the editor, but skipped by every predicate above. Hold them all and
+// the schedule matches nothing, so every gate pointing at it closes.
+//
 //   recurrence — which days qualify (see add_schedule.sql):
 //     weekly  : day-of-week bitmask + holiday rule (ignore|skip|only)
 //     date    : a calendar month/day (annual unless year given)
@@ -172,7 +176,7 @@ export class ScheduleAllow {
             `SELECT schedule_allow_cid, name, description, created_at FROM schedule_allow ORDER BY name`
         );
         for (const row of rows) {
-            row.segments = await this._loadSegments(row.schedule_allow_cid);
+            row.segments = await this._loadAllSegments(row.schedule_allow_cid);
         }
         return rows;
     }
@@ -183,7 +187,7 @@ export class ScheduleAllow {
             [schedule_allow_cid]
         );
         if (!row) return null;
-        row.segments = await this._loadSegments(schedule_allow_cid);
+        row.segments = await this._loadAllSegments(schedule_allow_cid);
         return row;
     }
 
@@ -301,9 +305,35 @@ export class ScheduleAllow {
     // PRIVATE — persistence + helpers
     // ========================================================================
 
+    /**
+     * The segments IN FORCE — what every predicate on this class asks for. Held
+     * rows are absent, not merely marked, so no caller can forget to check the
+     * flag. It is the plainly-named one for that reason: a future predicate
+     * reaching for "the segments" gets the safe list by default.
+     *
+     * ★ Note what falls out when the LAST in-force segment goes: the schedule
+     * has nothing to match and isActive answers false, so the gate CLOSES for
+     * every watch and routine pointing at it. That is the deliberate reading of
+     * "hold a time frame" — narrow the schedule — and it is the same end state
+     * that deleting the row would produce. The difference is that this one is
+     * visible, reversible, and counted by the System Monitor.
+     *
+     * ⚠ It is the OPPOSITE direction from holding the ATTACHMENT on a watch or
+     * routine, which suspends the constraint and lets that record fire freely.
+     * Two levels, two meanings; migration 2086 has the long version.
+     */
     async _loadSegments(schedule_allow_cid) {
+        return (await this._loadAllSegments(schedule_allow_cid)).filter(s => s.enabled !== 0);
+    }
+
+    /**
+     * Every segment, held ones included — what the EDITOR and the duplicate
+     * path need. Hand either of them the filtered list and a held row reads as
+     * deleted, so the very next save writes it out of existence.
+     */
+    async _loadAllSegments(schedule_allow_cid) {
         const rows = await this.App.Database.all(
-            `SELECT segment_id, recurrence, start_spec, end_spec, label
+            `SELECT segment_id, recurrence, start_spec, end_spec, label, enabled
              FROM schedule_allow_segment WHERE schedule_allow_cid = ?`,
             [schedule_allow_cid]
         );
@@ -318,6 +348,7 @@ export class ScheduleAllow {
                 start_spec: row.start_spec != null ? this._parse(row.start_spec, schedule_allow_cid) : null,
                 end_spec:   row.end_spec   != null ? this._parse(row.end_spec,   schedule_allow_cid) : null,
                 label:      row.label ?? null,
+                enabled:    row.enabled === 0 ? 0 : 1,
             });
         }
         return segments;
@@ -327,8 +358,8 @@ export class ScheduleAllow {
         for (const seg of segments) {
             await this.App.Database.run(
                 `INSERT INTO schedule_allow_segment
-                   (segment_id, schedule_allow_cid, recurrence, start_spec, end_spec, label)
-                 VALUES (?, ?, ?, ?, ?, ?)`,
+                   (segment_id, schedule_allow_cid, recurrence, start_spec, end_spec, label, enabled)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
                 [
                     buildCid(ENTITY.SEGMENT),
                     schedule_allow_cid,
@@ -336,6 +367,10 @@ export class ScheduleAllow {
                     seg.start_spec != null ? JSON.stringify(seg.start_spec) : null,
                     seg.end_spec   != null ? JSON.stringify(seg.end_spec)   : null,
                     seg.label ?? null,
+                    // Wholesale replacement on save means a held row survives
+                    // ONLY if the client sends its flag back — which is why
+                    // getById projects through _loadAllSegments.
+                    seg.enabled === 0 ? 0 : 1,
                 ]
             );
         }

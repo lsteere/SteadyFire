@@ -99,7 +99,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
             mode_cids:    (full.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: m.enabled === 0 ? 0 : 1 })),
             actions,
             sources,
-            schedule_allow_cids: full.schedule_allow_cids ?? [],
+            schedule_allow_cids: (full.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled === 0 ? 0 : 1 })),
         });
         if (onDuplicate) {
             onDuplicate({

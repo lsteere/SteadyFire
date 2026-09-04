@@ -339,6 +339,21 @@ test/
   because `isActive` answers false for a schedule with no segments).
   ★ The window is read ONCE, at the start. "Turn it off at 9pm" is a **Do**.
 
+- **An Allow gate can be HELD rather than deleted, at two levels that point
+  OPPOSITE ways** (migration 2086). ★★ Holding an ATTACHMENT
+  (`watch_mod.enabled`, `routine_mod.enabled`) SUSPENDS the constraint — that
+  record fires more. Holding a DAY-GROUP (`schedule_allow_segment.enabled`)
+  NARROWS the schedule, and holding every one closes the gate for every watch and
+  routine pointing at it. Two rows a slide apart, opposite results — which is why
+  a schedule-level `enabled` was REJECTED (it would have to mean both) and must
+  not be re-proposed. ★★ The predicate and the editor MUST NOT share a loader:
+  `ScheduleAllow._loadSegments` is in-force-only for `isActive`/`nextEdge`/
+  `status`, `_loadAllSegments` is everything for `getAll`/`getById`, because
+  segments are replaced wholesale on save and a held row the editor cannot see is
+  a held row the next save deletes. ★ 2079's "no `enabled` on `routine_mod`" is
+  reversed by user decision: its argument was that nothing could ever throw the
+  switch, and now something does.
+
 ### In Progress
 
 *(nothing in flight)*

@@ -69,7 +69,9 @@ export class Sun {
      *
      * Disabled rows are excluded: a switched-off source cannot fire whatever the
      * sun does, and reporting it here would file one user decision under two
-     * headings (see Inventory's note on the same rule).
+     * headings (see Inventory's note on the same rule). That covers BOTH levels
+     * of the Allow branch — a held attachment and a held segment are each a
+     * decision already counted elsewhere, and neither can go dark on the sun.
      *
      * @returns {Promise<Set<string>>} watch_cids, empty when configured
      */
@@ -91,7 +93,7 @@ export class Sun {
                FROM watch_mod m
                JOIN schedule_allow_segment s
                  ON s.schedule_allow_cid = m.ref_cid
-              WHERE m.modifier = 'schedule_allow' AND m.enabled = 1`
+              WHERE m.modifier = 'schedule_allow' AND m.enabled = 1 AND s.enabled = 1`
         );
         for (const row of allowRows) {
             if (needsSun(parseSpec(row.start_spec)) || needsSun(parseSpec(row.end_spec)))
@@ -128,7 +130,7 @@ export class Sun {
                FROM routine_mod m
                JOIN schedule_allow_segment s
                  ON s.schedule_allow_cid = m.ref_cid
-              WHERE m.modifier = 'schedule_allow'`
+              WHERE m.modifier = 'schedule_allow' AND m.enabled = 1 AND s.enabled = 1`
         );
         for (const row of rows) {
             if (needsSun(parseSpec(row.start_spec)) || needsSun(parseSpec(row.end_spec)))

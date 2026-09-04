@@ -11,17 +11,33 @@
 // the schedule on return) when the host wires the create callbacks.
 //
 // Props:
-//   value                 array of selected schedule_allow_cids
-//   onChange(cids)        selection changed
+//   value                 the selected schedules — bare cids, or `{ cid, enabled }`
+//                         rows where the host stores a per-attachment switch
+//   onChange(entries)     selection changed; entries come back in the shape
+//                         `parkable` asks for
+//   parkable              rows gain slide-to-disable, and `onChange` emits rows
+//                         instead of cids. Opt-in because only ONE of this
+//                         component's two hosts has somewhere to put the flag:
+//                         `watch_mod` has an `enabled` column, `routine_mod`
+//                         deliberately does not — a hand-run is a routine's park
+//                         switch, so a second one there would be a switch with
+//                         nothing to store it and nothing to throw it.
 //   send                  command sender
 //   active                truthy when this surface is on top (drives reload +
 //                         the new-schedule return detection)
 //   label, placeholder    display text
 //   onCreateSchedule, newScheduleId, onConsumeNewSchedule
 //                         optional "＋ New schedule…" flow (mirrors the mode picker)
+//
+// ★ PARKED ≠ REMOVED, and the difference is the whole point of the switch.
+// Removing the last Allow row and parking it produce the same firing behaviour —
+// the constraint is suspended and the watch fires unconstrained (see
+// Watch.readMods) — but a parked row is still on screen, still reversible, and
+// still counted by the System Monitor's Disabled inventory. Delete is how you
+// mean it permanently; park is how you mean it this week.
 // ============================================================================
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import BottomSheet, { newItemOption } from './bottomSheet.jsx';
 import SwipeRow from './swipeRow.jsx';
@@ -36,6 +52,7 @@ export default function ScheduleAllowPicker({
     send,
     active,
     single = false,
+    parkable = false,
     label,         // defaults to t('schedallowpicker.default_label') below
     placeholder,   // defaults to t('schedallowpicker.any_time') below
     onCreateSchedule, newScheduleId, onConsumeNewSchedule,
@@ -54,6 +71,25 @@ export default function ScheduleAllowPicker({
     const [awaiting,  setAwaiting]  = useState(false);
     const baselineRef = useRef(null);
 
+    // One normalized shape INSIDE, whatever the host holds outside: a row per
+    // selected schedule, each carrying its own switch. Held as rows rather than
+    // as a cid list plus a set of parked cids, because two collections
+    // describing one set is how they drift — the same call the mode modifier
+    // made one level up.
+    const rows = useMemo(() => (value ?? []).map(v => (
+        typeof v === 'string' ? { cid: v, enabled: 1 }
+                              : { cid: v.cid, enabled: v.enabled === 0 ? 0 : 1 }
+    )), [value]);
+    // Membership only — for the sheet and the header affordance, neither of
+    // which cares whether a member is currently in force.
+    const cids = rows.map(r => r.cid);
+
+    // Hand the selection back in the shape the host asked for. A host with
+    // nowhere to store a switch never sees one.
+    const emit = next => onChange(parkable ? next : next.map(r => r.cid));
+    const setRowEnabled = (cid, on) =>
+        emit(rows.map(r => r.cid === cid ? { ...r, enabled: on ? 1 : 0 } : r));
+
     async function load() {
         try {
             const res = await send(COMMANDS.SCHEDULE_ALLOW_GET_ALL);
@@ -69,8 +105,9 @@ export default function ScheduleAllowPicker({
     useEffect(() => {
         if (!awaiting || active === false) return;
         if (newScheduleId != null && newScheduleId !== baselineRef.current) {
-            onChange(single ? [newScheduleId]
-                            : (value.includes(newScheduleId) ? value : [...value, newScheduleId]));
+            const fresh = { cid: newScheduleId, enabled: 1 };
+            emit(single ? [fresh]
+                        : (cids.includes(newScheduleId) ? rows : [...rows, fresh]));
             onConsumeNewSchedule?.();
         }
         setAwaiting(false);
@@ -85,11 +122,14 @@ export default function ScheduleAllowPicker({
             return;
         }
         if (single) {
-            onChange([v]);
+            // Swapping the schedule replaces the row, switch and all: the new
+            // one was just chosen, so it starts in force.
+            emit([{ cid: v, enabled: 1 }]);
             setSheetOpen(false);
             return;
         }
-        onChange(value.includes(v) ? value.filter(c => c !== v) : [...value, v]);
+        emit(cids.includes(v) ? rows.filter(r => r.cid !== v)
+                              : [...rows, { cid: v, enabled: 1 }]);
     }
 
     const scheduleOf = cid => scheduleAllows.find(s => s.schedule_allow_cid === cid);
@@ -109,22 +149,33 @@ export default function ScheduleAllowPicker({
                     {/* Once a (single) schedule is applied, ＋ "add" reads wrong —
                         tapping swaps it, so show a change/edit affordance instead. */}
                     <button className="btn btn-icon btn-icon--small"
-                        title={single && value.length > 0 ? t('common.change') : t('common.add')}
+                        title={single && rows.length > 0 ? t('common.change') : t('common.add')}
                         onClick={() => setSheetOpen(true)}>
-                        {single && value.length > 0 ? <EditIcon/> : <AddIcon/>}
+                        {single && rows.length > 0 ? <EditIcon/> : <AddIcon/>}
                     </button>
                 </div>
             </div>
 
-            {value.length === 0 && (
+            {rows.length === 0 && (
                 <p className="detail-empty">{placeholder}</p>
             )}
-            {value.map(cid => {
+            {/* Every row parked = no schedule gates this record, so it fires at
+                any hour. Said in words because the rows are still on screen and
+                would otherwise read as a live restriction — the same note the
+                mode modifier carries, for the same reason. */}
+            {parkable && rows.length > 0 && rows.every(r => r.enabled === 0) && (
+                <p className="detail-empty">{t('schedallowpicker.all_held')}</p>
+            )}
+            {rows.map(({ cid, enabled: rowOn }) => {
                 const schedule = scheduleOf(cid);
                 const canOpen  = !!schedule && !!onOpenSchedule;
                 return (
                     <div key={cid}>
-                        <SwipeRow className="item-row item-row--compact" onDelete={() => onChange(value.filter(c => c !== cid))}>
+                        <SwipeRow className="item-row item-row--compact"
+                            onDelete={() => emit(rows.filter(r => r.cid !== cid))}
+                            onDisable={parkable && rowOn !== 0 ? () => setRowEnabled(cid, false) : undefined}
+                            onEnable={parkable && rowOn === 0 ? () => setRowEnabled(cid, true)  : undefined}
+                            open={parkable && rowOn === 0}>
                             <div className="item-header">
                                 {/* A schedule known only by cid — deleted, or the
                                     list not loaded yet — has nothing to open, so it
@@ -141,9 +192,9 @@ export default function ScheduleAllowPicker({
 
             {single
                 ? <BottomSheet open={sheetOpen} title={label} options={options}
-                    value={value[0] ?? ''} onSelect={handlePick} onClose={() => setSheetOpen(false)} />
+                    value={cids[0] ?? ''} onSelect={handlePick} onClose={() => setSheetOpen(false)} />
                 : <BottomSheet open={sheetOpen} title={label} options={options} multiSelect
-                    values={value} onSelect={handlePick} onClose={() => setSheetOpen(false)} />}
+                    values={cids} onSelect={handlePick} onClose={() => setSheetOpen(false)} />}
         </div>
     );
 }
