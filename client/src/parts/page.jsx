@@ -17,6 +17,8 @@
 // Props:
 //   open     — whether the page is visible
 //   title    — Header title
+//   titleIcon — optional glyph left of the title, saying what kind of record
+//              this page edits (the schedule Do/Allow and time-curve editors)
 //   onClose  — Header back/close handler
 //   onAdd    — optional Header add button handler
 //   actions  — optional extra Header content (right of the title)
@@ -33,7 +35,7 @@
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import Header from './header.jsx';
 
-export default function Page({ open, title, onClose, onAdd, actions, severity, children }) {
+export default function Page({ open, title, titleIcon, onClose, onAdd, actions, severity, children }) {
     useBodyScrollLock(open);
     if (!open) return null;
     return (
@@ -41,7 +43,7 @@ export default function Page({ open, title, onClose, onAdd, actions, severity, c
             className="drawer-container--fullscreen"
             data-severity={severity || undefined}
         >
-            <Header title={title} onClose={onClose} onAdd={onAdd} actions={actions} />
+            <Header title={title} titleIcon={titleIcon} onClose={onClose} onAdd={onAdd} actions={actions} />
             {children}
         </div>
     );

@@ -1516,6 +1516,7 @@ export default function WatchEditPage({
             title={isScheduleDo
                 ? (isNew ? t('scheddo.title_new') : t('scheddo.title_edit'))
                 : (isNew ? t('watchedit.title_new') : t('watchedit.title_edit'))}
+            titleIcon={isScheduleDo ? <ScheduleDoIcon /> : null}
             severity={sevLevel}
             onClose={onClose}
             actions={
@@ -1553,16 +1554,16 @@ export default function WatchEditPage({
                         server or takes it back; shared with the routine editor,
                         which rendered an identical copy of this block.
 
-                        ★ A Do's NAME IS ITS OWN — the toggle is withheld there
-                        and the wand takes its place, because the derived name was
-                        the word "Schedule" on a card already filed under Do. The
-                        description still derives: it says the times and the
-                        modes, which is the half worth writing for you. */}
+                        ★ A Do's NAME IS ITS OWN — the toggle is withheld there,
+                        because the derived name was the word "Schedule" on a card
+                        already filed under Do. The description still derives: it
+                        says the times and the modes, which is the half worth
+                        writing for you. The kind-of-record glyph is in the page
+                        header, not beside the name. */}
                     <AutoNameFields
                         name={nameValue}               onNameChange={onNameChange}
                         description={descriptionValue} onDescriptionChange={onDescChange}
                         autoName={!isScheduleDo}
-                        nameIcon={<ScheduleDoIcon />}
                     />
 
                     {/* ── Do grid (schedule watch): Time → Run rows ── */}

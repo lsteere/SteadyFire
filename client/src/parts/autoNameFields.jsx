@@ -158,24 +158,15 @@ export function AutoField({ label, value, onChange, placeholder, autoPlaceholder
 }
 
 /**
- * A name the server will never write: label, optional leading glyph, input.
- *
- * ★ THE GLYPH TAKES THE SLOT THE AUTO BUTTON VACATED, which is the whole reason
- * this variant looks like the auto one. Both are "the thing to the left of the
- * name that says what kind of record this is" — one says who owns the wording,
- * the other says what the record IS — so a field that loses the toggle does not
- * also lose its alignment with the field above or below it.
+ * A name the server will never write: label, input. No Auto toggle, and no
+ * glyph in the slot it vacated — what KIND of record this is is said once, by
+ * the page header's title icon (see Page/Header `titleIcon`).
  */
-function PlainNameField({ label, icon, value, onChange, placeholder }) {
+function PlainNameField({ label, value, onChange, placeholder }) {
     return (
         <div className="field">
             <label className="font-sm dim">{label}</label>
-            <div className="row">
-                {icon}
-                <div className="flex-1">
-                    <NameInput value={value} onChange={onChange} placeholder={placeholder} />
-                </div>
-            </div>
+            <NameInput value={value} onChange={onChange} placeholder={placeholder} />
         </div>
     );
 }
@@ -192,10 +183,8 @@ function PlainNameField({ label, icon, value, onChange, placeholder }) {
  *                    host passing false must not let one be saved. pageWatchEdit
  *                    holds Save closed until the field has something in it, the
  *                    same rule ScheduleAllow.create enforces by throwing.
- * @param nameIcon  — a glyph for the left of the name field, in the slot the Auto
- *                    toggle would occupy. Only drawn on the plain variant.
  */
-export default function AutoNameFields({ name, description, onNameChange, onDescriptionChange, autoName = true, nameIcon = null, nameLabel, namePlaceholder }) {
+export default function AutoNameFields({ name, description, onNameChange, onDescriptionChange, autoName = true, nameLabel, namePlaceholder }) {
     const { t } = useT();
     return (
         <div className="separator-line">
@@ -210,7 +199,6 @@ export default function AutoNameFields({ name, description, onNameChange, onDesc
             ) : (
             <PlainNameField
                 label={nameLabel ?? t('common.name')}
-                icon={nameIcon}
                 value={name}
                 onChange={onNameChange}
                 placeholder={namePlaceholder ?? t('common.name_placeholder')}

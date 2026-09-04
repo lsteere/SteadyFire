@@ -374,7 +374,8 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
 
 
     return (
-        <Page open={open} title={isNew ? t('schedallow.title_new') : t('schedallow.title_edit')} onClose={onClose}
+        <Page open={open} title={isNew ? t('schedallow.title_new') : t('schedallow.title_edit')}
+            titleIcon={<ScheduleAllowIcon />} onClose={onClose}
             actions={
                 <button className="btn btn-icon" title={t('common.save')}
                     onClick={handleSave} disabled={saving || !isDirty}>
@@ -387,16 +388,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                     <div className="separator-line">
                         <div className="field">
                             <label className="font-sm dim">{t('schedallow.name_label')}</label>
-                            {/* The glyph sits where the Auto toggle sits on a
-                                field the server can write, so the three schedule
-                                editors line up with each other and with the tab
-                                each was opened from. */}
-                            <div className="row">
-                                <ScheduleAllowIcon />
-                                <div className="flex-1">
-                                    <NameInput value={nameValue} onChange={setNameValue} placeholder={t('schedallow.name_placeholder')} />
-                                </div>
-                            </div>
+                            <NameInput value={nameValue} onChange={setNameValue} placeholder={t('schedallow.name_placeholder')} />
                         </div>
                         {/* The description writes itself from the segments below
                             unless the user takes it back — the same control the

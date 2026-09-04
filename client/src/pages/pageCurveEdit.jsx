@@ -106,7 +106,8 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
     }
 
     return (
-        <Page open={open} title={isNew ? t('curveedit.title_new') : t('curveedit.title_edit')} onClose={onClose}
+        <Page open={open} title={isNew ? t('curveedit.title_new') : t('curveedit.title_edit')}
+            titleIcon={<CurveIcon />} onClose={onClose}
             actions={
                 <button className="btn btn-icon" title={t('common.save')}
                     onClick={handleSave} disabled={saving || !isDirty}>
@@ -121,13 +122,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                     <div className="separator-line">
                         <div className="field">
                             <label className="font-sm dim">{t('curveedit.name_label')}</label>
-                            {/* See the Allow editor: same slot, same reason. */}
-                            <div className="row">
-                                <CurveIcon />
-                                <div className="flex-1">
-                                    <NameInput value={nameValue} onChange={setNameValue} placeholder={t('curveedit.name_placeholder')} />
-                                </div>
-                            </div>
+                            <NameInput value={nameValue} onChange={setNameValue} placeholder={t('curveedit.name_placeholder')} />
                         </div>
                         <div className="field">
                             <label className="font-sm dim">{t('common.description_optional')}</label>

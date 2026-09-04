@@ -5,7 +5,7 @@
 // pageHeader.jsx
 // ============================================================================
 // Home header:    <Header connected onAdd modes activeModeCid onModeActivate onModeDeactivate />
-// Sub-screen:     <Header title onClose onAdd={optional} actions={optional} />
+// Sub-screen:     <Header title onClose onAdd={optional} actions={optional} titleIcon={optional} />
 
 import { useRef, useLayoutEffect } from 'react';
 import MenuHamburger from './menuHamburger.jsx';
@@ -14,7 +14,7 @@ import { useNav } from '../context/NavContext.js';
 import { useT } from '../context/I18nContext.jsx';
 import { NAME as BRAND } from '../../../shared/Brand.js';
 
-export default function Header({ title, onClose, actions, onAdd }) {
+export default function Header({ title, titleIcon, onClose, actions, onAdd }) {
     const { onFavorites, onNotes } = useNav();
     const { t } = useT();
 
@@ -39,7 +39,11 @@ export default function Header({ title, onClose, actions, onAdd }) {
                     <button className="btn btn-icon" onClick={onFavorites} title={t('common.home')}><HomeIcon /></button>
                     <button className="btn btn-icon" onClick={onClose} title={t('common.back')}><BackIcon /></button>
                 </div>
-                <h2 className="font-lg">{title}</h2>
+                {/* titleIcon says what KIND of record the page is editing, and
+                    it says it beside the page's own name rather than beside the
+                    record's name field — one glyph, at the top, where the title
+                    already answers "what am I looking at". */}
+                <h2 className="font-lg row">{titleIcon}{title}</h2>
                 <div className="row-actions">
                     {actions}
                     {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('common.add')}><AddIcon/></button>}
