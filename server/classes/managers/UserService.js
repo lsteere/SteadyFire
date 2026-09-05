@@ -17,7 +17,6 @@
 //
 // Default settings applied at record creation (not at SQL level):
 //   theme                "light"
-//   timezone             server IANA timezone via Intl.DateTimeFormat
 //   time_format          "12h"
 //   date_format          "MDY"
 //   temperature          "C"
@@ -29,6 +28,13 @@
 //                               stored choice — migration 2029 wrote it.
 //                               "never" | "when_needed" are the other two;
 //                               the client enum is _monitorVisibility.js)
+//
+// ⚠ TIMEZONE IS NOT HERE, and must not come back (migration 2087). It is one
+// fact about the house, not about a person, and it lives in
+// config.location.timezone beside the coordinates — the same clock answers
+// "when is sunset" and "when is 8:00 PM". time_format and date_format stay
+// here because 12h-vs-24h really is a reading preference. The zone reaches a
+// client alongside the user row, the way ai_agent does (see USER_AUTH).
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
@@ -37,7 +43,6 @@ import { ENTITY } from '../../../shared/cid.js';
 function defaultSettings() {
     return {
         theme:                'light',
-        timezone:             Intl.DateTimeFormat().resolvedOptions().timeZone,
         time_format:          '12h',
         date_format:          'MDY',
         temperature:          'C',

@@ -217,6 +217,65 @@ export async function assertBindable(port, key) {
 }
 
 /**
+ * The IANA zone the process is actually keeping time in.
+ *
+ * ★ THIS IS THE SCHEDULER'S CLOCK, not a display preference. ScheduleDoEngine,
+ * CurveFollower and ScheduleAllow all read the process clock through
+ * getHours()/getDay(), so whatever this returns is what "fire at 8:00 PM" means.
+ * It answered to /etc/localtime alone until the setting existed — invisible from
+ * the app and changeable only with root.
+ */
+export function currentTimezone() {
+    return process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/**
+ * Is this a zone the runtime can actually keep time in?
+ *
+ * Asked by construction rather than against Intl.supportedValuesOf(): the list
+ * omits links (US/Eastern, Europe/Kiev) that the formatter accepts perfectly
+ * well, and refusing a zone a config.json already carries would be the wrong
+ * answer to a question nobody asked.
+ */
+export function isValidTimezone(zone) {
+    if (typeof zone !== 'string' || zone.trim() === '') return false;
+    try {
+        new Intl.DateTimeFormat('en-US', { timeZone: zone });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Put the house's zone into effect for this process.
+ *
+ * ⚠ AN INVALID ZONE MUST NOT BE APPLIED. Node falls back to UTC for a TZ it
+ * cannot parse, and a scheduler silently running five hours out is far worse
+ * than one running on the host's zone — every Do fires, at the wrong time, with
+ * nothing anywhere reporting a fault. Config.write() refuses to persist one, so
+ * this guard covers the config.json that was edited by hand.
+ *
+ * Called once at boot, before anything arms a fire time. A LATER change comes
+ * back through here via a restart rather than by reassigning TZ underneath a
+ * scheduler that has already computed its next instants.
+ *
+ * @returns {string} the zone now in effect
+ */
+export function applyTimezone(zone, { warn = console.warn } = {}) {
+    if (zone == null || String(zone).trim() === '') return currentTimezone();
+
+    if (!isValidTimezone(zone)) {
+        warn(`WARN: config.location.timezone "${zone}" is not a timezone this system knows — `
+            + `keeping ${currentTimezone()}`);
+        return currentTimezone();
+    }
+
+    process.env.TZ = zone;
+    return zone;
+}
+
+/**
  * A patch with blank runtime secrets removed.
  *
  * ⚠ CONFIG_GET redacts these to `''` so they never reach a client, and the
@@ -301,6 +360,23 @@ export class Config {
             throw new Error(_PORT_MESSAGE[bad_port.reason](bad_port.key, patch[bad_port.key]));
         }
 
+        // ★ Same doctrine as the two guards above, and for the same reason: a
+        // timezone change restarts the server (see needsRestart below), and a
+        // zone Node cannot parse boots the scheduler into UTC. Nothing reports
+        // that — every Do still fires, just at the wrong hour — so the only
+        // place it can be caught is here, before it is persisted.
+        const wanted_tz = patch?.location?.timezone;
+        if (wanted_tz != null && !isValidTimezone(wanted_tz)) {
+            throw new Error(
+                `"${wanted_tz}" is not a timezone this system knows. `
+                + 'Pick one from the list.');
+        }
+
+        // Read BEFORE the merge below overwrites the live config with the patch:
+        // afterwards there is nothing left to compare the new zone against, and
+        // process.env.TZ is the only record of what is actually in effect.
+        const tz_changed = wanted_tz != null && wanted_tz !== currentTimezone();
+
         // Occupancy is asked separately because it is I/O and it is about OTHER
         // processes, not about the number being sane. Only a port this save
         // actually changes is tested — re-saving the current one would collide
@@ -341,7 +417,15 @@ export class Config {
 
         await this._reloadLiveSettings(patch);
 
-        const needsRestart = RESTART_KEYS.some(k => Object.prototype.hasOwnProperty.call(patch, k));
+        // ⚠ `location` is NOT a RESTART_KEY, deliberately: moving the
+        // coordinates a mile re-arms the sun-relative fire times in place and
+        // must not take the house offline for it. The ZONE is the one field in
+        // that section that cannot be swapped live — the schedule engines have
+        // already computed their next instants from the old clock, and Node
+        // caches the zone besides. A restart re-enters applyTimezone() at boot
+        // with everything downstream of it computed fresh.
+        const needsRestart = tz_changed
+            || RESTART_KEYS.some(k => Object.prototype.hasOwnProperty.call(patch, k));
         if (needsRestart) {
             await this.restart();
         }
@@ -442,7 +526,9 @@ export class Config {
 
         if (patch.location) {
             // Armed sun-relative schedule fire times were computed with the
-            // old coordinates — recompute them all.
+            // old coordinates — recompute them all. A timezone change in the
+            // same section is answered by the restart in write() instead; this
+            // pass still runs and is simply superseded by it.
             await this.App.ScheduleDoEngine?.reloadAll();
             this.App.CurveFollower?.reloadAll();   // curve rows can use sun anchors too
             reloaded.push('location');

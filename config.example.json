@@ -45,7 +45,8 @@
 
     "location": {
         "latitude": null,
-        "longitude": null
+        "longitude": null,
+        "timezone": null
     },
 
     "invite": {

@@ -34,6 +34,17 @@ import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 import { NAME as BRAND, REPO, SUDOERS_FILE } from '../../../shared/Brand.js';
 
+// The IANA zone list, built once on first use. ~400 entries and constant for
+// the life of the tab, so it is not worth rebuilding per render — and not worth
+// the Intl call at module load either, since most visits never open the picker.
+let _tzOptions = null;
+function getTimezoneOptions() {
+    if (!_tzOptions) {
+        _tzOptions = Intl.supportedValuesOf('timeZone').map(tz => ({ value: tz, label: tz }));
+    }
+    return _tzOptions;
+}
+
 // Browser geolocation is only exposed in a secure context (HTTPS or localhost).
 // Over plain HTTP the "Use My Location" button is a dead end, so hide it there.
 const GEO_AVAILABLE =
@@ -313,7 +324,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [networkDraft, setNetworkDraft] = useState({});
     const [inviteDraft,  setInviteDraft]  = useState({});
     const [publicUrl,    setPublicUrl]    = useState('');     // auto-detected LAN URL, read-only
-    const [locationDraft, setLocationDraft] = useState({ latitude: '', longitude: '' });
+    const [locationDraft, setLocationDraft] = useState({ latitude: '', longitude: '', timezone: '' });
     // Advanced card: session, user-override, watch mode, health, telemetry,
     // maintenance, notification tuning — one flat draft, one save.
     const [advancedDraft, setAdvancedDraft] = useState(null);
@@ -326,6 +337,10 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [networkSaving, setNetworkSaving] = useState(false);
     const [inviteSaving,  setInviteSaving]  = useState(false);
     const [locationSaving, setLocationSaving] = useState(false);
+    // The zone is the one field in this card that cannot be swapped live — the
+    // server restarts to apply it (see Config.write), so this card gets the same
+    // badge the ports card has.
+    const [locationRestarting, setLocationRestarting] = useState(false);
     const [advancedSaving, setAdvancedSaving] = useState(false);
 
     const [dbError,      setDbError]      = useState('');
@@ -340,6 +355,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [citySearch,    setCitySearch]    = useState('');     // free-text place query
     const [cityResults,   setCityResults]   = useState(null);   // null = not searched; [] = no matches
     const [citySearching, setCitySearching] = useState(false);  // server geocode in progress
+    const [tzPickerOpen,  setTzPickerOpen]  = useState(false);  // searchable IANA zone list
 
     // Restart-in-progress messages
     const [dbRestarting,      setDbRestarting]      = useState(false);
@@ -426,6 +442,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         setLoadError(null);
         setDbRestarting(false);
         setNetworkRestarting(false);
+        setLocationRestarting(false);
         setBtAdapters(null); setBtError(''); setBtSetupErr(false); setBtPermErr(false);
         setPowerConfirm(null); setPowerStatus(null); setPowerError(''); setPowerPermErr(false);
         send(COMMANDS.SYSTEM_BT_INFO_GET)
@@ -508,6 +525,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 setLocationDraft({
                     latitude:  c.location?.latitude  != null ? String(c.location.latitude)  : '',
                     longitude: c.location?.longitude != null ? String(c.location.longitude) : '',
+                    // Always a real zone: SYSTEM_CONFIG_GET fills in the one in
+                    // force when config.json names none.
+                    timezone:  c.location?.timezone ?? '',
                 });
                 setLoading(false);
             })
@@ -560,8 +580,14 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
     const locationDirty = configRef !== null && (
         (locationDraft.latitude  ?? '') !== (configRef.location?.latitude  != null ? String(configRef.location.latitude)  : '') ||
-        (locationDraft.longitude ?? '') !== (configRef.location?.longitude != null ? String(configRef.location.longitude) : '')
+        (locationDraft.longitude ?? '') !== (configRef.location?.longitude != null ? String(configRef.location.longitude) : '') ||
+        (locationDraft.timezone  ?? '') !== (configRef.location?.timezone  ?? '')
     );
+
+    // Moving the coordinates re-arms the sun times in place; changing the ZONE
+    // restarts. Separated so the badge only warns about the field that earns it.
+    const locationTzDirty = configRef !== null
+        && (locationDraft.timezone ?? '') !== (configRef.location?.timezone ?? '');
 
     // ---- Unsaved-changes guard ----------------------------------------------
     // Saving stays per-card (each section is its own transaction — restart-class
@@ -699,8 +725,15 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 throw new Error('Latitude must be -90…90 and longitude -180…180');
             }
             const location_patch = { latitude: lat, longitude: lon };
+            // Only sent when it actually changed: the server restarts on a new
+            // zone, and re-saving the coordinates must not take the house down
+            // for a value nobody touched.
+            const tz_changed = (locationDraft.timezone ?? '') !== (configRef.location?.timezone ?? '');
+            if (tz_changed) location_patch.timezone = locationDraft.timezone;
+
             await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { location: location_patch } });
             setConfigRef(prev => ({ ...prev, location: { ...prev.location, ...location_patch } }));
+            if (tz_changed) setLocationRestarting(true);
         } catch (e) { setLocationError(e.message || t('common.save_failed')); }
         finally { setLocationSaving(false); }
     }
@@ -714,10 +747,13 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         setLocating(true); setLocationError('');
         navigator.geolocation.getCurrentPosition(
             pos => {
-                setLocationDraft({
+                // ⚠ Spread, not replace: this card carries a third field now,
+                // and an object literal here silently blanked the timezone.
+                setLocationDraft(prev => ({
+                    ...prev,
                     latitude:  pos.coords.latitude.toFixed(4),
                     longitude: pos.coords.longitude.toFixed(4),
-                });
+                }));
                 setLocating(false);
             },
             err => {
@@ -746,10 +782,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
     // Pick a geocoded candidate — fill the lat/lon draft (still needs Save).
     function handlePickCity(result) {
-        setLocationDraft({
+        setLocationDraft(prev => ({
+            ...prev,
             latitude:  String(result.latitude),
             longitude: String(result.longitude),
-        });
+        }));
         setCityResults(null);
         setCitySearch('');
     }
@@ -1641,7 +1678,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
                 {/* ── Home Location ────────────────────────────────────────── */}
                 <CollapseCard
-                    title={t('serverconfig.home_location')}
+                    title={<>{t('serverconfig.home_location')} {locationTzDirty && <RestartBadge />}</>}
                     persistKey="serverconfig.location"
                     focus={focusTokenFor('location')}
                 >
@@ -1658,6 +1695,33 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     <div className="drawer-item font-md fw-semibold">
                         {t('serverconfig.location_sun_warning')}
                     </div>
+
+                    {/* ★ The zone belongs on THIS card, not on a person's
+                        settings page (migration 2087): sunset and 8:00 PM are one
+                        clock, and the coordinates two rows down answer the first
+                        half of it. A per-user zone could only ever restyle a
+                        timestamp — the schedule engines have always run on the
+                        server's — so the two disagreed on screen. */}
+                    <div className="drawer-item drawer-item--spread">
+                        <span className="col gap-xs grow">
+                            <span className="dim font-sm">{t('serverconfig.timezone')}</span>
+                            <span className="ellipsis font-lg">
+                                {locationDraft.timezone || t('serverconfig.none_selected')}
+                            </span>
+                        </span>
+                        <button
+                            className="btn btn-secondary font-md shrink-0 py-xs px-md"
+                            onClick={() => setTzPickerOpen(true)}
+                        >
+                            {t('common.edit')}
+                        </button>
+                    </div>
+
+                    <div className="drawer-item font-md dim">
+                        {t('serverconfig.timezone_hint')}
+                    </div>
+
+                    <div className="drawer-divider" />
 
                     <div className="drawer-item drawer-item--stack">
                         <span className="dim font-sm">{t('serverconfig.find_by_place')}</span>
@@ -1729,7 +1793,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
                     <div className="pt-0 px-lg pb-md">
                         <SectionError msg={locationError} />
-                        <SaveRow dirty={locationDirty} saving={locationSaving} onSave={saveLocation} />
+                        <SaveRow dirty={locationDirty} saving={locationSaving} onSave={saveLocation}
+                                 restarting={locationRestarting} />
                     </div>
                 </CollapseCard>
 
@@ -1904,6 +1969,17 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 )}
 
             </main>
+
+            <BottomSheet
+                open={tzPickerOpen}
+                title={t('serverconfig.timezone')}
+                options={getTimezoneOptions()}
+                value={locationDraft.timezone || null}
+                onSelect={v => setLocationDraft(prev => ({ ...prev, timezone: v }))}
+                onClose={() => setTzPickerOpen(false)}
+                showCancel
+                searchable
+            />
 
             <BottomSheet
                 open={modelSheetOpen}

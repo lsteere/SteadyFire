@@ -7,6 +7,7 @@
 
 import { requireParams, getLatestRelease, isNewerVersion } from './_shared.js';
 import { sudoersRule } from '../../Host.js';
+import { currentTimezone } from '../../Config.js';
 import { listAdapters, adapterPresent } from '../../Bluetooth.js';
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
@@ -57,6 +58,15 @@ export function systemConfigHandlers(app) {
             const safe_config = JSON.parse(JSON.stringify(app.config));
             const yolink_secret_is_set = !!safe_config.yolink?.uac_secret;
             if (safe_config.yolink) safe_config.yolink.uac_secret = '';
+
+            // ★ Report the zone IN FORCE, not the one config.json happens to
+            // name. Unset means "follow the host", and a card showing an empty
+            // timezone on a server keeping perfectly good time would be lying
+            // about the field that decides when every schedule fires. Filling
+            // it here also keeps the editor's dirty check honest: the draft it
+            // hydrates from equals what is running, so opening the page cannot
+            // arrive pre-dirty.
+            safe_config.location = { ...safe_config.location, timezone: currentTimezone() };
 
             // Own-app update notice — release repo is configurable, check can
             // be disabled entirely via update_check.enabled = false.

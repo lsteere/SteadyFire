@@ -91,7 +91,7 @@ import { Authz }             from './classes/managers/Authz.js';
 import { Severity }          from './classes/managers/Severity.js';
 import { AutoName }          from './classes/managers/AutoName.js';
 import { Notification }      from './classes/notification/Notification.js';
-import { Config, RUNTIME_SECRETS } from './classes/Config.js';
+import { Config, RUNTIME_SECRETS, applyTimezone } from './classes/Config.js';
 import { Host }              from './classes/Host.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -163,6 +163,27 @@ for (const { section, key, env_key } of RUNTIME_SECRETS) {
     if (!fileConfig[section]) continue;
     fileConfig[section][key] = process.env[env_key];
 }
+
+// ============================================================================
+// TIMEZONE
+// ============================================================================
+// The house's clock, applied to the process before anything can read one.
+//
+// ★★ THE SCHEDULER HAS ALWAYS RUN ON THE PROCESS ZONE — ScheduleDoEngine,
+// CurveFollower and ScheduleAllow ask a Date for getHours()/getDay(), so "fire
+// at 8:00 PM" has never meant anything but 8:00 PM here. What changes is that
+// the zone is now SAYABLE from the app instead of being whatever /etc/localtime
+// happens to hold, which took root to see and root to correct.
+//
+// ★ It sits in `location` beside the coordinates because it is the same fact
+// about the same house: sunset and 8:00 PM are one clock, and splitting their
+// owners is what let a schedule and its own event log print two different times
+// for one firing. It is emphatically NOT a user setting — time_format is how a
+// person likes to read a clock, this is which clock the house is on.
+//
+// Unset means "follow the host", so an install that never opens the card keeps
+// behaving exactly as it did.
+const TIMEZONE = applyTimezone(fileConfig.location?.timezone);
 
 // Email is optional: Notification.js disables the email channel (with a
 // logged warning) when EMAIL_PASSWORD is absent, so a fresh install boots
@@ -306,6 +327,11 @@ class AutoServer {
     async initialize() {
         try {
             this.log('INFO', 'Server', 'Initializing Matter Automation Server...');
+
+            // Said once, at boot, because it is the clock every schedule in the
+            // house is read against and the fastest way to explain a Do that
+            // fires an hour off.
+            this.log('INFO', 'Server', `Timezone: ${TIMEZONE}`);
 
             // To prevent multiple instances of AutoServer
             this._acquireInstanceLock();

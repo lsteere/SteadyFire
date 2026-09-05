@@ -354,6 +354,31 @@ test/
   reversed by user decision: its argument was that nothing could ever throw the
   switch, and now something does.
 
+- **Timezone is a SERVER setting, not a user one** (migration 2087).
+  `config.location.timezone`, on the Home Location card beside the coordinates,
+  applied to the process at boot by `applyTimezone` in `Config.js`.
+  ★★ The scheduler ALWAYS ran on the process zone — `ScheduleDoEngine`,
+  `CurveFollower` and `ScheduleAllow` read `getHours()`/`getDay()` — so the old
+  per-user key never decided when anything happened. It reached DISPLAY only,
+  and only the half that formats an INSTANT (`formatClock` renders a schedule's
+  wall-clock string untouched, deliberately). A Do therefore said "8:00 PM"
+  beside its own event-log entry saying 11:00 PM. One house, one clock.
+  ★ `time_format` and `date_format` STAY per-user: 12h-vs-24h is how a person
+  reads a clock; the zone is which clock the house is on — the same class of
+  fact as latitude, which was already a server setting on the same card.
+  ★ Sunset and 8:00 PM are ONE clock, which is why the zone sits in `location`
+  rather than in a section of its own.
+  ★★ The zone reaches a client ALONGSIDE the user row (`USER_AUTH` /
+  `USER_LOGIN`, the way `ai_agent` does) and is merged into `userValue.settings`
+  in `App.jsx`, so `display.js` and every other reader keep one signature.
+  It cannot come from `SYSTEM_CONFIG_GET` — that is gated on `system.admin` and
+  every client formats timestamps. Changing it still is admin-only.
+  ★ A zone change RESTARTS (coordinates do not): the engines have already
+  computed their next instants, so a restart re-enters `applyTimezone` at boot
+  with everything downstream computed fresh. An unparseable zone is refused at
+  save time, because Node silently falls back to UTC and a scheduler running
+  hours out reports no fault at all.
+
 ### In Progress
 
 *(nothing in flight)*

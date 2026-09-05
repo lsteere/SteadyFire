@@ -178,6 +178,12 @@ export default function App() {
     // cached and defaults FALSE: showing a chat window that turns out to point
     // at nothing is worse than showing it one round-trip late.
     const [aiAgent,    setAiAgent]    = useState(false);
+    // The HOUSE's timezone (config.location.timezone, migration 2087) — not a
+    // per-user setting, and the only zone any timestamp in this app is rendered
+    // in. Cached, unlike aiAgent: a stale zone is still the right zone, while
+    // falling back to the browser's would re-open the very split this replaced
+    // — a phone in another zone printing times the house never saw.
+    const [siteTimezone, setSiteTimezone] = useState(() => readCache('siteTimezone', null));
     const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
     const [setupUserId,        setSetupUserId]         = useState(null);
     const [inviteToken,        setInviteToken]         = useState(null);
@@ -204,6 +210,7 @@ export default function App() {
     }, []);
 
     useEffect(() => { writeCache('user', user); }, [user]);
+    useEffect(() => { writeCache('siteTimezone', siteTimezone); }, [siteTimezone]);
 
     // Optimistic setting update — immediately reflects in UI, then confirms with server.
     // Accepts either a single key/value pair or a patch object for atomic multi-key updates.
@@ -891,6 +898,7 @@ export default function App() {
             .then(result => {
                 setUser(result.user);
                 setAiAgent(!!result.ai_agent);
+                setSiteTimezone(result.timezone ?? null);
                 setTheme(result.user.settings.theme);
                 localStorage.setItem('theme', result.user.settings.theme);
                 loadAuthenticatedData(result.user);
@@ -947,13 +955,16 @@ export default function App() {
 
     // ---- Login -------------------------------------------------------------
 
-    function handleLogin(loggedInUser, token, aiAgent) {
+    function handleLogin(loggedInUser, token, aiAgent, timezone) {
         setToken(token);
         setUser(loggedInUser);
         // USER_AUTH only runs on socket connect, and logging in doesn't reconnect
         // — so the login response has to carry this or the AI surface stays
-        // hidden until the next reload.
+        // hidden until the next reload. Same round-trip, same reason, for the
+        // house timezone: without it the first screen after login formats every
+        // timestamp in the browser's zone.
         setAiAgent(!!aiAgent);
+        setSiteTimezone(timezone ?? null);
         setNeedsLogin(false);
         setTheme(loggedInUser.settings.theme);
         localStorage.setItem('theme', loggedInUser.settings.theme);
@@ -1324,9 +1335,16 @@ export default function App() {
         onUserAdmin:         guardedNav(openUserAdmin,         'user_admin'),
     };
 
+    // ★ ONE settings object, and the timezone is merged INTO it rather than
+    // handed out separately, so display.js and every other reader keep their one
+    // signature. The zone is a server fact (migration 2087) and updateSetting
+    // cannot write it — USER_UPDATE ignores keys it does not own, and the only
+    // editor is Server Config's Home Location card.
     const userValue = {
         user,
-        settings:       user?.settings ?? {},
+        settings:       siteTimezone
+            ? { ...(user?.settings ?? {}), timezone: siteTimezone }
+            : (user?.settings ?? {}),
         updateSetting,
         onSignOut:      handleSignOut,
     };

@@ -13,7 +13,6 @@
 //   Temperature          toggle  Celsius / Fahrenheit
 //   Time Format          toggle  12h / 24h
 //   Date Format          select  MDY / DMY / YMD  (BottomSheet)
-//   Timezone             read-only + Edit button  (searchable BottomSheet)
 //   Notification Prefs   per-event/channel delivery matrix (cardNotificationPrefs)
 //
 // Account identity, password, and Sign Out live on the separate Account
@@ -37,15 +36,6 @@ import CollapseCard    from '../parts/collapseCard.jsx';
 import NotificationPrefsCard    from '../cards/cardNotificationPrefs.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 
-// Lazy-evaluated so we don't block module load on the Intl call
-let _tzOptions = null;
-function getTimezoneOptions() {
-    if (!_tzOptions) {
-        _tzOptions = Intl.supportedValuesOf('timeZone').map(tz => ({ value: tz, label: tz }));
-    }
-    return _tzOptions;
-}
-
 export default function UserSettingsPage({ open, send, onClose }) {
     useBodyScrollLock(open);
 
@@ -53,7 +43,6 @@ export default function UserSettingsPage({ open, send, onClose }) {
     const { t } = useT();
 
     const [datePickerOpen,    setDatePickerOpen]    = useState(false);
-    const [tzPickerOpen,      setTzPickerOpen]      = useState(false);
     const [monitorPickerOpen, setMonitorPickerOpen] = useState(false);
 
     if (!open) return null;
@@ -200,19 +189,16 @@ export default function UserSettingsPage({ open, send, onClose }) {
                         </span>
                     </div>
 
-                    <div className="drawer-divider" />
-
-                    <div className="drawer-item drawer-item--spread">
-                        <span>{t('settings.timezone')}</span>
-                        <span className="row">
-                            <span className="dim font-sm" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {s.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone}
-                            </span>
-                            <button className="btn font-md py-xs px-md" onClick={() => setTzPickerOpen(true)}>
-                                {t('common.edit')}
-                            </button>
-                        </span>
-                    </div>
+                    {/* ⚠ TIMEZONE SAT HERE AND IS GONE (migration 2087). It was
+                        never the zone anything actually ran in: the schedule
+                        engines read the process clock, so this row could only
+                        restyle timestamps — and did, producing a Do that said
+                        "8:00 PM" beside its own event log entry saying 11:00 PM.
+                        One house, one clock; it is now Server Config → Home
+                        Location, beside the coordinates that answer the same
+                        question for sunset. The two rows above stay because
+                        12h-vs-24h and MDY-vs-DMY really are reading
+                        preferences. */}
 
                     {/* Developer Mode — dev role only. Personal sub-switch that
                         controls the Developer card on each device page; unlocked
@@ -277,17 +263,6 @@ export default function UserSettingsPage({ open, send, onClose }) {
                 onSelect={v => updateSetting('system_monitor_on_home', v)}
                 onClose={() => setMonitorPickerOpen(false)}
                 showCancel
-            />
-
-            <BottomSheet
-                open={tzPickerOpen}
-                title={t('settings.timezone')}
-                options={getTimezoneOptions()}
-                value={s.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone}
-                onSelect={v => updateSetting('timezone', v)}
-                onClose={() => setTzPickerOpen(false)}
-                showCancel
-                searchable
             />
         </div>
     );
