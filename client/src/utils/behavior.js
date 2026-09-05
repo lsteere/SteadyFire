@@ -307,6 +307,16 @@ export function watchControlsGroup(watch, cluster_group_cid, routineMap) {
 //               service on a clock with no watch and no routine in the loop, so
 //               no other count can ever include it; the Controls lens leads with
 //               it and the card would otherwise say nothing at all.
+//   used_by   — { kind → count } for everything ELSE pointing at the subject:
+//               the cid registry read backwards (DEVICE_GET_USED_BY), counted by
+//               distinct owner per kind. These are relationships with no object
+//               of their own — an override indicator, a safety interlock — and
+//               they are exactly the ones the lens draws as bright, counted
+//               rows. The lens grew them and this function did not, so a plug
+//               switched by an override indicator opened onto a page listing the
+//               relationship from a card whose counts said nothing at all: the
+//               drift this function exists to prevent, in the one direction it
+//               was not yet looking.
 // Every controlling run lands in exactly ONE of schedules/routines, so together
 // they still total the "Control" lens; and that lens counts the opposite
 // direction from `watches`, so nothing is double-counted between them.
@@ -321,7 +331,10 @@ export function watchControlsGroup(watch, cluster_group_cid, routineMap) {
 //             { cluster_group_cid } for a group; plus level_curve_cid /
 //             level_curve_cids, the curve reference each of those services
 //             holds (a group is never dimmable, so it has none).
-export function subjectBehaviorCounts(subject, { watches = [], routines = [], groups = [], modes = [] } = {}) {
+//   used_by — the whole DEVICE's used-by rows, each naming the service it points
+//             at (target_cid); this filters them to the subject, so one fetch
+//             serves every service AND the device summary.
+export function subjectBehaviorCounts(subject, { watches = [], routines = [], groups = [], modes = [], used_by = [] } = {}) {
     const isGroup  = !!subject?.cluster_group_cid;
     const groupCid = subject?.cluster_group_cid ?? null;
     const epCids   = subject?.endpoint_cids ?? (subject?.endpoint_cid ? [subject.endpoint_cid] : []);
@@ -386,11 +399,24 @@ export function subjectBehaviorCounts(subject, { watches = [], routines = [], gr
     const curveCids = new Set([subject?.level_curve_cid, ...(subject?.level_curve_cids || [])]
         .filter(Boolean));
 
+    // Used-by rows, counted by DISTINCT OWNER per kind — the same rule the
+    // curves take: one plug indicating the holds on two of a device's services
+    // is one thing using the device, not two. The server has already collapsed
+    // each (kind, owner, service), so the set only ever does work in a
+    // multi-service summary.
+    const usedOwners = new Map();       // kind → Set(owner_cid)
+    for (const u of (used_by || [])) {
+        if (!epCids.includes(u?.target_cid)) continue;
+        if (!usedOwners.has(u.kind)) usedOwners.set(u.kind, new Set());
+        usedOwners.get(u.kind).add(u.owner_cid);
+    }
+
     return {
         watches:   watchCount,
         schedules: [...runs.values()].filter(r =>  r.scheduled).length,
         routines:  [...runs.values()].filter(r => !r.scheduled).length,
         curves:    curveCids.size,
+        used_by:   Object.fromEntries([...usedOwners].map(([kind, owners]) => [kind, owners.size])),
     };
 }
 

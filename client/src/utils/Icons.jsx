@@ -660,6 +660,25 @@ export function iconVariantSuffixes(attr, { iconAlwaysHot = false, online = true
     return candidates;
 }
 
+// The glyph for a used-by KIND — the slug the server sends with each row of the
+// cid registry read backwards (CidReferences.used_by.kind). It lives here, and
+// not beside either renderer, because two surfaces draw these rows: the
+// behaviors page lists them and the device page's Behaviors card counts them,
+// and a relationship wearing one glyph in the count and another in the list
+// reads as two different things.
+//
+// A kind with no entry falls back to the generic "reads this" eye rather than
+// rendering nothing: an unrecognised relationship is still one the user has to
+// see.
+const _USED_BY_ICON = {
+    override_indicator: HandIcon,
+    interlock_target:   LockIcon,
+};
+
+export function usedByIcon(kind) {
+    return _USED_BY_ICON[kind] ?? EyeIcon;
+}
+
 // Get all available service image choices by scanning the service_images directory.
 // Returns [{ name, url, hotUrl, coldUrl }, ...] sorted by name.
 export function getServiceImageChoices() {

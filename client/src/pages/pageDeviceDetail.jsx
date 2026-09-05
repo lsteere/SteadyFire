@@ -1416,6 +1416,8 @@ export default function ServiceDetailPage({
                 {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_WATCHES) && (
                     <BehaviorsSection
                         device={device}
+                        send={send}
+                        active={active}
                         watches={watches}
                         routines={routines}
                         groups={groups}

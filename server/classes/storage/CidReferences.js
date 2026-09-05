@@ -598,27 +598,44 @@ export async function cidExists(App, cid) {
  * SQL would mean a hand-written LIKE per call site, which is the drift this
  * registry exists to prevent.
  *
- * ★ ROWS ARE COLLAPSED BY (kind, owner). Two interlock rules reading the same
- * sensor to guard the same lock are ONE fact about that sensor; listing it twice
- * would be the duplicate-row bug every other behavior listing already has a rule
- * against (groupBySharedParents). A collapsed row is enabled if ANY of the rows
- * behind it is — one disabled rule beside a live one does not make the
- * relationship dormant.
+ * ★ ROWS ARE COLLAPSED BY (kind, owner, subject). Two interlock rules reading
+ * the same sensor to guard the same lock are ONE fact about that sensor; listing
+ * it twice would be the duplicate-row bug every other behavior listing already
+ * has a rule against (groupBySharedParents). A collapsed row is enabled if ANY
+ * of the rows behind it is — one disabled rule beside a live one does not make
+ * the relationship dormant.
  *
- * @param {AutoServer} App
- * @param {string}     cid  - the record being used (endpoint cid, or deeper)
- * @returns {Promise<Array<{kind: string, lens: string, owner_cid: string, enabled: number}>>}
+ * ★ ONE CALL ANSWERS FOR MANY SUBJECTS. Every entry here is read with a whole
+ * table scan (see above — the depth normalization is done in JS), so asking
+ * about a device's eight services costs exactly what asking about one does.
+ * Each row therefore names the subject it points at (`target_cid`, the cid as
+ * it was passed in), and a caller with one subject can ignore it. The device
+ * page's Behaviors card counts these per service AND across the device, which
+ * is a per-endpoint round trip only if this function refuses to take a list.
+ *
+ * @param {AutoServer}      App
+ * @param {string|string[]} cid  - the record(s) being used (endpoint cid, or deeper)
+ * @returns {Promise<Array<{kind: string, lens: string, owner_cid: string, target_cid: string, enabled: number}>>}
  */
 export async function referencesTo(App, cid) {
-    const target = referenceOf(cid);
-    if (!target) return [];
+    // Subjects by the authority key they resolve to, so a row is matched with
+    // one map lookup rather than a scan per subject.
+    const targets     = new Map();      // "authority\u0000key" → the cid as passed
+    const authorities = new Set();      // the authorities among them
+    for (const one of [cid].flat()) {
+        const target = referenceOf(one);
+        if (!target) continue;
+        targets.set(`${target.authority}\u0000${target.key}`, one);
+        authorities.add(target.authority);
+    }
+    if (targets.size === 0) return [];
 
     const collapsed = new Map();
 
     for (const Reference of CID_REFERENCES) {
         const Shown = Reference.used_by;
         if (!Shown || !Shown.lens) continue;
-        if (!Reference.accepts?.includes(target.authority)) continue;
+        if (!Reference.accepts?.some(a => authorities.has(a))) continue;
 
         const columns = [...new Set([
             Reference.column,
@@ -643,16 +660,18 @@ export async function referencesTo(App, cid) {
 
         for (const row of rows) {
             const ref = referenceOf(row[Reference.column]);
-            if (!ref || ref.authority !== target.authority || ref.key !== target.key) continue;
+            if (!ref) continue;
+            const target_cid = targets.get(`${ref.authority}\u0000${ref.key}`);
+            if (!target_cid) continue;
 
             const owner_cid = row[Shown.owner];
             if (!owner_cid) continue;
 
             const enabled = Shown.enabled_column ? Number(row[Shown.enabled_column] ?? 1) : 1;
-            const key     = `${Shown.kind}\u0000${owner_cid}`;
+            const key     = `${Shown.kind}\u0000${owner_cid}\u0000${target_cid}`;
             const Existing = collapsed.get(key);
             if (Existing) Existing.enabled = (Existing.enabled || enabled) ? 1 : 0;
-            else collapsed.set(key, { kind: Shown.kind, lens: Shown.lens, owner_cid, enabled });
+            else collapsed.set(key, { kind: Shown.kind, lens: Shown.lens, owner_cid, target_cid, enabled });
         }
     }
 

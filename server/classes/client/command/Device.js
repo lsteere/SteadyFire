@@ -720,6 +720,11 @@ export function deviceHandlers(app) {
         // Names are NOT resolved here. owner_cid goes back as a cid and the
         // client names it through useLabel().fromCid, the one resolver, so these
         // rows read "Name (Location)" like every other row on the page.
+        // `endpoint_cid` takes one cid OR a list: the walk scans each table
+        // once whatever it is asked about, so a device page asking for all eight
+        // of its services costs one round trip instead of eight. Every row names
+        // the service it points at (target_cid) so a multi-subject caller can
+        // split them; a single-subject caller ignores it.
         [COMMANDS.DEVICE_GET_USED_BY]: async (params, _user) => {
             requireParams(params, ['endpoint_cid']);
             return { used_by: await referencesTo(app, params.endpoint_cid) };

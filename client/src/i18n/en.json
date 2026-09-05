@@ -494,6 +494,8 @@
   "behaviors.count_schedules": "Schedules",
   "behaviors.count_curves": "Curves",
   "behaviors.count_routines": "Routines",
+  "behaviors.count_override_indicator": "Override indicator",
+  "behaviors.count_interlock_target": "Safety interlock",
   "behaviors.watches": "Watch this service",
   "behaviors.interlocks": "Safety Interlocks",
   "behaviors.add_interlock": "Add a safety interlock",

@@ -117,21 +117,13 @@ import Page          from '../parts/page.jsx';
 import CollapseCard  from '../parts/collapseCard.jsx';
 import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
 import CurvePicker   from '../parts/curvePicker.jsx';
-import { AddIcon, EyeIcon, ScheduleDoIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, HandIcon, LockIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { AddIcon, EyeIcon, ScheduleDoIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, usedByIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useUser }   from '../context/UserContext.js';
 
 // Sentinel for the "＋ New schedule…" row in the add-to-schedule picker.
 const ADD_SCHEDULE = '__add_schedule__';
-
-// Glyph per used-by kind — the slug the server sends with each row. A kind with
-// no entry falls back to the generic "reads this" eye rather than rendering
-// nothing: an unrecognised relationship is still one the user has to see.
-const USED_BY_ICON = {
-    override_indicator: HandIcon,
-    interlock_target:   LockIcon,
-};
 
 export default function ServiceBehaviorsPage({
     open, send, service, group = null, node_cid, devices, onClose,
@@ -614,7 +606,7 @@ export default function ServiceBehaviorsPage({
     // live relationship acting on the subject, which is what the tint means on
     // the rows around it.
     const usedByRow = (u) => {
-        const Icon  = USED_BY_ICON[u.kind] ?? EyeIcon;
+        const Icon  = usedByIcon(u.kind);
         const Owner = ownerService(u.owner_cid);
         const key   = `used-${u.kind}-${u.owner_cid}`;
         return (
