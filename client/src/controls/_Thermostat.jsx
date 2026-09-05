@@ -98,10 +98,14 @@ export default function ThermostatControl({ service, online, variant = 'detail',
         const nextC = steppedC(attr, dir);
         if (minC !== null && nextC < minC - 1e-6) return;
         if (maxC !== null && nextC > maxC + 1e-6) return;
+        // Plain °C. The server scales to the wire (ValueResolver.toWire, which
+        // divides by the attribute's multiplier and rounds); doing it here too
+        // sent 2100 for 21 °C, which the device rejected as out of range — a
+        // dead arrow, no error anywhere.
         send(COMMANDS.CLUSTER_SET_STATE, {
             cluster_cid:  attr.cluster_cid,
             attribute_id: attr.attribute_id,
-            value:        Math.round(nextC * 100),
+            value:        nextC,
         }).catch(() => {});
     }
 
