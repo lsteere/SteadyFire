@@ -1737,35 +1737,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         {t('serverconfig.location_sun_warning')}
                     </div>
 
-                    {/* ★ The zone belongs on THIS card, not on a person's
-                        settings page (migration 2087): sunset and 8:00 PM are one
-                        clock, and the coordinates two rows down answer the first
-                        half of it. A per-user zone could only ever restyle a
-                        timestamp — the schedule engines have always run on the
-                        server's — so the two disagreed on screen. */}
-                    <div className="drawer-item drawer-item--spread">
-                        <span className="col gap-xs grow">
-                            <span className="dim font-sm">{t('serverconfig.timezone')}</span>
-                            <span className="ellipsis font-lg">
-                                {tzResolving
-                                    ? t('serverconfig.timezone_resolving')
-                                    : (locationDraft.timezone || t('serverconfig.none_selected'))}
-                            </span>
-                        </span>
-                        <button
-                            className="btn btn-secondary font-md shrink-0 py-xs px-md"
-                            onClick={() => setTzPickerOpen(true)}
-                        >
-                            {t('common.edit')}
-                        </button>
-                    </div>
-
-                    <div className="drawer-item font-md dim">
-                        {t('serverconfig.timezone_hint')}
-                    </div>
-
-                    <div className="drawer-divider" />
-
                     <div className="drawer-item drawer-item--stack">
                         <span className="dim font-sm">{t('serverconfig.find_by_place')}</span>
                         <div style={{ display: 'flex', gap: 'var(--space-sm)', width: '100%' }}>
@@ -1826,15 +1797,53 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         />
                     </div>
 
-                    {/* Both buttons fill the draft from where the house actually
-                        is, so they sit together under the coordinates. Neither
-                        saves — the zone especially, since saving one restarts. */}
-                    <div className="drawer-item wrap">
-                        {GEO_AVAILABLE && (
-                            <button className="btn btn-secondary" onClick={handleUseMyLocation} disabled={locating}>
-                                {locating ? t('serverconfig.locating') : t('serverconfig.use_my_location')}
-                            </button>
-                        )}
+                    {GEO_AVAILABLE && (
+                    <div className="drawer-item">
+                        <button className="btn btn-secondary" onClick={handleUseMyLocation} disabled={locating}>
+                            {locating ? t('serverconfig.locating') : t('serverconfig.use_my_location')}
+                        </button>
+                    </div>
+                    )}
+
+                    <div className="drawer-divider" />
+
+                    {/* ★ BELOW the coordinates, because that is the direction the
+                        answer flows: a place or a lat/lon names the zone, never
+                        the other way round.
+
+                        ★ The zone belongs on THIS card at all, rather than on a
+                        person's settings page (migration 2087), because sunset
+                        and 8:00 PM are one clock and the coordinates above
+                        answer the first half of it. A per-user zone could only
+                        ever restyle a timestamp — the schedule engines have
+                        always run on the server's — so the two disagreed on
+                        screen. */}
+                    <div className="drawer-item drawer-item--spread">
+                        <span className="col gap-xs grow">
+                            <span className="dim font-sm">{t('serverconfig.timezone')}</span>
+                            <span className="ellipsis font-lg">
+                                {tzResolving
+                                    ? t('serverconfig.timezone_resolving')
+                                    : (locationDraft.timezone || t('serverconfig.none_selected'))}
+                            </span>
+                        </span>
+                        <button
+                            className="btn btn-secondary font-md shrink-0 py-xs px-md"
+                            onClick={() => setTzPickerOpen(true)}
+                        >
+                            {t('common.edit')}
+                        </button>
+                    </div>
+
+                    <div className="drawer-item font-md dim">
+                        {t('serverconfig.timezone_hint')}
+                    </div>
+
+                    {/* Sits under the zone it fills, not with "Use my location"
+                        under the coordinates: each button belongs to the field it
+                        writes. Neither saves — the zone especially, since saving
+                        that one restarts the server. */}
+                    <div className="drawer-item">
                         <button
                             className="btn btn-secondary"
                             onClick={handleDeriveTimezone}
