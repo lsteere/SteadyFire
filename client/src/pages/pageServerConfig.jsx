@@ -356,6 +356,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [cityResults,   setCityResults]   = useState(null);   // null = not searched; [] = no matches
     const [citySearching, setCitySearching] = useState(false);  // server geocode in progress
     const [tzPickerOpen,  setTzPickerOpen]  = useState(false);  // searchable IANA zone list
+    const [tzResolving,   setTzResolving]   = useState(false);  // server coords→zone lookup
 
     // Restart-in-progress messages
     const [dbRestarting,      setDbRestarting]      = useState(false);
@@ -780,6 +781,43 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         }
     }
 
+    // Fill the timezone draft from a pair of coordinates.
+    //
+    // ★ ONE resolver, both callers: picking a geocoded place and pressing the
+    // button beside the hand-typed fields. It fills the DRAFT and nothing else —
+    // the zone still takes a Save, and that Save restarts the server, so this
+    // must never be something a coordinate change does on its own.
+    //
+    // ⚠ A failure LEAVES THE ZONE ALONE. The house may have no internet (a
+    // supported state), and a lookup that blanked the field on the way past
+    // would turn "I could not reach the service" into "your schedules now run on
+    // no stated clock". The zone in the draft is always a real zone; the worst a
+    // failure can do is leave the one already there.
+    async function resolveTimezone(latitude, longitude) {
+        setTzResolving(true);
+        try {
+            const { timezone } = await send(COMMANDS.SYSTEM_TIMEZONE_AT, { latitude, longitude });
+            if (timezone) setLocationDraft(prev => ({ ...prev, timezone }));
+        } catch (e) {
+            setLocationError(e.message || t('serverconfig.timezone_lookup_failed'));
+        } finally {
+            setTzResolving(false);
+        }
+    }
+
+    // Derive the zone from whatever coordinates are in the draft right now —
+    // the hand-typed path, where nothing was geocoded to derive it from.
+    function handleDeriveTimezone() {
+        const lat = parseFloat(locationDraft.latitude);
+        const lon = parseFloat(locationDraft.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+            setLocationError(t('serverconfig.timezone_needs_coords'));
+            return;
+        }
+        setLocationError('');
+        resolveTimezone(lat, lon);
+    }
+
     // Pick a geocoded candidate — fill the lat/lon draft (still needs Save).
     function handlePickCity(result) {
         setLocationDraft(prev => ({
@@ -789,6 +827,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         }));
         setCityResults(null);
         setCitySearch('');
+        // Naming the place answers both halves of "where is this house" — the
+        // user should not then have to find their own zone in a list of ~400.
+        resolveTimezone(result.latitude, result.longitude);
     }
 
     async function saveAdvanced() {
@@ -1706,7 +1747,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <span className="col gap-xs grow">
                             <span className="dim font-sm">{t('serverconfig.timezone')}</span>
                             <span className="ellipsis font-lg">
-                                {locationDraft.timezone || t('serverconfig.none_selected')}
+                                {tzResolving
+                                    ? t('serverconfig.timezone_resolving')
+                                    : (locationDraft.timezone || t('serverconfig.none_selected'))}
                             </span>
                         </span>
                         <button
@@ -1783,13 +1826,25 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         />
                     </div>
 
-                    {GEO_AVAILABLE && (
-                    <div className="drawer-item">
-                        <button className="btn btn-secondary" onClick={handleUseMyLocation} disabled={locating}>
-                            {locating ? t('serverconfig.locating') : t('serverconfig.use_my_location')}
+                    {/* Both buttons fill the draft from where the house actually
+                        is, so they sit together under the coordinates. Neither
+                        saves — the zone especially, since saving one restarts. */}
+                    <div className="drawer-item wrap">
+                        {GEO_AVAILABLE && (
+                            <button className="btn btn-secondary" onClick={handleUseMyLocation} disabled={locating}>
+                                {locating ? t('serverconfig.locating') : t('serverconfig.use_my_location')}
+                            </button>
+                        )}
+                        <button
+                            className="btn btn-secondary"
+                            onClick={handleDeriveTimezone}
+                            disabled={tzResolving || !locationDraft.latitude || !locationDraft.longitude}
+                        >
+                            {tzResolving
+                                ? t('serverconfig.timezone_resolving')
+                                : t('serverconfig.timezone_from_coords')}
                         </button>
                     </div>
-                    )}
 
                     <div className="pt-0 px-lg pb-md">
                         <SectionError msg={locationError} />

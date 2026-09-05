@@ -1,0 +1,25 @@
+-- ============================================================================
+-- 2088 — coordinates can name their own clock             (schema v2.88)
+-- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
+-- Auto-applied at startup by Migrator.js; do NOT wrap in BEGIN/COMMIT (the
+-- runner already applies each migration in a transaction). Restart to apply.
+-- ============================================================================
+
+-- `system.timezoneAt` — resolve an IANA zone from a latitude and longitude, so
+-- the Home Location card can fill in the zone 2087 made a server setting rather
+-- than making someone scroll ~400 entries for the answer their own coordinates
+-- already imply.
+--
+-- ★ Same capability as system.geocode, and for the same reason: it is the other
+-- half of one question asked on one admin-only card. A command with no row here
+-- fails CLOSED — allowedCommands() is built from this table — so the row is not
+-- paperwork, it is the difference between the button working and the button
+-- being invisible to everyone including the owner.
+--
+-- ★★ IT ONLY EVER FILLS A DRAFT. Deriving the zone automatically from whatever
+-- the coordinates currently say would mean nudging a latitude re-times the whole
+-- house — every Do, every curve, every Allow window — and restarts the server to
+-- do it, since a zone change is restart-class (Config.write). So this answers a
+-- question; it never acts on the answer. That is also the convention the card
+-- already had: a geocoded place fills the lat/lon draft and still waits for Save.
+INSERT OR IGNORE INTO "authz_command" ("command", "capability") VALUES ('system.timezoneAt', 'system.admin');

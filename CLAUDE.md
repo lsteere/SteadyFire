@@ -378,6 +378,21 @@ test/
   with everything downstream computed fresh. An unparseable zone is refused at
   save time, because Node silently falls back to UTC and a scheduler running
   hours out reports no fault at all.
+  ★★ **The zone can be DERIVED from the coordinates** (`system.timezoneAt`,
+  migration 2088) — on picking a geocoded place, or from hand-typed lat/lon.
+  It only ever fills the DRAFT: deriving on every coordinate change would
+  re-time every Do, curve and Allow window in the house *and* restart, so it
+  answers the question and never acts on the answer. A failed lookup leaves the
+  zone alone — the house may have no internet, and blanking it would turn "could
+  not reach the service" into "no stated clock".
+  ★ Open-Meteo (no key, no package, 4th external host), chosen by MEASUREMENT:
+  nearest-neighbour over tzdata's own `zone1970.tab` needs neither network nor
+  package and scores **7/15** — those points are cities, not centroids, so it
+  crosses borders (Miami→Havana, Austin→Matamoros) and got this house wrong by
+  two states; `tz-lookup` (152KB, offline) was last published **2019**, before
+  `America/Ciudad_Juarez` existed and before Mexico dropped DST. Open-Meteo
+  resolves the county-level Indiana split and tells the Navajo Nation
+  (`America/Denver`) from Phoenix. Do not re-litigate with the offline options.
 
 ### In Progress
 

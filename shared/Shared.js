@@ -42,6 +42,7 @@ export const COMMANDS = {
     SYSTEM_BT_INFO_GET:       'system.bt.infoGet',
     SYSTEM_SET_BT_ADAPTER:    'system.setBtAdapter',
     SYSTEM_GEOCODE:           'system.geocode',
+    SYSTEM_TIMEZONE_AT:       'system.timezoneAt',
 
     // System power (admin only). Three separate commands rather than one with a
     // mode argument: they differ in blast radius — a restart drops a socket for

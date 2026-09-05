@@ -7,7 +7,7 @@
 
 import { requireParams, getLatestRelease, isNewerVersion } from './_shared.js';
 import { sudoersRule } from '../../Host.js';
-import { currentTimezone } from '../../Config.js';
+import { currentTimezone, isValidTimezone } from '../../Config.js';
 import { listAdapters, adapterPresent } from '../../Bluetooth.js';
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
@@ -157,6 +157,74 @@ export function systemConfigHandlers(app) {
             })).filter(r => Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
 
             return { results };
+        },
+
+        // Resolve an IANA timezone from coordinates. The other half of the
+        // question SYSTEM_GEOCODE answers, and the reason it is a SEPARATE
+        // command rather than a field on that response: geocoding returns up to
+        // five candidates and the user picks one, so resolving all five would be
+        // four wasted round-trips — and the hand-typed lat/lon path needs this
+        // without geocoding anything at all. One command, two callers.
+        //
+        // ★★ IT ANSWERS; IT NEVER APPLIES. The client puts the result in the
+        // draft beside the coordinates and still waits for Save. Deriving the
+        // zone silently whenever coordinates move would re-time every Do, curve
+        // and Allow window in the house AND restart the server, because a zone
+        // change is restart-class (Config.write). A coordinate nudge must not be
+        // able to do that.
+        //
+        // ★ Open-Meteo rather than a bundled dataset, measured both ways:
+        //   • Nearest-neighbour over tzdata's own zone1970.tab needs no network
+        //     and no package, and scores 7/15 on known locations — those points
+        //     are CITIES, not centroids, so the nearest one crosses national
+        //     borders (Miami→America/Havana, Austin→America/Matamoros,
+        //     Seattle→America/Vancouver). It got this house wrong by two states.
+        //   • tz-lookup (the npm polygon set) is 152KB and offline, but was last
+        //     published in 2019 — before America/Ciudad_Juarez existed and
+        //     before Mexico abolished DST, so it is stale on exactly the
+        //     boundary cases it would be consulted for.
+        //   • This resolves the county-level Indiana split and tells the Navajo
+        //     Nation (America/Denver, observes DST) from Phoenix (America/
+        //     Phoenix, does not). No key, no registration, no package.
+        [COMMANDS.SYSTEM_TIMEZONE_AT]: async (params, user) => {
+            requireParams(params, ['latitude', 'longitude']);
+            const lat = Number(params.latitude);
+            const lon = Number(params.longitude);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)
+                || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+                throw new Error('Latitude must be -90…90 and longitude -180…180');
+            }
+
+            // forecast_days=1 with no variables requested is the smallest shape
+            // that still carries the resolved zone — the weather is not wanted,
+            // the `timezone=auto` resolution is.
+            const url = 'https://api.open-meteo.com/v1/forecast'
+                + `?latitude=${lat}&longitude=${lon}&timezone=auto&forecast_days=1`;
+
+            let body;
+            try {
+                const res = await fetch(url, {
+                    headers: { 'User-Agent': 'auto-home-server/1.0 (home automation)' },
+                    signal:  AbortSignal.timeout(8000),
+                });
+                if (!res.ok) throw new Error(`Timezone service returned ${res.status}`);
+                body = await res.json();
+            } catch (err) {
+                if (err.name === 'TimeoutError' || err.name === 'AbortError') {
+                    throw new Error('Timezone lookup timed out — check the server\'s internet connection');
+                }
+                throw new Error(`Timezone lookup failed: ${err.message}`);
+            }
+
+            // ⚠ Validated before it is handed back. A zone this runtime cannot
+            // parse would be refused by Config.write anyway, but refusing it
+            // here means the user never sees a suggestion they cannot save.
+            const zone = body?.timezone;
+            if (!isValidTimezone(zone)) {
+                throw new Error('No timezone could be determined for those coordinates');
+            }
+
+            return { timezone: zone };
         },
 
         [COMMANDS.SYSTEM_EMAIL_TEST]: async (_params, user) => {
