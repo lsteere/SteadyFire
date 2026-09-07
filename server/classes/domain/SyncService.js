@@ -66,6 +66,7 @@ import { Node as NodeDef }          from './Node.js';
 import { Endpoint as EndpointDef }  from './Endpoint.js';
 import { Cluster as ClusterDef }    from './Cluster.js';
 import { sweepCidReferences }       from '../storage/CidReferences.js';
+import { refreshNeighbor }          from '../Network.js';
 
 // Startup verification: number of ping attempts before declaring a node offline.
 // Interval between attempts gives slow-booting devices time to come up.
@@ -478,6 +479,19 @@ export class SyncService {
         for (const [node_cid, entry] of this._pendingVerification) {
             entry.attempts++;
 
+            // Same repair as recheckOfflineNodes, and here it is the LAST
+            // chance: spend the attempts, and this node is declared offline and
+            // NOTIFIES on its importance. A stale neighbour entry on this host
+            // would otherwise wake somebody for a device that never left — the
+            // kernel table survives a server restart, so a bad entry outlives
+            // the process that first tripped over it. hardware_id is read here
+            // rather than carried on the queue entry because both enqueue
+            // callers would have to fetch and pass it, and the queue is a few
+            // nodes for a couple of minutes.
+            const Row = await this.App.Database.get(
+                `SELECT hardware_id FROM node WHERE node_cid = ?`, [node_cid]);
+            await refreshNeighbor(this.App, Row?.hardware_id);
+
             const reachable = await entry.Adapter.pingNode(entry.node_id);
 
             if (reachable) {
@@ -592,7 +606,7 @@ export class SyncService {
 
         try {
             const rows = await this.App.Database.all(
-                `SELECT node_cid, node_id, protocol FROM node WHERE status = 2`
+                `SELECT node_cid, node_id, protocol, hardware_id FROM node WHERE status = 2`
             );
             if (rows.length === 0) return;
 
@@ -614,6 +628,23 @@ export class SyncService {
                     // and on a cloud protocol it would spend an API call to
                     // learn that.
                     if (!Adapter.isConnected()) continue;
+
+                    // ★★ REPAIR THE PATH BEFORE ASKING DOWN IT. pingNode()
+                    // rides the protocol transport, so when the reason a node
+                    // is unreachable is a FAILED neighbour entry on THIS host,
+                    // every probe is dropped by our own kernel and this loop
+                    // can never recover it — measured at 4h45m and ~57 futile
+                    // re-checks on a plug that was answering ICMP the whole
+                    // time. One packet at the IP layer drives the entry back
+                    // through resolution first. See Network.js.
+                    //
+                    // ⚠ ITS ANSWER IS DELIBERATELY DISCARDED. An IP stack
+                    // replying is a weaker claim than the protocol one, and
+                    // treating it as liveness would mark a node online that
+                    // cannot hold a session. pingNode() stays the only verdict,
+                    // so this can heal a node and never falsely restore one.
+                    await refreshNeighbor(this.App, row.hardware_id);
+
                     reachable = await Adapter.pingNode(row.node_id);
                 } catch (error) {
                     log(this.App, 'WARN', 'SyncService.recheckOfflineNodes',
