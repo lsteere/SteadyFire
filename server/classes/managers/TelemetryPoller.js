@@ -81,11 +81,11 @@ export class TelemetryPoller {
     // ========================================================================
 
     async _tick() {
-        // Each configured adapter; only connected ones are polled. YoLink
-        // inherits the no-op default, so listing it here is harmless.
-        const adapters = [this.App.Matter, this.App.YoLink].filter(Boolean);
-
-        for (const Adapter of adapters) {
+        // Each configured adapter; only connected ones are polled. Adapters with
+        // nothing to poll inherit ProtocolAdapter's no-op default, so every one
+        // of them is safe to walk — which is why this asks App.Adapters rather
+        // than naming protocols and quietly missing the next one.
+        for (const Adapter of this.App.Adapters) {
             if (typeof Adapter.isConnected === 'function' && !Adapter.isConnected()) continue;
             try {
                 const sampled = await Adapter.pollTelemetry();

@@ -712,6 +712,36 @@ class AutoServer {
     }
 
     // ========================================================================
+    // PROTOCOL ADAPTERS
+    // ========================================================================
+
+    /**
+     * Every protocol adapter this server actually has, in one place.
+     *
+     * ★ DERIVED, NEVER A LIST AT THE CALL SITE. This is the same ruling
+     * Firmware._sweep() already makes when it reaches for this.App[Node.protocol]
+     * instead of naming protocols: a caller that hardcodes
+     * `[this.App.Matter, this.App.YoLink]` keeps working after a third adapter
+     * lands, it just silently stops covering it — no error, no failed test, the
+     * feature is simply absent for that protocol. Two callers had exactly that
+     * literal, and both already omitted `Local`.
+     *
+     * ⚠ Null entries filter out, so an adapter that is configured off (Matter
+     * opted out, YoLink without credentials) is absent rather than a hole every
+     * caller has to guard. Callers still decide what to skip beyond that —
+     * `isConnected()` for work that needs a live link — because "present" and
+     * "reachable" are different questions.
+     *
+     * Adapters with no notion of a given operation inherit ProtocolAdapter's
+     * no-op default, which is why every caller can iterate all of them.
+     *
+     * @returns {ProtocolAdapter[]}
+     */
+    get Adapters() {
+        return [this.Matter, this.YoLink, this.Local].filter(Boolean);
+    }
+
+    // ========================================================================
     // BROADCASTING
     // ========================================================================
 

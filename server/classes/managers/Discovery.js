@@ -51,10 +51,13 @@ export class Discovery {
     }
 
     // Adapters that MIGHT see unpaired devices in range. Absent/null adapters
-    // (e.g. Matter opted out) filter out. base.discoverCommissionable() returns
-    // [] so a protocol with no such notion is harmless to include.
+    // (e.g. Matter opted out) filter out in App.Adapters.
+    // base.discoverCommissionable() returns [] so a protocol with no such notion
+    // is harmless to include — and this must NOT be derived from the live index
+    // the way Firmware's sweep is, because the whole point is devices we have no
+    // node for yet.
     _sources() {
-        return [this.App.Matter, this.App.YoLink].filter(Boolean);
+        return this.App.Adapters;
     }
 
     start() {
