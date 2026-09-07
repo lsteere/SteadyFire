@@ -13,7 +13,9 @@
 // disagree with the alert that fired for the same subsystem.
 //
 // Subsystems, in SUBSYSTEMS order — host resources first, then the protocols:
-//   network        — LAN reachability (ping the default gateway). Also reports
+//   network        — LAN reachability: three pings to the default gateway, and
+//                    if none is answered, the kernel's neighbour state for it as
+//                    a second witness that does not speak ICMP. Also reports
 //                    which medium the default route runs over, and the RSSI
 //                    when that is WiFi, as getStatus() `detail`.
 //   bluetooth      — THE HOST RADIO, and nothing else: is a controller present
@@ -366,7 +368,32 @@ export class HealthMonitor {
     // PROBES
     // ========================================================================
 
-    // True if the default gateway answers a ping; false if no route or no reply.
+    /**
+     * True if the default gateway is reachable; false if there is no route or
+     * nothing answers; null if the probe could not be run at all.
+     *
+     * ⚠ THIS USED TO WAKE THE HOUSE OVER ONE LOST PACKET. It sent a single ICMP
+     * echo and treated ANY failure as "the network is down", so two dropped
+     * packets 30s apart were the entire evidence for an outage that sounds the
+     * annunciator and emails everyone. On 2026-09-07 it fired four times in one
+     * morning while Matter reports were arriving over the LAN and email was
+     * being delivered to the internet DURING the declared outage. Three things
+     * were wrong, and each is answered below:
+     *
+     *   1. ONE PACKET. Now three, ~0.3s apart — ping exits 0 if ANY of them is
+     *      answered. A gateway that de-prioritises ICMP addressed to itself
+     *      (this house's does) no longer declares a house-wide outage by
+     *      dropping one echo.
+     *   2. ONE PROTOCOL. ICMP echo is the most-dropped thing on a LAN and it was
+     *      the only question asked. When it comes back empty we now ask a
+     *      mechanism that does not speak ICMP — see _isGatewayConfirmed.
+     *   3. THE REASON WAS THROWN AWAY. A bare catch could not tell "the gateway
+     *      did not reply" from "ping could not be launched", so a fork failure
+     *      under memory pressure read as an outage, and the only line in the log
+     *      was the transition itself. Every branch now says which one it was.
+     *
+     * @returns {Promise<boolean|null>} null = probe could not run (unknown)
+     */
     async _isNetworkReachable() {
         const Route = await this._readDefaultRoute();
 
@@ -380,13 +407,79 @@ export class HealthMonitor {
         // but the route is still read above — that's where the interface, and
         // therefore the medium, comes from.
         const gateway = this.App.config?.health?.gateway ?? Route.gateway;
-        if (!gateway) return false;   // no default route → network is down
-
-        try {
-            await execAsync(`ping -c 1 -W 2 ${gateway}`);
-            return true;
-        } catch {
+        if (!gateway) {
+            // Says so out loud: a route that vanishes for one cycle during a
+            // lease renewal is indistinguishable, in the old log, from a gateway
+            // that stopped answering. Now they read differently.
+            log(this.App, 'WARN', 'HealthMonitor', 'No default route — network unreachable');
             return false;
+        }
+
+        const Ping = await execAsync(`ping -c 3 -i 0.3 -W 2 ${gateway}`)
+            .then(()   => ({ replied: true }))
+            .catch(err => ({ replied: false, err }));
+
+        if (Ping.replied) return true;
+
+        // Exit 1 is the only code that means "ran fine, nothing answered".
+        // Anything else — no exit code at all, ENOENT, EAGAIN under fork
+        // pressure — means the probe never ran, which is NOT evidence of an
+        // outage. Same ruling _check makes for unreadable commission facts:
+        // degrading to unknown is right, degrading in silence is what made it
+        // undebuggable. null → _evaluate reads it as indeterminate.
+        if (Ping.err?.code !== 1) {
+            log(this.App, 'ERROR', 'HealthMonitor',
+                `Network probe could not run — reporting unknown, not down`, Ping.err);
+            return null;
+        }
+
+        if (await this._isGatewayConfirmed(gateway)) {
+            log(this.App, 'INFO', 'HealthMonitor',
+                `Gateway ${gateway} ignored 3 pings but the kernel reports it reachable — network up`);
+            return true;
+        }
+
+        log(this.App, 'WARN', 'HealthMonitor', `Gateway ${gateway} did not answer 3 pings`);
+        return false;
+    }
+
+    /**
+     * Does the kernel independently believe the gateway is on the LAN?
+     *
+     * A SECOND WITNESS, deliberately one that does not speak ICMP: the neighbour
+     * entry is confirmed by ARP and by ordinary traffic already flowing through
+     * the gateway, neither of which a router rate-limits the way it rate-limits
+     * echoes addressed to itself. It costs no packets — the kernel has already
+     * done the work — and it needs no configured host to aim at, which is why it
+     * beats naming a second ping target that every house would have to get right.
+     *
+     * ★ IT CAN ONLY EVER VETO. It is asked only after ping has already failed,
+     * and only REACHABLE — the kernel's word for "confirmed within the last
+     * ~30s" — overturns that. STALE and the rest mean "nobody has checked
+     * lately", which is not evidence either way, so ping's verdict stands. A
+     * witness that could also CREATE an outage would be a second way to be
+     * wrong; this one can only correct the first.
+     *
+     * ★ It is STRONGEST EXACTLY WHEN NEEDED: the failed ping itself drives a
+     * stale neighbour into DELAY → PROBE, an actual ARP request. A gateway that
+     * is alive but silent on ICMP answers that and lands freshly REACHABLE.
+     *
+     * ⚠ THE COST: a real outage can be vetoed ONCE, because confirmation lingers
+     * up to ~45s after the gateway dies — so a genuine outage is declared one
+     * poll later than it used to be. It is very unlikely to be vetoed twice:
+     * with nothing getting through, the entry leaves REACHABLE before the next
+     * poll. That trade is deliberate — one poll of delay on a real outage buys
+     * silence on the false ones, which is the failure that actually happened.
+     *
+     * @param {string} gateway
+     * @returns {Promise<boolean>} true only on a positive kernel confirmation
+     */
+    async _isGatewayConfirmed(gateway) {
+        try {
+            const { stdout } = await execAsync(`ip neigh show ${gateway}`);
+            return /\bREACHABLE\b/.test(stdout);
+        } catch {
+            return false;   // no entry, or ip unavailable — no opinion, not a veto
         }
     }
 
