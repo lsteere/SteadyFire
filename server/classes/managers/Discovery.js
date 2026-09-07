@@ -30,9 +30,11 @@
 
 import { EVENTS } from '../../../shared/Shared.js';
 import { log }    from '../../../shared/Utils.js';
+import { Periodic } from '../Periodic.js';
 
 export class Discovery {
     static DEFAULT_POLL_SECONDS = 60;
+    static MIN_POLL_SECONDS     = 5;   // see Periodic — a config cadence needs a floor
     static STALE_SCANS          = 3;   // consecutive misses before a device drops
 
     constructor(app) {
@@ -40,8 +42,13 @@ export class Discovery {
 
         const cfg = app.config?.discovery ?? {};
         this._enabled = cfg.enabled !== false;   // default ON
-        this._pollMs  = (cfg.poll_seconds ?? Discovery.DEFAULT_POLL_SECONDS) * 1000;
-        this._timer   = null;
+        this._Poll = new Periodic(app, {
+            name:            'Discovery scan',
+            run:             () => this._scan(),
+            default_seconds: Discovery.DEFAULT_POLL_SECONDS,
+            min_seconds:     Discovery.MIN_POLL_SECONDS,
+        });
+        this._Poll.setSeconds(cfg.poll_seconds);
 
         // discovery_id -> { device, first_seen, last_seen, misses }
         this._SEEN = new Map();
@@ -61,7 +68,6 @@ export class Discovery {
     }
 
     start() {
-        if (this._timer) return;
         if (!this._enabled) {
             log(this.App, 'INFO', 'Discovery', 'Disabled by config — not started');
             return;
@@ -72,16 +78,12 @@ export class Discovery {
             return;
         }
         // Immediate first scan so the UI is truthful within seconds of boot.
-        this._scan().catch(() => {});
-        this._timer = setInterval(() => this._scan().catch(() => {}), this._pollMs);
-        log(this.App, 'INFO', 'Discovery', `Started — polling every ${this._pollMs / 1000}s`);
+        this._Poll.start({ immediate: true });
+        log(this.App, 'INFO', 'Discovery', `Started — polling every ${this._Poll.seconds}s`);
     }
 
     stop() {
-        if (this._timer) {
-            clearInterval(this._timer);
-            this._timer = null;
-        }
+        this._Poll.stop();
     }
 
     // Re-read config and re-arm. Wired into Config._reloadLiveSettings so an
@@ -90,7 +92,7 @@ export class Discovery {
         this.stop();
         const cfg = this.App.config?.discovery ?? {};
         this._enabled = cfg.enabled !== false;
-        this._pollMs  = (cfg.poll_seconds ?? Discovery.DEFAULT_POLL_SECONDS) * 1000;
+        this._Poll.setSeconds(cfg.poll_seconds);
         this.start();
     }
 

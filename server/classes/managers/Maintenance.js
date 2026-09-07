@@ -32,6 +32,7 @@
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
+import { Periodic } from '../Periodic.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
 
 // SQL identifiers (table/column names) come from retention_policy and are
@@ -41,55 +42,69 @@ import { sweepCidReferences } from '../storage/CidReferences.js';
 const _SAFE_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export class Maintenance {
+    // A sweep costs 48 full-table scans plus the retention deletes, so asking for
+    // one more often than this is all cost and no answer. See Periodic for why a
+    // floor is not optional on a cadence that comes from config.
+    static MIN_INTERVAL_SECONDS     = 15 * 60;
+    static DEFAULT_INTERVAL_SECONDS =  6 * 60 * 60;
+
     constructor(app) {
         this.App = app;
 
-        const cfg = app.config?.maintenance ?? {};
-        this._intervalMs     = (cfg.interval_hours        ?? 6)  * 60 * 60 * 1000;
+        this._Sweep = new Periodic(app, {
+            name:            'Maintenance sweep',
+            run:             () => this._runSweep(),
+            default_seconds: Maintenance.DEFAULT_INTERVAL_SECONDS,
+            min_seconds:     Maintenance.MIN_INTERVAL_SECONDS,
+        });
+
+        this._initialTimer = null;
+        this._readConfig();
+    }
+
+    // The cadence is configured in HOURS here and in seconds everywhere else, so
+    // the conversion happens at this one boundary. `null` rather than NaN when
+    // the key is absent — an omitted key is not a bad value and must not warn.
+    _readConfig() {
+        const cfg = this.App.config?.maintenance ?? {};
+        this._Sweep.setSeconds(cfg.interval_hours == null ? null : cfg.interval_hours * 3600);
         this._runOnStart     =  cfg.run_on_start          ?? true;
         this._initialDelayMs = (cfg.initial_delay_seconds ?? 60) * 1000;
-
-        this._timer        = null;
-        this._initialTimer = null;
     }
 
     start() {
-        if (this._timer) return;
+        this._Sweep.start();
 
-        this._timer = setInterval(() => this._runSweep().catch(() => {}), this._intervalMs);
-
-        if (this._runOnStart) {
-            this._initialTimer = setTimeout(
-                () => this._runSweep().catch(() => {}),
-                this._initialDelayMs);
+        if (this._runOnStart && !this._initialTimer) {
+            this._initialTimer = setTimeout(() => {
+                this._initialTimer = null;
+                this._runSweep().catch(() => {});
+            }, this._initialDelayMs);
+            this._initialTimer.unref?.();
         }
 
         log(this.App, 'INFO', 'Maintenance',
-            `Started - log retention sweep every ${this._intervalMs / 3_600_000}h`);
+            `Started - log retention sweep every ${this._Sweep.seconds / 3600}h`);
     }
 
     stop() {
-        if (this._timer)        { clearInterval(this._timer);  this._timer = null; }
+        this._Sweep.stop();
         if (this._initialTimer) { clearTimeout(this._initialTimer); this._initialTimer = null; }
     }
 
-    // Re-read the sweep cadence from config and re-arm the interval. Called by
-    // App.Config after a live config.maintenance edit. Deliberately does NOT
-    // fire an immediate sweep (unlike start's run_on_start path) — re-arming the
+    // Re-read the sweep cadence from config and re-arm. Called by App.Config
+    // after a live config.maintenance edit. Deliberately does NOT fire an
+    // immediate sweep (unlike start's run_on_start path) — re-arming the
     // schedule shouldn't cause a surprise prune just because a value changed.
     reload() {
-        const wasRunning = !!this._timer;
+        const wasRunning = this._Sweep.is_running;
         this.stop();
-
-        const cfg = this.App.config?.maintenance ?? {};
-        this._intervalMs     = (cfg.interval_hours        ?? 6)  * 60 * 60 * 1000;
-        this._runOnStart     =  cfg.run_on_start          ?? true;
-        this._initialDelayMs = (cfg.initial_delay_seconds ?? 60) * 1000;
+        this._readConfig();
 
         if (wasRunning) {
-            this._timer = setInterval(() => this._runSweep().catch(() => {}), this._intervalMs);
+            this._Sweep.start();
             log(this.App, 'INFO', 'Maintenance',
-                `Reloaded - log retention sweep every ${this._intervalMs / 3_600_000}h`);
+                `Reloaded - log retention sweep every ${this._Sweep.seconds / 3600}h`);
         }
     }
 

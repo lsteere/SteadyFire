@@ -36,6 +36,16 @@ import { routineDisplayName } from '../../../shared/RoutineParam.js';
 // Fallback settle window (ms) when config omits event_log.coalesce_window_ms.
 const DEFAULT_COALESCE_WINDOW_MS = 2000;
 
+// ⚠ THE LONGEST A BURST MAY BE HELD, however busy the attribute is. The settle
+// timer is re-armed by every change, which is what makes it a settle — but on
+// an attribute that reports faster than the window it also meant the timer
+// never expired, the burst was held indefinitely and NOT ONE ROW was ever
+// written for it. A debounce with no ceiling is a debounce that a fast enough
+// source switches off entirely, and the failure is silent: the values are on
+// the card, and only the audit log is missing them. Past this, the burst
+// settles on what it has and a new one starts.
+const MAX_BURST_HOLD_MS = 30_000;
+
 // How far up the parent_event_id ancestry a cause chain is followed. Deep
 // enough for the longest real chain (trigger → watch → routine → command →
 // change, and a routine that runs another routine), bounded so a cycle from
@@ -370,6 +380,15 @@ export class EventLog {
     _coalesce(entry) {
         const target = entry.target_cid;
         let slot = this._bursts.get(target);
+
+        // Held longer than a burst is allowed to run: settle what is there and
+        // let this change open a fresh one, so a continuously-reporting
+        // attribute produces a row every MAX_BURST_HOLD_MS instead of never.
+        if (slot && Date.now() - slot.started_at >= MAX_BURST_HOLD_MS) {
+            this._flushBurst(target);
+            slot = undefined;
+        }
+
         if (!slot) {
             // First change of a burst carries the transition's IDENTITY: its
             // origin (the echo that claimed our command's origin stamp — curve,
@@ -377,7 +396,7 @@ export class EventLog {
             // of that and keeps only the LAST value, so a curve-driven ramp stays
             // attributed to the curve (not the trailing stamp-less echoes) and
             // reads as a range (start → settled).
-            slot = { firstEntry: entry, candidate: null, lastValue: undefined, timer: null };
+            slot = { firstEntry: entry, candidate: null, lastValue: undefined, timer: null, started_at: Date.now() };
             this._bursts.set(target, slot);
         }
         slot.candidate = entry;

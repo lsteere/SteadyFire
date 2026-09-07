@@ -21,8 +21,14 @@
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
+import { Periodic } from '../Periodic.js';
 
 export class TelemetryPoller {
+    // Default 15 min: RSSI drifts slowly and each sample is a live read. See
+    // Periodic for why a cadence read from config needs a floor.
+    static DEFAULT_POLL_SECONDS = 900;
+    static MIN_POLL_SECONDS     = 30;
+
     constructor(app) {
         this.App = app;
 
@@ -30,26 +36,39 @@ export class TelemetryPoller {
         // Opt-in switch (config.telemetry.enabled). Defaults OFF — pull-only
         // sampling isn't needed yet; set true in config to flip it back on.
         this._enabled = cfg.enabled === true;
-        // Default 15 min: RSSI drifts slowly and each sample is a live read.
-        this._pollMs   = (cfg.poll_seconds ?? 900) * 1000;
-        // First sample runs after a short warm-up (capped at the interval) so the
-        // initial sync has populated the cluster index and the table fills soon
-        // after startup instead of waiting a full interval.
-        this._warmupMs = Math.min((cfg.warmup_seconds ?? 60) * 1000, this._pollMs);
-        this._timer    = null;
+        this._Poll = new Periodic(app, {
+            name:            'Telemetry sample',
+            run:             () => this._tick(),
+            default_seconds: TelemetryPoller.DEFAULT_POLL_SECONDS,
+            min_seconds:     TelemetryPoller.MIN_POLL_SECONDS,
+        });
+        this._Poll.setSeconds(cfg.poll_seconds);
+        this._warmupMs = this._warmupFrom(cfg);
         this._warmup   = null;
     }
 
+    // First sample runs after a short warm-up (capped at the interval) so the
+    // initial sync has populated the cluster index and the table fills soon
+    // after startup instead of waiting a full interval.
+    _warmupFrom(cfg) {
+        return Math.min((cfg.warmup_seconds ?? 60) * 1000, this._Poll.seconds * 1000);
+    }
+
     start() {
-        if (this._timer) return;
         if (!this._enabled) {
             log(this.App, 'INFO', 'TelemetryPoller', 'Disabled via config — not sampling.');
             return;
         }
-        this._warmup = setTimeout(() => this._tick().catch(() => {}), this._warmupMs);
-        this._timer  = setInterval(() => this._tick().catch(() => {}), this._pollMs);
+        if (!this._warmup) {
+            this._warmup = setTimeout(() => {
+                this._warmup = null;
+                this._tick().catch(() => {});
+            }, this._warmupMs);
+            this._warmup.unref?.();
+        }
+        this._Poll.start();
         log(this.App, 'INFO', 'TelemetryPoller',
-            `Started — sampling pull-only telemetry every ${this._pollMs / 1000}s ` +
+            `Started — sampling pull-only telemetry every ${this._Poll.seconds}s ` +
             `(first pass in ${this._warmupMs / 1000}s)`);
     }
 
@@ -58,10 +77,7 @@ export class TelemetryPoller {
             clearTimeout(this._warmup);
             this._warmup = null;
         }
-        if (this._timer) {
-            clearInterval(this._timer);
-            this._timer = null;
-        }
+        this._Poll.stop();
     }
 
     // Re-read the opt-in switch and interval from config, then re-arm. Called by
@@ -71,8 +87,8 @@ export class TelemetryPoller {
         this.stop();
         const cfg = this.App.config?.telemetry ?? {};
         this._enabled  = cfg.enabled === true;
-        this._pollMs   = (cfg.poll_seconds ?? 900) * 1000;
-        this._warmupMs = Math.min((cfg.warmup_seconds ?? 60) * 1000, this._pollMs);
+        this._Poll.setSeconds(cfg.poll_seconds);
+        this._warmupMs = this._warmupFrom(cfg);
         this.start();
     }
 

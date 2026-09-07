@@ -67,6 +67,7 @@ import { Endpoint as EndpointDef }  from './Endpoint.js';
 import { Cluster as ClusterDef }    from './Cluster.js';
 import { sweepCidReferences }       from '../storage/CidReferences.js';
 import { refreshNeighbor }          from '../Network.js';
+import { Periodic }                 from '../Periodic.js';
 
 // Startup verification: number of ping attempts before declaring a node offline.
 // Interval between attempts gives slow-booting devices time to come up.
@@ -106,12 +107,23 @@ export class SyncService {
         // the server boots faster than the devices (e.g. after a power outage).
         this._pendingVerification = new Map();
         this._verificationTimer   = null;
+        // A pass pings every queued node serially, so it can outlive its own
+        // 30s interval. Without this, the next tick started a second pass over
+        // the same queue: both would spend an attempt on each node, so a node
+        // could exhaust VERIFY_MAX_ATTEMPTS in one interval and be declared
+        // offline after a single real round of probes.
+        this._verificationRunning = false;
 
-        // Periodic offline re-check state. The running flag keeps a slow pass
-        // (one live ping per offline node, serially) from overlapping the next
-        // tick and double-pinging the same devices.
-        this._recheckTimer   = null;
-        this._recheckRunning = false;
+        // Periodic offline re-check. A pass is one live ping per offline node,
+        // serially, so it can outlast its own cadence — Periodic re-arms only
+        // after the pass returns, which is what stops two passes double-pinging
+        // the same devices.
+        this._Recheck = new Periodic(App, {
+            name:            'Offline re-check',
+            run:             () => this.recheckOfflineNodes(),
+            default_seconds: RECHECK_INTERVAL_SECONDS,
+            min_seconds:     RECHECK_MIN_SECONDS,
+        });
 
         // Full-sync retry state, keyed by protocol so adapters back off
         // independently. Maps protocol -> { timer, delay_ms, fabric_wide_failures }.
@@ -468,11 +480,21 @@ export class SyncService {
      * Called by _verificationTimer on each interval tick.
      */
     async _runVerificationPass() {
+        if (this._verificationRunning) return;
         if (this._pendingVerification.size === 0) {
             this.stopVerification();
             return;
         }
+        this._verificationRunning = true;
+        try {
+            await this._verificationPassBody();
+        } finally {
+            this._verificationRunning = false;
+        }
+    }
 
+    /** _runVerificationPass's body — see there for why it is bracketed. */
+    async _verificationPassBody() {
         log(this.App, 'INFO', 'SyncService._runVerificationPass',
             `Retrying ${this._pendingVerification.size} unreachable node(s)...`);
 
@@ -549,8 +571,6 @@ export class SyncService {
      * Called once at startup by Server.js. Idempotent.
      */
     startOfflineRecheck() {
-        if (this._recheckTimer) return;
-
         const cfg = this.App.config?.offline_recheck ?? {};
         if (cfg.enabled === false) {
             log(this.App, 'INFO', 'SyncService.startOfflineRecheck',
@@ -558,23 +578,14 @@ export class SyncService {
             return;
         }
 
-        const seconds = Math.max(
-            RECHECK_MIN_SECONDS,
-            cfg.interval_seconds ?? RECHECK_INTERVAL_SECONDS
-        );
-        this._recheckTimer = setInterval(
-            () => this.recheckOfflineNodes().catch(() => {}),
-            seconds * 1000
-        );
+        this._Recheck.setSeconds(cfg.interval_seconds);
+        this._Recheck.start();
         log(this.App, 'INFO', 'SyncService.startOfflineRecheck',
-            `Started — re-pinging offline nodes every ${seconds}s`);
+            `Started — re-pinging offline nodes every ${this._Recheck.seconds}s`);
     }
 
     stopOfflineRecheck() {
-        if (this._recheckTimer) {
-            clearInterval(this._recheckTimer);
-            this._recheckTimer = null;
-        }
+        this._Recheck.stop();
     }
 
     // Re-read the interval / enabled switch from config and re-arm. Called by
@@ -601,79 +612,72 @@ export class SyncService {
      * with no change.
      */
     async recheckOfflineNodes() {
-        if (this._recheckRunning) return;
-        this._recheckRunning = true;
+        const rows = await this.App.Database.all(
+            `SELECT node_cid, node_id, protocol, hardware_id FROM node WHERE status = 2`
+        );
+        if (rows.length === 0) return;
 
-        try {
-            const rows = await this.App.Database.all(
-                `SELECT node_cid, node_id, protocol, hardware_id FROM node WHERE status = 2`
-            );
-            if (rows.length === 0) return;
+        let restored = 0;
 
-            let restored = 0;
+        for (const row of rows) {
+            // Startup verification already owns this node — it has its own
+            // retry schedule and hasn't given up on it yet.
+            if (this._pendingVerification.has(row.node_cid)) continue;
 
-            for (const row of rows) {
-                // Startup verification already owns this node — it has its own
-                // retry schedule and hasn't given up on it yet.
-                if (this._pendingVerification.has(row.node_cid)) continue;
+            // No adapter mounted at all — the protocol is disabled.
+            const Adapter = this.App[row.protocol];
+            if (!Adapter) continue;
 
-                // No adapter mounted at all — the protocol is disabled.
-                const Adapter = this.App[row.protocol];
-                if (!Adapter) continue;
+            let reachable = false;
+            try {
+                // A ping while the adapter's own transport is down would
+                // fail for a reason that has nothing to do with the node —
+                // and on a cloud protocol it would spend an API call to
+                // learn that.
+                if (!Adapter.isConnected()) continue;
 
-                let reachable = false;
-                try {
-                    // A ping while the adapter's own transport is down would
-                    // fail for a reason that has nothing to do with the node —
-                    // and on a cloud protocol it would spend an API call to
-                    // learn that.
-                    if (!Adapter.isConnected()) continue;
+                // ★★ REPAIR THE PATH BEFORE ASKING DOWN IT. pingNode()
+                // rides the protocol transport, so when the reason a node
+                // is unreachable is a FAILED neighbour entry on THIS host,
+                // every probe is dropped by our own kernel and this loop
+                // can never recover it — measured at 4h45m and ~57 futile
+                // re-checks on a plug that was answering ICMP the whole
+                // time. One packet at the IP layer drives the entry back
+                // through resolution first. See Network.js.
+                //
+                // ⚠ ITS ANSWER IS DELIBERATELY DISCARDED. An IP stack
+                // replying is a weaker claim than the protocol one, and
+                // treating it as liveness would mark a node online that
+                // cannot hold a session. pingNode() stays the only verdict,
+                // so this can heal a node and never falsely restore one.
+                await refreshNeighbor(this.App, row.hardware_id);
 
-                    // ★★ REPAIR THE PATH BEFORE ASKING DOWN IT. pingNode()
-                    // rides the protocol transport, so when the reason a node
-                    // is unreachable is a FAILED neighbour entry on THIS host,
-                    // every probe is dropped by our own kernel and this loop
-                    // can never recover it — measured at 4h45m and ~57 futile
-                    // re-checks on a plug that was answering ICMP the whole
-                    // time. One packet at the IP layer drives the entry back
-                    // through resolution first. See Network.js.
-                    //
-                    // ⚠ ITS ANSWER IS DELIBERATELY DISCARDED. An IP stack
-                    // replying is a weaker claim than the protocol one, and
-                    // treating it as liveness would mark a node online that
-                    // cannot hold a session. pingNode() stays the only verdict,
-                    // so this can heal a node and never falsely restore one.
-                    await refreshNeighbor(this.App, row.hardware_id);
-
-                    reachable = await Adapter.pingNode(row.node_id);
-                } catch (error) {
-                    log(this.App, 'WARN', 'SyncService.recheckOfflineNodes',
-                        `Ping failed for ${row.node_cid}: ${error.message}`);
-                    continue;
-                }
-                if (!reachable) continue;
-
-                log(this.App, 'INFO', 'SyncService.recheckOfflineNodes',
-                    `Offline node answered — restoring: ${row.node_cid}`);
-
-                // syncNodeById owns the whole restore: _syncNode() sees the node
-                // available, _handleNodeRestored() clears the broken flags and
-                // sets status ONLINE, then the endpoints and clusters that
-                // _handleNodeOffline() removed are re-indexed.
-                try {
-                    await this.syncNodeById(Adapter, row.node_id);
-                    restored++;
-                } catch (error) {
-                    log(this.App, 'ERROR', 'SyncService.recheckOfflineNodes',
-                        `Restore sync failed for ${row.node_cid}`, error);
-                }
+                reachable = await Adapter.pingNode(row.node_id);
+            } catch (error) {
+                log(this.App, 'WARN', 'SyncService.recheckOfflineNodes',
+                    `Ping failed for ${row.node_cid}: ${error.message}`);
+                continue;
             }
+            if (!reachable) continue;
 
-            log(this.App, restored > 0 ? 'INFO' : 'DEBUG', 'SyncService.recheckOfflineNodes',
-                `Re-checked ${rows.length} offline node(s) — ${restored} restored`);
-        } finally {
-            this._recheckRunning = false;
+            log(this.App, 'INFO', 'SyncService.recheckOfflineNodes',
+                `Offline node answered — restoring: ${row.node_cid}`);
+
+            // syncNodeById owns the whole restore: _syncNode() sees the node
+            // available, _handleNodeRestored() clears the broken flags and
+            // sets status ONLINE, then the endpoints and clusters that
+            // _handleNodeOffline() removed are re-indexed.
+            try {
+                await this.syncNodeById(Adapter, row.node_id);
+                restored++;
+            } catch (error) {
+                log(this.App, 'ERROR', 'SyncService.recheckOfflineNodes',
+                    `Restore sync failed for ${row.node_cid}`, error);
+            }
         }
+
+        log(this.App, restored > 0 ? 'INFO' : 'DEBUG', 'SyncService.recheckOfflineNodes',
+            `Re-checked ${rows.length} offline node(s) — ${restored} restored`);
     }
 
     /**

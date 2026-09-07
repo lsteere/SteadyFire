@@ -16,10 +16,14 @@ import http              from 'http';
 import fs                from 'fs';
 import path              from 'path';
 import { WebSocketServer } from 'ws';
-import { log, buildCid }  from '../../../shared/Utils.js';
-import { ENTITY } from '../../../shared/cid.js';
-import { buildSuccess, buildError, buildProgress, buildEvent, ERRORS, ORIGIN }
+import { log }            from '../../../shared/Utils.js';
+import { isBackedUp }     from './Backpressure.js';
+import { buildSuccess, buildError, buildProgress, buildEvent, ERRORS }
     from '../../../shared/Shared.js';
+
+// Ping cadence for the client heartbeat. One missed pong terminates, so a dead
+// socket is reclaimed within two rounds. Matches ClientConnector.
+const HEARTBEAT_MS = 30_000;
 
 const MIME_TYPES = {
     '.html':        'text/html',
@@ -41,6 +45,7 @@ export class PwaServer {
         this._Http    = null;
         this._Wss     = null;
         this._clients = new Set();
+        this._heartbeatInterval = null;
     }
 
     async start() {
@@ -75,7 +80,58 @@ export class PwaServer {
             this._Http.listen(this.port);
         });
 
+        // ★★ THIS IS WHERE THE REAL CLIENTS ARE, so this is where the heartbeat
+        // has to be. ClientConnector (port 8080, console/dev) had one and this
+        // did not, but in production the PWA connects back to the origin it was
+        // served from — here. A phone that backgrounds mid-session never sends a
+        // CLOSE frame, so its socket stayed in _clients for the life of the
+        // process and every broadcast was written into it; the client even
+        // ASSUMES this exists (useWebSocket's LONG_HIDE_MS reasons about "the
+        // server's heartbeat has almost certainly killed the socket"). Without
+        // it, zombie sockets accumulated forever and the events queued behind
+        // each one were held in memory until the kernel gave up, minutes later,
+        // per write.
+        this._heartbeatInterval = setInterval(() => this._heartbeat(), HEARTBEAT_MS);
+        this._heartbeatInterval.unref?.();
+
         log(this.app, 'INFO', 'PWA Server', `HTTP/WS listening on port ${this.port}`);
+    }
+
+    async stop() {
+        if (this._heartbeatInterval) {
+            clearInterval(this._heartbeatInterval);
+            this._heartbeatInterval = null;
+        }
+
+        for (const ws of this._clients) {
+            if (ws.readyState === ws.OPEN) ws.close(1000, 'Server shutting down');
+        }
+        this._clients.clear();
+
+        if (this._Wss) {
+            await new Promise(resolve => this._Wss.close(resolve));
+            this._Wss = null;
+        }
+        if (this._Http) {
+            await new Promise(resolve => this._Http.close(resolve));
+            this._Http = null;
+        }
+    }
+
+    /**
+     * Ping every client; terminate any that did not pong since the last round.
+     * The only thing that reclaims a socket whose peer vanished without closing.
+     */
+    _heartbeat() {
+        for (const ws of this._clients) {
+            if (!ws.isAlive) {
+                log(this.app, 'INFO', 'PwaServer', 'Terminating unresponsive PWA client');
+                ws.terminate();          // emits 'close' → removed from _clients
+                continue;
+            }
+            ws.isAlive = false;
+            ws.ping();
+        }
     }
 
     // ========================================================================
@@ -115,91 +171,26 @@ export class PwaServer {
     }
 
     // ========================================================================
-    // API ROUTES
+    // REQUEST ROUTING
     // ========================================================================
-
-    async _handleRequest(req, res) {
-        const pathname = req.url.split('?')[0];
-
-        if (req.method === 'POST' && pathname === '/device/action') {
-            return await this._routePostDeviceAction(req, res);
-        }
-
+    //
+    // ⛔ THERE IS NO JSON API HERE, AND THERE MUST NOT BE A SECOND ONE. A
+    // `POST /device/action` used to live here and drove writeClusterAttribute /
+    // processClusterCommand directly — with NO token, no session and no
+    // capability check, while the WebSocket beside it routed every command
+    // through Commands.handle for exactly those checks. Anyone who could reach
+    // this port could operate any device on it, locks included. It also read
+    // its body with an unbounded `body += chunk`, so one streamed request could
+    // exhaust the server's memory.
+    //
+    // It was removed rather than authenticated: nothing called it (it was a
+    // leftover of the old client/pwa/ shell), and device control is already
+    // expressed once, on the socket, with the checks. Adding auth to a
+    // duplicate path would have kept two ways to do one thing — and the second
+    // one is where the next gap goes unnoticed. A future HTTP endpoint belongs
+    // behind Commands.handle with a token, and must cap what it will read.
+    _handleRequest(req, res) {
         this._serveStatic(req, res);
-    }
-
-    _sendJson(res, status, data) {
-        res.writeHead(status, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(data));
-    }
-
-    _readBody(req) {
-        return new Promise((resolve, reject) => {
-            let body = '';
-            req.on('data', chunk => { body += chunk; });
-            req.on('end', () => {
-                try   { resolve(JSON.parse(body)); }
-                catch { reject(new Error('Invalid JSON in request body')); }
-            });
-            req.on('error', reject);
-        });
-    }
-
-    async _routePostDeviceAction(req, res) {
-        let body;
-        try {
-            body = await this._readBody(req);
-        } catch (err) {
-            res.writeHead(400);
-            res.end(err.message);
-            return;
-        }
-
-        const { action_type, cluster_cid, attribute_id, value, command, params } = body;
-
-        this.app.EventLog.record({
-            event_id:   buildCid(ENTITY.EVENT),
-            event_type:   'user_action',
-            source:       'user',
-            initiated_by: ORIGIN.UI,
-            target_cid:   cluster_cid,
-            metadata:   {
-                action_type,
-                command:      command      ?? null,
-                attribute_id: attribute_id ?? null,
-                value:        value        ?? null,
-                ip_address:   req.socket.remoteAddress,
-                interface:    'web',
-            },
-        });
-
-        let result;
-        try {
-            if (action_type === 'write_attribute') {
-                result = await this.app.DeviceService.writeClusterAttribute(
-                    cluster_cid, attribute_id, value, 'client'
-                );
-            } else if (action_type === 'invoke_command') {
-                result = await this.app.DeviceService.processClusterCommand(
-                    cluster_cid, command, params ?? null, 'client'
-                );
-            } else {
-                res.writeHead(400);
-                res.end(`Unknown action_type: ${action_type}`);
-                return;
-            }
-        } catch (err) {
-            log(this.app, 'ERROR', 'PwaServer', `POST /device/action: ${err.message}`);
-            res.writeHead(500);
-            res.end(err.message);
-            return;
-        }
-
-        // Commands resolve on the adapter ack and always return a status object
-        // ('sent' | 'already_in_state' | 'suppressed_override'). The resulting state
-        // change is delivered separately through the normal attribute-change
-        // broadcast, so there is nothing further to await here.
-        this._sendJson(res, 200, result);
     }
 
     // ========================================================================
@@ -207,9 +198,11 @@ export class PwaServer {
     // ========================================================================
 
     _onConnection(ws) {
+        ws.isAlive = true;
         this._clients.add(ws);
         log(this.app, 'INFO', 'PwaServer', 'PWA client connected');
 
+        ws.on('pong', () => { ws.isAlive = true; });
         ws.on('message', (data) => this._onMessage(ws, data));
         ws.on('close',   ()     => {
             this._clients.delete(ws);
@@ -264,7 +257,9 @@ export class PwaServer {
     broadcastEvent(event, data) {
         const message = JSON.stringify(buildEvent(event, data));
         for (const ws of this._clients) {
-            if (ws.readyState === ws.OPEN) ws.send(message);
+            if (ws.readyState !== ws.OPEN) continue;
+            if (isBackedUp(this.app, ws, 'PwaServer')) continue;
+            ws.send(message);
         }
     }
 }

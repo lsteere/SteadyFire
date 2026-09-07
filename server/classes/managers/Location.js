@@ -204,34 +204,63 @@ export class Location {
     }
 
     /**
-     * Returns the direct child of ancestor_id that is on the path to descendant_id.
+     * Walk a location's ancestry, oldest step last, calling `visit` at each row.
+     * Stops when `visit` returns a value (which becomes the result), when the
+     * chain reaches the root, or when it revisits a location it has already
+     * seen.
+     *
+     * ⚠ THE SEEN-SET IS THE POINT. Both callers used to be bare `while
+     * (current_id != null)` loops with no cycle guard, so a parent chain that
+     * closed on itself — which move() prevents through the API, but a migration
+     * or a hand-edited row does not — became an infinite loop issuing a database
+     * read per turn. Not a hang that recovers: it pegs a core and floods the
+     * query path for as long as the process lives. Two loops meant two places
+     * to remember it, so there is now one.
+     *
+     * @param {*}        start_id
+     * @param {Function} visit  - (row) => result | undefined
+     * @returns {Promise<*>} the first defined result from `visit`, else null
      */
-    async _findBridgeChild(ancestor_id, descendant_id) {
-        let current_id = descendant_id;
+    async _walkAncestry(start_id, visit) {
+        const seen = new Set();
+        let current_id = start_id;
+
         while (current_id != null) {
+            if (seen.has(current_id)) {
+                log(this.App, 'ERROR', 'Location',
+                    `Location hierarchy contains a cycle at ${current_id} — stopping the walk`);
+                return null;
+            }
+            seen.add(current_id);
+
             const row = await this.App.Database.get(
                 `SELECT location_id, parent_id FROM location WHERE location_id = ?`, [current_id]
             );
-            if (!row) break;
-            if (row.parent_id === ancestor_id) return row.location_id;
-            current_id = row.parent_id;
+            if (!row) return null;
+
+            const result = visit(row);
+            if (result !== undefined) return result;
+
+            current_id = row.parent_id ?? null;
         }
         return null;
+    }
+
+    /**
+     * Returns the direct child of ancestor_id that is on the path to descendant_id.
+     */
+    async _findBridgeChild(ancestor_id, descendant_id) {
+        return await this._walkAncestry(descendant_id,
+            row => (row.parent_id === ancestor_id ? row.location_id : undefined));
     }
 
     /**
      * Returns true if candidate_id is a descendant of ancestor_id.
      */
     async _isDescendant(candidate_id, ancestor_id) {
-        let current_id = candidate_id;
-        while (current_id != null) {
-            if (current_id === ancestor_id) return true;
-            const row = await this.App.Database.get(
-                `SELECT parent_id FROM location WHERE location_id = ?`, [current_id]
-            );
-            current_id = row?.parent_id ?? null;
-        }
-        return false;
+        const hit = await this._walkAncestry(candidate_id,
+            row => (row.location_id === ancestor_id ? true : undefined));
+        return hit === true;
     }
 
 }

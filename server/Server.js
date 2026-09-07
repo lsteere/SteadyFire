@@ -816,6 +816,7 @@ class AutoServer {
         this.Health?.stop();
         this.Maintenance?.stop();
         this.TelemetryPoller?.stop();
+        this.Discovery?.stop();
         this.Firmware?.stop();
         this.ScheduleDoEngine?.shutdown();
         this.CurveFollower?.shutdown();
@@ -833,6 +834,9 @@ class AutoServer {
         await this.Notification?.flushOfflineBundles();
 
         if (this.Client)   await this.Client.stop();
+        // The PWA server owns a heartbeat interval and a listening socket of its
+        // own; without this its clients were left connected and the port held.
+        if (this.Pwa)      await this.Pwa.stop();
         if (this.Matter)   await this.Matter.disconnect();
         if (this.YoLink)   await this.YoLink.disconnect();
         if (this.Local)    await this.Local.disconnect();

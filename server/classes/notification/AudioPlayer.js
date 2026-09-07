@@ -44,6 +44,18 @@ const execAsync = promisify(exec);
 // How long to wait for the speech service to return one utterance.
 const _SYNTH_TIMEOUT_MS = 20000;
 
+// ⚠ HOW DEEP ONE OUTPUT'S QUEUE MAY GET. A speaker plays in real time and
+// nothing upstream waits for it: Local.sendClusterCommand fires play() and
+// returns on the spot, so the adapter acks immediately and neither the
+// per-cluster in-flight guard nor the routine re-entrancy guard applies. A
+// flapping sensor driving a "Play chime" routine therefore enqueued faster than
+// a chime drains, without bound — an array that only grows, and a speaker
+// working through a backlog of announcements that stopped being true hours ago.
+// A sound nobody will hear for an hour is not worth the memory OR the airtime,
+// so the OLDEST waiting job is dropped rather than the newest: what a house
+// wants from a saturated annunciator is the most recent news.
+const _MAX_QUEUE = 32;
+
 // aplay exits non-zero on a real failure. A process we killed ourselves exits
 // with a null code and a signal instead — that is a successful stop, not an
 // error, and must never surface as one.
@@ -135,6 +147,23 @@ export class AudioPlayer {
         }
 
         Output_.queue.push(Queued_);
+
+        // Over the cap: shed from the FRONT (oldest still-waiting job). Each
+        // dropped job is resolved, not rejected — a caller parked on `done` is
+        // waiting for "this finished sounding", and a stop is already reported
+        // that way, so a drop must not surface to a routine as an error.
+        let dropped = 0;
+        while (Output_.queue.length > _MAX_QUEUE) {
+            const Dropped_ = Output_.queue.shift();
+            Dropped_.cancelled = true;
+            Dropped_.resolve();
+            dropped++;
+        }
+        if (dropped > 0) {
+            log(this.App, 'WARN', 'AudioPlayer',
+                `Queue on ${key || 'default'} is at its ${_MAX_QUEUE}-job cap — ` +
+                `dropped ${dropped} of the oldest waiting sound(s)`);
+        }
         // ⚠ START A DRAIN ON `draining`, NOT ON `Playing_`. stop() clears
         // Playing_ the moment it is asked to, so that isSounding() is honest
         // immediately — but the loop that owns the aplay process is still

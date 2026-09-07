@@ -108,6 +108,8 @@ const _SPEAKER_TONES = {
 
 export class YoLink extends ProtocolAdapter {
     static TOKEN_REFRESH_MARGIN_MS = 60_000;   // refresh this long before expiry
+    static MIN_REFRESH_MS          = 60_000;   // never re-auth harder than this — see _scheduleRefresh
+    static MAX_REFRESH_BACKOFF_MS  = 15 * 60_000;   // cap on the repeated-failure backoff
     static REQUEST_TIMEOUT_MS      = 15_000;
     static PING_TIMEOUT_MS         = 8_000;
     // RECONNECT_DELAY_MS is inherited from ProtocolAdapter, which also owns the
@@ -285,6 +287,9 @@ export class YoLink extends ProtocolAdapter {
 
         this._token        = null;
         this._refreshTimer = null;
+        // Failure backoff for the token refresh; 0 = no failures since the last
+        // good token. See _scheduleRefresh.
+        this._refreshBackoffMs = 0;
         this._mqtt         = null;
         this._reconnectTimer = null;  // armed by the inherited reconnect loop
         this._disconnecting = 0;
@@ -436,12 +441,40 @@ export class YoLink extends ProtocolAdapter {
         log(this.app, 'INFO', 'YoLink.authenticate', 'Access token acquired');
 
         // Refresh ahead of expiry. expires_in is in seconds.
-        const ttlMs = Math.max(30_000, (Number(res.expires_in) || 7200) * 1000);
-        this._scheduleRefresh(ttlMs - YoLink.TOKEN_REFRESH_MARGIN_MS);
+        //
+        // ⚠ THE FLOOR BELONGS ON THE DELAY, NOT ON THE TTL. It used to sit on
+        // ttlMs, and the margin was then subtracted from the floored value — so
+        // any expires_in under 60 produced a NEGATIVE delay, which
+        // _scheduleRefresh clamped to its own 1s minimum. That is a token POST
+        // plus a full MQTT teardown, reconnect and resubscribe EVERY SECOND,
+        // for as long as the server runs, against a vendor cloud that answers
+        // it by rate-limiting or blocking the account. Flooring what is
+        // actually scheduled is the only place the guarantee can be made.
+        const ttlMs   = (Number(res.expires_in) || 7200) * 1000;
+        const delayMs = ttlMs - YoLink.TOKEN_REFRESH_MARGIN_MS;
+        this._scheduleRefresh(delayMs);
+        this._refreshBackoffMs = 0;   // a good token resets the failure backoff
     }
 
+    /**
+     * Arm the next token refresh.
+     *
+     * ⚠ MIN_REFRESH_MS IS A CEILING ON HOW HARD WE MAY ASK, and it applies to
+     * every caller — the expiry path above and the failure path below. A cloud
+     * that answers "this token lasts 10 seconds", or that refuses every attempt,
+     * must not be able to turn this into a hot loop.
+     */
     _scheduleRefresh(delayMs) {
         if (this._refreshTimer) clearTimeout(this._refreshTimer);
+
+        const asked = Number(delayMs);
+        const wait  = Math.max(YoLink.MIN_REFRESH_MS,
+                               Number.isFinite(asked) ? asked : YoLink.MIN_REFRESH_MS);
+        if (wait !== asked) {
+            log(this.app, 'WARN', 'YoLink.refresh',
+                `Token refresh asked for in ${Math.round(asked / 1000)}s — holding to ${wait / 1000}s`);
+        }
+
         this._refreshTimer = setTimeout(async () => {
             this._refreshTimer = null;
             if (this._disconnecting) return;
@@ -451,10 +484,19 @@ export class YoLink extends ProtocolAdapter {
                 // new MQTT session — reconnect with the refreshed credential.
                 await this._connectMqtt();
             } catch (err) {
-                log(this.app, 'ERROR', 'YoLink.refresh', `Token refresh failed: ${err.message}`);
-                this._scheduleRefresh(YoLink.RECONNECT_DELAY_MS);
+                // ⚠ BACK OFF ON REPEATED FAILURE. A flat retry meant permanently
+                // bad credentials hammered the auth endpoint every 5s forever;
+                // doubling to a cap keeps a real outage recoverable without
+                // making a misconfiguration look like an attack.
+                this._refreshBackoffMs = Math.min(
+                    this._refreshBackoffMs ? this._refreshBackoffMs * 2 : YoLink.RECONNECT_DELAY_MS,
+                    YoLink.MAX_REFRESH_BACKOFF_MS);
+                log(this.app, 'ERROR', 'YoLink.refresh',
+                    `Token refresh failed: ${err.message} — retrying in ${this._refreshBackoffMs / 1000}s`);
+                this._scheduleRefresh(this._refreshBackoffMs);
             }
-        }, Math.max(1_000, delayMs));
+        }, wait);
+        this._refreshTimer.unref?.();
     }
 
     // ========================================================================

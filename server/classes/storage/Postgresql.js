@@ -218,7 +218,17 @@ export class Database {
             await client.query('COMMIT');
             return result;
         } catch (error) {
-            await client.query('ROLLBACK');
+            // ⚠ THE ROLLBACK MUST NOT REPLACE THE DIAGNOSIS. Unguarded, it threw
+            // in exactly the case that matters most — the connection died, which
+            // is what caused the original error — and the caller was handed
+            // "Connection terminated" instead of the failure that started it.
+            // The server has already lost the transaction either way; what it
+            // must not also lose is why.
+            try { await client.query('ROLLBACK'); }
+            catch (rollback_error) {
+                log(this.app, 'WARN', 'Database',
+                    `ROLLBACK failed after a transaction error: ${rollback_error.message}`);
+            }
             throw error;
         } finally {
             client.release();

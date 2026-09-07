@@ -69,8 +69,15 @@ import { log }             from '../../../shared/Utils.js';
 import { SITUATIONS }     from '../../../shared/Severity.js';
 import { bleReadiness, matterReadiness } from '../../../shared/CommissionReadiness.js';
 import { readRadio } from '../Bluetooth.js';
+import { Periodic }  from '../Periodic.js';
 
-const execAsync = promisify(exec);
+// Every shell-out here is bounded. `ping` self-limits, but `ip` and anything
+// added later do not, and a probe that never returns holds a check pass open —
+// which, with Periodic re-arming only after a pass returns, would stop health
+// monitoring altogether rather than merely delaying it.
+const _EXEC_TIMEOUT_MS = 15_000;
+const _exec     = promisify(exec);
+const execAsync = (cmd, options = {}) => _exec(cmd, { timeout: _EXEC_TIMEOUT_MS, ...options });
 
 export class HealthMonitor {
     // Ordered registry — also the display order of the status strip.
@@ -120,13 +127,27 @@ export class HealthMonitor {
     ];
 
 
+    // Each check shells out and probes the network. See Periodic for why a
+    // cadence read from config needs a floor rather than trust.
+    static DEFAULT_POLL_SECONDS = 30;
+    static MIN_POLL_SECONDS     = 5;
+
     constructor(app) {
         this.App = app;
 
         const cfg = app.config?.health ?? {};
-        this._pollMs    = (cfg.poll_seconds  ?? 30) * 1000;
+        // A check shells out (getcap, grep) and probes the network, so the floor
+        // is what stops a config value of 0 from turning it into a fork bomb —
+        // see Periodic. The Periodic also guarantees one check never overlaps
+        // the next, which a slow probe against a dead border router could do.
+        this._Poll = new Periodic(app, {
+            name:            'Health check',
+            run:             () => this._check(),
+            default_seconds: HealthMonitor.DEFAULT_POLL_SECONDS,
+            min_seconds:     HealthMonitor.MIN_POLL_SECONDS,
+        });
+        this._Poll.setSeconds(cfg.poll_seconds);
         this._threshold = cfg.fail_threshold ?? 2;
-        this._timer     = null;
 
         // Per-subsystem state: consecutive failures, current down flag, and
         // whether the subsystem is applicable (configured=false → not_configured).
@@ -155,21 +176,16 @@ export class HealthMonitor {
     }
 
     start() {
-        if (this._timer) return;
         // Run one check immediately so the status strip reflects reality within
         // seconds of boot rather than showing every subsystem "up" until the
         // first interval elapses.
-        this._check().catch(() => {});
-        this._timer = setInterval(() => this._check().catch(() => {}), this._pollMs);
+        this._Poll.start({ immediate: true });
         log(this.App, 'INFO', 'HealthMonitor',
-            `Started — polling every ${this._pollMs / 1000}s, fail threshold ${this._threshold}`);
+            `Started — polling every ${this._Poll.seconds}s, fail threshold ${this._threshold}`);
     }
 
     stop() {
-        if (this._timer) {
-            clearInterval(this._timer);
-            this._timer = null;
-        }
+        this._Poll.stop();
     }
 
     // Re-read poll interval / fail threshold from config and re-arm the timer.
@@ -178,7 +194,7 @@ export class HealthMonitor {
     reload() {
         this.stop();
         const cfg = this.App.config?.health ?? {};
-        this._pollMs    = (cfg.poll_seconds  ?? 30) * 1000;
+        this._Poll.setSeconds(cfg.poll_seconds);
         this._threshold = cfg.fail_threshold ?? 2;
         this.start();
     }
@@ -458,7 +474,7 @@ export class HealthMonitor {
         // the only one that does not depend on a packet of ours getting OUT
         // during the probe — see noteDeviceTraffic for why that matters.
         const Traffic_Age = this._deviceTrafficAgeMs();
-        if (Traffic_Age !== null && Traffic_Age <= this._pollMs) {
+        if (Traffic_Age !== null && Traffic_Age <= this._Poll.seconds * 1000) {
             log(this.App, 'INFO', 'HealthMonitor',
                 `Gateway ${gateway} ignored 3 pings but a device reported ${Math.round(Traffic_Age / 1000)}s ago — network up`);
             return true;

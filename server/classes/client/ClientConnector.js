@@ -22,6 +22,7 @@ import fs   from 'fs';
 import { ERRORS, buildSuccess, buildError, buildProgress, buildEvent }
                                       from '../../../shared/Shared.js';
 import { log, isReported }            from '../../../shared/Utils.js';
+import { isBackedUp }                 from './Backpressure.js';
 
 export class ClientConnector {
     constructor(app, config = {}) {
@@ -198,9 +199,11 @@ export class ClientConnector {
     broadcastEvent(eventName, data = {}) {
         const message = JSON.stringify(buildEvent(eventName, data));
         for (const client of this._clients) {
-            if (client.readyState === WebSocket.OPEN) {
-                client.send(message);
-            }
+            if (client.readyState !== WebSocket.OPEN) continue;
+            // A socket whose peer stopped reading stays OPEN for minutes while
+            // ws buffers everything we write to it. See Backpressure.js.
+            if (isBackedUp(this.app, client, 'ClientConnector')) continue;
+            client.send(message);
         }
     }
 
