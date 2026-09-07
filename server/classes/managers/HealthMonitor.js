@@ -145,6 +145,10 @@ export class HealthMonitor {
         // Matter deployment facts, re-read once per check cycle (see _check).
         this._Commission = {};
 
+        // When a device report last arrived, from any protocol. Null until the
+        // first one lands. See noteDeviceTraffic.
+        this._lastTrafficMs = null;
+
         // Medium + signal behind the default route, refreshed by the network
         // probe. Null until the first check completes.
         this._Network_Link = null;
@@ -381,16 +385,33 @@ export class HealthMonitor {
      * were wrong, and each is answered below:
      *
      *   1. ONE PACKET. Now three, ~0.3s apart — ping exits 0 if ANY of them is
-     *      answered. A gateway that de-prioritises ICMP addressed to itself
-     *      (this house's does) no longer declares a house-wide outage by
-     *      dropping one echo.
+     *      answered.
      *   2. ONE PROTOCOL. ICMP echo is the most-dropped thing on a LAN and it was
-     *      the only question asked. When it comes back empty we now ask a
-     *      mechanism that does not speak ICMP — see _isGatewayConfirmed.
+     *      the only question asked. Two more witnesses answer now, and neither
+     *      speaks ICMP — see noteDeviceTraffic and _isGatewayConfirmed.
      *   3. THE REASON WAS THROWN AWAY. A bare catch could not tell "the gateway
      *      did not reply" from "ping could not be launched", so a fork failure
      *      under memory pressure read as an outage, and the only line in the log
      *      was the transition itself. Every branch now says which one it was.
+     *
+     * ⚠ IT FIRED AGAIN 15 MINUTES AFTER THAT FIX SHIPPED, and the reason is the
+     * one worth remembering. The first diagnosis blamed the gateway for
+     * de-prioritising echoes addressed to itself. That was WRONG: the same
+     * probe by hand answers 3/3 in 1-2ms. The loss is on OUR side of the link
+     * and it arrives in BURSTS — 5 of 6 failed polls fell inside one 3-minute
+     * window, on a NIC doing power management.
+     *
+     * ★★ AND A BURST DEFEATS BOTH ICMP AND THE NEIGHBOUR TABLE AT ONCE, because
+     * both have to get a packet OUT to answer. Adding a second witness that
+     * shares the first one's failure mode is asking the same question twice, not
+     * asking two questions. That is why the witness added third is the only kind
+     * that could have helped: evidence already in hand, needing no packet.
+     * Do not add a fourth that has to transmit — it will fail in the same burst.
+     *
+     * ★ NONE OF THIS IS A PROPERTY OF ONE HOUSE. Any host can be behind a link
+     * that drops in bursts — wifi power management, a saturated uplink, a
+     * contended virtual switch — so the answer is a probe that survives bursts
+     * anywhere, not a NIC setting tuned on one machine.
      *
      * @returns {Promise<boolean|null>} null = probe could not run (unknown)
      */
@@ -433,6 +454,17 @@ export class HealthMonitor {
             return null;
         }
 
+        // WITNESS ONE: traffic that already arrived. Asked first because it is
+        // the only one that does not depend on a packet of ours getting OUT
+        // during the probe — see noteDeviceTraffic for why that matters.
+        const Traffic_Age = this._deviceTrafficAgeMs();
+        if (Traffic_Age !== null && Traffic_Age <= this._pollMs) {
+            log(this.App, 'INFO', 'HealthMonitor',
+                `Gateway ${gateway} ignored 3 pings but a device reported ${Math.round(Traffic_Age / 1000)}s ago — network up`);
+            return true;
+        }
+
+        // WITNESS TWO: the kernel's neighbour table.
         if (await this._isGatewayConfirmed(gateway)) {
             log(this.App, 'INFO', 'HealthMonitor',
                 `Gateway ${gateway} ignored 3 pings but the kernel reports it reachable — network up`);
@@ -441,6 +473,54 @@ export class HealthMonitor {
 
         log(this.App, 'WARN', 'HealthMonitor', `Gateway ${gateway} did not answer 3 pings`);
         return false;
+    }
+
+    /**
+     * Record that a device report just arrived, from any protocol.
+     *
+     * Called by Event.onEndpointAttributeChange — the one door every adapter's
+     * inbound reports come through — so this needs no per-protocol wiring and
+     * cannot be medium-, OS- or vendor-specific.
+     *
+     * ★ THE ONLY WITNESS THAT DOES NOT RIDE THE PATH IN QUESTION. Both of the
+     * other two have to get a packet OUT to answer: the ping obviously, and the
+     * neighbour entry because only a fresh ARP exchange refreshes REACHABLE. On
+     * a host whose link drops packets in BURSTS — any wifi NIC doing power
+     * management, a congested uplink, a busy virtual switch — the two fail
+     * together, because they are the same question asked twice. This one is
+     * already-collected evidence, so it costs no packet and cannot be defeated
+     * by the same burst.
+     *
+     * @returns {void}
+     */
+    noteDeviceTraffic() {
+        this._lastTrafficMs = Date.now();
+    }
+
+    /**
+     * How long ago the last device report arrived, in ms; null if none ever has.
+     *
+     * ★ IT CAN ONLY EVER VETO, on the same terms as the neighbour witness: it is
+     * read only after ping has already failed, and silence is never taken as
+     * evidence of an outage. A house with no devices yet, or one that is simply
+     * quiet, falls through to exactly the behaviour that existed before it.
+     *
+     * ★ THE WINDOW IS THE POLL INTERVAL, not the ~2.6s the ping itself occupies.
+     * A verdict covers the interval it samples, and a report from anywhere in
+     * that interval contradicts "nothing can reach us". A 2.6s window would
+     * discard almost every report a quiet house produces.
+     *
+     * ⚠ A REAL OUTAGE STILL LANDS ON TIME, which is what separates this from the
+     * neighbour witness: when the link genuinely dies, reports stop arriving at
+     * once, so the stamp ages past the window within one poll. The neighbour
+     * entry, by contrast, lingers REACHABLE for ~45s after the gateway dies and
+     * can veto a genuine outage once.
+     *
+     * @returns {number|null}
+     */
+    _deviceTrafficAgeMs() {
+        if (this._lastTrafficMs === null) return null;
+        return Date.now() - this._lastTrafficMs;
     }
 
     /**
