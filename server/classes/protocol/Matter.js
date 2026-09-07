@@ -1899,7 +1899,21 @@ export class Matter extends ProtocolAdapter {
             }
             return result?.value ?? null;
         } catch (error) {
-            log(this.app, 'ERROR', 'Matter.readAttribute',
+            // ⚠ AN UNREACHABLE DEVICE IS NOT A FAULT. A read aimed at a node
+            // already known to be offline fails by definition — matterjs-server
+            // answers "Operation aborted" — so logging it at ERROR reports the
+            // outage a second time in the language of a code defect.
+            //
+            // Graded here rather than by a caller-supplied flag: "was this
+            // failure news?" has ONE answer — whether the node was up — and a
+            // flag would make every caller restate it. DEBUG follows the closest
+            // precedent, DeviceService.processAttributeChange, which demotes the
+            // same way for the same reason. A read that fails while the node
+            // still reads ONLINE is the real fault and keeps its ERROR.
+            const Node = this.Fabric
+                ? this.app.DeviceService.getNode(buildId(this.Fabric.fabric_cid, node_id))
+                : null;
+            log(this.app, Node && !Node.isAvailable() ? 'DEBUG' : 'ERROR', 'Matter.readAttribute',
                 `Failed to read ${node_id}/${endpoint_id}/${cluster_id}/${attribute_id}: ${error.message}`
             );
             return null;
@@ -1923,6 +1937,13 @@ export class Matter extends ProtocolAdapter {
      * polled: that's the Wi-Fi vs Thread filter (Thread nodes expose cluster 53
      * instead, bridge children none), so there are no wasted round-trips.
      *
+     * ★ THE CLUSTER FILTER IS NOT A LIVENESS FILTER, and reading it as one cost
+     * an ERROR every 15 minutes for as long as a device stayed away. Going
+     * offline sets status = 2 and leaves the index intact ON PURPOSE, so an
+     * absent device keeps its service structure — which means it goes on
+     * passing both tests above and goes on being read. Availability is asked
+     * separately, as the Firmware sweep already asks it.
+     *
      * @returns {Promise<string[]>} node_cids that returned an RSSI reading
      */
     async pollTelemetry() {
@@ -1934,6 +1955,12 @@ export class Matter extends ProtocolAdapter {
 
         for (const Node of Object.values(this.app.DeviceService.getAllNodes())) {
             if (Node.protocol !== this.protocol) continue;
+
+            // Only ask a device we believe is up — a live read to an absent one
+            // can only ever abort. Status 1 is online; offline, removed and
+            // pending all wait for a later pass, and the restore path re-syncs
+            // the node long before this next fires.
+            if (!Node.isAvailable()) continue;
 
             // Diagnostics cluster present in memory ⇒ a Wi-Fi node. Skip the rest.
             const cluster_cid = `${Node.node_cid}.0.${cluster_id}`;
