@@ -1,0 +1,47 @@
+{
+  "endpoints": [
+    {
+      "endpoint_id": 1,
+      "endpoint_type_id": 15,
+      "attributes": [
+        {
+          "cluster_id": 47,
+          "attribute_id": 15,
+          "source_field": "state.battery",
+          "transform": "bat_low",
+          "transform_arg": {
+            "at_or_below": 1
+          }
+        },
+        {
+          "cluster_id": 47,
+          "attribute_id": 12,
+          "source_field": "state.battery",
+          "transform": "battery_50"
+        },
+        {
+          "cluster_id": 54,
+          "attribute_id": 4,
+          "source_field": "loraInfo.signal",
+          "transform": "signal"
+        }
+      ],
+      "events": [
+        {
+          "cluster_id": 59,
+          "source_field": "state.event",
+          "report_events": ["SmartRemoter.Report"],
+          "builder": "key_press",
+          "events": {
+            "Press": 1,
+            "LongPress": 2
+          },
+          "builder_arg": {
+            "key_count": 4,
+            "position_field": "NewPosition"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -94,6 +94,22 @@ for (const [type, Type_] of Defs_) {
             }
         }
     }
+    // An EVENT's source_field names an OBJECT, not a leaf — the builder reads
+    // members of it (`state.event` -> keyMask, type). So it resolves when the
+    // catalog documents anything BENEATH it, which is the same typo class the
+    // leaf check catches: rename or misspell `state.event` and the fob goes
+    // silent forever with nothing logged.
+    for (const Ep_ of Type_.endpoints ?? []) {
+        for (const Ev_ of Ep_.events ?? []) {
+            checked++;
+            const prefix = `${Ev_.source_field}.`;
+            if (![...documented].some(f => f.startsWith(prefix))) {
+                problems.push(
+                    `${type}.${Ep_.endpoint_id}: event source_field '${Ev_.source_field}' has no documented fields`);
+            }
+        }
+    }
+
     // Commands name a bare action; the adapter prefixes the type at runtime.
     const methods = new Set((Catalog_[type]?.methods ?? []).map(m => m.method));
     for (const By_Name_ of Object.values(Type_.commands ?? {})) {

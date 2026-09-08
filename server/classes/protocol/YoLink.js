@@ -26,6 +26,11 @@
 //     the domain + client layers treat YoLink and Matter devices identically.
 //     The one bit of per-value code that remains is the closed _TRANSFORMS
 //     registry the definitions reference; new device types are just new entries.
+//   - A report can also carry a thing that HAPPENED rather than a value that
+//     holds — a remote's button press. Those are declared as `events` on an
+//     endpoint and emitted as canonical CLUSTER EVENTS (_emitClusterEvents),
+//     which never touch the attribute path's change-detection: two presses of
+//     one key are identical and both must fire.
 //
 // node_id is the YoLink device id (a hex string) used verbatim -- the cid
 // contract treats node_id as an opaque string (see shared/cid.js), so no
@@ -269,6 +274,48 @@ export class YoLink extends ProtocolAdapter {
         },
     };
 
+    // ── Cluster event builders ──────────────────────────────────────────────
+    // For device types whose reports carry a THING THAT HAPPENED rather than a
+    // value that now holds. A press is not a state: it has no current value to
+    // read back, and two identical presses are two events — which is exactly
+    // what the attribute path's change-detection is built to suppress. So these
+    // never touch _LAST_VALUES; they emit node_event and are matched by their
+    // PAYLOAD FIELDS (watch_source_field), the same substrate a lock's unlock
+    // method uses.
+    //
+    // Named by an event declaration's `builder`. Signature:
+    //   (raw, Decl_, blob) -> [{ cluster_event_id, data }]
+    // where `data` is keyed by catalog field name and `Decl_.events` maps the
+    // native token to the canonical event id (validated at load).
+    static _EVENT_BUILDERS = {
+        // A YoLink remote's keypad: one report names a press TYPE and a BITMASK
+        // of the keys it applies to, and each set bit is its own canonical event.
+        //
+        // ★ THE KEY IS THE POSITION, NOT THE ENDPOINT. Matter models a multi-
+        // button remote as one endpoint per button, which cannot be expressed
+        // here: `SmartRemoter` is the type of every model YoLink sells, so a
+        // static definition would have to declare all eight and mint phantom
+        // services on a four-key fob. One Switch cluster whose NewPosition names
+        // the key says the same thing, works for any key count, and gives
+        // battery and signal one obvious place to live.
+        key_press: (Event_, Decl_) => {
+            const cluster_event_id = Decl_.events?.[Event_?.type];
+            const mask             = _num(Event_?.keyMask);
+            if (cluster_event_id == null || mask == null) return [];
+
+            // Bits above the declared key count belong to a model with more keys
+            // than this definition describes — see the WARN in _emitClusterEvents.
+            const keys  = Decl_.builder_arg?.key_count ?? 8;
+            const field = Decl_.builder_arg?.position_field ?? 'NewPosition';
+
+            const Emissions_ = [];
+            for (let bit = 0; bit < keys; bit++) {
+                if (mask & (1 << bit)) Emissions_.push({ cluster_event_id, data: { [field]: bit + 1 } });
+            }
+            return Emissions_;
+        },
+    };
+
     constructor(app, config = {}) {
         super();
         this.app      = app;
@@ -322,11 +369,19 @@ export class YoLink extends ProtocolAdapter {
         // synthesized signal cluster is backfilled immediately (see _backfillRssi).
         this._LAST_RSSI = new Map();
         // yolink_type -> { endpoints:[{ endpoint_id, endpoint_type_id,
-        //   attrs:[{ source_field, cluster_id, attribute_id, transform, transform_arg }] }],
+        //   attrs:[{ source_field, cluster_id, attribute_id, transform, transform_arg }],
+        //   events:[{ cluster_id, source_field, report_events, builder, events, builder_arg }] }],
         //   commands: Map<"cluster command", { method, params, param_builder, echo }> }.
         // The declarative successor to the old hardcoded _DEVICE_MAP; built once
         // at connect() by _loadCatalog from the per-type files in data/yolink/types.
         this._MODEL = new Map();
+        // `${deviceId}.${endpoint_id}.${cluster_id}` -> the id of the last report
+        // whose cluster events we emitted. YoLink resends the WHOLE state blob
+        // every time, so the same press object rides along on later reports; this
+        // is what stops one press being announced twice. Keyed on the REPORT
+        // (reportAt), never on the event's content — two presses of the same key
+        // are byte-identical and both must fire.
+        this._LAST_REPORTS = new Map();
         // deviceIds with a proof-of-life re-sync in flight (see _restoreIfOffline).
         this._RESTORE_PENDING = new Set();
     }
@@ -583,6 +638,10 @@ export class YoLink extends ProtocolAdapter {
 
         this._restoreIfOffline(deviceId);
         this._emitState(deviceId, msg.data);
+        // The device's own report timestamp is the report's identity: it is
+        // stable across a re-delivery, where the envelope's msgid is not.
+        this._emitClusterEvents(deviceId, msg.data, msg.event,
+            msg.data?.reportAt ?? msg.msgid ?? null);
     }
 
     /**
@@ -682,6 +741,7 @@ export class YoLink extends ProtocolAdapter {
                     endpoint_id:      Ep_.endpoint_id,
                     endpoint_type_id: Ep_.endpoint_type_id,
                     features:         this._featureMaps(type, Ep_),
+                    events:           this._eventDecls(type, Ep_),
                     attrs: (Ep_.attributes ?? []).map(A_ => {
                         if (!Dict.ATTRIBUTE_DICT?.[this.protocol]?.[A_.cluster_id]?.[A_.attribute_id]) {
                             warn(`${type}.${Ep_.endpoint_id}: unknown attribute ${A_.cluster_id}.${A_.attribute_id}`);
@@ -724,6 +784,49 @@ export class YoLink extends ProtocolAdapter {
 
         this._MODEL = MODEL;
         log(this.app, 'INFO', 'YoLink.catalog', `Loaded device definitions for ${MODEL.size} type(s)`);
+    }
+
+    /**
+     * An endpoint's CLUSTER EVENT declarations, validated against the catalog.
+     *
+     * Each declaration says which native field carries a happening
+     * (`source_field`), which canonical cluster it belongs to, which report
+     * names deliver it (`report_events`), and how to turn one payload into
+     * canonical events (`builder` + `events` + `builder_arg`).
+     *
+     * ★ THE CANONICAL EVENT IDS LIVE HERE, NOT IN THE BUILDER, so they can be
+     * checked against cluster_event_dict as they load — the same rule the
+     * attribute side follows for cluster/attribute ids. A builder holds only
+     * what is specific to a wire SHAPE.
+     *
+     * @returns {object[]} [{ cluster_id, source_field, report_events, builder,
+     *                        events, builder_arg }]
+     */
+    _eventDecls(type, Ep_) {
+        const Dict = this.app.Dictionaries;
+        const warn = (msg) => log(this.app, 'WARN', 'YoLink.catalog', msg);
+
+        return (Ep_.events ?? []).map(Ev_ => {
+            if (!YoLink._EVENT_BUILDERS[Ev_.builder]) {
+                warn(`${type}.${Ep_.endpoint_id}: unknown event builder '${Ev_.builder}'`);
+            }
+            for (const [token, event_id] of Object.entries(Ev_.events ?? {})) {
+                if (!Dict.CLUSTER_EVENT_DICT?.[this.protocol]?.[Ev_.cluster_id]?.[event_id]) {
+                    warn(`${type}.${Ep_.endpoint_id}: '${token}' names unknown event ${Ev_.cluster_id}.${event_id}`);
+                }
+            }
+            if (!(Ev_.report_events ?? []).length) {
+                warn(`${type}.${Ep_.endpoint_id}: event on cluster ${Ev_.cluster_id} names no report_events — it can never fire`);
+            }
+            return {
+                cluster_id:    Ev_.cluster_id,
+                source_field:  Ev_.source_field,
+                report_events: Ev_.report_events ?? [],
+                builder:       Ev_.builder,
+                events:        Ev_.events ?? {},
+                builder_arg:   Ev_.builder_arg ?? null,
+            };
+        });
     }
 
     /**
@@ -891,6 +994,94 @@ export class YoLink extends ProtocolAdapter {
         }
     }
 
+    /**
+     * Turn a LIVE report into canonical cluster events — a thing the device DID.
+     *
+     * ★★ ONLY FROM AN MQTT REPORT, never from getState or a command reply. A
+     * poll is not a happening, and YoLink's getState answers with the LAST
+     * reported state — which holds the last press for ever. Reading events off
+     * it would announce a press at every sync and once more on every reboot.
+     * That is also why this is not part of _emitState: that path is shared with
+     * the command echo, and it exists to diff VALUES.
+     *
+     * ★ TWO GUARDS, ANSWERING TWO DIFFERENT QUESTIONS.
+     *   · `report_events` — is this KIND of report a press? The blob carries the
+     *     last event whatever prompted the report, so a battery heartbeat would
+     *     otherwise re-announce it. Fail-CLOSED: a report name we do not know is
+     *     ignored and logged with the name, so a wrong guess costs a press that
+     *     did not fire (visible, one line of JSON to fix) rather than a routine
+     *     that ran at 3am because a fob mentioned a button nobody touched.
+     *   · `report_id` — is this the SAME report arriving twice? Keyed on the
+     *     report, never on the event's content: two presses of one key are
+     *     byte-identical and both must fire.
+     *
+     * @param {string} deviceId
+     * @param {object} data         - the report's `data` blob
+     * @param {string} report_event - the report's event name, e.g. "SmartRemoter.Report"
+     * @param {string} report_id    - what identifies this report; null disables the dedup
+     */
+    _emitClusterEvents(deviceId, data, report_event, report_id) {
+        const Device = this._DEVICES.get(deviceId);
+        const model  = Device && this._MODEL.get(Device.type);
+        if (!model || data == null) return;
+
+        for (const ep of model.endpoints) {
+            for (const Decl_ of ep.events ?? []) {
+                const raw = this._resolveField(data, Decl_.source_field);
+                if (raw == null) continue;                  // no happening in this report
+
+                if (!Decl_.report_events.includes(report_event)) {
+                    log(this.app, 'WARN', 'YoLink.event',
+                        `${Device.type} report '${report_event}' carries ${Decl_.source_field} but is not a declared press report — ignoring. `
+                        + `Add it to report_events in ${Device.type}.json if this is how presses arrive.`);
+                    continue;
+                }
+
+                const guard = `${deviceId}.${ep.endpoint_id}.${Decl_.cluster_id}`;
+                if (report_id != null) {
+                    if (this._LAST_REPORTS.get(guard) === report_id) continue;   // already announced
+                    this._LAST_REPORTS.set(guard, report_id);
+                }
+
+                const build = YoLink._EVENT_BUILDERS[Decl_.builder];
+                const Emissions_ = build ? (build(raw, Decl_, data) ?? []) : [];
+                if (!Emissions_.length) {
+                    log(this.app, 'WARN', 'YoLink.event',
+                        `${Device.type} ${Decl_.source_field} produced no event: ${JSON.stringify(raw)}`);
+                    continue;
+                }
+
+                const cluster_cid = buildId(
+                    this.Fabric.fabric_cid, deviceId, ep.endpoint_id, Decl_.cluster_id);
+
+                for (const E_ of Emissions_) {
+                    const Resolved = this._resolveEventPayload(
+                        Decl_.cluster_id, E_.cluster_event_id, E_.data);
+                    log(this.app, 'DEBUG', 'YoLink.event',
+                        `${report_event} -> ${Resolved.event_name ?? E_.cluster_event_id} `
+                        + `${JSON.stringify(E_.data)} on ${cluster_cid}`);
+                    this.dispatchEvent({
+                        event:            'node_event',
+                        // ⚠ cluster_cid is the ADDRESS; the event's identity rides
+                        // in the payload. A cid's sixth segment is the attribute
+                        // slot, so `...59.1` is equally CurrentPosition and
+                        // InitialPress. Same rule as Matter.normalizeEvent.
+                        event_cid:        buildId(cluster_cid, E_.cluster_event_id),
+                        event_data:       E_.data,
+                        cluster_cid,
+                        cluster_event_id: E_.cluster_event_id,
+                        event_name:       Resolved.event_name,
+                        fields:           Resolved.fields,
+                        // Which report this came from. Not per-event: two keys
+                        // pressed at once arrive in one report and honestly
+                        // share it.
+                        sequence:         report_id,
+                    });
+                }
+            }
+        }
+    }
+
     // ========================================================================
     // PROTOCOL ADAPTER - SYNC INTERFACE
     // ========================================================================
@@ -1009,6 +1200,25 @@ export class YoLink extends ProtocolAdapter {
             // Prime the change-detection baseline so the first live report after
             // sync doesn't re-emit these already-known values.
             this._LAST_VALUES.set(`${node_id}.${endpoint_id}.${attr.cluster_id}.${attr.attribute_id}`, attr.value);
+        }
+
+        // A cluster an EVENT happens on, with no attribute of its own. The
+        // declared-topology rule again, one level up: a fob's Switch cluster
+        // holds no readable value, and if it is not indexed here the press has
+        // no home — processAttributeChange's "cluster not found" for the
+        // attribute path, and for events something quieter and worse, since the
+        // watch event picker offers only the clusters an endpoint actually has.
+        for (const Decl_ of this._MODEL.get(Device.type)?.endpoints
+                .find(e => e.endpoint_id === endpoint_id)?.events ?? []) {
+            if (!byCluster.has(Decl_.cluster_id)) byCluster.set(Decl_.cluster_id, new Map());
+            // Prime the report guard from the state we just read, so the press
+            // this blob already describes is not re-announced if the cloud
+            // repeats it. Events are never emitted from a read — see
+            // _emitClusterEvents — so this only ever suppresses a duplicate.
+            const report_id = state?.reportAt ?? null;
+            if (report_id != null) {
+                this._LAST_REPORTS.set(`${node_id}.${endpoint_id}.${Decl_.cluster_id}`, report_id);
+            }
         }
 
         const cluster_list = [];

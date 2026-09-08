@@ -130,6 +130,69 @@ export class ProtocolAdapter {
         }
     }
 
+    /**
+     * The camelCase spelling of a catalog name ("NewPosition" -> "newPosition").
+     * Wire payloads use it; the dictionaries store the PascalCase original.
+     *
+     * @param {string} name
+     * @returns {string}
+     */
+    _camelKey(name) {
+        return name.charAt(0).toLowerCase() + name.slice(1);
+    }
+
+    /**
+     * Name a cluster event and its payload from the catalog — the shape
+     * `dispatchEvent`'s node_event case carries and `Event.onClusterEvent`
+     * consumes. Concrete here because it reads nothing but the dictionaries: a
+     * lock's LockOperation and a fob's InitialPress are resolved by the same
+     * three lookups, and the one place they happen is this one.
+     *
+     * `data` is keyed by field name in EITHER spelling — the catalog's
+     * ("NewPosition") or the camelCase a wire payload uses ("newPosition") —
+     * because an adapter that synthesizes a payload has no reason to adopt
+     * another protocol's casing to be understood here.
+     *
+     * @param {number} cluster_id
+     * @param {number} event_id
+     * @param {object} data - payload keyed by field name
+     * @returns {{event_name: string|null, fields: object[]}}
+     */
+    _resolveEventPayload(cluster_id, event_id, data) {
+        const Dict   = this.app.Dictionaries;
+        const Event_ = Dict?.CLUSTER_EVENT_DICT?.[this.protocol]?.[cluster_id]?.[event_id];
+        const Fields = Dict?.CLUSTER_EVENT_FIELD_DICT?.[this.protocol]?.[cluster_id]?.[event_id] ?? {};
+        const Values = Dict?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id] ?? {};
+
+        const fields = [];
+        // Declared order, not payload order: field_id IS the spec's ordering, and
+        // it is what makes two devices' rows of the same event line up.
+        for (const field_id of Object.keys(Fields).sort((a, b) => a - b)) {
+            const Field_ = Fields[field_id];
+            const Data_  = data ?? {};
+            const key    = (Field_.name in Data_) ? Field_.name : this._camelKey(Field_.name);
+            if (!(key in Data_)) continue;   // optional field the device omitted
+
+            const value = Data_[key];
+            // ⚠ ONLY A SCALAR GETS A NAME. A dictionary lookup coerces its key to
+            // a string, so a LIST field like NetworkFaultChange's `[1]` would
+            // silently resolve as if it were the scalar 1 — right by accident for
+            // one element, and quietly nameless for two. Struct fields (a lock's
+            // CredentialStruct) have no enum row at all. Both keep their raw
+            // value and simply go undisplayed, which is honest; guessing at a
+            // name for a shape the catalog does not describe is not.
+            const scalar  = typeof value === 'number' || typeof value === 'string';
+            const display = scalar ? (Values?.[Field_.type]?.[value]?.name ?? null) : null;
+            // field_id travels with the field, because it is how a watch source
+            // addresses one: names in this catalog are not stable enough to key
+            // on (`FrontEsceutcheonRemoved`), and the array index is not the id —
+            // an optional field the device omitted is skipped above.
+            fields.push({ field_id: Number(field_id), name: Field_.name, type: Field_.type, value, display });
+        }
+
+        return { event_name: Event_?.name ?? null, fields };
+    }
+
     // ========================================================================
     // TELEMETRY POLLING (concrete — no-op default)
     // ========================================================================
