@@ -4,8 +4,8 @@
 // ============================================================================
 // BACKPRESSURE
 // ============================================================================
-// The one rule for "is this socket still keeping up", shared by both WebSocket
-// transports (ClientConnector and PwaServer).
+// The one rule for "is this socket still keeping up", used by SocketHub on
+// behalf of both WebSocket transports (ClientConnector and PwaServer).
 //
 // ★★ AN OPEN SOCKET IS NOT A DRAINING ONE. Both broadcasters checked
 // readyState === OPEN and sent, which is true of a socket whose peer has
@@ -42,7 +42,7 @@ export function isBackedUp(app, ws, who) {
     if ((ws.bufferedAmount ?? 0) <= MAX_BUFFERED_BYTES) return false;
 
     log(app, 'WARN', who,
-        `Client ${ws.clientId ?? '(pwa)'} is ${Math.round(ws.bufferedAmount / 1024)}KB behind — ` +
+        `Client ${ws.clientId} is ${Math.round(ws.bufferedAmount / 1024)}KB behind — ` +
         `dropping it rather than buffering more`);
     ws.terminate();   // emits 'close' → the owner's handler removes it
     return true;

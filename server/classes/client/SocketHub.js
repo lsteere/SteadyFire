@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// SOCKET HUB
+// ============================================================================
+// Everything a WebSocket transport does that has nothing to do with HOW it got
+// its socket: track connections, reclaim dead ones, hand inbound requests to
+// Commands.handle, and fan events out to everyone still keeping up.
+//
+// Two transports extend it. ClientConnector (config.port, plain ws or wss when
+// certs are configured) is what the Vite dev server's browser connects to;
+// PwaServer (config.pwaPort) serves the built client and takes the socket back
+// on the same origin, which is every real client in production. Both are live
+// at once, which is exactly why this file exists.
+//
+// ★★ THEY WERE THE SAME CLASS WRITTEN TWICE, AND THEY HAD DRIFTED — with
+// production on the worse half of every difference:
+//
+//   • A message missing `id` or `command` got INVALID_REQUEST on 8080 and
+//     SILENCE on 8443. A malformed request from a stale tab simply never
+//     answered, and the client's pending promise sat there until its timeout.
+//   • A failed command answered `ERRORS.INTERNAL_ERROR` on 8080 and the bare
+//     string 'COMMAND_FAILED' on 8443 — bypassing the ERRORS registry, so the
+//     same failure had two codes depending on which port heard it.
+//   • ClientConnector honoured `isReported(error)` and PwaServer did not, so
+//     production logged every already-diagnosed failure a second time, in
+//     vaguer terms, under a different category.
+//   • The heartbeat was `unref`d on one and not the other, and its 30s cadence
+//     was a named constant in one file and a literal in the other, under a
+//     comment reading "Matches ClientConnector" — which is a comment asking a
+//     human to keep two numbers equal.
+//   • ClientConnector never kept a reference to the https server it created, so
+//     stop() closed the WebSocketServer and left the listener bound.
+//
+// None of those were decisions. Each one is now answered once, here, and the
+// answer is the better of the two in every case.
+//
+// ★ WHAT SUBCLASSES STILL OWN: creating and binding their own server, and
+// anything that is not a socket (PwaServer also serves files). A subclass calls
+// _serve() once it has a WebSocketServer, and stop() does the rest.
+// ============================================================================
+
+import { ERRORS, buildSuccess, buildError, buildProgress, buildEvent }
+                                    from '../../../shared/Shared.js';
+import { log, isReported }          from '../../../shared/Utils.js';
+import { isBackedUp }               from './Backpressure.js';
+
+// Ping cadence for the client heartbeat. One missed pong terminates, so a dead
+// socket is reclaimed within two rounds. The client reasons about this number
+// too (useWebSocket's LONG_HIDE_MS: "the server's heartbeat has almost
+// certainly killed the socket"), which is the other reason it is stated once.
+const HEARTBEAT_MS = 30_000;
+
+export class SocketHub {
+    /**
+     * @param {object} app
+     * @param {string} label  log category, and how this transport names itself
+     */
+    constructor(app, label) {
+        this.app   = app;
+        this.label = label;
+
+        this._Wss               = null;
+        this._Http              = null;   // null when the ws server binds its own port
+        this._clients           = new Set();
+        this._clientIdCounter   = 0;
+        this._heartbeatInterval = null;
+    }
+
+    // ========================================================================
+    // LIFECYCLE
+    // ========================================================================
+
+    /**
+     * Take ownership of a bound WebSocketServer: accept its connections and
+     * start reclaiming dead ones. Called by a subclass's start() once its
+     * server is listening.
+     *
+     * @param {WebSocketServer} Wss
+     * @param {http.Server|https.Server} [Http]  the HTTP server Wss rides on,
+     *        when there is one — so stop() can close the LISTENER too and not
+     *        just the socket layer above it.
+     */
+    _serve(Wss, Http = null) {
+        this._Wss  = Wss;
+        this._Http = Http;
+
+        Wss.on('connection', (ws) => this._accept(ws));
+
+        this._heartbeatInterval = setInterval(() => this._heartbeat(), HEARTBEAT_MS);
+        // Never the reason a shutting-down server lingers.
+        this._heartbeatInterval.unref?.();
+    }
+
+    /** Close every client, then the socket server, then the listener under it. */
+    async stop() {
+        if (this._heartbeatInterval) {
+            clearInterval(this._heartbeatInterval);
+            this._heartbeatInterval = null;
+        }
+
+        for (const ws of this._clients) {
+            if (ws.readyState === ws.OPEN) ws.close(1000, 'Server shutting down');
+        }
+        this._clients.clear();
+
+        if (this._Wss) {
+            await new Promise(resolve => this._Wss.close(resolve));
+            this._Wss = null;
+        }
+        if (this._Http) {
+            await new Promise(resolve => this._Http.close(resolve));
+            this._Http = null;
+        }
+    }
+
+    // ========================================================================
+    // CONNECTIONS
+    // ========================================================================
+
+    _accept(ws) {
+        ws.clientId = `${this.label}-${++this._clientIdCounter}-${Date.now()}`;
+        ws.isAlive  = true;
+
+        this._clients.add(ws);
+        log(this.app, 'INFO', this.label, `Connected: ${ws.clientId}`);
+
+        ws.on('pong',    ()     => { ws.isAlive = true; });
+        ws.on('message', (data) => this._onMessage(ws, data));
+        ws.on('close',   ()     => {
+            this._clients.delete(ws);
+            log(this.app, 'INFO', this.label, `Disconnected: ${ws.clientId}`);
+        });
+        ws.on('error', (error) => {
+            log(this.app, 'ERROR', this.label, `Error (${ws.clientId})`, error);
+        });
+    }
+
+    /**
+     * Ping every client; terminate any that did not pong since the last round.
+     * The only thing that reclaims a socket whose peer vanished without closing
+     * — a phone that backgrounds mid-session never sends a CLOSE frame, and
+     * until it is reclaimed every broadcast is written into its buffer.
+     */
+    _heartbeat() {
+        for (const ws of this._clients) {
+            if (!ws.isAlive) {
+                log(this.app, 'INFO', this.label, `Terminating unresponsive client: ${ws.clientId}`);
+                ws.terminate();          // emits 'close' → removed from _clients
+                continue;
+            }
+            ws.isAlive = false;
+            ws.ping();
+        }
+    }
+
+    getClientCount() {
+        return this._clients.size;
+    }
+
+    // ========================================================================
+    // MESSAGE ROUTING
+    // ========================================================================
+    // Every inbound client message is a REQUEST: { id, command, params, token }
+
+    _onMessage(ws, data) {
+        let message;
+        try {
+            message = JSON.parse(data.toString());
+        } catch (error) {
+            this._send(ws, buildError(null, ERRORS.INVALID_REQUEST, error.message));
+            return;
+        }
+        this._dispatch(ws, message);
+    }
+
+    async _dispatch(ws, message) {
+        const { id, command, params } = message;
+
+        if (!id || !command) {
+            this._send(ws, buildError(null, ERRORS.INVALID_REQUEST,
+                'Messages must include id and command'));
+            return;
+        }
+
+        // system.ping is a 10s transport liveness probe — suppress it from the
+        // debug log or it drowns everything else.
+        if (command !== 'system.ping') {
+            log(this.app, 'DEBUG', this.label, `${ws.clientId}: ${command}`);
+        }
+
+        try {
+            const data = await this.app.Commands.handle(
+                command, params || {},
+                message.token,
+                (text) => this._send(ws, buildProgress(id, text))
+            );
+            this._send(ws, buildSuccess(id, data ?? {}));
+        } catch (error) {
+            // A layer with real context (which device, which command) already
+            // logged this one — repeating it here reports a single failure
+            // twice, in vaguer terms. The client is still told either way.
+            if (!isReported(error)) {
+                const level = error.code === ERRORS.FORBIDDEN ? 'WARN' : 'ERROR';
+                log(this.app, level, this.label, `Command error (${command})`, error);
+            }
+            this._send(ws, buildError(id, error.code || ERRORS.INTERNAL_ERROR, error.message));
+        }
+    }
+
+    // ========================================================================
+    // SENDING
+    // ========================================================================
+
+    _send(ws, message) {
+        if (ws.readyState === ws.OPEN) {
+            ws.send(JSON.stringify(message));
+        }
+    }
+
+    /** Fan a domain event out to every client still keeping up. */
+    broadcastEvent(event, data = {}) {
+        const message = JSON.stringify(buildEvent(event, data));
+        for (const ws of this._clients) {
+            if (ws.readyState !== ws.OPEN) continue;
+            // A socket whose peer stopped reading stays OPEN for minutes while
+            // ws buffers everything we write to it. See Backpressure.js.
+            if (isBackedUp(this.app, ws, this.label)) continue;
+            ws.send(message);
+        }
+    }
+}

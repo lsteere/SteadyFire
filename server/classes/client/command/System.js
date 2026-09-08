@@ -108,7 +108,13 @@ export function systemHandlers(app) {
                 server:           'running',
                 matterServer:     Server_Info,
                 matterConnected:  app.Matter?.isConnected()             || false,
-                connectedClients: app.Client?.getClientCount()          || 0,
+                // BOTH transports, or the number is 0 on every production
+                // install: real clients arrive on PwaServer (the origin the app
+                // was served from) and only a Vite dev browser lands on
+                // ClientConnector. Asking one of the two dates from when they
+                // were separate classes that happened to share a method name.
+                connectedClients: (app.Client?.getClientCount() ?? 0)
+                                + (app.Pwa?.getClientCount()    ?? 0),
                 deviceCount:      app.DeviceService?.getEndpointCount() || 0,
                 fabricId:         app.Matter?.getFabricId()             || null,
                 // Ordered live-health states for the Server Config status strip.
