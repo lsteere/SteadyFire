@@ -660,7 +660,7 @@ export class AutoName {
                 return how ? `Tell Someone by ${how}` : 'Tell Someone';
             }
             case 'set_mode':
-                return `Change mode: ${await this._modeName(parseJsonObject(action.params).mode_cid)}`;
+                return `Change mode: ${await this._modeName(action.target_cid)}`;
             case 'clear_mode':
                 return 'Clear active mode';
             default:

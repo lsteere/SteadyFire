@@ -428,6 +428,16 @@ export const CID_REFERENCES = Object.freeze([
     // and Watch.flagDanglingByNode set is_dangling at the moment of removal; these
     // entries are what catches a row that missed that moment (or was written
     // afterwards) — an action aimed at nothing must never quietly try to run.
+    //
+    // ⚠ THE 'mode' ARM WAS DEAD FOR THIS ENTRY'S WHOLE LIFE. A Change Mode step
+    // kept its mode in `params` as {"mode_cid":…} and left target_cid NULL, so
+    // nothing ever wrote the target this line already said it accepted — and
+    // deleting a mode left every routine that switched into it pointing at a
+    // record that was gone, with no flag and nothing in the Broken inventory.
+    // auditCidCoverage could not catch it either: it finds cid columns by NAME,
+    // and a cid inside a JSON blob has none. Migration 2091 moved it here. The
+    // rule it now follows was already written above — this is the same leak, and
+    // the same fix, as watch_mod's `value` array (see that entry).
     { table: 'routine_action', column: 'target_cid',
       keys: ['routine_cid', 'execution_order'],
       policy: 'flag', accepts: ['endpoint', 'group', 'mode'],

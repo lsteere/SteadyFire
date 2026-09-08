@@ -1213,11 +1213,15 @@ export class Routine {
 
     /**
      * Activate a mode (deactivates all others — enforced by Mode service).
-     * params JSON: { "mode_cid": "mode.3" }
+     *
+     * The mode is `target_cid` — the same column every other action names its
+     * subject in. It used to live in params as {"mode_cid":…}, where the cid
+     * reference registry could not see it and so never flagged a step pointing
+     * at a deleted mode (migration 2091).
      */
     async _executeSetMode(action, context) {
-        const { mode_cid } = this._parseParams(action, 'set_mode');
-        if (!mode_cid) throw new Error(`set_mode action requires mode_cid in params`);
+        const mode_cid = action.target_cid;
+        if (!mode_cid) throw new Error(`set_mode action requires a target mode`);
 
         if (context.dry_run) {
             log(this.app, 'INFO', 'Routine', `[DRY RUN] Would set mode ${mode_cid}`);

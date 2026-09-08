@@ -221,9 +221,8 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             return t('routineedit.summary_notify', { channel, audience });
         }
         case 'set_mode': {
-            const p = tryParse(action.params);
-            const target = (modes || []).find(m => m.mode_cid === p.mode_cid);
-            return t('routineedit.summary_set_mode', { name: target?.name ?? p.mode_cid ?? '?' });
+            const target = (modes || []).find(m => m.mode_cid === action.target_cid);
+            return t('routineedit.summary_set_mode', { name: target?.name ?? action.target_cid ?? '?' });
         }
         case 'clear_mode':
             return t('routineedit.summary_clear_mode');
@@ -802,7 +801,7 @@ export default function RoutineEditPage({
         // the stored type to 'set_mode' and carry the clear-ness in mode_cid.
         if (a.action_type === 'set_mode') {
             draft.action_type = 'set_mode';
-            draft.mode_cid    = tryParse(a.params).mode_cid ?? '';
+            draft.mode_cid    = a.target_cid ?? '';
         } else if (a.action_type === 'clear_mode') {
             draft.action_type = 'set_mode';
             draft.mode_cid    = CLEAR_MODE;
@@ -1346,11 +1345,13 @@ export default function RoutineEditPage({
             }
             case 'set_mode':
                 // "Clear active mode" sentinel forks to the clear_mode action type
-                // (no params); any real mode stores set_mode with its mode_cid.
+                // (no target); any real mode is the action's target_cid, the same
+                // column every other action names its subject in — and the only
+                // one the cid registry can police (migration 2091).
                 if (draft.mode_cid === CLEAR_MODE) {
                     action.action_type = 'clear_mode';
                 } else {
-                    action.params = JSON.stringify({ mode_cid: draft.mode_cid });
+                    action.target_cid = draft.mode_cid;
                 }
                 break;
         }
