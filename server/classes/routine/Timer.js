@@ -201,31 +201,18 @@ export class Timer {
             };
         }
 
-        const timer_cid = buildCid(ENTITY.TIMER);
-
-        const row = {
-            timer_cid,
+        const timer = await this._insert({
             timer_type:  'adhoc',
             target_cid,
             target_type,
             action,
             fire_at:     timer_data.fire_at ?? null,
-            status:      'active',
-        };
-
-        await this.app.Database.run(
-            `INSERT INTO timer (timer_cid, timer_type, target_cid, target_type, action, fire_at, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [row.timer_cid, row.timer_type, row.target_cid, row.target_type, row.action, row.fire_at, row.status]
-        );
-
-        this.TIMER_MAP[timer_cid] = { ...row };
-        this._ensureTick();
+        });
 
         log(this.app, 'INFO', 'Timer',
-            `Created ad-hoc timer ${timer_cid} — action=${action} target=${target_cid}`);
+            `Created ad-hoc timer ${timer.timer_cid} — action=${action} target=${target_cid}`);
 
-        return { success: true, timer: this.TIMER_MAP[timer_cid] };
+        return { success: true, timer };
     }
 
     /**
@@ -350,41 +337,25 @@ export class Timer {
     async armOverride(target_cid, duration_seconds, action) {
         // Re-arm: clear any existing active override on this target first so the
         // unique (target_cid) WHERE override+active index doesn't reject the insert.
-        const existing = Object.values(this.TIMER_MAP).find(
-            t => t.timer_type === 'override' && t.target_cid === target_cid && t.status === 'active'
-        );
+        const existing = this.getActiveOverride(target_cid);
         if (existing) await this._fullDelete(existing.timer_cid, existing, 'auto');
 
-        const timer_cid = buildCid(ENTITY.TIMER);
-        const fire_at   = new Date(Date.now() + Math.max(0, duration_seconds ?? 0) * 1000).toISOString();
-
-        const row = {
-            timer_cid,
+        const timer = await this._insert({
             timer_type:  'override',
             target_cid,
             target_type: 'cluster',
             action,
-            fire_at,
-            status:      'active',
-        };
-
-        await this.app.Database.run(
-            `INSERT INTO timer (timer_cid, timer_type, target_cid, target_type, action, fire_at, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [row.timer_cid, row.timer_type, row.target_cid, row.target_type, row.action, row.fire_at, row.status]
-        );
-
-        this.TIMER_MAP[timer_cid] = { ...row };
-        this._ensureTick();
-
-        log(this.app, 'INFO', 'Timer',
-            `Armed user override ${timer_cid} on ${target_cid} (${action}) for ${formatDurationHMS(duration_seconds ?? 0)}`);
-
-        this.app.broadcastEvent(EVENTS.TIMER_UPDATED, {
-            timer: this.projectForClient(this.TIMER_MAP[timer_cid]),
+            fire_at:     new Date(Date.now() + Math.max(0, duration_seconds ?? 0) * 1000).toISOString(),
         });
 
-        return this.TIMER_MAP[timer_cid];
+        log(this.app, 'INFO', 'Timer',
+            `Armed user override ${timer.timer_cid} on ${target_cid} (${action}) for ${formatDurationHMS(duration_seconds ?? 0)}`);
+
+        this.app.broadcastEvent(EVENTS.TIMER_UPDATED, {
+            timer: this.projectForClient(timer),
+        });
+
+        return timer;
     }
 
     /**
@@ -626,6 +597,38 @@ export class Timer {
         this.HOLD_MAP      = {};
         this.COUNTDOWN_MAP = {};
         log(this.app, 'INFO', 'Timer', 'Timer engine stopped');
+    }
+
+    // ========================================================================
+    // PRIVATE: PERSISTENCE
+    // ========================================================================
+
+    /**
+     * Write one timer row, index it, and make sure the tick is running.
+     *
+     * ★ The three steps go together or not at all. A row in the table that is
+     * not in TIMER_MAP is a timer nothing will fire until the next restart, and
+     * a map entry with no tick is one that never fires at all — which is why
+     * they were spelled out identically in both arming paths and why they are
+     * spelled out once now. `timer_cid` and `status` are minted here rather
+     * than passed in: a caller has no business inventing either.
+     *
+     * @param {object} Row  timer_type, target_cid, target_type, action, fire_at
+     * @returns {Promise<object>} the indexed timer
+     */
+    async _insert(Row) {
+        const timer = { timer_cid: buildCid(ENTITY.TIMER), ...Row, status: 'active' };
+
+        await this.app.Database.run(
+            `INSERT INTO timer (timer_cid, timer_type, target_cid, target_type, action, fire_at, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [timer.timer_cid, timer.timer_type, timer.target_cid, timer.target_type,
+             timer.action, timer.fire_at, timer.status]
+        );
+
+        this.TIMER_MAP[timer.timer_cid] = timer;
+        this._ensureTick();
+        return timer;
     }
 
     // ========================================================================

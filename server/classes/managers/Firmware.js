@@ -39,6 +39,7 @@
 // ============================================================================
 
 import { log, nameList, cidName } from '../../../shared/Utils.js';
+import { Periodic }              from '../Periodic.js';
 
 export class Firmware {
     // Slow on purpose. Firmware moves a few times a year per device, so a daily
@@ -53,7 +54,21 @@ export class Firmware {
 
     constructor(app) {
         this.App = app;
-        this._timer = null;
+
+        // The daily sweep. Periodic was factored out OF this loop — its header
+        // names Firmware as the shape it copied — and then Firmware kept its own
+        // copy anyway, which is how it ended up the one repeating pass in the
+        // server whose timer did not unref.
+        this._Sweep = new Periodic(app, {
+            name:            'Firmware sweep',
+            run:             () => this.sweep(),
+            default_seconds: Firmware.SWEEP_MS / 1000,
+            min_seconds:     Firmware.SWEEP_MS / 1000,
+        });
+
+        // The first sweep is a one-off delay, not a cadence: it waits for the
+        // house to finish coming up before the daily loop takes over.
+        this._firstTimer = null;
 
         // node_cid → { node_cid, name, protocol, version, version_string,
         //              available: { version, version_string, release_notes_url } }
@@ -78,20 +93,23 @@ export class Firmware {
 
     start() {
         this.stop();
-        this._timer = setTimeout(() => this._run(), Firmware.FIRST_SWEEP_MS);
+        this._firstTimer = setTimeout(() => {
+            this._firstTimer = null;
+            // Periodic re-arms only after a pass settles, so starting it with
+            // the first sweep IS the first sweep — there is no window in which
+            // two passes can overlap.
+            this._Sweep.start({ immediate: true });
+        }, Firmware.FIRST_SWEEP_MS);
+        this._firstTimer.unref?.();
+
         log(this.App, 'INFO', 'Firmware.start',
             `First firmware sweep in ${Math.round(Firmware.FIRST_SWEEP_MS / 60000)} min, then every ` +
             `${Math.round(Firmware.SWEEP_MS / 3600000)}h`);
     }
 
     stop() {
-        if (this._timer) { clearTimeout(this._timer); this._timer = null; }
-    }
-
-    async _run() {
-        try { await this.sweep(); }
-        catch (err) { log(this.App, 'WARN', 'Firmware._run', `Sweep failed: ${err.message}`); }
-        finally { this._timer = setTimeout(() => this._run(), Firmware.SWEEP_MS); }
+        this._Sweep.stop();
+        if (this._firstTimer) { clearTimeout(this._firstTimer); this._firstTimer = null; }
     }
 
     /**

@@ -106,13 +106,22 @@ export class SyncService {
         // times before being declared offline — this handles the common case where
         // the server boots faster than the devices (e.g. after a power outage).
         this._pendingVerification = new Map();
-        this._verificationTimer   = null;
-        // A pass pings every queued node serially, so it can outlive its own
-        // 30s interval. Without this, the next tick started a second pass over
-        // the same queue: both would spend an attempt on each node, so a node
-        // could exhaust VERIFY_MAX_ATTEMPTS in one interval and be declared
-        // offline after a single real round of probes.
-        this._verificationRunning = false;
+
+        // The retry loop. ★ A pass pings every queued node SERIALLY, so it can
+        // outlive its own 30s interval — and when this was a setInterval, the
+        // next tick started a second pass over the same queue: both spent an
+        // attempt on each node, so a node could exhaust VERIFY_MAX_ATTEMPTS in
+        // one interval and be declared offline after a single real round of
+        // probes. It carried a hand-written _verificationRunning re-entrancy
+        // guard for exactly that. Periodic re-arms only after a pass RETURNS,
+        // which makes the overlap structurally impossible instead of guarded
+        // against — the same reason the re-check below it already used Periodic.
+        this._Verify = new Periodic(App, {
+            name:            'Startup verification',
+            run:             () => this._runVerificationPass(),
+            default_seconds: VERIFY_INTERVAL_MS / 1000,
+            min_seconds:     VERIFY_INTERVAL_MS / 1000,
+        });
 
         // Periodic offline re-check. A pass is one live ping per offline node,
         // serially, so it can outlast its own cadence — Periodic re-arms only
@@ -465,35 +474,17 @@ export class SyncService {
 
         this._pendingVerification.set(node_cid, { node_id, Adapter, attempts });
 
-        // Start the retry timer only if it isn't already running.
-        if (!this._verificationTimer) {
-            this._verificationTimer = setInterval(
-                () => this._runVerificationPass(),
-                VERIFY_INTERVAL_MS
-            );
-        }
+        // Idempotent — a second call while armed is a no-op.
+        this._Verify.start();
     }
 
-    /**
-     * One retry pass over the pending verification queue.
-     * Called by _verificationTimer on each interval tick.
-     */
+    /** One retry pass over the pending verification queue. */
     async _runVerificationPass() {
-        if (this._verificationRunning) return;
         if (this._pendingVerification.size === 0) {
             this.stopVerification();
             return;
         }
-        this._verificationRunning = true;
-        try {
-            await this._verificationPassBody();
-        } finally {
-            this._verificationRunning = false;
-        }
-    }
 
-    /** _runVerificationPass's body — see there for why it is bracketed. */
-    async _verificationPassBody() {
         log(this.App, 'INFO', 'SyncService._runVerificationPass',
             `Retrying ${this._pendingVerification.size} unreachable node(s)...`);
 
@@ -554,10 +545,7 @@ export class SyncService {
      * Called when all nodes have been verified (pass or fail) and on shutdown.
      */
     stopVerification() {
-        if (this._verificationTimer) {
-            clearInterval(this._verificationTimer);
-            this._verificationTimer = null;
-        }
+        this._Verify.stop();
         this._pendingVerification.clear();
     }
 
