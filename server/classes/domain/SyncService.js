@@ -986,7 +986,7 @@ export class SyncService {
                 this.App.DeviceService.removeEndpointsByNode(Node.node_cid);
                 this.App.DeviceService.removeNode(Node.node_cid);
                 this.App.DeviceService.indexNode(Node);
-                await this._syncEndpoints(Adapter, Node);
+                await this._syncEndpoints(Adapter, Node, endpoint_list);
             } else {
                 this.App.DeviceService.indexNode(Node);
                 await this._indexEndpointsFromDatabase(Node);
@@ -1368,8 +1368,13 @@ export class SyncService {
     // ENDPOINT / CLUSTER SYNC
     // ========================================================================
 
-    async _syncEndpoints(Adapter, Node) {
-        const Endpoint_List = await Adapter.getEndpointList(Node.node_id);
+    // Endpoint_List is accepted rather than always fetched because the offline
+    // branch of _syncNode() has already read it — it has to, to decide between
+    // the adapter's cached topology and the DB fallback. Fetching again here
+    // walked the sync cache twice and logged every endpoint's type resolution
+    // twice for one sync.
+    async _syncEndpoints(Adapter, Node, Endpoint_List = null) {
+        Endpoint_List ??= await Adapter.getEndpointList(Node.node_id);
 
         // Detect whether this node is a bridge — an endpoint whose dict entry has
         // system_name 'Aggregator' indicates a bridge. Update DB and in-memory node if so.
