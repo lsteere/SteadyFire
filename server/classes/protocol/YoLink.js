@@ -382,6 +382,9 @@ export class YoLink extends ProtocolAdapter {
         // (reportAt), never on the event's content — two presses of the same key
         // are byte-identical and both must fire.
         this._LAST_REPORTS = new Map();
+        // `${type}.${report_event}` pairs already reported as carrying an event we
+        // are not declared to act on — so that stays one WARN, not one per report.
+        this._SEEN_REPORTS = new Set();
         // deviceIds with a proof-of-life re-sync in flight (see _restoreIfOffline).
         this._RESTORE_PENDING = new Set();
     }
@@ -1031,9 +1034,18 @@ export class YoLink extends ProtocolAdapter {
                 if (raw == null) continue;                  // no happening in this report
 
                 if (!Decl_.report_events.includes(report_event)) {
-                    log(this.app, 'WARN', 'YoLink.event',
+                    // ⚠ ONCE PER REPORT NAME, then DEBUG. Being ignored here is
+                    // the NORMAL case as well as the diagnostic one: a heartbeat
+                    // resends the whole blob, stale press and all, so a correctly
+                    // declared device still lands here several times a day. A
+                    // WARN that fires for a healthy device every few hours is a
+                    // WARN people learn to scroll past, and this one has to be
+                    // read the one time it means the declaration is wrong.
+                    const seen = `${Device.type}.${report_event}`;
+                    log(this.app, this._SEEN_REPORTS.has(seen) ? 'DEBUG' : 'WARN', 'YoLink.event',
                         `${Device.type} report '${report_event}' carries ${Decl_.source_field} but is not a declared press report — ignoring. `
                         + `Add it to report_events in ${Device.type}.json if this is how presses arrive.`);
+                    this._SEEN_REPORTS.add(seen);
                     continue;
                 }
 

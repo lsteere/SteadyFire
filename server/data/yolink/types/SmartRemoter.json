@@ -30,7 +30,7 @@
         {
           "cluster_id": 59,
           "source_field": "state.event",
-          "report_events": ["SmartRemoter.Report"],
+          "report_events": ["SmartRemoter.StatusChange"],
           "builder": "key_press",
           "events": {
             "Press": 1,
