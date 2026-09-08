@@ -33,8 +33,7 @@
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
-
-const _LOOKAHEAD_DAYS = 366;   // matches App.ScheduleAllow: resolve up to a year out
+import { startOfDay, addDays, clockLabel, LOOKAHEAD_DAYS } from '../../../shared/Day.js';
 
 export class CurveFollower {
     constructor(app) {
@@ -81,7 +80,7 @@ export class CurveFollower {
         this.ARMED.add(curve_cid);
 
         log(this.app, 'INFO', 'CurveFollower',
-            `Curve ${curve_cid} armed (next row ${this._label(next)}) - fires at ${fire_at}`);
+            `Curve ${curve_cid} armed (next row ${clockLabel(next)}) - fires at ${fire_at}`);
     }
 
     /** Cancel the armed countdown for a curve (edit/delete/unassign/pre-rearm). */
@@ -156,27 +155,12 @@ export class CurveFollower {
     /** Next occurrence of a single row's TimeSpec after `after`. */
     _nextRowTime(spec, after) {
         if (spec == null) return null;
-        const base = this._startOfDay(after);
-        for (let d = 0; d <= _LOOKAHEAD_DAYS; d++) {
-            const day = this._addDays(base, d);
+        const base = startOfDay(after);
+        for (let d = 0; d <= LOOKAHEAD_DAYS; d++) {
+            const day = addDays(base, d);
             const at  = this.app.Sun.resolveSpecToDate(spec, day);
             if (at && at > after) return at;
         }
         return null;
-    }
-
-    /** Human label for a fire instant ("21:30") — logs. */
-    _label(date) {
-        const hh = String(date.getHours()).padStart(2, '0');
-        const mm = String(date.getMinutes()).padStart(2, '0');
-        return `${hh}:${mm}`;
-    }
-
-    _startOfDay(d) {
-        return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
-    }
-
-    _addDays(d, n) {
-        return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 0, 0, 0, 0);
     }
 }

@@ -36,8 +36,8 @@
 
 import { log }    from '../../../shared/Utils.js';
 import { EVENTS } from '../../../shared/Shared.js';
-
-const _LOOKAHEAD_DAYS = 366;   // matches App.ScheduleAllow: resolve up to a year out
+import { parseSpec } from '../../../shared/TimeSpec.js';
+import { startOfDay, addDays, clockLabel, LOOKAHEAD_DAYS } from '../../../shared/Day.js';
 
 export class ScheduleDoEngine {
     constructor(app) {
@@ -165,7 +165,7 @@ export class ScheduleDoEngine {
             return;
         }
 
-        const label   = this._label(next.at);
+        const label   = clockLabel(next.at);
         const fire_at = this.app.Timer.startCountdown(
             this._key(source.source_cid),
             next.at,
@@ -194,7 +194,7 @@ export class ScheduleDoEngine {
         // A schedule source fires only on an inline clock moment. (A named Schedule
         // is a gating predicate, never a watch — App.ScheduleAllow.isActive.)
         if (source.time_spec) {
-            return this._nextMomentEdge(this._parseSpec(source.time_spec), new Date());
+            return this._nextMomentEdge(parseSpec(source.time_spec), new Date());
         }
         return null;
     }
@@ -221,10 +221,10 @@ export class ScheduleDoEngine {
         if (!spec) return null;
         const days    = Array.isArray(spec.days) ? spec.days : null;
         const special = spec.special_date?.name ? spec.special_date : null;
-        const base    = this._startOfDay(after);
+        const base    = startOfDay(after);
 
-        for (let d = 0; d <= _LOOKAHEAD_DAYS; d++) {
-            const day = this._addDays(base, d);
+        for (let d = 0; d <= LOOKAHEAD_DAYS; d++) {
+            const day = addDays(base, d);
 
             if (special) {
                 if (!this.app.Calendar?.matchesHolidayAnchor(
@@ -238,19 +238,6 @@ export class ScheduleDoEngine {
             if (at && at > after) return { at, kind: 'on' };
         }
         return null;
-    }
-
-    _parseSpec(time_spec) {
-        if (time_spec == null) return null;
-        if (typeof time_spec === 'object') return time_spec;
-        try { return JSON.parse(time_spec); } catch { return null; }
-    }
-
-    /** Human label for a fire instant ("21:30") — logs and the event log. */
-    _label(date) {
-        const hh = String(date.getHours()).padStart(2, '0');
-        const mm = String(date.getMinutes()).padStart(2, '0');
-        return `${hh}:${mm}`;
     }
 
     /**
@@ -283,13 +270,5 @@ export class ScheduleDoEngine {
                 `Schedule source ${source_cid} fire failed: ${error.message}`);
         }
         await this._armSource(watch, row);
-    }
-
-    _startOfDay(d) {
-        return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
-    }
-
-    _addDays(d, n) {
-        return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 0, 0, 0, 0);
     }
 }

@@ -40,6 +40,7 @@ import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { AutoName }   from './AutoName.js';
 import { DAYS }           from '../../../shared/Shared.js';
+import { startOfDay, addDays, LOOKAHEAD_DAYS } from '../../../shared/Day.js';
 
 // getDay() (0=Sun..6=Sat) -> the matching DAYS bit.
 const _DAY_BITS = [
@@ -47,9 +48,6 @@ const _DAY_BITS = [
     DAYS.THURSDAY, DAYS.FRIDAY, DAYS.SATURDAY,
 ];
 
-// Days to scan for the next edge. Must cover annual recurrences (a birthday or
-// a holiday-anchored segment fires once a year), so a full year plus slack.
-const _LOOKAHEAD_DAYS = 370;
 
 export class ScheduleAllow {
     constructor(App) {
@@ -73,9 +71,9 @@ export class ScheduleAllow {
         const segments = await this._loadSegments(schedule_allow_cid);
         if (segments.length === 0) return false;
 
-        const today = this._startOfDay(at);
+        const today = startOfDay(at);
         const intervals = [
-            ...this._dayIntervals(segments, this._addDays(today, -1)),
+            ...this._dayIntervals(segments, addDays(today, -1)),
             ...this._dayIntervals(segments, today),
         ];
         return intervals.some(i => at >= i.from && at < i.to);
@@ -128,9 +126,9 @@ export class ScheduleAllow {
         const segments = await this._loadSegments(schedule_allow_cid);
         if (segments.length === 0) return null;
 
-        const base = this._startOfDay(after);
-        for (let d = -1; d <= _LOOKAHEAD_DAYS; d++) {
-            const day = this._addDays(base, d);
+        const base = startOfDay(after);
+        for (let d = -1; d <= LOOKAHEAD_DAYS; d++) {
+            const day = addDays(base, d);
             let best = null;
 
             for (const interval of this._dayIntervals(segments, day)) {
@@ -155,9 +153,9 @@ export class ScheduleAllow {
         const now      = new Date();
         const segments = await this._loadSegments(schedule_allow_cid);
 
-        const today = this._startOfDay(now);
+        const today = startOfDay(now);
         const around = [
-            ...this._dayIntervals(segments, this._addDays(today, -1)),
+            ...this._dayIntervals(segments, addDays(today, -1)),
             ...this._dayIntervals(segments, today),
         ];
         const current = around.find(i => now >= i.from && now < i.to);
@@ -264,17 +262,17 @@ export class ScheduleAllow {
 
             const from = seg.start_spec
                 ? this.App.Sun.resolveSpecToDate(seg.start_spec, day)
-                : this._startOfDay(day);
+                : startOfDay(day);
             let to = seg.end_spec
                 ? this.App.Sun.resolveSpecToDate(seg.end_spec, day)
-                : this._addDays(day, 1);   // end of day = next midnight
+                : addDays(day, 1);   // end of day = next midnight
 
             if (!from || !to) {
                 log(this.App, 'WARN', 'Schedule',
                     `Segment window bound unresolvable (home location unset?) — occurrence skipped`);
                 continue;
             }
-            if (to <= from) to = this._addDays(to, 1);   // overnight wrap
+            if (to <= from) to = addDays(to, 1);   // overnight wrap
 
             out.push({ from, to, segment: seg });
         }
@@ -400,14 +398,5 @@ export class ScheduleAllow {
                 `Invalid JSON in schedule_allow_segment for ${schedule_allow_cid}: ${json}`);
             return null;
         }
-    }
-
-    _startOfDay(d) {
-        return new Date(d.getFullYear(), d.getMonth(), d.getDate());
-    }
-
-    _addDays(d, n) {
-        return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n,
-                        d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds());
     }
 }
