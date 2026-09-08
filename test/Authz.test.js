@@ -41,7 +41,7 @@ const GRANT_ROWS = [
 const CMD_ROWS = [
     { command: 'user.updateRole', capability: 'user.admin' },
     { command: 'node.getDetails', capability: 'dev.tools'  },
-    { command: 'node.get',        capability: 'read'       },
+    { command: 'device.getAll',   capability: 'read'       },
 ];
 
 // Minimal app: load() issues three queries and logs one line.
@@ -114,7 +114,7 @@ test('★ a dev command never reaches an admin — hiding the card is not the ga
     // ...and a dev still inherits everything below it, or the ladder is broken.
     assert.ok(authz.can('dev', 'node.getDetails'));
     assert.ok(authz.can('dev', 'user.updateRole'));
-    assert.ok(authz.can('dev', 'node.get'));
+    assert.ok(authz.can('dev', 'device.getAll'));
 });
 
 test('★ the machine identity is never grantable, by anyone', async () => {

@@ -239,7 +239,6 @@ export class SyncService {
             log(this.App, 'INFO', 'SyncService', `New fabric registered: ${Adapter.Fabric.fabric_cid}`);
         }
 
-//        await this.cleanupInfrastructureEndpoints();
         // A failed sync must not be followed by a verification pass. The two
         // failures are not the same kind: _syncNodes() failing means the ADAPTER
         // could not answer, which says nothing about any individual node, while
@@ -1496,12 +1495,6 @@ export class SyncService {
                 .map(row => row.code);
 
             this.App.DeviceService.indexCluster(Cluster);
-
-//            const stored_count = Cluster.getAttributeCount();
-//            log(this.App, 'DEBUG', 'SyncService._syncClusters',
-//                `Cluster: node=${Node.node_id} ep=${endpoint_id} cluster=${Cluster_Info.cluster_id} ` +
-//                `(${stored_count}/${raw_count} attributes stored)`
-//            );
         }
     }
 }

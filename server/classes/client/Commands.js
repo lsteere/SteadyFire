@@ -222,13 +222,4 @@ export class Commands {
 
         return result;
     }
-
-    /**
-     * Check if a command has a registered handler.
-     * @param {string} command
-     * @returns {boolean}
-     */
-    hasHandler(command) {
-        return !!this.handlers[command];
-    }
 }

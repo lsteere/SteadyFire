@@ -83,17 +83,6 @@ export class DeviceService {
     }
 
     /**
-     * Clear all flat indexes.
-     * Only use when resetting the entire server state; prefer clearIndexByFabric()
-     * for protocol-scoped syncs so other adapters' data is not disturbed.
-     */
-    clearIndex() {
-        this.NODES     = {};
-        this.ENDPOINTS = {};
-        this.CLUSTERS  = {};
-    }
-
-    /**
      * Remove all index entries that belong to a specific fabric.
      * Called by SyncService before a full sync for one adapter so that
      * other adapters' nodes/endpoints/clusters are not disturbed.
@@ -332,14 +321,6 @@ export class DeviceService {
      */
     getAllClusters() {
         return this.CLUSTERS;
-    }
-
-    /**
-     * Get the total number of indexed endpoints.
-     * @returns {number}
-     */
-    getClusterCount() {
-        return Object.keys(this.CLUSTERS).length;
     }
 
     // ========================================================================

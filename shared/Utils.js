@@ -790,16 +790,5 @@ export function isValidUuidv7(uuid) {
     return true;
 }
 
-/**
- * Capitalize the first character of a string.
- * Used to convert protocol names (e.g. 'matter') to PascalCase property names
- * (e.g. 'Matter') for dynamic adapter lookup on the app object.
- * @param {string} str
- * @returns {string}
- */
-// export function capitalizeFirst(str) {
-//     return str.charAt(0).toUpperCase() + str.slice(1);
-// }
-
 // Default export for convenience
 export default uuidv7;

@@ -44,12 +44,6 @@ export class Location {
         );
     }
 
-    async getChildren(parent_id) {
-        return await this.App.Database.all(
-            `SELECT * FROM location WHERE parent_id = ? ORDER BY name`, [parent_id]
-        );
-    }
-
     // A `labelForNode(node_cid)` lived here and answered cidName's location
     // question. It is gone on purpose: it read the location off the node's
     // representative device and handed it to everything on that node, so a

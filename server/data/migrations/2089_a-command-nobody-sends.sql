@@ -1,0 +1,24 @@
+-- ============================================================================
+-- 2089 — a command nobody sends                           (schema v2.89)
+-- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
+-- Auto-applied at startup by Migrator.js; do NOT wrap in BEGIN/COMMIT (the
+-- runner already applies each migration in a transaction). Restart to apply.
+-- ============================================================================
+
+-- `node.getAll` and `node.get` are gone. Nothing sent them: the client is
+-- device- and service-shaped (DEVICE_GET_ALL / ENDPOINT_GET_ALL), the console
+-- client they were written for no longer exists, and neither carried a manifest
+-- so the MCP bridge never advertised them either.
+--
+-- ★★ THE COST WAS NOT THE DEAD LINES, IT WAS THE STALE COPIES INSIDE THEM.
+-- Each handler open-coded its own primary_attrs and its own has_commands. Those
+-- rules had since moved to Device.buildPrimaryAttrs and (now) Device.hasCommands
+-- and grown up — a dict-driven primary cluster, the headline/identity split, the
+-- declared-vs-reported filter — while these two kept answering the way the
+-- product did years ago. Unreachable code that RESTATES a live rule is worse
+-- than unreachable code that does nothing: it reads as a second opinion.
+--
+-- Removing the handlers without removing these rows would leave Commands
+-- .auditPolicy() reporting stale policy at every boot, which is exactly the
+-- drift that audit exists to catch.
+DELETE FROM "authz_command" WHERE "command" IN ('node.getAll', 'node.get');

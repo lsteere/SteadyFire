@@ -102,12 +102,6 @@ export class Event {
         // Key:   `${cluster_cid}.${attribute_id}`
         // Value: { expected_value: string, resolve: fn, timer: Timeout }
         this._verifyWaiters = new Map();
-        // Which cluster events each cluster has ever ACTUALLY emitted, as
-        // `${cluster_cid}.${cluster_event_id}`. The catalog says what a device
-        // COULD send; this says what it has. Same idea as TelemetryLog.REPORTED
-        // and for the same reason — a device's declared surface and its real one
-        // are different things, and only the second one is evidence.
-        this.REPORTED_EVENTS = new Set();
         // Command marks — the endpoint-wide companion to the origin stamps above.
         // A stamp claims ONE attribute, the one the command declared; this records
         // that we commanded the ENDPOINT at all, so an undeclared change the same
@@ -296,39 +290,14 @@ export class Event {
     // by which they can be known.
 
     /**
-     * Load which cluster events have actually been seen, so "does this device do
-     * X" is answered from evidence rather than from the catalog's claims.
-     */
-    async loadReportedEvents() {
-        const rows = await this.app.Database.all(
-            `SELECT DISTINCT target_cid, metadata FROM event_log WHERE event_type = 'cluster_event'`, []);
-
-        for (const row of rows) {
-            let cluster_event_id = null;
-            try { cluster_event_id = JSON.parse(row.metadata ?? '{}').cluster_event_id; } catch { /* unparseable row */ }
-            if (cluster_event_id != null) this.REPORTED_EVENTS.add(`${row.target_cid}.${cluster_event_id}`);
-        }
-        log(this.app, 'INFO', 'Event',
-            `${this.REPORTED_EVENTS.size} cluster event(s) have been reported by devices`);
-    }
-
-    /** Has this cluster ever actually emitted this event? */
-    hasReportedEvent(cluster_cid, cluster_event_id) {
-        return this.REPORTED_EVENTS.has(`${cluster_cid}.${cluster_event_id}`);
-    }
-
-    /**
      * Handle one cluster event from an adapter.
      *
      * ★ THE ADAPTER HAS ALREADY NAMED IT. Everything protocol-shaped — matching
      * the payload to the catalog, turning enum numbers into names — happened at
      * the wire boundary, so nothing here knows what a Matter cluster is.
      *
-     * ★ WHY log_changes GATES THE ROW AND NOT THE OBSERVATION. Every event is
-     * recorded as reported; only an opted-in one is written to the audit log.
-     * The two answer different questions — "does this device do X" is worth
-     * knowing about a transport diagnostic we would never audit, and it is
-     * exactly the question that otherwise costs a trip to the device to answer.
+     * ★ log_changes GATES THE AUDIT ROW. Every cluster event is evaluated for
+     * watches; only an opted-in one is also written to the audit log.
      *
      * @param {object} Normalized  From the adapter: cluster_cid, cluster_event_id,
      *   event_name, fields[], sequence.
@@ -339,8 +308,6 @@ export class Event {
             log(this.app, 'WARN', 'Event.onClusterEvent', 'Cluster event with no address', Normalized);
             return;
         }
-
-        this.REPORTED_EVENTS.add(`${cluster_cid}.${cluster_event_id}`);
 
         // A field the catalog could not name keeps its raw value, and a raw value
         // may be a struct or a list — template coercion renders those as
@@ -674,36 +641,5 @@ export class Event {
             default:
                 log(this.app, 'WARN', 'Event', `Unhandled node event: ${event}`);
         }
-    }
-
-    // ========================================================================
-    // SCHEDULED EVENTS (Future)
-    // ========================================================================
-
-    /**
-     * Handle a time-based watch firing.
-     * Called by a future scheduler when a scheduled watch's time arrives.
-     *
-     * @param {string} watch_cid - Watch to fire
-     */
-    async scheduledEvent(watch_cid) {
-        // TODO: Build a minimal context and call watch.executeLinkedRoutines()
-        log(this.app, 'INFO', 'Event', `Scheduled watch: ${watch_cid}`);
-    }
-
-    // ========================================================================
-    // SUN EVENTS (Future)
-    // ========================================================================
-
-    /**
-     * Handle a sunrise or sunset event.
-     * Called by a future sun-position service.
-     *
-     * @param {string} event_type - 'sunrise' | 'sunset'
-     * @param {number} offset     - Minutes before (negative) or after the event
-     */
-    async sunEvent(event_type, offset = 0) {
-        // TODO: Map to matching watches and fire them
-        log(this.app, 'INFO', 'Event', `Sun event: ${event_type} offset=${offset}min`);
     }
 }

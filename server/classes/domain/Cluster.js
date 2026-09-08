@@ -108,15 +108,6 @@ export class Cluster {
     }
 
     /**
-     * Store the human-readable display string for an attribute.
-     * @param {number} attribute_id
-     * @param {string} display_name
-     */
-    setDisplayName(attribute_id, display_name) {
-        this._displayNames.set(attribute_id, display_name);
-    }
-
-    /**
      * Get the human-readable display string for an attribute.
      * Returns undefined if no display name has been stored.
      * @param {number} attribute_id
@@ -124,15 +115,6 @@ export class Cluster {
      */
     getDisplayName(attribute_id) {
         return this._displayNames.get(attribute_id);
-    }
-
-    /**
-     * Store the hot state value for an attribute.
-     * @param {number}      attribute_id
-     * @param {number|null} hot_value  — 1 = hot, 0 = cold, null = stateless
-     */
-    setHotValue(attribute_id, hot_value) {
-        this._hotValues.set(attribute_id, hot_value ?? null);
     }
 
     /**

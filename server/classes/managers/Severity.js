@@ -37,13 +37,7 @@
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
-import {
-    severityOf,
-    resolveResponse,
-    situationsForNode,
-    auditSituations,
-    levelOfResponse,
-} from '../../../shared/Severity.js';
+import { severityOf, auditSituations } from '../../../shared/Severity.js';
 
 export class Severity {
     constructor(App) {
@@ -79,11 +73,6 @@ export class Severity {
     // ACCESS
     // ========================================================================
 
-    /** The level a response carries — re-exported so callers need one import. */
-    levelOf(response) {
-        return levelOfResponse(response);
-    }
-
     /**
      * Resolve severity for the server's own decisions (how loudly to alert).
      * @param {string[]} situation_keys
@@ -92,36 +81,5 @@ export class Severity {
      */
     resolve(situation_keys, response) {
         return severityOf(situation_keys, response);
-    }
-
-    // ========================================================================
-    // SITUATION DETECTION
-    // ========================================================================
-
-    /**
-     * The response that applies to a node right now. Always routed through the
-     * shared resolver rather than reading node.importance directly, so per-mode
-     * response later changes one function body instead of every consumer.
-     *
-     * @param {object} node
-     * @returns {string} a RESPONSE value
-     */
-    responseOf(node) {
-        // mode_cid / overrides are passed as null until per-mode response lands;
-        // the resolver ignores them today. Threading the call through here now
-        // is the whole point — that feature then changes one function body in
-        // shared/Severity.js and nothing on this side.
-        return resolveResponse(node, null, null);
-    }
-
-    /**
-     * Convenience for the common server-side question: how bad is this node's
-     * current state? Used by the alert path to decide how loudly to speak.
-     *
-     * @param {object} node
-     * @returns {{level:number, situation_key:string|null}}
-     */
-    forNode(node) {
-        return this.resolve(situationsForNode(node), this.responseOf(node));
     }
 }

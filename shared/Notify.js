@@ -152,12 +152,6 @@ export function playArgsOf(params) {
         .filter(([k]) => /^[A-Z]/.test(k)));
 }
 
-/** The action's own fields — everything the protocol should never see. */
-export function actionFieldsOf(params) {
-    return Object.fromEntries(Object.entries(params ?? {})
-        .filter(([k]) => !/^[A-Z]/.test(k)));
-}
-
 /**
  * What stops this step from being saveable — a key, or null when it is fine.
  *

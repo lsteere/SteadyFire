@@ -34,7 +34,7 @@
 // ============================================================================
 
 import { COMMANDS, DAYS }               from '../../../shared/Shared.js';
-import { ENTITY, parseId, baseCid, nodeCidOf } from '../../../shared/cid.js';
+import { ENTITY, parseId, baseCid } from '../../../shared/cid.js';
 import { log, cidName, endpointIdentity, productIdentity, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';

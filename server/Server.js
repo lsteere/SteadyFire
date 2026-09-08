@@ -428,10 +428,6 @@ class AutoServer {
             // chip flags on those payloads.
             await this.TelemetryLog.load();
 
-            // Which cluster events devices have actually emitted. Same evidence
-            // question as the line above, asked of events instead of readings.
-            await this.Event.loadReportedEvents();
-
             // Restore active timers from DB. Runs before any client connects so
             // clients always see the correct timer state on first connection.
             await this.Timer.load();
@@ -559,12 +555,6 @@ class AutoServer {
             await this.Client.start();
 
             const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-            // Serve the built React app for all non-API routes
-//            app.use(express.static(path.join(__dirname, 'ui/dist')));
-//            app.get('*', (req, res) => {
-//                res.sendFile(path.join(__dirname, 'ui/dist/index.html'));
-//            });
 
             // Start the HTTP/WS server for the Progressive Web App
             this.Pwa = new PwaServer(this, {

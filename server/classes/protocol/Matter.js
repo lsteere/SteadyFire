@@ -470,10 +470,6 @@ export class Matter extends ProtocolAdapter {
                     this.Fabric.fabric_cid, node_id, endpoint_id, cluster_id, attribute_id, raw_value
                 );
 
-//                log(this.app, 'DEBUG', 'Matter.normalizeMessage',
-//                    `Normalized event_cid=${event_cid}`
-//                );
-
                 return {
                     event: message.event,
                     event_cid,
@@ -2576,25 +2572,6 @@ export class Matter extends ProtocolAdapter {
             }
         }
         return Array.from(endpoints).sort((a, b) => a - b);
-    }
-
-    /**
-     * Get endpoint type info for display purposes.
-     * Used by Command.js and the UI node listing command.
-     * Returns raw protocol IDs only — display name lookup belongs in the caller.
-     *
-     * @param {object} Node - Raw node object from getNodes()
-     * @param {number} endpoint_id
-     * @returns {object} { endpoint_id, endpoint_type_id, endpoint_type_revision }
-     */
-    getEndpointData(Node, endpoint_id) {
-        const Type_Info = this._parseEndpointType(Node, endpoint_id);
-
-        return {
-            endpoint_id,
-            endpoint_type_id:       Type_Info?.endpoint_type_id ?? null,
-            endpoint_type_revision: Type_Info?.revision         ?? null,
-        };
     }
 
     // ========================================================================

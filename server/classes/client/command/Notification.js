@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, requireSelfOrAdmin, annunciatorClusterCid } from './_shared.js';
-import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { buildCid, cidName } from '../../../../shared/Utils.js';
-import { ENTITY, parseId, TARGET } from '../../../../shared/cid.js';
-import { LEVEL } from '../../../../shared/Severity.js';
+import { requireParams, requireSelfOrAdmin, annunciatorClusterCid } from './_shared.js';
+import { COMMANDS } from '../../../../shared/Shared.js';
+import { cidName } from '../../../../shared/Utils.js';
+import { parseId, TARGET } from '../../../../shared/cid.js';
 
 // ============================================================================
 // NOTIFICATION HANDLERS

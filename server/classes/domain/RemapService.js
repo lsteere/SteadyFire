@@ -56,7 +56,6 @@
 // binds here. That is why a re-pair demands `can_remove_node` up front.
 
 import { log, isAutoName } from '../../../shared/Utils.js';
-import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, isProtocolCid, nodeCidOf } from '../../../shared/cid.js';
 import {
     CID_REFERENCES,
@@ -668,12 +667,6 @@ export class RemapService {
             log(this.App, 'DEBUG', 'RemapService', `Skipped ${table}.${column}: ${error.message}`);
             return 0;
         }
-    }
-
-    _substitute(cid, old_cid, new_cid) {
-        if (cid === old_cid) return new_cid;
-        if (cid.startsWith(old_cid + '.')) return new_cid + cid.slice(old_cid.length);
-        return cid;
     }
 
     /**
