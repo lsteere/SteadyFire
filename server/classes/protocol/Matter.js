@@ -2787,10 +2787,8 @@ export class Matter extends ProtocolAdapter {
     _cacheAndBuildNodeInfo(Raw_Node) {
         this._SYNC_CACHE.set(Raw_Node.node_id, Raw_Node);
 
-        return {
+        return this.nodeInfo({
             node_id:           Raw_Node.node_id,
-            protocol:          this.protocol,
-            fabric_id:         this.Fabric.fabric_id,
             vendor_name:       this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.VENDOR_NAME),
             vendor_id:         this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.VENDOR_ID),
             product_name:      this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.PRODUCT_NAME),
@@ -2801,8 +2799,8 @@ export class Matter extends ProtocolAdapter {
             hardware_id:       this._getHardwareId(Raw_Node),
             is_bridge:         Raw_Node.is_bridge ? 1 : 0,
             date_commissioned: Raw_Node.date_commissioned || null,
-            available:         Raw_Node.available ? 1 : 0
-        };
+            available:         Raw_Node.available ? 1 : 0,
+        });
     }
 
     // ========================================================================

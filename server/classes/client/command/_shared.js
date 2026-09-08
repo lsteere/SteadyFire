@@ -690,6 +690,50 @@ export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
 }
 
 /**
+ * WHAT AIMS AT THIS CID — the watches and routines a delete would leave
+ * pointing at nothing, named so a confirm dialog can show them.
+ *
+ * ★ EXACT OR PREFIX, and the caller must say which. A group cid is globally
+ * unique and names a target row exactly; a node cid names nothing directly —
+ * everything aims at a cluster or endpoint BELOW it, so the probe has to match
+ * the prefix or it reports a clean delete for a device three routines depend on.
+ * Two handlers each wrote the pair of queries out, one `=` apart, and a third
+ * writing them fresh has a coin-flip chance of picking the wrong one.
+ *
+ * ⚠ THIS IS THE "STILL POINTS AT IT" HALF ONLY. What a delete DESTROYS rather
+ * than dangles is a different question with a different answer — walk
+ * CID_REFERENCES for the delete/null_out policies (see NODE_REMOVE), never a
+ * hand-written table list, which was stale the day it was written.
+ *
+ * @param {object}  app
+ * @param {string}  cid
+ * @param {boolean} [prefix]  match everything below the cid as well as the cid
+ * @returns {Promise<{watches: object[], routines: object[]}>}
+ */
+export async function referencesTo(app, cid, prefix = false) {
+    const match = prefix ? 'LIKE ?' : '= ?';
+    const value = prefix ? `${cid}.%` : cid;
+
+    const [watchRows, routineRows] = await Promise.all([
+        app.Database.all(
+            `SELECT DISTINCT t.watch_cid, t.name
+             FROM watch t
+             JOIN watch_source ts ON ts.watch_cid = t.watch_cid
+             WHERE ts.target_cid ${match}`, [value]),
+        app.Database.all(
+            `SELECT DISTINCT r.routine_cid, r.name
+             FROM routine r
+             JOIN routine_action ra ON ra.routine_cid = r.routine_cid
+             WHERE ra.target_cid ${match}`, [value]),
+    ]);
+
+    return {
+        watches:  watchRows.map(r   => ({ watch_cid:   r.watch_cid,   name: r.name })),
+        routines: routineRows.map(r => ({ routine_cid: r.routine_cid, name: r.name })),
+    };
+}
+
+/**
  * HOW MANY ROUTINES A WATCH RUNS — as SQL, correlated to `watch t`.
  *
  * ★★ THE JOIN IS NOT OBVIOUS AND IT WAS WRITTEN TWICE. A run-list row's owner

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen } from './_shared.js';
+import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, referencesTo } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { CID_REFERENCES } from '../../storage/CidReferences.js';
 
@@ -315,24 +315,9 @@ export function nodeHandlers(app) {
 
             // Probe mode — return impacts without modifying anything
             if (!force) {
-                const watchRows = await app.Database.all(
-                    `SELECT DISTINCT t.watch_cid, t.name
-                     FROM watch t
-                     JOIN watch_source ts ON ts.watch_cid = t.watch_cid
-                     WHERE ts.target_cid LIKE ?`,
-                    [`${params.node_cid}.%`]
-                );
-
-                const routineRows = await app.Database.all(
-                    `SELECT DISTINCT r.routine_cid, r.name
-                     FROM routine r
-                     JOIN routine_action ra ON ra.routine_cid = r.routine_cid
-                     WHERE ra.target_cid LIKE ?`,
-                    [`${params.node_cid}.%`]
-                );
-
-                const watches = watchRows.map(r => ({ watch_cid: r.watch_cid, name: r.name }));
-                const routines = routineRows.map(r => ({ routine_cid: r.routine_cid, name: r.name }));
+                // Prefix: nothing aims at a node cid directly — every watch and
+                // routine names a cluster or endpoint BELOW it.
+                const { watches, routines } = await referencesTo(app, params.node_cid, true);
 
                 // ★ The probe used to report only what SURVIVES. Watches and
                 // routines are flagged dangling and can be re-pointed; the sweep

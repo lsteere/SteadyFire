@@ -1380,28 +1380,20 @@ export class YoLink extends ProtocolAdapter {
     }
 
     /** Build the clean node-info object SyncService consumes. */
+    // ★ The vendor deviceId IS this unit's identity and is stable across a
+    // factory reset — it is also the node_id, which is why a YoLink node never
+    // moves and has nothing to remap. YoLink exposes no radio address, so
+    // hardware_id is left at its null default rather than invented from a value
+    // that already answers a different question.
     _buildNodeInfo(device) {
-        return {
-            node_id:           device.deviceId,            // opaque string id
-            protocol:          this.protocol,
-            fabric_id:         this.Fabric.fabric_id,
-            vendor_name:       'YoLink',
-            vendor_id:         null,
-            product_name:      device.name || device.type,
-            product_id:        device.modelName || device.type,
-            part_number:       null,
-            serial_number:     device.deviceId,
-            // The vendor deviceId IS this unit's identity and is stable across a
-            // factory reset — it is also the node_id, which is why a YoLink node
-            // never moves and has nothing to remap. YoLink exposes no radio
-            // address, so hardware_id stays null rather than being invented from
-            // a value that already answers a different question.
-            unique_id:         device.deviceId,
-            hardware_id:       null,
-            is_bridge:         false,
-            date_commissioned: null,
-            available:         true,
-        };
+        return this.nodeInfo({
+            node_id:       device.deviceId,            // opaque string id
+            vendor_name:   'YoLink',
+            product_name:  device.name || device.type,
+            product_id:    device.modelName || device.type,
+            serial_number: device.deviceId,
+            unique_id:     device.deviceId,
+        });
     }
 
     /** POST a BDDP request to the YoLink API and return the BUDP data block. */

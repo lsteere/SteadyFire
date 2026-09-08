@@ -494,6 +494,46 @@ export class ProtocolAdapter {
     }
 
     /**
+     * Build a node info object from the fields THIS protocol can actually
+     * answer, with the rest defaulted.
+     *
+     * ★ The shape above is a contract with thirteen fields and most protocols
+     * can prove four or five of them. Stated in full by each adapter, the
+     * unanswerable ones become a wall of `null` that reads like data — and the
+     * next field added to the contract silently arrives as `undefined` on every
+     * adapter that was not edited, which is not the same thing as null and is
+     * not what the readers below are written against. Defaults belong in the
+     * base object; an override should be rare and explicit.
+     *
+     * `protocol` and `fabric_id` are supplied rather than defaulted: they are
+     * facts about the adapter, not about the node, and no caller should have to
+     * repeat them per row.
+     *
+     * @param {object} Fields  whatever this protocol knows
+     * @returns {object} a complete node info object
+     */
+    nodeInfo(Fields = {}) {
+        return {
+            protocol:          this.protocol,
+            fabric_id:         this.Fabric?.fabric_id ?? null,
+            vendor_name:       null,
+            vendor_id:         null,
+            product_name:      null,
+            product_id:        null,
+            part_number:       null,
+            serial_number:     null,
+            // The three identity fields answer three different questions; an
+            // adapter fills whichever its protocol can prove. See getNodeList.
+            unique_id:         null,
+            hardware_id:       null,
+            is_bridge:         false,
+            date_commissioned: null,
+            available:         true,
+            ...Fields,
+        };
+    }
+
+    /**
      * Fetch a SINGLE node from the protocol server and return a clean node info
      * object. MUST also prime the internal sync cache for that node so subsequent
      * calls to getEndpointList() and getClusterList() need no extra round-trips.

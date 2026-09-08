@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams } from './_shared.js';
+import { CommandError, requireParams, referencesTo } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { parseId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid } from '../../../../shared/Utils.js';
@@ -81,22 +81,7 @@ export function groupHandlers(app) {
             // The group cid (Group.*) is globally unique, so matching target_cid
             // alone is sufficient.
             if (!force) {
-                const watchRows = await app.Database.all(
-                    `SELECT DISTINCT t.watch_cid, t.name
-                     FROM watch t
-                     JOIN watch_source ts ON ts.watch_cid = t.watch_cid
-                     WHERE ts.target_cid = ?`,
-                    [cid]
-                );
-                const routineRows = await app.Database.all(
-                    `SELECT DISTINCT r.routine_cid, r.name
-                     FROM routine r
-                     JOIN routine_action ra ON ra.routine_cid = r.routine_cid
-                     WHERE ra.target_cid = ?`,
-                    [cid]
-                );
-                const watches = watchRows.map(r => ({ watch_cid: r.watch_cid, name: r.name }));
-                const routines = routineRows.map(r => ({ routine_cid: r.routine_cid, name: r.name }));
+                const { watches, routines } = await referencesTo(app, cid);
                 return {
                     confirm_required: watches.length > 0 || routines.length > 0,
                     watches,

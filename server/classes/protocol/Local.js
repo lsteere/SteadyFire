@@ -801,35 +801,29 @@ export class Local extends ProtocolAdapter {
         return true;
     }
 
+    // The host this server runs on. It declares no identity fields at all —
+    // serial_number, unique_id and hardware_id all default to null — because it
+    // is never re-paired or replaced in the sense those exist to serve, and
+    // minting something that merely LOOKS comparable is worse than saying
+    // nothing.
+    //
+    // ★ vendor + product IS the card's label when the user has not named the
+    // device — deviceLabel falls through to _productIdentity, which joins these
+    // two. So they read together or not at all: "This Server" made the card say
+    // "<brand> This Server". Neither is stored, so changing them costs nothing
+    // but the next sync.
+    //
+    // A rebrand therefore needs no migration even though the DERIVED device
+    // name IS stored: that row carries the "·" marker, so the AutoName sweep
+    // this node's rebuild schedules re-derives it from the vendor identity here
+    // on the next boot.
     _buildNodeInfo() {
-        return {
-            node_id:           Local.NODE_ID,
-            protocol:          this.protocol,
-            fabric_id:         Local.FABRIC_ID,
-            // ★ vendor + product IS the card's label when the user has not named
-            // the device — deviceLabel falls through to _productIdentity, which
-            // joins these two. So they read together or not at all: "This
-            // Server" made the card say "<brand> This Server". Neither is
-            // stored, so changing them costs nothing but the next sync.
-            //
-            // A rebrand therefore needs no migration even though the DERIVED
-            // device name IS stored: that row carries the "·" marker, so the
-            // AutoName sweep this node's rebuild schedules re-derives it from
-            // the vendor identity below on the next boot.
-            vendor_name:       BRAND,
-            vendor_id:         null,
-            product_name:      'Server',
-            product_id:        'host',
-            part_number:       null,
-            serial_number:     null,
-            // The host this server runs on. It is never re-paired or replaced
-            // in the sense the identity fields exist to serve, so it declares
-            // none of them rather than minting something that looks comparable.
-            unique_id:         null,
-            hardware_id:       null,
-            is_bridge:         false,
-            date_commissioned: null,
-            available:         true,
-        };
+        return this.nodeInfo({
+            node_id:      Local.NODE_ID,
+            fabric_id:    Local.FABRIC_ID,
+            vendor_name:  BRAND,
+            product_name: 'Server',
+            product_id:   'host',
+        });
     }
 }
