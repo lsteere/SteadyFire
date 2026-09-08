@@ -26,9 +26,11 @@
 
 import { DatabaseSync } from 'node:sqlite';
 import { log }          from '../../../shared/Utils.js';
+import { SqlAdapter }   from './SqlAdapter.js';
 
-export class Database {
+export class Database extends SqlAdapter {
     constructor(app, config = {}) {
+        super();
         this.app = app;
         this.config = {
             path: config.path || './data/auto.db',
@@ -217,39 +219,11 @@ export class Database {
     }
 
     // ========================================================================
-    // HELPER METHODS
+    // DIALECT-SPECIFIC INTROSPECTION
     // ========================================================================
-
-    async insert(table, data) {
-        const columns      = Object.keys(data);
-        const values       = Object.values(data);
-        const placeholders = columns.map(() => '?').join(', ');
-        const sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`;
-        return this.run(sql, values);
-    }
-
-    async update(table, data, where, whereParams = []) {
-        const columns   = Object.keys(data);
-        const values    = Object.values(data);
-        const setClause = columns.map(col => `${col} = ?`).join(', ');
-        const sql = `UPDATE ${table} SET ${setClause} WHERE ${where}`;
-        return this.run(sql, [...values, ...whereParams]);
-    }
-
-    async delete(table, where, whereParams = []) {
-        return this.run(`DELETE FROM ${table} WHERE ${where}`, whereParams);
-    }
-
-    async getById(table, idColumn, id) {
-        return this.get(`SELECT * FROM ${table} WHERE ${idColumn} = ?`, [id]);
-    }
-
-    async count(table, where = null, whereParams = []) {
-        let sql = `SELECT COUNT(*) as count FROM ${table}`;
-        if (where) sql += ` WHERE ${where}`;
-        const result = await this.get(sql, whereParams);
-        return result ? Number(result.count) : 0;
-    }
+    // insert / update / delete / getById / count / listCidColumns are
+    // SqlAdapter's — none of them has any SQLite in it. What is left here is
+    // what sqlite_master and PRAGMA answer and information_schema does not.
 
     async tableExists(table) {
         const result = await this.get(
@@ -258,12 +232,6 @@ export class Database {
         return !!result;
     }
 
-    /**
-     * Every column in the schema that stores a cid — named "cid" or "*_cid".
-     * Read by the CidReferences coverage audit, which compares the schema
-     * against what the registry declares. Introspection is per-database, so it
-     * lives in the adapter; the contract is [{ table, column }, ...].
-     */
     /**
      * Every { table, column } pair in the schema.
      *
@@ -288,11 +256,6 @@ export class Database {
             }
         }
         return columns;
-    }
-
-    async listCidColumns() {
-        const columns = await this.listColumns();
-        return columns.filter(c => c.column === 'cid' || c.column.endsWith('_cid'));
     }
 
     // ========================================================================

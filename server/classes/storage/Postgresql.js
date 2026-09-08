@@ -17,13 +17,15 @@
 //   - run() returns { lastID, changes } to match SQLite adapter interface
 // ============================================================================
 
-import pg        from 'pg';
-import { log }   from '../../../shared/Utils.js';
+import pg             from 'pg';
+import { log }        from '../../../shared/Utils.js';
+import { SqlAdapter } from './SqlAdapter.js';
 
 const { Pool } = pg;
 
-export class Database {
+export class Database extends SqlAdapter {
     constructor(app, config = {}) {
+        super();
         this.app = app;
         this.config = {
             host:     config.host     || 'localhost',
@@ -236,45 +238,14 @@ export class Database {
     }
 
     // ========================================================================
-    // HELPER METHODS
+    // DIALECT-SPECIFIC INTROSPECTION
     // ========================================================================
-
-    async insert(table, data) {
-        const columns      = Object.keys(data);
-        const values       = Object.values(data);
-        const placeholders = columns.map((_, i) => `$${i + 1}`).join(', ');
-        const sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`;
-        return this.run(sql, values);
-    }
-
-    async update(table, data, where, whereParams = []) {
-        const columns   = Object.keys(data);
-        const values    = Object.values(data);
-        const setClause = columns.map((col, i) => `${col} = $${i + 1}`).join(', ');
-        const offset    = columns.length;
-
-        // Re-number the WHERE placeholders to continue from where SET left off
-        let whereIndex  = offset;
-        const whereSql  = where.replace(/\?/g, () => `$${++whereIndex}`);
-
-        const sql = `UPDATE ${table} SET ${setClause} WHERE ${whereSql}`;
-        return this.run(sql, [...values, ...whereParams]);
-    }
-
-    async delete(table, where, whereParams = []) {
-        return this.run(`DELETE FROM ${table} WHERE ${where}`, whereParams);
-    }
-
-    async getById(table, idColumn, id) {
-        return this.get(`SELECT * FROM ${table} WHERE ${idColumn} = $1`, [id]);
-    }
-
-    async count(table, where = null, whereParams = []) {
-        let sql = `SELECT COUNT(*) as count FROM ${table}`;
-        if (where) sql += ` WHERE ${where}`;
-        const result = await this.get(sql, whereParams);
-        return result ? parseInt(result.count, 10) : 0;
-    }
+    // insert / update / delete / getById / count / listCidColumns are
+    // SqlAdapter's. They used to be here too, spelling $1, $2, $3 by hand —
+    // including update(), which numbered its SET placeholders and then
+    // RE-NUMBERED the caller's WHERE clause to continue the sequence, arriving
+    // at exactly the string plain `?` produces for free: run() and get() above
+    // already pass every statement through _convertPlaceholders.
 
     async tableExists(table) {
         const result = await this.get(
@@ -284,12 +255,6 @@ export class Database {
         return !!result;
     }
 
-    /**
-     * Every column in the schema that stores a cid — named "cid" or "*_cid".
-     * Mirror of the SQLite adapter's listCidColumns (same contract). Read by the
-     * CidReferences coverage audit. The underscore in "_cid" is escaped so it is
-     * matched literally rather than as a LIKE single-character wildcard.
-     */
     /**
      * Mirror of the SQLite adapter's listColumns (same contract) — every
      * { table, column } pair in the schema. Both coverage audits filter this in
@@ -303,11 +268,6 @@ export class Database {
               ORDER BY table_name, column_name`
         );
         return rows.map(r => ({ table: r.tbl, column: r.col }));
-    }
-
-    async listCidColumns() {
-        const columns = await this.listColumns();
-        return columns.filter(c => c.column === 'cid' || c.column.endsWith('_cid'));
     }
 
     // ========================================================================
