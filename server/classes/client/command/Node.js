@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, referencesTo } from './_shared.js';
+import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, danglingIfDeleted } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { CID_REFERENCES } from '../../storage/CidReferences.js';
 
@@ -317,7 +317,7 @@ export function nodeHandlers(app) {
             if (!force) {
                 // Prefix: nothing aims at a node cid directly — every watch and
                 // routine names a cluster or endpoint BELOW it.
-                const { watches, routines } = await referencesTo(app, params.node_cid, true);
+                const { watches, routines } = await danglingIfDeleted(app, params.node_cid, true);
 
                 // ★ The probe used to report only what SURVIVES. Watches and
                 // routines are flagged dangling and can be re-pointed; the sweep

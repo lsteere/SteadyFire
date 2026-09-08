@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, requireParams, eventSubjectWhere } from './_shared.js';
+// Beside buildServicePojo, which is the shape these columns exist to feed.
+import { SERVICE_POJO_COLUMNS } from '../../managers/Device.js';
 import { referencesTo } from '../../storage/CidReferences.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
@@ -87,13 +89,8 @@ export function deviceHandlers(app) {
     // Assemble a single device payload from a DB row (same shape as getAll).
     async function _assembleDevice(dev) {
         const service_rows = await app.Database.all(
-            `SELECT ds.device_cid, ds.endpoint_cid, ds.sort, ds.name, ds.service_image,
-                    ss.user_override_seconds, ss.override_indicator_cid,
-                    ss.override_indicator_type, ss.level_curve_cid, ss.state_verification,
-                    ss.enabled
-             FROM device_service ds
-             LEFT JOIN service_settings ss ON ss.endpoint_cid = ds.endpoint_cid
-             WHERE ds.device_cid = ? ORDER BY ds.sort`,
+            `SELECT ${SERVICE_POJO_COLUMNS}
+              WHERE ds.device_cid = ? ORDER BY ds.sort`,
             [dev.device_cid]
         );
 

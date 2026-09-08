@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, referencesTo } from './_shared.js';
+import { CommandError, requireParams, danglingIfDeleted } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { parseId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid } from '../../../../shared/Utils.js';
@@ -81,7 +81,7 @@ export function groupHandlers(app) {
             // The group cid (Group.*) is globally unique, so matching target_cid
             // alone is sufficient.
             if (!force) {
-                const { watches, routines } = await referencesTo(app, cid);
+                const { watches, routines } = await danglingIfDeleted(app, cid);
                 return {
                     confirm_required: watches.length > 0 || routines.length > 0,
                     watches,

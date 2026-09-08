@@ -31,6 +31,30 @@ import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
 import { inheritResponse, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
 
+/**
+ * THE COLUMNS A SERVICE POJO IS BUILT FROM.
+ *
+ * ★ buildServicePojo is the single source of truth for the service SHAPE, and
+ * its doc already had to say "the row must carry the override columns; both
+ * callers select them" — a sentence asking a person to keep two SELECT lists
+ * equal. This is that sentence as code. The two callers are the full device
+ * list (Device.getAll) and the single-device assembly
+ * (_assembleDevice), and they differ only in their WHERE and ORDER BY.
+ *
+ * ⚠ ADDING A FIELD TO buildServicePojo MEANS ADDING ITS COLUMN HERE. Getting
+ * one of the two lists and not the other is how on_off_cluster_cid once went
+ * missing from the getAll() services and not the single-device ones: the same
+ * card, rendered two ways, disagreeing about a device depending on how the
+ * user arrived at it.
+ */
+export const SERVICE_POJO_COLUMNS = `
+    ds.device_cid, ds.endpoint_cid, ds.sort, ds.name, ds.service_image,
+    ss.user_override_seconds, ss.override_indicator_cid,
+    ss.override_indicator_type, ss.level_curve_cid, ss.state_verification,
+    ss.enabled
+  FROM device_service ds
+  LEFT JOIN service_settings ss ON ss.endpoint_cid = ds.endpoint_cid`;
+
 // Matter global metadata attributes (FeatureMap, AttributeList, …) live at the
 // top of the id space and are noise in a service payload — exclude at this floor.
 const _METADATA_ATTR_FLOOR = 65000;
@@ -818,8 +842,8 @@ export class Device {
      * assembly (Commands._assembleDevice) can never drift — the drift that
      * previously left on_off_cluster_cid off the getAll() services.
      *
-     * The row `s` must carry the override columns (user_override_seconds,
-     * override_indicator_cid, override_indicator_type); both callers select them.
+     * The row `s` comes from a SELECT built on SERVICE_POJO_COLUMNS, which is
+     * what guarantees every field read below is actually present.
      *
      * @param {object} s           - device_service row
      * @param {object} allClusters - DeviceService.getAllClusters() snapshot
@@ -1113,12 +1137,7 @@ export class Device {
             `SELECT device_cid, name, serial_number, location_id, node_cid, bridge_cid, is_bridge FROM device`
         );
         const service_rows = await this.App.Database.all(
-            `SELECT ds.device_cid, ds.endpoint_cid, ds.sort, ds.name, ds.service_image,
-                    ss.user_override_seconds, ss.override_indicator_cid,
-                    ss.override_indicator_type, ss.level_curve_cid, ss.state_verification,
-                    ss.enabled
-             FROM device_service ds
-             LEFT JOIN service_settings ss ON ss.endpoint_cid = ds.endpoint_cid`
+            `SELECT ${SERVICE_POJO_COLUMNS}`
         );
 
         // importance is an admin-set node flag — the second operand of every

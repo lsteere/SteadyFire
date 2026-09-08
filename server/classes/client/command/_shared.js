@@ -690,27 +690,31 @@ export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
 }
 
 /**
- * WHAT AIMS AT THIS CID — the watches and routines a delete would leave
- * pointing at nothing, named so a confirm dialog can show them.
+ * WHAT A DELETE WOULD LEAVE DANGLING — the watches and routines that AIM at
+ * this cid, by name, so a confirm dialog can name them back.
  *
  * ★ EXACT OR PREFIX, and the caller must say which. A group cid is globally
  * unique and names a target row exactly; a node cid names nothing directly —
  * everything aims at a cluster or endpoint BELOW it, so the probe has to match
- * the prefix or it reports a clean delete for a device three routines depend on.
- * Two handlers each wrote the pair of queries out, one `=` apart, and a third
- * writing them fresh has a coin-flip chance of picking the wrong one.
+ * the prefix or it reports a clean delete for a device three routines depend
+ * on. Two handlers each wrote the pair of queries out, one `=` apart, and a
+ * third writing them fresh has a coin-flip chance of picking the wrong one.
  *
- * ⚠ THIS IS THE "STILL POINTS AT IT" HALF ONLY. What a delete DESTROYS rather
- * than dangles is a different question with a different answer — walk
- * CID_REFERENCES for the delete/null_out policies (see NODE_REMOVE), never a
- * hand-written table list, which was stale the day it was written.
+ * ⚠ NOT CidReferences.referencesTo, which is the registry-driven USAGE LENS
+ * behind the Behaviors card — every kind of thing that points at a record,
+ * collapsed, with enabled state and no names. This is the narrow question a
+ * DELETE asks, and it is narrow deliberately: the dialog distinguishes what
+ * merely dangles (a watch, re-pointable) from what the following sweep
+ * DESTROYS, which NODE_REMOVE counts separately by walking CID_REFERENCES for
+ * the delete/null_out policies. Widening this to the full lens would merge two
+ * outcomes the user needs told apart.
  *
  * @param {object}  app
  * @param {string}  cid
  * @param {boolean} [prefix]  match everything below the cid as well as the cid
  * @returns {Promise<{watches: object[], routines: object[]}>}
  */
-export async function referencesTo(app, cid, prefix = false) {
+export async function danglingIfDeleted(app, cid, prefix = false) {
     const match = prefix ? 'LIKE ?' : '= ?';
     const value = prefix ? `${cid}.%` : cid;
 
