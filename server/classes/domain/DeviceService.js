@@ -266,6 +266,29 @@ export class DeviceService {
     }
 
     /**
+     * Get every cluster belonging to an endpoint (flat-index prefix scan) —
+     * the cluster-level twin of getEndpointsByNode above.
+     *
+     * ★ It is here because the flat index is here. This exact scan was written
+     * out by hand in thirteen places across six files, each one re-deriving
+     * that a cluster_cid is its endpoint_cid plus a dot — which is the cid
+     * grammar leaking into command handlers that should only be asking a
+     * question. Sorted by cluster_id: several callers sorted afterwards and the
+     * ones that did not were relying on insertion order.
+     *
+     * @param {string} endpoint_cid
+     * @returns {Cluster[]}
+     */
+    getClustersByEndpoint(endpoint_cid) {
+        const prefix = endpoint_cid + '.';
+        const out = [];
+        for (const [cluster_cid, Cluster] of Object.entries(this.CLUSTERS)) {
+            if (cluster_cid.startsWith(prefix)) out.push(Cluster);
+        }
+        return out.sort((a, b) => a.cluster_id - b.cluster_id);
+    }
+
+    /**
      * Which values of a mapped attribute THIS device can actually be set to,
      * in the system's spelling (the resolved internal_value).
      *
@@ -1052,11 +1075,8 @@ export class DeviceService {
      * @returns {string|null}
      */
     getOnOffClusterCid(endpoint_cid) {
-        for (const cl of Object.values(this.CLUSTERS)) {
-            if (!cl.cluster_cid.startsWith(endpoint_cid + '.')) continue;
-            if (this.isOnOffCluster(cl.cluster_cid)) return cl.cluster_cid;
-        }
-        return null;
+        return this.getClustersByEndpoint(endpoint_cid)
+            .find(cl => this.isOnOffCluster(cl.cluster_cid))?.cluster_cid ?? null;
     }
 
     /**
@@ -1083,11 +1103,8 @@ export class DeviceService {
      * @returns {string|null}
      */
     getLevelClusterCid(endpoint_cid) {
-        for (const cl of Object.values(this.CLUSTERS)) {
-            if (!cl.cluster_cid.startsWith(endpoint_cid + '.')) continue;
-            if (this.isLevelCluster(cl.cluster_cid)) return cl.cluster_cid;
-        }
-        return null;
+        return this.getClustersByEndpoint(endpoint_cid)
+            .find(cl => this.isLevelCluster(cl.cluster_cid))?.cluster_cid ?? null;
     }
 
     /** Curve percent (0–100) → raw canonical level (1–254). 0% is handled as Off

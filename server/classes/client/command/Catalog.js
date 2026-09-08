@@ -102,7 +102,13 @@ const _ATTR_FLAG_MEANING = Object.freeze({
                    'server/classes/client/command/Group.js',
                    'server/classes/client/command/Node.js',
                    'server/classes/client/command/Routine.js',
-                   'server/classes/client/command/_shared.js'],
+                   'server/classes/client/command/_shared.js',
+                   // Device.hasCommands — "is there anything here a routine
+                   // could aim at", which is the same question the pickers ask,
+                   // asked of a whole node at once so a card can say so. It was
+                   // open-coded identically in the endpoint and node listings
+                   // before it moved here.
+                   'server/classes/managers/Device.js'],
     },
     log_changes: {
         editable: true,
@@ -222,7 +228,13 @@ const _CMD_FLAG_MEANING = Object.freeze({
                    'server/classes/client/command/Group.js',
                    'server/classes/client/command/Node.js',
                    'server/classes/client/command/Routine.js',
-                   'server/classes/client/command/_shared.js'],
+                   'server/classes/client/command/_shared.js',
+                   // Device.hasCommands — "is there anything here a routine
+                   // could aim at", which is the same question the pickers ask,
+                   // asked of a whole node at once so a card can say so. It was
+                   // open-coded identically in the endpoint and node listings
+                   // before it moved here.
+                   'server/classes/managers/Device.js'],
     },
     is_repeatable: {
         editable: false,

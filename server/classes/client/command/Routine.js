@@ -454,9 +454,7 @@ export function routineHandlers(app) {
             const clusterDict      = app.Dictionaries?.CLUSTER_DICT;
             const attrDict         = app.Dictionaries?.ATTRIBUTE_DICT;
 
-            const allClusters = app.DeviceService.getAllClusters();
-            const epClusters  = Object.values(allClusters)
-                .filter(cl => cl.cluster_cid.startsWith(endpoint_cid + '.'));
+            const epClusters = app.DeviceService.getClustersByEndpoint(endpoint_cid);
 
             if (epClusters.length === 0) return { actions: [] };
 

@@ -429,11 +429,7 @@ export function watchHandlers(app) {
 
             const { endpoint_type_id } = Ep;
 
-            // Collect clusters for this endpoint from the in-memory index and build
-            // a set of (cluster_id, attribute_id) pairs the device actually supports.
-            const allClusters = app.DeviceService.getAllClusters();
-            const epClusters  = Object.values(allClusters)
-                .filter(cl => cl.cluster_cid.startsWith(endpoint_cid + '.'));
+            const epClusters = app.DeviceService.getClustersByEndpoint(endpoint_cid);
 
             if (epClusters.length === 0) return { attrs: [] };
 

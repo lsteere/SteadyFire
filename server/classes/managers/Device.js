@@ -550,11 +550,10 @@ export class Device {
      * shape stays consistent across the initial load and reconnect paths.
      *
      * @param {Endpoint} ep           - Endpoint domain object
-     * @param {object}   allClusters  - DeviceService cluster index (cluster_cid → Cluster)
      * @param {object}   attrDict     - Dictionaries.ATTRIBUTE_DICT
      * @returns {object[]}
      */
-    buildPrimaryAttrs(ep, allClusters, attrDict) {
+    buildPrimaryAttrs(ep, attrDict) {
         const epTypeEntry = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[ep.protocol]?.[ep.endpoint_type_id];
 
         // Explicit primary-cluster mapping per endpoint type (from endpoint_type_dict).
@@ -573,9 +572,7 @@ export class Device {
 
         const result = [];
 
-        for (const cl of Object.values(allClusters)) {
-            if (!cl.cluster_cid.startsWith(ep.endpoint_cid + '.')) continue;
-
+        for (const cl of this.App.DeviceService.getClustersByEndpoint(ep.endpoint_cid)) {
             const clusterAttrs      = attrDict?.[ep.protocol]?.[cl.cluster_id] ?? {};
             const clusterDictEntry  = this.App.Dictionaries?.CLUSTER_DICT?.[ep.protocol]?.[cl.cluster_id];
             const cluster_system_name = clusterDictEntry?.name ?? null;
@@ -770,15 +767,49 @@ export class Device {
      * drift between the two.
      *
      * @param {Endpoint} ep
-     * @param {object}   allClusters - DeviceService cluster index
      * @param {object}   attrDict    - Dictionaries.ATTRIBUTE_DICT
      * @returns {boolean}
      */
-    hasWatchAttrs(ep, allClusters, attrDict) {
-        return !this.App.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id) && Object.values(allClusters)
-            .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.'))
+    hasWatchAttrs(ep, attrDict) {
+        return !this.App.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id)
+            && this.App.DeviceService.getClustersByEndpoint(ep.endpoint_cid)
             .some(cl => cl.getAttributeIds().some(attr_id =>
                 !attrDict?.[ep.protocol]?.[cl.cluster_id]?.[attr_id]?.suppress_watch));
+    }
+
+    /**
+     * Whether a NODE has anything a routine could command: at least one
+     * non-administrative endpoint carrying either a sendable cluster command or
+     * a writable attribute, neither of them suppressed.
+     *
+     * ★ It lives beside hasWatchAttrs because it is the same kind of question
+     * asked of the other half of the catalog — what can be DONE to this thing
+     * versus what can be WATCHED on it. It was open-coded identically in the
+     * endpoint listing and the (now retired) node listing, fossil comment and
+     * all, which is how the two came to disagree about nothing for years and
+     * would eventually have come to disagree about something.
+     *
+     * @param {object} node        - Node from the DeviceService index
+     * @param {object} allEndpoints - DeviceService endpoint index
+     * @param {object} attrDict     - Dictionaries.ATTRIBUTE_DICT
+     * @returns {boolean}
+     */
+    hasCommands(node, allEndpoints, attrDict) {
+        const commandDict = this.App.Dictionaries?.CLUSTER_COMMAND_DICT;
+
+        return Object.values(allEndpoints)
+            .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.')
+                && !this.App.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id))
+            .some(ep => this.App.DeviceService.getClustersByEndpoint(ep.endpoint_cid)
+                .some(cl =>
+                    Object.values(commandDict?.[node.protocol]?.[cl.cluster_id] ?? {})
+                        .some(c => c.direction === 'client' && !c.is_provisional && !c.suppress_routine)
+                    || cl.getAttributeIds().some(attr_id => {
+                        const ad = attrDict?.[node.protocol]?.[cl.cluster_id]?.[attr_id];
+                        return ad?.is_writable === 1 && !ad?.suppress_routine;
+                    })
+                )
+            );
     }
 
     /**
@@ -869,7 +900,7 @@ export class Device {
             };
         }
 
-        const has_watch_attrs = this.hasWatchAttrs(ep, allClusters, attrDict);
+        const has_watch_attrs = this.hasWatchAttrs(ep, attrDict);
 
         const dict_type_entry = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[ep.protocol]?.[ep.endpoint_type_id];
         const dict_type_name  = dict_type_entry?.name ?? null;
@@ -906,7 +937,7 @@ export class Device {
             // Icons.serviceImageKey for why the type key stopped standing in for
             // one; `service_image_default` below is the type's image, or null.
             icon_name:              dict_type_name,
-            primary_attrs:          this.buildPrimaryAttrs(ep, allClusters, attrDict),
+            primary_attrs:          this.buildPrimaryAttrs(ep, attrDict),
             has_watch_attrs,
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
             service_image,                                   // the OVERRIDE (raw, may be null)

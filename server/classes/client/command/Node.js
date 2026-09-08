@@ -50,7 +50,6 @@ export function nodeHandlers(app) {
             }
 
             const allEndpoints  = app.DeviceService.getAllEndpoints();
-            const allClusters   = app.DeviceService.getAllClusters();
             const clusterDict   = app.Dictionaries?.CLUSTER_DICT;
             const commandDict   = app.Dictionaries?.CLUSTER_COMMAND_DICT;
             const attrDict      = app.Dictionaries?.ATTRIBUTE_DICT;
@@ -61,9 +60,7 @@ export function nodeHandlers(app) {
                 .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.'))
                 .sort((a, b) => a.endpoint_id - b.endpoint_id)
                 .map(ep => {
-                    const clusters = Object.values(allClusters)
-                        .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.'))
-                        .sort((a, b) => a.cluster_id - b.cluster_id)
+                    const clusters = app.DeviceService.getClustersByEndpoint(ep.endpoint_cid)
                         .map(cl => {
                             const system_name = clusterDict?.[node.protocol]?.[cl.cluster_id]?.name ?? null;
                             const epAttrDict   = attrDict?.[node.protocol]?.[cl.cluster_id] ?? {};
@@ -159,7 +156,6 @@ export function nodeHandlers(app) {
 
             const { protocol } = node;
             const allEndpoints = app.DeviceService.getAllEndpoints();
-            const allClusters  = app.DeviceService.getAllClusters();
             const attrDict     = app.Dictionaries?.ATTRIBUTE_DICT;
             const typeDefDict  = app.Dictionaries?.CLUSTER_TYPE_DEF_DICT;
             const clusterDict  = app.Dictionaries?.CLUSTER_DICT;
@@ -175,9 +171,8 @@ export function nodeHandlers(app) {
             const services = [];
 
             for (const ep of nodeEndpoints) {
-                const epClusters = Object.values(allClusters)
-                    .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.') && cl.is_server)
-                    .sort((a, b) => a.cluster_id - b.cluster_id);
+                const epClusters = app.DeviceService.getClustersByEndpoint(ep.endpoint_cid)
+                    .filter(cl => cl.is_server);
 
                 const clusters = [];
 

@@ -745,7 +745,7 @@ export function deviceHandlers(app) {
             for (const ep of Object.values(allEndpoints)) {
                 if (app.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id)) continue;  // skip administrative root — not user-facing
 
-                for (const attr of app.Device.buildPrimaryAttrs(ep, allClusters, attrDict)) {
+                for (const attr of app.Device.buildPrimaryAttrs(ep, attrDict)) {
                     if (attr.value === null || attr.value === undefined) continue;
                     states.push({
                         endpoint_cid:  ep.endpoint_cid,

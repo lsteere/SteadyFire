@@ -15,10 +15,7 @@ export function endpointHandlers(app) {
         [COMMANDS.ENDPOINT_GET_ALL]: async (_params, _user) => {
             const allNodes     = app.DeviceService.getAllNodes();
             const allEndpoints = app.DeviceService.getAllEndpoints();
-            const allClusters  = app.DeviceService.getAllClusters();
             const attrDict     = app.Dictionaries?.ATTRIBUTE_DICT;
-            const clusterDict  = app.Dictionaries?.CLUSTER_DICT;
-            const commandDict  = app.Dictionaries?.CLUSTER_COMMAND_DICT;
             const epTypeDict   = app.Dictionaries?.ENDPOINT_TYPE_DICT;
 
             // Pull each endpoint's service name (the single source of truth for
@@ -28,32 +25,16 @@ export function endpointHandlers(app) {
                 `SELECT endpoint_cid, name FROM device_service`
             );
             const nameByEp = new Map(svc_rows.map(r => [r.endpoint_cid, r.name ?? null]));
-//            const EXCLUDED     = new Set(['ArmFailSafe', 'CommissioningComplete', 'SetRegulatoryConfig']);
 
             // Pre-compute per-node derived values to avoid recomputing per endpoint
             const nodeData = {};
             for (const [node_cid, node] of Object.entries(allNodes)) {
-                const has_commands = Object.values(allEndpoints)
-                    .filter(ep => ep.endpoint_cid.startsWith(node_cid + '.')
-                        && !app.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id))
-                    .some(ep => Object.values(allClusters)
-                        .filter(cl => cl.cluster_cid.startsWith(ep.endpoint_cid + '.'))
-                        .some(cl =>
-                            Object.values(commandDict?.[node.protocol]?.[cl.cluster_id] ?? {})
-                                .some(c => c.direction === 'client' && !c.is_provisional && !c.suppress_routine)
-  //                              .some(c => c.direction === 'client' && !c.is_provisional && !EXCLUDED.has(c.name) && !c.suppress_routine)
-                            || cl.getAttributeIds().some(attr_id => {
-                                const ad = attrDict?.[node.protocol]?.[cl.cluster_id]?.[attr_id];
-                                return ad?.is_writable === 1 && !ad?.suppress_routine;
-                            })
-                        )
-                    );
                 nodeData[node_cid] = {
                     status:       node.status,
                     is_bridge:    node.is_bridge,
                     protocol:     node.protocol,
                     wifi_rssi:    app.DeviceService.getWifiRssi(node_cid, node.protocol),
-                    has_commands,
+                    has_commands: app.Device.hasCommands(node, allEndpoints, attrDict),
                 };
             }
 
@@ -61,9 +42,9 @@ export function endpointHandlers(app) {
                 const node_cid = `${ep.fabric_cid}.${ep.node_id}`;
                 const nd       = nodeData[node_cid] ?? {};
 
-                const primary_attrs = app.Device.buildPrimaryAttrs(ep, allClusters, attrDict);
+                const primary_attrs = app.Device.buildPrimaryAttrs(ep, attrDict);
 
-                const has_watch_attrs = app.Device.hasWatchAttrs(ep, allClusters, attrDict);
+                const has_watch_attrs = app.Device.hasWatchAttrs(ep, attrDict);
 
                 return {
                     endpoint_cid:           ep.endpoint_cid,
@@ -162,11 +143,8 @@ export function endpointHandlers(app) {
             const { endpoint_cid } = params;
             const { protocol }     = parseId(endpoint_cid);
             const clusterDict      = app.Dictionaries?.CLUSTER_DICT;
-//            const EXCLUDED         = new Set(['ArmFailSafe', 'CommissioningComplete', 'SetRegulatoryConfig']);
 
-            const allClusters = app.DeviceService.getAllClusters();
-            const clusters    = Object.values(allClusters)
-                .filter(cl => cl.cluster_cid.startsWith(endpoint_cid + '.'));
+            const clusters = app.DeviceService.getClustersByEndpoint(endpoint_cid);
 
             const commands = [];
             for (const cl of clusters) {
