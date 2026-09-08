@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, _buildWatchAttrs, unavailableCids,
-         resolveSourceDisplayValue, _buildWatchEvents,
+import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _buildWatchAttrs,
+         unavailableCids, resolveSourceDisplayValue, _buildWatchEvents, WATCH_ROUTINE_COUNTS_SQL,
 } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
@@ -302,20 +302,7 @@ export function watchHandlers(app) {
         // Order: broken last, then name ASC.
         [COMMANDS.WATCH_GET_ALL]: async (_params, _user) => {
             const watches = await app.Database.all(
-                // enabled_routine_count mirrors routine_count over the same
-                // rows, restricted to the links that actually run (dispatch
-                // filters a.enabled = 1). Equal-to-zero-while-routine_count-is-
-                // not is the "fires but runs nothing" case the client flags.
-                `SELECT t.*,
-                        (SELECT COUNT(*) FROM action a
-                         WHERE a.owner_cid = t.watch_cid
-                            OR a.owner_cid IN (SELECT source_cid FROM watch_source
-                                               WHERE watch_cid = t.watch_cid)) AS routine_count,
-                        (SELECT COUNT(*) FROM action a
-                         WHERE a.enabled = 1
-                           AND (a.owner_cid = t.watch_cid
-                            OR a.owner_cid IN (SELECT source_cid FROM watch_source
-                                               WHERE watch_cid = t.watch_cid))) AS enabled_routine_count
+                `SELECT t.*, ${WATCH_ROUTINE_COUNTS_SQL}
                  FROM watch t
                  ORDER BY t.is_dangling ASC, LTRIM(t.name, ?) ASC`,
                 [AUTO_NAME_PREFIX]
@@ -433,14 +420,8 @@ export function watchHandlers(app) {
 
             if (epClusters.length === 0) return { attrs: [] };
 
-            const supportedAttrs = new Set();
-            for (const Cluster of epClusters) {
-                for (const attr_id of Cluster.getAttributeIds()) {
-                    supportedAttrs.add(`${Cluster.cluster_id}.${attr_id}`);
-                }
-            }
-
-            const cluster_ids = epClusters.map(cl => cl.cluster_id);
+            // What this unit actually exposes, which is not what its type declares.
+            const { cluster_ids, supportedAttrs } = clusterSupport(epClusters);
 
             // One row per attribute+value combination (mapped → one row per
             // value; non-mapped → one row with null internal_value).

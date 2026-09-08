@@ -35,7 +35,7 @@
 
 import { COMMANDS, DAYS }               from '../../../shared/Shared.js';
 import { ENTITY, parseId, baseCid } from '../../../shared/cid.js';
-import { log, cidName, endpointIdentity, productIdentity, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
+import { log, cidName, endpointIdentity, productIdentity, isAutoName, markAutoName, stripAutoName, parseJsonObject, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
 import { PARAM_MARK, referenceValue, routineDisplayName } from '../../../shared/RoutineParam.js';
@@ -596,12 +596,12 @@ export class AutoName {
                 // raw spelling would put a sixteen-digit float in a name. The
                 // dictionary already knows how to print it — precision and unit
                 // — and that is the same rule every reading is reported with.
-                const p = _tryParse(action.params);
+                const p = parseJsonObject(action.params);
                 return await compose(`Set ${_toWords(action.command || 'Attribute')}`,
                                      this._attrValueText(action, p));
             }
             case 'command': {
-                const p = _tryParse(action.params);
+                const p = parseJsonObject(action.params);
                 const detail = Object.entries(p).map(([k, v]) => {
                     // A curve argument is a lookup table, not a value to print.
                     const shown = (v && typeof v === 'object' && Array.isArray(v.curve))
@@ -650,7 +650,7 @@ export class AutoName {
             // "notify" — the code word, leaked through `default` onto a screen.
             case 'notify': {
                 if (forName) return 'Tell Someone';
-                const ticked = _tryParse(action.params).channels;
+                const ticked = parseJsonObject(action.params).channels;
                 const how = NOTIFY_CHANNELS
                     .filter(c => Array.isArray(ticked) && ticked.includes(c))
                     .map(c => _CHANNEL_WORDS[c])
@@ -660,7 +660,7 @@ export class AutoName {
                 return how ? `Tell Someone by ${how}` : 'Tell Someone';
             }
             case 'set_mode':
-                return `Change mode: ${await this._modeName(_tryParse(action.params).mode_cid)}`;
+                return `Change mode: ${await this._modeName(parseJsonObject(action.params).mode_cid)}`;
             case 'clear_mode':
                 return 'Clear active mode';
             default:
@@ -866,11 +866,6 @@ export class AutoName {
 // ============================================================================
 // Local helpers
 // ============================================================================
-
-function _tryParse(json) {
-    if (!json) return {};
-    try { return JSON.parse(json); } catch { return {}; }
-}
 
 /** "MoveToLevel" → "Move To Level" */
 function _toWords(str) {

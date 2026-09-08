@@ -604,6 +604,34 @@ let _debugEnabled = false;
  * The layer with the most context marks the error; layers above it re-throw
  * without logging. One failure, one line, written by whoever knew the most.
  */
+/**
+ * A JSON column read back as an object — {} for null, empty, unreadable, or
+ * anything that is not an object. Never throws.
+ *
+ * ★ Three copies of this existed under three names: _tryParseJson in the
+ * command layer, _tryParse in AutoName, _parseSettings in UserService. All
+ * three answered the same question about the same kind of value — a params or
+ * settings blob stored as text — and all three chose {} for the same reason:
+ * a caller reaching straight for a key wants an absent key, not a crash.
+ *
+ * ⚠ {} IS THE RIGHT DEFAULT ONLY FOR AN OBJECT COLUMN. A spec, a segment list
+ * or anything whose absence is meaningful must NOT come through here — those
+ * want null so the reader can tell "unset" from "set to nothing" (see
+ * TimeSpec.parseSpec, which is the other rule and returns null on purpose).
+ *
+ * @param {string|object|null} raw
+ * @returns {object}
+ */
+export function parseJsonObject(raw) {
+    const value = typeof raw === 'string'
+        ? (() => { try { return JSON.parse(raw); } catch { return null; } })()
+        : raw;
+    // An array is not an object column's value. Every caller reaches for a
+    // named key, so this reads the same either way — but saying so keeps the
+    // function's name true.
+    return (value && typeof value === 'object' && !Array.isArray(value)) ? value : {};
+}
+
 export function markReported(error) {
     if (error && typeof error === 'object') error.reported = true;
     return error;

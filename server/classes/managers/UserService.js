@@ -37,7 +37,7 @@
 // client alongside the user row, the way ai_agent does (see USER_AUTH).
 // ============================================================================
 
-import { log, buildCid } from '../../../shared/Utils.js';
+import { log, buildCid, parseJsonObject } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 
 function defaultSettings() {
@@ -132,7 +132,7 @@ export class UserService {
         );
         if (!row) throw new Error(`User not found: ${user_id}`);
 
-        const current  = this._parseSettings(row.settings);
+        const current  = parseJsonObject(row.settings);
         const settings = { ...current, ...patch };
         const now      = new Date().toISOString();
 
@@ -327,20 +327,10 @@ export class UserService {
     // PRIVATE
     // ========================================================================
 
-    // Safely parse a raw settings value from the database.
-    // Returns {} on null, empty string, or invalid JSON — never throws.
-    _parseSettings(raw) {
-        if (typeof raw === 'string' && raw.trim()) {
-            try { return JSON.parse(raw); } catch { return {}; }
-        }
-        if (raw && typeof raw === 'object') return raw;
-        return {};
-    }
-
     // Parse a raw database row, merging settings with defaults so missing
     // keys are always filled in (handles null, empty, or partial settings).
     _parse(row) {
-        const parsed = this._parseSettings(row.settings);
+        const parsed = parseJsonObject(row.settings);
         const out = { ...row, settings: { ...defaultSettings(), ...parsed } };
         // Resolved capability list + allowed-command list for client-side UI
         // gating (userCan / canRun). The server still re-checks every request

@@ -61,7 +61,7 @@ import { cidName } from '../../../shared/Utils.js';
 import { nodeCidOf } from '../../../shared/cid.js';
 import { LEVEL, SITUATIONS, levelOfResponse } from '../../../shared/Severity.js';
 import { recordSituations } from '../../../shared/Broken.js';
-import { unavailableCids, buildUnavailableContext } from '../client/command/_shared.js';
+import { unavailableCids, buildUnavailableContext, WATCH_ROUTINE_COUNTS_SQL } from '../client/command/_shared.js';
 import { listDisabled, classifyWatches, FUNCTION } from './Disableable.js';
 
 // ============================================================================
@@ -270,25 +270,18 @@ async function _broken(App) {
     const routineByCid = new Map(routines.map(r => [r.routine_cid, r]));
 
     // ── Watches (and Schedules) ─────────────────────────────────────────────
-    // The counts mirror WATCH_GET_ALL's, so the rule sees the same numbers here
-    // as it does behind a card. `enabled_source_count` is the one this projection
-    // adds: without it a watch read from a counts projection could never be found
-    // inert, and inert is the case no other screen reports at all.
+    // The routine counts ARE WATCH_GET_ALL's — literally the same SQL — so the
+    // rule sees the same numbers here as it does behind a card.
+    // `enabled_source_count` is the one this projection adds: without it a watch
+    // read from a counts projection could never be found inert, and inert is the
+    // case no other screen reports at all.
     const watches = await App.Database.all(
         `SELECT t.watch_cid, t.name, t.enabled, t.is_dangling, t.dangling_cid,
                 (SELECT COUNT(*) FROM watch_source s
                   WHERE s.watch_cid = t.watch_cid) AS source_count,
                 (SELECT COUNT(*) FROM watch_source s
                   WHERE s.watch_cid = t.watch_cid AND s.enabled = 1) AS enabled_source_count,
-                (SELECT COUNT(*) FROM action a
-                  WHERE a.owner_cid = t.watch_cid
-                     OR a.owner_cid IN (SELECT source_cid FROM watch_source
-                                         WHERE watch_cid = t.watch_cid)) AS routine_count,
-                (SELECT COUNT(*) FROM action a
-                  WHERE a.enabled = 1
-                    AND (a.owner_cid = t.watch_cid
-                     OR a.owner_cid IN (SELECT source_cid FROM watch_source
-                                         WHERE watch_cid = t.watch_cid))) AS enabled_routine_count
+                ${WATCH_ROUTINE_COUNTS_SQL}
            FROM watch t
           WHERE t.enabled = 1`
     );

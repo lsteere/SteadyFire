@@ -16,6 +16,7 @@ import { ERRORS, CAP, LOG_EVENT, formatPascalCase } from '../../../../shared/Sha
 import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse } from '../../../../shared/Severity.js';
 import { markedKeys, marksCommand } from '../../../../shared/RoutineParam.js';
+import { parseJsonObject } from '../../../../shared/Utils.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_PATH         = path.resolve(_dirname, '../../../..');
@@ -366,6 +367,32 @@ const _ARG_UNIT_MAP = {
     elapsed_s: 'seconds',
 };
 
+/**
+ * One command's argument schema, resolved.
+ *
+ * ⚠ `direction = 'client'` IS PART OF THE QUESTION, not a detail. Direction is
+ * in cluster_command_arg_dict's key (migration 2065): a request and its reply
+ * are separate rows that were once one, so a query that forgets the filter
+ * hands the editor the device's ANSWER fields as things to fill in. It was
+ * spelled out in two places, which is one place too many for a filter whose
+ * absence produces a plausible-looking wrong form rather than an error.
+ *
+ * @param {number} command_id  the specific command; omit nothing — the batched
+ *        per-cluster read on the Device Control page is deliberately NOT routed
+ *        through here, because it fetches every command's args in one query to
+ *        avoid N round trips and then groups them itself.
+ */
+export async function argSchemaFor(app, protocol, cluster_id, command_id) {
+    const arg_rows = await app.Database.all(
+        `SELECT * FROM cluster_command_arg_dict
+         WHERE protocol = ? AND cluster_id = ? AND command_id = ?
+           AND direction = 'client'
+         ORDER BY argument_id`,
+        [protocol, cluster_id, command_id]
+    );
+    return _buildArgList(app, protocol, cluster_id, arg_rows);
+}
+
 export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
     // Live options can go stale between requests — a sound is added by copying a
     // .wav into a directory, with no save anywhere to hang a reload off. Both
@@ -484,6 +511,31 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
 // existing action already writes to; see the comment on the filter itself.
 // `supportedAttrs` (Set of "cluster_id.attribute_id") restricts the result to
 // the attributes the device actually exposes.
+/**
+ * The two things _resolveEndpointAttrRows needs to know about ONE endpoint's
+ * clusters: which cluster ids they are, and which (cluster_id, attribute_id)
+ * pairs the device actually exposes.
+ *
+ * ★ It is here rather than in each caller because the watch editor and the
+ * routine editor were deriving it identically, six lines each, right before
+ * handing the result to the same function — the catalog says what an endpoint
+ * type COULD have and this says what this unit reported, so getting the two out
+ * of step means offering a picker entry that can never match.
+ *
+ * ⚠ SINGLE ENDPOINT ONLY. The group variant builds its own across several
+ * endpoints of the same type and then INTERSECTS them, which is a different
+ * question with a different right answer (see WATCH_GET_GROUP_ATTRS).
+ */
+export function clusterSupport(epClusters) {
+    const supportedAttrs = new Set();
+    for (const Cluster of epClusters) {
+        for (const attr_id of Cluster.getAttributeIds()) {
+            supportedAttrs.add(`${Cluster.cluster_id}.${attr_id}`);
+        }
+    }
+    return { cluster_ids: epClusters.map(cl => cl.cluster_id), supportedAttrs };
+}
+
 export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol, cluster_ids, kind, supportedAttrs, keep_attribute_id = null }) {
     if (!cluster_ids || cluster_ids.length === 0) return [];
     const placeholders = cluster_ids.map(() => '?').join(', ');
@@ -636,6 +688,35 @@ export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
     }
     return events;
 }
+
+/**
+ * HOW MANY ROUTINES A WATCH RUNS — as SQL, correlated to `watch t`.
+ *
+ * ★★ THE JOIN IS NOT OBVIOUS AND IT WAS WRITTEN TWICE. A run-list row's owner
+ * is EITHER the watch itself (the watch default) OR one of its sources (a
+ * per-source override, which is how a Do grid gives each row its own Run), so
+ * counting only `owner_cid = watch_cid` undercounts every watch whose sources
+ * carry their own lists. Both WATCH_GET_ALL and the System Monitor inventory
+ * needed the number, and the inventory's copy carried a comment saying it
+ * "mirrors WATCH_GET_ALL's" — a comment asking a person to keep two queries
+ * equal, which is the thing this constant replaces.
+ *
+ * `enabled_routine_count` is the same rows narrowed to the ones dispatch will
+ * actually run (a.enabled = 1). Zero here while routine_count is not zero is
+ * the "fires but runs nothing" case both readers flag.
+ *
+ * ⚠ Requires the watch table to be aliased `t`.
+ */
+export const WATCH_ROUTINE_COUNTS_SQL = `
+    (SELECT COUNT(*) FROM action a
+      WHERE a.owner_cid = t.watch_cid
+         OR a.owner_cid IN (SELECT source_cid FROM watch_source
+                             WHERE watch_cid = t.watch_cid)) AS routine_count,
+    (SELECT COUNT(*) FROM action a
+      WHERE a.enabled = 1
+        AND (a.owner_cid = t.watch_cid
+         OR a.owner_cid IN (SELECT source_cid FROM watch_source
+                             WHERE watch_cid = t.watch_cid))) AS enabled_routine_count`;
 
 /**
  * WHAT A SUBJECT'S TIMELINE IS MADE OF.
@@ -891,7 +972,7 @@ async function _describeNotifyParam(app, action, key) {
         return { name: 'Message', input_type: 'message' };
     }
 
-    const cluster_cid = annunciatorClusterCid(app, _tryParseJson(action.params).annunciator_cid);
+    const cluster_cid = annunciatorClusterCid(app, parseJsonObject(action.params).annunciator_cid);
     if (!cluster_cid) return null;
 
     return await _describeCommandParam(
@@ -962,7 +1043,7 @@ function _describeCommandChoice(app, action) {
 /** The "?" in a write_attribute action — a picklist or a bounded number. */
 async function _describeAttrParam(app, action) {
     const { protocol, cluster_id, endpoint_cid } = parseId(action.target_cid ?? '');
-    const attribute_id = _tryParseJson(action.params).attribute_id;
+    const attribute_id = parseJsonObject(action.params).attribute_id;
     if (attribute_id == null) return null;
 
     const ad = app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
@@ -981,7 +1062,7 @@ async function _describeAttrParam(app, action) {
     // service page offers. The value this action ALREADY holds is exempt — see
     // _gateValueOptions.
     const options = _gateValueOptions(app, action.target_cid, attribute_id,
-        entry?.value_options ?? [], _tryParseJson(action.params).value ?? null);
+        entry?.value_options ?? [], parseJsonObject(action.params).value ?? null);
 
     if (options.length > 0) {
         return {
@@ -1021,22 +1102,8 @@ async function _describeCommandParam(app, action, arg_name) {
     const command_id = Object.values(commands).find(c => c.name === action.command)?.command_id;
     if (command_id == null) return null;
 
-    const arg_rows = await app.Database.all(
-        `SELECT * FROM cluster_command_arg_dict
-         WHERE protocol = ? AND cluster_id = ? AND command_id = ?
-           AND direction = 'client'
-         ORDER BY argument_id`,
-        [protocol, cluster_id, command_id]
-    );
-
-    const args = await _buildArgList(app, protocol, cluster_id, arg_rows);
+    const args = await argSchemaFor(app, protocol, cluster_id, command_id);
     return args.find(a => a.name === arg_name) ?? null;
-}
-
-function _tryParseJson(text) {
-    if (text == null) return {};
-    if (typeof text === 'object') return text;
-    try { return JSON.parse(text) ?? {}; } catch { return {}; }
 }
 
 // ============================================================================

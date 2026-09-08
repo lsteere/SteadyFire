@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { requireParams, _buildArgList } from './_shared.js';
+import { requireParams, argSchemaFor } from './_shared.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
 
@@ -177,16 +177,8 @@ export function endpointHandlers(app) {
                 ?.[protocol]?.[cluster_id]?.[command_id];
             const command_name = cmdEntry?.name ?? `Command ${command_id}`;
 
-            // Argument rows from DB (not in memory)
-            const arg_rows = await app.Database.all(
-                `SELECT * FROM cluster_command_arg_dict
-                 WHERE protocol = ? AND cluster_id = ? AND command_id = ?
-                   AND direction = 'client'
-                 ORDER BY argument_id`,
-                [protocol, cluster_id, command_id]
-            );
-
-            const args = await _buildArgList(app, protocol, cluster_id, arg_rows);
+            // Argument rows come from the DB (not in memory) — see argSchemaFor.
+            const args = await argSchemaFor(app, protocol, cluster_id, command_id);
 
             return {
                 cluster_id:   parseInt(cluster_id),

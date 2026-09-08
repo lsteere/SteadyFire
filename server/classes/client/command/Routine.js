@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, _groupAttrValueOptions, _gateValueOptions, unavailableCids, _buildRoutineParam } from './_shared.js';
+import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, _buildRoutineParam } from './_shared.js';
 import { hasParam, markedKeys } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
@@ -513,14 +513,7 @@ export function routineHandlers(app) {
             if (Ep) {
                 const { endpoint_type_id } = Ep;
 
-                const supportedAttrs = new Set();
-                for (const Cluster of epClusters) {
-                    for (const attr_id of Cluster.getAttributeIds()) {
-                        supportedAttrs.add(`${Cluster.cluster_id}.${attr_id}`);
-                    }
-                }
-
-                const cluster_ids = epClusters.map(cl => cl.cluster_id);
+                const { cluster_ids, supportedAttrs } = clusterSupport(epClusters);
 
                 const rows = await _resolveEndpointAttrRows(app, {
                     endpoint_type_id, protocol, cluster_ids, kind: 'routine', supportedAttrs,
