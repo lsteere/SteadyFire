@@ -148,27 +148,14 @@ export class Watch {
             return false;
         }
 
-        const conditionsMet = await this._evaluateModifiers(watch.watch_cid);
+        if (!await this._modifiersPass(watch, 'Watch', 'skipping')) return false;
 
-        if (!conditionsMet) {
-            log(this.app, 'DEBUG', 'Watch',
-                `Watch "${watch.name}" modifiers not met — skipping`);
-            return false;
-        }
-
-        const watch_event_id = buildCid(ENTITY.EVENT);
-
-        this.app.EventLog.record({
-            event_id:        watch_event_id,
+        const watch_event_id = this._recordWatchFire(watch, {
             parent_event_id: attribute_event_id,
-            event_type:      'watch',
             source:          user_initiated ? 'user' : 'system',
             target_cid:      attribute_cid,
             new_value:       String(new_value),
-            initiated_by:    ORIGIN.WATCH,
-            metadata:        user_initiated_at
-                ? { watch_name: watch.name, user_initiated_at }
-                : { watch_name: watch.name },
+            metadata:        user_initiated_at ? { user_initiated_at } : {},
         });
 
         // The firing source's group_cid (if any) is recorded in context for
@@ -180,19 +167,8 @@ export class Watch {
             parent_event_id: watch_event_id,
         };
 
-        // Parallel mode: kick off the routines but don't await them, so the
-        // caller (and the per-attribute FIFO above it) isn't held across slow
-        // device commands. The watch has already "fired" — its action count is
-        // logged when the routines settle.
-        if (detachActions) {
-            this._runActions(firingSource.source_cid, watch.watch_cid, context)
-                .then(count => log(this.app, 'INFO', 'Watch', `Watch "${watch.name}" fired ${count} action(s)`))
-                .catch(err => log(this.app, 'ERROR', 'Watch', `Watch "${watch.name}" actions failed: ${err?.message ?? err}`));
-            return true;
-        }
-
-        const count = await this._runActions(firingSource.source_cid, watch.watch_cid, context);
-        log(this.app, 'INFO', 'Watch', `Watch "${watch.name}" fired ${count} action(s)`);
+        await this._fireActions(watch, firingSource.source_cid, context,
+            count => `Watch "${watch.name}" fired ${count} action(s)`, detachActions);
         return true;
     }
 
@@ -571,12 +547,8 @@ export class Watch {
             // counts down even when its conditions are false. The fire-time check in
             // executeHeldSource stays as a safety net for conditions that change
             // during the hold.
-            const conditionsMet = await this._evaluateModifiers(watch.watch_cid);
-            if (!conditionsMet) {
-                log(this.app, 'DEBUG', 'Watch',
-                    `Hold source on "${watch.name}" rising edge ignored — modifiers not met`);
-                return;
-            }
+            if (!await this._modifiersPass(watch, 'Hold source on',
+                                           'rising edge ignored')) return;
 
             const duration = source.hold_duration_seconds ?? 0;
             this.app.Timer.startHold(
@@ -611,22 +583,17 @@ export class Watch {
         const attribute_id         = this._holdAttributeId(source);
         const member_attribute_cid = `${member_cluster_cid}.${attribute_id}`;
 
-        // Modifiers gate whether routines run this cycle (evaluated at fire time).
-        const conditionsMet = await this._evaluateModifiers(watch.watch_cid);
-
-        if (conditionsMet) {
+        // Modifiers gate whether routines run this cycle (evaluated at fire
+        // time). A blocked cycle still falls through to the re-arm below — the
+        // episode is not over just because this occurrence did not run.
+        if (await this._modifiersPass(watch, 'Hold source on', 'skipping routines this cycle')) {
             const source_group_cid = this._sourceGroupCid(source);
 
-            const watch_event_id = buildCid(ENTITY.EVENT);
-            this.app.EventLog.record({
-                event_id:        watch_event_id,
-                parent_event_id: null,
-                event_type:      'watch',
-                source:          'system',
-                target_cid:      member_attribute_cid,
-                new_value:       String(source.internal_value),
-                initiated_by:    ORIGIN.WATCH,
-                metadata:        { watch_name: watch.name, hold_duration_seconds: source.hold_duration_seconds },
+            const watch_event_id = this._recordWatchFire(watch, {
+                source:      'system',
+                target_cid:  member_attribute_cid,
+                new_value:   String(source.internal_value),
+                metadata:    { hold_duration_seconds: source.hold_duration_seconds },
             });
 
             const duration_seconds = source.hold_duration_seconds ?? 0;
@@ -639,12 +606,8 @@ export class Watch {
                 duration:         formatDurationHMS(duration_seconds),
             };
 
-            const count = await this._runActions(source.source_cid, watch.watch_cid, context);
-            log(this.app, 'INFO', 'Watch',
+            await this._fireActions(watch, source.source_cid, context, count =>
                 `Hold source on "${watch.name}" fired ${count} action(s) for ${member_cluster_cid}`);
-        } else {
-            log(this.app, 'DEBUG', 'Watch',
-                `Hold source on "${watch.name}" modifiers not met — skipping routines this cycle`);
         }
 
         // Re-arm: recurring interval set, condition still holds, cap not reached.
@@ -721,27 +684,19 @@ export class Watch {
      * @returns {Promise<boolean>} true if actions ran (modifiers passed)
      */
     async fireScheduleSource(watch, source, fired_label = null) {
-        const conditionsMet = await this._evaluateModifiers(watch.watch_cid);
-
-        if (!conditionsMet) {
-            log(this.app, 'DEBUG', 'Watch',
-                `Schedule source on "${watch.name}" modifiers not met — skipping this occurrence`);
+        if (!await this._modifiersPass(watch, 'Schedule source on', 'skipping this occurrence')) {
             return false;
         }
 
-        const watch_event_id = buildCid(ENTITY.EVENT);
-        this.app.EventLog.record({
-            event_id:        watch_event_id,
-            parent_event_id: null,
-            event_type:      'watch',
-            source:          'system',
-            target_cid:      source.source_cid,
-            new_value:       fired_label,
+        const watch_event_id = this._recordWatchFire(watch, {
+            source:     'system',
+            target_cid: source.source_cid,
+            new_value:  fired_label,
             // A clock-driven fire is attributed to SCHEDULE_DO (not WATCH), so
-            // the event log shows the schedule icon on the routine's device changes.
-            // It is an autonomous origin — see DeviceService._AUTONOMOUS_ORIGINS.
-            initiated_by:    ORIGIN.SCHEDULE_DO,
-            metadata:        { watch_name: watch.name, schedule: fired_label },
+            // the event log shows the schedule icon on the routine's device
+            // changes. It is an autonomous origin — DeviceService._AUTONOMOUS_ORIGINS.
+            initiated_by: ORIGIN.SCHEDULE_DO,
+            metadata:     { schedule: fired_label },
         });
 
         // No firing device/attribute exists for a Do source, so the context
@@ -765,8 +720,7 @@ export class Watch {
             parent_event_id:         watch_event_id,
         };
 
-        const count = await this._runActions(source.source_cid, watch.watch_cid, context);
-        log(this.app, 'INFO', 'Watch',
+        await this._fireActions(watch, source.source_cid, context, count =>
             `Schedule source on "${watch.name}" fired ${count} action(s)${fired_label ? ` (${fired_label})` : ''}`);
         return true;
     }
@@ -947,31 +901,21 @@ export class Watch {
             return false;
         }
 
-        const conditionsMet = await this._evaluateModifiers(watch.watch_cid);
-        if (!conditionsMet) {
-            log(this.app, 'DEBUG', 'Watch',
-                `Watch "${watch.name}" modifiers not met — skipping`);
-            return false;
-        }
-
-        const watch_event_id = buildCid(ENTITY.EVENT);
+        if (!await this._modifiersPass(watch, 'Watch', 'skipping')) return false;
 
         // The event's own summary, so the audit row says WHAT fired rather than
         // just naming the event: "LockOperation (Unlock, Biometric)".
         const matched = this._eventSummary(conditions, fields);
 
-        this.app.EventLog.record({
-            event_id:        watch_event_id,
+        const watch_event_id = this._recordWatchFire(watch, {
             // Parented to the cluster_event row when there is one, so the
             // timeline reads unlock → watch → routine. There is not always one:
             // firing does not require log_changes.
             parent_event_id: cluster_event_log_id,
-            event_type:      'watch',
             source:          'device',
             target_cid:      source.target_cid,
             new_value:       matched ? `${event_name} (${matched})` : event_name,
-            initiated_by:    ORIGIN.WATCH,
-            metadata:        { watch_name: watch.name, event_name },
+            metadata:        { event_name },
         });
 
         // A cluster event has a real device behind it, so the full context
@@ -982,8 +926,7 @@ export class Watch {
             parent_event_id: watch_event_id,
         };
 
-        const count = await this._runActions(source.source_cid, watch.watch_cid, context);
-        log(this.app, 'INFO', 'Watch',
+        await this._fireActions(watch, source.source_cid, context, count =>
             `Watch "${watch.name}" fired ${count} action(s) on ${event_name}${matched ? ` (${matched})` : ''}`);
         return true;
     }
@@ -1287,6 +1230,88 @@ export class Watch {
      * @param {object} context       execution context passed to each action
      * @returns {Promise<number>} number of actions run
      */
+    // ========================================================================
+    // THE FIRE TAIL — one gate, one audit row, one dispatch
+    // ========================================================================
+    // Every way a watch can fire ends the same three steps: ask the modifiers,
+    // write the `watch` audit row, run the run-list. There are four ways in —
+    // an attribute change, a hold elapsing, a Do schedule, a cluster event —
+    // and each one had its own copy of all three.
+    //
+    // ★★ THE GATE IS THE REASON THIS IS FACTORED OUT. A modifier is only as
+    // wide as the dispatch path it sits on: a gate added to three of four
+    // entries applies to three quarters of the product and reports nothing
+    // about the quarter it missed. Mode and Allow already ride here, and the
+    // next one does too, because there is one place to add it.
+    //
+    // ⚠ NOT FUSED INTO A SINGLE CALL, deliberately. executeHeldSource re-arms
+    // its countdown whether or not the modifiers passed, and the attribute path
+    // can detach its actions; a single _fire() would have to grow a flag for
+    // each. Three small steps compose; one big one only accumulates parameters.
+
+    /**
+     * The modifier gate. False means this occurrence does not run.
+     *
+     * @param {object} watch
+     * @param {string} subject  what is being gated ('Watch', 'Hold source on')
+     * @param {string} skipped  what not running is called, for the log line
+     */
+    async _modifiersPass(watch, subject, skipped) {
+        if (await this._evaluateModifiers(watch.watch_cid)) return true;
+        log(this.app, 'DEBUG', 'Watch',
+            `${subject} "${watch.name}" modifiers not met — ${skipped}`);
+        return false;
+    }
+
+    /**
+     * Write the `watch` audit row and return its event_id, which every caller
+     * then hangs its context's parent_event_id on so the timeline reads
+     * change → watch → routine.
+     *
+     * initiated_by defaults to ORIGIN.WATCH; a Do source overrides it with
+     * SCHEDULE_DO so the log shows the schedule icon on the resulting device
+     * changes (an autonomous origin — see DeviceService._AUTONOMOUS_ORIGINS).
+     */
+    _recordWatchFire(watch, { parent_event_id = null, source, target_cid, new_value,
+                              initiated_by = ORIGIN.WATCH, metadata = {} }) {
+        const watch_event_id = buildCid(ENTITY.EVENT);
+        this.app.EventLog.record({
+            event_id:   watch_event_id,
+            parent_event_id,
+            event_type: 'watch',
+            source,
+            target_cid,
+            new_value,
+            initiated_by,
+            metadata:   { watch_name: watch.name, ...metadata },
+        });
+        return watch_event_id;
+    }
+
+    /**
+     * Run a source's run-list and say so.
+     *
+     * @param {object}   watch
+     * @param {string}   source_cid
+     * @param {object}   context
+     * @param {Function} describe  count → the INFO line
+     * @param {boolean}  [detach]  start the routines without awaiting them, so
+     *        the caller (and the per-attribute FIFO above it) is not held across
+     *        slow device commands. The watch has already fired either way; only
+     *        the action count arrives late.
+     */
+    async _fireActions(watch, source_cid, context, describe, detach = false) {
+        if (detach) {
+            this._runActions(source_cid, watch.watch_cid, context)
+                .then(count => log(this.app, 'INFO', 'Watch', describe(count)))
+                .catch(err => log(this.app, 'ERROR', 'Watch',
+                    `Watch "${watch.name}" actions failed: ${err?.message ?? err}`));
+            return;
+        }
+        const count = await this._runActions(source_cid, watch.watch_cid, context);
+        log(this.app, 'INFO', 'Watch', describe(count));
+    }
+
     async _runActions(source_cid, watch_cid, context) {
         const own = source_cid && await this.app.Database.get(
             `SELECT 1 AS present FROM action WHERE owner_cid = ? LIMIT 1`, [source_cid]);
