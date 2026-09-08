@@ -92,6 +92,12 @@ install_sudoers "$(awk -F= '/^User=/{print $2; exit}' \
 grant_ble_capability "$(awk -F'=' '/^ExecStart=/{print $2; exit}' \
     /etc/systemd/system/matterjs-server.service 2>/dev/null | awk '{print $1}')"
 
+# Same reason as the unit re-render above: an install that predates this setting
+# has a matterjs.env without it, and nothing else would ever add it. A key that
+# is already there is left alone, so this is a no-op after the first update.
+# Placed before converge_matterjs, which is what restarts the middleware.
+ensure_primary_interface
+
 # Flip + restart. The Migrator backs up the DB and applies any pending
 # migrations on startup; its downgrade guard refuses to run old code against
 # a newer schema, so a failed flip can always be reverted safely.

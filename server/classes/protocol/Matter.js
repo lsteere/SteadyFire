@@ -3014,8 +3014,41 @@ export class Matter extends ProtocolAdapter {
             err.code = 'SETUP_REQUIRED';
             throw err;
         }
+        await this._setEnvKey(env_file, 'BLUETOOTH_ADAPTER', adapter);
+    }
+
+    /**
+     * Set one key in matterjs-server's env file, leaving every other key alone.
+     *
+     * ★★ THIS USED TO BE A WHOLE-FILE WRITE, and the file has a second writer:
+     * the installer, which puts PRIMARY_INTERFACE there (deploy/_lib.sh,
+     * set_matterjs_env). Rewriting the file to set BLUETOOTH_ADAPTER deleted it,
+     * matterjs-server restarted without it, and every Wi-Fi Matter device went
+     * back to timing out on link-local addresses scoped to the wrong interface.
+     * Nothing reported a lost setting — picking a Bluetooth adapter simply made
+     * unrelated devices start dropping offline hours later.
+     *
+     * The key is always a literal from this file, never user input, so building
+     * the pattern from it is safe.
+     */
+    async _setEnvKey(env_file, key, value) {
+        let content = '';
+        try {
+            content = await fsp.readFile(env_file, 'utf8');
+        } catch {
+            // No file yet — the first write creates it.
+        }
+
+        const line    = `${key}=${value}`;
+        const key_re  = new RegExp(`^${key}=.*$`, 'm');
+        const trailed = content && !content.endsWith('\n') ? `${content}\n` : content;
+
+        const merged = key_re.test(content)
+            ? content.replace(key_re, line)
+            : `${trailed}${line}\n`;
+
         await fsp.mkdir(path.dirname(env_file), { recursive: true });
-        await fsp.writeFile(env_file, `BLUETOOTH_ADAPTER=${adapter}\n`, 'utf8');
+        await fsp.writeFile(env_file, merged, 'utf8');
     }
 
     // The privileged commands THIS adapter runs, for the one sudoers rule the

@@ -225,6 +225,12 @@ if [ "$NO_MATTER" -eq 0 ]; then
         converge_matterjs "$PREFIX" "$MATTER_REF" "$SERVICE_USER" \
             || say "Continuing despite matterjs-server convergence failure."
     fi
+
+    # Which interface link-local peer addresses belong to. Set before the unit
+    # is started below, so the very first run already has it — a device that
+    # times out on a fresh install reads as broken hardware, not as a setting
+    # nobody wrote yet. Re-running with --force repairs a file that lost it.
+    ensure_primary_interface
 fi
 
 # ============================================================================

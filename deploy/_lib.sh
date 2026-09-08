@@ -255,6 +255,70 @@ grant_ble_capability() {
 }
 
 # ----------------------------------------------------------------------------
+# set_matterjs_env <key> <value> — set one key in matter_data/matterjs.env,
+# preserving every other key in the file
+#
+# ★ THE FILE HAS TWO WRITERS AND THEY MUST NOT CLOBBER EACH OTHER. The other is
+# the app (Matter.prepareBluetoothAdapter, for the Bluetooth picker). Whole-file
+# writes are why this is a merge and not a `>`: one writer rewriting the file to
+# set its own key silently deletes the other's, and the loss only shows up as
+# behaviour — devices timing out again, or BLE going quiet — with nothing
+# anywhere naming the setting that went missing.
+#
+# ★ An existing key is LEFT ALONE. Every value here is a host fact this script
+# only guesses at; a value already in the file was either put there by the app
+# or typed by someone who knew better than the guess, and an update is not the
+# moment to overrule either. Removing the line is how you ask for a fresh guess.
+# ----------------------------------------------------------------------------
+set_matterjs_env() {
+    local key="$1" value="$2" file="$PREFIX/matter_data/matterjs.env"
+
+    [ -n "$key" ] && [ -n "$value" ] || return 0
+
+    if [ -f "$file" ] && grep -q "^${key}=" "$file" 2>/dev/null; then
+        return 0
+    fi
+
+    mkdir -p "$(dirname "$file")"
+    printf '%s=%s\n' "$key" "$value" >> "$file"
+    say "matterjs.env: ${key}=${value}"
+}
+
+# ----------------------------------------------------------------------------
+# ensure_primary_interface — tell matterjs-server which interface link-local
+# peer addresses belong to
+#
+# ★★ WITHOUT THIS, A WI-FI MATTER DEVICE GOES OFFLINE ON A HEALTHY NETWORK.
+# matter.js ranks an fe80:: address above every other candidate
+# (ServerAddress.SelectionPreference), and a link-local address names no
+# interface of its own — so it expands to one candidate PER HOST INTERFACE and
+# tries them in turn. On a box that also runs Thread (wpan0) or a VPN
+# (tailscale0), two of the three candidates cannot carry the packet, each dud
+# burns ~45s, and the read times out as "Operation aborted" before the real
+# interface is ever tried. The device answers ping throughout, which is what
+# makes it read as a device fault rather than a routing one.
+#
+# --primary-interface declares .env("PRIMARY_INTERFACE"), so this is the flag by
+# another name, and it goes in the env file rather than the unit for the reason
+# refresh_server_unit gives: matterjs-server.service is never re-rendered, so a
+# value baked into ExecStart would never reach an existing install.
+#
+# The interface is DETECTED, never assumed — wlan0 on this Pi, eth0 on a wired
+# box, something else entirely on a host with two NICs. No default route means
+# no answer, and no answer is better than a wrong one: matter.js's own
+# all-interfaces behaviour is what we would be falling back to anyway.
+# ----------------------------------------------------------------------------
+ensure_primary_interface() {
+    command -v ip >/dev/null 2>&1 || return 0
+
+    local iface
+    iface=$(ip route show default 2>/dev/null | awk '{print $5; exit}')
+    [ -n "$iface" ] || { say "No default route — leaving PRIMARY_INTERFACE unset."; return 0; }
+
+    set_matterjs_env PRIMARY_INTERFACE "$iface"
+}
+
+# ----------------------------------------------------------------------------
 # refresh_server_unit <release-dir> — re-render the installed server unit
 #
 # ★ Units were rendered by install.sh and NEVER AGAIN. A fix to the unit — the
