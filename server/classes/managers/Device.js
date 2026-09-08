@@ -1208,24 +1208,34 @@ export class Device {
     }
 
     /**
-     * Build a device-shaped POJO for a group of services (cluster_group).
+     * Build a device-shaped POJO for a container — a Group or a Kit.
      *
-     * A group's members are individual clusters spread across real devices.
-     * We surface the group to the client as a synthetic "device" whose services
-     * are those members, so the existing multi-service device card and detail
-     * page render it with no group-specific layout. Member services are pulled
-     * straight from the already-assembled `devices` list (getAll output) so live
-     * values, icons and last_changed flow through with zero re-query.
+     * A container's members live on real devices elsewhere. We surface the
+     * container to the client as a synthetic "device" whose services ARE those
+     * members, so the existing multi-service device card and detail page render
+     * it with no container-specific layout. Member services are pulled straight
+     * from the already-assembled `devices` list (getAll output), so live values,
+     * icons and last_changed flow through with zero re-query.
      *
-     * Each member service is annotated with the member's own cluster_cid (needed
-     * to remove it) plus its owning device's name and location_id (so the detail
-     * page can label each row and show its location on the line below).
+     * ★★ ONE BUILDER, BECAUSE THE PROJECTION IS THE POINT. buildGroupDevice and
+     * buildKitDevice were ~85% the same code: the same endpoint index, the same
+     * eight per-member chrome fields, the same ten-field container POJO, the
+     * same "never skip a broken member in silence" rule and the same comment
+     * explaining it. What a Group and a Kit MEAN differs sharply — homogeneous
+     * and targetable versus heterogeneous and display-only — but what they LOOK
+     * LIKE to the client is deliberately identical, and a device POJO has one
+     * shape here by decision. Two builders could only ever diverge from that.
      *
-     * @param {object}   group   - { cluster_group_cid, name, members: [cluster_cid] }
-     * @param {object[]} devices - assembled device list from getAll()
-     * @returns {object} device-shaped POJO with is_group: true
+     * @param {object}   Container   - { name, members: [member_cid] } plus its own cid
+     * @param {object[]} devices     - assembled device list from getAll()
+     * @param {object}   Spec
+     * @param {string}   Spec.device_cid  - the container's cid
+     * @param {string}   Spec.kind        - 'group' | 'kit'; becomes is_group / is_kit
+     * @param {Function} Spec.endpointOf  - member cid → the endpoint_cid it names
+     * @param {Function} [Spec.annotate]  - (svc, member_cid) → extra fields on that member
+     * @returns {object} device-shaped POJO
      */
-    buildGroupDevice(group, devices) {
+    _buildContainerDevice(Container, devices, { device_cid, kind, endpointOf, annotate }) {
         // endpoint_cid → { svc, dev } from the live device list.
         const byEndpoint = new Map();
         for (const dev of devices) {
@@ -1235,114 +1245,31 @@ export class Device {
         }
 
         const services = [];
-        let cluster_system_name = null;
 
-        for (const cluster_cid of (group.members || [])) {
-            const { endpoint_cid } = parseId(cluster_cid);
-            const found = byEndpoint.get(endpoint_cid);
+        for (const member_cid of (Container.members || [])) {
+            const found = byEndpoint.get(endpointOf(member_cid));
             if (!found) {
                 // Say so. Skipping quietly is what hid a dead member from the UI
-                // while the routine engine kept commanding it — the group looked
-                // fine and only a failed routine ever revealed the difference.
-                // The reference sweep (CidReferences) should have removed it.
+                // while the routine engine kept commanding it — the container
+                // looked fine and only a failed routine ever revealed the
+                // difference. The reference sweep (CidReferences) should have
+                // removed it.
                 log(this.App, 'WARN', 'Device',
-                    `Group "${group.name}" has an unresolvable member — ${cluster_cid}`);
-                continue;
-            }
-            const { svc, dev } = found;
-
-            // The shared cluster type drives the watch editor's Turn On / Turn
-            // Off availability — same field GROUP_GET_ALL annotates.
-            if (!cluster_system_name) {
-                cluster_system_name = (svc.primary_attrs || [])
-                    .find(a => a.cluster_cid === cluster_cid)?.cluster_system_name ?? null;
-            }
-
-            services.push({
-                ...svc,
-                member_cluster_cid: cluster_cid,
-                device_name:        dev.name ?? null,
-                location_id:        dev.location_id ?? null,
-                // Per-member chrome: a group is NOT the member's native device
-                // card, so each member renders as a standalone single-service
-                // card and needs its own parent-device status / badges.
-                status:             dev.status,
-                protocol:           dev.protocol ?? null,
-                is_thread:          dev.is_thread ?? null,
-                repeater_role:      dev.repeater_role ?? null,
-                battery:            dev.battery ?? null,
-                wifi_rssi:          dev.wifi_rssi ?? null,
-                offline_since:      dev.offline_since ?? null,
-                importance:       dev.importance ?? 'notify',
-            });
-        }
-
-        return {
-            device_cid:          group.cluster_group_cid,
-            name:                group.name,
-            is_group:            true,
-            cluster_system_name,
-            node_cid:            null,
-            bridge_cid:          null,
-            primary_endpoint_cid: null,
-            protocol:            null,
-            location_id:         null,
-            status:              containerStatus(services),
-            // A container has no response of its own — nobody configures one on a
-            // group — so it INHERITS the loudest of its members, the same way a
-            // watch inherits from the devices it touches. Without this the field
-            // was simply absent and resolveResponse() fell back to the default,
-            // so a group made entirely of "Ignore" devices still went dark with a
-            // ⚠ and a level-2 edge. Matching `status` above, which is likewise a
-            // rollup of the members rather than a fact about the container.
-            importance:          inheritResponse(services.map(s => s.importance)),
-            services,
-        };
-    }
-
-    /**
-     * Build a synthetic device-shaped POJO for a Kit so the client renders it
-     * through the same container-card path as a multi-service device / group.
-     *
-     * A Kit is a "dumb" co-location of DISSIMILAR services (a viewport, not a
-     * controllable unit): unlike a Group it has NO shared cluster type and NO
-     * collective control. Members are ENDPOINTS (whole service leaves), keyed by
-     * endpoint_cid. Each member service is annotated with its owning device's
-     * status / location / badges so it renders as a standalone single-service
-     * card (same per-member chrome buildGroupDevice produces).
-     *
-     * @param {object}   kit     - { kit_cid, name, members: [endpoint_cid] }
-     * @param {object[]} devices - assembled device list from getAll()
-     * @returns {object} device-shaped POJO with is_kit: true
-     */
-    buildKitDevice(kit, devices) {
-        // endpoint_cid → { svc, dev } from the live device list.
-        const byEndpoint = new Map();
-        for (const dev of devices) {
-            for (const svc of (dev.services || [])) {
-                if (svc.endpoint_cid) byEndpoint.set(svc.endpoint_cid, { svc, dev });
-            }
-        }
-
-        const services = [];
-
-        for (const endpoint_cid of (kit.members || [])) {
-            const found = byEndpoint.get(endpoint_cid);
-            if (!found) {
-                // Same reasoning as buildGroupDevice — never skip in silence.
-                log(this.App, 'WARN', 'Device',
-                    `Kit "${kit.name}" has an unresolvable member — ${endpoint_cid}`);
+                    `${kind === 'kit' ? 'Kit' : 'Group'} "${Container.name}" has an ` +
+                    `unresolvable member — ${member_cid}`);
                 continue;
             }
             const { svc, dev } = found;
 
             services.push({
                 ...svc,
+                ...(annotate?.(svc, member_cid) ?? {}),
                 device_name:   dev.name ?? null,
                 location_id:   dev.location_id ?? null,
-                // Per-member chrome: a kit is NOT the member's native device card,
-                // so each member renders as a standalone single-service card and
-                // needs its own parent-device status / badges.
+                // Per-member chrome: a container is NOT the member's native
+                // device card, so each member renders as a standalone
+                // single-service card and needs its own parent-device status
+                // and badges.
                 status:        dev.status,
                 protocol:      dev.protocol ?? null,
                 is_thread:     dev.is_thread ?? null,
@@ -1350,25 +1277,80 @@ export class Device {
                 battery:       dev.battery ?? null,
                 wifi_rssi:     dev.wifi_rssi ?? null,
                 offline_since: dev.offline_since ?? null,
-                importance:  dev.importance ?? 'notify',
+                importance:    dev.importance ?? 'notify',
             });
         }
 
         return {
-            device_cid:          kit.kit_cid,
-            name:                kit.name,
-            is_kit:              true,
-            node_cid:            null,
-            bridge_cid:          null,
+            device_cid,
+            name:                 Container.name,
+            [`is_${kind}`]:       true,
+            node_cid:             null,
+            bridge_cid:           null,
             primary_endpoint_cid: null,
-            protocol:            null,
-            location_id:         null,
-            status:              containerStatus(services),
-            // Inherited from the members — see buildGroupDevice above.
-            importance:          inheritResponse(services.map(s => s.importance)),
+            protocol:             null,
+            location_id:          null,
+            status:               containerStatus(services),
+            // A container has no response of its own — nobody configures one on
+            // a group or a kit — so it INHERITS the loudest of its members, the
+            // same way a watch inherits from the devices it touches. Without
+            // this the field was simply absent and resolveResponse() fell back
+            // to the default, so a container made entirely of "Ignore" devices
+            // still went dark with a warning and a level-2 edge. Matching
+            // `status` above, which is likewise a rollup of the members rather
+            // than a fact about the container.
+            importance:           inheritResponse(services.map(s => s.importance)),
             services,
         };
     }
+
+    /**
+     * A Group as a device. Members are CLUSTERS spread across real devices, so
+     * each is annotated with its own cluster_cid (needed to remove it), and the
+     * group carries the shared cluster type that drives the watch editor's Turn
+     * On / Turn Off availability — the same field GROUP_GET_ALL annotates.
+     *
+     * @param {object}   group   - { cluster_group_cid, name, members: [cluster_cid] }
+     * @param {object[]} devices - assembled device list from getAll()
+     * @returns {object} device-shaped POJO with is_group: true
+     */
+    buildGroupDevice(group, devices) {
+        let cluster_system_name = null;
+
+        const Device_ = this._buildContainerDevice(group, devices, {
+            device_cid: group.cluster_group_cid,
+            kind:       'group',
+            endpointOf: (cluster_cid) => parseId(cluster_cid).endpoint_cid,
+            annotate:   (svc, cluster_cid) => {
+                if (!cluster_system_name) {
+                    cluster_system_name = (svc.primary_attrs || [])
+                        .find(a => a.cluster_cid === cluster_cid)?.cluster_system_name ?? null;
+                }
+                return { member_cluster_cid: cluster_cid };
+            },
+        });
+
+        Device_.cluster_system_name = cluster_system_name;
+        return Device_;
+    }
+
+    /**
+     * A Kit as a device. Members are ENDPOINTS (whole service leaves) rather
+     * than clusters, and a Kit is a "dumb" co-location: no shared cluster type
+     * and no collective control, so there is nothing to annotate a member with.
+     *
+     * @param {object}   kit     - { kit_cid, name, members: [endpoint_cid] }
+     * @param {object[]} devices - assembled device list from getAll()
+     * @returns {object} device-shaped POJO with is_kit: true
+     */
+    buildKitDevice(kit, devices) {
+        return this._buildContainerDevice(kit, devices, {
+            device_cid: kit.kit_cid,
+            kind:       'kit',
+            endpointOf: (endpoint_cid) => endpoint_cid,
+        });
+    }
+
 
     /**
      * Build the last-changed timestamps for a set of endpoints, at TWO
