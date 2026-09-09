@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _buildWatchAttrs,
-         unavailableCids, resolveSourceDisplayValue, _buildWatchEvents, WATCH_ROUTINE_COUNTS_SQL,
+         unavailableCids, buildUnavailableContext, resolveSourceDisplayValue, _buildWatchEvents,
+         WATCH_ROUTINE_COUNTS_SQL,
 } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
@@ -295,6 +296,83 @@ export function watchHandlers(app) {
         await deriveWatchDangling(app, watch_cid, tx);
     }
 
+    // ── The one watch projection ─────────────────────────────────────────────
+    //
+    // WATCH_GET and WATCH_GET_ALL had written this out twice, and the pair had
+    // already drifted: the list set `needs_home_location` and the detail did
+    // not, so a watch that can never fire (a sunrise Do with no home location)
+    // graded itself nominal everywhere the DETAIL projection reached — including
+    // the object pageWatchEdit hands back on save, whose own comment claims it
+    // is "exactly what WATCH_GET_ALL yields".
+    //
+    // ★ THAT FIELD IS WHY THIS IS ONE FUNCTION AND NOT TWO. It has a single
+    // reader — shared/Broken.js, the rule deciding whether a record does
+    // anything at all — and asking Sun for it costs nothing when the location IS
+    // configured (watchesNeedingLocation short-circuits to an empty set before
+    // any query). There was never a reason for the two projections to disagree
+    // about it; there was only an opportunity, which is what a second copy is.
+    //
+    // `ctx` is the same optional bulk-prefetch shape unavailableCids takes: the
+    // list builds it once, a single-watch read passes nothing and pays two
+    // narrow queries instead of two full-table ones.
+    async function enrichWatch(watch, ctx = null) {
+        const needLocation = ctx?.needLocation ?? (await app.Sun?.watchesNeedingLocation()) ?? new Set();
+        watch.needs_home_location = needLocation.has(watch.watch_cid) ? 1 : 0;
+
+        await attachWatchMods(watch, ctx?.modeMap ?? null);
+        await attachScheduleTimes(watch);
+
+        const sourceRows = await app.Database.all(
+            `SELECT * FROM watch_source WHERE watch_cid = ? ORDER BY evaluation_order, created_at`,
+            [watch.watch_cid]
+        );
+        watch.sources = await projectSources(sourceRows);
+        await attachSourceRuns(watch);
+        watch.unavailable_cids = await unavailableCids(
+            app, watch.sources.map(s => s.target_cid), ctx?.unavailable ?? null);
+
+        // Live hold-countdown state (source_cid/member/started_at/fire_at) so the
+        // card can render running countdowns; empty if none held.
+        watch.active_holds = app.Timer?.getActiveHolds?.(watch.watch_cid) ?? [];
+        return watch;
+    }
+
+    // The facts that are the same for every watch in a list, read once. Skipped
+    // entirely by the single-watch path — buildUnavailableContext reads two whole
+    // tables, which is the cheap answer for many watches and the expensive one
+    // for exactly one.
+    async function watchListContext() {
+        const allModes = app.Mode ? await app.Mode.getAllModes() : [];
+        return {
+            modeMap:      new Map(allModes.map(m => [m.mode_cid, m.name])),
+            needLocation: (await app.Sun?.watchesNeedingLocation()) ?? new Set(),
+            unavailable:  await buildUnavailableContext(app),
+        };
+    }
+
+    // The routines a watch runs, one query and three views of it.
+    //
+    // routine_runs carries each LINK — including its answer to a parameterized
+    // routine, which is what makes this watch's "Cool To" a different behavior
+    // from the next watch's. routine_cids is the identity view every
+    // reachability check reads. Both are derived here so they cannot disagree,
+    // and the rows themselves are returned for the detail projection, which
+    // shows them as a list.
+    async function attachRoutineLinks(watch) {
+        const rows = await app.Database.all(
+            `SELECT a.owner_cid AS watch_cid, a.action_cid AS routine_cid,
+                    r.name, a.execution_order, a.enabled, a.params
+             FROM action a
+             JOIN routine r ON r.routine_cid = a.action_cid
+             WHERE a.owner_cid = ?
+             ORDER BY a.execution_order`,
+            [watch.watch_cid]
+        );
+        watch.routine_runs = rows.map(r => ({ routine_cid: r.routine_cid, params: r.params }));
+        watch.routine_cids = rows.map(r => r.routine_cid);
+        return rows;
+    }
+
     return {
 
         // Returns all watches enriched for the list view.
@@ -308,46 +386,10 @@ export function watchHandlers(app) {
                 [AUTO_NAME_PREFIX]
             );
 
-            const allModes = app.Mode ? await app.Mode.getAllModes() : [];
-            const modeMap  = new Map(allModes.map(m => [m.mode_cid, m.name]));
-
-            // Sun-dependent schedules with nowhere to resolve against. Read once
-            // for the whole list rather than per watch — it is one global fact.
-            const needLocation = (await app.Sun?.watchesNeedingLocation()) ?? new Set();
-
+            const ctx = await watchListContext();
             for (const watch of watches) {
-                watch.needs_home_location = needLocation.has(watch.watch_cid) ? 1 : 0;
-                await attachWatchMods(watch, modeMap);
-                await attachScheduleTimes(watch);
-
-                const sourceRows = await app.Database.all(
-                    `SELECT * FROM watch_source WHERE watch_cid = ? ORDER BY evaluation_order, created_at`,
-                    [watch.watch_cid]
-                );
-                watch.sources = await projectSources(sourceRows);
-                await attachSourceRuns(watch);
-                watch.unavailable_cids = await unavailableCids(
-                    app, watch.sources.map(s => s.target_cid));
-
-                const routineRows = await app.Database.all(
-                    `SELECT a.action_cid AS routine_cid, a.params
-                     FROM action a
-                     JOIN routine r ON r.routine_cid = a.action_cid
-                     WHERE a.owner_cid = ?`,
-                    [watch.watch_cid]
-                );
-                // One query, two views of it. routine_runs carries each LINK —
-                // including its answer to a parameterized routine, which is what
-                // makes this watch's "Cool To" a different behavior from the next
-                // watch's. routine_cids is the identity view every reachability
-                // check already reads, derived here so the two cannot disagree.
-                watch.routine_runs = routineRows;
-                watch.routine_cids = routineRows.map(r => r.routine_cid);
-
-
-                // Live hold-countdown state (source_cid/member/started_at/fire_at)
-                // so the card can render running countdowns; empty if none held.
-                watch.active_holds = app.Timer?.getActiveHolds?.(watch.watch_cid) ?? [];
+                await enrichWatch(watch, ctx);
+                await attachRoutineLinks(watch);
             }
 
             return { watches };
@@ -363,38 +405,13 @@ export function watchHandlers(app) {
             );
             if (!watch) throw new CommandError(ERRORS.WATCH_NOT_FOUND, `Watch not found: ${params.watch_cid}`);
 
-            // Linked routines and alerts both live in the unified `action` table
-            // (on_event '' for watches); the INNER JOIN to each target table
-            // splits them by kind without needing the cid prefix here.
-            watch.routines = await app.Database.all(
-                `SELECT a.owner_cid AS watch_cid, a.action_cid AS routine_cid,
-                        r.name, a.execution_order, a.enabled, a.params
-                 FROM action a
-                 JOIN routine r ON r.routine_cid = a.action_cid
-                 WHERE a.owner_cid = ?
-                 ORDER BY a.execution_order`,
-                [watch.watch_cid]
-            );
-            // Mirror WATCH_GET_ALL's flat routine_runs / routine_cids so every
-            // consumer (the device "Control" reverse lens) sees one canonical
-            // shape regardless of which endpoint fetched the watch.
-            watch.routine_runs = watch.routines.map(r => ({ routine_cid: r.routine_cid, params: r.params }));
-            watch.routine_cids = watch.routines.map(r => r.routine_cid);
+            await enrichWatch(watch);
 
-
-            await attachWatchMods(watch);
-            await attachScheduleTimes(watch);
-
-            const sourceRows = await app.Database.all(
-                `SELECT * FROM watch_source WHERE watch_cid = ? ORDER BY evaluation_order, created_at`,
-                [watch.watch_cid]
-            );
-            watch.sources = await projectSources(sourceRows);
-            await attachSourceRuns(watch);
-            watch.unavailable_cids = await unavailableCids(
-                app, watch.sources.map(s => s.target_cid));
-
-            watch.active_holds = app.Timer?.getActiveHolds?.(watch.watch_cid) ?? [];
+            // The one field the detail adds: the linked routines as ROWS, which
+            // the editor renders as a list. The list projection derives its
+            // routine_count in SQL and needs no rows, so this stays here rather
+            // than becoming payload every card would carry and none would read.
+            watch.routines = await attachRoutineLinks(watch);
 
             return { watch };
         },

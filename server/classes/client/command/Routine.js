@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, _buildRoutineParam } from './_shared.js';
+import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, _buildRoutineParam } from './_shared.js';
 import { hasParam, markedAction } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
@@ -363,6 +363,58 @@ async function _requireParamValue(app, params) {
 }
 
 export function routineHandlers(app) {
+
+    // ── The one routine projection ───────────────────────────────────────────
+    //
+    // ROUTINE_GET and ROUTINE_GET_ALL had written this out twice and had already
+    // drifted the same way the watch pair did: the list set
+    // `needs_home_location` and the detail did not, so a routine gated on an
+    // Allow anchored to a sun event with no home location — which never runs,
+    // because failing to place the gate CLOSES it — graded itself healthy
+    // wherever the detail projection reached.
+    //
+    // ★ Asking Sun costs nothing when the location IS configured
+    // (routinesNeedingLocation short-circuits to an empty set before any query),
+    // and the field has exactly one reader, shared/Broken.js. There was never a
+    // reason for the two projections to disagree about it.
+    //
+    // `ctx` is the same optional bulk-prefetch shape unavailableCids takes: the
+    // list builds it once, a single-routine read passes nothing and pays two
+    // narrow queries instead of two full-table ones.
+    async function enrichRoutine(routine, ctx = null) {
+        const needLocation = ctx?.needLocation ?? (await app.Sun?.routinesNeedingLocation()) ?? new Set();
+        routine.needs_home_location = needLocation.has(routine.routine_cid) ? 1 : 0;
+
+        routine.actions = await app.Database.all(
+            `SELECT * FROM routine_action
+             WHERE routine_cid = ?
+             ORDER BY execution_order`,
+            [routine.routine_cid]
+        );
+        await _stampActionTypes(app, routine.actions);
+        routine.unavailable_cids = await unavailableCids(
+            app, routine.actions.map(a => a.target_cid), ctx?.unavailable ?? null);
+
+        // Enough for a picker to show the "?" and know it must ask. The
+        // descriptor behind it costs dictionary lookups per routine and is
+        // fetched only when one is actually picked.
+        Object.assign(routine, await _paramFields(app, routine.actions, ctx?.param ?? undefined));
+        return routine;
+    }
+
+    // The facts that are the same for every routine in a list, read once.
+    // `param` is _paramFields' own scratch cache (today the mode answer key).
+    // Skipped entirely by the single-routine path — buildUnavailableContext reads
+    // two whole tables, which is the cheap answer for many routines and the
+    // expensive one for exactly one.
+    async function routineListContext() {
+        return {
+            needLocation: (await app.Sun?.routinesNeedingLocation()) ?? new Set(),
+            unavailable:  await buildUnavailableContext(app),
+            param:        {},
+        };
+    }
+
     return {
 
         // ----------------------------------------------------------------
@@ -380,33 +432,8 @@ export function routineHandlers(app) {
                 [AUTO_NAME_PREFIX]
             );
 
-            // Which routines are gated on an Allow schedule naming a sun event
-            // with no home location to resolve it against — the routine never
-            // runs on its own and every card would otherwise show it as healthy.
-            // Empty when the location is set, so this costs nothing normally.
-            // Mirrors WATCH_GET_ALL, and shared/Broken.js reads the same field.
-            const needLocation = (await app.Sun?.routinesNeedingLocation()) ?? new Set();
-
-            // Shared across the loop so anything every routine would look up the
-            // same way is read once — today the mode answer key (_paramFields).
-            const ctx = {};
-
-            for (const routine of routines) {
-                routine.needs_home_location = needLocation.has(routine.routine_cid) ? 1 : 0;
-                routine.actions = await app.Database.all(
-                    `SELECT * FROM routine_action
-                     WHERE routine_cid = ?
-                     ORDER BY execution_order`,
-                    [routine.routine_cid]
-                );
-                await _stampActionTypes(app, routine.actions);
-                routine.unavailable_cids = await unavailableCids(
-                    app, routine.actions.map(a => a.target_cid));
-                // Enough for a picker to show the "?" and know it must ask. The
-                // descriptor behind it costs dictionary lookups per routine and
-                // is fetched only when one is actually picked.
-                Object.assign(routine, await _paramFields(app, routine.actions, ctx));
-            }
+            const ctx = await routineListContext();
+            for (const routine of routines) await enrichRoutine(routine, ctx);
 
             return { routines };
         },
@@ -423,21 +450,19 @@ export function routineHandlers(app) {
                 throw new CommandError(ERRORS.NOT_FOUND, `Routine not found: ${params.routine_cid}`);
             }
 
-            routine.actions = await app.Database.all(
-                `SELECT * FROM routine_action
-                 WHERE routine_cid = ?
-                 ORDER BY execution_order`,
-                [params.routine_cid]
-            );
-            await _stampActionTypes(app, routine.actions);
-            routine.unavailable_cids = await unavailableCids(
-                app, routine.actions.map(a => a.target_cid));
-            Object.assign(routine, await _paramFields(app, routine.actions));
+            await enrichRoutine(routine);
 
+            // ⚠ THE ONE FIELD THE DETAIL ADDS, AND DELIBERATELY NOT SYMMETRIC.
             // Every row, held ones included, each with its switch — the same
             // shape (and the same reason) as a watch's schedule_allow_modifier.
             // Project a bare cid list and the editor cannot tell a held gate
             // from a live one, so its next save resurrects it.
+            //
+            // It stays detail-only because nothing on the list side reads it and
+            // supplying it there would cost one query PER ROUTINE — an N+1 buying
+            // a field no card renders. That is the opposite call from
+            // needs_home_location above, and for the opposite reason: that one
+            // has a reader (shared/Broken.js) and costs nothing.
             routine.schedule_allow_modifier = (await app.Database.all(
                 `SELECT ref_cid, enabled FROM routine_mod
                   WHERE routine_cid = ? AND modifier = 'schedule_allow'
