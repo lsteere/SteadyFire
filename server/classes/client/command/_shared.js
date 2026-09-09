@@ -15,7 +15,7 @@ import { fileURLToPath } from 'url';
 import { ERRORS, CAP, LOG_EVENT, formatPascalCase } from '../../../../shared/Shared.js';
 import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse } from '../../../../shared/Severity.js';
-import { markedKeys, marksCommand, marksTarget } from '../../../../shared/RoutineParam.js';
+import { markedAction } from '../../../../shared/RoutineParam.js';
 import { parseJsonObject } from '../../../../shared/Utils.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
@@ -977,23 +977,25 @@ export async function _buildRoutineParam(app, routine_cid) {
     );
 
     // The mark may sit on several action lines — they all take the same value,
-    // so the first one describes the question for all of them.
-    for (const action of actions) {
-        if (marksCommand(action)) return _describeCommandChoice(app, action);
-        if (marksTarget(action))  return await _describeModeChoice(app);
-        const keys = markedKeys(action.params);
-        if (keys.length === 0) continue;
-        if (action.action_type === 'write_attribute') return await _describeAttrParam(app, action);
-        // ⚠ NOT EVERY MARKED ROW IS A CLUSTER COMMAND, and assuming so is how the
-        // askable sentence came to describe nothing: a Tell Someone step carries
-        // no target_cid and no command, so the command path resolved an empty
-        // protocol, returned null, and the prompt rendered a loading line that
-        // vanished into an empty box. A row whose own action type knows what its
-        // fields are must be asked FIRST.
-        if (action.action_type === 'notify') return await _describeNotifyParam(app, action, keys[0]);
-        return await _describeCommandParam(app, action, keys[0]);
-    }
-    return null;
+    // so ONE of them defines the question. Which one is markedAction's to say,
+    // not this function's: param_type and param_options answer from the same
+    // call, and they used to pick the asking line by their own separate rules.
+    const marked = markedAction(actions);
+    if (!marked) return null;
+
+    const { action, slot, key } = marked;
+    if (slot === 'command') return _describeCommandChoice(app, action);
+    if (slot === 'target')  return await _describeModeChoice(app);
+
+    if (action.action_type === 'write_attribute') return await _describeAttrParam(app, action);
+    // ⚠ NOT EVERY MARKED ROW IS A CLUSTER COMMAND, and assuming so is how the
+    // askable sentence came to describe nothing: a Tell Someone step carries
+    // no target_cid and no command, so the command path resolved an empty
+    // protocol, returned null, and the prompt rendered a loading line that
+    // vanished into an empty box. A row whose own action type knows what its
+    // fields are must be asked FIRST.
+    if (action.action_type === 'notify') return await _describeNotifyParam(app, action, key);
+    return await _describeCommandParam(app, action, key);
 }
 
 /**

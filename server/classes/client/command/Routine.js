@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, _buildRoutineParam } from './_shared.js';
-import { hasParam, markedKeys, marksTarget } from '../../../../shared/RoutineParam.js';
+import { hasParam, markedAction } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX } from '../../../../shared/Utils.js';
@@ -188,85 +188,80 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
  * value input, and starts working later for no apparent reason.
  */
 async function _storedParamFields(app, routine_cid) {
-    // action_type and command are read, not just params: the mark has two homes
-    // and a row selected without them answers "no question here" for every
-    // routine whose question is WHICH COMMAND to send. target_cid comes along
-    // because the KIND of value is a property of what it is written to.
-    const actions = await app.Database.all(
-        `SELECT action_type, command, target_cid, params FROM routine_action WHERE routine_cid = ?`,
+    return await _paramFields(app, await _askingRows(app, routine_cid));
+}
+
+/**
+ * The action rows a routine's QUESTION can be read from — every column a mark
+ * can occupy, and nothing else.
+ *
+ * ⚠ THIS EXISTS SO THE COLUMN LIST CANNOT BE GOT WRONG. The mark has three
+ * homes, and a query that omits one answers "no question here" for every
+ * routine asking through it — silently, because the routine then runs with
+ * every marked action skipped and reports success. That is not hypothetical:
+ * _requireParamValue was written with `action_type, command, params` and let an
+ * unanswered mode question through until the third home was added. Both callers
+ * of hasParam now select through here, so there is one list to be right.
+ */
+function _askingRows(app, routine_cid) {
+    return app.Database.all(
+        `SELECT action_type, command, target_cid, params
+           FROM routine_action WHERE routine_cid = ? ORDER BY execution_order`,
         [routine_cid]
     );
-    return await _paramFields(app, actions);
 }
 
 /**
- * The two things every surface needs to know about a routine's question, stamped
- * together so neither can be shipped without the other.
- */
-async function _paramFields(app, actions, ctx = {}) {
-    return {
-        is_parameterized: hasParam(actions),
-        param_type:       _paramType(app, actions),
-        param_options:    await _paramOptions(app, actions, ctx),
-    };
-}
-
-/**
- * The value→label pairs a caller's ANSWER can be read back through, for a
- * question whose answers are records the user named.
+ * Everything a surface needs to know about a routine's question, stamped
+ * together so none of them can be shipped without the others.
  *
- * ★★ IT RIDES ON THE ROUTINE BECAUSE EVERY SURFACE THAT LABELS AN ANSWER
- * ALREADY HOLDS THE ROUTINE. A mode's name is not derivable from its cid, and
- * the answer is stored as the cid — so "Go To ?=Mode.019dd211-…" is what a run
- * list, a Do grid and the routine editor would each print, which is a raw cid in
- * front of a person in five places. Threading the modes list into all five was
- * the alternative; two of them (routineList, scheduleDoGrid) do not have it and
- * would have needed it passed down through their parents. The routine record is
- * ALREADY at every one of those call sites, and the question belongs to the
- * routine, so the answer key does too.
- *
- * ★ Only for questions whose answers are named records. A setpoint's answer is a
- * number and reads as itself; a command's answer is an identifier the CLIENT
- * translates (see _describeCommandChoice). Both leave this null, which is most
- * routines — one in-memory check and no query.
- */
-async function _paramOptions(app, actions, ctx = {}) {
-    if (!(actions || []).some(marksTarget)) return null;
-    // ⚠ ONE READ PER REQUEST, NOT PER ROUTINE. The list handler builds these
-    // fields for every routine it returns and the answer key is identical for
-    // all of them, so a bare read here is the per-routine query this file's own
-    // note on _paramType warns against. Same shape, same reason, as the ctx
-    // unavailableCids takes.
-    ctx.modes ??= await app.Mode?.getAllModes() ?? [];
-    return ctx.modes.map(m => ({ value: m.mode_cid, label: m.name }));
-}
-
-/**
- * WHAT KIND of value the question is about — 'temperature' and its like, read
- * straight off attribute_dict, or null when the answer needs no interpreting.
+ * ★★ ONE WALK DECIDES ALL THREE. is_parameterized, param_type and param_options
+ * used to be answered by three separate scans with three different orders, and
+ * _buildRoutineParam had a fourth — so a routine marking a command ARGUMENT on
+ * one line and a mode on a later one was described from the argument and typed
+ * from the mode, and every run list then printed the answer as blank. See
+ * markedAction for the whole account; the point here is that all of them now
+ * read the same resolved slot and cannot disagree.
  *
  * ★ THE FULL DESCRIPTOR IS DELIBERATELY NOT BUILT HERE. That costs a query and
  * a pile of dictionary work per routine and is fetched only when a routine is
- * actually picked (ROUTINE_GET_PARAM); this is one in-memory lookup, and it
- * rides on the list because the LABELS need it. A routine answered at 21.67 is
- * shown as "Cool To ?=71 °F" to a caller who thinks in Fahrenheit, and without
- * this the same row reads "?=21.67" — a number the user never typed.
+ * actually picked (ROUTINE_GET_PARAM). These fields ride on the LIST because
+ * the labels need them: a routine answered at 21.67 is shown as "Cool To
+ * ?=71 °F" to a caller who thinks in Fahrenheit, and a mode answer is a cid
+ * with no name in it at all.
  *
- * A group target has no cluster in its cid, so it answers null and the value
- * prints as stored. Same limit _describeAttrParam already has.
+ * param_type is the KIND of value; param_options is the key an answer that
+ * names a RECORD is read back through. Only the mode question has one — a
+ * setpoint's answer is a number and reads as itself, and a command's answer is
+ * an identifier the CLIENT translates (see _describeCommandChoice).
+ *
+ * A group target has no cluster in its cid, so _attrType answers null there and
+ * the value prints as stored. Same limit _describeAttrParam already has.
  */
-function _paramType(app, actions) {
-    for (const action of actions || []) {
-        // A Change Mode step's question is answered with a mode cid, which reads
-        // as nothing at all unless the label rule knows to look it up in
-        // param_options. This is the KIND of value, not the control that enters
-        // it — the control is an ordinary picklist (see _describeModeChoice).
-        if (marksTarget(action)) return 'mode';
-        if (action.action_type !== 'write_attribute') continue;
-        if (markedKeys(action.params).length === 0) continue;
-        return _attrType(app, action);
+async function _paramFields(app, actions, ctx = {}) {
+    const marked = markedAction(actions);
+    if (!marked) return { is_parameterized: false, param_type: null, param_options: null };
+
+    if (marked.slot === 'target') {
+        // ⚠ ONE READ PER REQUEST, NOT PER ROUTINE. The list handler builds these
+        // fields for every routine it returns and the answer key is identical
+        // for all of them. Same shape, same reason, as unavailableCids' ctx.
+        ctx.modes ??= await app.Mode?.getAllModes() ?? [];
+        return {
+            is_parameterized: true,
+            param_type:       'mode',
+            param_options:    ctx.modes.map(m => ({ value: m.mode_cid, label: m.name })),
+        };
     }
-    return null;
+
+    // A marked COMMAND has no type to declare — the client names it. A marked
+    // params leaf has one only on a write_attribute row, which _attrType itself
+    // is the judge of, so it needs no second test out here.
+    return {
+        is_parameterized: true,
+        param_type:       marked.slot === 'params' ? _attrType(app, marked.action) : null,
+        param_options:    null,
+    };
 }
 
 /**
@@ -361,15 +356,7 @@ async function _stampActionTypes(app, actions) {
 async function _requireParamValue(app, params) {
     if (params.value !== undefined) return;
 
-    // ⚠ ALL THREE MARK COLUMNS, for the reason stated on hasParam. target_cid
-    // was missing, so a routine whose only question is WHICH MODE answered "no
-    // question here" and a hand-run with no value sailed past this guard to be
-    // reported as a success that changed nothing.
-    const actions = await app.Database.all(
-        `SELECT action_type, command, target_cid, params FROM routine_action WHERE routine_cid = ?`,
-        [params.routine_cid]
-    );
-    if (hasParam(actions)) {
+    if (hasParam(await _askingRows(app, params.routine_cid))) {
         throw new CommandError(ERRORS.MISSING_PARAMS,
             'This routine asks for a value — supply one to run it');
     }
@@ -401,7 +388,7 @@ export function routineHandlers(app) {
             const needLocation = (await app.Sun?.routinesNeedingLocation()) ?? new Set();
 
             // Shared across the loop so anything every routine would look up the
-            // same way is read once — today the mode answer key (_paramOptions).
+            // same way is read once — today the mode answer key (_paramFields).
             const ctx = {};
 
             for (const routine of routines) {

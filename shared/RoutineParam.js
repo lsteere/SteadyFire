@@ -124,8 +124,56 @@ export function referenceValue(params) {
  * @returns {boolean}
  */
 export function hasParam(actions) {
-    return (actions || []).some(a =>
-        marksCommand(a) || marksTarget(a) || _marksIn(_parse(a?.params)).length > 0);
+    return markedAction(actions) !== null;
+}
+
+/**
+ * THE action a routine's question lives on, and WHICH SLOT holds the mark.
+ *
+ * ★★ ONE WALK, ONE PRECEDENCE, FOR EVERY QUESTION ABOUT THE QUESTION. There are
+ * four of those — is there one (hasParam), what control answers it
+ * (_buildRoutineParam), what KIND of value it is (param_type), and what key it
+ * is read back through (param_options) — and each used to walk the action list
+ * with its own if-chain in its own order. They could therefore disagree, and
+ * did: a routine marking a command ARGUMENT on one line and a mode on a later
+ * one was DESCRIBED from the argument (a Level slider) while param_type was
+ * read from the mode. The caller then answered 137, and every run list looked
+ * 137 up in the modes it could not be in and printed nothing — the row read
+ * "Dim And Arm ?", identical to an unanswered link, while the link held a value.
+ * Silent, and only reachable because the same rule was written four times.
+ *
+ * The order is the one the descriptor already used, and it is the whole
+ * definition of which mark wins when an author leaves more than one: the first
+ * action in execution order, and within it command → target → params.
+ *
+ * @param {Array<object>} actions - routine_action rows, in execution order
+ * @returns {{action: object, slot: 'command'|'target'|'params', key?: string}|null}
+ *          null when this routine asks for nothing.
+ */
+export function markedAction(actions) {
+    for (const action of actions || []) {
+        const marked = markedSlot(action);
+        if (marked) return { action, ...marked };
+    }
+    return null;
+}
+
+/**
+ * Which slot ONE action's mark sits in, or null when that row asks nothing.
+ *
+ * The precedence itself, in the only place it is written. markedAction finds
+ * the row that DEFINES a routine's question; this answers the different
+ * question the engine asks — does THIS row need filling in — because the mark
+ * may sit on several lines and every one of them is bound.
+ *
+ * @param {object} action - a routine_action row
+ * @returns {{slot: 'command'|'target'|'params', key?: string}|null}
+ */
+export function markedSlot(action) {
+    if (marksCommand(action)) return { slot: 'command' };
+    if (marksTarget(action))  return { slot: 'target'  };
+    const keys = _marksIn(_parse(action?.params));
+    return keys.length > 0 ? { slot: 'params', key: keys[0] } : null;
 }
 
 /**
@@ -224,6 +272,43 @@ export function bindParams(params, value) {
     const bound = { ...parsed };
     for (const key of keys) bound[key] = value;
     return bound;
+}
+
+/**
+ * Fill in whatever mark ONE action row carries, as a patch to apply to it.
+ *
+ * ★★ THE THREE SLOTS BIND IN ONE PLACE. The engine used to test each of them
+ * itself, in a chain that restated the precedence markedSlot already owns — the
+ * fifth copy of the same rule, and the one that decides what actually reaches a
+ * device. A fourth home would have had to be added here, in markedAction, in
+ * the descriptor and in param_type, correctly, or the parts would disagree
+ * about which mark a routine is asking through.
+ *
+ * Three answers, deliberately distinguishable, because the caller must treat
+ * them differently:
+ *   null                 no mark — run the row exactly as stored
+ *   { unbound: true }    marked, and the caller supplied nothing — SKIP it.
+ *                        Never run it: that would send the literal "?" to a
+ *                        device as a setpoint or a command name, or ask Mode to
+ *                        activate a mode whose cid is "?".
+ *   { patch }            spread over the row to get the one to execute
+ *
+ * @param {object} action - a routine_action row
+ * @param {*}      value  - the caller's value
+ * @returns {{patch: object}|{unbound: true}|null}
+ */
+export function bindMark(action, value) {
+    const marked = markedSlot(action);
+    if (!marked) return null;
+
+    if (marked.slot === 'params') {
+        const bound = bindParams(action.params, value);
+        return bound === null ? { unbound: true } : { patch: { params: JSON.stringify(bound) } };
+    }
+
+    const bound = marked.slot === 'command' ? bindCommand(action, value) : bindTarget(action, value);
+    if (bound === null) return { unbound: true };
+    return { patch: marked.slot === 'command' ? { command: bound } : { target_cid: bound } };
 }
 
 /**

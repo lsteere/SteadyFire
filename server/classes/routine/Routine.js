@@ -37,7 +37,7 @@ import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY, isGroupCid, TARGET } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 import { ORIGIN, COMMAND_STATUS, isStepFailure, EVENT_TYPE } from '../../../shared/Shared.js';
-import { bindParams, bindCommand, bindTarget, marksCommand, marksTarget, markedKeys, referenceValue, runKey } from '../../../shared/RoutineParam.js';
+import { bindMark, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
 
 const MAX_DEPTH = 10;
@@ -248,33 +248,24 @@ export class Routine {
                 // actions reach their handler as the exact row the database
                 // returned.
                 //
-                // Every slot the mark can occupy is answered here by the one
-                // value: an argument inside params (a setpoint), the command
-                // itself (Lock vs Unlock, On vs Off), or the target of a Change
-                // Mode step (which mode). Unbound, all three are the same skip —
-                // and it is the skip that must never be allowed to fall through,
-                // because dispatching would send the literal "?" to a device as
-                // a setpoint or a command name, or ask Mode to activate "?".
-                let prepared = action;
-                const unbound = () => {
+                // WHICH slot the mark sits in is bindMark's to know, not this
+                // loop's — an argument inside params (a setpoint), the command
+                // itself (Lock vs Unlock), or a Change Mode step's target. This
+                // used to test all three here, which made it the fifth copy of a
+                // precedence four other readers also depend on.
+                //
+                // Unbound is the skip that must never fall through: dispatching
+                // would send the literal "?" to a device as a setpoint or a
+                // command name, or ask Mode to activate "?".
+                const bound = bindMark(action, param_value);
+                if (bound?.unbound) {
                     log(this.app, 'WARN', 'Routine',
                         `Skipping action [order ${action.execution_order}] in ${routine_cid} — ` +
                         `routine asks for a value and its caller supplied none`);
                     actionsSkipped++;
-                };
-                if (marksCommand(action)) {
-                    const command = bindCommand(action, param_value);
-                    if (command === null) { unbound(); continue; }
-                    prepared = { ...action, command };
-                } else if (marksTarget(action)) {
-                    const target_cid = bindTarget(action, param_value);
-                    if (target_cid === null) { unbound(); continue; }
-                    prepared = { ...action, target_cid };
-                } else if (markedKeys(action.params).length > 0) {
-                    const bound = bindParams(action.params, param_value);
-                    if (bound === null) { unbound(); continue; }
-                    prepared = { ...action, params: JSON.stringify(bound) };
+                    continue;
                 }
+                const prepared = bound ? { ...action, ...bound.patch } : action;
 
                 // ── "Don't wait" — launch it and move to the next line ────────
                 // ⚠ THE CONTEXT IS COPIED, NOT SHARED. A detached action resolves
