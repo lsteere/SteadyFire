@@ -353,13 +353,28 @@ export function argApplies(arg, values = {}) {
  * known here. `param_type` rides on the routine record for exactly this, and the
  * unit is printed because a bare 71 beside a 21.7 elsewhere is worse than either.
  *
+ * ⚠ A NAMED RECORD'S ANSWER IS A CID, and a cid must never reach a person. A
+ * Change Mode question is answered with "Mode.019dd211-…", which the string rule
+ * below would have spaced into a longer identifier and printed. `options` is the
+ * routine's own answer key (param_options, stamped beside param_type by the
+ * server) — checked FIRST, because the cid is a string and would otherwise be
+ * swallowed by the command rule.
+ *
+ * A cid with no matching option is a mode deleted since the answer was given.
+ * It prints as the mark alone: there is no name to show, and the raw cid is
+ * worse than saying nothing. The routine's own dangling flag is what reports it.
+ *
  * @param {*}        value
  * @param {Function} t
  * @param {object}   [settings] - the user's, for the temperature unit
- * @param {string}   [type]     - the answer's attribute type ('temperature')
+ * @param {string}   [type]     - the answer's kind ('temperature', 'mode')
+ * @param {Array}    [options]  - routine.param_options, for a named-record answer
  * @returns {*} the value to print
  */
-export function paramValueLabel(value, t, settings, type) {
+export function paramValueLabel(value, t, settings, type, options) {
+    if (type === 'mode') {
+        return (options || []).find(o => o.value === value)?.label ?? '';
+    }
     if (typeof value === 'string') return commandLabel(value, t);
     if (type === 'temperature' && typeof value === 'number') {
         return `${Math.round(toDisplayTemp(value, settings))}${tempUnitLabel(settings)}`;

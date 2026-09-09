@@ -47,7 +47,7 @@ import { AskableArg } from '../parts/argInput.jsx';
 import AskMark from '../parts/askMark.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import RoutineValueField from '../parts/routineValue.jsx';
-import { PARAM_MARK, isMark, marksCommand, routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
+import { PARAM_MARK, isMark, marksCommand, marksTarget, routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgApplies,
          notifyProblem, normalizeAudience, soundArg, playArgsOf, AUDIENCE_EVERYONE,
          AUDIENCE_ROLE_PREFIX, AUDIENCE_USER_PREFIX } from '../../../shared/Notify.js';
@@ -189,7 +189,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             const target = routines?.find(r => r.routine_cid === action.target_routine_cid);
             const name   = target
                 ? routineDisplayName(target.name, !!target.is_parameterized,
-                                     paramValueLabel(referenceValue(action.params), t, settings, target.param_type))
+                                     paramValueLabel(referenceValue(action.params), t, settings, target.param_type, target.param_options))
                 : (action.target_routine_cid ?? '?');
             const secs = (action.repeat_ms ?? 0) / 1000;
             return secs > 0
@@ -221,6 +221,10 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             return t('routineedit.summary_notify', { channel, audience });
         }
         case 'set_mode': {
+            // Asking, so the row names the QUESTION — "Change mode: ?" — the same
+            // way a marked command's row does. The answer belongs to whoever
+            // links this routine, and naming a mode here would promise one.
+            if (marksTarget(action)) return t('routineedit.summary_set_mode', { name: PARAM_MARK });
             const target = (modes || []).find(m => m.mode_cid === action.target_cid);
             return t('routineedit.summary_set_mode', { name: target?.name ?? action.target_cid ?? '?' });
         }
@@ -725,6 +729,7 @@ export default function RoutineEditPage({
             target_routine_cid:   '',
             run_params:           null,   // answer to a called routine's "?"
             mode_cid:             '',    // set_mode target; CLEAR_MODE sentinel = clear_mode
+            ask_mode:             false, // the mark sits on target_cid (which mode)
             // ── Tell Someone ──
             channels:             [],    // any of NOTIFY_CHANNELS ("How")
             message:              '',    // the sentence — this step's own, not the routine's
@@ -801,7 +806,10 @@ export default function RoutineEditPage({
         // the stored type to 'set_mode' and carry the clear-ness in mode_cid.
         if (a.action_type === 'set_mode') {
             draft.action_type = 'set_mode';
-            draft.mode_cid    = a.target_cid ?? '';
+            draft.ask_mode    = isMark(a.target_cid);
+            // The mark is not a mode, so it must not land in the picker's value
+            // — a draft holding "?" would offer it back as a selected mode.
+            draft.mode_cid    = isMark(a.target_cid) ? '' : (a.target_cid ?? '');
         } else if (a.action_type === 'clear_mode') {
             draft.action_type = 'set_mode';
             draft.mode_cid    = CLEAR_MODE;
@@ -1348,7 +1356,15 @@ export default function RoutineEditPage({
                 // (no target); any real mode is the action's target_cid, the same
                 // column every other action names its subject in — and the only
                 // one the cid registry can police (migration 2091).
-                if (draft.mode_cid === CLEAR_MODE) {
+                //
+                // ★ THE MARK FORCES set_mode, so "Clear active mode" is not one of
+                // the answers a caller may give. Clearing is a different action
+                // type with nothing to ask about, and a caller that wants no mode
+                // change simply does not run this — folding it in would make one
+                // question mean both "which mode" and "whether to change at all".
+                if (draft.ask_mode) {
+                    action.target_cid = PARAM_MARK;
+                } else if (draft.mode_cid === CLEAR_MODE) {
                     action.action_type = 'clear_mode';
                 } else {
                     action.target_cid = draft.mode_cid;
@@ -1629,7 +1645,7 @@ export default function RoutineEditPage({
                             <button className="sheet-trigger" onClick={() => setRoutineSheetOpen(true)}>
                                 {selectedRoutine
                                     ? <span>{routineDisplayName(selectedRoutine.name, !!selectedRoutine.is_parameterized,
-                                                                paramValueLabel(referenceValue(draft.run_params), t, settings, selectedRoutine.param_type))}</span>
+                                                                paramValueLabel(referenceValue(draft.run_params), t, settings, selectedRoutine.param_type, selectedRoutine.param_options))}</span>
                                     : <span className="sheet-trigger-placeholder">{t('routineedit.select_routine')}</span>}
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
@@ -1772,19 +1788,30 @@ export default function RoutineEditPage({
             case 'set_mode': {
                 const selectedMode = modes.find(m => m.mode_cid === draft.mode_cid);
                 const label = draft.mode_cid === CLEAR_MODE ? t('routineedit.clear_mode') : selectedMode?.name;
+                // The mark is offered only where there is a genuine choice to be
+                // asked about — the same rule askCommandOffered applies to a
+                // cluster's state commands. One mode is not a question.
                 return (
                     <>
-                        <div className="field">
-                            <label className="dim">{t('routineedit.mode')}</label>
+                        <AskMark
+                            label={t('routineedit.mode')}
+                            offered={modes.length > 1}
+                            asking={!!draft.ask_mode}
+                            onToggle={next => updateDraft('ask_mode', next)}
+                        >
                             <button className="sheet-trigger" onClick={() => setModeSheetOpen(true)}>
-                                {label
+                                {draft.ask_mode
+                                    // Asking, so no one mode is the answer — a name
+                                    // behind this would read as a promise to set it.
+                                    ? <span className="dim">{t('routineedit.ask_pending')}</span>
+                                    : label
                                     ? <span className="row-inline gap-sm">
                                         {selectedMode && <ModeGlyph mode={selectedMode} />}{label}
                                       </span>
                                     : <span className="sheet-trigger-placeholder">{t('routineedit.select_mode')}</span>}
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
-                        </div>
+                        </AskMark>
                         <p className={styles.formNote}>{t('routineedit.mode_cascade_note')}</p>
                     </>
                 );
@@ -1853,7 +1880,7 @@ export default function RoutineEditPage({
                 message:         draft.message,
             }) === null;
         }
-        if (draft.action_type === 'set_mode') canSave = !!draft.mode_cid;
+        if (draft.action_type === 'set_mode') canSave = draft.ask_mode || !!draft.mode_cid;
 
         return (
             <div className="editor-form">

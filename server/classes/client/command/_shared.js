@@ -15,7 +15,7 @@ import { fileURLToPath } from 'url';
 import { ERRORS, CAP, LOG_EVENT, formatPascalCase } from '../../../../shared/Shared.js';
 import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse } from '../../../../shared/Severity.js';
-import { markedKeys, marksCommand } from '../../../../shared/RoutineParam.js';
+import { markedKeys, marksCommand, marksTarget } from '../../../../shared/RoutineParam.js';
 import { parseJsonObject } from '../../../../shared/Utils.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
@@ -980,6 +980,7 @@ export async function _buildRoutineParam(app, routine_cid) {
     // so the first one describes the question for all of them.
     for (const action of actions) {
         if (marksCommand(action)) return _describeCommandChoice(app, action);
+        if (marksTarget(action))  return await _describeModeChoice(app);
         const keys = markedKeys(action.params);
         if (keys.length === 0) continue;
         if (action.action_type === 'write_attribute') return await _describeAttrParam(app, action);
@@ -1085,6 +1086,35 @@ function _describeCommandChoice(app, action) {
         name:       ad?.name ?? app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? 'State',
         input_type: 'command',
         options:    commands.map(c => ({ value: c.command_name })),
+    };
+}
+
+/**
+ * The "?" in place of a Change Mode step's MODE — a picklist of the house's
+ * modes.
+ *
+ * ★ input_type 'option', not a type of its own. 'option' already means "a string
+ * value the server has labelled", which is exactly what a mode cid and its name
+ * are, and ArgInput's picklist renders it today with nothing added. A 'mode'
+ * input type would be a second name for a control that already exists — the
+ * KIND of value is a separate question, answered by param_type, and that is
+ * where 'mode' belongs.
+ *
+ * ⚠ THE LABEL COMES FROM HERE, unlike _describeCommandChoice's. A command name
+ * is an identifier the client translates; a mode's name is something the user
+ * typed, so no client-side rule can produce it and shipping bare cids would put
+ * one in front of a person.
+ *
+ * "Clear active mode" is deliberately not an option. It is a different action
+ * type (clear_mode), and a caller that wants no mode simply doesn't run this.
+ */
+async function _describeModeChoice(app) {
+    const modes = await app.Mode?.getAllModes() ?? [];
+    if (modes.length === 0) return null;
+    return {
+        name:       'Mode',
+        input_type: 'option',
+        options:    modes.map(m => ({ value: m.mode_cid, label: m.name })),
     };
 }
 

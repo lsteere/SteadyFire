@@ -38,7 +38,7 @@ import { ENTITY, parseId, baseCid } from '../../../shared/cid.js';
 import { log, cidName, endpointIdentity, productIdentity, isAutoName, markAutoName, stripAutoName, parseJsonObject, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
-import { PARAM_MARK, referenceValue, routineDisplayName } from '../../../shared/RoutineParam.js';
+import { PARAM_MARK, marksTarget, referenceValue, routineDisplayName } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS }              from '../../../shared/Notify.js';
 
 // What a name says when the thing it describes has been deleted. The record is
@@ -660,7 +660,17 @@ export class AutoName {
                 return how ? `Tell Someone by ${how}` : 'Tell Someone';
             }
             case 'set_mode':
-                return `Change mode: ${await this._modeName(action.target_cid)}`;
+                // ⚠ THE MARK IS NOT A CID AND MUST NOT BE RESOLVED. _modeName
+                // would hand "?" to _label, where cidExists answers true for
+                // anything it does not track — so the lookup would throw
+                // `transient` and _refreshRow would refuse to write the name at
+                // all, leaving a parameterized step permanently unnamed. Same
+                // answer the marked attribute value and the marked command
+                // already give: the mark IS the text, and it is the "?"
+                // routineDisplayName then answers with the caller's mode.
+                return `Change mode: ${marksTarget(action)
+                    ? PARAM_MARK
+                    : await this._modeName(action.target_cid)}`;
             case 'clear_mode':
                 return 'Clear active mode';
             default:

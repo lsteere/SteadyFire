@@ -37,7 +37,7 @@ import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY, isGroupCid, TARGET } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 import { ORIGIN, COMMAND_STATUS, isStepFailure, EVENT_TYPE } from '../../../shared/Shared.js';
-import { bindParams, bindCommand, marksCommand, markedKeys, referenceValue, runKey } from '../../../shared/RoutineParam.js';
+import { bindParams, bindCommand, bindTarget, marksCommand, marksTarget, markedKeys, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
 
 const MAX_DEPTH = 10;
@@ -248,12 +248,13 @@ export class Routine {
                 // actions reach their handler as the exact row the database
                 // returned.
                 //
-                // Both slots the mark can occupy are answered here by the one
-                // value: an argument inside params (a setpoint) or the command
-                // itself (Lock vs Unlock, On vs Off). Unbound, either one is the
-                // same skip — and it is the skip that must never be allowed to
-                // fall through, because dispatching would send the literal "?"
-                // to a device as a setpoint, or as a command name.
+                // Every slot the mark can occupy is answered here by the one
+                // value: an argument inside params (a setpoint), the command
+                // itself (Lock vs Unlock, On vs Off), or the target of a Change
+                // Mode step (which mode). Unbound, all three are the same skip —
+                // and it is the skip that must never be allowed to fall through,
+                // because dispatching would send the literal "?" to a device as
+                // a setpoint or a command name, or ask Mode to activate "?".
                 let prepared = action;
                 const unbound = () => {
                     log(this.app, 'WARN', 'Routine',
@@ -265,6 +266,10 @@ export class Routine {
                     const command = bindCommand(action, param_value);
                     if (command === null) { unbound(); continue; }
                     prepared = { ...action, command };
+                } else if (marksTarget(action)) {
+                    const target_cid = bindTarget(action, param_value);
+                    if (target_cid === null) { unbound(); continue; }
+                    prepared = { ...action, target_cid };
                 } else if (markedKeys(action.params).length > 0) {
                     const bound = bindParams(action.params, param_value);
                     if (bound === null) { unbound(); continue; }

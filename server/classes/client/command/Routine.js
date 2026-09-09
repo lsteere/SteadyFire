@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, _buildRoutineParam } from './_shared.js';
-import { hasParam, markedKeys } from '../../../../shared/RoutineParam.js';
+import { hasParam, markedKeys, marksTarget } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX } from '../../../../shared/Utils.js';
@@ -196,15 +196,49 @@ async function _storedParamFields(app, routine_cid) {
         `SELECT action_type, command, target_cid, params FROM routine_action WHERE routine_cid = ?`,
         [routine_cid]
     );
-    return _paramFields(app, actions);
+    return await _paramFields(app, actions);
 }
 
 /**
  * The two things every surface needs to know about a routine's question, stamped
  * together so neither can be shipped without the other.
  */
-function _paramFields(app, actions) {
-    return { is_parameterized: hasParam(actions), param_type: _paramType(app, actions) };
+async function _paramFields(app, actions, ctx = {}) {
+    return {
+        is_parameterized: hasParam(actions),
+        param_type:       _paramType(app, actions),
+        param_options:    await _paramOptions(app, actions, ctx),
+    };
+}
+
+/**
+ * The value→label pairs a caller's ANSWER can be read back through, for a
+ * question whose answers are records the user named.
+ *
+ * ★★ IT RIDES ON THE ROUTINE BECAUSE EVERY SURFACE THAT LABELS AN ANSWER
+ * ALREADY HOLDS THE ROUTINE. A mode's name is not derivable from its cid, and
+ * the answer is stored as the cid — so "Go To ?=Mode.019dd211-…" is what a run
+ * list, a Do grid and the routine editor would each print, which is a raw cid in
+ * front of a person in five places. Threading the modes list into all five was
+ * the alternative; two of them (routineList, scheduleDoGrid) do not have it and
+ * would have needed it passed down through their parents. The routine record is
+ * ALREADY at every one of those call sites, and the question belongs to the
+ * routine, so the answer key does too.
+ *
+ * ★ Only for questions whose answers are named records. A setpoint's answer is a
+ * number and reads as itself; a command's answer is an identifier the CLIENT
+ * translates (see _describeCommandChoice). Both leave this null, which is most
+ * routines — one in-memory check and no query.
+ */
+async function _paramOptions(app, actions, ctx = {}) {
+    if (!(actions || []).some(marksTarget)) return null;
+    // ⚠ ONE READ PER REQUEST, NOT PER ROUTINE. The list handler builds these
+    // fields for every routine it returns and the answer key is identical for
+    // all of them, so a bare read here is the per-routine query this file's own
+    // note on _paramType warns against. Same shape, same reason, as the ctx
+    // unavailableCids takes.
+    ctx.modes ??= await app.Mode?.getAllModes() ?? [];
+    return ctx.modes.map(m => ({ value: m.mode_cid, label: m.name }));
 }
 
 /**
@@ -223,6 +257,11 @@ function _paramFields(app, actions) {
  */
 function _paramType(app, actions) {
     for (const action of actions || []) {
+        // A Change Mode step's question is answered with a mode cid, which reads
+        // as nothing at all unless the label rule knows to look it up in
+        // param_options. This is the KIND of value, not the control that enters
+        // it — the control is an ordinary picklist (see _describeModeChoice).
+        if (marksTarget(action)) return 'mode';
         if (action.action_type !== 'write_attribute') continue;
         if (markedKeys(action.params).length === 0) continue;
         return _attrType(app, action);
@@ -322,8 +361,12 @@ async function _stampActionTypes(app, actions) {
 async function _requireParamValue(app, params) {
     if (params.value !== undefined) return;
 
+    // ⚠ ALL THREE MARK COLUMNS, for the reason stated on hasParam. target_cid
+    // was missing, so a routine whose only question is WHICH MODE answered "no
+    // question here" and a hand-run with no value sailed past this guard to be
+    // reported as a success that changed nothing.
     const actions = await app.Database.all(
-        `SELECT action_type, command, params FROM routine_action WHERE routine_cid = ?`,
+        `SELECT action_type, command, target_cid, params FROM routine_action WHERE routine_cid = ?`,
         [params.routine_cid]
     );
     if (hasParam(actions)) {
@@ -357,6 +400,10 @@ export function routineHandlers(app) {
             // Mirrors WATCH_GET_ALL, and shared/Broken.js reads the same field.
             const needLocation = (await app.Sun?.routinesNeedingLocation()) ?? new Set();
 
+            // Shared across the loop so anything every routine would look up the
+            // same way is read once — today the mode answer key (_paramOptions).
+            const ctx = {};
+
             for (const routine of routines) {
                 routine.needs_home_location = needLocation.has(routine.routine_cid) ? 1 : 0;
                 routine.actions = await app.Database.all(
@@ -371,7 +418,7 @@ export function routineHandlers(app) {
                 // Enough for a picker to show the "?" and know it must ask. The
                 // descriptor behind it costs dictionary lookups per routine and
                 // is fetched only when one is actually picked.
-                Object.assign(routine, _paramFields(app, routine.actions));
+                Object.assign(routine, await _paramFields(app, routine.actions, ctx));
             }
 
             return { routines };
@@ -398,7 +445,7 @@ export function routineHandlers(app) {
             await _stampActionTypes(app, routine.actions);
             routine.unavailable_cids = await unavailableCids(
                 app, routine.actions.map(a => a.target_cid));
-            Object.assign(routine, _paramFields(app, routine.actions));
+            Object.assign(routine, await _paramFields(app, routine.actions));
 
             // Every row, held ones included, each with its switch — the same
             // shape (and the same reason) as a watch's schedule_allow_modifier.

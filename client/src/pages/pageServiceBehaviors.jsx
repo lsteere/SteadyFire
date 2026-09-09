@@ -238,7 +238,7 @@ export default function ServiceBehaviorsPage({
             depth: run.depth ?? 0,
             acts:  routineHitsSubject(routine),
             name: routineDisplayName(routine.name, !!routine.is_parameterized,
-                                     paramValueLabel(run.value, t, settings, routine.param_type)),
+                                     paramValueLabel(run.value, t, settings, routine.param_type, routine.param_options)),
         };
     };
     // Everything an owner's links REACH, each run_routine hop one level below its

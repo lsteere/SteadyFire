@@ -125,5 +125,5 @@ export function linkedName(item, routine, t, settings) {
     const base = item.name || itemId(item);
     if (itemKind(item) !== 'routine' || !routine?.is_parameterized) return base;
     return routineDisplayName(base, true,
-        paramValueLabel(referenceValue(item.params), t, settings, routine.param_type));
+        paramValueLabel(referenceValue(item.params), t, settings, routine.param_type, routine.param_options));
 }

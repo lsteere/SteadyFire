@@ -32,6 +32,21 @@
 // page's own buttons are built from, so a routine's question offers exactly the
 // buttons the device offers.
 //
+// ── And a third: WHICH MODE a Change Mode step switches to ──────────────────
+// A Change Mode step names its mode in `target_cid`, the column every action
+// names its subject in (migration 2091). So the mark goes there:
+//
+//   routine_action.target_cid  "?"                       the mark
+//   action.params              {"value":"Mode.019d…"}    the binding
+//
+// ⚠ THE MARK IS READ PER ACTION TYPE, NEVER PER COLUMN, and that is the rule
+// that keeps all three homes honest. `command` holds an ATTRIBUTE's name on a
+// write_attribute row, and `target_cid` holds a device on almost every other
+// row — so an attribute named "?" must not read as a question, and neither must
+// a mark in target_cid be taken as "ask which DEVICE", which is a different
+// feature nobody has asked for. marksCommand and marksTarget each gate on the
+// action type that gives their column this meaning.
+//
 // ── Why the mark is a bare "?" and not a tagged object ──────────────────────
 // It is in-band: the mark sits in the slot, and has the type, of the data it
 // stands for. That is what makes it collide with a char_string argument whose
@@ -96,15 +111,21 @@ export function referenceValue(params) {
 /**
  * Does this routine ask for a value?
  *
- * Either slot counts — a marked argument or a marked command — because both are
- * the same question and a routine may only ask one.
+ * Any of the three slots counts — a marked argument, a marked command, a marked
+ * mode — because they are the same question and a routine may only ask one.
  *
- * @param {Array<{action_type?: string, command?: string, params?: string|object}>} actions
- *        routine_action rows
+ * ⚠ THE ROWS MUST BE SELECTED WITH ALL THREE COLUMNS. A query that reads only
+ * `params` answers "no question here" for every routine whose question is which
+ * command to send or which mode to switch to, and the caller then runs it
+ * unanswered — every marked action skipped, the run reported as a success.
+ *
+ * @param {Array<{action_type?: string, command?: string, target_cid?: string,
+ *                params?: string|object}>} actions   routine_action rows
  * @returns {boolean}
  */
 export function hasParam(actions) {
-    return (actions || []).some(a => marksCommand(a) || _marksIn(_parse(a?.params)).length > 0);
+    return (actions || []).some(a =>
+        marksCommand(a) || marksTarget(a) || _marksIn(_parse(a?.params)).length > 0);
 }
 
 /**
@@ -134,6 +155,36 @@ export function marksCommand(action) {
  */
 export function bindCommand(action, value) {
     if (!marksCommand(action)) return action?.command ?? null;
+    return (value === undefined || value === null || value === '') ? null : String(value);
+}
+
+/**
+ * Does this action leave the CHOICE OF MODE to the caller?
+ *
+ * Gated on the action type for the reason spelled out at the top of this file:
+ * target_cid names a device on nearly every other row, and a mark there must
+ * not be read as a question about which device to act on.
+ *
+ * @param {{action_type?: string, target_cid?: string}} action - a routine_action row
+ * @returns {boolean}
+ */
+export function marksTarget(action) {
+    return action?.action_type === 'set_mode' && isMark(action.target_cid);
+}
+
+/**
+ * The mode to switch to, given the caller's value.
+ *
+ * Mirrors bindCommand exactly — unmarked rows pass through, and a marked row
+ * with no value returns null so the caller SKIPS rather than trying to activate
+ * a mode whose cid is literally "?".
+ *
+ * @param {{action_type?: string, target_cid?: string}} action
+ * @param {*} value - the caller's value (a mode cid, when this is marked)
+ * @returns {string|null} the mode to activate, or null when unbound
+ */
+export function bindTarget(action, value) {
+    if (!marksTarget(action)) return action?.target_cid ?? null;
     return (value === undefined || value === null || value === '') ? null : String(value);
 }
 
