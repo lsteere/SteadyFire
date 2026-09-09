@@ -61,7 +61,7 @@
 import { log, cidName }             from '../../../shared/Utils.js';
 import { buildId }                  from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
-import { EVENTS, ORIGIN }           from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { Node as NodeDef }          from './Node.js';
 import { Endpoint as EndpointDef }  from './Endpoint.js';
 import { Cluster as ClusterDef }    from './Cluster.js';
@@ -1224,71 +1224,121 @@ export class SyncService {
         await this._indexEndpointsFromDatabase(Node);
     }
 
-    async _handleNodeOffline(node_cid) {
-        // The handler mutates the indexed Node and renders a user-facing name —
-        // make sure the node is resolvable even mid-boot-sync.
-        await this._ensureNodeIndexed(node_cid);
-
-        // The device's importance sets how loudly we log: benign = INFO
-        // (offline is normal), non_critical = WARN, critical = ERROR. Telling
-        // the USER is a separate decision made by the importance-driven offline
-        // alert fired below — these two axes are deliberately not wired
-        // together (see the note in shared/Utils.js _emitLog).
-        const importance_row  = await this.App.Database.get(
+    /**
+     * The RESPONSE the user chose for this device ("if this goes offline:
+     * Ignore / Just show it / Notify me / Wake me"), defaulting to notify.
+     *
+     * Both status handlers read it and both had this query written out — one
+     * early, because the log LEVEL is derived from it, and one late. Reading it
+     * in one place is what stops the two answering differently about the same
+     * device on the way down and on the way back.
+     */
+    async _nodeImportance(node_cid) {
+        const row = await this.App.Database.get(
             `SELECT importance FROM node WHERE node_cid = ?`, [node_cid]);
-        const importance      = importance_row?.importance ?? 'notify';
-        const _lvl = levelOfResponse(importance);
-        const log_level = _lvl >= LEVEL.EMERGENCY ? 'ERROR' : _lvl <= LEVEL.NOTICE ? 'INFO' : 'WARN';
-        log(this.App, log_level, 'SyncService._handleNodeOffline', `Node went offline: ${node_cid}`);
+        return row?.importance ?? 'notify';
+    }
 
+    /**
+     * Persist a node's reachability, tolerating a write that fails.
+     *
+     * A failed status write is logged and swallowed on purpose: the in-memory
+     * index is what every gate reads, and refusing to carry on would leave the
+     * node marked one way in memory and the other in the table.
+     */
+    async _writeNodeStatus(node_cid, status, where) {
         try {
-            await NodeDef.setStatus(this.App.Database, node_cid, 2);
+            await NodeDef.setStatus(this.App.Database, node_cid, status);
         } catch (error) {
-            log(this.App, 'ERROR', 'SyncService._handleNodeOffline', `Failed to set node OFFLINE: ${node_cid}`, error);
+            log(this.App, 'ERROR', where,
+                `Failed to set node ${status === 1 ? 'ONLINE' : 'OFFLINE'}: ${node_cid}`, error);
         }
+    }
 
-        this.App.DeviceService.removeClustersByNode(node_cid);
+    /**
+     * Everything that happens once a node's reachability has actually changed:
+     * the in-memory status, the audit row, the client broadcast, and the
+     * decision to tell a person.
+     *
+     * ★ THE TWO PHASES ARE ONE SEQUENCE, and that is why this is one function.
+     * Going dark and coming back were written out separately and had already
+     * started to drift — the offline path read `Node?.enabled` from a local it
+     * already held, the restore path re-fetched the node to ask the same
+     * question. Same rule, two spellings, and nothing to stop a third.
+     *
+     * ⚠ THE BROADCAST IS NOT GATED, ONLY THE ALERT IS. A device the user has
+     * taken OUT OF SERVICE says nothing when it stops answering — it stopping is
+     * the expected consequence of the switch, not news; without this, disabling
+     * a faulty sensor to stop it alarming would fire the very alert it was
+     * disabled to silence. But the status write, the log row and the broadcast
+     * all still happen, so the UI stays honest about the device being dark and
+     * only the decision to WAKE somebody is suppressed. This is the alerting
+     * twin of the situation gate in shared/Severity.js — the same rule, stated
+     * at both places that can act on it, because neither routes through the
+     * other.
+     *
+     * @param {string} node_cid
+     * @param {number} status      1 = online, 2 = offline
+     * @param {string} phase       'offline' | 'recovered' — which alert to fire
+     * @param {string} importance  the device's response, already read
+     */
+    async _announceNodeStatus(node_cid, status, phase, importance) {
+        const online = status === 1;
 
         const Node = this.App.DeviceService.getNode(node_cid);
-        if (Node) Node.status = 2;
+        if (Node) Node.status = status;
 
         this.App.EventLog.record({
-            event_type:   'node_status',
+            event_type:   LOG_EVENT.NODE_STATUS,
             source:       'device',
             initiated_by: ORIGIN.DEVICE,
             target_cid:   node_cid,
-            old_value:    'online',
-            new_value:    'offline',
+            old_value:    online ? 'offline' : 'online',
+            new_value:    online ? 'online'  : 'offline',
         });
 
-        this.App.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid, status: 2, importance });
+        this.App.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid, status, importance });
 
         // Derive the node's display label (service type + location) the same way
         // the UI and log scrubber do. device_service.name is NULL by design until
         // a user renames, so getName() would yield nothing here and the alert
         // would print the raw cid — cidName resolves to a real name instead.
-        const offline_name = await cidName(this.App, node_cid);
+        const node_name = await cidName(this.App, node_cid);
 
-        // A device the user has taken OUT OF SERVICE says nothing when it stops
-        // answering — it stopping is the expected consequence of the switch, not
-        // news. Without this, disabling a faulty sensor to stop it alarming
-        // would fire the very alert it was disabled to silence, and keep firing
-        // it. The status write, the log row and the broadcast above all still
-        // happen: the UI stays honest about the device being dark, and only the
-        // decision to WAKE somebody is suppressed.
-        //
-        // This is the alerting twin of the situation gate in
-        // shared/Severity.js — same rule, stated at both of the places that can
-        // act on it, because neither routes through the other.
         if (Node?.enabled === 0) return;
 
-        // The RESPONSE the user chose for this device decides WHETHER to speak
-        // ("Ignore" and "Just show it" stay silent) and which offline alert to
-        // fire. What that alert then does is the alert's own business.
-        await this.App.Notification?.fireOffline(importance, 'offline', {
-            node_name: offline_name,
-            node_cid,
-        });
+        // The RESPONSE decides WHETHER to speak ("Ignore" and "Just show it"
+        // stay silent) and which alert to fire. What that alert then does is the
+        // alert's own business. Recovery is gated by the SAME response as the
+        // outage and announced by that response's OWN recovery routine — Notify
+        // me and Wake me each have one (migration 2057).
+        await this.App.Notification?.fireOffline(importance, phase, { node_name, node_cid });
+    }
+
+    async _handleNodeOffline(node_cid) {
+        // The handler mutates the indexed Node and renders a user-facing name —
+        // make sure the node is resolvable even mid-boot-sync.
+        await this._ensureNodeIndexed(node_cid);
+
+        // The device's importance sets how loudly we LOG: benign = INFO (offline
+        // is normal), non_critical = WARN, critical = ERROR. Telling the USER is
+        // a separate decision, made by the response-driven alert
+        // _announceNodeStatus fires — these two axes are deliberately not wired
+        // together (see the note in shared/Utils.js _emitLog). It is read here
+        // rather than inside the announce because the log line needs it first.
+        const importance = await this._nodeImportance(node_cid);
+        const _lvl       = levelOfResponse(importance);
+        const log_level  = _lvl >= LEVEL.EMERGENCY ? 'ERROR' : _lvl <= LEVEL.NOTICE ? 'INFO' : 'WARN';
+        log(this.App, log_level, 'SyncService._handleNodeOffline', `Node went offline: ${node_cid}`);
+
+        await this._writeNodeStatus(node_cid, 2, 'SyncService._handleNodeOffline');
+
+        // A dark node's clusters are dropped from the index: their values are
+        // last-known, not current, and a gate reading them would act on a state
+        // nobody can confirm. The restore path re-indexes them.
+        this.App.DeviceService.removeClustersByNode(node_cid);
+
+        await this._announceNodeStatus(node_cid, 2, 'offline', importance);
     }
 
     /**
@@ -1311,57 +1361,20 @@ export class SyncService {
 
         this._restoringNodes.add(node_cid);
 
+        await this._writeNodeStatus(node_cid, 1, 'SyncService._handleNodeRestored');
+
+        // Clear any offline acknowledgement — this outage is over. Not needed for
+        // correctness (a future outage stamps a new offline_since the old ack
+        // cannot match), but it keeps the row clean.
         try {
-            await NodeDef.setStatus(this.App.Database, node_cid, 1);
-            // Clear any offline acknowledgement — this outage is over. Not needed
-            // for correctness (a future outage stamps a new offline_since the old
-            // ack can't match), but it keeps the row clean.
             await this.App.Database.run(
                 `UPDATE node SET offline_acked_since = NULL WHERE node_cid = ?`, [node_cid]);
         } catch (error) {
-            log(this.App, 'ERROR', 'SyncService._handleNodeRestored', `Failed to set node ONLINE: ${node_cid}`, error);
+            log(this.App, 'ERROR', 'SyncService._handleNodeRestored',
+                `Failed to clear offline acknowledgement: ${node_cid}`, error);
         }
 
-        const Node = this.App.DeviceService.getNode(node_cid);
-        if (Node) Node.status = 1;
-
-        this.App.EventLog.record({
-            event_type:   'node_status',
-            source:       'device',
-            initiated_by: ORIGIN.DEVICE,
-            target_cid:   node_cid,
-            old_value:    'offline',
-            new_value:    'online',
-        });
-
-        const importance_row = await this.App.Database.get(
-            `SELECT importance FROM node WHERE node_cid = ?`, [node_cid]);
-        const importance     = importance_row?.importance ?? 'notify';
-
-        this.App.broadcastEvent(EVENTS.DEVICE_UPDATED, { node_cid, status: 1, importance });
-
-        // Same derived-label resolution as the offline path (see _handleNodeOffline).
-        const online_name = await cidName(this.App, node_cid);
-
-        // Out of service — silent on the way back too. A device that never
-        // announced going dark must not announce returning, or disabling one
-        // chatty device would trade a stream of offline alerts for a stream of
-        // recovery ones.
-        if (this.App.DeviceService.getNode(node_cid)?.enabled === 0) return;
-
-        // Recovery is gated by the SAME response as the outage, and announced by
-        // that response's OWN recovery routine — Notify me and Wake me each have
-        // one, as they each have their own offline routine (migration 2057).
-        //
-        // ⚠ THIS DOES NOT MOSTLY STAY QUIET, whatever it used to say here. Every
-        // response from Notify me up announces the return, because the gate
-        // resolves one situation for both phases: a device worth mentioning when
-        // it goes dark is worth mentioning when it comes back, and an alarm that
-        // cannot be stood down is worse than one that was never raised.
-        await this.App.Notification?.fireOffline(importance, 'recovered', {
-            node_name: online_name,
-            node_cid,
-        });
+        await this._announceNodeStatus(node_cid, 1, 'recovered', await this._nodeImportance(node_cid));
     }
 
     // ========================================================================
