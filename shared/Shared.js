@@ -334,11 +334,19 @@ export const EVENTS = {
     MODE_CHANGED:           'mode.changed',
 
     // Adapter lifecycle (protocol-agnostic — payload includes protocol field for display)
-    // ⚠ ONLY THE DOWN EDGE IS BROADCAST. A matching 'adapter.connected' was
-    // declared here for years and never fired: coming back is reported by the
-    // subsystem strip's own poll (HealthMonitor), which is what the client
-    // actually renders, so a second announcement had no reader.
-    ADAPTER_DISCONNECTED:   'adapter.disconnected',
+    //
+    // ⚠ NEITHER EDGE OF THE LINK IS AN EVENT. There is no 'adapter.connected'
+    // and no 'adapter.disconnected' — the second was broadcast by Matter and
+    // YoLink for years with nothing subscribed, and adding a subscriber would
+    // have been the wrong fix, not the missing one. A transport close fires on
+    // every reconnect attempt while matterjs-server restarts, so the raw edge is
+    // noise; HealthMonitor polls isConnected() and announces only a CONFIRMED
+    // transition (fail threshold ×2), which is the state the subsystem strip
+    // renders. Announcing it twice, once debounced and once not, could only
+    // disagree.
+    //
+    // What remains is genuinely a client event: the adapter's own reported
+    // details changed and the Server Config screen has to redraw them.
     ADAPTER_INFO_UPDATED:   'adapter.infoUpdated',
 
     // Discovery (protocol-agnostic — commissionable set changed; payload empty,

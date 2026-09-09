@@ -49,7 +49,6 @@ import { readFile, readdir } from 'node:fs/promises';
 import path                from 'node:path';
 import { fileURLToPath }   from 'node:url';
 import { ProtocolAdapter } from './ProtocolAdapter.js';
-import { EVENTS }          from '../../../shared/Shared.js';
 import { playCount, playLevel } from '../../../shared/Audio.js';
 import { LEVEL }           from '../../../shared/Severity.js';
 import { log }             from '../../../shared/Utils.js';
@@ -606,12 +605,6 @@ export class YoLink extends ProtocolAdapter {
                 log(this.app, 'ERROR', 'YoLink.mqtt', `MQTT error: ${err.message}`);
                 if (!settled) { settled = 1; reject(err); }
             });
-            client.on('close', () => {
-                if (!this._disconnecting) {
-                    this.app.broadcastEvent(EVENTS.ADAPTER_DISCONNECTED, { protocol: this.protocol });
-                }
-            });
-
             this._mqtt = client;
         });
     }

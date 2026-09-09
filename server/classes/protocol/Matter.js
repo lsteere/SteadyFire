@@ -42,7 +42,6 @@ import { promisify }             from 'util';
 import { promises as fsp }        from 'fs';
 import path                       from 'path';
 import { ProtocolAdapter }        from './ProtocolAdapter.js';
-import { EVENTS }                 from '../../../shared/Shared.js';
 import { log }                     from '../../../shared/Utils.js';
 import { buildId, parseId }        from '../../../shared/cid.js';
 import { listAdapters, adapterPresent } from '../Bluetooth.js';
@@ -331,7 +330,6 @@ export class Matter extends ProtocolAdapter {
             this._Ws.on('close', () => {
                 log(this.app, 'WARN', 'Matter.connect', 'Disconnected');
                 this._connected = 0;
-                this.app.broadcastEvent(EVENTS.ADAPTER_DISCONNECTED, { protocol: this.protocol });
                 this._scheduleReconnect('connection closed');
             });
         });
