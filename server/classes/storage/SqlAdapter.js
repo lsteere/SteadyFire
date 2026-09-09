@@ -5,19 +5,26 @@
 // SQL ADAPTER — the half of a database adapter that is not dialect-specific
 // ============================================================================
 // The project's storage rule is "generic SQL everywhere, thin adapters for the
-// differences". These methods were in BOTH adapters and had no differences to
-// be thin about: delete, count and listCidColumns were byte-identical, and
-// insert / update / getById differed only in how a placeholder is spelled.
+// differences". What is left here is the part of that rule with an actual
+// caller: the cid-column listing the reference audits are built on.
 //
-// ★★ THE PLACEHOLDER DIFFERENCE WAS ALREADY SOLVED ONE LAYER DOWN. The
-// PostgreSQL adapter's run/get/all pass every statement through
-// _convertPlaceholders, which rewrites `?` to $1, $2, $3 in order — that is how
-// the rest of the codebase gets to keep writing `?`. These six methods build
-// their SQL and then call run/get, so they were converting by hand a statement
-// that was about to be converted anyway. update() paid the most for it: it
-// numbered the SET placeholders itself and then RE-NUMBERED the caller's WHERE
-// clause to continue the sequence, an off-by-one waiting to happen, to reach
-// the string that `?` throughout produces for free.
+// ★★ THE GENERIC QUERY BUILDERS ARE GONE, AND NOT BECAUSE THEY WERE WRONG.
+// insert / update / delete / getById / count were lifted out of both adapters
+// correctly — they really were duplicated, and the placeholder difference they
+// hand-converted really was already solved one layer down by
+// _convertPlaceholders. But the lift stopped there: not one call site was ever
+// moved onto them, and every table in the codebase is still written with an
+// explicit statement through run/get/all. Five unreachable ways to build SQL,
+// sitting in the file whose whole job is to say there should be one way, read
+// as a second opinion about how this codebase talks to its database.
+//
+// ⚠ IF A GENERIC BUILDER IS EVER WANTED AGAIN, WRITE IT WITH `?` AND STOP.
+// That was the original insight and it still holds: build the statement with
+// `?` like every other query here and let run/get convert, rather than
+// numbering placeholders by hand. update() paid the most for getting that
+// wrong — it numbered its own SET clause and then RE-NUMBERED the caller's
+// WHERE clause to continue the sequence, an off-by-one waiting to happen, to
+// reach the string `?` produces for free.
 //
 // ⚠ WHAT IS NOT HERE, and must not move here: connecting, closing, run/get/all/
 // exec/transaction, tableExists, listColumns and bucketExpr. Those are where
@@ -28,49 +35,6 @@
 // ============================================================================
 
 export class SqlAdapter {
-    // ========================================================================
-    // HELPER METHODS
-    // ========================================================================
-    // Written with `?` throughout, like every other query in the codebase. Each
-    // one ends in run() or get(), which is where a dialect that needs different
-    // placeholders converts them.
-
-    async insert(table, data) {
-        const columns      = Object.keys(data);
-        const values       = Object.values(data);
-        const placeholders = columns.map(() => '?').join(', ');
-        return this.run(
-            `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`,
-            values
-        );
-    }
-
-    async update(table, data, where, whereParams = []) {
-        const columns   = Object.keys(data);
-        const values    = Object.values(data);
-        const setClause = columns.map(col => `${col} = ?`).join(', ');
-        return this.run(
-            `UPDATE ${table} SET ${setClause} WHERE ${where}`,
-            [...values, ...whereParams]
-        );
-    }
-
-    async delete(table, where, whereParams = []) {
-        return this.run(`DELETE FROM ${table} WHERE ${where}`, whereParams);
-    }
-
-    async getById(table, idColumn, id) {
-        return this.get(`SELECT * FROM ${table} WHERE ${idColumn} = ?`, [id]);
-    }
-
-    async count(table, where = null, whereParams = []) {
-        let sql = `SELECT COUNT(*) as count FROM ${table}`;
-        if (where) sql += ` WHERE ${where}`;
-        const result = await this.get(sql, whereParams);
-        // PostgreSQL returns COUNT(*) as a string (bigint), SQLite as a number.
-        return result ? Number(result.count) : 0;
-    }
-
     /**
      * Every column in the schema that stores a cid — named "cid" or "*_cid".
      * Read by the CidReferences coverage audit.

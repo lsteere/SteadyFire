@@ -100,7 +100,7 @@ export class UserService {
                 `UPDATE user_account SET last_seen_at = ? WHERE user_id = ?`,
                 [now, row.user_id]
             );
-            return this._parse({ ...row, last_seen_at: now });
+            return this.parse({ ...row, last_seen_at: now });
         }
 
         // Create new user with server-generated UUID, email, and full defaults
@@ -142,7 +142,7 @@ export class UserService {
         );
         log(this.app, 'INFO', 'UserService', `User settings updated: ${user_id}`);
         await this._refreshNotificationUsers();   // delivery reads this map
-        return this._parse({ ...row, settings: JSON.stringify(settings), last_seen_at: now });
+        return this.parse({ ...row, settings: JSON.stringify(settings), last_seen_at: now });
     }
 
     /**
@@ -215,7 +215,7 @@ export class UserService {
         const row = await this.app.Database.get(
             `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
         );
-        return row ? this._parse(row) : null;
+        return row ? this.parse(row) : null;
     }
 
     /**
@@ -317,19 +317,14 @@ export class UserService {
     }
 
     // Parse a raw user_account database row into the canonical user shape
-    // (settings as a populated object with all defaults filled in). Used by
-    // any handler that fetched the row outside of UserService.
+    // (settings as a populated object with all defaults filled in), merging
+    // settings with defaults so missing keys are always filled in (handles
+    // null, empty, or partial settings).
+    //
+    // Public because handlers that fetched the row themselves parse it through
+    // here too — a private twin behind a one-line `parse()` alias was two names
+    // for one function, which is one more than this shape can ever need.
     parse(row) {
-        return this._parse(row);
-    }
-
-    // ========================================================================
-    // PRIVATE
-    // ========================================================================
-
-    // Parse a raw database row, merging settings with defaults so missing
-    // keys are always filled in (handles null, empty, or partial settings).
-    _parse(row) {
         const parsed = parseJsonObject(row.settings);
         const out = { ...row, settings: { ...defaultSettings(), ...parsed } };
         // Resolved capability list + allowed-command list for client-side UI

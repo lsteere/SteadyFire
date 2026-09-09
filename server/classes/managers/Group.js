@@ -21,8 +21,8 @@
 //   table. The previous approach used a magic cluster_type_id = -1 in the
 //   cluster table, but that violated the domain model (groups aren't clusters).
 // - Membership is stored in cluster_group_member (cluster_group_cid, cluster_cid).
-// - The routine engine uses getGroup() and hasMember() to expand group
-//   references to individual clusters at watch evaluation time.
+// - The routine engine uses getGroup() to expand group references to individual
+//   clusters at watch evaluation time.
 // - No separate domain object — groups are simple enough that the manager
 //   holds the data directly as plain objects.
 //
@@ -59,10 +59,6 @@ export class Group extends MemberContainer {
     getAllGroups()                     { return this.getAll(); }
     getGroupCount()                    { return this.count(); }
     getGroupsContaining(cluster_cid)   { return this.containing(cluster_cid); }
-
-    hasMember(cluster_group_cid, cluster_cid) {
-        return this.get(cluster_group_cid)?.members.includes(cluster_cid) ?? false;
-    }
 
     getDisplayName(cluster_group_cid) {
         return this.get(cluster_group_cid)?.name || `Group ${cluster_group_cid}`;

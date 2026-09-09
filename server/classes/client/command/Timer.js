@@ -66,20 +66,6 @@ export function timerHandlers(app) {
             return { timer_cid: params.timer_cid };
         },
 
-        // Permanently remove an ad-hoc timer by timer_cid (equivalent to TIMER_CANCEL).
-        [COMMANDS.TIMER_DELETE]: async (params, user) => {
-            requireParams(params, ['timer_cid']);
-
-            const deleted = await app.Timer.deleteTimer(params.timer_cid, 'user');
-
-            if (!deleted) {
-                throw new CommandError(ERRORS.NOT_FOUND,
-                    `Timer not found or already inactive: ${params.timer_cid}`);
-            }
-
-            return { timer_cid: params.timer_cid };
-        },
-
         // Return active timers. If target_cid is provided, scopes to that target only.
         // Strips the internal _timeout_handle; includes all fields relevant to the client.
         [COMMANDS.TIMER_LIST]: async (params, user) => {

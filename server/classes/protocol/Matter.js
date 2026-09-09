@@ -33,11 +33,6 @@
 //   to avoid ambiguity. Attribute ID 3 means PartsList in Descriptor but
 //   ProductName in Basic Information.
 //
-// UI helper methods (getNodes, getNodeAttribute, getNodeEndpoints, etc.):
-//   Used by Command.js to display live node info. These accept raw node
-//   objects returned by getNodes() and are intentionally Matter-specific --
-//   they exist only for the Command layer and do not participate in sync.
-//
 // This is the ONLY file that knows about Matter's data structures.
 // ============================================================================
 
@@ -2124,9 +2119,12 @@ export class Matter extends ProtocolAdapter {
     // ========================================================================
     // UI HELPER METHODS
     // ========================================================================
-    // Used by Command.js to display live node info in response to client requests.
-    // These accept raw node objects from getNodes() and are intentionally
-    // Matter-specific -- they do not participate in the sync hierarchy.
+    // What the client needs to RENDER a control that this protocol's own
+    // vocabulary decides: which enum options a given device actually accepts,
+    // what a numeric attribute's real bounds are, and how to word an argument.
+    // Called through the adapter contract (Commands.js NODE_GET_CONTROL and the
+    // routine editor), never from the sync hierarchy — they read the in-memory
+    // Cluster, they do not build it.
 
     /**
      * Protocol-agnostic entry point for filtering enum options based on
@@ -2293,20 +2291,6 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
-     * Get all nodes from matterjs-server (raw objects for Command.js display).
-     */
-    async getNodes() {
-        return await this.sendCommand('get_nodes');
-    }
-
-    /**
-     * Get a single node from matterjs-server.
-     */
-    async getNode(node_id) {
-        return await this.sendCommand('get_node', { node_id });
-    }
-
-    /**
      * Matter owns its own fabric, so it can genuinely unpair a node.
      */
     get can_remove_node() {
@@ -2469,45 +2453,6 @@ export class Matter extends ProtocolAdapter {
             node_id:          this._wireNodeId(node_id),
             software_version: version,
         }, { timeout_ms: Matter.FIRMWARE_TIMEOUT_MS });
-    }
-
-    /**
-     * Get a raw attribute value from a node's flat attribute map.
-     * Matter stores all attributes as "endpoint/cluster/attribute" string keys.
-     * Used by Command.js for node display.
-     *
-     * @param {object} Node  - Raw node object from getNodes()
-     * @param {string} path  - Attribute path "endpoint/cluster/attribute"
-     * @returns {*|null}
-     */
-    getNodeAttribute(Node, path) {
-        return Node.attributes?.[path] ?? null;
-    }
-
-    /**
-     * Get all functional endpoint IDs for a node.
-     * Reads PartsList from the Descriptor cluster; falls back to key scanning.
-     * Used by Command.js for node display.
-     *
-     * @param {object} Node - Raw node object from getNodes()
-     * @returns {number[]}
-     */
-    getNodeEndpoints(Node) {
-        const Parts_List = this.getNodeAttribute(Node, '0/29/3');
-
-        if (Array.isArray(Parts_List) && Parts_List.length > 0) {
-            return [0, ...Parts_List];
-        }
-
-        // Fallback: scan attribute keys
-        const endpoints = new Set([0]);
-        if (Node.attributes) {
-            for (const key of Object.keys(Node.attributes)) {
-                const endpoint_id = parseInt(key.split('/')[0]);
-                if (!isNaN(endpoint_id)) endpoints.add(endpoint_id);
-            }
-        }
-        return Array.from(endpoints).sort((a, b) => a - b);
     }
 
     // ========================================================================

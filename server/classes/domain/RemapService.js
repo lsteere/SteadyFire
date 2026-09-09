@@ -112,32 +112,6 @@ export class RemapService {
     // ========================================================================
 
     /**
-     * Which offline node, if any, is the same physical unit as `node_cid`?
-     *
-     * The match itself — and both of its refusals, an ambiguous identity and a
-     * candidate that is still online — lives in _identityTwin, so this and
-     * offerFor can never disagree about what a match is.
-     *
-     * @param {string} node_cid - the newly commissioned node
-     * @returns {Promise<{node_cid: string, matched_on: string[]}|null>}
-     */
-    async findSameUnit(node_cid) {
-        const Fresh = await this.App.Database.get(
-            `SELECT status, ${IDENTITY_COLUMNS.join(', ')} FROM node WHERE node_cid = ?`, [node_cid]);
-        if (!Fresh) return null;
-
-        const Twin = await this._identityTwin(node_cid, Fresh);
-        if (!Twin) return null;
-
-        // The caller is asking on behalf of a node that just joined, so the
-        // counterpart must be the offline one. _identityTwin already refused the
-        // both-online case; this refuses the inverted one.
-        if (Twin.status === 1) return null;
-
-        return { node_cid: Twin.node_cid, matched_on: Twin.matched_on };
-    }
-
-    /**
      * Is this node one half of a re-pair, and which half?
      *
      * ONE question answering BOTH things the UI needs, because they are the same
@@ -169,7 +143,7 @@ export class RemapService {
         if (!Counterpart) return null;
 
         // Exactly one of the pair is live. Whichever that is, is the newcomer —
-        // the same unit cannot be on the fabric twice, and findSameUnit already
+        // the same unit cannot be on the fabric twice, and _identityTwin already
         // refuses the both-online case as two units sharing an identity string.
         const self_is_live = Self.status === 1;
         const direction    = self_is_live ? 'adopt' : 'superseded';
@@ -195,9 +169,11 @@ export class RemapService {
     /**
      * The one other node that carries this node's identity, or null.
      *
-     * Shared by findSameUnit and offerFor so the two can never disagree about
-     * what a match is. Both refusals live here: an ambiguous match (the columns
-     * naming different nodes) and a pair that is both online.
+     * Both refusals live here rather than in offerFor: an ambiguous match (the
+     * columns naming different nodes) and a pair that is both online. Keeping
+     * them here is what let the second reader of this question — a
+     * findSameUnit() that asked it from the newcomer's side alone — be deleted
+     * without changing a single answer.
      */
     async _identityTwin(node_cid, Self) {
         const matches = new Map();

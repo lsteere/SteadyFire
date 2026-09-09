@@ -172,20 +172,6 @@ export class Sun {
     }
 
     /**
-     * Sunrise and sunset for the given local calendar day.
-     *
-     * @param {Date} [date]  any time on the wanted local day
-     * @returns {{sunrise: Date|null, sunset: Date|null}}  null when coordinates
-     *          are not configured or the sun never rises/sets (polar edge case)
-     */
-    getSunTimes(date = new Date()) {
-        return {
-            sunrise: this._sunEvent(date, true),
-            sunset:  this._sunEvent(date, false),
-        };
-    }
-
-    /**
      * Resolve a time spec to an absolute Date on the given local calendar day.
      *
      * @param {string|object} spec   "HH:MM" or { type, time?, offset_minutes? }

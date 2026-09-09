@@ -40,11 +40,6 @@ export class Kit extends MemberContainer {
         });
     }
 
-    /** The in-memory map, under the name the rest of the server knows it by. */
-    get KITS() {
-        return this.ITEMS;
-    }
-
     async loadKits()             { return this.load(); }
     getKit(kit_cid)              { return this.get(kit_cid); }
     getAllKits()                 { return this.getAll(); }

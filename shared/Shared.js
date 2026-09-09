@@ -292,7 +292,6 @@ export const COMMANDS = {
     // Timers
     TIMER_SET:              'timer.set',
     TIMER_CANCEL:           'timer.cancel',
-    TIMER_DELETE:           'timer.delete',
     TIMER_LIST:             'timer.list',
 
     // User override (toggle/latch holds)
@@ -329,14 +328,16 @@ export const EVENTS = {
 
     // Cluster / Endpoint
     CLUSTER_STATE_CHANGE:   'cluster.stateChange',
-    ENDPOINT_RELOADED:      'endpoint.reloaded',
 
     // Mode
     MODE_CHANGING:          'mode.changing',
     MODE_CHANGED:           'mode.changed',
 
     // Adapter lifecycle (protocol-agnostic — payload includes protocol field for display)
-    ADAPTER_CONNECTED:      'adapter.connected',
+    // ⚠ ONLY THE DOWN EDGE IS BROADCAST. A matching 'adapter.connected' was
+    // declared here for years and never fired: coming back is reported by the
+    // subsystem strip's own poll (HealthMonitor), which is what the client
+    // actually renders, so a second announcement had no reader.
     ADAPTER_DISCONNECTED:   'adapter.disconnected',
     ADAPTER_INFO_UPDATED:   'adapter.infoUpdated',
 
@@ -350,17 +351,18 @@ export const EVENTS = {
     DEVICE_UPDATED:         'device.updated',
     SERVICE_UPDATED:        'service.updated',
 
-    // Attribute change (protocol-agnostic — payload is event_cid + display_name)
-    ATTRIBUTE_UPDATED:      'attribute.updated',
-
-    // Attribute writes
-    ATTRIBUTE_WRITE_CONFIRMED: 'attribute_write_confirmed',
-    ATTRIBUTE_WRITE_FAILED:    'attribute_write_failed',
-
-    // Routine
-    ROUTINE_FIRED:           'routine.fired',
-    ROUTINE_EXECUTED:          'routine.executed',
-    ROUTINE_NOTIFICATION:      'routine.notification',
+    // ⚠ THERE IS NO ATTRIBUTE-LEVEL CLIENT EVENT, AND THAT IS THE DESIGN.
+    // 'attribute.updated', 'attribute_write_confirmed', 'attribute_write_failed'
+    // and three routine-lifecycle events were declared here and never sent —
+    // a state change reaches a client as CLUSTER_STATE_CHANGE (the cluster is
+    // what a card renders) and a routine's history reaches it through the event
+    // log, not a live per-step feed.
+    //
+    // ⚠ 'attribute.updated' in particular was a TRAP worth naming: the adapters
+    // dispatch an INTERNAL 'attribute_updated' (underscore, ProtocolAdapter's
+    // own inbound switch) which is a different string in a different namespace.
+    // A reader who wired the constant up expecting to catch those would have
+    // subscribed to something nothing emits.
 
     // Notification inbox — a new app notification posted / an inbox row acked
     NOTIFICATION_POSTED:       'notification.posted',

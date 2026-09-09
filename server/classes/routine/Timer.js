@@ -236,18 +236,6 @@ export class Timer {
     }
 
     /**
-     * Permanently remove an ad-hoc timer. For one-shot timers deleteTimer() and
-     * cancel() behave identically.
-     *
-     * @param {string} timer_cid
-     * @param {string} [reason='user']
-     * @returns {Promise<boolean>}
-     */
-    async deleteTimer(timer_cid, reason = 'user') {
-        return this.cancel(timer_cid, reason);
-    }
-
-    /**
      * Internal: remove from TIMER_MAP, mark DB cancelled, and broadcast
      * TIMER_CANCELLED.
      */

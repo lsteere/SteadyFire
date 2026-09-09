@@ -79,14 +79,6 @@ export class Node {
         return this.status === 1;
     }
 
-    /**
-     * Whether this node is a bridge (has sub-device endpoints).
-     * @returns {boolean}
-     */
-    isBridge() {
-        return !!this.is_bridge;
-    }
-
     // ========================================================================
     // DATABASE PERSISTENCE
     // ========================================================================
