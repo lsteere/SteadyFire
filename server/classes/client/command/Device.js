@@ -86,6 +86,47 @@ function foldAnnotatedEvents(events) {
 
 export function deviceHandlers(app) {
 
+    // ── The three things every DEVICE_UPDATE setting was writing out longhand ──
+    //
+    // DEVICE_UPDATE is a chain of independent "if the client sent this field,
+    // store it" blocks, and five of them had hand-copied the same three steps:
+    // refuse without an endpoint_cid, upsert the column, announce the change.
+    // Only the VALIDATION and the SIDE EFFECTS differ between settings, so only
+    // those stay written out below — which is also what a reader needs to see.
+    // DEVICE_TOGGLE writes `enabled` through the same upsert, which is the sixth
+    // copy and the reason this is a helper rather than a local tidy.
+    //
+    // ⚠ THE UPSERT IS THE ONE WORTH SHARING. Each copy spelled out its own
+    // `ON CONFLICT(endpoint_cid) DO UPDATE SET col = excluded.col`, and the
+    // two-column one had to spell it twice; getting that clause subtly wrong
+    // fails as a setting that saves once and never changes again, which looks
+    // like a UI bug rather than a SQL one.
+
+    /** Refuse a per-service setting sent without the service to put it on. */
+    const requireEndpoint = (params, setting) => {
+        if (!params.endpoint_cid) {
+            throw new CommandError(ERRORS.INVALID_REQUEST,
+                `endpoint_cid is required to set ${setting}`);
+        }
+        return params.endpoint_cid;
+    };
+
+    /** Upsert one or more columns onto a service's settings row. */
+    const writeServiceSettings = (endpoint_cid, values) => {
+        const columns = Object.keys(values);
+        return app.Database.run(
+            `INSERT INTO service_settings (endpoint_cid, ${columns.join(', ')})
+             VALUES (${['?', ...columns.map(() => '?')].join(', ')})
+             ON CONFLICT(endpoint_cid) DO UPDATE SET
+                 ${columns.map(c => `${c} = excluded.${c}`).join(', ')}`,
+            [endpoint_cid, ...Object.values(values)]
+        );
+    };
+
+    /** Tell every client what changed, always naming the device it happened on. */
+    const announce = (params, payload) =>
+        app.broadcastEvent(EVENTS.DEVICE_UPDATED, { device_cid: params.device_cid, ...payload });
+
     // Assemble a single device payload from a DB row (same shape as getAll).
     async function _assembleDevice(dev) {
         const service_rows = await app.Database.all(
@@ -247,10 +288,7 @@ export function deviceHandlers(app) {
                     ? (params.enabled ? 1 : 0)
                     : ((current?.enabled ?? 1) ? 0 : 1);
 
-                await app.Database.run(
-                    `INSERT INTO service_settings (endpoint_cid, enabled) VALUES (?, ?)
-                     ON CONFLICT(endpoint_cid) DO UPDATE SET enabled = excluded.enabled`,
-                    [params.endpoint_cid, enabled]);
+                await writeServiceSettings(params.endpoint_cid, { enabled });
 
                 // The gates read the index, never the table — same reason the
                 // node branch below writes both.
@@ -354,31 +392,21 @@ export function deviceHandlers(app) {
                     `UPDATE device SET location_id = ? WHERE device_cid = ?`,
                     [params.location_id, params.device_cid]
                 );
-                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
-                    device_cid:  params.device_cid,
-                    location_id: params.location_id,
-                });
+                announce(params, { location_id: params.location_id });
             }
             // user_override_seconds is a per-service (service_settings) setting:
             // how routine/watch/mode control of that on/off service is suppressed
             // after the user sets it by hand. NULL = use global default, 0 = disabled,
             // -1 = toggle (indefinite latch), > 0 = timer window length. Requires endpoint_cid.
             if (params.user_override_seconds !== undefined) {
-                if (!params.endpoint_cid) {
-                    throw new CommandError(ERRORS.INVALID_REQUEST, 'endpoint_cid is required to set user_override_seconds');
-                }
+                const endpoint_cid = requireEndpoint(params, 'user_override_seconds');
                 const secs = params.user_override_seconds;
                 if (secs !== null && (!Number.isInteger(secs) || secs < -1)) {
                     throw new CommandError(ERRORS.INVALID_REQUEST, `Invalid user_override_seconds: ${secs}`);
                 }
-                await app.Database.run(
-                    `INSERT INTO service_settings (endpoint_cid, user_override_seconds) VALUES (?, ?)
-                     ON CONFLICT(endpoint_cid) DO UPDATE SET user_override_seconds = excluded.user_override_seconds`,
-                    [params.endpoint_cid, secs]
-                );
-                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
-                    device_cid:   params.device_cid,
-                    endpoint_cid: params.endpoint_cid,
+                await writeServiceSettings(endpoint_cid, { user_override_seconds: secs });
+                announce(params, {
+                    endpoint_cid,
                     user_override_seconds: secs,
                     // Ride the resolved projection along (same value buildServicePojo
                     // computes) so the client can gate the hold-indicator row on the
@@ -390,22 +418,15 @@ export function deviceHandlers(app) {
             // while a toggle hold is active on this service and off when it releases.
             // NULL clears it. Requires endpoint_cid.
             if (params.override_indicator_cid !== undefined) {
-                if (!params.endpoint_cid) {
-                    throw new CommandError(ERRORS.INVALID_REQUEST, 'endpoint_cid is required to set override_indicator_cid');
-                }
+                const endpoint_cid = requireEndpoint(params, 'override_indicator_cid');
                 const ind_cid  = params.override_indicator_cid || null;
                 const ind_type = params.override_indicator_type === 'group' ? 'group' : 'cluster';
-                await app.Database.run(
-                    `INSERT INTO service_settings (endpoint_cid, override_indicator_cid, override_indicator_type)
-                     VALUES (?, ?, ?)
-                     ON CONFLICT(endpoint_cid) DO UPDATE SET
-                         override_indicator_cid  = excluded.override_indicator_cid,
-                         override_indicator_type = excluded.override_indicator_type`,
-                    [params.endpoint_cid, ind_cid, ind_type]
-                );
-                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
-                    device_cid:              params.device_cid,
-                    endpoint_cid:            params.endpoint_cid,
+                await writeServiceSettings(endpoint_cid, {
+                    override_indicator_cid:  ind_cid,
+                    override_indicator_type: ind_type,
+                });
+                announce(params, {
+                    endpoint_cid,
                     override_indicator_cid:  ind_cid,
                     override_indicator_type: ind_type,
                 });
@@ -416,68 +437,47 @@ export function deviceHandlers(app) {
             // referenced curve to a percent, then scale to the device's level.
             // Requires endpoint_cid.
             if (params.level_curve_cid !== undefined) {
-                if (!params.endpoint_cid) {
-                    throw new CommandError(ERRORS.INVALID_REQUEST, 'endpoint_cid is required to set level_curve_cid');
-                }
+                const endpoint_cid = requireEndpoint(params, 'level_curve_cid');
                 const curve_cid = params.level_curve_cid || null;
                 if (curve_cid !== null && !app.Curve.getById(curve_cid)) {
                     throw new CommandError(ERRORS.NOT_FOUND, `Curve not found: ${curve_cid}`);
                 }
-                const prev_curve_cid = app.DeviceService.LEVEL_CURVE_CIDS?.[params.endpoint_cid] ?? null;
-                await app.Database.run(
-                    `INSERT INTO service_settings (endpoint_cid, level_curve_cid) VALUES (?, ?)
-                     ON CONFLICT(endpoint_cid) DO UPDATE SET level_curve_cid = excluded.level_curve_cid`,
-                    [params.endpoint_cid, curve_cid]
-                );
-                app.DeviceService.setLevelCurveCid?.(params.endpoint_cid, curve_cid);
+                const prev_curve_cid = app.DeviceService.LEVEL_CURVE_CIDS?.[endpoint_cid] ?? null;
+                await writeServiceSettings(endpoint_cid, { level_curve_cid: curve_cid });
+                app.DeviceService.setLevelCurveCid?.(endpoint_cid, curve_cid);
                 // Re-arm the follower for both curves: the newly-assigned one may now
                 // need arming, and a displaced one may have lost its last subscriber.
                 if (prev_curve_cid && prev_curve_cid !== curve_cid) app.CurveFollower?.rearm(prev_curve_cid);
                 if (curve_cid) app.CurveFollower?.rearm(curve_cid);
-                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
-                    device_cid:      params.device_cid,
-                    endpoint_cid:    params.endpoint_cid,
-                    level_curve_cid: curve_cid,
-                });
+                announce(params, { endpoint_cid, level_curve_cid: curve_cid });
             }
             // state_verification is the opt-in "Layer 3": after the adapter ack,
             // also await the state-change echo confirming the device reached the
             // commanded value, and surface a failure if it never lands. Boolean,
             // default OFF. Requires endpoint_cid.
             if (params.state_verification !== undefined) {
-                if (!params.endpoint_cid) {
-                    throw new CommandError(ERRORS.INVALID_REQUEST, 'endpoint_cid is required to set state_verification');
-                }
+                const endpoint_cid = requireEndpoint(params, 'state_verification');
                 const on = params.state_verification ? 1 : 0;
-                await app.Database.run(
-                    `INSERT INTO service_settings (endpoint_cid, state_verification) VALUES (?, ?)
-                     ON CONFLICT(endpoint_cid) DO UPDATE SET state_verification = excluded.state_verification`,
-                    [params.endpoint_cid, on]
-                );
-                app.DeviceService.setStateVerification(params.endpoint_cid, on === 1);
-                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
-                    device_cid:         params.device_cid,
-                    endpoint_cid:       params.endpoint_cid,
-                    state_verification: on === 1,
-                });
+                await writeServiceSettings(endpoint_cid, { state_verification: on });
+                app.DeviceService.setStateVerification(endpoint_cid, on === 1);
+                announce(params, { endpoint_cid, state_verification: on === 1 });
             }
             // service_image is a per-service override of the service's icon.
-            // Stored in the device_service table. NULL clears the override.
-            // Requires endpoint_cid.
+            // NULL clears the override. Requires endpoint_cid.
+            //
+            // ⚠ device_service, NOT service_settings — which is why this one does
+            // its own write rather than going through writeServiceSettings. The
+            // icon is part of what the service IS, so it lives on the service's
+            // own row; service_settings holds how a service BEHAVES, and the
+            // maintenance sweep drops its rows for services that no longer exist.
             if (params.service_image !== undefined) {
-                if (!params.endpoint_cid) {
-                    throw new CommandError(ERRORS.INVALID_REQUEST, 'endpoint_cid is required to set service_image');
-                }
+                const endpoint_cid = requireEndpoint(params, 'service_image');
                 const image = params.service_image || null;
                 await app.Database.run(
                     `UPDATE device_service SET service_image = ? WHERE endpoint_cid = ?`,
-                    [image, params.endpoint_cid]
+                    [image, endpoint_cid]
                 );
-                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
-                    device_cid:    params.device_cid,
-                    endpoint_cid:  params.endpoint_cid,
-                    service_image: image,
-                });
+                announce(params, { endpoint_cid, service_image: image });
             }
             // The device's RESPONSE — "if this goes offline: Ignore / Just show
             // it / Notify me / Wake me". It lives on the NODE, not the service:
@@ -498,10 +498,9 @@ export function deviceHandlers(app) {
                     `UPDATE node SET importance = ? WHERE node_cid = ?`,
                     [params.importance, dev_check.node_cid ?? null]
                 );
-                app.broadcastEvent(EVENTS.DEVICE_UPDATED, {
-                    device_cid:   params.device_cid,
-                    importance: params.importance,
-                });
+                // No endpoint_cid in the payload, deliberately: this landed on the
+                // NODE, so it is true of every service the device has.
+                announce(params, { importance: params.importance });
             }
 
             const updated = await app.Database.get(

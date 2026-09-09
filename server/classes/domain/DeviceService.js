@@ -22,7 +22,7 @@
 //   - Sync traversal (that's SyncService)
 // ============================================================================
 
-import { EVENTS, ORIGIN, COMMAND_STATUS } from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT } from '../../../shared/Shared.js';
 import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
 import { log, buildCid, markReported, cidName } from '../../../shared/Utils.js';
 import { ENTITY, parseId, nodeCidOf } from '../../../shared/cid.js';
@@ -2306,7 +2306,7 @@ export class DeviceService {
         this.app.EventLog.record({
             event_id,
             parent_event_id: context?.event_id ?? null,
-            event_type:      'command',
+            event_type:      LOG_EVENT.COMMAND,
             source,
             initiated_by,
             target_cid:      cluster_cid,
@@ -2418,15 +2418,8 @@ export class DeviceService {
         const Adapter = this._credentialAdapter(cluster_cid);
         const added   = await Adapter.addCredential(cluster_cid, code);
 
-        this.app.EventLog.record({
-            event_id:   buildCid(ENTITY.EVENT),
-            event_type: 'command',
-            source:     'client',
-            initiated_by,
-            target_cid: cluster_cid,
-            new_value:  added.name,
-            metadata:   { action: 'credential_add', index: added.index },
-        });
+        this._recordCredentialEvent(cluster_cid, initiated_by,
+            'credential_add', added.index, added.name);
 
         return added;
     }
@@ -2442,14 +2435,7 @@ export class DeviceService {
         const Adapter = this._credentialAdapter(cluster_cid);
         await Adapter.removeCredential(cluster_cid, index);
 
-        this.app.EventLog.record({
-            event_id:   buildCid(ENTITY.EVENT),
-            event_type: 'command',
-            source:     'client',
-            initiated_by,
-            target_cid: cluster_cid,
-            metadata:   { action: 'credential_remove', index: Number(index) },
-        });
+        this._recordCredentialEvent(cluster_cid, initiated_by, 'credential_remove', index);
     }
 
     /**
@@ -2464,13 +2450,44 @@ export class DeviceService {
         const Adapter = this._credentialAdapter(cluster_cid);
         await Adapter.changeCredentialPin(cluster_cid, index, pin);
 
+        this._recordCredentialEvent(cluster_cid, initiated_by, 'credential_change', index);
+    }
+
+    /**
+     * The audit line for a credential write — one shape for all three, so the
+     * timeline cannot describe issuing a code and revoking one in two different
+     * vocabularies.
+     *
+     * ★ THE LINE IS BUILT, NOT CAPTURED, and that is why this exists apart from
+     * the command recorder in processClusterCommand. Recording the params the
+     * way a command does would mean recording the PIN; what is worth keeping is
+     * that a code was issued, for which slot, under what name, and by whom. The
+     * digits are the one part nobody may ever need again.
+     *
+     * ⚠ NO parent_event_id, AND NOT BY OVERSIGHT. The other two command
+     * recorders in this file thread `context?.event_id` because a command can
+     * be a step inside a routine's chain. A credential write cannot: these three
+     * are reachable only from the access-codes card (command/Credential.js is
+     * their sole caller and takes no context), so a person is always the whole
+     * cause. `source: 'client'` says the same thing. If a routine ever learns to
+     * issue a code, that is the moment this grows a context — not before, or the
+     * column would carry a chain nobody was standing in.
+     *
+     * @param {string} cluster_cid
+     * @param {?string} initiated_by  the user who did it
+     * @param {string} action         'credential_add' | 'credential_remove' | 'credential_change'
+     * @param {number} index          the slot
+     * @param {?string} [name]        only an add has a name to record
+     */
+    _recordCredentialEvent(cluster_cid, initiated_by, action, index, name = null) {
         this.app.EventLog.record({
             event_id:   buildCid(ENTITY.EVENT),
-            event_type: 'command',
+            event_type: LOG_EVENT.COMMAND,
             source:     'client',
             initiated_by,
             target_cid: cluster_cid,
-            metadata:   { action: 'credential_change', index: Number(index) },
+            new_value:  name,
+            metadata:   { action, index: Number(index) },
         });
     }
 
@@ -2478,8 +2495,8 @@ export class DeviceService {
      * The adapter for a credential operation, refusing early if the service
      * cannot hold credentials or its device cannot be reached.
      *
-     * Shared by both writes so the two cannot come to disagree about what they
-     * refuse — the listing does the same checks in listCredentials.
+     * Shared by all three writes so they cannot come to disagree about what
+     * they refuse — the listing does the same checks in listCredentials.
      */
     _credentialAdapter(cluster_cid) {
         const { protocol, node_cid } = parseId(cluster_cid);
@@ -2575,7 +2592,7 @@ export class DeviceService {
         this.app.EventLog.record({
             event_id,
             parent_event_id: context?.event_id ?? null,
-            event_type:      'command',
+            event_type:      LOG_EVENT.COMMAND,
             source,
             initiated_by,
             target_cid:      `${cluster_cid}.${attribute_id}`,
