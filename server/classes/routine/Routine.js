@@ -855,44 +855,28 @@ export class Routine {
      * @param {object|null} value  - Pre-parsed args (or null)
      */
     async _executeCommandOnGroup(action, context, value) {
-        const group = this.app.Group.getGroup(action.target_cid);
-        if (!group) {
-            throw new Error(`Group not found: ${action.target_cid}`);
-        }
+        const what = `Command "${action.command}"`;
+        return this._fanOutToGroup(action, context, {
+            skipped: `command "${action.command}"`,
+            dry_run: `send command "${action.command}"`,
+            settled: what,
+        }, async cluster_cid => {
+            const result = await this.app.DeviceService.processClusterCommand(
+                cluster_cid, action.command, value, 'routine', context
+            );
+            // One member refused is one member that did not act, and
+            // _settleGroupResults tallies REJECTIONS — a resolved status object
+            // counts as a success there however it reads. Same conversion as the
+            // single-target path, applied per member.
+            this._throwIfStepFailed(result, what, cluster_cid);
 
-        if (group.members.length === 0) {
-            log(this.app, 'WARN', 'Routine',
-                `Group "${group.name}" has no members — skipping command "${action.command}"`);
-            return false;
-        }
-
-        if (context.dry_run) {
-            log(this.app, 'INFO', 'Routine',
-                `[DRY RUN] Would send command "${action.command}" to ` +
-                `${group.members.length} member(s) of group "${group.name}"`);
-            return;
-        }
-
-        // Each member is sent to in parallel and then waited out, so a group of
-        // annunciators sounds together and the step ends with the LAST of them —
-        // the same rule as a single target, applied to every member. Sending
-        // them one after another instead would stagger a siren across the house.
-        const results = await Promise.allSettled(
-            group.members.map(async cluster_cid => {
-                const result = await this.app.DeviceService.processClusterCommand(
-                    cluster_cid, action.command, value, 'routine', context
-                );
-                // One member refused is one member that did not act, and
-                // _settleGroupResults tallies REJECTIONS — a resolved status
-                // object counts as a success there however it reads. Same
-                // conversion as the single-target path, applied per member.
-                this._throwIfStepFailed(result, `Command "${action.command}"`, cluster_cid);
-                await this.app.DeviceService.whenSilent(cluster_cid);
-                return result;
-            })
-        );
-
-        this._settleGroupResults(results, group, `Command "${action.command}"`);
+            // ⚠ COMMANDS WAIT FOR SILENCE, ATTRIBUTE WRITES DO NOT, and that is
+            // the one real difference between the two fan-outs. A group of
+            // annunciators must end the step with the LAST of them still
+            // finishing; an attribute write has nothing to finish sounding.
+            await this.app.DeviceService.whenSilent(cluster_cid);
+            return result;
+        });
     }
 
     /**
@@ -1062,6 +1046,47 @@ export class Routine {
      * @param {*}      value
      */
     async _executeWriteAttributeOnGroup(action, context, attribute_id, value) {
+        return this._fanOutToGroup(action, context, {
+            skipped: `write_attribute ${attribute_id}=${value}`,
+            dry_run: `write attribute ${attribute_id}=${value}`,
+            settled: `Write attribute ${attribute_id}=${value}`,
+        }, async cluster_cid => {
+            const result = await this.app.DeviceService.writeClusterAttribute(
+                cluster_cid, attribute_id, value, 'routine', context
+            );
+            this._throwIfStepFailed(result, `Write attribute ${attribute_id}`, cluster_cid);
+            return result;
+        });
+    }
+
+    /**
+     * Send one step to every member of a group, in parallel, and settle as one.
+     *
+     * ★ THE SCAFFOLD WAS THE DUPLICATION, NOT THE STEP. Both callers resolved
+     * the group, refused a missing one, logged and bailed on an empty one,
+     * short-circuited a dry run, ran Promise.allSettled over the members and
+     * handed the results to _settleGroupResults — identically. Only the per-member
+     * body and the wording differ, so only those are still written out.
+     *
+     * ⚠ IN PARALLEL, AND THAT IS THE POINT. A group of annunciators has to sound
+     * TOGETHER; sending one after another staggers a siren across the house. The
+     * step ends with the last member, which is the same rule a single target
+     * follows, applied to every member.
+     *
+     * ⚠ THE THREE WORDINGS ARE NOT ONE STRING. `settled` reaches
+     * _settleGroupResults, which builds the Error a failed group throws — and
+     * that message travels out through the action's on_error policy to a person.
+     * The other two are log lines. They read differently on purpose and are
+     * passed separately rather than derived, so tidying one cannot silently
+     * reword what a user is told.
+     *
+     * @param {object}   action
+     * @param {object}   context
+     * @param {{skipped: string, dry_run: string, settled: string}} labels
+     * @param {Function} perMember  cluster_cid → Promise, rejecting on failure
+     * @returns {Promise<false|undefined>} false when the group is empty
+     */
+    async _fanOutToGroup(action, context, labels, perMember) {
         const group = this.app.Group.getGroup(action.target_cid);
         if (!group) {
             throw new Error(`Group not found: ${action.target_cid}`);
@@ -1069,28 +1094,19 @@ export class Routine {
 
         if (group.members.length === 0) {
             log(this.app, 'WARN', 'Routine',
-                `Group "${group.name}" has no members — skipping write_attribute ${attribute_id}=${value}`);
+                `Group "${group.name}" has no members — skipping ${labels.skipped}`);
             return false;
         }
 
         if (context.dry_run) {
             log(this.app, 'INFO', 'Routine',
-                `[DRY RUN] Would write attribute ${attribute_id}=${value} to ` +
+                `[DRY RUN] Would ${labels.dry_run} to ` +
                 `${group.members.length} member(s) of group "${group.name}"`);
             return;
         }
 
-        const results = await Promise.allSettled(
-            group.members.map(async cluster_cid => {
-                const result = await this.app.DeviceService.writeClusterAttribute(
-                    cluster_cid, attribute_id, value, 'routine', context
-                );
-                this._throwIfStepFailed(result, `Write attribute ${attribute_id}`, cluster_cid);
-                return result;
-            })
-        );
-
-        this._settleGroupResults(results, group, `Write attribute ${attribute_id}=${value}`);
+        const results = await Promise.allSettled(group.members.map(perMember));
+        this._settleGroupResults(results, group, labels.settled);
     }
 
     /**
