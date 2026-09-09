@@ -30,7 +30,7 @@
 
 import { log, buildCid, stripAutoName } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
-import { ORIGIN, isOrigin, RETIRED_ORIGINS } from '../../../shared/Shared.js';
+import { ORIGIN, isOrigin, RETIRED_ORIGINS, LOG_EVENT } from '../../../shared/Shared.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
 
 // Fallback settle window (ms) when config omits event_log.coalesce_window_ms.
@@ -267,13 +267,13 @@ export class EventLog {
         let meta = {};
         try { meta = row.metadata ? JSON.parse(row.metadata) : {}; } catch { /* unreadable metadata → unnamed actor */ }
 
-        if (row.event_type === 'watch') {
+        if (row.event_type === LOG_EVENT.WATCH) {
             // A clock-driven Do source is a watch row too — its own origin says
             // whether it was noticed or scheduled.
             const origin = row.initiated_by === ORIGIN.SCHEDULE_DO ? ORIGIN.SCHEDULE_DO : ORIGIN.WATCH;
             return { origin, name: stripAutoName(meta.watch_name) || null };
         }
-        if (row.event_type === 'routine') {
+        if (row.event_type === LOG_EVENT.ROUTINE) {
             // The run's value answers the "?" here for the same reason it is
             // recorded at all (Routine.js): without it every run of one
             // parameterized routine reads "Cool To ?" — five identical lines for
@@ -304,7 +304,7 @@ export class EventLog {
      * the whole thing off.
      */
     static _effectOf(row) {
-        if (row.event_type === 'mode_change') {
+        if (row.event_type === LOG_EVENT.MODE_CHANGE) {
             const to = row.new_value ?? null;
             return { origin: ORIGIN.MODE, name: to };
         }

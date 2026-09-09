@@ -358,7 +358,7 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange }
                                             // — held On" / "Hold released — timer expired"), not an
                                             // attribute:value pair. Text carries the state (glyph is
                                             // supporting only — the app never signals by colour alone).
-                                            if (ev.event_type === 'override_hold') {
+                                            if (ev.event_type === LOG_EVENT.OVERRIDE_HOLD) {
                                                 const engaged = ev.new_value === 'engaged';
                                                 const label   = engaged ? t('detail.hold_engaged') : t('detail.hold_released');
                                                 const suffix  = engaged

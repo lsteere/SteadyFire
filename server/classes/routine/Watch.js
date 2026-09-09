@@ -27,7 +27,7 @@
 
 import { log, buildCid, cidName } from '../../../shared/Utils.js';
 import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, eventTargetCid, ENTITY } from '../../../shared/cid.js';
-import { formatDurationHMS, ORIGIN } from '../../../shared/Shared.js';
+import { formatDurationHMS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
 import { isScheduleSql } from '../../../shared/WatchKind.js';
 
@@ -1278,7 +1278,7 @@ export class Watch {
         this.app.EventLog.record({
             event_id:   watch_event_id,
             parent_event_id,
-            event_type: 'watch',
+            event_type: LOG_EVENT.WATCH,
             source,
             target_cid,
             new_value,

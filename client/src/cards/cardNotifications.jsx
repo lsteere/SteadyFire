@@ -17,6 +17,7 @@
 import { useT }           from '../context/I18nContext.jsx';
 import { useUser }        from '../context/UserContext.js';
 import { formatDateTime } from '../utils/display.js';
+import { EVENT_TYPE }     from '../../../shared/Shared.js';
 
 export default function NotificationsCard({ notifications, onAck, onAckAll, onOpen }) {
     const { t } = useT();
@@ -48,7 +49,7 @@ export default function NotificationsCard({ notifications, onAck, onAckAll, onOp
                             onKeyDown={canOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(n.target_cid); } } : undefined}
                         >
                             <span className="font-md">
-                                {n.event_type === 'system' && (
+                                {n.event_type === EVENT_TYPE.SYSTEM && (
                                     <span className="font-xs text-attention mr-sm">{t('home.system_tag')}</span>
                                 )}
                                 {n.title}

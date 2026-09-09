@@ -26,7 +26,7 @@
 
 import { log, buildCid, customName, productIdentity, qualifyLabel, containerStatus } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
-import { EVENTS } from '../../../shared/Shared.js';
+import { EVENTS, LOG_EVENT } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
 import { inheritResponse, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
@@ -1178,10 +1178,10 @@ export class Device {
             const placeholders = offlineNodeCids.map(() => '?').join(',');
             const rows = await this.App.Database.all(
                 `SELECT target_cid, MAX(timestamp) AS ts FROM event_log
-                  WHERE event_type = 'node_status' AND new_value = 'offline'
+                  WHERE event_type = ? AND new_value = 'offline'
                     AND target_cid IN (${placeholders})
                   GROUP BY target_cid`,
-                offlineNodeCids
+                [LOG_EVENT.NODE_STATUS, ...offlineNodeCids]
             );
             for (const r of rows) sinceByNode.set(r.target_cid, r.ts);
         }
@@ -1426,9 +1426,9 @@ export class Device {
                 this.App.Database.all(
                     `SELECT target_cid, MAX(timestamp) AS last_changed
                      FROM event_log
-                     WHERE event_type = 'attribute_change' AND (${whereClause})
+                     WHERE event_type = ? AND (${whereClause})
                      GROUP BY target_cid`,
-                    patterns
+                    [LOG_EVENT.ATTRIBUTE_CHANGE, ...patterns]
                 ),
                 this.App.Database.all(
                     `SELECT target_cid, MAX(recorded_at) AS last_changed

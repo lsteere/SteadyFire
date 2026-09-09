@@ -5,7 +5,7 @@ import { CommandError, requireParams, eventSubjectWhere } from './_shared.js';
 // Beside buildServicePojo, which is the shape these columns exist to feed.
 import { SERVICE_POJO_COLUMNS } from '../../managers/Device.js';
 import { referencesTo } from '../../storage/CidReferences.js';
-import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
+import { COMMANDS, ERRORS, EVENTS, LOG_EVENT } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
 import { log, parseJsonObject } from '../../../../shared/Utils.js';
 import { RESPONSE } from '../../../../shared/Severity.js';
@@ -44,9 +44,9 @@ function foldAnnotatedEvents(events) {
     // them in row order would let the first event claim the second one's change.
     const pairs = [];
     for (const ev of events) {
-        if (ev.event_type !== 'cluster_event' || !ev.annotates) continue;
+        if (ev.event_type !== LOG_EVENT.CLUSTER_EVENT || !ev.annotates) continue;
         for (const row of events) {
-            if (row.event_type !== 'attribute_change')            continue;
+            if (row.event_type !== LOG_EVENT.ATTRIBUTE_CHANGE)    continue;
             if (row.attr_name !== ev.annotates.attribute)        continue;
             // Where the operation says the attribute landed, when it says.
             if (ev.annotates.value != null
@@ -159,8 +159,8 @@ export function deviceHandlers(app) {
         const offline_since = (node?.status !== 1)
             ? (await app.Database.get(
                 `SELECT MAX(timestamp) AS ts FROM event_log
-                  WHERE event_type = 'node_status' AND new_value = 'offline' AND target_cid = ?`,
-                [dev.node_cid]))?.ts ?? null
+                  WHERE event_type = ? AND new_value = 'offline' AND target_cid = ?`,
+                [LOG_EVENT.NODE_STATUS, dev.node_cid]))?.ts ?? null
             : null;
 
         // Shared builder — keeps this single-device shape identical to Device.getAll().
@@ -334,8 +334,8 @@ export function deviceHandlers(app) {
             // derives and compares against, so the ack lines up exactly.
             const offline_since = (await app.Database.get(
                 `SELECT MAX(timestamp) AS ts FROM event_log
-                  WHERE event_type = 'node_status' AND new_value = 'offline' AND target_cid = ?`,
-                [params.node_cid]))?.ts ?? null;
+                  WHERE event_type = ? AND new_value = 'offline' AND target_cid = ?`,
+                [LOG_EVENT.NODE_STATUS, params.node_cid]))?.ts ?? null;
             if (!offline_since) return { ok: false };
 
             await app.Database.run(
@@ -592,7 +592,7 @@ export function deviceHandlers(app) {
             // code change. Failure is not fatal — the rows then name the METHOD
             // ("Keypad") instead of the person, which is the useful half.
             const eventClusters = new Set(
-                events.filter(ev => ev.event_type === 'cluster_event' && ev.target_cid)
+                events.filter(ev => ev.event_type === LOG_EVENT.CLUSTER_EVENT && ev.target_cid)
                       .map(ev => ev.target_cid)
             );
             for (const cluster_cid of eventClusters) {
@@ -629,7 +629,7 @@ export function deviceHandlers(app) {
             // a fixed shape so the generic event renderer can display them
             // without special-casing on the client.
             const enriched = events.map(ev => {
-                if (ev.event_type === 'node_status') {
+                if (ev.event_type === LOG_EVENT.NODE_STATUS) {
                     const display = ev.new_value
                         ? ev.new_value.charAt(0).toUpperCase() + ev.new_value.slice(1)
                         : null;
@@ -638,7 +638,7 @@ export function deviceHandlers(app) {
                 // Override-hold rows: surface the transition detail (mode, held
                 // state, release reason) as flat fields so the client renders a
                 // proper "Hold engaged/released" line without parsing metadata.
-                if (ev.event_type === 'override_hold') {
+                if (ev.event_type === LOG_EVENT.OVERRIDE_HOLD) {
                     const meta = parseJsonObject(ev.metadata) ?? {};
                     return { ...ev, hold_mode: meta.mode ?? null, held_state: meta.held_state ?? null, hold_reason: meta.reason ?? null };
                 }
@@ -646,7 +646,7 @@ export function deviceHandlers(app) {
                 // the adapter because which field names the operation and which
                 // names the actor is protocol vocabulary. An adapter with nothing
                 // to say leaves the row as the bare event name.
-                if (ev.event_type === 'cluster_event') {
+                if (ev.event_type === LOG_EVENT.CLUSTER_EVENT) {
                     const meta = parseJsonObject(ev.metadata) ?? {};
                     const { protocol } = parseId(ev.target_cid ?? '');
                     const described = app[protocol]?.describeClusterEvent?.(

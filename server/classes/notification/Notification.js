@@ -1500,7 +1500,7 @@ export class Notification {
             `SELECT event_type FROM notification_log
              WHERE log_id = ? AND channel_type = 'app_notification'`, [log_id]);
         if (!row) return false;
-        if (row.event_type === 'system' && !this._userHasRole(user?.user_id, 'admin')) {
+        if (row.event_type === EVENT_TYPE.SYSTEM && !this._userHasRole(user?.user_id, 'admin')) {
             throw new Error('Only admins can acknowledge system alerts');
         }
         await this.App.Database.run(

@@ -435,10 +435,20 @@ export const EVENTS = {
 // same way, so it earns the same treatment: declared once, never spelled as a
 // literal in new code.
 //
-// ⚠ PARTIAL ADOPTION. Older call sites still write these as string literals;
-// the values here are exactly those strings, so both spellings mean the same
-// row. New readers and writers use the registry — notably EVENT_SUBJECT, which
-// pairs each kind of subject with the types worth showing on its timeline.
+// ★ ADOPTION IS COMPLETE — every writer, every comparison, and every SQL
+// filter now names the constant. It was partial for a long time, and the cost
+// was not the inconsistency: it was that `event_type` is TWO COLUMNS with two
+// vocabularies (see EVENT_TYPE below), both of them plain strings, so a literal
+// gave a reader no way to tell which one a line was talking about. Anything
+// still written as a bare string in this column is now a bug rather than an
+// older style.
+//
+// ⚠ IN SQL IT IS A BOUND PARAMETER, not interpolation: `WHERE event_type = ?`
+// with the constant in the params array, like every other value in this
+// codebase's queries.
+//
+// Read by EVENT_SUBJECT, which pairs each kind of subject with the types worth
+// showing on its timeline.
 
 export const LOG_EVENT = Object.freeze({
     ATTRIBUTE_CHANGE: 'attribute_change',

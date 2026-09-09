@@ -1453,7 +1453,7 @@ export class DeviceService {
         if (seconds)    metadata.seconds    = seconds;
         if (reason)     metadata.reason     = reason;
         this.app.EventLog?.record({
-            event_type:   'override_hold',
+            event_type:   LOG_EVENT.OVERRIDE_HOLD,
             source:       byTimer ? 'system' : 'user',
             target_cid:   cluster_cid,
             new_value:    engaged ? 'engaged' : 'released',

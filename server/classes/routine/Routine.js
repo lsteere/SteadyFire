@@ -36,7 +36,7 @@
 import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY, isGroupCid, TARGET } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
-import { ORIGIN, COMMAND_STATUS, isStepFailure, EVENT_TYPE } from '../../../shared/Shared.js';
+import { ORIGIN, COMMAND_STATUS, isStepFailure, EVENT_TYPE, LOG_EVENT } from '../../../shared/Shared.js';
 import { bindMark, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
 
@@ -169,7 +169,7 @@ export class Routine {
             this.app.EventLog.record({
                 event_id:        context.event_id,
                 parent_event_id: context.parent_event_id,
-                event_type:      'routine',
+                event_type:      LOG_EVENT.ROUTINE,
                 source:          context.run_by === 'manual' ? 'user' : 'routine',
                 initiated_by:    context.origin ?? ORIGIN.ROUTINE,
                 target_cid:      routine_cid,

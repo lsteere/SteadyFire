@@ -44,7 +44,7 @@
 // inspecting their contents.
 // ============================================================================
 
-import { EVENTS, ORIGIN } from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { log, buildCid } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 
@@ -335,7 +335,7 @@ export class Event {
             this.app.EventLog.record({
                 event_id:        cluster_event_log_id,
                 parent_event_id: null,
-                event_type:      'cluster_event',
+                event_type:      LOG_EVENT.CLUSTER_EVENT,
                 source:          'device',
                 initiated_by:    ORIGIN.DEVICE,
                 target_cid:      cluster_cid,
@@ -522,7 +522,7 @@ export class Event {
         const eventEntry = {
             event_id:        attribute_event_id,
             parent_event_id: command_event_id,
-            event_type:      'attribute_change',
+            event_type:      LOG_EVENT.ATTRIBUTE_CHANGE,
             source,
             target_cid,
             old_value:       old_value !== null ? String(old_value) : null,
