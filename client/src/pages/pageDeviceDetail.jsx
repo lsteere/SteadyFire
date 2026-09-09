@@ -678,14 +678,28 @@ export default function ServiceDetailPage({
     const scopedServices = (device?.services || [])
         .filter(s => !serviceScoped || s.endpoint_cid === activeEp);
 
-    const telemetryAttrs = scopedServices.flatMap(s =>
-        (s.primary_attrs || [])
-            .filter(a => a.is_telemetry && a.cluster_cid && a.attribute_id != null)
-            .map(a => ({
-                target_cid: `${a.cluster_cid}.${a.attribute_id}`,
-                label:      telemetryChartLabel(a, t('detail.sensor_fallback')),
-                type:       a.type ?? null,
-            })));
+    const chartable = a => a.is_telemetry && a.cluster_cid && a.attribute_id != null;
+    const toChart   = a => ({
+        target_cid: `${a.cluster_cid}.${a.attribute_id}`,
+        label:      telemetryChartLabel(a, t('detail.sensor_fallback')),
+        type:       a.type ?? null,
+    });
+
+    // Services first, then the node's own telemetry (Wi-Fi RSSI) — what the
+    // device MEASURES leads, how well it is connected follows.
+    //
+    // ⚠ NOT gated on serviceScoped, which would hide it always rather than
+    // sometimes. THIS PAGE IS THE DEVICE'S ONLY SURFACE: openDeviceOrService
+    // resolves a whole-device tap to its first service, so ep_filter is always
+    // set and serviceScoped is always true; the service tabs then switch in
+    // place rather than navigating. A device-level reading withheld from the
+    // service view is withheld from everywhere. It rides along on every tab for
+    // the same reason the wifi_rssi badge does — it describes the unit, and the
+    // unit is what you are looking at whichever of its services is selected.
+    const telemetryAttrs = [
+        ...scopedServices.flatMap(s => (s.primary_attrs || []).filter(chartable).map(toChart)),
+        ...(device?.node_telemetry_attrs || []).filter(chartable).map(toChart),
+    ];
     const onOffTimerAttr    = supportsOnOffActions(targetPrimaryAttr?.system_name) ? targetPrimaryAttr : null;
     const timerDeviceIsOn  = onOffTimerAttr?.is_active === true;
     // Default to flipping the current state, but honour an explicit user choice

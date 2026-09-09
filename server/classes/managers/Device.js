@@ -712,6 +712,36 @@ export class Device {
     }
 
     /**
+     * Telemetry that belongs to the NODE ITSELF rather than to any of its
+     * services — Wi-Fi RSSI being the one that matters today.
+     *
+     * ★ WHICH PROTOCOL GETS A SIGNAL CHART IS NOT ENDPOINT NUMBERING'S CALL.
+     * A root/administrative endpoint never becomes a device_service row —
+     * syncNode filters it out with the same isNodeEndpointType predicate used
+     * here — so its clusters never reach the client through the per-service
+     * walk in buildPrimaryAttrs. On Matter that hid RSSI completely, because it
+     * sits on the root endpoint; YoLink charted fine only because it happens to
+     * carry signal on a functional endpoint. Same reading, same catalog flag,
+     * and a chart on one protocol but not the other.
+     *
+     * Only telemetry survives the filter. The rest of a root endpoint is
+     * administrative — network config, ACLs, OTA — which is not a reading and
+     * has no history worth drawing.
+     *
+     * @param {string} node_cid
+     * @param {string} protocol
+     * @param {object} attrDict  - Dictionaries.ATTRIBUTE_DICT
+     * @returns {object[]} primary_attrs-shaped entries, telemetry only
+     */
+    buildNodeTelemetryAttrs(node_cid, protocol, attrDict) {
+        const Dict = this.App.Dictionaries;
+        return this.App.DeviceService.getEndpointsByNode(node_cid)
+            .filter(ep => Dict?.isNodeEndpointType(protocol, ep.endpoint_type_id))
+            .flatMap(ep => this.buildPrimaryAttrs(ep, attrDict))
+            .filter(a => a.is_telemetry);
+    }
+
+    /**
      * The values a writable enum attribute may be set to — the picklist behind
      * a mode control, resolved to {value, label} pairs.
      *
@@ -1117,6 +1147,20 @@ export class Device {
             offline_acked:        offline_since != null
                                   && node_row?.offline_acked_since === offline_since,
             wifi_rssi:            node ? this.App.DeviceService.getWifiRssi(dev.node_cid, protocol) : null,
+            // Chartable telemetry the NODE carries rather than any of its
+            // services. Device-level for exactly the reason wifi_rssi and
+            // battery above are: it describes the unit, not one of the things
+            // the unit does — and there is no service for it to ride in on.
+            //
+            // ⚠ THE NODE-OWNING DEVICE ONLY. A bridged child shares its parent's
+            // node_cid but not its radio, so without this test every child
+            // hanging off a bridge is handed the parent's series and the same
+            // one chart is drawn once per device.
+            node_telemetry_attrs: node && dev.bridge_cid == null
+                                  ? this.buildNodeTelemetryAttrs(
+                                        dev.node_cid, protocol,
+                                        this.App.Dictionaries?.ATTRIBUTE_DICT)
+                                  : [],
             is_thread,
             repeater_role:        is_thread ? this.App.DeviceService.threadRepeaterRole(dev.node_cid, protocol) : null,
             battery:              node ? this.App.DeviceService.getBatteryLevel(dev.node_cid, protocol) : null,
