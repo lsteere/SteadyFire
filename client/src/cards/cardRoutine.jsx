@@ -120,6 +120,16 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
             target_routine_cid:   a.target_routine_cid   ?? null,
             on_error:             a.on_error             ?? 'continue',
         }));
+        // ⚠ THE ALLOW GATE TRAVELS WITH THE COPY. An Allow is a RESTRICTION —
+        // "only between these hours" — so dropping it here does not produce a
+        // slightly-less-configured duplicate, it produces one that runs at times
+        // the original never would, silently and for good. The watch card has
+        // carried its modifiers through duplicate() from the start; this side
+        // did not, and the gate is the one field where the difference is a
+        // safety question rather than a convenience.
+        const schedule_allow_cids = (full.schedule_allow_modifier || [])
+            .map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled === 0 ? 0 : 1 }));
+
         const result = await send(COMMANDS.ROUTINE_CREATE, {
             name:        t('common.copy_of', { name: full.name }),
             description: full.description ?? null,
@@ -128,6 +138,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
             // kind of thing than the routine it was copied from.
             icon:        full.icon ?? null,
             actions,
+            schedule_allow_cids,
         });
         onDuplicate?.({
             routine_cid: result.routine_cid,
@@ -137,6 +148,10 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
             icon:        full.icon ?? null,
             actions:     full.actions || [],
             action_count: (full.actions || []).length,
+            // Carried for the same reason the create call carries it: this object
+            // IS the list entry until the next refetch, so a copy shown ungated
+            // would misreport a routine that is in fact gated.
+            schedule_allow_modifier: full.schedule_allow_modifier || [],
             enabled:     1,
             is_dangling: 0,
         });
