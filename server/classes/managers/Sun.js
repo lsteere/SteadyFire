@@ -156,17 +156,20 @@ export class Sun {
     async curvesNeedingLocation() {
         if (this.isConfigured()) return new Set();
 
-        const rows = await this.App.Database.all(`SELECT curve_cid, rows FROM curve`);
-        const out  = new Set();
-        for (const row of rows) {
-            // The stored shape is a JSON array of { from, value }. A curve whose
-            // rows will not parse is malformed — its own defect, already logged
-            // by Curve._parseRows — and must not be reported as a location
-            // problem the user cannot fix from the Home Location card.
-            let parsed;
-            try { parsed = JSON.parse(row.rows); } catch { continue; }
-            if (!Array.isArray(parsed)) continue;
-            if (curveNeedsSun(parsed)) out.add(row.curve_cid);
+        // ★ THE MEMORY MAP, NOT THE TABLE. App.Curve holds every curve already
+        // parsed (loaded at boot, kept current by every save), so re-reading the
+        // column here meant a second query and a second JSON.parse of rows that
+        // were sitting in memory in exactly the shape this needs.
+        //
+        // It also lands the right answer for a MALFORMED curve for free. Curve
+        // .load() drops one whose rows will not parse — its own defect, already
+        // logged by Curve._parseRows — so it is absent here, which is what the
+        // hand-rolled `catch { continue }` was doing by hand. A broken curve must
+        // not be reported as a location problem the user cannot fix from the Home
+        // Location card.
+        const out = new Set();
+        for (const curve of this.App.Curve?.getAll() ?? []) {
+            if (Array.isArray(curve.rows) && curveNeedsSun(curve.rows)) out.add(curve.curve_cid);
         }
         return out;
     }

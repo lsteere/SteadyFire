@@ -7,7 +7,7 @@ import { SERVICE_POJO_COLUMNS } from '../../managers/Device.js';
 import { referencesTo } from '../../storage/CidReferences.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
-import { log } from '../../../../shared/Utils.js';
+import { log, parseJsonObject } from '../../../../shared/Utils.js';
 import { RESPONSE } from '../../../../shared/Severity.js';
 
 // ============================================================================
@@ -639,8 +639,7 @@ export function deviceHandlers(app) {
                 // state, release reason) as flat fields so the client renders a
                 // proper "Hold engaged/released" line without parsing metadata.
                 if (ev.event_type === 'override_hold') {
-                    let meta = {};
-                    try { meta = ev.metadata ? JSON.parse(ev.metadata) : {}; } catch { /* ignore */ }
+                    const meta = parseJsonObject(ev.metadata) ?? {};
                     return { ...ev, hold_mode: meta.mode ?? null, held_state: meta.held_state ?? null, hold_reason: meta.reason ?? null };
                 }
                 // Cluster events read as "what happened — who did it", shaped by
@@ -648,8 +647,7 @@ export function deviceHandlers(app) {
                 // names the actor is protocol vocabulary. An adapter with nothing
                 // to say leaves the row as the bare event name.
                 if (ev.event_type === 'cluster_event') {
-                    let meta = {};
-                    try { meta = ev.metadata ? JSON.parse(ev.metadata) : {}; } catch { /* ignore */ }
+                    const meta = parseJsonObject(ev.metadata) ?? {};
                     const { protocol } = parseId(ev.target_cid ?? '');
                     const described = app[protocol]?.describeClusterEvent?.(
                         ev.target_cid, ev.new_value, meta.fields ?? []);

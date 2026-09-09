@@ -111,23 +111,42 @@ export class Database extends SqlAdapter {
     // ========================================================================
 
     /**
+     * One parameterised query, three ways of reading the answer.
+     *
+     * run/get/all differ only in what they pull off the result — everything
+     * before that (connection check, `?` → $1 conversion, and an error that
+     * names the operation AND the original SQL) was written out three times.
+     *
+     * ⚠ THE SQL IN THE ERROR IS THE PRE-CONVERSION STRING, deliberately: that is
+     * the one the caller wrote and can search for. Reporting the $1 form sends
+     * whoever is reading the log looking for a statement that appears nowhere in
+     * the codebase.
+     *
+     * @param {string}   label  the operation name, for the error message
+     * @param {string}   sql    with `?` placeholders, as everywhere else here
+     * @param {Array}    params
+     * @param {Function} shape  turns a pg result into this method's return value
+     */
+    async _query(label, sql, params, shape) {
+        this.ensureConnected();
+
+        try {
+            return shape(await this.pool.query(this._convertPlaceholders(sql), params));
+        } catch (err) {
+            throw new Error(`Database ${label} error: ${err.message}\nSQL: ${sql}`);
+        }
+    }
+
+    /**
      * Execute a write operation (INSERT, UPDATE, DELETE).
      * Returns { lastID, changes } to match the SQLite adapter interface.
      * For INSERT ... RETURNING id, lastID will be populated.
      */
     async run(sql, params = []) {
-        this.ensureConnected();
-        const converted = this._convertPlaceholders(sql);
-
-        try {
-            const result = await this.pool.query(converted, params);
-            return {
-                lastID:  result.rows.length > 0 ? (result.rows[0].id || null) : null,
-                changes: result.rowCount || 0
-            };
-        } catch (err) {
-            throw new Error(`Database run error: ${err.message}\nSQL: ${sql}`);
-        }
+        return this._query('run', sql, params, result => ({
+            lastID:  result.rows.length > 0 ? (result.rows[0].id || null) : null,
+            changes: result.rowCount || 0,
+        }));
     }
 
     /**
@@ -148,30 +167,14 @@ export class Database extends SqlAdapter {
      * Fetch a single row. Returns the row object or undefined.
      */
     async get(sql, params = []) {
-        this.ensureConnected();
-        const converted = this._convertPlaceholders(sql);
-
-        try {
-            const result = await this.pool.query(converted, params);
-            return result.rows[0];
-        } catch (err) {
-            throw new Error(`Database get error: ${err.message}\nSQL: ${sql}`);
-        }
+        return this._query('get', sql, params, result => result.rows[0]);
     }
 
     /**
      * Fetch all matching rows. Returns an array (empty if none).
      */
     async all(sql, params = []) {
-        this.ensureConnected();
-        const converted = this._convertPlaceholders(sql);
-
-        try {
-            const result = await this.pool.query(converted, params);
-            return result.rows || [];
-        } catch (err) {
-            throw new Error(`Database all error: ${err.message}\nSQL: ${sql}`);
-        }
+        return this._query('all', sql, params, result => result.rows || []);
     }
 
     // ========================================================================

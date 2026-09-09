@@ -127,10 +127,7 @@ export class UserService {
      * @returns {object} updated user row with settings as parsed object
      */
     async update(user_id, patch) {
-        const row = await this.app.Database.get(
-            `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
-        );
-        if (!row) throw new Error(`User not found: ${user_id}`);
+        const row = await this._requireUser(user_id, '*');
 
         const current  = parseJsonObject(row.settings);
         const settings = { ...current, ...patch };
@@ -156,10 +153,7 @@ export class UserService {
      * @returns {object} updated user row with settings as parsed object
      */
     async updateProfile(user_id, { display_name, email } = {}) {
-        const row = await this.app.Database.get(
-            `SELECT user_id FROM user_account WHERE user_id = ?`, [user_id]
-        );
-        if (!row) throw new Error(`User not found: ${user_id}`);
+        await this._requireUser(user_id);
 
         const sets = [];
         const vals = [];
@@ -196,10 +190,7 @@ export class UserService {
      * @param {string} user_id
      */
     async delete(user_id) {
-        const row = await this.app.Database.get(
-            `SELECT user_id FROM user_account WHERE user_id = ?`, [user_id]
-        );
-        if (!row) throw new Error(`User not found: ${user_id}`);
+        await this._requireUser(user_id);
         await this.app.Database.run(`DELETE FROM user_account WHERE user_id = ?`, [user_id]);
         log(this.app, 'INFO', 'UserService', `User deleted: ${user_id}`);
         await this._refreshNotificationUsers({ deleted: true });
@@ -256,10 +247,7 @@ export class UserService {
      * @returns {object} updated user row with settings as parsed object
      */
     async updateRole(user_id, role) {
-        const row = await this.app.Database.get(
-            `SELECT user_id FROM user_account WHERE user_id = ?`, [user_id]
-        );
-        if (!row) throw new Error(`User not found: ${user_id}`);
+        await this._requireUser(user_id);
         await this.app.Database.run(
             `UPDATE user_account SET role = ? WHERE user_id = ?`, [role, user_id]
         );
@@ -306,14 +294,32 @@ export class UserService {
      * @param {string} user_id
      */
     async clearPassword(user_id) {
-        const row = await this.app.Database.get(
-            `SELECT user_id FROM user_account WHERE user_id = ?`, [user_id]
-        );
-        if (!row) throw new Error(`User not found: ${user_id}`);
+        await this._requireUser(user_id);
         await this.app.Database.run(
             `UPDATE user_account SET password_hash = NULL WHERE user_id = ?`, [user_id]
         );
         log(this.app, 'INFO', 'UserService', `Password cleared (force reset): ${user_id}`);
+    }
+
+    /**
+     * The account, or a refusal — the four-line preamble every mutator opened
+     * with. Five copies of "read it, throw if it is not there" is five chances
+     * for one of them to word the refusal differently or, worse, to forget it
+     * and write an UPDATE that silently matches no rows and reports success.
+     *
+     * `columns` is a hardcoded caller literal, never anything a user supplies:
+     * most callers want existence only, and update() wants the row itself.
+     *
+     * @param {string} user_id
+     * @param {string} [columns] SQL column list to read back
+     * @returns {Promise<object>} the row
+     */
+    async _requireUser(user_id, columns = 'user_id') {
+        const row = await this.app.Database.get(
+            `SELECT ${columns} FROM user_account WHERE user_id = ?`, [user_id]
+        );
+        if (!row) throw new Error(`User not found: ${user_id}`);
+        return row;
     }
 
     // Parse a raw user_account database row into the canonical user shape

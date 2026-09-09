@@ -360,6 +360,15 @@ async function _broken(App) {
     // because a curve with a sunset point silently drops that point and returns
     // the WRONG level — a failure with no symptom anywhere else.
     const needCurveLocation = (await App.Sun?.curvesNeedingLocation()) ?? new Set();
+
+    // ⚠ THE TABLE, NOT App.Curve.getAll(), AND THAT IS THE WHOLE POINT. Curve
+    // .load() DROPS a curve whose rows will not parse, so the memory map is a
+    // subset of the table — read the map here and a malformed curve would stop
+    // being reported at the exact moment it became broken. This list exists to
+    // show things that are wrong; reading it from the index that skips them
+    // would be the inventory agreeing with the bug. A curve that will not parse
+    // arrives below as row_count 0 and is reported as empty, which is the
+    // nearest true thing this screen can say about it.
     const curves = await App.Database.all(
         `SELECT curve_cid, name, rows FROM curve`);
     for (const curve of curves) {

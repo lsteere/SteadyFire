@@ -1652,14 +1652,7 @@ export class Matter extends ProtocolAdapter {
                 userType:   null,
             });
 
-            // DlStatus 0 is Success; anything else is the lock declining, and
-            // its own word for why is better than one we would invent.
-            const status = Number(result?.status ?? 0);
-            if (status !== 0) {
-                const named = this.app.Dictionaries?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id]
-                    ?.DlStatus?.[status]?.name ?? `status ${status}`;
-                throw new Error(`The lock refused the code (${named})`);
-            }
+            this._assertCredentialAccepted(result, cluster_id);
         } catch (error) {
             // Best-effort: if the undo fails too, the original failure is still
             // the one worth reporting.
@@ -1713,12 +1706,30 @@ export class Matter extends ProtocolAdapter {
             userType:   null,
         });
 
+        this._assertCredentialAccepted(result, cluster_id);
+    }
+
+    /**
+     * Turn a SetCredential reply into a thrown refusal, or nothing.
+     *
+     * ★ THE LOCK'S OWN WORD FOR WHY, not one we would invent. DlStatus 0 is
+     * Success; anything else is the device declining, and the catalog already
+     * carries the name for each code — "DuplicateCode" tells a person what to do
+     * next in a way "status 2" never will. An unknown code still reports its
+     * number rather than being swallowed.
+     *
+     * Shared by the add and the change paths, which is the point: the two are
+     * the only writers that can be refused, they were checking it identically,
+     * and a refusal reported by one and ignored by the other would read as a
+     * code that saved and then did not work.
+     */
+    _assertCredentialAccepted(result, cluster_id) {
         const status = Number(result?.status ?? 0);
-        if (status !== 0) {
-            const named = this.app.Dictionaries?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id]
-                ?.DlStatus?.[status]?.name ?? `status ${status}`;
-            throw new Error(`The lock refused the code (${named})`);
-        }
+        if (status === 0) return;
+
+        const named = this.app.Dictionaries?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id]
+            ?.DlStatus?.[status]?.name ?? `status ${status}`;
+        throw new Error(`The lock refused the code (${named})`);
     }
 
     /**
