@@ -3,6 +3,7 @@
 
 import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _buildWatchAttrs,
          unavailableCids, buildUnavailableContext, resolveSourceDisplayValue, _buildWatchEvents,
+         replaceMods,
          WATCH_ROUTINE_COUNTS_SQL,
 } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
@@ -174,37 +175,13 @@ export function watchHandlers(app) {
         }
     }
 
-    // Replace one modifier type's rows wholesale — one row per referenced cid,
-    // which is what watch_mod's primary key (watch_cid, modifier, ref_cid) has
-    // always described. The wire still carries `mode_cids` / `schedule_allow_cids`
-    // as an array; only the storage differs. Shared by CREATE and UPDATE so the
-    // two paths cannot drift into writing different shapes.
-    //
-    // An entry is either a bare cid (in force — what any older client sends)
-    // or `{ cid, enabled }` for a modifier the user has parked. Accepting both
-    // is what lets one write path serve every caller without having to say
-    // which kind it is; BOTH modifier types send the second shape now.
-    //
-    // ⚠ Wholesale replacement means a parked row survives a save ONLY if the
-    // client sends its flag back. That is why attachWatchMods projects through
-    // readAllMods — drop the flag on the read side and the very next save
-    // silently re-enables every modifier the user switched off.
-    async function replaceMods(tx, watch_cid, modifier, entries, now) {
-        await tx.run(
-            `DELETE FROM watch_mod WHERE watch_cid = ? AND modifier = ?`,
-            [watch_cid, modifier]
-        );
-        for (const entry of entries ?? []) {
-            const cid     = typeof entry === 'string' ? entry : entry?.cid;
-            const enabled = typeof entry === 'string' ? 1 : (entry?.enabled === 0 ? 0 : 1);
-            if (!cid) continue;
-            await tx.run(
-                `INSERT INTO watch_mod (watch_cid, modifier, ref_cid, created_at, enabled)
-                 VALUES (?, ?, ?, ?, ?)`,
-                [watch_cid, modifier, cid, now, enabled]
-            );
-        }
-    }
+    // watch_mod's half of the shared modifier writer. The table and owner column
+    // are the only things that differ from routine_mod's; everything else — the
+    // wholesale replace, the dual entry shape, the "undefined means not
+    // mentioned" rule — lives in _shared.js so the siblings cannot diverge.
+    const writeWatchMods = (tx, watch_cid, modifier, entries, now) =>
+        replaceMods(tx, { table: 'watch_mod', owner_column: 'watch_cid',
+                          owner_cid: watch_cid, modifier, entries, now });
 
     // Insert a watch's sources, each with a server-assigned surrogate source_cid
     // and its own per-source fire_mode:
@@ -569,8 +546,8 @@ export function watchHandlers(app) {
 
                     await insertSources(tx, watch_cid, params.sources, now);
 
-                    await replaceMods(tx, watch_cid, 'mode',           params.mode_cids,           now);
-                    await replaceMods(tx, watch_cid, 'schedule_allow', params.schedule_allow_cids, now);
+                    await writeWatchMods(tx, watch_cid, 'mode',           params.mode_cids,           now);
+                    await writeWatchMods(tx, watch_cid, 'schedule_allow', params.schedule_allow_cids, now);
 
                     // Linked actions — routines AND alerts in one ordered list.
                     // Falls back to routine_cids for older callers.
@@ -630,13 +607,10 @@ export function watchHandlers(app) {
                     );
                 }
 
-                if (params.mode_cids !== undefined) {
-                    await replaceMods(tx, watch_cid, 'mode', params.mode_cids, new Date().toISOString());
-                }
-
-                if (params.schedule_allow_cids !== undefined) {
-                    await replaceMods(tx, watch_cid, 'schedule_allow', params.schedule_allow_cids, new Date().toISOString());
-                }
+                // No `!== undefined` guard here any more: "not mentioned" is the
+                // writer's own rule now, stated once for both sibling tables.
+                await writeWatchMods(tx, watch_cid, 'mode',           params.mode_cids);
+                await writeWatchMods(tx, watch_cid, 'schedule_allow', params.schedule_allow_cids);
 
                 if (params.actions !== undefined || params.routine_cids !== undefined) {
                     await tx.run(`DELETE FROM action WHERE owner_cid = ?`, [watch_cid]);

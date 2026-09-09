@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, _buildRoutineParam } from './_shared.js';
+import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam } from './_shared.js';
 import { hasParam, markedAction } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
@@ -63,49 +63,34 @@ async function _refuseSystemRoutine(app, routine_cid, verb) {
 }
 
 /**
- * Replace a routine's Allow-schedule gate rows wholesale.
+ * routine_mod's half of the shared modifier writer.
  *
- * The twin of replaceMods in command/Watch.js and for the same reason: CREATE
- * and UPDATE both write this, and two copies of a wholesale replace is how the
- * two paths drift into storing different shapes.
+ * ★ THE TWIN IS NOW LITERALLY THE SAME FUNCTION. This and watch_mod's binding
+ * differ in a table name and an owner column and nothing else — the wholesale
+ * replace, the bare-cid-or-{cid,enabled} entry shape, and the rule that an
+ * omitted field means "not mentioned" while an empty array means "ungated" all
+ * live in _shared.js replaceMods. Two copies of a wholesale replace is how the
+ * two paths drift into storing different shapes, and these two are declared
+ * siblings.
  *
- * An omitted field keeps whatever is stored — that is what lets a caller update
- * a routine's name without having to know about its gate. An EMPTY ARRAY is a
- * real answer meaning "ungated", not the same as saying nothing.
- *
- * An entry is either a bare cid (in force — what any older client sends) or
- * `{ cid, enabled }` for a gate the user has held, exactly as replaceMods on
- * the watch side takes it. Migration 2086 added the column; 2079 had argued
- * against one on the grounds that nothing could ever throw it, which stopped
- * being true the moment the routine editor grew the same slide-to-hold the
- * watch editor has.
- *
- * ⚠ Wholesale replacement means a held row survives a save ONLY if the client
- * sends its flag back — which is why ROUTINE_GET projects
- * schedule_allow_modifier rather than a cid list.
+ * Migration 2086 added the `enabled` column; 2079 had argued against one on the
+ * grounds that nothing could ever throw it, which stopped being true the moment
+ * the routine editor grew the same slide-to-hold the watch editor has. The
+ * read side is ROUTINE_GET's schedule_allow_modifier, which projects the flag
+ * for the reason stated on replaceMods.
  *
  * @param {object} tx
  * @param {string} routine_cid
  * @param {Array<string|{cid: string, enabled: number}>} [entries]
  */
 async function _replaceAllowMods(tx, routine_cid, entries) {
-    if (entries === undefined) return;
-
-    await tx.run(
-        `DELETE FROM routine_mod WHERE routine_cid = ? AND modifier = 'schedule_allow'`,
-        [routine_cid]
-    );
-    const now = new Date().toISOString();
-    for (const entry of entries ?? []) {
-        const ref_cid = typeof entry === 'string' ? entry : entry?.cid;
-        const enabled = typeof entry === 'string' ? 1 : (entry?.enabled === 0 ? 0 : 1);
-        if (!ref_cid) continue;
-        await tx.run(
-            `INSERT INTO routine_mod (routine_cid, modifier, ref_cid, created_at, enabled)
-             VALUES (?, 'schedule_allow', ?, ?, ?)`,
-            [routine_cid, ref_cid, now, enabled]
-        );
-    }
+    return replaceMods(tx, {
+        table:        'routine_mod',
+        owner_column: 'routine_cid',
+        owner_cid:    routine_cid,
+        modifier:     'schedule_allow',
+        entries,
+    });
 }
 
 /**

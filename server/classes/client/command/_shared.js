@@ -755,6 +755,55 @@ export async function danglingIfDeleted(app, cid, prefix = false) {
  *
  * ⚠ Requires the watch table to be aliased `t`.
  */
+/**
+ * Replace one modifier type's rows for one owner, wholesale.
+ *
+ * ★★ watch_mod AND routine_mod ARE SIBLINGS, and this is the write side of that.
+ * One row per referenced cid, which is what each table's primary key
+ * (<owner>_cid, modifier, ref_cid) has always described; the wire still carries
+ * `mode_cids` / `schedule_allow_cids` as an array, only the storage differs.
+ * The two tables had a copy of this each — identical down to the entry parsing —
+ * and the routine one was written when Allow learned to gate routines (2079),
+ * against the watch one it was modelled on.
+ *
+ * An entry is either a bare cid (in force — what any older client sends) or
+ * `{ cid, enabled }` for a modifier the user has parked. Accepting both is what
+ * lets one write path serve every caller without being told which kind it is;
+ * BOTH modifier types send the second shape now.
+ *
+ * ⚠ WHOLESALE REPLACEMENT MEANS A PARKED ROW SURVIVES A SAVE ONLY IF THE CLIENT
+ * SENDS ITS FLAG BACK. That is why the read side projects through readAllMods
+ * (and the routine projection reads `enabled` alongside `ref_cid`) — drop the
+ * flag on the read and the very next save silently re-enables every modifier the
+ * user switched off. The rule is stated here, once, for both tables.
+ *
+ * ⚠ `entries === undefined` MEANS "NOT MENTIONED", NOT "NONE". An update that
+ * says nothing about a modifier type must leave it alone; only an explicit empty
+ * array clears it. The routine side guarded this internally and the watch side
+ * at its call sites — same rule, two places, so it lives here now.
+ *
+ * `table` and `owner_column` are caller literals, never anything a user supplies.
+ */
+export async function replaceMods(tx, { table, owner_column, owner_cid, modifier, entries,
+                                        now = new Date().toISOString() }) {
+    if (entries === undefined) return;
+
+    await tx.run(
+        `DELETE FROM ${table} WHERE ${owner_column} = ? AND modifier = ?`,
+        [owner_cid, modifier]
+    );
+    for (const entry of entries ?? []) {
+        const ref_cid = typeof entry === 'string' ? entry : entry?.cid;
+        const enabled = typeof entry === 'string' ? 1 : (entry?.enabled === 0 ? 0 : 1);
+        if (!ref_cid) continue;
+        await tx.run(
+            `INSERT INTO ${table} (${owner_column}, modifier, ref_cid, created_at, enabled)
+             VALUES (?, ?, ?, ?, ?)`,
+            [owner_cid, modifier, ref_cid, now, enabled]
+        );
+    }
+}
+
 export const WATCH_ROUTINE_COUNTS_SQL = `
     (SELECT COUNT(*) FROM action a
       WHERE a.owner_cid = t.watch_cid
