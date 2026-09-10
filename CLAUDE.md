@@ -439,8 +439,8 @@ test/
 ### Upcoming
 - **Group-source exclusions ("the group, minus these") — PARKED (backburner).**
   A watch When that fires on a group EXCEPT one or two named services. Scoped, not
-  started. Today's answer is the "Save as group" subset, which is a snapshot and
-  silently misses members added later. When side only — the Then/Do sides were
+  started. Today's answer is to list the members individually, which is a snapshot
+  and silently misses members added later. When side only — the Then/Do sides were
   deliberately deferred. Do not start without asking.
 - **Device Data Path ("is this device phoning home") — PARKED (backburner).**
   Per-device visibility into what leaves the house. ★★ Deliberately NOT a score: a

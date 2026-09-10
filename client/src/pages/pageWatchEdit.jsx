@@ -40,19 +40,17 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
-import { parseId, baseCid, splitAttrSuffix, withAttrSuffix } from '../../../shared/cid.js';
+import { parseId, baseCid, splitAttrSuffix } from '../../../shared/cid.js';
 import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine } from '../utils/behavior.js';
 import { qualifyLabel } from '../utils/labels.js';
 import { nodeCidOf, newKey } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
-import { CancelIcon, SaveIcon, DragIcon, AddIcon, GroupIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
+import { CancelIcon, SaveIcon, DragIcon, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel } from '../parts/deviceComponents.jsx';
 import Page                from '../parts/page.jsx';
-import NameInput           from '../parts/nameInput.jsx';
 import AutoNameFields      from '../parts/autoNameFields.jsx';
-import ModalConfirm        from '../parts/modalConfirm.jsx';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import DisabledBanner  from '../parts/disabledBanner.jsx';
 import ReasonLine     from '../parts/reasonLine.jsx';
@@ -386,17 +384,6 @@ export default function WatchEditPage({
     const [operatorSheetOpen, setOperatorSheetOpen] = useState(false);
     const [modeSheetOpen,     setModeSheetOpen]     = useState(false);
     const [fireModeSheetOpen, setFireModeSheetOpen] = useState(false);
-
-    // ── Save-as-group (decision #16) ──────────────────────────────────────────
-    // Promote ≥2 individually-listed cluster sources that share one watched
-    // attribute+condition into a real reusable Group, then collapse them to a
-    // single group source. saveGroupPick holds the chosen subset; the sheet only
-    // appears when more than one distinct condition is promotable.
-    const [saveGroupPick,  setSaveGroupPick]  = useState(null); // { key, sources }
-    const [saveGroupName,  setSaveGroupName]  = useState('');
-    const [saveGroupSheet, setSaveGroupSheet] = useState(false);
-    const [savingGroup,    setSavingGroup]    = useState(false);
-    const [saveGroupError, setSaveGroupError] = useState(null);
 
     // ── Dirty tracking ────────────────────────────────────────────────────────
     // loadedSig is the baseline captured after the initial load; `loaded` gates
@@ -878,15 +865,13 @@ export default function WatchEditPage({
     }, [awaitingMode, active, newModeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Summary / option builders ─────────────────────────────────────────────
-    // withGroupPrefix=false drops the "Group: " prefix — used for the
-    // auto-generated name, where it is just noise.
-    function sourceSummary(source, withGroupPrefix = true) {
+    function sourceSummary(source) {
         if (!source.target_cid) return '?';
         const value = source.display_value ?? source.internal_value ?? '?';
         if (source.target_type === 'group') {
             const group_cid = baseCid(source.target_cid);
             const group     = groups.find(g => g.cluster_group_cid === group_cid);
-            return `${withGroupPrefix ? t('watchedit.group_prefix') : ''}${group?.name ?? group_cid ?? '?'} → ${value}`;
+            return `${t('watchedit.group_prefix')}${group?.name ?? group_cid ?? '?'} → ${value}`;
         }
         // The source targets a specific SERVICE (endpoint). The centralized
         // resolver maps the cid straight to that service's "<name | type>
@@ -913,118 +898,9 @@ export default function WatchEditPage({
             image_key: svc?.image_key ?? null }).icon;
     }
 
-    // ── Save-as-group (decision #16, Approach A) ──────────────────────────────
-    // A cluster source is promotable with others sharing the same watched
-    // attribute AND condition, so collapsing to one group source is lossless:
-    // same cluster_id + attribute_id + value/operator/threshold + fire_mode/hold.
-    function _conditionKey(s) {
-        if ((s.target_type ?? 'cluster') !== 'cluster' || !s.target_cid) return null;
-        const { cluster_id, attribute_id, depth } = parseId(s.target_cid);  // …ep.cluster.attr
-        if (depth < 6) return null;
-        return [cluster_id, attribute_id, s.internal_value ?? '', s.comparison_operator ?? 'eq',
-                s.threshold_value ?? '', s.fire_mode ?? 'change', s.hold_duration_seconds ?? '',
-                s.recurring_interval_minutes ?? '', s.max_repeats ?? ''].join('|');
-    }
-
-    // Map(conditionKey → sources[]) for cluster sources, keeping only keys with
-    // ≥2 members. Empty while a source form is open or in Do mode.
-    function promotableGroups() {
-        if (sourceForm || isScheduleDo) return new Map();
-        const byKey = new Map();
-        for (const s of editSources) {
-            const key = _conditionKey(s);
-            if (!key) continue;
-            if (!byKey.has(key)) byKey.set(key, []);
-            byKey.get(key).push(s);
-        }
-        for (const [k, list] of [...byKey]) if (list.length < 2) byKey.delete(k);
-        return byKey;
-    }
-
-    // ⋯ gesture: one promotable condition → straight to the name prompt; several
-    // → a sheet to choose which condition to promote first.
-    function startSaveAsGroup() {
-        const g = promotableGroups();
-        if (g.size === 0) return;
-        if (g.size === 1) {
-            const [[key, sources]] = [...g];
-            setSaveGroupName('');
-            setSaveGroupError(null);
-            setSaveGroupPick({ key, sources });
-        } else {
-            setSaveGroupSheet(true);
-        }
-    }
-
-    // An existing group whose membership EXACTLY matches the picked subset — if
-    // one exists, "Save as group" reuses it instead of creating a duplicate.
-    function _existingGroupForPick(pick) {
-        if (!pick) return null;
-        const want = new Set(pick.sources.map(s => parseId(s.target_cid).cluster_cid));
-        return groups.find(g => {
-            const mem = g.members || [];
-            return mem.length === want.size && mem.every(m => want.has(m));
-        }) ?? null;
-    }
-
-    // Materialize a real Group from the picked subset (or reuse an exact-match
-    // existing one), then replace those N cluster sources with one group source
-    // (pinning the shared attribute_id). A new Group persists immediately (a
-    // reusable object); the source-list change is part of the pending edit.
-    async function doSaveAsGroup() {
-        if (!saveGroupPick) return;
-        const reuse = _existingGroupForPick(saveGroupPick);
-        const name  = saveGroupName.trim();
-        if (!reuse && !name) return;
-        setSavingGroup(true);
-        setSaveGroupError(null);
-        try {
-            const { sources } = saveGroupPick;
-            const rep          = sources[0];
-            const attribute_id = parseId(rep.target_cid).attribute_id;
-            const cluster_cids = sources.map(s => parseId(s.target_cid).cluster_cid);
-
-            let gcid;
-            if (reuse) {
-                gcid = reuse.cluster_group_cid;
-            } else {
-                const { group } = await send(COMMANDS.GROUP_CREATE, { name });
-                gcid = group.cluster_group_cid;
-                for (const cid of cluster_cids) {
-                    await send(COMMANDS.GROUP_ADD_MEMBER, { cluster_group_cid: gcid, cluster_cid: cid });
-                }
-                const gr = await send(COMMANDS.GROUP_GET_ALL).catch(() => null);
-                if (gr) setGroups(gr.groups || []);
-            }
-
-            const groupSource = {
-                _key:                       nextSourceKey(),
-                target_type:                'group',
-                target_cid:                 withAttrSuffix(gcid, attribute_id),
-                internal_value:             rep.internal_value ?? null,
-                comparison_operator:        rep.comparison_operator ?? 'eq',
-                threshold_value:            rep.threshold_value ?? null,
-                display_value:              rep.display_value ?? rep.internal_value ?? null,
-                fire_mode:                  rep.fire_mode ?? 'change',
-                hold_duration_seconds:      rep.hold_duration_seconds ?? null,
-                recurring_interval_minutes: rep.recurring_interval_minutes ?? null,
-                max_repeats:                rep.max_repeats ?? null,
-                enabled:                    1,
-            };
-            const keep = editSources.filter(s => !sources.includes(s));
-            setEditSources([...keep, groupSource].map((s, i) => ({ ...s, evaluation_order: i + 1 })));
-            setSaveGroupPick(null);
-            setSaveGroupName('');
-        } catch (e) {
-            setSaveGroupError(e.message || t('watchedit.save_group_failed'));
-        } finally {
-            setSavingGroup(false);
-        }
-    }
-
-    // Inverse of Save-as-group (decision #16): expand a group source back into one
-    // individual cluster source per member, carrying the same condition. A COPY
-    // that breaks the link — the Group itself is left intact for other users.
+    // Expand a group source into one individual cluster source per member,
+    // carrying the same condition. A COPY that breaks the link — the Group itself
+    // is left intact for other users.
     function detachSource(index) {
         const source = editSources[index];
         if (!source || source.target_type !== 'group') return;
@@ -1122,9 +998,6 @@ export default function WatchEditPage({
     // straight back to the deriver the toggle was removed to escape. A condition
     // watch keeps its toggle and so keeps its blank.
     const canSave = !saving && (!isScheduleDo || nameValue.trim() !== '');
-
-    // Whether any subset of the current sources can be promoted to a group.
-    const canSaveAsGroup = promotableGroups().size > 0;
 
     const canSaveSource = (() => {
         if (!pickerAttrCid) return false;
@@ -1597,9 +1470,6 @@ export default function WatchEditPage({
                                 {!sourceForm && (
                                     <span className="row-actions ml-sm">
                                         <button className="btn btn-icon btn-icon--small" onClick={openAddSourceForm} title={t('watchedit.add_condition')}><AddIcon/></button>
-                                        {canSaveAsGroup && (
-                                            <button className="btn btn-icon btn-icon--small" onClick={startSaveAsGroup} title={t('watchedit.save_as_group')}><GroupIcon/></button>
-                                        )}
                                     </span>
                                 )}
                             </div>
@@ -1850,52 +1720,6 @@ export default function WatchEditPage({
                 ]}
                 value={sourceLogic} onSelect={v => { setSourceLogic(v); setSourceLogicSheetOpen(false); }} onClose={() => setSourceLogicSheetOpen(false)} />
 
-            {/* Save-as-group: pick which condition to promote (only when several
-                distinct conditions are each promotable). */}
-            <BottomSheet open={saveGroupSheet} title={t('watchedit.save_as_group')}
-                options={[...promotableGroups()].map(([key, sources]) => ({
-                    value: key,
-                    label: `${sourceSummary(sources[0], false)} · ${t('watchedit.group_member_count', { count: sources.length })}`,
-                }))}
-                onSelect={key => {
-                    const sources = promotableGroups().get(key);
-                    setSaveGroupSheet(false);
-                    if (sources) { setSaveGroupName(''); setSaveGroupError(null); setSaveGroupPick({ key, sources }); }
-                }}
-                onClose={() => setSaveGroupSheet(false)} />
-
-            {/* Save-as-group: name prompt → materializes the Group + collapses
-                the sources to one group chip. */}
-            {(() => {
-                // If the picked members already form a group, reuse it instead of
-                // making a duplicate — show that hint and drop the name prompt.
-                const reuse = _existingGroupForPick(saveGroupPick);
-                return (
-                    <ModalConfirm
-                        open={!!saveGroupPick}
-                        title={t('watchedit.save_as_group')}
-                        danger={false}
-                        confirmLabel={savingGroup ? t('common.saving')
-                            : reuse ? t('watchedit.use_group', { name: reuse.name })
-                            : t('common.save')}
-                        body={(
-                            <div>
-                                {reuse ? (
-                                    <p className="mt-0">{t('watchedit.group_matches_existing', { name: reuse.name })}</p>
-                                ) : (
-                                    <>
-                                        <p className="mt-0">{t('watchedit.save_group_body', { count: saveGroupPick?.sources?.length ?? 0 })}</p>
-                                        <NameInput value={saveGroupName} onChange={setSaveGroupName} placeholder={t('watchedit.group_name_placeholder')} autoFocus onCommit={doSaveAsGroup} />
-                                    </>
-                                )}
-                                {saveGroupError && <p className="status-error mb-0">{saveGroupError}</p>}
-                            </div>
-                        )}
-                        onConfirm={doSaveAsGroup}
-                        onCancel={() => { if (!savingGroup) { setSaveGroupPick(null); setSaveGroupError(null); } }}
-                    />
-                );
-            })()}
         </Page>
     );
 }
