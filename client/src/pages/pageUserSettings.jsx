@@ -145,6 +145,25 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
                     <div className="drawer-divider" />
 
+                    {/* ⚠ `!== 0`, not `=== 1`: the bar is on by default and an
+                        account older than the setting has no key at all, so
+                        checking for a stored 1 would show this switch OFF while
+                        the bar was plainly on screen. The read matches
+                        navBar.jsx's. */}
+                    <label className="drawer-item drawer-item--spread">
+                        <span>{t('settings.nav_bar')}</span>
+                        <span className="toggle-switch">
+                            <input
+                                type="checkbox"
+                                checked={s.show_nav_bar !== 0}
+                                onChange={e => updateSetting('show_nav_bar', e.target.checked ? 1 : 0)}
+                            />
+                            <span className="toggle-slider" />
+                        </span>
+                    </label>
+
+                    <div className="drawer-divider" />
+
                     <label className="drawer-item drawer-item--spread">
                         <span>{t('settings.temperature')}</span>
                         <span className="row">

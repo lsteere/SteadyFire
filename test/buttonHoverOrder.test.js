@@ -68,3 +68,41 @@ test('a button colour variant is declared AFTER every generic button hover', () 
         `equal specificity, so the generic one wins and the variant never paints ` +
         `while hovered:\n${shadowed.join('\n')}\n`);
 });
+
+// ── The same trap, worn by a STATE rather than a colour variant ──
+// `.nav-bar-btn[aria-current]` and `.tile-btn.active` say "this is the one you
+// are on" with a fill. That fill is equal in specificity to `.btn-icon:hover`,
+// so a generic hover declared later repaints it — and because a tap leaves
+// :hover asserted, the item you just chose is exactly the one that looks wrong.
+// The rule above only ever compared hovers to hovers, so this shape went past
+// it; nothing else can see it either, since the build is green and the CSS is
+// valid.
+const STATE = /\[aria-current\]|\.active\b/;
+
+test('a button state override is declared AFTER every generic button hover', () => {
+    const css = fs.readFileSync(CSS, 'utf8');
+
+    const lastGenericHover = [...css.matchAll(/^\.(btn[\w-]*):hover\b/gm)]
+        .filter(m => !VARIANTS.includes(m[1]))
+        .reduce((max, m) => Math.max(max, m.index), -1);
+
+    assert.ok(lastGenericHover > -1, 'no generic .btn*:hover rules found — has the file moved?');
+
+    // Top-level rules that paint a background on a button in a stated state.
+    // `:not(...)` is stripped first: `.tile-btn:not(.active)` is the opposite
+    // claim and must not count as one.
+    const shadowed = [];
+    for (const m of css.matchAll(/^(\.[^{}\n]+)\{([^}]*)\}/gm)) {
+        const selector = m[1].replace(/:not\([^)]*\)/g, '');
+        if (!selector.includes('btn') || !STATE.test(selector)) continue;
+        if (!/(^|[;{\s])background\s*:/.test(m[2]))            continue;
+        if (m.index > lastGenericHover)                          continue;
+        shadowed.push(`${selector.trim()} (line ${css.slice(0, m.index).split('\n').length})`);
+    }
+
+    assert.deepEqual(shadowed, [],
+        `\nA button's current/active fill is declared BEFORE a generic ` +
+        `.btn*:hover. Equal specificity means the later hover wins, so the ` +
+        `selected item paints grey while hovered — and a tap leaves :hover on:` +
+        `\n${shadowed.join('\n')}\n`);
+});

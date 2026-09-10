@@ -421,6 +421,9 @@
     --z-header:      10;
     --z-dropdown:    100;    /* .drawer-panel (hamburger, filter menus)   */
     --z-page:        200;    /* .drawer-container--fullscreen (nav pages) */
+    --z-nav-bar:     250;    /* bottom nav bar — over the panes it switches
+                                between, under the FAB so a bar that happens to
+                                be on cannot bury a draggable button           */
     --z-fab:         300;    /* quick-capture floating button             */
     --z-card-menu:   400;    /* card kebab menu — sits above the FAB      */
     --z-modal:       1000;
@@ -689,7 +692,11 @@
    system colour (canvastext). Without this, any element that never sets its own
    colour falls through to a UA system colour that tracks `color-scheme`, not the
    app theme — the class of bug behind the invisible/mis-coloured glyphs. */
-body { font-family: 'Barlow', sans-serif; color: var(--text); }
+/* The bottom nav bar is `fixed`, so the document has to end above it. The
+   height comes from the bar itself (navBar.jsx measures and publishes it) and
+   falls back to 0px, which is also what the bar sets when it unmounts — so a
+   page with no bar keeps its full height rather than a strip of dead space. */
+body { font-family: 'Barlow', sans-serif; color: var(--text); padding-bottom: var(--nav-bar-height, 0px); }
 button { -webkit-appearance: none; appearance: none; }
 
 /* ============================================================
@@ -757,6 +764,9 @@ header h1 {
        one rule for this selector: a second block further down the file worked
        only by source order, which is how a declaration silently loses. */
     border: var(--severity-edge-page) solid transparent;
+    /* This element is the scroller, so the bottom nav bar overlaps the END of
+       its content rather than the viewport. See the note on `body`. */
+    padding-bottom: var(--nav-bar-height, 0px);
 }
 
 /* ── Nav stack panes ──
@@ -1253,6 +1263,67 @@ header h1 {
    one. Same bug reached .btn-danger icon buttons. */
 .btn:hover { background: var(--accent-hover); }
 .btn-icon:hover { background: var(--border); }
+
+/* ── Bottom nav bar ──
+   The five top-level destinations, icons only, pinned to the bottom of the
+   viewport (navBar.jsx). It sits ABOVE the panes and outside them, so it holds
+   still while pages slide underneath.
+
+   ⚠ THIS BLOCK LIVES HERE, AFTER THE GENERIC .btn*:hover RULES, AND MOVING IT
+   UP WITH THE OTHER NAVIGATION RULES BREAKS IT. `.nav-bar-btn[aria-current]`
+   and `.btn-icon:hover` are both one class plus one qualifier — identical
+   specificity — so source order alone decides, and declared first the
+   current-page fill loses to the generic grey. That is invisible from the
+   hamburger (the pointer is never on the button) and obvious from the bar,
+   where a tap leaves :hover asserted: the button you just chose paints grey
+   instead of blue. Same trap as the .btn-primary one the rule above exists for.
+
+   The safe-area inset is padding on the bar ITSELF rather than a margin under
+   it, for one reason: navBar.jsx publishes offsetHeight as --nav-bar-height and
+   the page clears itself by that number, so anything the bar needs to stand off
+   the bottom edge has to be INSIDE its own box or the page clears the wrong
+   amount. On a phone with a home indicator that is the difference between the
+   last card being reachable and being permanently half-covered. */
+.nav-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-nav-bar);
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-md);
+    padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+}
+
+/* ⚠ THE CURRENT PAGE IS MARKED BY A FILLED PILL, NEVER BY GLYPH COLOUR ALONE.
+   With the labels gone the fill is the only thing left carrying "you are here",
+   and a hue swap on a small monochrome icon is exactly the signal that does not
+   survive a red/green-impaired reader — same reasoning, and the same filled
+   shape, as .tile-btn.active. The selector is [aria-current] because that
+   attribute is already on the button for assistive tech; a parallel class would
+   be a second way to say one thing, free to disagree with the first. */
+.nav-bar-btn {
+    flex: 1 1 0;
+    max-width: 5rem;
+    height: 2.25rem;
+    justify-content: center;
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    /* .btn-icon does not opt into currentColor (only the semantic variants do),
+       so say it here — otherwise the glyph keeps --icon-default and ignores both
+       the muted resting state and the pill's ink. */
+    --icon-color: currentColor;
+}
+
+.nav-bar-btn[aria-current] {
+    background: var(--accent);
+    color: var(--text-on-accent);
+}
 .btn:disabled { color: var(--text-muted); opacity: 0.5; cursor: not-allowed; }
 
 .btn-primary           { background: var(--accent);   color: var(--text-on-accent); }

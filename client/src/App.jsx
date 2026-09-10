@@ -44,6 +44,7 @@ import Toast                     from './parts/toast.jsx';
 import QuickCaptureFab           from './parts/quickCaptureFab.jsx';
 import ModalConfirm             from './parts/modalConfirm.jsx';
 import NavViewport              from './parts/navViewport.jsx';
+import NavBar                   from './parts/navBar.jsx';
 // What a run-list link IS — needed here to route a tapped row to its editor.
 import { itemId }                from './parts/routineLink.js';
 
@@ -1892,6 +1893,12 @@ export default function App() {
 
             <>
                 <NavViewport stack={pageStack} renderPage={renderPage} />
+
+                {/* Outside the panes on purpose — see navBar.jsx. It needs the
+                    TOP descriptor's page for both of its questions: which
+                    button is current, and whether this page is one the bar
+                    belongs on at all. */}
+                <NavBar currentPage={pageStack[pageStack.length - 1]?.page} />
 
                 <Toast message={toastMsg} visible={toastVisible} sticky={toastSticky} onDismiss={hideToast} />
 

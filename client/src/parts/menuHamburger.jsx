@@ -7,7 +7,9 @@
 // Reusable hamburger button + dropdown, used in the main header and all
 // full-screen overlays.
 //
-// Navigation actions and theme come from NavContext — no props needed.
+// Navigation actions come from NavContext — no props needed. The five
+// top-level destinations in the middle come from navDestinations.js, shared
+// with the bottom nav bar.
 
 import { useState } from 'react';
 import { useNav }  from '../context/NavContext.js';
@@ -16,22 +18,19 @@ import { useT }    from '../context/I18nContext.jsx';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import Gate         from './gate.jsx';
 import MenuDropDown from './menuDropDown.jsx';
+import { visibleDestinations } from '../utils/navDestinations.js';
 import {
     AccountIcon,
-    ActionIcon,
-    DeviceIcon,
-    LocationIcon,
     MenuIcon,
     SettingsIcon,
-    WatchIcon,
-    ScheduleIcon,
     NotesIcon,
     ServerConfigIcon,
     UserAdminIcon,
 } from '../utils/Icons.jsx';
 
 export default function MenuHamburger() {
-    const { theme, onToggleTheme, onNotes, onDevices, onLocationManager, onWatchesManager, onSchedulesManager, onRoutineManager, onSettingsManager, onAccount, onServerConfig, onUserAdmin } = useNav();
+    const nav = useNav();
+    const { onNotes, onSettingsManager, onAccount, onServerConfig, onUserAdmin } = nav;
     const { user } = useUser();
     const { t } = useT();
     const [open, setOpen] = useState(false);
@@ -50,19 +49,18 @@ export default function MenuHamburger() {
             <div className="drawer-divider" />
             <div className="drawer-item" onClick={() => go(onNotes)}><NotesIcon />{t('menu.notes')}</div>
             <div className="drawer-divider" />
-            <Gate run={COMMANDS.LOCATION_UPDATE}>
-                <div className="drawer-item" onClick={() => go(onLocationManager)}><LocationIcon />{t('menu.locations')}</div>
-            </Gate>
-            <div className="drawer-item" onClick={() => go(onDevices)}><DeviceIcon />{t('menu.devices')}</div>
-            <Gate run={COMMANDS.ROUTINE_UPDATE}>
-                <div className="drawer-item" onClick={() => go(onRoutineManager)}><ActionIcon />{t('menu.routines')}</div>
-            </Gate>
-            <Gate run={COMMANDS.WATCH_GET_ALL}>
-                <div className="drawer-item" onClick={() => go(onWatchesManager)}><WatchIcon />{t('menu.watches')}</div>
-            </Gate>
-            <Gate run={COMMANDS.SCHEDULE_ALLOW_GET_ALL}>
-                <div className="drawer-item" onClick={() => go(onSchedulesManager)}><ScheduleIcon />{t('menu.schedules')}</div>
-            </Gate>
+            {/* The five top-level destinations, from the one table the bottom
+                nav bar also renders (navDestinations.js) — same order, same
+                glyph, same gate, because they are the same five places.
+                ⚠ The gate is `visibleDestinations`, i.e. pageAccess's answer,
+                not a per-row <Gate>: the menu's own commands and the route
+                guard's PAGE_COMMAND agreed only by hand, so the menu could
+                offer a row that pushing would then silently refuse. */}
+            {visibleDestinations(user).map(({ page, navKey, labelKey, Icon }) => (
+                <div key={page} className="drawer-item" onClick={() => go(nav[navKey])}>
+                    <Icon />{t(labelKey)}
+                </div>
+            ))}
             <div className="drawer-divider" />
             <div className="drawer-item" onClick={() => go(onSettingsManager)}><SettingsIcon />{t('menu.settings')}</div>
             {(canRun(user, COMMANDS.USER_GET_ALL) || canRun(user, COMMANDS.SYSTEM_CONFIG_GET)) && (

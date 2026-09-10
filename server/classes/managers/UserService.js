@@ -22,6 +22,8 @@
 //   temperature          "C"
 //   developer_mode       0
 //   show_quick_note_fab  0
+//   show_nav_bar         1   (the bottom nav bar; the client reads ABSENT as 1
+//                             too, so accounts predating the setting get it)
 //   system_monitor_on_home "always"  (a new user should not have to find a
 //                               setting to learn their system is healthy;
 //                               NEW accounts only, existing ones keep their
@@ -48,6 +50,12 @@ function defaultSettings() {
         temperature:          'C',
         developer_mode:       0,
         show_quick_note_fab:  0,
+        // The bottom nav bar, on by default. ⚠ This stamps NEW accounts only —
+        // every account that predates the setting has no key here at all, so
+        // the client treats "absent" as on too (see navBar.jsx). The default
+        // has to be stated in both places or the two disagree about what an
+        // account that never chose is asking for.
+        show_nav_bar:         1,
         system_monitor_on_home: 'always',
     };
 }
