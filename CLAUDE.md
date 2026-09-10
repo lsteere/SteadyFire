@@ -394,6 +394,44 @@ test/
   resolves the county-level Indiana split and tells the Navajo Nation
   (`America/Denver`) from Phoenix. Do not re-litigate with the offline options.
 
+- **Server duplication + dead-code audit** (2026-09-09, commits `17acb6a`..`203c0ec`).
+  A systematic pass over `server/` and `shared/` for the pattern this codebase
+  keeps producing: one truth written in N places. −202 lines of code across 30
+  files; net line count is roughly neutral because what the duplication is
+  replaced with is the reasoning for each call.
+  ★★ **READ THIS BEFORE PROPOSING A CONSOLIDATION.** Seven things that LOOK like
+  duplication were measured and are correct as they stand. Each is documented at
+  its own code site; they are listed here so the audit is not re-run:
+  `Inventory.js` must NOT read `App.Curve.getAll()` (the map DROPS malformed
+  curves, so the inventory would stop reporting a curve at the moment it broke —
+  `Sun.js` was safe only because it already skipped them); routine
+  `schedule_allow_modifier` stays detail-only (no list reader, and one query per
+  routine to supply); `CurveFollower` and `ScheduleDoEngine` share an armer
+  lifecycle but not an index shape; the `Group`/`Kit` alias veneers over
+  `MemberContainer` earn their keep; nine exported-but-module-private symbols are
+  each module's stated vocabulary; the credential recorders' missing
+  `parent_event_id` is CORRECT (those writes are reachable only from the
+  access-codes card, so a person is always the whole cause); and the record-
+  deletion `DELETE FROM *_mod` statements are a different operation from
+  `replaceMods` — one function for both would be a writer that can erase the lot.
+  ★ **Two real bugs fell out of it**, both from asking whether two projections
+  should be symmetric rather than from hunting for bugs. Duplicating an
+  Allow-gated routine produced an UNGATED copy — persisted, and an Allow is a
+  restriction, so the copy ran at times the original never would. And a
+  sun-anchored watch created before the home location is set graded itself
+  HEALTHY, because `needs_home_location` was list-only while a NEW record is
+  upserted from the DETAIL response; ⚠ the self-healing refetch was suppressed by
+  the same cause, since it rides on `SCHEDULE_DO_ARMED` and `_armSource` only
+  broadcasts that when the edge RESOLVES.
+  ★ Two wire commands were retired as unreachable rather than refactored:
+  `timer.delete` (a second name for `timer.cancel`; migration 2092 drops its
+  authz row, without which `auditPolicy()` reports stale policy every boot) and
+  `EVENTS.ADAPTER_DISCONNECTED` (emitted by both adapters, subscribed by
+  nothing). Wiring a listener to the latter would have been the WRONG fix: a
+  transport close fires on every reconnect attempt, and HealthMonitor already
+  announces only CONFIRMED transitions. It was the adapters' only client
+  coupling, so no protocol adapter calls `broadcastEvent` at all now.
+
 ### In Progress
 
 *(nothing in flight)*
