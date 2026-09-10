@@ -12,6 +12,7 @@ import { COMMANDS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import { useBodyScrollLock }           from '../hooks/useBodyScrollLock.js';
 import { useUser }                     from '../context/UserContext.js';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
+import { useSubscribeClusterState }    from '../context/ClusterStateContext.js';
 import { useSeverity }                 from '../context/SeverityContext.jsx';
 import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
 import { serviceTimestampLabel, primaryAttrText } from '../utils/display.js';
@@ -156,7 +157,6 @@ export default function ServiceDetailPage({
     onOpenServiceBehaviors,
     onOpenGroup,
     onOpenKit,
-    onClusterStateChange,
     favorites,
     onToggleFavorite,
     showToast,
@@ -301,9 +301,9 @@ export default function ServiceDetailPage({
             .catch(() => {});   // the optimistic patch stands; next save retries
     }
 
-    // Live cluster state patch — exposed via ref so App.jsx can call it.
-    // Only updates the live state on the page (icon, value); does not touch
-    // the events list, which is on-demand via the "Show events" button.
+    // Live cluster state patch — this page's subscription to the house's state
+    // stream. Only updates the live state on the page (icon, value); does not
+    // touch the events list, which is on-demand via the "Show events" button.
     function patchClusterState(data, parsed) {
         setDevice(prev => {
             if (!prev) return prev;
@@ -314,10 +314,7 @@ export default function ServiceDetailPage({
             return updated;
         });
     }
-
-    if (typeof onClusterStateChange === 'object' && onClusterStateChange !== null) {
-        onClusterStateChange.current = patchClusterState;
-    }
+    useSubscribeClusterState(patchClusterState);
 
     // Reactively refresh on TIMER_UPDATED / TIMER_FIRED / TIMER_CANCELLED so
     // watch countdowns and adhoc timer state stay live without a manual reload.

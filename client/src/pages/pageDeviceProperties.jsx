@@ -14,6 +14,7 @@ import { formatDate, formatValue, formatAttributeValue } from '../utils/display.
 import { applyClusterStateToNodes } from '../utils/clusterState.js';
 import { STATUS_LABELS } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
+import { useSubscribeClusterState } from '../context/ClusterStateContext.js';
 import Header from '../parts/header.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import CollapseCard from '../parts/collapseCard.jsx';
@@ -228,7 +229,7 @@ function DeviceCard({ node, status }) {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-export default function DevicePropertiesPage({ open, node_cid, ep_filter, connected, endpoints, locations = [], onClose, send, onClusterStateChange }) {
+export default function DevicePropertiesPage({ open, node_cid, ep_filter, connected, endpoints, locations = [], onClose, send }) {
     const { t } = useT();
     useBodyScrollLock(open);
 
@@ -266,13 +267,11 @@ export default function DevicePropertiesPage({ open, node_cid, ep_filter, connec
             .finally(() => setLoading(false));
     }, [open, node_cid, ep_filter, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Expose patch function so App can apply CLUSTER_STATE_CHANGE updates
+    // This page's subscription to the house's live state stream.
     function patchClusterState(data, parsed) {
         setNode(prev => prev ? applyClusterStateToNodes([prev], data, parsed)[0] : prev);
     }
-    if (typeof onClusterStateChange === 'object' && onClusterStateChange !== null) {
-        onClusterStateChange.current = patchClusterState;
-    }
+    useSubscribeClusterState(patchClusterState);
 
     if (!open) return null;
 

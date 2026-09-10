@@ -25,6 +25,7 @@ import { parseId, ENTITY }  from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
 import { UserContext } from './context/UserContext.js';
 import { TimerEventsContext } from './context/TimerEventsContext.js';
+import { ClusterStateContext } from './context/ClusterStateContext.js';
 import { NotesEventsContext } from './context/NotesEventsContext.js';
 import { NotificationEventsContext } from './context/NotificationEventsContext.js';
 import { LabelProvider } from './context/LabelContext.jsx';
@@ -413,10 +414,16 @@ export default function App() {
         applyRestoredStack(stack);
     }, [endpoints]);
 
-    // ---- Live state patch refs (set by the pages themselves) ---------------
-    const devicePatchRef  = useRef(null); // updated by DeviceDetailPage
-    const controlPatchRef = useRef(null); // updated by DeviceControlPage
-    const propsPatchRef   = useRef(null); // updated by DevicePropertiesPage
+    // Pub/sub channel for CLUSTER_STATE_CHANGE. Every page that holds its own
+    // copy of a device registers via useSubscribeClusterState(); we fan each
+    // change to the whole Set. ⚠ Not one ref per page — every nav pane stays
+    // mounted, so a single slot is stolen by whichever of them re-rendered last
+    // (see ClusterStateContext.js).
+    const clusterStateListenersRef = useRef(new Set());
+    const subscribeClusterState = useCallback(fn => {
+        clusterStateListenersRef.current.add(fn);
+        return () => clusterStateListenersRef.current.delete(fn);
+    }, []);
     // Pub/sub channel for TIMER_UPDATED / TIMER_FIRED / TIMER_CANCELLED. Any
     // component that needs to react to timer activity registers via
     // useSubscribeTimerEvents(); we fan every timer event to the whole Set.
@@ -808,9 +815,9 @@ export default function App() {
                 const stamped = { ...data, last_changed: new Date().toISOString() };
                 setEndpoints(prev => applyClusterStateToEndpoints(prev, stamped, parsed));
                 setDevices(prev => applyClusterStateToDevices(prev, stamped, parsed));
-                devicePatchRef.current?.(stamped, parsed);
-                propsPatchRef.current?.(stamped, parsed);
-                controlPatchRef.current?.(stamped, parsed);
+                clusterStateListenersRef.current.forEach(fn => {
+                    try { fn(stamped, parsed); } catch { /* listener errors must not abort fan-out */ }
+                });
             }
         }
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1466,7 +1473,6 @@ export default function App() {
                             device_cid: null,
                         })}
                         onOpenGroupBehaviors={openGroupBehaviors}
-                        onClusterStateChange={devicePatchRef}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
                     />
@@ -1513,7 +1519,6 @@ export default function App() {
                         onOpenServiceBehaviors={openServiceBehaviors}
                         onOpenGroup={g => openDeviceOrService(null, null, g.cluster_group_cid)}
                         onOpenKit={k => openDeviceOrService(null, null, k.device_cid)}
-                        onClusterStateChange={devicePatchRef}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
                         showToast={showToast}
@@ -1534,7 +1539,6 @@ export default function App() {
                             node_cid:  d.node_cid,
                             ep_filter: d.endpoint_cid ?? null,
                         })}
-                        onClusterStateChange={controlPatchRef}
                     />
                 );
 
@@ -1549,7 +1553,6 @@ export default function App() {
                         locations={locations}
                         onClose={popPage}
                         send={send}
-                        onClusterStateChange={propsPatchRef}
                     />
                 );
 
@@ -1876,6 +1879,7 @@ export default function App() {
         <UserContext.Provider value={userValue}>
         <NavContext.Provider value={navValue}>
         <TimerEventsContext.Provider value={subscribeTimerEvents}>
+        <ClusterStateContext.Provider value={subscribeClusterState}>
         <NotesEventsContext.Provider value={subscribeNotesEvents}>
         <NotificationEventsContext.Provider value={subscribeNotificationEvents}>
         <LabelProvider devices={devices} locations={locations}>
@@ -1925,6 +1929,7 @@ export default function App() {
         </LabelProvider>
         </NotificationEventsContext.Provider>
         </NotesEventsContext.Provider>
+        </ClusterStateContext.Provider>
         </TimerEventsContext.Provider>
         </NavContext.Provider>
         </UserContext.Provider>

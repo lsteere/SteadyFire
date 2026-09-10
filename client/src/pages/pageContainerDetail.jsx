@@ -24,6 +24,7 @@ import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useT } from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
+import { useSubscribeClusterState } from '../context/ClusterStateContext.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
@@ -42,7 +43,7 @@ import { ServiceOptionIcon, DeviceKindIcon } from '../parts/deviceComponents.jsx
 export default function ContainerDetailPage({
     open, active, device_cid, newGroup, newKind, connected, send, devices, locations = [],
     watches = [], routines = [], groups = [], modes = [], navGuardRef,
-    onClose, onOpenService, onOpenGroupBehaviors, onClusterStateChange,
+    onClose, onOpenService, onOpenGroupBehaviors,
     favorites, onToggleFavorite,
 }) {
     useBodyScrollLock(open);
@@ -121,9 +122,9 @@ export default function ContainerDetailPage({
             .finally(() => setLoading(false));
     }, [open, device_cid, newGroup, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Live cluster-state patch (so member values stay live), exposed to App. A
-    // container has no node, so member matching happens inside
-    // applyClusterStateToDevices (per member).
+    // Live cluster-state patch (so member values stay live). A container has no
+    // node, so member matching happens inside applyClusterStateToDevices (per
+    // member).
     function patchClusterState(data, parsed) {
         setDevice(prev => {
             if (!prev) return prev;
@@ -131,9 +132,7 @@ export default function ContainerDetailPage({
             return updated;
         });
     }
-    if (typeof onClusterStateChange === 'object' && onClusterStateChange !== null) {
-        onClusterStateChange.current = patchClusterState;
-    }
+    useSubscribeClusterState(patchClusterState);
 
     // Dirty = member set/order differs from the load snapshot, or the name was
     // edited. Computed in render (drives the header Save icon) and mirrored

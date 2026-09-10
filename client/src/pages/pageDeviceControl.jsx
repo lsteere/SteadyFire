@@ -19,6 +19,7 @@ import { COMMANDS }                         from '../../../shared/Shared.js';
 import { parseId }                          from '../../../shared/cid.js';
 import { useBodyScrollLock }                from '../hooks/useBodyScrollLock.js';
 import { useUser }                          from '../context/UserContext.js';
+import { useSubscribeClusterState }         from '../context/ClusterStateContext.js';
 import { parseAttributeValue, formatAttributeValue, toDisplayTemp } from '../utils/display.js';
 import { serviceLabel } from '../utils/labels.js';
 import { formatPascalCase }                from '../../../shared/Shared.js';
@@ -412,7 +413,7 @@ function ServiceSection({ service, dirtyAttrs, offline, onAttrChange, onAttrSave
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-export default function DeviceControlPage({ open, node_cid, endpoint_cid, connected, send, onClose, onProperties, onClusterStateChange }) {
+export default function DeviceControlPage({ open, node_cid, endpoint_cid, connected, send, onClose, onProperties }) {
     const { t } = useT();
     useBodyScrollLock(open);
     const { settings } = useUser();
@@ -437,12 +438,9 @@ export default function DeviceControlPage({ open, node_cid, endpoint_cid, connec
             .finally(() => setLoading(false));
     }, [open, node_cid, endpoint_cid, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    if (!open) return null;
-
-    const offline = controlData ? controlData.status !== 1 : false;
-
-    // ── Cluster state change patch (called from App.jsx) ─────────────────────
-    // Exposed via ref in App.jsx — patches live values without overriding dirty edits.
+    // ── Cluster state change patch ──────────────────────────────────────────
+    // This page's subscription to the house's state stream — patches live
+    // values without overriding dirty edits.
     function patchClusterState(data, parsed) {
         const { attribute_id } = parsed;
         if (attribute_id == null) return;
@@ -469,10 +467,11 @@ export default function DeviceControlPage({ open, node_cid, endpoint_cid, connec
         });
     }
 
-    // Expose patch function so App can call it on CLUSTER_STATE_CHANGE
-    if (typeof onClusterStateChange === 'object' && onClusterStateChange !== null) {
-        onClusterStateChange.current = patchClusterState;
-    }
+    useSubscribeClusterState(patchClusterState);
+
+    if (!open) return null;
+
+    const offline = controlData ? controlData.status !== 1 : false;
 
     // ── Attribute edit ────────────────────────────────────────────────────────
     function handleAttrChange(attribute_cid, value) {
