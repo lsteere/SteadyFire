@@ -5,14 +5,17 @@
 // _page.jsx — shared shell for full-screen manager pages
 // ============================================================================
 // Every manager page (Routines, Alerts, Locations, …) is the same full-screen
-// overlay: it locks body scroll while open, renders the standard sub-screen
-// Header, and lays its content out below. This shell owns that boilerplate so
-// each page only supplies its title, the header's onClose/onAdd/actions, and
-// its own body.
+// page: it renders the standard sub-screen Header and lays its content out
+// below. This shell owns that boilerplate so each page only supplies its title,
+// the header's onClose/onAdd/actions, and its own body.
 //
-// The scroll-lock hook must run every render, so it sits above the `open`
-// guard; the shell returns null while closed, which lets callers drop their own
+// The shell returns null while closed, which lets callers drop their own
 // `if (!open) return null` line.
+//
+// It deliberately does NOT lock body scroll. A pushed page is an ordinary block
+// in the document now, and the document scrolling IS the page scrolling — see
+// the two-shapes note in navViewport.jsx. Locking it here would freeze the page
+// the shell is drawing.
 //
 // Props:
 //   open     — whether the page is visible
@@ -32,11 +35,9 @@
 //              0/undefined leaves the edge its reserved transparent — see .card.
 //   children — page body (its own <main> plus any modals/overlays)
 
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import Header from './header.jsx';
 
 export default function Page({ open, title, titleIcon, onClose, onAdd, actions, severity, children }) {
-    useBodyScrollLock(open);
     if (!open) return null;
     return (
         <div

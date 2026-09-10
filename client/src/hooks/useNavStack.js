@@ -128,6 +128,18 @@ export function useNavStack() {
         sessionStorage.removeItem(STACK_KEY);
     }
 
+    // The stack restores each page's scroll itself (navViewport.jsx hands the
+    // document from pane to pane), so the browser must not also try: with
+    // 'auto' it re-applies its own remembered offset on the popstate that pops
+    // the page, a frame after we have already put the revealed page where it
+    // belongs, and the later write wins.
+    useEffect(() => {
+        if (!('scrollRestoration' in history)) return;
+        const previous = history.scrollRestoration;
+        history.scrollRestoration = 'manual';
+        return () => { history.scrollRestoration = previous; };
+    }, []);
+
     useEffect(() => {
         // Mobile browsers (especially iOS Safari PWA) fire a spurious popstate
         // event when the app regains focus from the background, navigating the

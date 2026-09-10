@@ -7,7 +7,6 @@
 // Slide-in screen for viewing and editing node/endpoint properties.
 
 import { useState, useEffect } from 'react';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { formatDate, formatValue, formatAttributeValue } from '../utils/display.js';
@@ -231,7 +230,6 @@ function DeviceCard({ node, status }) {
 
 export default function DevicePropertiesPage({ open, node_cid, ep_filter, connected, endpoints, locations = [], onClose, send }) {
     const { t } = useT();
-    useBodyScrollLock(open);
 
     const [node,    setNode]    = useState(null);
     const [loading, setLoading] = useState(false);

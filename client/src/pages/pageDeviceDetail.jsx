@@ -9,7 +9,6 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, userCan, canRun, CAP } from '../../../shared/Shared.js';
-import { useBodyScrollLock }           from '../hooks/useBodyScrollLock.js';
 import { useUser }                     from '../context/UserContext.js';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import { useSubscribeClusterState }    from '../context/ClusterStateContext.js';
@@ -161,7 +160,6 @@ export default function ServiceDetailPage({
     onToggleFavorite,
     showToast,
 }) {
-    useBodyScrollLock(open);
     const { user, settings } = useUser();
     const { t } = useT();
     const { forDevice } = useSeverity();

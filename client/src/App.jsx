@@ -1375,8 +1375,16 @@ export default function App() {
     // that must reflect edits made in a pushed editor reload when re-activated.
     function renderPage(d, active) {
         switch (d.page) {
+            // The app bar belongs to Home, not to the shell around it. It has
+            // to be INSIDE the root pane now that a pushed page is an ordinary
+            // block in the document: as a sibling above the panes it would sit
+            // above the pushed page instead of behind it, and the page would
+            // start one bar-height down the document with two headers stacked.
+            // In here it parallaxes away with the rest of Home, which is what it
+            // always looked like it was doing behind a fixed page layer.
             case 'favorites':
-                return (
+                return (<>
+                    <Header onAdd={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined} />
                     <HomePage
                         devices={devices}
                         groups={groups}
@@ -1411,7 +1419,7 @@ export default function App() {
                         onDismissDiscovered={dismissDiscovered}
                         onAckCommission={canRun(user, COMMANDS.DEVICE_ACK_COMMISSION) ? (node_cid) => send(COMMANDS.DEVICE_ACK_COMMISSION, { node_cid }).catch(() => {}) : undefined}
                     />
-                );
+                </>);
 
             case 'devices':
                 return (
@@ -1887,8 +1895,6 @@ export default function App() {
         <NotificationEventsContext.Provider value={subscribeNotificationEvents}>
         <LabelProvider devices={devices} locations={locations}>
         <SeverityProvider>
-            <Header onAdd={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined} />
-
             <ConnectionNotice status={connStatus} />
 
             <>

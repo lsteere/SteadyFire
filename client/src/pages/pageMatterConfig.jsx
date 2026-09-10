@@ -18,7 +18,6 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
-import { useBodyScrollLock }   from '../hooks/useBodyScrollLock.js';
 import { useFocusTarget }      from '../hooks/useFocusTarget.js';
 import Header                  from '../parts/header.jsx';
 import { RestartBadge, SectionError, SaveRow } from '../parts/configComponents.jsx';
@@ -44,7 +43,6 @@ function MiddlewareDriftBadge({ version }) {
 
 export default function MatterConfigPage({ open, send, onClose, adapterInfo, focus = null, navGuardRef, active }) {
     const { t } = useT();
-    useBodyScrollLock(open);
 
     const [loading,   setLoading]   = useState(true);
     const [loadError, setLoadError] = useState(null);

@@ -19,7 +19,6 @@ import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { containerStatus } from '../../../shared/Utils.js';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useT } from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
@@ -46,7 +45,6 @@ export default function ContainerDetailPage({
     onClose, onOpenService, onOpenGroupBehaviors,
     favorites, onToggleFavorite,
 }) {
-    useBodyScrollLock(open);
     const { t } = useT();
     const { service: labelService } = useLabel();
     const { forDevice } = useSeverity();

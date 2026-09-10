@@ -17,7 +17,6 @@
 import { useState, useEffect, useRef }      from 'react';
 import { COMMANDS }                         from '../../../shared/Shared.js';
 import { parseId }                          from '../../../shared/cid.js';
-import { useBodyScrollLock }                from '../hooks/useBodyScrollLock.js';
 import { useUser }                          from '../context/UserContext.js';
 import { useSubscribeClusterState }         from '../context/ClusterStateContext.js';
 import { parseAttributeValue, formatAttributeValue, toDisplayTemp } from '../utils/display.js';
@@ -415,7 +414,6 @@ function ServiceSection({ service, dirtyAttrs, offline, onAttrChange, onAttrSave
 
 export default function DeviceControlPage({ open, node_cid, endpoint_cid, connected, send, onClose, onProperties }) {
     const { t } = useT();
-    useBodyScrollLock(open);
     const { settings } = useUser();
 
     const [controlData, setControlData] = useState(null);

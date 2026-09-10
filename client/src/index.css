@@ -692,11 +692,7 @@
    system colour (canvastext). Without this, any element that never sets its own
    colour falls through to a UA system colour that tracks `color-scheme`, not the
    app theme — the class of bug behind the invisible/mis-coloured glyphs. */
-/* The bottom nav bar is `fixed`, so the document has to end above it. The
-   height comes from the bar itself (navBar.jsx measures and publishes it) and
-   falls back to 0px, which is also what the bar sets when it unmounts — so a
-   page with no bar keeps its full height rather than a strip of dead space. */
-body { font-family: 'Barlow', sans-serif; color: var(--text); padding-bottom: var(--nav-bar-height, 0px); }
+body { font-family: 'Barlow', sans-serif; color: var(--text); }
 button { -webkit-appearance: none; appearance: none; }
 
 /* ============================================================
@@ -747,53 +743,111 @@ header h1 {
     transition: max-height var(--t) ease-in;
 }
 
-/* ── Drawer sections ── */
+/* ── Drawer sections ──
+   The body of a pushed page. It used to be a `fixed; inset: 0` scroller of its
+   own, which is exactly what kept every page but Home from ever moving the
+   browser's address bar — see the two-shapes note in navViewport.jsx. It is now
+   an ordinary block, and the pane around it decides whether the document or the
+   pane is the thing that scrolls it. */
 .drawer-container--fullscreen {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-page);
-    overflow-y: auto;
     background: var(--bg);
-    overscroll-behavior: contain;
-    touch-action: pan-y;
+    /* Fill the screen even when the page is nearly empty, so the background and
+       the severity edge frame a whole viewport rather than a short strip. `dvh`
+       (not `vh`) on purpose: with the address bar now free to hide, `100vh` is
+       the LARGE viewport, and a page with nothing in it would be scrollable by
+       the height of the bar and by nothing else. The pane's own bottom padding
+       is subtracted so the two together come to exactly one screen. */
+    min-height: calc(100dvh - var(--nav-bar-height, 0px));
     /* Reserved severity edge, same mechanism as .card (see the severity token
-       block) — just at double the weight, because this frames the whole
-       viewport rather than a card-sized box. Reserved rather than added on
-       demand so changing level never resizes the page. inset:0 plus the global
-       border-box reset means it costs nothing outside. Keep this HERE, in the
-       one rule for this selector: a second block further down the file worked
-       only by source order, which is how a declaration silently loses. */
+       block) — just at double the weight, because this frames the whole page
+       rather than a card-sized box. Reserved rather than added on demand so
+       changing level never resizes the page. The global border-box reset means
+       it costs nothing outside. Keep this HERE, in the one rule for this
+       selector: a second block further down the file worked only by source
+       order, which is how a declaration silently loses. */
     border: var(--severity-edge-page) solid transparent;
-    /* This element is the scroller, so the bottom nav bar overlaps the END of
-       its content rather than the viewport. See the note on `body`. */
-    padding-bottom: var(--nav-bar-height, 0px);
 }
 
 /* ── Nav stack panes ──
-   Every pushed pane is its own full-screen, opaque layer. The slide is driven
-   by the PANE, not by whatever the page inside it happens to render: the pane
-   always exists, the page's container does not always exist yet (route pages
-   are lazily loaded, so the pane is empty while its chunk arrives, and a page
-   may render nothing until its data lands). Hanging the animation off the
-   page's own container let the covered page parallax away with nothing sliding
-   in over it, which flashed the page beneath through the gap.
-   The pane MUST carry --z-page: `position: fixed` creates a stacking context on
-   its own, whatever the z-index, so the page's container can no longer raise
-   itself out of the pane. Leave the pane at the default level and it sinks
-   below anything in the root context with a positive z-index — the sticky app
-   header, and the pinned .card-header--sticky rows on Home, which then show
-   through every pushed page. This is the same boundary the page's own
-   container already imposed (it is fixed + --z-page too), just one level out,
-   so nothing inside a page changes level; the overlays that must escape it
-   (bottom sheets, delete confirms) portal to <body> and are unaffected.
-   The root (Home) pane is left in normal flow — it lives under the app header
-   — so it never gets --stacked and, as before, never animates. */
-.nav-pane--stacked {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-page);
-    background: var(--bg);
+   The slide is driven by the PANE, not by whatever the page inside it happens
+   to render: the pane always exists, the page's container does not always exist
+   yet (route pages are lazily loaded, so the pane is empty while its chunk
+   arrives, and a page may render nothing until its data lands). Hanging the
+   animation off the page's own container let the covered page parallax away
+   with nothing sliding in over it, which flashed the page beneath through the
+   gap.
+
+   ★ Exactly one pane at a time is in NORMAL FLOW — the page the user is on —
+   and it is bare: no position, no z-index, nothing. That is deliberate and it
+   is the whole fix. The document is then that page's scroller, and the document
+   is the only scroller a mobile browser will hide its address bar for; when
+   every pane was a fixed layer with an `overflow-y: auto` box inside it, Home
+   (the one pane left in flow) was the one page whose browser chrome moved.
+   See the two-shapes note at the top of navViewport.jsx.
+
+   Leaving the pane in flow un-positioned also un-traps what is inside it: a
+   `position: fixed` child — the card kebab menu at --z-card-menu — used to be
+   confined to the pane's stacking context on every pushed page, so it could not
+   rise over the nav bar or the FAB the way it does on Home. */
+.nav-viewport {
+    /* The pane sliding in is IN FLOW and starts at translateX(100%), which is
+       real scrollable overflow — a horizontal scrollbar for the length of the
+       slide. `clip` rather than `hidden`: hidden would make this a scroll
+       container, and a scroll container here is a second scroller between the
+       page and the document, which is the thing being removed. */
+    overflow-x: clip;
 }
+
+.nav-pane {
+    /* The bottom nav bar floats over the page, so the page has to end above it.
+       Stated once, HERE, because the pane is the only element every page has in
+       common and it is the scroll box in both of its shapes — as a layer the
+       padding lands inside its own scrollport, and in flow it lands at the end
+       of the document. Height comes from the bar itself (navBar.jsx measures and
+       publishes it) and falls back to 0px, which is also what the bar sets when
+       it unmounts — so a page with no bar keeps its full height rather than a
+       strip of dead space. */
+    padding-bottom: var(--nav-bar-height, 0px);
+}
+
+/* Raised for the length of a slide and no longer. The pane in flow has to paint
+   OVER the layer it is covering (push) and UNDER the layer sliding off it (pop)
+   — one z-index for both, because DOM order settles it: the incoming pane is
+   later in the stack than the one it covers, and the exiting pane is rendered
+   after the entire stack. */
+.nav-pane--lifted {
+    position: relative;
+    z-index: var(--z-page);
+}
+
+/* Every pane that is not the one in flow: a full-screen, opaque layer holding
+   its own scroll offset in its own scrollTop (navViewport.jsx puts it there).
+   Out of flow, so a covered page adds no height to the document and cannot be
+   scrolled up behind the page on top of it — the bug the body scroll lock used
+   to be there to prevent. Hidden unless it is one of the two panes taking part
+   in the slide that is running; there is nothing to see through the page in
+   front of it, and hiding it keeps the compositor off it. */
+.nav-pane--layer {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    /* NOT `inset: 0`. A fixed box sizes to the LAYOUT viewport, which on a phone
+       does not grow when the address bar hides — and the bar hiding is the point
+       of all this now. The page in flow is measured in `dvh`, so a layer sized
+       any other way would be a different height from the page it is sliding over
+       and leave a strip along the bottom. `vh` first for anything too old to
+       know `dvh`. */
+    height: 100vh;
+    height: 100dvh;
+    z-index: var(--z-page);
+    overflow: hidden;
+    background: var(--bg);
+    visibility: hidden;
+}
+
+.nav-pane--layer.nav-pane--cover,
+.nav-pane--layer.nav-pane--exit { visibility: visible; }
 
 /* ── Slide transitions (iOS-style parallax) ──
    Push: incoming slides in from the right, covered pane parallaxes ~30% left +
@@ -804,16 +858,16 @@ header h1 {
 @keyframes navCover   { from { transform: translateX(0);     filter: brightness(1);   } to { transform: translateX(-30%); filter: brightness(0.8); } }
 @keyframes navUncover { from { transform: translateX(-30%); filter: brightness(0.8); } to { transform: translateX(0);     filter: brightness(1);   } }
 
-.nav-pane--stacked.nav-pane--enter   { animation: navEnter   .3s ease both; }
-.nav-pane--stacked.nav-pane--exit    { animation: navExit    .3s ease both; }
-.nav-pane--stacked.nav-pane--cover   { animation: navCover   .3s ease both; }
-.nav-pane--stacked.nav-pane--uncover { animation: navUncover .3s ease both; }
+.nav-pane--enter   { animation: navEnter   .3s ease both; }
+.nav-pane--exit    { animation: navExit    .3s ease both; }
+.nav-pane--cover   { animation: navCover   .3s ease both; }
+.nav-pane--uncover { animation: navUncover .3s ease both; }
 
 @media (prefers-reduced-motion: reduce) {
-    .nav-pane--stacked.nav-pane--enter,
-    .nav-pane--stacked.nav-pane--exit,
-    .nav-pane--stacked.nav-pane--cover,
-    .nav-pane--stacked.nav-pane--uncover { animation-duration: 1ms; }
+    .nav-pane--enter,
+    .nav-pane--exit,
+    .nav-pane--cover,
+    .nav-pane--uncover { animation-duration: 1ms; }
 }
 
 .drawer-body {
@@ -2664,7 +2718,8 @@ header h1 {
    (published on :root by _header.jsx), so the banner tucks under whichever
    header is showing — the app bar on Home, the page bar on a pushed page —
    without hardcoding either. It overlays the top of the page content rather
-   than displacing it; pages are fixed layers, so there is nothing to push. */
+   than displacing it: it is fixed to the viewport, outside the pane the page is
+   drawn in, so there is nothing for it to push. */
 .connection-notice {
     position: fixed;
     top: var(--sticky-card-top, 48px);

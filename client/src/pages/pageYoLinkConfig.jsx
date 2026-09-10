@@ -22,7 +22,6 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
-import { useBodyScrollLock }   from '../hooks/useBodyScrollLock.js';
 import Header                  from '../parts/header.jsx';
 import { RestartBadge, SectionError } from '../parts/configComponents.jsx';
 import PasswordInput           from '../parts/passwordInput.jsx';
@@ -35,7 +34,6 @@ import { useT }                from '../context/I18nContext.jsx';
 
 export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, active }) {
     const { t } = useT();
-    useBodyScrollLock(open);
 
     const [loading,    setLoading]    = useState(true);
     const [loadError,  setLoadError]  = useState(null);

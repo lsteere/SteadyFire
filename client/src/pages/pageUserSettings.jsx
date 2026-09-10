@@ -26,7 +26,6 @@
 //   onClose  — called when the page is dismissed
 
 import { useState } from 'react';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useUser }     from '../context/UserContext.js';
 import { userCan, CAP } from '../../../shared/Shared.js';
 import Header          from '../parts/header.jsx';
@@ -37,7 +36,6 @@ import NotificationPrefsCard    from '../cards/cardNotificationPrefs.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 
 export default function UserSettingsPage({ open, send, onClose }) {
-    useBodyScrollLock(open);
 
     const { user, settings, updateSetting } = useUser();
     const { t } = useT();
