@@ -20,13 +20,13 @@
 //   onClose()        — dismiss the page (pop the nav stack)
 //   navGuardRef      — ref the page populates while dirty so back-navigation prompts
 
-import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, RunIcon, serviceImageKey } from '../utils/Icons.jsx';
+import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, ChosenIcon, RunIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../parts/deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, isGroupCid, TARGET } from '../../../shared/cid.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
-import { isSystemRoutine, pickableRoutines } from '../utils/behavior.js';
+import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY } from '../utils/behavior.js';
 import { commandLabel, paramValueLabel, argApplies, isArgShown, argName, argToDisplay, argUnit, COMPOSED_ARG_INPUT_TYPES } from '../utils/args.js';
 import { deviceNameFromCid, qualifyLabel } from '../utils/labels.js';
 import { newKey, canRunInParallel } from '../utils/helpers.js';
@@ -57,7 +57,7 @@ import { useUser }   from '../context/UserContext.js';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 
-const { COMMAND_GET_ARG_SCHEMA, ROUTINE_GET_ENDPOINT_ACTIONS, ROUTINE_GET_GROUP_ACTIONS, ROUTINE_GET_WATCHES, WATCH_GET, WATCH_UPDATE } = COMMANDS;
+const { COMMAND_GET_ARG_SCHEMA, ROUTINE_GET_ENDPOINT_ACTIONS, ROUTINE_GET_GROUP_ACTIONS, ROUTINE_GET_INVOKERS, WATCH_GET, WATCH_UPDATE } = COMMANDS;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -248,9 +248,13 @@ export default function RoutineEditPage({
     active,
     onCreateWatch, newWatchId, onConsumeNewWatch,
     onCreateSchedule, onOpenSchedule, newScheduleId, onConsumeNewSchedule,
-    // Opens the watch editor — a "Run by" row is a watch, so tapping it edits
-    // that watch (not the service the watch happens to listen to).
+    // Where each kind of "Run by" row is AUTHORED — tapping one opens the record
+    // that holds the link, not the thing it acts on. A watch row edits that watch
+    // (not the service it happens to listen to); a mode row its select/deselect
+    // list; a caller row that routine's own steps.
     onOpenWatchEdit,
+    onOpenModeEdit,
+    onOpenRoutineEdit,
     // Saving a "Run by" change edits the WATCHES that run this routine (their
     // routine_cids), so push the refreshed watch list back to App — the
     // behaviors page derives its Controls lens from that shared state and would
@@ -330,12 +334,20 @@ export default function RoutineEditPage({
     const nextActionKey = () => newKey('ak');
 
     // ── Watch links state ──────────────────────────────────────────────────
+    // The watch half of "Run by" — the only half authored on this page, which is
+    // why it alone gets a selection buffer, an Add button and a swipe.
     const [selectedWatchCids, setSelectedWatchCids] = useState([]);
     const [origWatchCids,     setOrigWatchCids]     = useState([]);
     const [watchSheetOpen,    setWatchSheetOpen]    = useState(false);
     // Buffered picks in the open watch sheet — committed on Done, discarded on
     // Cancel/overlay dismissal (same pattern as the watch editor's mode sheet).
     const [pendingWatchCids,  setPendingWatchCids]  = useState([]);
+    // The other two halves, read-only: the modes whose select/deselect list
+    // names this routine, and the routines that call it as a step. Both links
+    // are authored on the OTHER record, so there is nothing to buffer and
+    // nothing to save — the row's job is to say who, and to go there.
+    const [modeInvokers,      setModeInvokers]      = useState([]);
+    const [routineInvokers,   setRoutineInvokers]   = useState([]);
 
     // ── Allow schedule state ───────────────────────────────────────────────
     // WHEN the routine may run, as opposed to WHO asks (the watch links above).
@@ -590,11 +602,19 @@ export default function RoutineEditPage({
             loadedSig.current = `${(full.name || '').trim()}|${(full.description ?? AUTO_NAME_PREFIX).trim()}|`
                 + `${full.icon ?? ''}|${allowSig(allows)}|${actionsSig(sorted)}`;
 
+            // Everything that runs this routine, in one ask. The watch half is
+            // the editable selection below; the modes and the calling routines
+            // are authored elsewhere, so they are read once and shown as they
+            // are — see the "Run by" section.
             let cids = [];
             if (full.routine_cid) {
                 try {
-                    const r = await send(ROUTINE_GET_WATCHES, { routine_cid: full.routine_cid });
-                    cids = r.watch_cids || [];
+                    const r = await send(ROUTINE_GET_INVOKERS, { routine_cid: full.routine_cid });
+                    cids = (r.watches || []).map(w => w.watch_cid);
+                    if (!cancelled) {
+                        setModeInvokers(r.modes || []);
+                        setRoutineInvokers(r.routines || []);
+                    }
                 } catch {}
             }
             if (cancelled) return;
@@ -614,6 +634,24 @@ export default function RoutineEditPage({
         })();
         return () => { cancelled = true; };
     }, [open, auto?.routine_cid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // One READ-ONLY "Run by" row — a mode, or a routine that calls this one. The
+    // link lives on that other record, so there is no swipe and nothing to save;
+    // the tap goes to where it is authored. Shaped like the watch row above it so
+    // the list reads as one list.
+    function invokerRow(key, icon, name, kind, onOpen) {
+        return (
+            <div key={key} className="item-row item-row--compact">
+                <div className="item-header">
+                    <span className={`font-md row-inline gap-sm${onOpen ? ' pointer' : ''}`}
+                        onClick={onOpen ?? undefined}>
+                        {icon}{name}
+                        <span className="font-sm dim">{t(KIND_LABEL_KEY[kind])}</span>
+                    </span>
+                </div>
+            </div>
+        );
+    }
 
     function toggleWatch(watch_cid) {
         setSelectedWatchCids(prev =>
@@ -2144,9 +2182,36 @@ export default function RoutineEditPage({
                         </>
                         </div>
 
-                        {/* ── Fired by ── (hidden when created from a Watch/
-                            Mode picker — the owner establishes that link itself) */}
-                        {!hideWatches && (watches.length > 0 || onCreateWatch) && (
+                        {/* ── Run by ── EVERYTHING that starts this routine, which
+                            is three different kinds of thing: a watch fires it, a
+                            MODE runs it on select or deselect, and another ROUTINE
+                            calls it as a step. The list used to hold only the
+                            first, so a routine a mode ran every night — or one a
+                            hallway routine called every time the door opened —
+                            read "None — runs only when started directly", which is
+                            the opposite of true.
+
+                            ★★ ONLY THE WATCH HALF IS AUTHORED HERE. A watch link
+                            belongs to this routine (hence Add, and swipe to
+                            remove); a mode's select list and a caller's step
+                            belong to the OTHER record, so those rows read only and
+                            tap through to where they ARE edited. That tap is the
+                            whole explanation for why they don't swipe — offering a
+                            delete here would mean silently editing a record the
+                            user isn't looking at.
+
+                            ★ EVERY ROW SAYS WHAT KIND IT IS (KIND_LABEL_KEY). A
+                            name can't: the same word may be both a mode and a
+                            watch, a mode's glyph and a routine's are both chosen
+                            from one icon set, and a routine that picked no icon
+                            draws nothing at all. Same rule, same reason, as the
+                            impact rows in editorFooter.jsx.
+
+                            Hidden when created from a Watch/Mode picker — that
+                            owner is open behind this editor, so the routine's own
+                            answer to "who runs this" is noise. */}
+                        {!hideWatches && (watches.length > 0 || onCreateWatch
+                                          || modeInvokers.length > 0 || routineInvokers.length > 0) && (
                             <div className="separator-line">
                                 <div className="section-header">
                                     <div className="name font-lg dim">
@@ -2155,7 +2220,7 @@ export default function RoutineEditPage({
                                             onClick={openWatchSheet}><AddIcon/></button>
                                     </div>
                                 </div>
-                                {selectedWatchCids.length === 0 && (
+                                {selectedWatchCids.length + modeInvokers.length + routineInvokers.length === 0 && (
                                     <p className="detail-empty">{t('routineedit.run_by_none')}</p>
                                 )}
                                 {selectedWatchCids.map(cid => {
@@ -2167,17 +2232,39 @@ export default function RoutineEditPage({
                                                     <span className={`font-md row-inline gap-sm${watch ? ' pointer' : ''}`}
                                                         onClick={watch ? () => onOpenWatchEdit?.({ watch }) : undefined}>
                                                         {getWatchIcon(watch, groupImageByCid, serviceImageByEp)}{watch?.name ?? cid}
+                                                        <span className="font-sm dim">{t(watchKindLabelKey(watch))}</span>
                                                     </span>
                                                 </div>
                                             </SwipeRow>
                                         </div>
                                     );
                                 })}
+                                {modeInvokers.map(m => {
+                                    // The full record, for its glyph and because the
+                                    // mode editor is opened with the object. A mode
+                                    // the local list hasn't got yields a row with no
+                                    // tap rather than one that looks tappable and
+                                    // does nothing.
+                                    const mode = modes.find(x => x.mode_cid === m.mode_cid);
+                                    return invokerRow(m.mode_cid, <ModeGlyph mode={mode ?? m} />, m.name,
+                                        'mode', mode ? () => onOpenModeEdit?.(mode) : null);
+                                })}
+                                {routineInvokers.map(r => {
+                                    // A routine's icon is OPTIONAL, so the row falls
+                                    // back to the same glyph this page's own icon
+                                    // picker shows for one that never chose — an
+                                    // iconless row would otherwise sit unaligned
+                                    // under the ones above it.
+                                    const caller = (routines || []).find(x => x.routine_cid === r.routine_cid);
+                                    return invokerRow(r.routine_cid,
+                                        caller?.icon ? <ChosenIcon icon={caller.icon} /> : <RunIcon />,
+                                        r.name, 'routine', () => onOpenRoutineEdit?.(r.routine_cid));
+                                })}
                             </div>
                         )}
 
                     {/* ── Only during ── The Allow schedule this routine is
-                        gated on: WHEN it may run, where "Fired by" above says
+                        gated on: WHEN it may run, where "Run by" above says
                         WHO asks. Its own section rather than a row among the
                         actions, because it is the arbiter OVER them — the same
                         placement rule that put the user-override card above a
@@ -2236,6 +2323,8 @@ export default function RoutineEditPage({
                                 <>
                                     <ImpactList heading={t('routines.fired_by_watches')}
                                         items={r.watches} keyOf={x => x.watch_cid} />
+                                    <ImpactList heading={t('routines.run_by_modes')}
+                                        items={r.modes} keyOf={x => x.mode_cid} />
                                     <ImpactList heading={t('routines.called_by')}
                                         items={r.routines} keyOf={x => x.routine_cid} />
                                 </>

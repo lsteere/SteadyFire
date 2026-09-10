@@ -36,6 +36,29 @@ export function watchFireMode(watch) {
     return 'change';
 }
 
+// ── What KIND of record a row is, in the word the user reads ────────────────
+// For any list where several kinds of record share one column: a watch, a Do
+// schedule, a mode and a routine all "run" things, and a name alone cannot say
+// which one a row is — the same word can name two of them, and a record that
+// never chose an icon draws no glyph to tell them apart either. So the row says
+// it.
+//
+// ★ A WATCH WHOSE SOURCES ARE ALL CLOCK EDGES IS A *SCHEDULE* — calling it a
+// watch names something that appears nowhere in the UI. That split is made here
+// (watchKindLabelKey), once, rather than by each list that renders one.
+export const KIND_LABEL_KEY = {
+    watch:       'common.kind_watch',
+    schedule_do: 'common.kind_schedule',
+    mode:        'common.kind_mode',
+    routine:     'common.kind_routine',
+};
+
+// The label key for an actual watch record — the one kind that is derived from
+// the record rather than declared by whoever built the row.
+export function watchKindLabelKey(watch) {
+    return KIND_LABEL_KEY[watchFireMode(watch) === SCHEDULE_FIRE_MODE ? 'schedule_do' : 'watch'];
+}
+
 // ── Device-page behavior lenses (SLICE 2C) ──────────────────────────────────
 // The two directions of a behavior-edge for a given service (its endpoint):
 //   • "When this changes" — the service is a SOURCE  (outbound edge)

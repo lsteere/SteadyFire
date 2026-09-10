@@ -196,6 +196,12 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
                                     <ul>{deleteImpacts.watches.map(tr => <li key={tr.watch_cid}>{tr.name}</li>)}</ul>
                                 </div>
                             )}
+                            {deleteImpacts.modes?.length > 0 && (
+                                <div style={impactStyle}>
+                                    <p><strong>{t('routines.run_by_modes')}</strong></p>
+                                    <ul>{deleteImpacts.modes.map(m => <li key={m.mode_cid}>{m.name}</li>)}</ul>
+                                </div>
+                            )}
                             {deleteImpacts.routines?.length > 0 && (
                                 <div style={impactStyle}>
                                     <p><strong>{t('routines.called_by')}</strong></p>

@@ -1612,6 +1612,8 @@ export default function App() {
                         newWatchId={lastCreatedWatchId}
                         onConsumeNewWatch={() => setLastCreatedWatchId(null)}
                         onOpenWatchEdit={openWatchEdit}
+                        onOpenModeEdit={openModeEdit}
+                        onOpenRoutineEdit={openRoutineEdit}
                         onCreateSchedule={() => openScheduleEdit()}
                         onOpenSchedule={schedule => openScheduleEdit({ schedule })}
                         newScheduleId={lastCreatedScheduleId}

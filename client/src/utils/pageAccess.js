@@ -26,7 +26,7 @@ const PAGE_COMMAND = {
     location:          COMMANDS.LOCATION_UPDATE,
     routine:           COMMANDS.ROUTINE_UPDATE,
     routine_edit:      COMMANDS.ROUTINE_UPDATE,
-    service_behaviors: COMMANDS.ROUTINE_GET_WATCHES,
+    service_behaviors: COMMANDS.ROUTINE_GET_INVOKERS,
     watches:           COMMANDS.WATCH_GET_ALL,
     watch_edit:        COMMANDS.WATCH_GET_ALL,
     schedules:         COMMANDS.SCHEDULE_ALLOW_GET_ALL,

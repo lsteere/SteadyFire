@@ -1424,7 +1424,7 @@ export default function ServiceDetailPage({
                     #10/#11). Groups keep the original single Watches section —
                     their sources are group-shaped, not per-endpoint. A memberless
                     group has no anchor endpoint, so skip it then. */}
-                {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_WATCHES) && (
+                {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_INVOKERS) && (
                     <BehaviorsSection
                         device={device}
                         send={send}

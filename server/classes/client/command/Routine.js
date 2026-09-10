@@ -15,22 +15,34 @@ import path from 'path';
 // ============================================================================
 
 /**
- * The watches that run a routine — the one answer to that question, shared by
- * the editor's "Run by" list and the delete-impact probe.
+ * WHAT RUNS A ROUTINE — the one answer to that question, in all three kinds it
+ * comes in, shared by the editor's "Run by" list and the delete-impact probe.
  *
- * An action is owned either by the watch itself (owner_cid = watch_cid) or by
- * one of its sources (owner_cid = source_cid) — e.g. schedule-fire watches, which
- * hang their runs off the source so each moment can run something different.
- * Source-owned rows resolve back to their parent watch.
+ * ★★ THREE KINDS, ONE ANSWER. It used to be two half-answers: this function
+ * returned watches alone (so the editor's "Run by" list said "None" for a
+ * routine a mode fired every night), while the delete probe open-coded a second
+ * query for caller ROUTINES and asked about modes nowhere at all — deleting a
+ * routine a mode ran was confirmed with no impact shown. Both halves were
+ * looking at the same wiring and neither could see all of it, which is why the
+ * three queries now live here together rather than at their call sites.
  *
- * The join to `watch` is what says "this owner is a watch" — never a cid prefix
- * test. Owners of other kinds (a Mode, say) simply don't join, and a prefix that
- * drifts from what the data actually holds can't silently drop rows.
+ * ⚠ THE JOIN IS WHAT SAYS WHAT KIND OF OWNER A ROW IS — never a cid prefix
+ * test. A watch and a mode both own rows in the unified `action` table keyed on
+ * owner_cid; a watch's may be owned by one of its SOURCES instead (schedule-fire
+ * watches hang their runs off the source so each moment can run something
+ * different), which is what the watch_source hop resolves. Owners of a kind
+ * neither query claims simply don't join, and a prefix that drifts from what the
+ * data actually holds can't silently drop rows.
  *
- * @returns {Promise<Array<{watch_cid: string, name: string}>>}
+ * A calling routine is the odd one out: it links through its own
+ * `routine_action` step, not through `action`, so it is its own query.
+ *
+ * @returns {Promise<{watches: Array<{watch_cid, name}>,
+ *                    modes:   Array<{mode_cid, name}>,
+ *                    routines:Array<{routine_cid, name}>}>}
  */
-async function _watchesRunningRoutine(app, routine_cid) {
-    return app.Database.all(
+async function _invokersOfRoutine(app, routine_cid) {
+    const watches = await app.Database.all(
         `SELECT DISTINCT w.watch_cid, w.name
          FROM action a
          LEFT JOIN watch_source ws ON ws.source_cid = a.owner_cid
@@ -38,6 +50,27 @@ async function _watchesRunningRoutine(app, routine_cid) {
          WHERE a.action_cid = ?`,
         [routine_cid]
     );
+
+    // A mode's select/deselect lists. DISTINCT because one mode may run the same
+    // routine on BOTH events — that is one invoker named twice, not two.
+    const modes = await app.Database.all(
+        `SELECT DISTINCT m.mode_cid, m.name
+         FROM action a
+         JOIN mode m ON m.mode_cid = a.owner_cid
+         WHERE a.action_cid = ?`,
+        [routine_cid]
+    );
+
+    const routines = await app.Database.all(
+        `SELECT DISTINCT r.routine_cid, r.name
+         FROM routine r
+         JOIN routine_action ra ON ra.routine_cid = r.routine_cid
+         WHERE ra.action_type = 'run_routine'
+           AND ra.target_routine_cid = ?`,
+        [routine_cid]
+    );
+
+    return { watches, modes, routines };
 }
 
 /**
@@ -467,11 +500,13 @@ export function routineHandlers(app) {
             return { param: await _buildRoutineParam(app, params.routine_cid) };
         },
 
-        // Returns watch_cids for all fires that include this routine.
-        [COMMANDS.ROUTINE_GET_WATCHES]: async (params, user) => {
+        // Everything that runs this routine — the watches that fire it, the
+        // modes that run it on select/deselect, and the routines that call it as
+        // a step. One question, so one command: the editor's "Run by" list shows
+        // all three, and only the watch half is authored there.
+        [COMMANDS.ROUTINE_GET_INVOKERS]: async (params, user) => {
             requireParams(params, ['routine_cid']);
-            const rows = await _watchesRunningRoutine(app, params.routine_cid);
-            return { watch_cids: rows.map(r => r.watch_cid) };
+            return await _invokersOfRoutine(app, params.routine_cid);
         },
 
         // Returns a unified flat list of commands and writable attributes for an endpoint.
@@ -898,24 +933,14 @@ export function routineHandlers(app) {
             const force = params.force ?? true;
 
             if (!force) {
-                const watchRows = await _watchesRunningRoutine(app, params.routine_cid);
-
-                const callerRows = await app.Database.all(
-                    `SELECT DISTINCT r.routine_cid, r.name
-                     FROM routine r
-                     JOIN routine_action ra ON ra.routine_cid = r.routine_cid
-                     WHERE ra.action_type = 'run_routine'
-                       AND ra.target_routine_cid = ?`,
-                    [params.routine_cid]
-                );
-
-                const watches = watchRows.map(r => ({ watch_cid: r.watch_cid, name: r.name }));
-                const routines = callerRows.map(r  => ({ routine_cid: r.routine_cid, name: r.name }));
+                // Every kind of caller, from the one place that knows them all.
+                // Each list is a set of steps this delete leaves dangling, so
+                // any of them being non-empty is a reason to ask first.
+                const invokers = await _invokersOfRoutine(app, params.routine_cid);
 
                 return {
-                    confirm_required: watches.length > 0 || routines.length > 0,
-                    watches,
-                    routines,
+                    confirm_required: Object.values(invokers).some(list => list.length > 0),
+                    ...invokers,
                 };
             }
 
