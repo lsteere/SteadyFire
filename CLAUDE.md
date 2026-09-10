@@ -432,6 +432,41 @@ test/
   announces only CONFIRMED transitions. It was the adapters' only client
   coupling, so no protocol adapter calls `broadcastEvent` at all now.
 
+- **Bottom nav bar** (2026-09-10, commit `b0db6da`). Locations, Devices,
+  Routines, Watches, Schedules — icons only, pinned to the viewport bottom,
+  switched off per user by `show_nav_bar`.
+  ★★ **The destinations are ONE table** (`client/src/utils/navDestinations.js`),
+  which the hamburger renders its middle block from as well. A second nav
+  surface is not allowed to be a second list of where it goes: the drift that
+  invites — one page reached from two places wearing different glyphs, or
+  offered to different users — is invisible at both edit sites.
+  ★★ **That table has NO `command` field, and adding one would be a third copy.**
+  Whether a user may open a page is answered once, by `PAGE_COMMAND` in
+  `pageAccess.js`, which is what the route guard enforces on push; the
+  hamburger's old per-row `<Gate>` duplicated those five commands and agreed
+  with the guard by hand only. Both surfaces now call `visibleDestinations`.
+  ★★ **NO HOME BUTTON, AND IT STILL SHOWS ON HOME** — two separate decisions,
+  both the user's, and neither is an oversight. Home is not a peer of the five:
+  it is the floor of the stack rather than a push, it has no gate, and every
+  sub-page header already carries a Home button, so a sixth icon would be a
+  second way to do something that is not missing. Showing the bar ON Home is
+  what makes the FIRST hop free — without it the bar only ever helps somebody
+  already inside one of the five.
+  ★ It retires when you push into a record (those pages own their bottom edge
+  with `editorFooter`, and a tab tap out of a dirty editor would have to route
+  through `navGuardRef`), and it does not render at all below three permitted
+  destinations — only Devices is ungated, and a one-icon bar reads as broken
+  furniture rather than as a short list.
+  ★ Back walks the TRAIL, not always-home. True sibling tabs would need
+  collapse-then-push, which races `history.go`'s async popstate against a
+  synchronous `pushState`; `pushPage`'s collapse-on-revisit bounds depth at five.
+  ★ `show_nav_bar` reads ABSENT as ON, because `defaultSettings()` stamps new
+  accounts only — same trap as the fresh-install defaults.
+  ⚠ Its active fill was the SECOND instance of the `.btn*:hover` source-order
+  trap; `buttonHoverOrder.test.js` gained a second scan for state fills, which
+  it had never been able to see. Read `.nav-bar-btn[aria-current]`'s note before
+  moving that CSS block.
+
 ### In Progress
 
 *(nothing in flight)*
