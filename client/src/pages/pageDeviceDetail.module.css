@@ -163,12 +163,22 @@
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
 }
+/* A single-service row runs the time INLINE as the text's first words, so its
+   spacing comes from here rather than from a flex gap. */
+.eventAttr .eventTime {
+    margin-right: var(--space-sm);
+}
 
 .eventAttr {
     color: var(--text);
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+    /* ★ ONE LINE MUST BE TALLER THAN THE ICONS (18px). At the inherited
+       `normal` a line is ~16px, so the icon float reached into line two and the
+       wrap only ran full width from line THREE — i.e. almost never. 1.4 gives
+       ~19px, so the chain sits inside line one and line two gets the row. */
+    line-height: 1.4;
 }
 /* Contains the floated icon chain, so a one-line row is still as tall as its
    icons and the next row's border sits below them. Same job .card-flow-text
@@ -187,9 +197,9 @@
 .eventSource {
     float: right;
     margin-left: var(--space-sm);
-    /* Keeps the first line that clears the float off the icons above it, so the
-       wrap reads as deliberate rather than as text crashing into them. */
-    margin-bottom: var(--space-xs);
+    /* ⚠ NO margin-bottom. It made the float taller than a line, which is
+       exactly what kept line two beside the icons; .eventAttr's line-height
+       supplies the clearance instead. */
     display: inline-flex;
     align-items: center;
     /* No gap: the arrows ARE the spacing. A glyph and the arrow after it read as

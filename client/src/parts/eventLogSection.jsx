@@ -221,12 +221,13 @@ function groupEventsByDate(events, t) {
 // The row frame, so the two row kinds (attribute change, override hold) can
 // never lay themselves out differently.
 //
-// With no service to name it stays one line — [time][body] — which is what a
-// single-service subject has always looked like. With one, the service name
-// sits beside the timestamp and the body drops beneath, because the body is the
-// variable-width part: attribute, old → new value and the cause chain together
-// leave no room for a name on a phone, and text running off the right edge is
-// the failure this layout exists to avoid.
+// With no service to name, the timestamp is the first words of the text rather
+// than a column beside it, so a wrapped line runs back to the left edge under
+// the time instead of leaving that strip empty down the whole row. With one,
+// the service name sits beside the timestamp and the body drops beneath,
+// because the body is the variable-width part: attribute, old → new value and
+// the cause chain together leave no room for a name on a phone, and text
+// running off the right edge is the failure this layout exists to avoid.
 
 // ★ THE ICONS FLOAT, AND THEY COME FIRST. The chain is a rigid block of up to
 // five glyphs; as a flex sibling that could not shrink, it took its width out of
@@ -234,20 +235,17 @@ function groupEventsByDate(events, t) {
 // was left. Floated, the text wraps AROUND the corner and then runs full width
 // beneath it — the same thing .card-flow-actions does on a card, for the same
 // reason. A float only affects the content that FOLLOWS it, so `icons` is
-// rendered before `children`, and .eventAttr clears it so the row is always at
-// least as tall as the chain.
+// rendered before the time and `children`, and .eventAttr clears it so the row
+// is always at least as tall as the chain.
 function EventRow({ timeStr, service, icons, children }) {
-    const body = (
-        <span className={styles.eventAttr}>
-            {icons}
-            {children}
-        </span>
-    );
     if (!service) {
         return (
             <div className={styles.eventRow}>
-                <span className={styles.eventTime}>{timeStr}</span>
-                {body}
+                <span className={styles.eventAttr}>
+                    {icons}
+                    <span className={styles.eventTime}>{timeStr}</span>
+                    {children}
+                </span>
             </div>
         );
     }
@@ -257,7 +255,12 @@ function EventRow({ timeStr, service, icons, children }) {
                 <span className={styles.eventTime}>{timeStr}</span>
                 <span className={styles.eventService}>{service}</span>
             </div>
-            <div className={styles.eventBody}>{body}</div>
+            <div className={styles.eventBody}>
+                <span className={styles.eventAttr}>
+                    {icons}
+                    {children}
+                </span>
+            </div>
         </div>
     );
 }
