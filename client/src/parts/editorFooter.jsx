@@ -338,18 +338,30 @@ export function useDeleteConfirm({
         else         onDeleted?.(record, ctx);
     }
 
+    // ★ A CALLER'S CALLBACKS ONLY EVER SEE A RECORD. This modal is built on every
+    // render, open or not (ModalConfirm stays mounted while closed), so asking
+    // title/question with nothing targeted handed every caller a null record and
+    // a null context. The schedules page indexes DELETE_SPEC by that context and
+    // crashed on first render; the other callers survived only by null-guarding.
+    let heading = null;
+    let body    = null;
+    if (target != null) {
+        heading = typeof title === 'function' ? title(target, context) : title;
+        body = (
+            <>
+                {question
+                    ? question(target, context)
+                    : <p>{t('common.delete_q1')}<strong>{target.name}</strong>{t('common.delete_q2')}</p>}
+                {impacts && renderImpacts?.(impacts, target, context)}
+            </>
+        );
+    }
+
     const confirmModal = (
         <ModalConfirm
             open={open}
-            title={typeof title === 'function' ? title(target, context) : title}
-            body={
-                <>
-                    {question
-                        ? question(target, context)
-                        : <p>{t('common.delete_q1')}<strong>{target?.name}</strong>{t('common.delete_q2')}</p>}
-                    {impacts && renderImpacts?.(impacts, target, context)}
-                </>
-            }
+            title={heading}
+            body={body}
             confirmLabel={confirmLabel ?? t('common.delete')}
             danger
             onConfirm={confirmDelete}
