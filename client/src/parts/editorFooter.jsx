@@ -8,10 +8,9 @@
 // bottom of an editor's content (Watch, Routine, Curve, Schedule, Alert):
 // "Delete" and "Disable".
 //
-// Delete owns the whole round-trip so every editor shares one flow:
-//   1. optional impact probe (send with force:false) to learn what breaks,
-//   2. a ModalConfirm listing those impacts,
-//   3. the forced delete, then onDeleted() to pop the page + prune the list.
+// Delete runs the shared round-trip in `useDeleteConfirm` below — probe, confirm
+// with the impacts listed, commit — and this component is the BUTTON form of it.
+// The list surfaces drive the same hook from a swipe.
 //
 // The two sit on ONE ROW, Delete leading. Both act on the record rather than on
 // its contents, and stacked full-width they read as two unrelated offers.
@@ -51,14 +50,21 @@
 //   navGuardRef   — the editor's dirty-nav guard; cleared before navigating so a
 //                   confirmed delete never trips a stray "discard changes?" prompt
 //   onDeleted()   — called after a successful delete
+//   onError(msg)  — the app's showToast. A delete the server refuses has to say
+//                   so: without this the button reports nothing and reads as
+//                   broken. See the warning above useDeleteConfirm.
 //
 // `ImpactList` is a companion export: the standard styled "these will break"
 // block, so each editor's renderImpacts stays a one-liner. `WatchImpacts` is the
 // two-bucket version for anything watches GATE on — see the note above it, and
 // `DeviceImpacts` the four-bucket version for deleting a device.
+//
+// `useDeleteConfirm` is the flow itself, hoisted out of this component so the
+// surfaces that delete by GESTURE rather than by button share it — see the note
+// above the hook.
 // ============================================================================
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import ModalConfirm from './modalConfirm.jsx';
 import { DeleteIcon, PauseIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
@@ -210,42 +216,171 @@ export function DeviceDeleteQuestion({ device }) {
     );
 }
 
+// ============================================================================
+// useDeleteConfirm — the probe → confirm → delete round trip, once
+// ============================================================================
+// Every surface that deletes a record runs the same three steps: probe with
+// `force: false` to learn what breaks, put those impacts in front of the user,
+// then commit with `force: true`. The footer below drives it from a button; the
+// routines, watches, schedules and devices lists drive it from a swipe, and the
+// mode bar from a ⊖ badge. Six copies, and they had six different answers to the
+// one question that matters:
+//
+//   ⚠ A REFUSED PROBE MUST NOT OPEN THE CONFIRM, AND A REFUSED DELETE MUST SAY
+//   SO. Five of the six swallowed both. The probe caught the refusal and opened
+//   an ordinary "Delete this?" dialog with an empty impact list, and the
+//   confirmed delete caught the SAME refusal and said nothing — so a system
+//   routine could be swiped, confirmed, and left exactly where it was with no
+//   message anywhere. The gesture looked like it worked. That is what this hook
+//   exists to make unrepeatable: the probe is what learns whether the delete is
+//   possible, so a probe that fails is an ANSWER, never a reason to ask the
+//   question anyway.
+//
+// A caller supplies where to send and what to say; the hook owns the state
+// machine, the error policy and the dialog.
+//
+//   send          — WS command sender
+//   resolve       — (record, context) => { command, idParams }; a function
+//                   because three of the callers pick the command per record (a
+//                   device, a group and a kit are three different commands) and
+//                   one picks it per tab
+//   title         — heading: a string, or (record, context) => string
+//   question      — optional (record, context) => JSX replacing the default
+//                   "Delete <name>?" line, for a record whose deletion needs a
+//                   sentence of its own
+//   renderImpacts — optional (probeResult, record, context) => JSX
+//   probe         — run the force:false probe first (default true)
+//   onDeleted     — (record, context) => void, after a successful delete
+//   onError       — (message) => void; the app's toast. Omitted means the
+//                   refusal goes unreported, which is the bug above — pass it.
+//   confirmLabel  — confirm button text (defaults to "Delete")
+//
+// Returns { requestDelete(record, context), confirmModal, busy }. `context` is
+// whatever the caller needs handed back to its own callbacks and cannot derive
+// from the record — the schedules page's active tab is the only one, since a Do
+// schedule IS a watch and nothing on the row says which list it was swiped in.
+export function useDeleteConfirm({
+    send, resolve, title, question, renderImpacts,
+    probe = true, onDeleted, onError, confirmLabel,
+}) {
+    const { t, tError } = useT();
+    const [open,    setOpen]    = useState(false);
+    const [target,  setTarget]  = useState(null);
+    const [context, setContext] = useState(null);
+    const [impacts, setImpacts] = useState(null);
+    const [busy,    setBusy]    = useState(false);
+    // A ref as well as state: two taps on a swipe backdrop land in the same
+    // frame, and the second must not fire a second probe before the first
+    // render commits.
+    const busyRef = useRef(false);
+
+    function report(err) {
+        onError?.(err?.code ? tError(err) : t('common.error', { error: err?.message ?? '' }));
+    }
+
+    function close() {
+        setOpen(false);
+        setTarget(null);
+        setContext(null);
+        setImpacts(null);
+    }
+
+    async function requestDelete(record, ctx = null) {
+        if (busyRef.current) return;
+        const spec = resolve(record, ctx);
+        if (!spec?.command) return;
+
+        if (!probe) {
+            setTarget(record); setContext(ctx); setImpacts(null); setOpen(true);
+            return;
+        }
+
+        busyRef.current = true;
+        setBusy(true);
+        try {
+            const result = await send(spec.command, { ...spec.idParams, force: false });
+            setTarget(record);
+            setContext(ctx);
+            setImpacts(result);
+            setOpen(true);
+        } catch (err) {
+            report(err);                        // and the dialog never opens
+        } finally {
+            busyRef.current = false;
+            setBusy(false);
+        }
+    }
+
+    async function confirmDelete() {
+        const record = target;
+        const ctx    = context;
+        if (!record) return;
+        const spec = resolve(record, ctx);
+
+        setOpen(false);                         // dismiss on the tap, not on the reply
+        busyRef.current = true;
+        setBusy(true);
+
+        let failure = null;
+        try {
+            await send(spec.command, { ...spec.idParams, force: true });
+        } catch (err) {
+            failure = err;
+        }
+
+        busyRef.current = false;
+        setBusy(false);
+        close();
+
+        // Reset first: onDeleted pops the page on an editor, so anything after
+        // it would be setting state on a component that is going away.
+        if (failure) report(failure);
+        else         onDeleted?.(record, ctx);
+    }
+
+    const confirmModal = (
+        <ModalConfirm
+            open={open}
+            title={typeof title === 'function' ? title(target, context) : title}
+            body={
+                <>
+                    {question
+                        ? question(target, context)
+                        : <p>{t('common.delete_q1')}<strong>{target?.name}</strong>{t('common.delete_q2')}</p>}
+                    {impacts && renderImpacts?.(impacts, target, context)}
+                </>
+            }
+            confirmLabel={confirmLabel ?? t('common.delete')}
+            danger
+            onConfirm={confirmDelete}
+            onCancel={close}
+        />
+    );
+
+    return { requestDelete, confirmModal, busy };
+}
+
 export default function EditorFooter({
     send, command, idParams, itemName, title, question = null,
-    probe = true, renderImpacts, navGuardRef, onDeleted,
+    probe = true, renderImpacts, navGuardRef, onDeleted, onError,
     enabled = true, onDisable = null, deleteLabel, disableLabel,
 }) {
     const { t } = useT();
-    const [busy,        setBusy]     = useState(false);
-    const [toggling,    setToggling] = useState(false);
-    const [confirmOpen, setOpen]     = useState(false);
-    const [impacts,     setImpacts]  = useState(null);
+    const [toggling, setToggling] = useState(false);
 
-    async function handlePress() {
-        if (busy) return;
-        if (!probe) { setImpacts(null); setOpen(true); return; }
-        setBusy(true);
-        try {
-            setImpacts(await send(command, { ...idParams, force: false }));
-        } catch {
-            setImpacts(null);
-        } finally {
-            setBusy(false);
-            setOpen(true);
-        }
-    }
-
-    async function handleConfirm() {
-        setOpen(false);
-        setBusy(true);
-        try {
-            await send(command, { ...idParams, force: true });
+    const { requestDelete, confirmModal, busy } = useDeleteConfirm({
+        send,
+        resolve: () => ({ command, idParams }),
+        title,
+        question: question ? () => question : undefined,
+        renderImpacts,
+        probe,
+        onError,
+        onDeleted: () => {
             if (navGuardRef) navGuardRef.current = null;   // record is gone — bypass the dirty guard
             onDeleted?.();
-        } catch {
-            setBusy(false);
-        }
-    }
+        },
+    });
 
     async function handleDisable() {
         if (toggling) return;
@@ -258,7 +393,11 @@ export default function EditorFooter({
         <>
             <div className="editor-footer">
                 {command && (
-                    <button className="btn btn-danger" onClick={handlePress} disabled={busy}>
+                    <button
+                        className="btn btn-danger"
+                        onClick={() => requestDelete({ name: itemName })}
+                        disabled={busy}
+                    >
                         <DeleteIcon />{deleteLabel ?? t('common.delete')}
                     </button>
                 )}
@@ -269,22 +408,7 @@ export default function EditorFooter({
                 )}
             </div>
 
-            <ModalConfirm
-                open={confirmOpen}
-                title={title}
-                body={
-                    <>
-                        {question ?? (
-                            <p>{t('common.delete_q1')}<strong>{itemName}</strong>{t('common.delete_q2')}</p>
-                        )}
-                        {impacts && renderImpacts?.(impacts)}
-                    </>
-                }
-                confirmLabel={t('common.delete')}
-                danger={true}
-                onConfirm={handleConfirm}
-                onCancel={() => setOpen(false)}
-            />
+            {confirmModal}
         </>
     );
 }

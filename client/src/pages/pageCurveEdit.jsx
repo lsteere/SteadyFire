@@ -32,7 +32,7 @@ function curveSig(name, description, rows) {
     return `${(name ?? '').trim()}|${(description ?? '').trim()}|${JSON.stringify((rows ?? []).map(r => [r.from, r.value]))}`;
 }
 
-export default function CurveEditPage({ open, initialCurve = null, send, onSaved, onClose, navGuardRef, active }) {
+export default function CurveEditPage({ open, initialCurve = null, send, showToast, onSaved, onClose, navGuardRef, active }) {
     const { t }     = useT();
     const isNew     = !initialCurve?.curve_cid;
     const curve_cid = initialCurve?.curve_cid ?? null;
@@ -158,6 +158,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, onSaved
                     {!isNew && (
                         <EditorFooter
                             send={send}
+                            onError={showToast}
                             command={COMMANDS.CURVE_DELETE}
                             idParams={{ curve_cid }}
                             itemName={nameValue || initialCurve?.name}

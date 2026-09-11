@@ -18,7 +18,7 @@ import IssueCard from '../parts/issueCard.jsx';
 import Page            from '../parts/page.jsx';
 // Shared tab-strip styles (same reuse as pageDevices / pageDeviceCatalog).
 import CardRoutine from '../cards/cardRoutine.jsx';
-import ModalConfirm    from '../parts/modalConfirm.jsx';
+import { useDeleteConfirm, ImpactList } from '../parts/editorFooter.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 import { isSystemRoutine } from '../utils/behavior.js';
@@ -26,16 +26,31 @@ import { isSystemRoutine } from '../utils/behavior.js';
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function RoutineManagerPage({ open, onClose, send, devices, routines = [], onRoutinesChange, onOpenRoutineEdit, showToast }) {
-    const { t, tError } = useT();
+    const { t } = useT();
     const setRoutines = onRoutinesChange ?? (() => {});
     const [listLoading, setListLoading] = useState(false);
     const [listError,   setListError]   = useState(null);
     const [watches,    setWatches]    = useState([]);
 
-    const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-    const [deleteImpacts,     setDeleteImpacts]     = useState({});
-    const [deleteTarget,      setDeleteTarget]      = useState(null);
-    const [deleteProbing,     setDeleteProbing]     = useState(false);
+    // Probe → confirm → delete, shared with every other surface that deletes a
+    // record (useDeleteConfirm owns the refused-probe rule this page wrote).
+    const { requestDelete, confirmModal } = useDeleteConfirm({
+        send,
+        resolve: auto => ({ command: COMMANDS.ROUTINE_DELETE, idParams: { routine_cid: auto.routine_cid } }),
+        title:   t('routines.delete_title'),
+        onError: showToast,
+        onDeleted: auto => setRoutines(prev => prev.filter(r => r.routine_cid !== auto.routine_cid)),
+        renderImpacts: impacts => (
+            <>
+                <ImpactList heading={t('routines.fired_by_watches')}
+                            items={impacts.watches}  keyOf={x => x.watch_cid} />
+                <ImpactList heading={t('routines.run_by_modes')}
+                            items={impacts.modes}    keyOf={x => x.mode_cid} />
+                <ImpactList heading={t('routines.called_by')}
+                            items={impacts.routines} keyOf={x => x.routine_cid} />
+            </>
+        ),
+    });
 
     useEffect(() => {
         if (!open) {
@@ -62,48 +77,6 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
     }
 
     // ── List routines ─────────────────────────────────────────────────────────
-
-    // ⚠ A REFUSED PROBE MUST NOT OPEN THE CONFIRM. Both halves of this flow used
-    // to swallow every error: the probe caught the refusal and opened an
-    // ordinary "Delete this routine?" dialog with an empty impact list, and the
-    // confirmed delete caught the SAME refusal and said nothing. A system
-    // routine could therefore be swiped, confirmed, and left exactly where it
-    // was, with no message anywhere — the gesture looked like it worked.
-    //
-    // The card no longer offers the gesture at all, which is the real fix. This
-    // is the second line: a client running older code, or any other reason the
-    // server says no, now produces a sentence instead of a shrug. The probe is
-    // what learns whether the delete is possible, so a probe that fails is an
-    // answer — never a reason to ask the question anyway.
-    function reportError(err) {
-        showToast?.(err?.code ? tError(err) : t('common.error', { error: err?.message ?? '' }));
-    }
-
-    async function handleDeletePress(auto) {
-        if (deleteProbing) return;
-        setDeleteProbing(true);
-        try {
-            const result = await send(COMMANDS.ROUTINE_DELETE, { routine_cid: auto.routine_cid, force: false });
-            setDeleteTarget(auto);
-            setDeleteImpacts(result);
-            setDeleteConfirmOpen(true);
-        } catch (err) {
-            reportError(err);
-        } finally {
-            setDeleteProbing(false);
-        }
-    }
-
-    async function handleDeleteConfirm() {
-        setDeleteConfirmOpen(false);
-        try {
-            await send(COMMANDS.ROUTINE_DELETE, { routine_cid: deleteTarget.routine_cid, force: true });
-            setRoutines(prev => prev.filter(r => r.routine_cid !== deleteTarget.routine_cid));
-        } catch (err) {
-            reportError(err);
-        }
-        setDeleteTarget(null);
-    }
 
     // Asks for the routine's value first when it has one, runs it, and reports
     // the outcome through the toast; `runPrompt` is the modal that does the
@@ -161,7 +134,7 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
                                 send={send}
                                 watches={watches}
                                 onOpenEdit={onOpenRoutineEdit}
-                                onDelete={cid => { const r = routines.find(x => x.routine_cid === cid); if (r) handleDeletePress(r); }}
+                                onDelete={cid => { const r = routines.find(x => x.routine_cid === cid); if (r) requestDelete(r); }}
                                 onRun={(cid, dryRun) => runRoutine(cid, dryRun)}
                                 onDuplicate={dup => setRoutines(prev => [...prev, dup])}
                                 onUpdate={updated => setRoutines(prev => prev.map(r =>
@@ -182,40 +155,7 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
                 {renderList()}
             </main>
 
-            <ModalConfirm
-                open={deleteConfirmOpen}
-                title={t('routines.delete_title')}
-                body={(() => {
-                    const impactStyle = { marginTop: 'var(--space-md)', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' };
-                    return (
-                        <>
-                            <p>{t('common.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('common.delete_q2')}</p>
-                            {deleteImpacts.watches?.length > 0 && (
-                                <div style={impactStyle}>
-                                    <p><strong>{t('routines.fired_by_watches')}</strong></p>
-                                    <ul>{deleteImpacts.watches.map(tr => <li key={tr.watch_cid}>{tr.name}</li>)}</ul>
-                                </div>
-                            )}
-                            {deleteImpacts.modes?.length > 0 && (
-                                <div style={impactStyle}>
-                                    <p><strong>{t('routines.run_by_modes')}</strong></p>
-                                    <ul>{deleteImpacts.modes.map(m => <li key={m.mode_cid}>{m.name}</li>)}</ul>
-                                </div>
-                            )}
-                            {deleteImpacts.routines?.length > 0 && (
-                                <div style={impactStyle}>
-                                    <p><strong>{t('routines.called_by')}</strong></p>
-                                    <ul>{deleteImpacts.routines.map(r => <li key={r.routine_cid}>{r.name}</li>)}</ul>
-                                </div>
-                            )}
-                        </>
-                    );
-                })()}
-                confirmLabel={t('common.delete')}
-                danger={true}
-                onConfirm={handleDeleteConfirm}
-                onCancel={() => { setDeleteConfirmOpen(false); setDeleteTarget(null); }}
-            />
+            {confirmModal}
 
             {/* Running a parameterized routine by hand asks its question first,
                 with the same control every other caller gets. */}

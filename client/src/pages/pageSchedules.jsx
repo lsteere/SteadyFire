@@ -32,18 +32,18 @@ import CardCurve    from '../cards/cardCurve.jsx';
 import CardScheduleAllow from '../cards/cardScheduleAllow.jsx';
 import CardWatch    from '../cards/cardWatch.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
-import ModalConfirm from '../parts/modalConfirm.jsx';
-import { WatchImpacts } from '../parts/editorFooter.jsx';
+import { useDeleteConfirm, WatchImpacts, ImpactList } from '../parts/editorFooter.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { watchFireMode } from '../utils/behavior.js';
 import { SCHEDULE_ICONS, ICON_SIZE_SM } from '../utils/Icons.jsx';
 
-// One delete flow serves all three kinds — only the command and the cid column
-// differ. The impact copy in the modal is the only place they diverge further.
+// One delete flow serves all three kinds — only the command, the cid column and
+// the modal's heading differ. The impact copy is the only place they diverge
+// further; see renderImpacts in the useDeleteConfirm call below.
 const DELETE_SPEC = {
-    do:    { command: COMMANDS.WATCH_DELETE,          cid_field: 'watch_cid' },
-    allow: { command: COMMANDS.SCHEDULE_ALLOW_DELETE, cid_field: 'schedule_allow_cid' },
-    curve: { command: COMMANDS.CURVE_DELETE,          cid_field: 'curve_cid' },
+    do:    { command: COMMANDS.WATCH_DELETE,          cid_field: 'watch_cid',          title_key: 'watches.delete_title' },
+    allow: { command: COMMANDS.SCHEDULE_ALLOW_DELETE, cid_field: 'schedule_allow_cid', title_key: 'schedules.delete_title' },
+    curve: { command: COMMANDS.CURVE_DELETE,          cid_field: 'curve_cid',          title_key: 'curves.delete_title' },
 };
 
 // The three roles, in bar order — also the ⓘ item order, and the `kind` every
@@ -52,7 +52,7 @@ const _TABS = ['do', 'allow', 'curve'];
 
 export default function ScheduleManagerPage({
     open, active = true, onClose, send, devices = [], routines = [],
-    watches = [], onWatchesChange,
+    watches = [], onWatchesChange, showToast,
     onOpenScheduleEdit, onOpenWatchEdit, onOpenCurveEdit, openCid = null,
 }) {
     const { t } = useT();
@@ -64,13 +64,6 @@ export default function ScheduleManagerPage({
     // The active role. Also what "+" creates and what the ⓘ opens against.
     const [tab, setTab] = useState('do');
 
-    // One delete modal serves all three kinds; `deleteKind` picks the command
-    // (via DELETE_SPEC) and the impact copy.
-    const [deleteKind,        setDeleteKind]        = useState(null); // 'do' | 'allow' | 'curve'
-    const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-    const [deleteImpacts,     setDeleteImpacts]     = useState({});
-    const [deleteTarget,      setDeleteTarget]      = useState(null);
-    const [deleteProbing,     setDeleteProbing]     = useState(false);
 
     // A deep link from the System Monitor's Broken inventory names a curve this
     // page has not loaded yet, so the editor can only be opened once the list
@@ -130,44 +123,45 @@ export default function ScheduleManagerPage({
         if (kind === 'curve') onOpenCurveEdit?.(null);
     }
 
-    async function probeDelete(kind, record) {
-        if (deleteProbing) return;
-        const spec = DELETE_SPEC[kind];
-        setDeleteKind(kind);
-        setDeleteTarget(record);
-        setDeleteProbing(true);
-        try {
-            const result = await send(spec.command, {
-                [spec.cid_field]: record[spec.cid_field],
-                force: false,
-            });
-            setDeleteImpacts(result);
-        } catch {
-            setDeleteImpacts({});
-        } finally {
-            setDeleteProbing(false);
-            setDeleteConfirmOpen(true);
-        }
-    }
-
-    async function handleDeleteConfirm() {
-        setDeleteConfirmOpen(false);
-        const kind = deleteKind;
-        const spec = DELETE_SPEC[kind];
-        const cid  = deleteTarget?.[spec.cid_field];
-        try {
-            await send(spec.command, { [spec.cid_field]: cid, force: true });
-            if (kind === 'do') {
-                updateWatches(prev => prev.filter(tr => tr.watch_cid !== cid));
-            } else if (kind === 'allow') {
-                setScheduleAllows(prev => prev.filter(s => s.schedule_allow_cid !== cid));
-            } else {
-                setCurves(prev => prev.filter(c => c.curve_cid !== cid));
-            }
-        } catch {}
-        setDeleteTarget(null);
-        setDeleteKind(null);
-    }
+    // The kind rides along as the hook's `context`: a Do schedule IS a watch, so
+    // nothing on the record itself says which of the three lists it was swiped
+    // in — only the tab knows.
+    const { requestDelete, confirmModal } = useDeleteConfirm({
+        send,
+        resolve: (record, kind) => ({
+            command:  DELETE_SPEC[kind].command,
+            idParams: { [DELETE_SPEC[kind].cid_field]: record[DELETE_SPEC[kind].cid_field] },
+        }),
+        title:   (_record, kind) => t(DELETE_SPEC[kind].title_key),
+        onError: showToast,
+        onDeleted: (record, kind) => {
+            const cid = record[DELETE_SPEC[kind].cid_field];
+            if (kind === 'do')         updateWatches(prev => prev.filter(tr => tr.watch_cid !== cid));
+            else if (kind === 'allow') setScheduleAllows(prev => prev.filter(s => s.schedule_allow_cid !== cid));
+            else                       setCurves(prev => prev.filter(c => c.curve_cid !== cid));
+        },
+        renderImpacts: (impacts, _record, kind) => {
+            if (kind === 'do') return (
+                <ImpactList heading={t('watches.routines_wont_fire')}
+                            items={impacts.routines} keyOf={r => r.routine_cid} />
+            );
+            if (kind === 'allow') return (
+                <WatchImpacts
+                    records={[...(impacts.watches ?? []), ...(impacts.routines ?? [])]}
+                    soleHeading={t('schedules.impact_sole')}
+                    sharedHeading={t('schedules.impact_shared')}
+                />
+            );
+            // A curve names no individual service — only how many follow it, so
+            // a list would be a column of rows saying the same thing.
+            return impacts.services?.length > 0 ? (
+                <div className="font-md dim mt-md">
+                    <p><strong>{t('curves.used_by')}</strong></p>
+                    <p>{t('curves.used_by_count', { count: impacts.services.length })}</p>
+                </div>
+            ) : null;
+        },
+    });
 
     // Shared empty/loading/error line for the two fetched lists.
     function listStatus(rows, empty_key) {
@@ -189,7 +183,7 @@ export default function ScheduleManagerPage({
                         devices={devices}
                         routines={routines}
                         onOpenEdit={() => onOpenWatchEdit?.({ watch })}
-                        onDelete={() => probeDelete('do', watch)}
+                        onDelete={() => requestDelete(watch, 'do')}
                         onUpdate={updated => updateWatches(prev => prev.map(tr =>
                             tr.watch_cid === updated.watch_cid ? { ...updated, _key: tr._key ?? updated.watch_cid } : tr
                         ))}
@@ -212,7 +206,7 @@ export default function ScheduleManagerPage({
                         schedule={schedule}
                         send={send}
                         onOpenEdit={s => onOpenScheduleEdit({ schedule: s })}
-                        onDelete={cid => { const s = scheduleAllows.find(x => x.schedule_allow_cid === cid); if (s) probeDelete('allow', s); }}
+                        onDelete={cid => { const s = scheduleAllows.find(x => x.schedule_allow_cid === cid); if (s) requestDelete(s, 'allow'); }}
                         onDuplicate={dup => setScheduleAllows(prev => [...prev, dup])}
                     />
                 </IssueCard>
@@ -232,7 +226,7 @@ export default function ScheduleManagerPage({
                         curve={curve}
                         send={send}
                         onOpenEdit={c => onOpenCurveEdit({ curve: c })}
-                        onDelete={() => probeDelete('curve', curve)}
+                        onDelete={() => requestDelete(curve, 'curve')}
                         onDuplicate={dup => setCurves(prev => [...prev, dup])}
                     />
                 </div>
@@ -294,44 +288,7 @@ export default function ScheduleManagerPage({
             <main className="card-grid" hidden={tab !== 'allow'}>{renderWindows()}</main>
             <main className="card-grid" hidden={tab !== 'curve'}>{renderCurves()}</main>
 
-            <ModalConfirm
-                open={deleteConfirmOpen}
-                title={deleteKind === 'do'    ? t('watches.delete_title')
-                     : deleteKind === 'curve' ? t('curves.delete_title')
-                     :                          t('schedules.delete_title')}
-                body={(() => {
-                    const impactStyle = { marginTop: 'var(--space-md)', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' };
-                    return (
-                        <>
-                            <p>{t('common.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('common.delete_q2')}</p>
-                            {deleteKind === 'do' && deleteImpacts.routines?.length > 0 && (
-                                <div style={impactStyle}>
-                                    <p><strong>{t('watches.routines_wont_fire')}</strong></p>
-                                    <ul>{deleteImpacts.routines.map(r => <li key={r.routine_cid}>{r.name}</li>)}</ul>
-                                </div>
-                            )}
-                            {deleteKind === 'allow' && (
-                                <WatchImpacts
-                                    records={[...(deleteImpacts.watches ?? []),
-                                              ...(deleteImpacts.routines ?? [])]}
-                                    soleHeading={t('schedules.impact_sole')}
-                                    sharedHeading={t('schedules.impact_shared')}
-                                />
-                            )}
-                            {deleteKind === 'curve' && deleteImpacts.services?.length > 0 && (
-                                <div style={impactStyle}>
-                                    <p><strong>{t('curves.used_by')}</strong></p>
-                                    <p>{t('curves.used_by_count', { count: deleteImpacts.services.length })}</p>
-                                </div>
-                            )}
-                        </>
-                    );
-                })()}
-                confirmLabel={t('common.delete')}
-                danger={true}
-                onConfirm={handleDeleteConfirm}
-                onCancel={() => { setDeleteConfirmOpen(false); setDeleteTarget(null); setDeleteKind(null); }}
-            />
+            {confirmModal}
         </Page>
     );
 }

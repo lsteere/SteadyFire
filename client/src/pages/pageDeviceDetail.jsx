@@ -1700,6 +1700,7 @@ export default function ServiceDetailPage({
                         title={t(deviceDeleteTitleKey(device))}
                         question={<DeviceDeleteQuestion device={device} />}
                         renderImpacts={r => <DeviceImpacts impacts={r} />}
+                        onError={showToast}
                         enabled={device.enabled !== 0}
                         onDisable={canDisable ? disableDevice : null}
                         onDeleted={() => {

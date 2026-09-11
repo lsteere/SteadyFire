@@ -15,19 +15,18 @@
 //
 // Create/rename + linked actions live in the pushed Mode editor (pageModeEdit).
 
-import { useMemo, useState, useRef } from 'react';
+import { useMemo, useState } from 'react';
 import { COMMANDS }         from '../../../shared/Shared.js';
 import { getIconUrl, AddIcon, LogsIcon } from '../utils/Icons.jsx';
 import TileBar      from './tileBar.jsx';
-import ModalConfirm from './modalConfirm.jsx';
 import BottomSheet  from './bottomSheet.jsx';
 import { EventLogList } from './eventLogSection.jsx';
-import { WatchImpacts } from './editorFooter.jsx';
+import { useDeleteConfirm, WatchImpacts } from './editorFooter.jsx';
 import Gate         from './gate.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
 export default function ModeBar({
-    modes, activeModeCid, changingModeCid, onModeActivate, onModeDeactivate, onModesChange, send, onOpenModeEdit,
+    modes, activeModeCid, changingModeCid, onModeActivate, onModeDeactivate, onModesChange, send, onOpenModeEdit, showToast,
 }) {
     const { t } = useT();
 
@@ -38,10 +37,23 @@ export default function ModeBar({
     const [logOpen, setLogOpen] = useState(false);
     const modeCids = (modes || []).map(m => m.mode_cid).filter(Boolean);
 
-    const [deleteTarget,      setDeleteTarget]      = useState(null);
-    const [deleteImpacts,     setDeleteImpacts]     = useState({});
-    const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-    const deleteProbingRef = useRef(false);
+    const { requestDelete, confirmModal } = useDeleteConfirm({
+        send,
+        resolve: mode => ({ command: COMMANDS.MODE_DELETE, idParams: { mode_cid: mode.mode_cid } }),
+        title:   t('modebar.delete_title'),
+        onError: showToast,
+        onDeleted: mode => onModesChange?.(modes.filter(m => m.mode_cid !== mode.mode_cid)),
+        question: mode => (
+            <p>{t('modebar.delete_q1')}<strong>{mode?.name}</strong>{t('modebar.delete_q2')}</p>
+        ),
+        renderImpacts: impacts => (
+            <WatchImpacts
+                records={impacts.watches}
+                soleHeading={t('modebar.impact_sole')}
+                sharedHeading={t('modebar.impact_shared')}
+            />
+        ),
+    });
 
     // A mode with no icon of its own falls back to a name match ("Away" →
     // away.svg), then to the generic shield — the resolver's own default.
@@ -73,33 +85,6 @@ export default function ModeBar({
             .catch(() => {});
     }
 
-    // ── Delete ────────────────────────────────────────────────────────────────
-    // Probe first (force: false returns what the deletion would break), then
-    // confirm with that list in front of the user.
-
-    async function handleDeletePress(mode) {
-        if (deleteProbingRef.current) return;
-        deleteProbingRef.current = true;
-        setDeleteTarget(mode);
-        try {
-            setDeleteImpacts(await send(COMMANDS.MODE_DELETE, { mode_cid: mode.mode_cid, force: false }));
-        } catch {
-            setDeleteImpacts({ watches: [] });
-        } finally {
-            deleteProbingRef.current = false;
-            setDeleteConfirmOpen(true);
-        }
-    }
-
-    async function handleDeleteConfirm() {
-        setDeleteConfirmOpen(false);
-        try {
-            await send(COMMANDS.MODE_DELETE, { mode_cid: deleteTarget.mode_cid, force: true });
-            onModesChange?.(modes.filter(m => m.mode_cid !== deleteTarget.mode_cid));
-        } catch {}
-        setDeleteTarget(null);
-    }
-
     // ── Render ────────────────────────────────────────────────────────────────
 
     return (
@@ -115,7 +100,7 @@ export default function ModeBar({
                 onOpenEditor={tile => onOpenModeEdit(tile.mode)}
                 badge={{
                     title:   tile => t('modebar.delete_one', { name: tile.label }),
-                    onClick: tile => handleDeletePress(tile.mode),
+                    onClick: tile => requestDelete(tile.mode),
                 }}
                 editGate={COMMANDS.MODE_UPDATE}
                 editTitle={t('modebar.edit_modes')}
@@ -160,24 +145,7 @@ export default function ModeBar({
                 </div>
             </BottomSheet>
 
-            <ModalConfirm
-                open={deleteConfirmOpen}
-                title={t('modebar.delete_title')}
-                body={
-                    <>
-                        <p>{t('modebar.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('modebar.delete_q2')}</p>
-                        <WatchImpacts
-                            records={deleteImpacts.watches}
-                            soleHeading={t('modebar.impact_sole')}
-                            sharedHeading={t('modebar.impact_shared')}
-                        />
-                    </>
-                }
-                confirmLabel={t('common.delete')}
-                danger
-                onConfirm={handleDeleteConfirm}
-                onCancel={() => { setDeleteConfirmOpen(false); setDeleteTarget(null); }}
-            />
+            {confirmModal}
         </>
     );
 }

@@ -137,6 +137,7 @@ export default function WatchEditPage({
     // on this service — the only thing linking the Do schedule to the device.
     controlTarget = null,
     send,
+    showToast,
     devices = [], endpoints = [], locations = [], modes = [], routines = [],
     onSaved,
     // Add a quick-action-created routine into App's shared list so it is reusable
@@ -1633,6 +1634,7 @@ export default function WatchEditPage({
                     {!isNew && (
                         <EditorFooter
                             send={send}
+                            onError={showToast}
                             command={COMMANDS.WATCH_DELETE}
                             idParams={{ watch_cid: watch.watch_cid }}
                             itemName={nameValue || watch.name}

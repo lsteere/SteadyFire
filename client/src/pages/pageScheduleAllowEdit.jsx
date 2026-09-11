@@ -183,7 +183,7 @@ function groupSummary(g, settings, t) {
     return `${daysLabel(g.days, t)} · ${framesLabel(g.frames, settings, t)}${rule}`;
 }
 
-export default function ScheduleAllowEditPage({ open, initialSchedule = null, send, onSaved, onClose, navGuardRef, active }) {
+export default function ScheduleAllowEditPage({ open, initialSchedule = null, send, showToast, onSaved, onClose, navGuardRef, active }) {
     const isNew        = !initialSchedule?.schedule_allow_cid;
     const schedule_allow_cid = initialSchedule?.schedule_allow_cid ?? null;
 
@@ -568,6 +568,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                     {!isNew && (
                         <EditorFooter
                             send={send}
+                            onError={showToast}
                             command={COMMANDS.SCHEDULE_ALLOW_DELETE}
                             idParams={{ schedule_allow_cid }}
                             itemName={nameValue || initialSchedule?.name}

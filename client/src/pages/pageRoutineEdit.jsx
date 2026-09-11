@@ -237,7 +237,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function RoutineEditPage({
-    open, auto, send, devices, endpoints, routines, favorites, onToggleFavorite, onSaved, onClose, onDeleted, navGuardRef, hideWatches = false,
+    open, auto, send, showToast, devices, endpoints, routines, favorites, onToggleFavorite, onSaved, onClose, onDeleted, navGuardRef, hideWatches = false,
     // Soft anchor: when a routine is authored from a service's "Control" lens,
     // open the first action pre-targeted to that service (endpoint_cid) so the
     // user only picks the command — the routine then acts on the service, which
@@ -2313,6 +2313,7 @@ export default function RoutineEditPage({
                     {!isNew && !isSystemRoutine(auto) && (
                         <EditorFooter
                             send={send}
+                            onError={showToast}
                             command={COMMANDS.ROUTINE_DELETE}
                             idParams={{ routine_cid: auto.routine_cid }}
                             itemName={nameValue || auto?.name}

@@ -17,8 +17,7 @@ import { useState } from 'react';
 import DeviceSummary from '../cards/cardDevice.jsx';
 import Header from '../parts/header.jsx';
 import DiscoverySection from '../parts/discoverySection.jsx';
-import ModalConfirm from '../parts/modalConfirm.jsx';
-import { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
+import { useDeleteConfirm, DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
 import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
 import { deviceLabel, compareLabels } from '../utils/labels.js';
@@ -472,59 +471,26 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
 
     // ── Device removal (swipe-to-remove + confirm) ──────────────────────────────
     // Probe with force:false to learn which Watches/Routines break, show the same
-    // confirm dialog the detail page used, then remove with force:true. Groups go
-    // through GROUP_DELETE; real devices/bridges through NODE_REMOVE. The list
-    // refreshes itself on the resulting DEVICE_REMOVED / DEVICE_LIST_CHANGED event.
-    const [removeTarget,      setRemoveTarget]      = useState(null);
-    const [removeImpacts,     setRemoveImpacts]     = useState({ watches: [], routines: [], discards: [], superseded_by: null });
-    const [removeProbing,     setRemoveProbing]     = useState(false);
-    const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
-
-    async function requestRemove(device) {
-        if (!device || removeProbing) return;
-        setRemoveTarget(device);
-        setRemoveProbing(true);
-        try {
-            const result = device.is_group
-                ? await send(COMMANDS.GROUP_DELETE, { cluster_group_cid: device.device_cid, force: false })
-                : device.is_kit
-                ? await send(COMMANDS.KIT_DELETE,   { kit_cid: device.device_cid, force: false })
-                : await send(COMMANDS.NODE_REMOVE,  { node_cid: device.node_cid, force: false });
-            setRemoveImpacts({
-                watches:       result.watches  || [],
-                routines:      result.routines || [],
-                // What removal DELETES, as opposed to what it merely flags. The
-                // probe used to report only the survivors.
-                discards:      result.discards || [],
-                superseded_by: result.superseded_by || null,
-            });
-        } catch {
-            setRemoveImpacts({ watches: [], routines: [], discards: [], superseded_by: null });
-        } finally {
-            setRemoveProbing(false);
-            setRemoveConfirmOpen(true);
-        }
-    }
-
-    async function confirmRemove() {
-        setRemoveConfirmOpen(false);
-        const device = removeTarget;
-        if (!device) return;
-        try {
-            if (device.is_group) {
-                await send(COMMANDS.GROUP_DELETE, { cluster_group_cid: device.device_cid, force: true });
-            } else if (device.is_kit) {
-                await send(COMMANDS.KIT_DELETE,   { kit_cid: device.device_cid, force: true });
-            } else {
-                await send(COMMANDS.NODE_REMOVE,  { node_cid: device.node_cid, force: true });
-            }
-            showToast?.(t('devices.removed', { name: deviceLabel(device) }));
-        } catch (err) {
-            showToast?.(t('devices.remove_failed', { error: err.message }));
-        } finally {
-            setRemoveTarget(null);
-        }
-    }
+    // confirm dialog the detail page uses, then remove with force:true. Groups go
+    // through GROUP_DELETE, kits through KIT_DELETE, real devices/bridges through
+    // NODE_REMOVE — the command is the ONE thing that varies, so it is resolved
+    // in a single place instead of the two force:false / force:true ladders this
+    // used to carry. The list refreshes itself on the resulting DEVICE_REMOVED /
+    // DEVICE_LIST_CHANGED event.
+    const { requestDelete: requestRemove, confirmModal } = useDeleteConfirm({
+        send,
+        resolve: device =>
+            device.is_group ? { command: COMMANDS.GROUP_DELETE, idParams: { cluster_group_cid: device.device_cid } } :
+            device.is_kit   ? { command: COMMANDS.KIT_DELETE,   idParams: { kit_cid: device.device_cid } } :
+                              { command: COMMANDS.NODE_REMOVE,  idParams: { node_cid: device.node_cid } },
+        title:    device => t(deviceDeleteTitleKey(device)),
+        question: device => <DeviceDeleteQuestion device={device} />,
+        // `discards` is what removal DELETES, as opposed to what it merely
+        // flags; the probe used to report only the survivors.
+        renderImpacts: impacts => <DeviceImpacts impacts={impacts} />,
+        onError:   showToast,
+        onDeleted: device => showToast?.(t('devices.removed', { name: deviceLabel(device) })),
+    });
 
     // Devices, Groups, and Kits are mutually exclusive tabs. Split the source
     // list ONCE, here, and hand each tab only its own slice — the distinction is
@@ -619,23 +585,10 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         ))}
 
 
-        {/* Delete confirmation. The question, the heading and the impact list all
-            come from editorFooter.jsx, because the device PAGE puts the same
-            three on screen through <EditorFooter>. */}
-        <ModalConfirm
-            open={removeConfirmOpen}
-            title={t(deviceDeleteTitleKey(removeTarget))}
-            body={
-                <>
-                    <DeviceDeleteQuestion device={removeTarget} />
-                    <DeviceImpacts impacts={removeImpacts} />
-                </>
-            }
-            confirmLabel={t('common.delete')}
-            danger
-            onConfirm={confirmRemove}
-            onCancel={() => { setRemoveConfirmOpen(false); setRemoveTarget(null); }}
-        />
+        {/* Delete confirmation. The question, the heading, the impact list and
+            the flow itself all come from editorFooter.jsx, because the device
+            PAGE puts the same four on screen through <EditorFooter>. */}
+        {confirmModal}
         </div>
     );
 }

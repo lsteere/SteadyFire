@@ -1603,6 +1603,7 @@ export default function App() {
                         open
                         auto={editing}
                         send={send}
+                        showToast={showToast}
                         devices={devices}
                         endpoints={endpoints}
                         locations={locations}
@@ -1637,6 +1638,7 @@ export default function App() {
                         open
                         onClose={popPage}
                         send={send}
+                        showToast={showToast}
                         devices={devices}
                         routines={routines}
                         initialWatches={watches}
@@ -1655,6 +1657,7 @@ export default function App() {
                         addSource={d.addSource ?? false}
                         controlTarget={d.controlTarget ?? null}
                         send={send}
+                        showToast={showToast}
                         devices={devices}
                         endpoints={endpoints}
                         locations={locations}
@@ -1714,6 +1717,7 @@ export default function App() {
                         open
                         active={active}
                         send={send}
+                        showToast={showToast}
                         devices={devices}
                         routines={routines}
                         watches={watches}
@@ -1732,6 +1736,7 @@ export default function App() {
                         open
                         initialSchedule={d.schedule ?? null}
                         send={send}
+                        showToast={showToast}
                         onSaved={saved => { if (saved) setLastCreatedScheduleId(saved.schedule_allow_cid); }}
                         onClose={popPage}
                         navGuardRef={navGuardRef}
@@ -1745,6 +1750,7 @@ export default function App() {
                         open
                         initialCurve={d.curve ?? null}
                         send={send}
+                        showToast={showToast}
                         onSaved={saved => { if (saved) setLastCreatedCurveId(saved.curve_cid); }}
                         onClose={popPage}
                         navGuardRef={navGuardRef}

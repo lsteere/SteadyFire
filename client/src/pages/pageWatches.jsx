@@ -11,12 +11,12 @@ import { useState, useEffect } from 'react';
 import { COMMANDS }          from '../../../shared/Shared.js';
 import Page            from '../parts/page.jsx';
 import CardWatch   from '../cards/cardWatch.jsx';
-import ModalConfirm    from '../parts/modalConfirm.jsx';
+import { useDeleteConfirm, ImpactList } from '../parts/editorFooter.jsx';
 import IssueCard       from '../parts/issueCard.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 import { watchFireMode } from '../utils/behavior.js';
 
-export default function WatchManagerPage({ open, onClose, send, devices, routines, initialWatches, onWatchesChange, onOpenWatchEdit }) {
+export default function WatchManagerPage({ open, onClose, send, devices, routines, initialWatches, onWatchesChange, onOpenWatchEdit, showToast }) {
 
     const { t } = useT();
     // Controlled over App's watch list: App loads it at startup and keeps it
@@ -32,15 +32,22 @@ export default function WatchManagerPage({ open, onClose, send, devices, routine
     const [listLoading, setListLoading] = useState(false);
     const [listError,   setListError]   = useState(null);
 
-    const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-    const [deleteImpacts,     setDeleteImpacts]     = useState({});
-    const [deleteTarget,      setDeleteTarget]      = useState(null);
-    const [deleteProbing,     setDeleteProbing]     = useState(false);
-
     function updateWatches(updater) {
         const next = typeof updater === 'function' ? updater(allWatches) : updater;
         onWatchesChange?.(next);
     }
+
+    const { requestDelete, confirmModal } = useDeleteConfirm({
+        send,
+        resolve: watch => ({ command: COMMANDS.WATCH_DELETE, idParams: { watch_cid: watch.watch_cid } }),
+        title:   t('watches.delete_title'),
+        onError: showToast,
+        onDeleted: watch => updateWatches(prev => prev.filter(w => w.watch_cid !== watch.watch_cid)),
+        renderImpacts: impacts => (
+            <ImpactList heading={t('watches.routines_wont_fire')}
+                        items={impacts.routines} keyOf={r => r.routine_cid} />
+        ),
+    });
 
     // Refresh from the server when the page mounts (each navigation here is a
     // fresh mount under NavViewport), in case watches changed server-side.
@@ -59,31 +66,6 @@ export default function WatchManagerPage({ open, onClose, send, devices, routine
         } finally {
             setListLoading(false);
         }
-    }
-
-    async function handleDeletePress(watch) {
-        if (deleteProbing) return;
-        setDeleteTarget(watch);
-        setDeleteProbing(true);
-        try {
-            const result = await send(COMMANDS.WATCH_DELETE, { watch_cid: watch.watch_cid, force: false });
-            setDeleteImpacts(result);
-            setDeleteConfirmOpen(true);
-        } catch {
-            setDeleteImpacts({ routines: [] });
-            setDeleteConfirmOpen(true);
-        } finally {
-            setDeleteProbing(false);
-        }
-    }
-
-    async function handleDeleteConfirm() {
-        setDeleteConfirmOpen(false);
-        try {
-            await send(COMMANDS.WATCH_DELETE, { watch_cid: deleteTarget.watch_cid, force: true });
-            updateWatches(prev => prev.filter(t => t.watch_cid !== deleteTarget.watch_cid));
-        } catch {}
-        setDeleteTarget(null);
     }
 
     function renderList() {
@@ -106,7 +88,7 @@ export default function WatchManagerPage({ open, onClose, send, devices, routine
                                 devices={devices}
                                 routines={routines}
                                 onOpenEdit={() => onOpenWatchEdit({ watch })}
-                                onDelete={cid => { const t = allWatches.find(x => x.watch_cid === cid); if (t) handleDeletePress(t); }}
+                                onDelete={cid => { const w = allWatches.find(x => x.watch_cid === cid); if (w) requestDelete(w); }}
                                 onUpdate={updated => updateWatches(prev => prev.map(t =>
                                     t.watch_cid === updated.watch_cid ? { ...updated, _key: t._key ?? updated.watch_cid } : t
                                 ))}
@@ -125,28 +107,7 @@ export default function WatchManagerPage({ open, onClose, send, devices, routine
                 {renderList()}
             </main>
 
-            <ModalConfirm
-                open={deleteConfirmOpen}
-                title={t('watches.delete_title')}
-                body={(() => {
-                    const impactStyle = { marginTop: 'var(--space-md)', fontSize: 'var(--font-size-md)', color: 'var(--text-muted)' };
-                    return (
-                        <>
-                            <p>{t('common.delete_q1')}<strong>{deleteTarget?.name}</strong>{t('common.delete_q2')}</p>
-                            {deleteImpacts.routines?.length > 0 && (
-                                <div style={impactStyle}>
-                                    <p><strong>{t('watches.routines_wont_fire')}</strong></p>
-                                    <ul>{deleteImpacts.routines.map(r => <li key={r.routine_cid}>{r.name}</li>)}</ul>
-                                </div>
-                            )}
-                        </>
-                    );
-                })()}
-                confirmLabel={t('common.delete')}
-                danger={true}
-                onConfirm={handleDeleteConfirm}
-                onCancel={() => { setDeleteConfirmOpen(false); setDeleteTarget(null); }}
-            />
+            {confirmModal}
         </Page>
     );
 }

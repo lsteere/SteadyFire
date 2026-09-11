@@ -513,6 +513,7 @@ export default function HomePage({
                 onModesChange={onModesChange}
                 onOpenModeEdit={onOpenModeEdit}
                 send={send}
+                showToast={showToast}
             />
         </Gate>
     );
