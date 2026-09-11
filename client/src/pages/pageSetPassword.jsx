@@ -39,7 +39,6 @@ export default function SetPasswordPage({ userId, inviteToken, send, onComplete 
                 ? { invite_token: inviteToken, new_password: password }
                 : { user_id: userId,           new_password: password };
             const result = await send(COMMANDS.USER_SET_PASSWORD, params);
-            localStorage.setItem('auto_token', result.token);
             onComplete(result.user, result.token);
         } catch (err) {
             setError(err.code ? tError(err) : (err.message || t('setpw.failed')));

@@ -92,8 +92,9 @@ const NotesPage            = lazyPage(() => import('./pages/pageNotes.jsx'));
 
 import { applyClusterStateToDevices } from './utils/clusterState.js';
 import { nodeCidOf, firstServiceEpFilter } from './utils/helpers.js';
-import { useNavStack, STACK_KEY } from './hooks/useNavStack.js';
-import { readCache, writeCache, clearCache, CACHE_PREFIX } from './utils/appCache.js';
+import { useNavStack } from './hooks/useNavStack.js';
+import { readCache, writeCache, clearCache, readConnectedBefore, markConnectedBefore } from './utils/appCache.js';
+import { loadString, saveString } from './utils/localPrefs.js';
 import { pageAllowed } from './utils/pageAccess.js';
 
 // Ceiling on how long the mode bar will show a switch as still working. The
@@ -106,7 +107,8 @@ export default function App() {
     // ---- Theme -------------------------------------------------------------
     // localStorage is a paint-optimization cache only — prevents flicker on
     // load before server settings arrive. Server settings are authoritative.
-    const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light');
+    // The effect below is its ONLY writer: every setTheme() reaches it.
+    const [theme, setTheme] = useState(() => loadString('theme', 'light'));
 
     useEffect(() => {
         const root = document.documentElement.style;
@@ -167,7 +169,7 @@ export default function App() {
             root.removeProperty('color-scheme');
         }
         // Keep localStorage in sync as a paint-optimization cache
-        localStorage.setItem('theme', theme);
+        saveString('theme', theme);
     }, [theme]);
 
     // ---- User account & settings -------------------------------------------
@@ -221,7 +223,7 @@ export default function App() {
         const patch = typeof keyOrPatch === 'string' ? { [keyOrPatch]: value } : keyOrPatch;
 
         setUser(prev => ({ ...prev, settings: { ...prev.settings, ...patch } }));
-        if ('theme' in patch) { setTheme(patch.theme); localStorage.setItem('theme', patch.theme); }
+        if ('theme' in patch) setTheme(patch.theme);
 
         try {
             const result = await send(COMMANDS.USER_UPDATE, {
@@ -230,7 +232,6 @@ export default function App() {
             });
             setUser(result.user);
             setTheme(result.user.settings.theme);
-            localStorage.setItem('theme', result.user.settings.theme);
         } catch {
             // Server update failed — local optimistic state remains acceptable
         }
@@ -327,7 +328,7 @@ export default function App() {
         pushPage: pushPageUnguarded,
         popPage,
         goHome,
-        applyRestoredStack,
+        restoreSavedStack,
         navGuardRef,
     } = useNavStack();
 
@@ -795,7 +796,7 @@ export default function App() {
 
     // Survives a PWA reload via sessionStorage so the reconnect branch fires
     // even after the page is killed and restored by the OS.
-    const hasConnectedBefore = useRef(sessionStorage.getItem(CACHE_PREFIX + 'hasConnectedBefore') === '1');
+    const hasConnectedBefore = useRef(readConnectedBefore());
 
     // Fires every authenticated data load. Called after USER_AUTH succeeds,
     // and after login or first-time password-set. Never called when there is
@@ -849,8 +850,7 @@ export default function App() {
         // before the reconcile below: hasConnectedBefore survives a sign-out
         // reload via sessionStorage, but that must not drive an unauthenticated
         // USER_AUTH / data load.
-        const storedToken = localStorage.getItem('auto_token');
-        if (!storedToken) {
+        if (!hasToken()) {
             setNeedsLogin(true);
             return;
         }
@@ -858,7 +858,7 @@ export default function App() {
         const firstConnect = !hasConnectedBefore.current;
         if (firstConnect) {
             hasConnectedBefore.current = true;
-            sessionStorage.setItem(CACHE_PREFIX + 'hasConnectedBefore', '1');
+            markConnectedBefore();
         }
 
         // Reconcile the FULL server state on every (re)connect — not just on the
@@ -875,7 +875,6 @@ export default function App() {
                 setAiAgent(!!result.ai_agent);
                 setSiteTimezone(result.timezone ?? null);
                 setTheme(result.user.settings.theme);
-                localStorage.setItem('theme', result.user.settings.theme);
                 loadAuthenticatedData(result.user);
             })
             .catch(() => {
@@ -887,17 +886,11 @@ export default function App() {
         // must preserve the user's current navigation.
         if (firstConnect && !restoredOnceRef.current) {
             restoredOnceRef.current = true;
-            const saved = (() => {
-                try { return JSON.parse(sessionStorage.getItem(STACK_KEY)); }
-                catch { return null; }
-            })();
-            if (Array.isArray(saved) && saved.length > 1 && saved[0]?.page === 'favorites') {
-                applyRestoredStack(saved);
-            }
+            restoreSavedStack();
         }
     }
 
-    const { send, setToken } = useWebSocket({
+    const { send, setToken, hasToken } = useWebSocket({
         onConnected,
         onDisconnected: () => setConnected(false),
         onEvent: handleEvent,
@@ -938,7 +931,6 @@ export default function App() {
         setSiteTimezone(timezone ?? null);
         setNeedsLogin(false);
         setTheme(loggedInUser.settings.theme);
-        localStorage.setItem('theme', loggedInUser.settings.theme);
         loadAuthenticatedData(loggedInUser);
     }
 
@@ -965,7 +957,6 @@ export default function App() {
         setInviteToken(null);
         inviteTokenRef.current = null;
         setTheme(loggedInUser.settings.theme);
-        localStorage.setItem('theme', loggedInUser.settings.theme);
         loadAuthenticatedData(loggedInUser);
     }
 

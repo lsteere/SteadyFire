@@ -28,6 +28,11 @@
 import { useEffect, useRef, useCallback } from 'react';
 import CONFIG from '../config.js';
 import { refusalMessage } from '../../../shared/Shared.js';
+import { loadString, saveString, removeKey } from '../utils/localPrefs.js';
+
+// The session token. This hook is its only reader and writer — App asks
+// hasToken() rather than reading storage itself.
+const TOKEN_KEY = 'auto_token';
 
 // Connect to the same origin the PWA was served from, so the socket always
 // follows wherever the server is reachable — no baked-in port to drift when
@@ -61,7 +66,7 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
     const msgIdRef   = useRef(0);
     const pendingRef = useRef(new Map()); // id -> { resolve, reject, timer }
     const queueRef   = useRef([]);        // sends made before the socket is open
-    const tokenRef   = useRef(localStorage.getItem('auto_token') ?? null);
+    const tokenRef   = useRef(loadString(TOKEN_KEY, null));
 
     // Keep callbacks current without re-running the connection effect.
     const cbRef = useRef({ onConnected, onDisconnected, onEvent, onStatus, onRefusal });
@@ -375,11 +380,15 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
     function setToken(token) {
         tokenRef.current = token;
         if (token) {
-            localStorage.setItem('auto_token', token);
+            saveString(TOKEN_KEY, token);
         } else {
-            localStorage.removeItem('auto_token');
+            removeKey(TOKEN_KEY);
         }
     }
 
-    return { send, setToken };
+    function hasToken() {
+        return !!tokenRef.current;
+    }
+
+    return { send, setToken, hasToken };
 }

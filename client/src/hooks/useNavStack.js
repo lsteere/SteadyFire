@@ -29,15 +29,34 @@
 //   pushPage(desc)    — push a new page (+ a history entry)
 //   popPage()         — go back one page (via history.back → popstate)
 //   goHome()          — collapse the whole stack back to the root in one step
-//   applyRestoredStack(stack) — restore a saved stack (rebuilds history entries)
+//   restoreSavedStack() — re-apply the stack saved before a reload (rebuilds history entries)
 //   navGuardRef       — a page sets .current to a fn returning false to block back
 //   pageStackRef      — live ref to the stack (for callers that read it in events)
 
 import { useState, useRef, useEffect } from 'react';
 
-export const STACK_KEY = 'auto_page_stack';
+const STACK_KEY  = 'auto_page_stack';
 const ROOT_PAGE  = 'favorites';
 const rootStack  = () => [{ page: ROOT_PAGE }];
+
+// The saved stack, or null when there is none worth restoring. Every storage
+// touch here is guarded: storage can be full, or denied outright (then even
+// reading `sessionStorage` throws), and a stack that cannot persist only means
+// a reload lands on the root page.
+function _readSavedStack() {
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(STACK_KEY));
+        if (Array.isArray(saved) && saved.length > 1 && saved[0]?.page === ROOT_PAGE) return saved;
+    } catch { /* ignore */ }
+    return null;
+}
+
+function _saveStack(stack) {
+    try {
+        if (stack.length > 1) sessionStorage.setItem(STACK_KEY, JSON.stringify(stack));
+        else                  sessionStorage.removeItem(STACK_KEY);
+    } catch { /* ignore */ }
+}
 
 // Runaway backstop only — collapse-on-revisit keeps normal use far below this.
 const MAX_STACK  = 50;
@@ -57,15 +76,7 @@ export function useNavStack() {
     // Initialized eagerly from sessionStorage so a full page reload (PWA restart,
     // service worker refresh) never shows a flash of the root page before the
     // WebSocket connects and the saved stack is restored.
-    const [pageStack, setPageStack] = useState(() => {
-        try {
-            const saved = JSON.parse(sessionStorage.getItem(STACK_KEY));
-            if (Array.isArray(saved) && saved.length > 1 && saved[0]?.page === ROOT_PAGE) {
-                return saved;
-            }
-        } catch { /* ignore */ }
-        return rootStack();
-    });
+    const [pageStack, setPageStack] = useState(() => _readSavedStack() ?? rootStack());
     const pageStackRef = useRef(pageStack);
     useEffect(() => { pageStackRef.current = pageStack; }, [pageStack]);
 
@@ -125,7 +136,7 @@ export function useNavStack() {
         if (navGuardRef.current && !navGuardRef.current(goHome)) return;
         history.go(-depth);
         setPageStack(rootStack());
-        sessionStorage.removeItem(STACK_KEY);
+        _saveStack(rootStack());
     }
 
     // The stack restores each page's scroll itself (navViewport.jsx hands the
@@ -174,12 +185,11 @@ export function useNavStack() {
     }, []);
 
     // Persist the current stack so browser refresh restores where the user was.
-    useEffect(() => {
-        if (pageStack.length > 1) sessionStorage.setItem(STACK_KEY, JSON.stringify(pageStack));
-        else                      sessionStorage.removeItem(STACK_KEY);
-    }, [pageStack]);
+    useEffect(() => { _saveStack(pageStack); }, [pageStack]);
 
-    function applyRestoredStack(stack) {
+    function restoreSavedStack() {
+        const stack = _readSavedStack();
+        if (!stack) return;
         for (let i = 1; i < stack.length; i++) {
             history.pushState({ depth: i }, '');
         }
@@ -192,7 +202,7 @@ export function useNavStack() {
         pushPage,
         popPage,
         goHome,
-        applyRestoredStack,
+        restoreSavedStack,
         navGuardRef,
         pageStackRef,
     };

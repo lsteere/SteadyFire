@@ -32,6 +32,7 @@ import SubsystemStatusStrip    from '../parts/subsystemStatusStrip.jsx';
 import { appliedAdapter, isAdapterDirty, isAdapterActive } from '../parts/bluetoothAdapter.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }                from '../context/I18nContext.jsx';
+import { loadString, saveString } from '../utils/localPrefs.js';
 import { NAME as BRAND, REPO, SUDOERS_FILE } from '../../../shared/Brand.js';
 
 // The IANA zone list, built once on first use. ~400 entries and constant for
@@ -405,7 +406,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
     // TTS test
     const [ttsTestText,   setTtsTestText]   = useState(() =>
-        localStorage.getItem('tts_test_phrase') ?? `${BRAND} notification system is working.`
+        loadString('tts_test_phrase', `${BRAND} notification system is working.`)
     );
     const [ttsTestStatus, setTtsTestStatus] = useState(null); // null | 'sending' | 'ok' | 'error'
     const [ttsTestError,  setTtsTestError]  = useState(null);
@@ -1697,7 +1698,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                             onChange={e => {
                                 setTtsTestText(e.target.value);
                                 setTtsTestStatus(null);
-                                localStorage.setItem('tts_test_phrase', e.target.value);
+                                saveString('tts_test_phrase', e.target.value);
                             }}
                             className="w-full"
                         />

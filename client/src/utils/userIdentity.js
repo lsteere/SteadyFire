@@ -16,17 +16,21 @@
 // getStoredEmail() and storeEmail() went with the migration and are gone; if
 // email identity ever comes back it comes back with its own reader and writer.
 
+import { loadString, removeKey } from './localPrefs.js';
+
 const EMAIL_KEY   = 'user_email';
 const LEGACY_KEY  = 'user_id';
 
 // One-time migration: clear the old UUID key if a user_email isn't present yet.
-if (!localStorage.getItem(EMAIL_KEY) && localStorage.getItem(LEGACY_KEY)) {
-    localStorage.removeItem(LEGACY_KEY);
+// Runs at IMPORT time, so it must go through localPrefs' guarded reads: a throw
+// here would stop the app before React mounts — a blank page, not a crash screen.
+if (!loadString(EMAIL_KEY) && loadString(LEGACY_KEY)) {
+    removeKey(LEGACY_KEY);
 }
 
 /**
  * Clear the stored email (sign out).
  */
 export function clearEmail() {
-    localStorage.removeItem(EMAIL_KEY);
+    removeKey(EMAIL_KEY);
 }

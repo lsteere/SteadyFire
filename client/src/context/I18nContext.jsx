@@ -30,6 +30,7 @@ import { createContext, useContext, useState, useCallback } from 'react';
 import en from '../i18n/en.json';
 import es from '../i18n/es.json';
 import { NAME, PREFIX } from '../../../shared/Brand.js';
+import { loadString, saveString } from '../utils/localPrefs.js';
 
 // Tokens every string may use without its call site passing anything. The
 // strings that mention the product name or the install path are scattered
@@ -50,8 +51,10 @@ export const LANGUAGES = [
 
 const I18nContext = createContext(null);
 
+// Guarded read: this provider sits OUTSIDE the ErrorBoundary (so the crash
+// screen can be translated), so a throw here is a blank page.
 function detectInitialLang() {
-    const saved = localStorage.getItem('lang');
+    const saved = loadString('lang');
     if (saved && DICTIONARIES[saved]) return saved;
     const browser = (navigator.language || 'en').split('-')[0];
     return DICTIONARIES[browser] ? browser : 'en';
@@ -85,7 +88,7 @@ export function I18nProvider({ children }) {
 
     const changeLang = useCallback((code) => {
         if (!DICTIONARIES[code]) return;
-        localStorage.setItem('lang', code);
+        saveString('lang', code);
         setLang(code);
     }, []);
 

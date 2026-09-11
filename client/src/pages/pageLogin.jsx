@@ -12,10 +12,11 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { useT } from '../context/I18nContext.jsx';
 import PasswordInput from '../parts/passwordInput.jsx';
 import { NAME as BRAND } from '../../../shared/Brand.js';
+import { loadString, saveString } from '../utils/localPrefs.js';
 
 export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
     const { t, tError, lang, changeLang, LANGUAGES } = useT();
-    const [email,        setEmail]        = useState(() => localStorage.getItem('auto_email') ?? '');
+    const [email,        setEmail]        = useState(() => loadString('auto_email'));
     const [password,     setPassword]     = useState('');
     const [error,        setError]        = useState('');
     const [loading,      setLoading]      = useState(false);
@@ -49,7 +50,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
             if (result.needs_password_setup) {
                 onNeedsPasswordSetup(result.user_id);
             } else {
-                localStorage.setItem('auto_email', trimmedEmail);
+                saveString('auto_email', trimmedEmail);
                 onLogin(result.user, result.token, result.ai_agent, result.timezone);
             }
         } catch (err) {

@@ -19,6 +19,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import jsQR from 'jsqr';
 import { extractSetupCode } from '../utils/helpers.js';
+import { loadString, saveString } from '../utils/localPrefs.js';
 
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useTouchScrollContain } from '../hooks/useTouchScrollContain.js';
@@ -154,7 +155,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                 setMultipleCams(rear.length > 1);
 
                 // Restore previously preferred camera
-                const savedId  = localStorage.getItem('preferred_camera_id');
+                const savedId  = loadString('preferred_camera_id');
                 const savedIdx = savedId ? rear.findIndex(c => c.deviceId === savedId) : -1;
                 camIndexRef.current = savedIdx !== -1 ? savedIdx : 0;
             }
@@ -289,7 +290,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         stopScanner();
         // Persist camera preference
         const deviceId = camerasRef.current[camIndexRef.current]?.deviceId;
-        if (deviceId) localStorage.setItem('preferred_camera_id', deviceId);
+        if (deviceId) saveString('preferred_camera_id', deviceId);
         camerasRef.current = [];
         camIndexRef.current = 0;
         setCommissioned(false);

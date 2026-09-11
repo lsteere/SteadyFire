@@ -8,31 +8,33 @@
 // from before the socket has said anything. Lives beside App rather than inside
 // it because the version wipe below has to happen at IMPORT time, before any
 // state initializer reads a value the new build cannot parse.
+//
+// Every storage touch here is guarded. Storage can be full, or denied outright
+// (then even reading `localStorage` throws) — and at import time a throw stops
+// the app before React mounts: a blank page, not the crash screen.
 // ============================================================================
 
-// ⚠ CACHE_PREFIX IS EXPORTED FOR ONE READER. App keeps the session-scoped
-// hasConnectedBefore flag in sessionStorage under this same prefix, so that
-// clearCache() below sweeps it on sign-out; the prefix itself is still defined
-// only here.
-export const CACHE_PREFIX = 'auto_cache_';
-const CACHE_VERSION    = '2';
+const CACHE_PREFIX      = 'auto_cache_';
+const CACHE_VERSION     = '2';
 const CACHE_VERSION_KEY = CACHE_PREFIX + 'version';
+const CONNECTED_KEY     = CACHE_PREFIX + 'hasConnectedBefore';
 
 // Wipe the cache if a schema-incompatible build is loaded. Anything cached
 // under the previous version is unreadable to the new code, so drop it once.
 // ★ Bump it too when a cached key is RETIRED: nothing else ever deletes a key
 // the code has stopped writing (2 — the old `endpoints` list).
-if (localStorage.getItem(CACHE_VERSION_KEY) !== CACHE_VERSION) {
-    clearCache();
-    localStorage.setItem(CACHE_VERSION_KEY, CACHE_VERSION);
-}
+try {
+    if (localStorage.getItem(CACHE_VERSION_KEY) !== CACHE_VERSION) {
+        clearCache();
+        localStorage.setItem(CACHE_VERSION_KEY, CACHE_VERSION);
+    }
+} catch { /* no storage: nothing cached to be stale */ }
 
 // The app cache is backed by localStorage (not sessionStorage) so it survives a
 // full browser restart / PWA relaunch — otherwise the signed-in `user` is lost
 // on restart and, while offline, the app can't re-auth to recover it, so every
-// user-scoped view (notes, favorites, …) renders empty. Session-scoped state
-// that must reset each launch (hasConnectedBefore, the nav stack) uses
-// sessionStorage directly and is intentionally NOT routed through here.
+// user-scoped view (notes, favorites, …) renders empty. The nav stack, which
+// must reset each launch, lives in sessionStorage under useNavStack instead.
 export function readCache(key, fallback) {
     try {
         const raw = localStorage.getItem(CACHE_PREFIX + key);
@@ -42,14 +44,27 @@ export function readCache(key, fallback) {
 export function writeCache(key, value) {
     try { localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(value)); } catch {}
 }
+
+// Whether this browser session has connected before — App's test for a
+// reconnect versus a first connect. SESSION-scoped (it must reset each launch),
+// but kept under CACHE_PREFIX so that clearCache() sweeps it on sign-out.
+export function readConnectedBefore() {
+    try { return sessionStorage.getItem(CONNECTED_KEY) === '1'; } catch { return false; }
+}
+export function markConnectedBefore() {
+    try { sessionStorage.setItem(CONNECTED_KEY, '1'); } catch {}
+}
+
 // Drop every cached value (device data, user, hasConnectedBefore, …). Used on a
 // schema-version bump and on sign-out. Clears both stores: the cache proper
-// lives in localStorage, but the session-scoped hasConnectedBefore flag shares
-// CACHE_PREFIX in sessionStorage and must be wiped on sign-out too.
+// lives in localStorage, the hasConnectedBefore flag in sessionStorage.
 export function clearCache() {
-    for (const store of [localStorage, sessionStorage]) {
-        for (const k of Object.keys(store)) {
-            if (k.startsWith(CACHE_PREFIX)) store.removeItem(k);
-        }
+    try { _sweep(localStorage); }   catch { /* unavailable: nothing to clear */ }
+    try { _sweep(sessionStorage); } catch { /* likewise */ }
+}
+
+function _sweep(store) {
+    for (const k of Object.keys(store)) {
+        if (k.startsWith(CACHE_PREFIX)) store.removeItem(k);
     }
 }

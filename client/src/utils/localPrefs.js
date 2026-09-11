@@ -52,6 +52,13 @@ export function saveString(key, value) {
     } catch { /* ignore */ }
 }
 
+// ── Removal (any key) ────────────────────────────────────────────────────────
+export function removeKey(key) {
+    try {
+        localStorage.removeItem(key);
+    } catch { /* ignore */ }
+}
+
 // ── Collapse state ({ [id]: true }; absence = expanded) ───────────────────────
 // A map of the ids the user has collapsed. Holds only collapsed entries, so an
 // absent id reads as expanded.
