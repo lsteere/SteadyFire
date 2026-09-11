@@ -1,19 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (C) 2026 Larry Steere */
 
+/* The tabs are the global .tab / .tab-active. Only the STRIP is local: the
+   page .tab-bar is sticky and paints --bg, which would band across the modal's
+   --surface. Here the tabs fill the strip and centre their label — `button`
+   rather than a class, so this outranks .tab's own alignment. */
 .tabBar { display: flex; border-bottom: 1px solid var(--border); }
-
-.tab {
-    flex: 1;
-    padding: var(--space-md);
-    text-align: center;
-    cursor: pointer;
-    color: var(--text-muted);
-    border-bottom: 2px solid transparent;
-    transition: color var(--t), border-color var(--t);
-}
-
-.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tabBar > button { flex: 1; align-items: center; }
 
 .tabPanel        { display: none; flex-direction: column; gap: var(--space-md); }
 .tabPanel.active { display: flex; }

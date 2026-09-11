@@ -336,17 +336,19 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                 {/* Tab bar — hidden when only one entry path applies (e.g. no
                     camera, or a PIN-only targeted add). */}
                 {!commissioned && tabList.length > 1 && (
-                    <div className={styles.tabBar}>
+                    <div className={styles.tabBar} role="tablist">
                         {tabList.map(tab => (
-                            <div
+                            <button
                                 key={tab}
-                                className={`${styles.tab} ${activeTab === tab ? ' ' + styles.active : ''}`}
+                                role="tab"
+                                aria-selected={activeTab === tab}
+                                className={`tab${activeTab === tab ? ' tab-active' : ''}`}
                                 onClick={() => !busy && switchTab(tab)}
                             >
                                 {tab === 'scan'   ? t('commission.tab_scan')
                                     : tab === 'pin' ? t('commission.tab_pin')
                                         : t('commission.tab_manual')}
-                            </div>
+                            </button>
                         ))}
                     </div>
                 )}

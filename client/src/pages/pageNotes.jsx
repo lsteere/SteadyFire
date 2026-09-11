@@ -427,16 +427,16 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
         >
             {showAi && <NotesChat send={send} connected={connected} user={user} flagCount={flagCount} />}
 
-            <div className={styles.viewTabs}>
+            <div className="tab-bar">
                 <button
-                    className={`${styles.tab}${view === 'current' ? ' tab-active' : ''}`}
+                    className={`tab${view === 'current' ? ' tab-active' : ''}`}
                     onClick={() => setView('current')}
                 >{t('notes.tab_current')}</button>
                 <button
-                    className={`${styles.tab}${view === 'archived' ? ' tab-active' : ''}`}
+                    className={`tab${view === 'archived' ? ' tab-active' : ''}`}
                     onClick={() => setView('archived')}
                 >{t('notes.tab_archived')}</button>
-                <div className={styles.tabActions}>
+                <div className="row-actions ml-auto px-md">
                     {view === 'current' ? (
                         <FilterButton
                             count={filters.length}

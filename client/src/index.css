@@ -3304,11 +3304,13 @@ textarea:focus { border-color: var(--accent); }
 }
 
 /* ── Tab strip — a horizontally-scrollable row of tab buttons, sticky to the
-   top of its scroll container. Four pages draw the same strip (Devices,
-   Routines, Device Catalog, Schedules) and Service Detail reuses .tab/.tab-name
-   for its sibling-service strip, so the strip lives here rather than in any one
-   page's module. Compose: .tab-bar > button.tab (+ .tab-lg for section-header
-   type, + .tab-active on the current one). ── */
+   top of its scroll container. Five pages draw the same strip (Devices,
+   Routines, Device Catalog, Schedules, Notes), and Service Detail's
+   sibling-service strip and the commissioning modal reuse .tab inside strips
+   of their own, so it lives here rather than in any one page's module.
+   Compose: .tab-bar > button.tab (+ .tab-lg for section-header type,
+   + .tab-active on the current one). ⚠ Never redeclare .tab in a module: two
+   did, and each copy drifted from this one on its own. ── */
 .tab-bar {
     display: flex;
     overflow-x: auto;
@@ -3354,17 +3356,19 @@ textarea:focus { border-color: var(--accent); }
 }
 
 /* Before .tab-active so the active tab keeps its accent while hovered — the
-   two selectors tie on specificity and source order breaks it. */
+   two tie on specificity (only because .tab-active is doubled, below) and
+   source order breaks the tie. */
 .tab:hover {
     color: var(--text);
 }
 
 /* ── Active tab — accent colour/underline/weight applied to the selected tab
-   button. Doubled selector: a CSS module can still define its own `.tab` base
-   (pageNotes does), and those chunks load AFTER this stylesheet, so at equal
-   single-class specificity the base would win the tie on source order and the
-   current tab would render muted with no underline. Doubling lifts this
-   modifier above any single-class base, whatever the load order. ── */
+   button. ★ The doubled selector is load-bearing: .tab:hover is a class plus
+   a pseudo-class, so a single .tab-active would LOSE to it and the current tab
+   would go grey under the pointer — on a phone, right after every tap, since a
+   tap leaves :hover asserted. Doubled, the two tie and this rule, declared
+   last, wins. (It was once explained as outranking pageNotes' own .tab; that
+   copy is gone, this reason is not.) ── */
 .tab-active.tab-active {
     color: var(--accent);
     border-bottom-color: var(--accent);

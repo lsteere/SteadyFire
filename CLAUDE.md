@@ -471,7 +471,7 @@ test/
 
 - **Client duplication sweep** (started 2026-09-10). The client-side sibling of
   the server audit above, same diagnosis: one truth written in N places. Two
-  passes over `client/src` — code, then CSS. **17 findings; 2 done, 15 open.**
+  passes over `client/src` — code, then CSS. **17 findings; 3 done, 14 open.**
   ★★ Three carry a LIVE DEFECT rather than mere repetition, and in each case one
   copy was fixed and its siblings were not — read the finding before touching the
   code it names.
@@ -497,6 +497,13 @@ test/
   Properties page's `primary_attrs` merge was dead (nothing there renders them)
   and was the only reason App deferred restoring a stack holding Properties.
   `CACHE_VERSION` went to 2, because nothing else deletes a retired cache key.
+  ✅ **F14, tab styles, three vocabularies → one.** `pageNotes` and
+  `modalCommission` each redeclared `.tab` in their module; both now use the
+  global `.tab`/`.tab-active`, and Notes' strip is the shared sticky `.tab-bar`.
+  The modal keeps a local STRIP only (`.tab-bar` paints `--bg` over the modal's
+  `--surface`). ★★ `.tab-active.tab-active` STAYS DOUBLED — it ties
+  `.tab:hover` (class + pseudo-class), which is what keeps the current tab
+  accented under a tap's sticky hover. Its old comment blamed pageNotes' copy.
   ★ Verified NON-findings, so they are not re-swept: the CSS token layer is
   intact (zero raw colours outside `:root` in all 18 stylesheets — the leak is
   201 inline `style={{…}}` in JSX instead); a dead-CSS-class scan cannot work

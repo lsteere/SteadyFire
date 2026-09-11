@@ -2,33 +2,7 @@
 /* Copyright (C) 2026 Larry Steere */
 
 /* Card delete/archive backdrops → global .swipe-action-bg--delete/--archive */
-
-/* Current ⇄ Archived view toggle (mirrors the .tab pattern used elsewhere). */
-.viewTabs {
-    display: flex;
-    align-items: center;
-    gap: var(--space-xs);
-    padding: var(--space-sm) var(--space-md);
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-}
-
-/* Right-aligned action area on the tab line (Filter on Current, Sort on Archived). */
-.tabActions {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-}
-
-.tab {
-    padding: var(--space-sm) var(--space-md);
-    background: none;
-    border: none;
-    border-bottom: 2px solid transparent;
-    cursor: pointer;
-    font-size: var(--font-size-md);
-    color: var(--text-muted);
-}
+/* Current ⇄ Archived view toggle → global .tab-bar / .tab */
 
 /* Thin notice shown under the AI card while header filters are active. */
 .filterNotice {
