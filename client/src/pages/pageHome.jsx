@@ -22,7 +22,7 @@ import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
 import { useSubscribeNotificationEvents } from '../context/NotificationEventsContext.js';
 import { useUser } from '../context/UserContext.js';
 import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
-import { useDragReorder2D } from '../hooks/useDragReorder2D.js';
+import { useDragReorder } from '../hooks/useDragReorder.js';
 import ModeBar from '../parts/modeBar.jsx';
 import TileBar from '../parts/tileBar.jsx';
 import SubsystemStatusStrip from '../parts/subsystemStatusStrip.jsx';
@@ -282,7 +282,7 @@ export default function HomePage({
     // Routines reorder inside TileBar (it owns the tile drag); only the device
     // cards need a hook here.
 
-    const devicesDrag = useDragReorder2D('fav-device-row', (from, to) => {
+    const devicesDrag = useDragReorder('fav-device-row', (from, to) => {
         setOrderedFavDevices(prev => {
             const next = reorder(prev, from, to);
             orderedFavDevicesRef.current = next;
@@ -292,7 +292,7 @@ export default function HomePage({
     });
 
     // Drag handle node — the only draggable target on a favourite card. Long-press
-    // (handled by useDragReorder2D) on the icon activates reorder. Passed into the
+    // (handled by useDragReorder) on the icon activates reorder. Passed into the
     // card content components so they can place it (next to Run / upper-right).
     function renderDragHandle(drag, index) {
         return (

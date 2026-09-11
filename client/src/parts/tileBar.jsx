@@ -31,7 +31,7 @@
 //                  rest dim to say they are not it. Off for bars whose tiles are
 //                  momentary — a dim icon there would just read as broken.
 //   items          [{ key, label, iconUrl, glyph, active, changing, off }]
-//   dragKey        data-attribute name for useDragReorder2D (unique per bar)
+//   dragKey        data-attribute name for useDragReorder (unique per bar)
 //   onReorder      (nextItems) => void — fired with the whole reordered array
 //   onPress        (item) => void — long-press, normal mode only
 //   onOpenEditor   (item) => void — tap, edit mode only
@@ -43,7 +43,7 @@
 //   trailing       (editMode) => JSX — extra buttons above the pencil
 
 import { useState, useEffect } from 'react';
-import { useDragReorder2D } from '../hooks/useDragReorder2D.js';
+import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useLongPress }     from '../hooks/useLongPress.js';
 import { EditIcon, SaveIcon } from '../utils/Icons.jsx';
 import Gate     from './gate.jsx';
@@ -104,7 +104,7 @@ export default function TileBar({
     // Drag-reorder (edit mode only). Long-press a tile to lift it, then drag; a
     // quick swipe just scrolls the strip so off-screen tiles stay reachable, and
     // a plain tap opens the editor.
-    const dnd = useDragReorder2D(dragKey, (from, to) => {
+    const dnd = useDragReorder(dragKey, (from, to) => {
         setOrdered(prev => {
             const next = [...prev];
             const [moved] = next.splice(from, 1);

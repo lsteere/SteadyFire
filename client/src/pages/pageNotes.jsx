@@ -18,7 +18,7 @@
 // append-only thread. Posting a message wakes the agent.
 
 import { useState, useEffect, useRef } from 'react';
-import { useDragReorder2D }   from '../hooks/useDragReorder2D.js';
+import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
 import { COMMANDS, userCan, CAP } from '../../../shared/Shared.js';
 import {
@@ -116,7 +116,7 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
 
     // Whole-card drag-reorder across the 2D card grid. Reorders the visible list
     // and renumbers `sort` (the field visibleCards orders by, which syncs).
-    const cardDnd = useDragReorder2D('note-card', (from, to) => reorderCards(from, to));
+    const cardDnd = useDragReorder('note-card', (from, to) => reorderCards(from, to));
 
     // ── Sync ────────────────────────────────────────────────────────────────
     // Debounced after edits; immediate on open / reconnect. Degrades to pure

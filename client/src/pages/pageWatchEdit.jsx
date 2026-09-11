@@ -46,7 +46,7 @@ import { qualifyLabel } from '../utils/labels.js';
 import { nodeCidOf, newKey } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
-import { useDragReorder2D }  from '../hooks/useDragReorder2D.js';
+import { useDragReorder }  from '../hooks/useDragReorder.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel } from '../parts/deviceComponents.jsx';
 import Page                from '../parts/page.jsx';
@@ -975,7 +975,7 @@ export default function WatchEditPage({
     const selectedGroupAttrCategory = groupAttrs.find(a => a.attribute_cid === pickerAttrCid)?.value_category ?? 'discrete';
 
     // ── Drag reorder ─────────────────────────────────────────────────────────
-    const { onPointerDown: onSourceDragDown, onPointerMove: onSourceDragMove, onPointerUp: onSourceDragUp, onPointerCancel: onSourceDragCancel, getRowStyle: getSourceRowStyle } = useDragReorder2D(
+    const { onPointerDown: onSourceDragDown, onPointerMove: onSourceDragMove, onPointerUp: onSourceDragUp, onPointerCancel: onSourceDragCancel, getRowStyle: getSourceRowStyle } = useDragReorder(
         'source-row',
         (from, to) => {
             const arr = [...editSources];
