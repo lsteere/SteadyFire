@@ -287,10 +287,9 @@ export default function App() {
     // The severity matrix. Cached like the rest of the domain data so a reload
     // paints correctly before the socket answers — without it every card would
     // resolve to level 0 for a beat and briefly look healthy.
-    // ids of the most recently created routine/watch/mode, so a picker can
-    // auto-link them on return from the corresponding editor.
+    // ids of the most recently created routine/mode/schedule/curve, so a picker
+    // can auto-link them on return from the corresponding editor.
     const [lastCreatedRoutineId, setLastCreatedRoutineId] = useState(null);
-    const [lastCreatedWatchId, setLastCreatedWatchId] = useState(null);
     const [lastCreatedModeId,    setLastCreatedModeId]    = useState(null);
     const [lastCreatedScheduleId, setLastCreatedScheduleId] = useState(null);
     const [lastCreatedCurveId, setLastCreatedCurveId] = useState(null);
@@ -359,10 +358,9 @@ export default function App() {
     });
 
     // Upsert a saved watch (watch) into the list so other surfaces stay in sync.
-    // A brand-new watch also arms the routine editor's "＋ New watch…" return.
     const upsertWatch = (saved) => setWatches(prev => {
         const i = prev.findIndex(t => t.watch_cid === saved.watch_cid);
-        if (i === -1) { setLastCreatedWatchId(saved.watch_cid); return [...prev, saved]; }
+        if (i === -1) return [...prev, saved];
         const next = [...prev];
         next[i] = { ...next[i], ...saved };
         return next;
@@ -1573,16 +1571,12 @@ export default function App() {
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
                         onSaved={upsertRoutine}
-                        onWatchesChange={setWatches}
                         onClose={popPage}
                         onDeleted={removeRoutine}
                         navGuardRef={navGuardRef}
                         hideWatches={d.hideWatches ?? false}
                         presetTarget={d.presetTarget ?? null}
                         active={active}
-                        onCreateWatch={() => openWatchEdit()}
-                        newWatchId={lastCreatedWatchId}
-                        onConsumeNewWatch={() => setLastCreatedWatchId(null)}
                         onOpenWatchEdit={openWatchEdit}
                         onOpenModeEdit={openModeEdit}
                         onOpenRoutineEdit={openRoutineEdit}
