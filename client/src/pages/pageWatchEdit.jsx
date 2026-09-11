@@ -767,7 +767,7 @@ export default function WatchEditPage({
             // deliberately omits `enabled`, so the existing flag on `s` survives.
             return list.map((s, i) => i === sourceForm.index ? { ...s, ...built } : s);
         }
-        return [...list, { ...built, enabled: 1, evaluation_order: list.length + 1, _key: nextSourceKey() }];
+        return [...list, { ...built, enabled: 1, _key: nextSourceKey() }];
     }
 
     function saveSourceForm() {
@@ -788,9 +788,7 @@ export default function WatchEditPage({
     }
 
     function deleteSource(index) {
-        const remaining = editSources.filter((_, i) => i !== index)
-            .map((s, i) => ({ ...s, evaluation_order: i + 1 }));
-        setEditSources(remaining);
+        setEditSources(editSources.filter((_, i) => i !== index));
         setPendingSourceDeleteIdx(null);
     }
 
@@ -919,8 +917,7 @@ export default function WatchEditPage({
             max_repeats:                source.max_repeats ?? null,
             enabled:                    1,
         }));
-        setEditSources(editSources.flatMap((s, i) => i === index ? individuals : [s])
-            .map((s, i) => ({ ...s, evaluation_order: i + 1 })));
+        setEditSources(editSources.flatMap((s, i) => i === index ? individuals : [s]));
         setSourceForm(null);
         setClosingSourceIndex(null);
         resetPickers();
@@ -984,7 +981,7 @@ export default function WatchEditPage({
             const arr = [...editSources];
             const [item] = arr.splice(from, 1);
             arr.splice(to, 0, item);
-            setEditSources(arr.map((s, i) => ({ ...s, evaluation_order: i + 1 })));
+            setEditSources(arr);
         }
     );
 
@@ -1501,7 +1498,7 @@ export default function WatchEditPage({
                                                     onClick={() => {
                                                         if (isEditing) { cancelSourceForm(); }
                                                         else if (!sourceForm) { setClosingSourceIndex(null); openEditSourceForm(index); }
-                                                    }}>{source.evaluation_order}: {sourceIcon(source)}{sourceSummary(source)}{source.fire_mode === 'hold' ? ` ${t('watchedit.stays_badge', { dur: formatDurationHMS(Math.floor(source.hold_duration_seconds || 0)) })}` : ''}</span>
+                                                    }}>{index + 1}: {sourceIcon(source)}{sourceSummary(source)}{source.fire_mode === 'hold' ? ` ${t('watchedit.stays_badge', { dur: formatDurationHMS(Math.floor(source.hold_duration_seconds || 0)) })}` : ''}</span>
                                                 <div className="row-actions">
                                                     {editSources.length > 1 && !sourceForm && (
                                                         <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')}

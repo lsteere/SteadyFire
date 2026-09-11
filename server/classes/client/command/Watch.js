@@ -193,7 +193,11 @@ export function watchHandlers(app) {
     // A source may carry its own run-list (`actions`) — the Do grid per-row
     // Run — stored in `action` with owner_cid = source_cid (overrides the watch
     // default at fire time). Shared by CREATE and UPDATE.
-    async function insertSources(tx, watch_cid, sources, now) {
+    //
+    // `positions` (source → evaluation_order) is for a caller inserting only
+    // PART of the saved list — UPDATE keeps some event rows in place — so the
+    // order is the source's place in the whole list, not in this slice.
+    async function insertSources(tx, watch_cid, sources, now, positions = null) {
         for (let i = 0; i < (sources?.length ?? 0); i++) {
             const s          = sources[i];
             const source_cid = buildCid(ENTITY.WATCH_SOURCE);
@@ -228,7 +232,7 @@ export function watchHandlers(app) {
                     s.target_type ?? (isSchedule ? 'moment' : 'cluster'),
                     isSchedule ? null : (s.internal_value ?? null),
                     s.enabled === 0 ? 0 : 1,
-                    now, i + 1,
+                    now, positions?.get(s) ?? i + 1,
                     isSchedule ? null : (s.comparison_operator ?? 'eq'),
                     s.threshold_value ?? null,
                     fire_mode,
@@ -639,22 +643,34 @@ export function watchHandlers(app) {
                     // CLAIMS: an editor that loads an event source into an
                     // attribute picker sends the same cid back labelled
                     // 'cluster', which would slip past a type-only test.
+                    //
+                    // ★★ KEPT MEANS *SENT* WITHOUT CONDITIONS — never merely
+                    // absent. A stored source the payload leaves out is one the
+                    // user deleted (or edited into a different event), and it
+                    // goes. Keeping every stored source that was not restated
+                    // made an event source impossible to delete from the editor:
+                    // the deleted row survived the save and came back beside its
+                    // replacement.
+                    const sent   = params.sources ?? [];
                     const stated = new Set(
-                        (params.sources ?? [])
-                            .filter(s => s.target_type === 'event' && Array.isArray(s.fields))
+                        sent.filter(s => s.target_type === 'event' && Array.isArray(s.fields))
                             .map(s => s.target_cid)
                     );
+                    const sentCids = new Set(sent.map(s => s.target_cid));
                     const storedEvents = await tx.all(
                         `SELECT source_cid, target_cid FROM watch_source
-                          WHERE watch_cid = ? AND COALESCE(target_type, '') = 'event'`,
+                          WHERE watch_cid = ? AND COALESCE(target_type, '') = 'event'
+                          ORDER BY evaluation_order, created_at`,
                         [watch_cid]
                     );
-                    const keptCids  = new Set(storedEvents.filter(r => !stated.has(r.target_cid))
-                                                          .map(r => r.target_cid));
-                    const doomedIds = storedEvents.filter(r => stated.has(r.target_cid))
+                    const keptCids  = new Set(storedEvents
+                        .filter(r => sentCids.has(r.target_cid) && !stated.has(r.target_cid))
+                        .map(r => r.target_cid));
+                    const keptRows  = storedEvents.filter(r => keptCids.has(r.target_cid));
+                    const doomedIds = storedEvents.filter(r => !keptCids.has(r.target_cid))
                                                   .map(r => r.source_cid);
 
-                    const replaceable = (params.sources ?? []).filter(
+                    const replaceable = sent.filter(
                         s => !keptCids.has(s.target_cid) &&
                              (s.target_type !== 'event' || stated.has(s.target_cid))
                     );
@@ -671,7 +687,23 @@ export function watchHandlers(app) {
                     await tx.run(`DELETE FROM action             WHERE owner_cid  IN (${doomed})`, args);
                     await tx.run(`DELETE FROM watch_source_field WHERE source_cid IN (${doomed})`, args);
                     await tx.run(`DELETE FROM watch_source       WHERE source_cid IN (${doomed})`, args);
-                    await insertSources(tx, watch_cid, replaceable, new Date().toISOString());
+
+                    // ★ ONE NUMBERING FOR KEPT AND NEW ROWS: each source's place
+                    // in the list as saved. Numbering only the inserted rows
+                    // restarts at 1 and collides with a kept row — two "1:"
+                    // lines on one watch. A kept row claims the first unclaimed
+                    // entry naming its cid; one with no entry left goes after
+                    // the end, so no two rows can share a number.
+                    const positions = new Map(sent.map((s, i) => [s, i + 1]));
+                    const places    = sent.filter(s => keptCids.has(s.target_cid));
+                    let   extra     = sent.length;
+                    for (const r of keptRows) {
+                        const i     = places.findIndex(s => s.target_cid === r.target_cid);
+                        const order = i >= 0 ? positions.get(places.splice(i, 1)[0]) : ++extra;
+                        await tx.run(`UPDATE watch_source SET evaluation_order = ? WHERE source_cid = ?`,
+                                     [order, r.source_cid]);
+                    }
+                    await insertSources(tx, watch_cid, replaceable, new Date().toISOString(), positions);
                 }
 
             });
@@ -780,81 +812,6 @@ export function watchHandlers(app) {
             // to one member (a watch may now hold several sources independently).
             app.Timer?.cancelHoldsForWatch?.(params.watch_cid, params.member_cluster_cid ?? null);
             return { watch_cid: params.watch_cid, member_cluster_cid: params.member_cluster_cid ?? null };
-        },
-
-        // Add a source to an existing watch.
-        [COMMANDS.WATCH_SOURCE_ADD]: async (params, user) => {
-            requireParams(params, ['watch_cid', 'target_cid', 'internal_value']);
-
-            const { watch_cid, target_cid, internal_value } = params;
-            const existing = await app.Database.get(
-                'SELECT watch_cid FROM watch WHERE watch_cid = ?', [watch_cid]
-            );
-            if (!existing) throw new CommandError(ERRORS.WATCH_NOT_FOUND, `Watch not found: ${watch_cid}`);
-
-            try {
-                const countRow = await app.Database.get(
-                    `SELECT COUNT(*) AS n FROM watch_source WHERE watch_cid = ?`, [watch_cid]
-                );
-                const evaluation_order = (countRow?.n ?? 0) + 1;
-                await app.Database.run(
-                    `INSERT INTO watch_source (source_cid, watch_cid, target_cid, target_type, internal_value, enabled, created_at, evaluation_order, fire_mode)
-                     VALUES (?, ?, ?, ?, ?, 1, ?, ?, 'change')`,
-                    [buildCid(ENTITY.WATCH_SOURCE), watch_cid, target_cid, params.target_type ?? 'cluster', internal_value, new Date().toISOString(), evaluation_order]
-                );
-            } catch (err) {
-                if (err.code === '23505') {
-                    throw new CommandError(ERRORS.CONFLICT, 'This source already exists on this watch');
-                }
-                throw err;
-            }
-
-            return { watch_cid, target_cid, internal_value };
-        },
-
-        // Remove a source from a watch.
-        [COMMANDS.WATCH_SOURCE_DELETE]: async (params, user) => {
-            requireParams(params, ['watch_cid', 'target_cid', 'internal_value']);
-
-            const { watch_cid, target_cid, internal_value } = params;
-            // Clear the source's per-source run rows and field conditions first
-            // (both keyed by source_cid).
-            const owned = `SELECT source_cid FROM watch_source
-                            WHERE watch_cid = ? AND target_cid = ? AND internal_value = ?`;
-            await app.Database.run(`DELETE FROM action             WHERE owner_cid  IN (${owned})`,
-                                   [watch_cid, target_cid, internal_value]);
-            await app.Database.run(`DELETE FROM watch_source_field WHERE source_cid IN (${owned})`,
-                                   [watch_cid, target_cid, internal_value]);
-            const result = await app.Database.run(
-                `DELETE FROM watch_source WHERE watch_cid = ? AND target_cid = ? AND internal_value = ?`,
-                [watch_cid, target_cid, internal_value]
-            );
-            if (result.changes === 0) throw new CommandError(ERRORS.NOT_FOUND, 'Source not found');
-
-            return { watch_cid, target_cid, internal_value };
-        },
-
-        // Reorder watch sources. order is array of { old_order, new_order }.
-        [COMMANDS.WATCH_SOURCE_REORDER]: async (params, user) => {
-            requireParams(params, ['watch_cid', 'order']);
-
-            const offset = 10000;
-            for (const item of params.order) {
-                await app.Database.run(
-                    `UPDATE watch_source SET evaluation_order = ?
-                     WHERE watch_cid = ? AND evaluation_order = ?`,
-                    [item.new_order + offset, params.watch_cid, item.old_order]
-                );
-            }
-            for (const item of params.order) {
-                await app.Database.run(
-                    `UPDATE watch_source SET evaluation_order = ?
-                     WHERE watch_cid = ? AND evaluation_order = ?`,
-                    [item.new_order, params.watch_cid, item.new_order + offset]
-                );
-            }
-
-            return { watch_cid: params.watch_cid };
         },
 
     };

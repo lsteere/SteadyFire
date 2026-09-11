@@ -185,9 +185,6 @@ export const COMMANDS = {
     WATCH_TOGGLE:             'watch.toggle',
     WATCH_GET_ENDPOINT_ATTRS: 'watch.getEndpointAttrs',
     WATCH_GET_GROUP_ATTRS:   'watch.getGroupAttrs',
-    WATCH_SOURCE_ADD:        'watch.source.add',
-    WATCH_SOURCE_DELETE:     'watch.source.delete',
-    WATCH_SOURCE_REORDER:    'watch.source.reorder',
     WATCH_HOLD_CANCEL:       'watch.hold.cancel',
 
     // Routines
