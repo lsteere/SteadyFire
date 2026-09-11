@@ -484,8 +484,11 @@ test/
   so a system routine could be swiped, confirmed and left exactly where it was —
   the gesture looked like it worked. `test/systemRoutine.test.js` now pins this
   tree-wide; ⚠ `force` alone is NOT the delete signature there (`NODE_REMAP` and
-  `NOTIFICATION_TEST` take one too).
-  ✅ **F2, the second device list, retired** (migration 2094). `App.jsx` kept
+  `NOTIFICATION_TEST` take one too). ⚠ Follow-up `54ce51b`: the hook built its
+  dialog every render and called a caller's `title`/`question` with a NULL
+  record, so Schedules crashed on open. It now calls them only with a record —
+  callers need not null-check, and the modal must stay mounted while closed.
+  ✅ **F2, the second device list, retired** (`8b2c0e7`, migration 2094). `App.jsx` kept
   `endpoints` beside `devices` over the same services — two fetches, two caches,
   hand-synced in seven places — fed by `ENDPOINT_GET_ALL`, a third hand-built
   projection beside `buildServicePojo`. Every field anything read is now on the
@@ -497,13 +500,25 @@ test/
   Properties page's `primary_attrs` merge was dead (nothing there renders them)
   and was the only reason App deferred restoring a stack holding Properties.
   `CACHE_VERSION` went to 2, because nothing else deletes a retired cache key.
-  ✅ **F14, tab styles, three vocabularies → one.** `pageNotes` and
+  ✅ **F14, tab styles, three vocabularies → one** (`c5e3042`). `pageNotes` and
   `modalCommission` each redeclared `.tab` in their module; both now use the
   global `.tab`/`.tab-active`, and Notes' strip is the shared sticky `.tab-bar`.
   The modal keeps a local STRIP only (`.tab-bar` paints `--bg` over the modal's
   `--surface`). ★★ `.tab-active.tab-active` STAYS DOUBLED — it ties
   `.tab:hover` (class + pseudo-class), which is what keeps the current tab
   accented under a tap's sticky hover. Its old comment blamed pageNotes' copy.
+  ▶ **PICK UP HERE: F16** — the Notes feature's own CSS vocabulary (its four
+  module sheets are ~27% of all module CSS). Present a REVIEW first — findings,
+  plan, numbered decisions each with a recommendation — and edit nothing until
+  the user answers. Also awaiting the user: F3's last 3 lines (the WiFi-RSSI
+  case in `applyClusterStateToNodes` looks dead — `pageDeviceProperties` never
+  reads `wifi_rssi`). Server leftovers found during F2, NOT acted on:
+  `cluster.getCommands` / `cluster.getEndpointCommands` have no sender (the
+  2089/2092 pattern); `Catalog.js`'s `suppress_routine` meaning names the wrong
+  picker handler (it is `ROUTINE_GET_ENDPOINT_ACTIONS`); `hasCommands`'
+  writable-attribute half was never compared with the picker's
+  `_resolveEndpointAttrRows`. The full queue (F4–F13, F15, F17) and the verified
+  non-findings live in the `project_client_duplication_audit` memory.
   ★ Verified NON-findings, so they are not re-swept: the CSS token layer is
   intact (zero raw colours outside `:root` in all 18 stylesheets — the leak is
   201 inline `style={{…}}` in JSX instead); a dead-CSS-class scan cannot work
