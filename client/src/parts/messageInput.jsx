@@ -125,7 +125,7 @@ export default function MessageInput({ value = '', onChange, placeholder, rows =
             </button>
             <div
                 ref={editRef}
-                className="message-input-editable"
+                className="editable-text"
                 contentEditable
                 suppressContentEditableWarning
                 role="textbox"

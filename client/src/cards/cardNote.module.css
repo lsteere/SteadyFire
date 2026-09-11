@@ -60,6 +60,9 @@
     gap: var(--space-sm);
     padding: var(--space-sm) var(--space-xs);
     background: var(--surface2);
+    /* The row sets the text size; the editable (.editable-text, which inherits)
+       and its placeholder take it from here. */
+    font-size: var(--font-size-md);
 }
 
 /* The row's text column is .card-flow-text and its flag · move · star · drag
@@ -73,7 +76,6 @@
     top: 0;
     left: 0;
     color: var(--text-muted);
-    font-size: var(--font-size-md);
     line-height: 20px;
     pointer-events: none;
 }
@@ -92,22 +94,17 @@
 
 /* Editable to-do text (contentEditable div, not a textarea — text needs to flow
    around the floated icon cluster, which a textarea can't do). Holds only text
-   nodes; the icon cluster lives outside it. */
+   nodes; the icon cluster lives outside it. Its look is global .editable-text,
+   shared with the message template field; these are the row's own metrics. */
 .todoInput {
     min-height: 20px;
-    background: transparent;
-    border: none;
-    outline: none;
-    color: var(--text);
-    font-family: inherit;
-    font-size: var(--font-size-md);
     line-height: 20px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    cursor: text;
 }
 
+/* Done: struck through here, greyed by .dim beside it. ⚠ No colour here —
+   .editable-text sets one, and a module rule beats a global one only by
+   stylesheet order. .dim sits later in index.css, so it wins by source order
+   within one file. */
 .todoInputDone {
     text-decoration: line-through;
-    color: var(--text-muted);
 }

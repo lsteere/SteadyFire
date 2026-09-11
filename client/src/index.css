@@ -2957,8 +2957,11 @@ textarea:focus { border-color: var(--accent); }
     cursor: pointer;
 }
 
-/* The editable itself — text only; the button is a sibling, not a child. */
-.message-input-editable {
+/* The editable itself — text only; the button is a sibling, not a child.
+   Named for what it is rather than for this field: a contentEditable that reads
+   as plain text. The Notes to-do row wears it too (cardNote.jsx), and both take
+   their font size from the box around them, which is why it says inherit. */
+.editable-text {
     background: transparent;
     border: none;
     outline: none;

@@ -188,7 +188,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
                     </span>
                     <div
                         ref={taRef}
-                        className={`${styles.todoInput}${item.done ? ' ' + styles.todoInputDone : ''}`}
+                        className={`editable-text ${styles.todoInput}${item.done ? ` dim ${styles.todoInputDone}` : ''}`}
                         contentEditable
                         suppressContentEditableWarning
                         role="textbox"
