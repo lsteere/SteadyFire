@@ -8,6 +8,14 @@
 // logging bugs / ideas without leaving the current page.
 //
 //   • Drag to move — snaps to the nearest edge on release; position persisted.
+//     ★ What is persisted is the EDGE it rests on, not an x coordinate. An x
+//     only means "which side" relative to the width it was measured at, and the
+//     button re-snapped on every resize: parked at the right of a narrow window
+//     and then widened, its stored x fell left of the new centre and the button
+//     jumped to the LEFT edge, on top of the page's controls — where, at
+//     --z-fab, it silently ate every click in its own box. Holding the edge in
+//     `right: 12px` means a resize moves nothing horizontally at all, and the
+//     side changes only when a person drags it.
 //   • Tap → bottom sheet: pick an existing to-do list, or "New note".
 //   • To-do list → a one-line item composer; submit appends and stays open
 //     for rapid entry. New note → a compact title + body composer.
@@ -30,10 +38,21 @@ const _SIZE     = 56;
 const _MARGIN   = 12;
 const _TAP_SLOP = 6;   // px of movement that turns a tap into a drag
 
+// Which edge a drop at `x` belongs to. The ONLY place a side is decided, and it
+// is only ever reached from a pointer release.
+const _edgeAt  = (x, size) => (x + size / 2 < window.innerWidth / 2 ? 'left' : 'right');
+const _clampY  = (y, size) => Math.max(_MARGIN, Math.min(window.innerHeight - size - _MARGIN, y));
+const _clampX  = (x, size) => Math.max(_MARGIN, Math.min(window.innerWidth  - size - _MARGIN, x));
+
+// A legacy {x, y} is DISCARDED rather than converted, and the button returns to
+// its default corner. An x only means "which side" against the width it was
+// saved at, and that width is not stored — so converting one could hand back the
+// very side the bug put it on. One drag re-parks it, in the new shape, for good.
 function _loadPos() {
     try {
         const p = JSON.parse(localStorage.getItem(_POS_KEY));
-        if (p && typeof p.x === 'number' && typeof p.y === 'number') return p;
+        if (!p || typeof p.y !== 'number') return null;
+        if (p.edge === 'left' || p.edge === 'right') return { edge: p.edge, y: p.y };
     } catch { /* ignore */ }
     return null;
 }
@@ -43,9 +62,16 @@ export default function QuickCaptureFab({ send, connected }) {
     const { t } = useT();
     const enabled = settings?.show_quick_note_fab === 1 && !!user;
 
-    const [pos,      setPos]      = useState(() => _loadPos());
+    const [pos,      setPos]      = useState(() => _loadPos());   // { edge, y }
+    // Live x, for the length of a drag only — never persisted, because an x is
+    // exactly the thing that does not survive a resize.
+    const [dragX,    setDragX]    = useState(null);
     const [dragging, setDragging] = useState(false);
     const dragRef = useRef(null);
+    const fabRef  = useRef(null);
+    // The rendered size, measured rather than assumed: _SIZE is the reserved box
+    // and the CSS decides the real one.
+    const sizeOf = () => fabRef.current?.offsetWidth || _SIZE;
 
     const [sheetOpen, setSheetOpen] = useState(false);
     const [step,      setStep]      = useState('choose');  // 'choose' | 'compose'
@@ -60,8 +86,11 @@ export default function QuickCaptureFab({ send, connected }) {
     // Default the position (bottom-right) once we know the viewport, and keep it
     // on-screen across viewport changes.
     useEffect(() => {
-        setPos(p => _clamp(p ?? { x: window.innerWidth - _SIZE - _MARGIN, y: window.innerHeight - _SIZE - 96 }));
-        function onResize() { setPos(p => (p ? _snap(_clamp(p)) : p)); }
+        const keepOnScreen = p => ({ edge: p.edge, y: _clampY(p.y, sizeOf()) });
+        setPos(p => keepOnScreen(p ?? { edge: 'right', y: window.innerHeight - _SIZE - 96 }));
+        // ⚠ y ONLY. Re-deciding the edge here is what put the button on top of
+        // the page — see the note at the top of the file.
+        function onResize() { setPos(p => (p ? keepOnScreen(p) : p)); }
         window.addEventListener('resize', onResize);
         return () => window.removeEventListener('resize', onResize);
     }, []);
@@ -75,24 +104,18 @@ export default function QuickCaptureFab({ send, connected }) {
 
     if (!enabled) return null;
 
-    // ── Geometry ──────────────────────────────────────────────────────────────
-
-    function _clamp(p) {
-        return {
-            x: Math.max(_MARGIN, Math.min(window.innerWidth  - _SIZE - _MARGIN, p.x)),
-            y: Math.max(_MARGIN, Math.min(window.innerHeight - _SIZE - _MARGIN, p.y)),
-        };
-    }
-    function _snap(p) {
-        const onLeft = p.x + _SIZE / 2 < window.innerWidth / 2;
-        return { x: onLeft ? _MARGIN : window.innerWidth - _SIZE - _MARGIN, y: p.y };
-    }
-
     // ── Drag (tap vs move) ──────────────────────────────────────────────────────
 
     function onPointerDown(e) {
         e.currentTarget.setPointerCapture?.(e.pointerId);
-        dragRef.current = { startX: e.clientX, startY: e.clientY, offX: e.clientX - pos.x, offY: e.clientY - pos.y, moved: false };
+        // Grab the offset from where the button actually IS, not from a stored
+        // coordinate — at rest it is placed by its edge and has no x of its own.
+        const r = e.currentTarget.getBoundingClientRect();
+        dragRef.current = {
+            startX: e.clientX, startY: e.clientY,
+            offX: e.clientX - r.left, offY: e.clientY - r.top,
+            moved: false, x: null,
+        };
     }
     function onPointerMove(e) {
         const d = dragRef.current;
@@ -101,7 +124,12 @@ export default function QuickCaptureFab({ send, connected }) {
             d.moved = true;
             setDragging(true);
         }
-        if (d.moved) setPos(_clamp({ x: e.clientX - d.offX, y: e.clientY - d.offY }));
+        if (d.moved) {
+            const size = sizeOf();
+            d.x = _clampX(e.clientX - d.offX, size);
+            setDragX(d.x);
+            setPos(p => ({ edge: p.edge, y: _clampY(e.clientY - d.offY, size) }));
+        }
     }
     function onPointerUp() {
         const d = dragRef.current;
@@ -109,10 +137,13 @@ export default function QuickCaptureFab({ send, connected }) {
         if (!d) return;
         if (!d.moved) { openSheet(); return; }
         setDragging(false);
+        setDragX(null);
         setPos(p => {
-            const snapped = _snap(p);
-            try { localStorage.setItem(_POS_KEY, JSON.stringify(snapped)); } catch { /* ignore */ }
-            return snapped;
+            // The drop decides the side. Read it off the drag's own last x, which
+            // is the only x that ever means anything, and then let it go.
+            const next = { edge: d.x == null ? p.edge : _edgeAt(d.x, sizeOf()), y: p.y };
+            try { localStorage.setItem(_POS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+            return next;
         });
     }
 
@@ -173,8 +204,13 @@ export default function QuickCaptureFab({ send, connected }) {
     return (
         <>
             <button
+                ref={fabRef}
                 className={`${styles.fab}${dragging ? ' ' + styles.dragging : ''}`}
-                style={{ left: pos.x, top: pos.y }}
+                /* At rest the edge holds it: `right: 12px` needs no recompute when
+                   the viewport changes width. Only a drag positions it by x. */
+                style={dragX != null
+                    ? { left: dragX, top: pos.y }
+                    : { [pos.edge]: _MARGIN, top: pos.y }}
                 onPointerDown={onPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
