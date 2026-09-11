@@ -29,6 +29,7 @@ import {
     loadCards, saveCards, visibleCards, makeCard, makeItem, now, syncNotes, hydrateCards,
 } from '../utils/notes.js';
 import Sheet from './sheet.jsx';
+import AutoTextarea from './autoTextarea.jsx';
 import { NotesIcon, TodoListIcon, AddIcon } from '../utils/Icons.jsx';
 import styles from './quickCaptureFab.module.css';
 import { useT } from '../context/I18nContext.jsx';
@@ -223,7 +224,7 @@ export default function QuickCaptureFab({ send, connected }) {
 
             <Sheet open={sheetOpen} title={sheetTitle} onClose={closeSheet} keyboardAware>
                 {step === 'choose' ? (
-                    <div className={styles.chooser}>
+                    <div className="p-sm pb-md">
                         {todoLists.length > 0 && <div className="drawer-section-title">{t('fab.add_to_todo')}</div>}
                         {todoLists.map(c => (
                             <div key={c.card_id} className="drawer-item" onClick={() => { setTarget(c); setAdded(0); setStep('compose'); }}>
@@ -244,13 +245,13 @@ export default function QuickCaptureFab({ send, connected }) {
                             value={noteTitle}
                             onChange={e => setNoteTitle(e.target.value)}
                         />
-                        <textarea
-                            className={styles.noteBody}
+                        <AutoTextarea
+                            minRows={3}
                             placeholder={t('fab.body_placeholder')}
                             value={noteBody}
                             onChange={e => setNoteBody(e.target.value)}
                         />
-                        <div className={styles.composerActions}>
+                        <div className="form-actions row-actions">
                             <button className="btn btn-secondary" onClick={() => setStep('choose')}>{t('common.back')}</button>
                             <button className="btn btn-primary" onClick={saveNote}>{t('common.save')}</button>
                         </div>
@@ -269,7 +270,7 @@ export default function QuickCaptureFab({ send, connected }) {
                             <button className="btn btn-icon shrink-0" title={t('fab.add_item')} onClick={addItem}><AddIcon /></button>
                         </div>
                         {added > 0 && <div className="font-sm dim">{t('fab.items_added', { count: added })}</div>}
-                        <div className={styles.composerActions}>
+                        <div className="form-actions row-actions">
                             <button className="btn btn-secondary" onClick={() => setStep('choose')}>{t('common.back')}</button>
                             <button className="btn btn-primary" onClick={() => { addItem(); setSheetOpen(false); }}>{t('common.done')}</button>
                         </div>

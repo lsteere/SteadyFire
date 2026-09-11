@@ -4,6 +4,8 @@
 /* ============================================================================
    quickCaptureFab.module.css — floating quick-capture button + composer
    (developer-mode only). Above pages (z 200) but below sheets (500)/modals.
+   The composer's fields and buttons are global; only the button and the
+   composer's own spacing live here.
    ============================================================================ */
 
 .fab {
@@ -28,36 +30,9 @@
 .fab:active { cursor: grabbing; }
 .dragging   { transform: scale(1.12); opacity: 0.92; }
 
-.chooser {
-    display: flex;
-    flex-direction: column;
-    padding: var(--space-sm) var(--space-sm) var(--space-md);
-}
-
 .composer {
     display: flex;
     flex-direction: column;
     gap: var(--space-md);
     padding: var(--space-md) var(--space-lg) var(--space-lg);
-}
-
-.noteBody {
-    width: 100%;
-    box-sizing: border-box;
-    min-height: 64px;
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    color: var(--text);
-    padding: var(--space-sm) var(--space-sm);
-    font-family: inherit;
-    font-size: var(--font-size-md);
-    resize: vertical;
-    outline: none;
-}
-
-.composerActions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-sm);
 }

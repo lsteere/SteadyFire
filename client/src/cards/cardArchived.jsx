@@ -8,10 +8,10 @@
 // archived item from a list that is still live. Two shapes of the same idea, so
 // they share the one line that says when it was archived and by whom.
 //
-// ⚠ Borrows cardNote.module.css for one class. An archived card is the same
-// card with its controls removed, so its title carries the same rule about not
-// selecting text under a finger; the rest of the header is global (row wrap,
-// font-lg dim) rather than anything either file owns.
+// ⚠ Borrows cardNote.module.css. An archived card is the same card with its
+// controls removed, so its title carries the same rule about not selecting text
+// under a finger; the rest of the header is global (row wrap, font-lg dim)
+// rather than anything either file owns.
 // ============================================================================
 
 import { useT }        from '../context/I18nContext.jsx';
@@ -55,7 +55,7 @@ export function ArchivedCard({ card, onUnarchive }) {
             <div className="card-body">
                 <div className="grow">
                     <ArchivedMeta at={card.archived_at} by={card.archived_by_name} />
-                    {preview && <div className={styles.archivedPreview}>{preview}</div>}
+                    {preview && <div className={styles.archivedText}>{preview}</div>}
                 </div>
             </div>
         </div>
@@ -81,7 +81,7 @@ export function ArchivedItemCard({ item, onUnarchive }) {
             <div className="card-body">
                 <div className="grow">
                     <ArchivedMeta at={item.archived_at} by={item.archived_by_name} />
-                    <div className={styles.archivedItemText}>{item.text}</div>
+                    <div className={styles.archivedText}>{item.text}</div>
                 </div>
             </div>
         </div>

@@ -11,13 +11,16 @@
 // count). `minRows` is the floor so an empty field isn't a cramped sliver.
 //
 // Otherwise a drop-in for a plain <textarea>: value/onChange/placeholder and any
-// other textarea props pass straight through, and it inherits the base textarea
-// styling from index.css.
+// other textarea props pass straight through, a ref reaches the element (to
+// focus it), and it inherits the base textarea styling from index.css.
 
-import { useRef, useLayoutEffect } from 'react';
+import { useRef, useLayoutEffect, useImperativeHandle, forwardRef } from 'react';
 
-export default function AutoTextarea({ value, minRows = 2, style, ...rest }) {
+// The component measures through its own ref and hands the same node out, so a
+// caller's ref never displaces the one the sizing depends on.
+const AutoTextarea = forwardRef(function AutoTextarea({ value, minRows = 2, style, ...rest }, callerRef) {
     const ref = useRef(null);
+    useImperativeHandle(callerRef, () => ref.current);
 
     useLayoutEffect(() => {
         const el = ref.current;
@@ -46,4 +49,6 @@ export default function AutoTextarea({ value, minRows = 2, style, ...rest }) {
             {...rest}
         />
     );
-}
+});
+
+export default AutoTextarea;

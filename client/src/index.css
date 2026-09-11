@@ -2136,8 +2136,9 @@ header h1 {
      .card-flow-text — everything else, as ordinary block flow: name, location,
        value line. The action cluster (.card-flow-actions) FLOATS into its
        top-right corner, so the text shortens its lines beside the badges and
-       then continues FULL WIDTH underneath them. Same pattern as a to-do row's
-       floated icon cluster (pageNotes.module.css .todoIconFloat).
+       then continues FULL WIDTH underneath them. A Notes to-do row
+       (cardNote.jsx) wears the same two classes, so its text wraps round its
+       flag · star · drag icons the same way.
 
    A flex row cannot do that last part: a flex item is a box, and a box can only
    ever sit BESIDE its siblings — which is what pinned every line short of the
@@ -2182,10 +2183,12 @@ header h1 {
    around. Combine with .row-actions, which lays the icons out in their row;
    this class only places that row. It comes FIRST in the DOM because a float
    only affects the content that follows it.
-   ⚠ ITS TWO USERS DECLARE gap-xs, deliberately: this strip is mostly STATUS
-   (protocol / Thread / wifi / battery), not actions, so the one-gap rule for
-   clickable clusters does not reach it — and the float is the narrowest place
-   on a card, where widening the gap pushes the text it wraps around. */
+   ⚠ ITS TWO CARD USERS DECLARE gap-xs, deliberately: that strip is mostly
+   STATUS (protocol / Thread / wifi / battery), not actions, so the one-gap rule
+   for clickable clusters does not reach it — and the float is the narrowest
+   place on a card, where widening the gap pushes the text it wraps around. The
+   to-do row's cluster is all ACTIONS (flag, move, star, drag), so it keeps
+   .row-actions' own gap. */
 .card-flow-actions {
     float: right;
     margin-left: var(--space-sm);
@@ -3296,7 +3299,7 @@ textarea:focus { border-color: var(--accent); }
 
 /* ── Swipe-action backdrop — the coloured gutter revealed behind a card or
    to-do row during a swipe gesture. Base + delete/archive modifiers.
-   Reused by _swipeRow + pageNotes (card and to-do rows). ── */
+   Reused by _swipeRow + the Notes cards (cardNote.jsx: cards and to-do rows). ── */
 .swipe-action-bg {
     position: absolute;
     inset: 0;

@@ -23,6 +23,7 @@ import { useT }             from '../context/I18nContext.jsx';
 import { CollapseChevron }  from '../parts/collapseCard.jsx';
 import ModalConfirm         from '../parts/modalConfirm.jsx';
 import UndoBar              from '../parts/undoBar.jsx';
+import AutoTextarea         from '../parts/autoTextarea.jsx';
 import {
     ShareIcon, DeleteIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, FlagIcon, FlagFilledIcon, StarIcon, StarFilledIcon,
@@ -129,33 +130,34 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
                 onPointerUp={swipe.onPointerUp}
                 onPointerCancel={swipe.onPointerCancel}
             >
-                <button className={styles.todoCheck} onClick={onToggle} title={item.done ? 'Mark undone' : 'Mark done'}>
+                {/* btn-bare, not btn-icon: .btn's align-self:center would drop the
+                    box to the middle of a wrapped item instead of its first line. */}
+                <button className="btn-bare shrink-0" onClick={onToggle} title={item.done ? 'Mark undone' : 'Mark done'}>
                     {item.done ? <CircleCheckIcon /> : <CircleIcon />}
                 </button>
-                <div className={styles.todoBody}>
+                <div className="card-flow-text">
                     {!item.text && <span className={styles.todoPlaceholder} aria-hidden="true">List item…</span>}
                     {/* Flag · star · drag, floated to the top-right so the editable text
                         below wraps around them (drag sits rightmost). These live OUTSIDE
                         the contentEditable: with no non-editable node inside the editable,
                         the caret model only ever sees the text, so new rows place the caret
                         correctly in Chrome/Samsung/Firefox. */}
-                    <span className={`row-actions ${styles.todoIconFloat}`}>
+                    <span className="row-actions card-flow-actions">
+                        {/* A done item's flag dims through .btn:disabled. */}
                         {canFlag && (
                             <button
-                                className={styles.todoCheck}
+                                className="btn btn-icon"
                                 onClick={onFlag}
                                 onPointerDown={e => e.stopPropagation()}
                                 disabled={item.done}
                                 title={item.done ? t('notes.done_cant_flag') : (item.flagged ? t('notes.unflag') : t('notes.flag'))}
-                                style={item.done ? { color: 'var(--text-muted)', opacity: 0.4 }
-                                    : item.flagged ? { color: 'var(--attention)' } : { color: 'var(--text-muted)' }}
                             >
-                                {item.flagged ? <FlagFilledIcon /> : <FlagIcon />}
+                                {item.flagged ? <FlagFilledIcon tone="accent-amber" /> : <FlagIcon />}
                             </button>
                         )}
                         {onMove && (
                             <button
-                                className={styles.todoCheck}
+                                className="btn btn-icon"
                                 onClick={onMove}
                                 onPointerDown={e => e.stopPropagation()}
                                 title={t('notes.move')}
@@ -165,7 +167,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
                         )}
                         {onStar && (
                             <button
-                                className={styles.todoCheck}
+                                className="btn btn-icon"
                                 onClick={onStar}
                                 onPointerDown={e => e.stopPropagation()}
                                 title={item.high_priority ? t('notes.remove_priority') : t('notes.mark_priority')}
@@ -175,7 +177,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
                         )}
                         {canReorder && (
                             <span
-                                className={`${styles.todoCheck} drag-handle`}
+                                className="btn btn-icon drag-handle"
                                 title={t('common.drag_reorder')}
                                 onPointerDown={e => { e.stopPropagation(); dnd.onPointerDown(e, index); }}
                                 onPointerMove={dnd.onPointerMove}
@@ -277,17 +279,6 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
         clearFocus();
     }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Grow the text-note body to fit its content — like the to-do item rows.
-    // Re-runs when the body changes or the card expands (the textarea only exists
-    // while expanded).
-    function autosizeBody() {
-        const el = bodyRef.current;
-        if (!el) return;
-        el.style.height = 'auto';
-        el.style.height = `${el.scrollHeight}px`;
-    }
-    useEffect(autosizeBody, [card.body, collapsed]);
-
     const shared  = card.shared_with != null;
     const synced  = !card.dirty;
     const flagged = !!card.flagged;
@@ -326,10 +317,10 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                     <span className="count-badge">{todoItems.length}</span>
                 )}
                 {/* Sync indicator is only meaningful while a save is pending — hide it
-                    once synced, and show it in the neutral icon color (not amber). */}
+                    once synced. */}
                 {!synced && (
                     <span
-                        className={styles.syncBadge}
+                        className="row-inline shrink-0"
                         title={t('notes.pending')}
                     >
                         <UnsyncedIcon />
@@ -356,13 +347,12 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                 <div className="row-actions">
                     {card.type === 'text' && canFlag && (
                         <button
-                            className="btn btn-icon"
+                            className="btn btn-icon shrink-0"
                             title={flagged ? t('notes.unflag') : t('notes.flag')}
                             onClick={onFlag}
                             onPointerDown={e => e.stopPropagation()}
-                            style={{ flexShrink: 0, color: flagged ? 'var(--attention)' : undefined }}
                         >
-                            {flagged ? <FlagFilledIcon /> : <FlagIcon />}
+                            {flagged ? <FlagFilledIcon tone="accent-amber" /> : <FlagIcon />}
                         </button>
                     )}
 
@@ -381,11 +371,10 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                         </button>
                     ) : shared && (
                         <span
-                            className={styles.syncBadge}
+                            className="row-inline shrink-0"
                             title={t('notes.shared_with_you')}
-                            style={{ flexShrink: 0, color: 'var(--accent)' }}
                         >
-                            <ShareIcon />
+                            <ShareIcon tone="accent" />
                         </span>
                     )}
 
@@ -405,13 +394,12 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
             {!collapsed && (
             <div className="card-body">
                 {card.type === 'text' ? (
-                    <textarea
+                    <AutoTextarea
                         ref={bodyRef}
-                        className={styles.textBody}
+                        minRows={3}
                         value={card.body}
                         placeholder={t('fab.body_placeholder')}
                         onPointerDown={e => e.stopPropagation()}
-                        onInput={autosizeBody}
                         onChange={e => onBody(e.target.value)}
                     />
                 ) : (

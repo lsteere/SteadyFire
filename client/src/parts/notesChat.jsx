@@ -9,17 +9,17 @@
 //   • CHAT_GET loads recent history on connect
 //   • CHAT_POST appends a user message AND wakes the agent (server-side)
 //   • CHAT_MESSAGE broadcasts (via NotesEventsContext) append live messages
-// Collapse state is a local UI preference (localStorage).
+// Open/closed is a local UI preference, persisted by useCollapsed.
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useSubscribeNotesEvents } from '../context/NotesEventsContext.js';
-import { AiStatusIcon, ReplyIcon, ChevyRightIcon } from '../utils/Icons.jsx';
-import { loadFlag, saveFlag } from '../utils/localPrefs.js';
+import { AiStatusIcon, ReplyIcon } from '../utils/Icons.jsx';
+import { CollapseChevron, useCollapsed } from './collapseCard.jsx';
 import styles from './notesChat.module.css';
 import { useT } from '../context/I18nContext.jsx';
 
-const _CHAT_COLLAPSED_KEY = 'auto_chat_collapsed';
+const _CHAT_COLLAPSE_KEY = 'notes_chat';   // useCollapsed namespaces it
 const _PAGE = 50;   // messages per page (initial load + each scroll-back)
 
 // "Claude Code · Opus 4.8" from an ai message's stamped identity (either field
@@ -36,7 +36,7 @@ export default function NotesChat({ send, connected, user, flagCount = 0 }) {
     const [error,    setError]    = useState('');
     const [hasMore,      setHasMore]      = useState(false);   // older history may exist
     const [loadingOlder, setLoadingOlder] = useState(false);
-    const [collapsed, setCollapsed] = useState(() => loadFlag(_CHAT_COLLAPSED_KEY));
+    const [open, toggle] = useCollapsed(_CHAT_COLLAPSE_KEY, true);
     const listRef   = useRef(null);
     const taRef     = useRef(null);
     const lastIdRef = useRef(null);   // last appended message — gates auto-scroll-to-bottom
@@ -94,34 +94,26 @@ export default function NotesChat({ send, connected, user, flagCount = 0 }) {
     // never when prepending older history (the last id is unchanged then).
     useEffect(() => {
         const el = listRef.current;
-        if (!el || collapsed) return;
+        if (!el || !open) return;
         const lastId = messages[messages.length - 1]?.message_id;
         if (lastId !== lastIdRef.current) {
             el.scrollTop = el.scrollHeight;
             lastIdRef.current = lastId;
         }
-    }, [messages, collapsed]);
+    }, [messages, open]);
 
     // Jump to newest whenever the chat is expanded.
     useEffect(() => {
-        if (collapsed) return;
+        if (!open) return;
         const el = listRef.current;
         if (el) el.scrollTop = el.scrollHeight;
-    }, [collapsed]);
+    }, [open]);
 
     function autosize() {
         const el = taRef.current;
         if (!el) return;
         el.style.height = 'auto';
         el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
-    }
-
-    function toggle() {
-        setCollapsed(c => {
-            const next = !c;
-            saveFlag(_CHAT_COLLAPSED_KEY, next);
-            return next;
-        });
     }
 
     async function sendMessage() {
@@ -146,24 +138,22 @@ export default function NotesChat({ send, connected, user, flagCount = 0 }) {
     }
 
     return (
-        <div className={styles.chat}>
-            <button className={styles.head} onClick={toggle} title={collapsed ? t('noteschat.expand') : t('noteschat.collapse')}>
-                {/* Full-size collapse chevron on the LEFT, mirroring the note/todo cards;
-                    when items are flagged, the silver count pill sits beside it. The
-                    header itself is already the toggle, so these are plain children
-                    (no nested button). */}
-                <ChevyRightIcon style={{ transition: 'transform var(--t)', transform: collapsed ? 'none' : 'rotate(90deg)' }} />
+        <div className="card shrink-0 mx-md mt-sm mb-xs">
+            {/* The High Priority card's header: chevron, the silver count pill
+                while items are flagged, then the title. The whole header is the
+                toggle; the chevron stops its own click from toggling twice. */}
+            <div className="card-header--sticky pointer row" onClick={toggle}>
+                <CollapseChevron open={open} onToggle={toggle} />
                 {flagCount > 0 && (
                     <span className="count-badge" title={t('noteschat.flagged', { count: flagCount })}>{flagCount}</span>
                 )}
-                {/* Neutral identity icon (not accent), matching the other card icons. */}
-                <span style={{ display: 'inline-flex' }}><AiStatusIcon tone="muted" /></span>
-                <span className={`${styles.headTitle} dim`}>{headerLabel}</span>
-            </button>
+                <AiStatusIcon tone="muted" />
+                <span className="font-lg dim">{headerLabel}</span>
+            </div>
 
-            {!collapsed && (
+            {open && (
                 <>
-                    <div className={styles.list} ref={listRef} onScroll={onScroll}>
+                    <div className={`col ${styles.list}`} ref={listRef} onScroll={onScroll}>
                         {loadingOlder && <div className={styles.loadingOlder}>{t('noteschat.loading_older')}</div>}
                         {messages.length === 0 ? (
                             <div className={styles.empty}>
@@ -184,7 +174,7 @@ export default function NotesChat({ send, connected, user, flagCount = 0 }) {
                         <textarea
                             ref={taRef}
                             rows={1}
-                            className={styles.input}
+                            className={`flex-1 ${styles.input}`}
                             value={input}
                             placeholder={connected ? t('noteschat.placeholder') : t('noteschat.offline')}
                             disabled={!connected}
@@ -193,7 +183,7 @@ export default function NotesChat({ send, connected, user, flagCount = 0 }) {
                             onKeyDown={onKeyDown}
                         />
                         <button
-                            className={styles.send}
+                            className="btn btn-icon shrink-0"
                             onClick={sendMessage}
                             disabled={!connected || !input.trim()}
                             title={t('common.send')}

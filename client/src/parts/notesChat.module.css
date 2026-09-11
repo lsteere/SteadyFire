@@ -1,49 +1,16 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (C) 2026 Larry Steere */
 
-/* NotesChat — collapsible AI conversation window at the top of the Notes page. */
+/* NotesChat — the AI conversation card at the top of the Notes page. The card,
+   its header and the send button are global (.card, .card-header--sticky,
+   .btn-icon), the same ones the High Priority card beneath it wears; what is
+   left here is the conversation itself. */
 
-.chat {
-    flex-shrink: 0;
-    margin: var(--space-sm) var(--space-md) var(--space-xs);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface);
-    overflow: hidden;
-}
-
-.head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    width: 100%;
-    padding: var(--space-sm) var(--space-md);
-    background: var(--surface2);
-    border: none;
-    color: var(--text);
-    cursor: pointer;
-    font: inherit;
-}
-
-.headTitle {
-    flex: 1;                     /* fill the row like the other card titles */
-    font-size: var(--font-size-md);
-    min-width: 0;                /* allow shrink so the chevron/badge stay put */
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-/* The count of cards/items flagged for the AI (right of the "AI" label) uses
-   the global .count-badge pill so it matches every other amber count badge. */
-
+/* Scrolls on its own so a long history never pushes the notes off the page.
+   The column and its gap come from .col at the call site. */
 .list {
     max-height: 240px;
     overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-sm);
-    padding: var(--space-sm) var(--space-md);
 }
 
 .empty {
@@ -98,7 +65,6 @@
 }
 
 .error {
-    padding: var(--space-xs) var(--space-md);
     font-size: var(--font-size-sm);
     color: var(--danger);
 }
@@ -107,33 +73,13 @@
     display: flex;
     align-items: flex-end;
     gap: var(--space-sm);
-    padding: var(--space-sm) var(--space-sm);
+    padding-top: var(--space-sm);
     border-top: 1px solid var(--border);
 }
 
+/* The block-input skin is global (index.css). A chat box says two things
+   differently: it sizes itself, so no drag handle, and it reads as prose. */
 .input {
-    flex: 1;
-    box-sizing: border-box;
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    color: var(--text);
-    padding: var(--space-sm) var(--space-sm);
-    outline: none;
     resize: none;
-    font-family: inherit;
-    font-size: var(--font-size-md);
     line-height: 1.35;
 }
-
-.send {
-    display: flex;
-    align-items: center;
-    flex-shrink: 0;
-    background: none;
-    border: none;
-    padding: var(--space-xs);
-    cursor: pointer;
-    color: var(--accent);
-}
-.send:disabled { color: var(--text-muted); cursor: default; }
