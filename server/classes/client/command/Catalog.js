@@ -104,10 +104,8 @@ const _ATTR_FLAG_MEANING = Object.freeze({
                    'server/classes/client/command/Routine.js',
                    'server/classes/client/command/_shared.js',
                    // Device.hasCommands — "is there anything here a routine
-                   // could aim at", which is the same question the pickers ask,
-                   // asked of a whole node at once so a card can say so. It was
-                   // open-coded identically in the endpoint and node listings
-                   // before it moved here.
+                   // could aim at", the same question the action picker asks,
+                   // asked of one service so the target list can filter by it.
                    'server/classes/managers/Device.js'],
     },
     log_changes: {
@@ -230,10 +228,8 @@ const _CMD_FLAG_MEANING = Object.freeze({
                    'server/classes/client/command/Routine.js',
                    'server/classes/client/command/_shared.js',
                    // Device.hasCommands — "is there anything here a routine
-                   // could aim at", which is the same question the pickers ask,
-                   // asked of a whole node at once so a card can say so. It was
-                   // open-coded identically in the endpoint and node listings
-                   // before it moved here.
+                   // could aim at", the same question the action picker asks,
+                   // asked of one service so the target list can filter by it.
                    'server/classes/managers/Device.js'],
     },
     is_repeatable: {
@@ -532,8 +528,8 @@ export function catalogHandlers(app) {
                 await app.Dictionaries.loadClusterAdapterDict();
             }
 
-            // Every client refetches DEVICE_GET_ALL / ENDPOINT_GET_ALL on this
-            // event, so icons, images, and flag-derived UI refresh with no restart.
+            // Every client refetches DEVICE_GET_ALL on this event, so icons,
+            // images, and flag-derived UI refresh with no restart.
             app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
 
             log(app, 'INFO', 'Catalog',

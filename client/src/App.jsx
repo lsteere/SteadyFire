@@ -90,7 +90,7 @@ const UserEditPage         = lazyPage(() => import('./pages/pageUserEdit.jsx'));
 const ModeEditPage         = lazyPage(() => import('./pages/pageModeEdit.jsx'));
 const NotesPage            = lazyPage(() => import('./pages/pageNotes.jsx'));
 
-import { applyClusterStateToEndpoints, applyClusterStateToDevices } from './utils/clusterState.js';
+import { applyClusterStateToDevices } from './utils/clusterState.js';
 import { nodeCidOf, firstServiceEpFilter } from './utils/helpers.js';
 import { useNavStack, STACK_KEY } from './hooks/useNavStack.js';
 import { readCache, writeCache, clearCache, CACHE_PREFIX } from './utils/appCache.js';
@@ -276,7 +276,6 @@ export default function App() {
     const [adapterInfo, setAdapterInfo] = useState(null);
 
     // ---- Domain data -------------------------------------------------------
-    const [endpoints,     setEndpoints]     = useState(() => readCache('endpoints', []));
     const [devices,       setDevices]       = useState(() => readCache('devices',   []));
     const [groups,        setGroups]        = useState(() => readCache('groups',    []));
     const [locations,     setLocations]     = useState(() => readCache('locations', []));
@@ -304,7 +303,6 @@ export default function App() {
     // next MODE_GET_ALL says.
     const [changingModeCid, setChangingModeCid] = useState(null);
 
-    useEffect(() => { writeCache('endpoints',      endpoints);      }, [endpoints]);
     useEffect(() => { writeCache('devices',        devices);        }, [devices]);
     useEffect(() => { writeCache('groups',         groups);         }, [groups]);
     useEffect(() => { writeCache('locations',      locations);      }, [locations]);
@@ -323,8 +321,8 @@ export default function App() {
 
     // ---- Page stack --------------------------------------------------------
     // Navigation stack + browser-history sync lives in useNavStack. The restore
-    // orchestration (firstConnect / endpoint-deferred) stays here since it
-    // depends on App connection + endpoint state.
+    // orchestration (firstConnect) stays here since it depends on App
+    // connection state.
     const {
         pageStack,
         pushPage: pushPageUnguarded,
@@ -399,21 +397,10 @@ export default function App() {
         openDeviceOrService(node_cid);
     }, [devices, user]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Endpoint-dependent restore — properties needs endpoints loaded to merge
-    // primary_attrs. If a saved stack contains 'properties', defer the restore.
-    const pendingRestore = useRef(null);
-
     // Page-stack restore must run only once on initial mount, never on
     // subsequent reconnects (those would clobber the user's current navigation
     // and pollute browser history).
     const restoredOnceRef = useRef(false);
-
-    useEffect(() => {
-        if (endpoints.length === 0 || !pendingRestore.current) return;
-        const stack = pendingRestore.current;
-        pendingRestore.current = null;
-        applyRestoredStack(stack);
-    }, [endpoints]);
 
     // Pub/sub channel for CLUSTER_STATE_CHANGE. Every page that holds its own
     // copy of a device registers via useSubscribeClusterState(); we fan each
@@ -551,15 +538,12 @@ export default function App() {
             event === EVENTS.DEVICE_REMOVED ||
             event === EVENTS.DEVICE_LIST_CHANGED
         ) {
-            // Re-fetch the device list and endpoint list on structural changes.
+            // Re-fetch the device list on structural changes.
             // A freshly-commissioned device is surfaced by its server-set is_new
             // flag (the home page's "Newly Commissioned Devices" section), so no
             // client-side diffing is needed here — just take the fresh list.
             send(COMMANDS.DEVICE_GET_ALL)
                 .then(result => setDevices(result.devices || []))
-                .catch(() => {});
-            send(COMMANDS.ENDPOINT_GET_ALL)
-                .then(result => setEndpoints(result.endpoints || []))
                 .catch(() => {});
             // Group membership changes also broadcast DEVICE_LIST_CHANGED — keep
             // the raw groups list (used by home, watches, routines) in sync too.
@@ -583,11 +567,6 @@ export default function App() {
                     ),
                 };
             }));
-            setEndpoints(prev => prev.map(ep =>
-                ep.endpoint_cid === data.endpoint_cid
-                    ? { ...ep, name: data.name }
-                    : ep
-            ));
         } else if (event === EVENTS.DEVICE_UPDATED) {
             if (data.status !== undefined) {
                 if (data.status === 1) {
@@ -595,16 +574,10 @@ export default function App() {
                     send(COMMANDS.DEVICE_GET_ALL)
                         .then(result => setDevices(result.devices || []))
                         .catch(() => {});
-                    send(COMMANDS.ENDPOINT_GET_ALL)
-                        .then(result => setEndpoints(result.endpoints || []))
-                        .catch(() => {});
                 } else {
                     // Offline — patch status in-place on all rows for this node
                     setDevices(prev => prev.map(d =>
                         d.node_cid === data.node_cid ? { ...d, status: data.status } : d
-                    ));
-                    setEndpoints(prev => prev.map(ep =>
-                        ep.node_cid === data.node_cid ? { ...ep, status: data.status } : ep
                     ));
                 }
 
@@ -814,7 +787,6 @@ export default function App() {
             const parsed = parseId(data.attribute_cid);
             if (parsed.depth >= 6) {
                 const stamped = { ...data, last_changed: new Date().toISOString() };
-                setEndpoints(prev => applyClusterStateToEndpoints(prev, stamped, parsed));
                 setDevices(prev => applyClusterStateToDevices(prev, stamped, parsed));
                 clusterStateListenersRef.current.forEach(fn => {
                     try { fn(stamped, parsed); } catch { /* listener errors must not abort fan-out */ }
@@ -845,9 +817,6 @@ export default function App() {
         send(COMMANDS.DEVICE_GET_ALL)
             .then(result => setDevices(result.devices || []))
             .catch(() => showToast(t('app.load_devices_failed')));
-        send(COMMANDS.ENDPOINT_GET_ALL)
-            .then(result => setEndpoints(result.endpoints || []))
-            .catch(() => {});
         send(COMMANDS.GROUP_GET_ALL)
             .then(result => setGroups(result.groups || []))
             .catch(() => {});
@@ -925,11 +894,7 @@ export default function App() {
                 catch { return null; }
             })();
             if (Array.isArray(saved) && saved.length > 1 && saved[0]?.page === 'favorites') {
-                if (saved.some(p => p.page === 'properties')) {
-                    pendingRestore.current = saved;
-                } else {
-                    applyRestoredStack(saved);
-                }
+                applyRestoredStack(saved);
             }
         }
     }
@@ -1390,7 +1355,6 @@ export default function App() {
                         groups={groups}
                         routines={routines}
                         watches={watches}
-                        endpoints={endpoints}
                         modes={modes}
                         activeModeCid={activeModeCid}
                         changingModeCid={changingModeCid}
@@ -1558,7 +1522,6 @@ export default function App() {
                         node_cid={d.node_cid ?? null}
                         ep_filter={d.ep_filter ?? null}
                         connected={connected}
-                        endpoints={endpoints}
                         locations={locations}
                         onClose={popPage}
                         send={send}
@@ -1605,7 +1568,6 @@ export default function App() {
                         send={send}
                         showToast={showToast}
                         devices={devices}
-                        endpoints={endpoints}
                         locations={locations}
                         routines={routines}
                         favorites={favorites}
@@ -1659,7 +1621,6 @@ export default function App() {
                         send={send}
                         showToast={showToast}
                         devices={devices}
-                        endpoints={endpoints}
                         locations={locations}
                         modes={modes}
                         routines={routines}

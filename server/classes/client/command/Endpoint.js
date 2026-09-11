@@ -12,61 +12,6 @@ import { parseId } from '../../../../shared/cid.js';
 export function endpointHandlers(app) {
     return {
 
-        [COMMANDS.ENDPOINT_GET_ALL]: async (_params, _user) => {
-            const allNodes     = app.DeviceService.getAllNodes();
-            const allEndpoints = app.DeviceService.getAllEndpoints();
-            const attrDict     = app.Dictionaries?.ATTRIBUTE_DICT;
-            const epTypeDict   = app.Dictionaries?.ENDPOINT_TYPE_DICT;
-
-            // Pull each endpoint's service name (the single source of truth for
-            // display labels) so the watch and routine editors can show the
-            // best label without additional round trips.
-            const svc_rows = await app.Database.all(
-                `SELECT endpoint_cid, name FROM device_service`
-            );
-            const nameByEp = new Map(svc_rows.map(r => [r.endpoint_cid, r.name ?? null]));
-
-            // Pre-compute per-node derived values to avoid recomputing per endpoint
-            const nodeData = {};
-            for (const [node_cid, node] of Object.entries(allNodes)) {
-                nodeData[node_cid] = {
-                    status:       node.status,
-                    is_bridge:    node.is_bridge,
-                    protocol:     node.protocol,
-                    wifi_rssi:    app.DeviceService.getWifiRssi(node_cid, node.protocol),
-                    has_commands: app.Device.hasCommands(node, allEndpoints, attrDict),
-                };
-            }
-
-            const endpoints = Object.values(allEndpoints).map(ep => {
-                const node_cid = `${ep.fabric_cid}.${ep.node_id}`;
-                const nd       = nodeData[node_cid] ?? {};
-
-                const primary_attrs = app.Device.buildPrimaryAttrs(ep, attrDict);
-
-                const has_watch_attrs = app.Device.hasWatchAttrs(ep, attrDict);
-
-                return {
-                    endpoint_cid:           ep.endpoint_cid,
-                    node_cid,
-                    endpoint_id:            ep.endpoint_id,
-                    endpoint_type_id:       ep.endpoint_type_id       ?? null,
-                    endpoint_type_name:     ep.endpoint_type_name     ?? null,
-                    endpoint_type_category: ep.endpoint_type_category ?? null,
-                    name:                   nameByEp.get(ep.endpoint_cid) ?? null,
-                    icon_name:              epTypeDict?.[ep.protocol]?.[ep.endpoint_type_id]?.name ?? null,
-                    protocol:               ep.protocol,
-                    status:                 nd.status                 ?? 2,
-                    wifi_rssi:              nd.wifi_rssi              ?? null,
-                    has_commands:           nd.has_commands           ?? false,
-                    has_watch_attrs,
-                    primary_attrs,
-                };
-            });
-
-            return { endpoints };
-        },
-
         [COMMANDS.ENDPOINT_RENAME]: async (params, user) => {
             requireParams(params, ['endpoint_cid']);
             await app.Device.setServiceName(params.endpoint_cid, params.name);

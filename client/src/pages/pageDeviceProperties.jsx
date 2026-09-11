@@ -228,7 +228,7 @@ function DeviceCard({ node, status }) {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-export default function DevicePropertiesPage({ open, node_cid, ep_filter, connected, endpoints, locations = [], onClose, send }) {
+export default function DevicePropertiesPage({ open, node_cid, ep_filter, connected, locations = [], onClose, send }) {
     const { t } = useT();
 
     const [node,    setNode]    = useState(null);
@@ -243,16 +243,6 @@ export default function DevicePropertiesPage({ open, node_cid, ep_filter, connec
         send(COMMANDS.NODE_GET_DETAILS, { node_cid })
             .then(result => {
                 const freshNode = result.node;
-
-                // Merge primary_attrs from the already-loaded endpoints list —
-                // ENDPOINT_GET_ALL has already resolved these correctly.
-                const cachedEndpoints = (endpoints || []).filter(ep => ep.node_cid === node_cid);
-                if (cachedEndpoints.length > 0) {
-                    freshNode.endpoints = freshNode.endpoints.map(ep => {
-                        const cachedEp = cachedEndpoints.find(e => e.endpoint_cid === ep.endpoint_cid);
-                        return cachedEp ? { ...ep, primary_attrs: cachedEp.primary_attrs } : ep;
-                    });
-                }
 
                 // For bridge endpoint cards, restrict to the one endpoint tapped.
                 if (ep_filter) {

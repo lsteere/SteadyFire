@@ -4,18 +4,16 @@
 // ============================================================================
 // clusterState.js
 // ============================================================================
-// Immutable state updaters for cluster.stateChange events — the three shapes a
-// live attribute change has to be folded into (nodes, devices, endpoints).
+// Immutable state updaters for cluster.stateChange events — the two shapes a
+// live attribute change has to be folded into (nodes, devices).
 // ============================================================================
 
 // Updates the nodes array when a cluster state change arrives.
 // Handles two cases:
 //   1. WiFi RSSI — identified by cluster/attribute system_name
-//   2. Primary attribute shown on the card — matched by cluster_cid and
-//      system_name to avoid overwriting the display value when a secondary
-//      attribute (e.g. FeatureMap) changes on the same cluster.
+//   2. The full attribute detail list the Properties page renders
 export function applyClusterStateToNodes(nodes, data, parsed) {
-    const { display_name, new_value, hot_value, is_active, cluster_system_name, attribute_system_name } = data;
+    const { display_name, new_value, cluster_system_name, attribute_system_name } = data;
     const { node_cid, cluster_cid, attribute_id } = parsed;
 
     return nodes.map(node => {
@@ -28,25 +26,7 @@ export function applyClusterStateToNodes(nodes, data, parsed) {
             updated.wifi_rssi = new_value;
         }
 
-        // Case 2: Primary attribute shown on the card
-        updated.endpoints = (updated.endpoints || []).map(ep => ({
-            ...ep,
-            primary_attrs: (ep.primary_attrs || []).map(attr => {
-                if (attr.cluster_cid !== cluster_cid) return attr;
-                // Skip if system_names are present and don't match — avoids overwriting the
-                // primary display value when a secondary attribute (e.g. FeatureMap) changes.
-                if (attr.system_name && attribute_system_name && attr.system_name !== attribute_system_name) return attr;
-                return {
-                    ...attr,
-                    value:         new_value,
-                    display_value: display_name ?? String(new_value ?? ''),
-                    hot_value:     hot_value ?? null,
-                    is_active:     is_active ?? null,
-                };
-            }),
-        }));
-
-        // Case 3: Full attribute detail list used by the Properties page
+        // Case 2: Full attribute detail list used by the Properties page
         updated.endpoints = (updated.endpoints || []).map(ep => ({
             ...ep,
             clusters: (ep.clusters || []).map(cl => {
@@ -121,46 +101,5 @@ export function applyClusterStateToDevices(devices, data, parsed) {
         });
 
         return updated;
-    });
-}
-
-// Updates the flat endpoints array when a cluster state change arrives.
-// Handles two cases:
-//   1. WiFi RSSI — identified by cluster/attribute system_name
-//   2. Primary attribute — targets only the specific endpoint, matched by
-//      cluster_cid and system_name.
-export function applyClusterStateToEndpoints(endpoints, data, parsed) {
-    const { display_name, new_value, hot_value, is_active, cluster_system_name, attribute_system_name, last_changed } = data;
-    const { node_cid, cluster_cid, endpoint_cid } = parsed;
-
-    return endpoints.map(ep => {
-        if (ep.node_cid !== node_cid) return ep;
-
-        // Case 1: WiFi RSSI — applies to all endpoints on this node
-        if (cluster_system_name === 'WiFiNetworkDiagnostics' && attribute_system_name === 'Rssi') {
-            return { ...ep, wifi_rssi: new_value };
-        }
-
-        // Case 2: Primary attribute — targets only the specific endpoint
-        if (ep.endpoint_cid !== endpoint_cid) return ep;
-        return {
-            ...ep,
-            primary_attrs: (ep.primary_attrs || []).map(attr => {
-                if (attr.cluster_cid !== cluster_cid) return attr;
-                // Skip if system_names are present and don't match — avoids overwriting the
-                // primary display value when a secondary attribute (e.g. FeatureMap) changes.
-                if (attr.system_name && attribute_system_name && attr.system_name !== attribute_system_name) return attr;
-                return {
-                    ...attr,
-                    value:         new_value,
-                    display_value: display_name ?? String(new_value ?? ''),
-                    hot_value:     hot_value ?? null,
-                    is_active:     is_active ?? null,
-                    // Per-attribute change time — keeps a shown value paired with
-                    // the moment that exact attribute changed.
-                    last_changed:  last_changed ?? attr.last_changed ?? null,
-                };
-            }),
-        };
     });
 }

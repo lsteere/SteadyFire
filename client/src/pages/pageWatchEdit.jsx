@@ -32,7 +32,7 @@
 //   intent         — 'condition' | 'do' creation intent for a NEW watch
 //                    (ignored on edit — the saved sources decide the mode)
 //   send           — WebSocket send(command, params)
-//   devices, endpoints, locations, modes, routines — picker context
+//   devices, locations, modes, routines — picker context
 //   onSaved(savedWatch) — persist callback; upserts the watch into the parent list
 //   onClose()             — dismiss the page (pop the nav stack)
 //   navGuardRef    — ref the page populates while dirty so back-navigation prompts
@@ -138,7 +138,7 @@ export default function WatchEditPage({
     controlTarget = null,
     send,
     showToast,
-    devices = [], endpoints = [], locations = [], modes = [], routines = [],
+    devices = [], locations = [], modes = [], routines = [],
     onSaved,
     // Add a quick-action-created routine into App's shared list so it is reusable
     // and appears everywhere (the run picker's "Lamp — On" one-tap flow).
@@ -476,18 +476,14 @@ export default function WatchEditPage({
     // shown in the When list and everywhere else — a multi-service device simply
     // contributes one option per service rather than a single device-named row.
     const watchServices = (() => {
-        const watchableEpCids = new Set(
-            (endpoints || [])
-                .filter(ep => ep.has_watch_attrs && ep.status !== 3)
-                .map(ep => ep.endpoint_cid)
-        );
         const out = [];
         for (const d of (devices || [])) {
             if (d.is_bridge) continue;
             if (d.is_group)  continue; // groups come from the `groups` prop — avoid a duplicate entry
             if (d.is_kit)    continue; // kits are display-only co-locations, never routine sources/targets
+            if (d.status === 3) continue; // removed
             for (const s of (d.services || [])) {
-                if (!watchableEpCids.has(s.endpoint_cid)) continue;
+                if (!s.has_watch_attrs) continue;
                 // Picklist rows show the full location path (not the minimal suffix).
                 const { label, location } = labelService(s, d, { fullPath: true });
                 out.push({ node_cid: d.node_cid, endpoint_cid: s.endpoint_cid, name: label, location, image_key: serviceImageKey(s) });

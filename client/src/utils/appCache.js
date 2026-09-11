@@ -15,11 +15,13 @@
 // clearCache() below sweeps it on sign-out; the prefix itself is still defined
 // only here.
 export const CACHE_PREFIX = 'auto_cache_';
-const CACHE_VERSION    = '1';
+const CACHE_VERSION    = '2';
 const CACHE_VERSION_KEY = CACHE_PREFIX + 'version';
 
 // Wipe the cache if a schema-incompatible build is loaded. Anything cached
 // under the previous version is unreadable to the new code, so drop it once.
+// ★ Bump it too when a cached key is RETIRED: nothing else ever deletes a key
+// the code has stopped writing (2 — the old `endpoints` list).
 if (localStorage.getItem(CACHE_VERSION_KEY) !== CACHE_VERSION) {
     clearCache();
     localStorage.setItem(CACHE_VERSION_KEY, CACHE_VERSION);

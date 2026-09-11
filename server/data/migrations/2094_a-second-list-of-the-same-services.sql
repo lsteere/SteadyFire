@@ -1,0 +1,21 @@
+-- ============================================================================
+-- 2094 — a second list of the same services               (schema v2.94)
+-- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
+-- Auto-applied at startup by Migrator.js; do NOT wrap in BEGIN/COMMIT (the
+-- runner already applies each migration in a transaction). Restart to apply.
+-- ============================================================================
+
+-- `endpoint.getAll` is gone. Every service it listed already reaches the client
+-- inside DEVICE_GET_ALL, built by Device.buildServicePojo; this was a third,
+-- hand-built projection of the same rows, fetched and cached beside the device
+-- list and hand-synced to it in seven places on the client.
+--
+-- ★★ IT CARRIED AN ANSWER THE DEVICE LIST NEVER HAD, AND IT WAS WRONG.
+-- has_commands was computed once per NODE and stamped onto every endpoint of
+-- it, so the routine editor offered a device's sensor as an action target
+-- whenever the same device also carried a switch. The flag now rides on the
+-- service POJO and is asked of the service.
+--
+-- Removing the handler without removing this row would leave Commands
+-- .auditPolicy() reporting a stale policy command at every boot (see 2089).
+DELETE FROM "authz_command" WHERE "command" = 'endpoint.getAll';

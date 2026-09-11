@@ -13,7 +13,7 @@
 //   open             — whether the page is visible
 //   auto             — routine summary to edit (routine_cid null = new draft)
 //   send             — server comms function
-//   devices, endpoints — context for the action service/group picker
+//   devices — context for the action service/group picker
 //   routines         — full routine list for the run_routine picker
 //   favorites, onToggleFavorite — favorite star for the routine
 //   onSaved(routine) — persist callback; upserts the routine into the parent list
@@ -237,7 +237,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function RoutineEditPage({
-    open, auto, send, showToast, devices, endpoints, routines, favorites, onToggleFavorite, onSaved, onClose, onDeleted, navGuardRef, hideWatches = false,
+    open, auto, send, showToast, devices, routines, favorites, onToggleFavorite, onSaved, onClose, onDeleted, navGuardRef, hideWatches = false,
     // Soft anchor: when a routine is authored from a service's "Control" lens,
     // open the first action pre-targeted to that service (endpoint_cid) so the
     // user only picks the command — the routine then acts on the service, which
@@ -293,16 +293,12 @@ export default function RoutineEditPage({
     // The picker selects a service directly — no device→service two-step — so every
     // option matches the resolved labels in the action summaries and elsewhere.
     const routineSources = (() => {
-        const commandableEpCids = new Set(
-            (endpoints || [])
-                .filter(ep => ep.has_commands && ep.status !== 3)
-                .map(ep => ep.endpoint_cid)
-        );
         const out = [];
         for (const d of (devices || [])) {
             if (d.is_bridge || d.is_group || d.is_kit) continue;
+            if (d.status === 3) continue;   // removed
             for (const s of (d.services || [])) {
-                if (!commandableEpCids.has(s.endpoint_cid)) continue;
+                if (!s.has_commands) continue;
                 // Picklist rows show the full location path (not the minimal suffix).
                 const { label, location } = labelService(s, d, { fullPath: true });
                 // endpoint_type_name rides along so the action picklist can ask

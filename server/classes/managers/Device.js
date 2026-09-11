@@ -569,9 +569,9 @@ export class Device {
     // ========================================================================
 
     /**
-     * Build the primary_attrs array for one endpoint.
-     * Used by both getAll() and the ENDPOINT_GET_ALL command handler so the
-     * shape stays consistent across the initial load and reconnect paths.
+     * Build the primary_attrs array for one endpoint — the one place that shape
+     * is written. Read by buildServicePojo (every service a client receives),
+     * buildNodeTelemetryAttrs, and the state snapshot in command/Device.js.
      *
      * @param {Endpoint} ep           - Endpoint domain object
      * @param {object}   attrDict     - Dictionaries.ATTRIBUTE_DICT
@@ -816,9 +816,8 @@ export class Device {
 
     /**
      * Whether an endpoint exposes at least one watch-eligible attribute (one
-     * not flagged suppress_watch). Drives watch-source eligibility. Shared by
-     * buildServicePojo and the ENDPOINT_GET_ALL endpoint list so the rule can't
-     * drift between the two.
+     * not flagged suppress_watch). Drives watch-source eligibility: it rides on
+     * the service POJO, where the watch editor's source list filters by it.
      *
      * @param {Endpoint} ep
      * @param {object}   attrDict    - Dictionaries.ATTRIBUTE_DICT
@@ -832,37 +831,35 @@ export class Device {
     }
 
     /**
-     * Whether a NODE has anything a routine could command: at least one
-     * non-administrative endpoint carrying either a sendable cluster command or
-     * a writable attribute, neither of them suppressed.
+     * Whether a SERVICE has anything a routine could command: a cluster command
+     * the device will accept, or a writable attribute, neither of them
+     * suppressed. Rides on the service POJO, where the routine editor's action
+     * target list filters by it.
      *
      * ★ It lives beside hasWatchAttrs because it is the same kind of question
      * asked of the other half of the catalog — what can be DONE to this thing
-     * versus what can be WATCHED on it. It was open-coded identically in the
-     * endpoint listing and the (now retired) node listing, fossil comment and
-     * all, which is how the two came to disagree about nothing for years and
-     * would eventually have come to disagree about something.
+     * versus what can be WATCHED on it — and, like that one, of ONE endpoint.
+     * ⚠ It used to be asked of the whole NODE and stamped onto every endpoint of
+     * it, so one switch on a device made all of its services action targets.
      *
-     * @param {object} node        - Node from the DeviceService index
-     * @param {object} allEndpoints - DeviceService endpoint index
-     * @param {object} attrDict     - Dictionaries.ATTRIBUTE_DICT
+     * The command half is eligibleCommands, not the raw catalog, because that is
+     * the set the action picker itself lists (ROUTINE_GET_ENDPOINT_ACTIONS). The
+     * catalog also counted commands feature-gated off or missing from the
+     * device's AcceptedCommandList, offering a service with nothing to pick.
+     *
+     * @param {Endpoint} ep
+     * @param {object}   attrDict - Dictionaries.ATTRIBUTE_DICT
      * @returns {boolean}
      */
-    hasCommands(node, allEndpoints, attrDict) {
-        const commandDict = this.App.Dictionaries?.CLUSTER_COMMAND_DICT;
-
-        return Object.values(allEndpoints)
-            .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.')
-                && !this.App.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id))
-            .some(ep => this.App.DeviceService.getClustersByEndpoint(ep.endpoint_cid)
-                .some(cl =>
-                    Object.values(commandDict?.[node.protocol]?.[cl.cluster_id] ?? {})
-                        .some(c => c.direction === 'client' && !c.is_provisional && !c.suppress_routine)
-                    || cl.getAttributeIds().some(attr_id => {
-                        const ad = attrDict?.[node.protocol]?.[cl.cluster_id]?.[attr_id];
-                        return ad?.is_writable === 1 && !ad?.suppress_routine;
-                    })
-                )
+    hasCommands(ep, attrDict) {
+        return !this.App.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id)
+            && this.App.DeviceService.getClustersByEndpoint(ep.endpoint_cid)
+            .some(cl =>
+                this.App.DeviceService.eligibleCommands(cl.cluster_cid).some(c => !c.suppress_routine)
+                || cl.getAttributeIds().some(attr_id => {
+                    const ad = attrDict?.[ep.protocol]?.[cl.cluster_id]?.[attr_id];
+                    return ad?.is_writable === 1 && !ad?.suppress_routine;
+                })
             );
     }
 
@@ -944,6 +941,7 @@ export class Device {
                 name:               s.name ?? null,
                 primary_attrs:      [],
                 has_watch_attrs:  false,
+                has_commands:       false,
                 on_off_cluster_cid: null,
                 service_image,
                 // No indexed endpoint, so no type entry to read a default from.
@@ -955,6 +953,7 @@ export class Device {
         }
 
         const has_watch_attrs = this.hasWatchAttrs(ep, attrDict);
+        const has_commands    = this.hasCommands(ep, attrDict);
 
         const dict_type_entry = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[ep.protocol]?.[ep.endpoint_type_id];
         const dict_type_name  = dict_type_entry?.name ?? null;
@@ -993,6 +992,7 @@ export class Device {
             icon_name:              dict_type_name,
             primary_attrs:          this.buildPrimaryAttrs(ep, attrDict),
             has_watch_attrs,
+            has_commands,
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
             service_image,                                   // the OVERRIDE (raw, may be null)
             service_image_default:  dict_type_image,         // the TYPE default under it

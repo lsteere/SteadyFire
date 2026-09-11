@@ -88,7 +88,6 @@ export default function HomePage({
     groups,
     routines,
     watches,
-    endpoints,
     modes,
     activeModeCid,
     changingModeCid,

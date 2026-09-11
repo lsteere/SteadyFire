@@ -91,7 +91,11 @@ export const COMMANDS = {
     NODE_UPDATE_FIRMWARE:   'node.updateFirmware',
 
     // Endpoints
-    ENDPOINT_GET_ALL:       'endpoint.getAll',
+    //
+    // ⚠ There is no endpoint.getAll. It was a second list of the services
+    // DEVICE_GET_ALL already carries, built by hand beside buildServicePojo, and
+    // it answered has_commands for the whole NODE on every endpoint. Retired in
+    // migration 2094; a service's flags ride on its service POJO.
     ENDPOINT_RENAME:        'endpoint.rename',
 
     // Devices (user-facing — one card per device, services hung off each)
