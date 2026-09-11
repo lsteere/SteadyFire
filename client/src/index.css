@@ -785,10 +785,23 @@ header h1 {
    (the one pane left in flow) was the one page whose browser chrome moved.
    See the two-shapes note at the top of navViewport.jsx.
 
-   Leaving the pane in flow un-positioned also un-traps what is inside it: a
-   `position: fixed` child — the card kebab menu at --z-card-menu — used to be
-   confined to the pane's stacking context on every pushed page, so it could not
-   rise over the nav bar or the FAB the way it does on Home. */
+   ⚠⚠ The pane in flow carries --z-page too, and MUST. A covered pane is
+   `position: fixed` at that level, so it is IN FRONT of a live page that has no
+   z-index, and a static box loses to a positioned one however late it comes in
+   the document. Being in front, it takes the clicks.
+   Do not "simplify" this by trusting the opt-outs. A covered pane is already
+   `visibility: hidden` AND `inert`, and `pointer-events: none` was tried on top
+   of both — measured on a real page at 1082px, with a real event log, clicks
+   still landed on the covered page:
+       click (96,676) main.card-grid < div.nav-pane.nav-pane--layer
+   while clicks below that pane's grid box reached the live page normally. It is
+   invisible and still clickable; the reduced cases never reproduced it, so the
+   trigger is unknown. Paint order is the one thing that held. Put the live page
+   in front and the question does not arise.
+   The cost is a stacking context on the live page, so a `position: fixed` child
+   (the card kebab menu at --z-card-menu) is confined to it and cannot rise over
+   the nav bar or the FAB. That was equally true of every pushed page before this
+   work — briefly not being so was a side effect, not a feature. */
 .nav-viewport {
     /* The pane sliding in is IN FLOW and starts at translateX(100%), which is
        real scrollable overflow — a horizontal scrollbar for the length of the
@@ -799,6 +812,8 @@ header h1 {
 }
 
 .nav-pane {
+    position: relative;
+    z-index: var(--z-page);
     /* The bottom nav bar floats over the page, so the page has to end above it.
        Stated once, HERE, because the pane is the only element every page has in
        common and it is the scroll box in both of its shapes — as a layer the
@@ -808,16 +823,6 @@ header h1 {
        it unmounts — so a page with no bar keeps its full height rather than a
        strip of dead space. */
     padding-bottom: var(--nav-bar-height, 0px);
-}
-
-/* Raised for the length of a slide and no longer. The pane in flow has to paint
-   OVER the layer it is covering (push) and UNDER the layer sliding off it (pop)
-   — one z-index for both, because DOM order settles it: the incoming pane is
-   later in the stack than the one it covers, and the exiting pane is rendered
-   after the entire stack. */
-.nav-pane--lifted {
-    position: relative;
-    z-index: var(--z-page);
 }
 
 /* Every pane that is not the one in flow: a full-screen, opaque layer holding

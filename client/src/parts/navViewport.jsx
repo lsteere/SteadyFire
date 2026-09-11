@@ -42,7 +42,7 @@
 // keeps the two halves of the transition in lockstep: the pane is there from the
 // first frame, whereas the page's own container arrives late whenever its lazy
 // chunk is still loading. Which of the two slides paints on top is settled by
-// DOM ORDER at a single z-index (see `nav-pane--lifted`): the incoming pane is
+// DOM ORDER at a single z-index: the incoming pane is
 // later in the stack than the one it covers, and the exiting pane is rendered
 // after the whole stack.
 //
@@ -171,16 +171,16 @@ export default function NavViewport({ stack, renderPage }) {
         }
     });
 
-    // `inFlow` is the single pane that owns the document. `--lifted` gives it a
-    // z-index for the length of the slide only, so the layer it is sliding over
-    // (push) or being slid off by (pop) orders against it — both are at the same
-    // level, and DOM order decides. Idle it carries no z-index at all, so a
-    // `position: fixed` child (the card kebab menu) is free to rise over the nav
-    // bar instead of being trapped in the pane's stacking context.
+    // `inFlow` is the single pane that owns the document. Every pane sits at one
+    // z-index (see index.css) and DOM order settles which paints on top: the
+    // incoming pane is later in the stack than the one it covers, and the exiting
+    // pane is rendered after the whole stack. The pane in flow needs that z-index
+    // as much as the layers do — without it a covered pane is in FRONT of the
+    // live page and takes its clicks, which `visibility`, `inert` and
+    // `pointer-events` between them did not prevent.
     function paneClass(key, inFlow) {
-        let cls = inFlow ? 'nav-pane' : 'nav-pane nav-pane--layer';
+        const cls = inFlow ? 'nav-pane' : 'nav-pane nav-pane--layer';
         if (!anim) return cls;
-        if (inFlow) cls += ' nav-pane--lifted';
         if (key === anim.enterKey)   return `${cls} nav-pane--enter`;
         if (key === anim.coverKey)   return `${cls} nav-pane--cover`;
         if (key === anim.exitKey)    return `${cls} nav-pane--exit`;
