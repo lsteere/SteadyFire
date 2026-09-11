@@ -469,7 +469,36 @@ test/
 
 ### In Progress
 
-*(nothing in flight)*
+- **Client duplication sweep** (started 2026-09-10). The client-side sibling of
+  the server audit above, same diagnosis: one truth written in N places. Two
+  passes over `client/src` — code, then CSS. **17 findings; 1 done, 16 open.**
+  ★★ Three carry a LIVE DEFECT rather than mere repetition, and in each case one
+  copy was fixed and its siblings were not — read the finding before touching the
+  code it names.
+  ✅ **F1, the probe-then-confirm delete, six copies → one** (`961e4e0`).
+  `useDeleteConfirm` in `parts/editorFooter.jsx` owns the state machine, the
+  error policy and the dialog; `EditorFooter` is now the BUTTON form of it.
+  ★★ The rule the six disagreed about: **a refused probe must never open the
+  confirm, and a refused delete must say so.** Five of them opened an ordinary
+  "Delete this?" dialog with an empty impact list and then swallowed the refusal,
+  so a system routine could be swiped, confirmed and left exactly where it was —
+  the gesture looked like it worked. `test/systemRoutine.test.js` now pins this
+  tree-wide; ⚠ `force` alone is NOT the delete signature there (`NODE_REMAP` and
+  `NOTIFICATION_TEST` take one too).
+  ★★ Next, and the biggest: **`endpoints` is a second device list that can be
+  retired.** `App.jsx` keeps it alongside `devices` over the same data, hand-
+  synced in seven places, and `ENDPOINT_GET_ALL` is a third projection
+  overlapping `buildServicePojo` on 10 of 14 fields. Everything it supplies is
+  already available or one field away — `has_watch_attrs` is ON the service POJO
+  today, and `pageHome` takes the prop without using it. ⚠ It carries a live bug:
+  `Device.hasCommands` is NODE-level, stamped onto every endpoint, so the routine
+  editor offers non-commandable services as action targets.
+  ★ Verified NON-findings, so they are not re-swept: the CSS token layer is
+  intact (zero raw colours outside `:root` in all 18 stylesheets — the leak is
+  201 inline `style={{…}}` in JSX instead); a dead-CSS-class scan cannot work
+  here, because four families are built by interpolation (`icon--${tone}`,
+  `thread-badge--repeater-${role}`, `drawer-panel--${align}`,
+  `nav-pane--${phase}`); and `EditableCard` already centralizes card mechanics.
 
 ### Upcoming
 - **Group-source exclusions ("the group, minus these") — PARKED (backburner).**
