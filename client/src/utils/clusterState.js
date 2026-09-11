@@ -8,12 +8,12 @@
 // live attribute change has to be folded into (nodes, devices).
 // ============================================================================
 
-// Updates the nodes array when a cluster state change arrives.
-// Handles two cases:
-//   1. WiFi RSSI — identified by cluster/attribute system_name
-//   2. The full attribute detail list the Properties page renders
+// Updates the nodes array when a cluster state change arrives, folding the value
+// into the full attribute detail list the Properties page — its only caller —
+// renders. It sets no wifi_rssi: nothing on that page reads one, and the signal
+// badge is fed by applyClusterStateToDevices.
 export function applyClusterStateToNodes(nodes, data, parsed) {
-    const { display_name, new_value, cluster_system_name, attribute_system_name } = data;
+    const { display_name, new_value } = data;
     const { node_cid, cluster_cid, attribute_id } = parsed;
 
     return nodes.map(node => {
@@ -21,12 +21,6 @@ export function applyClusterStateToNodes(nodes, data, parsed) {
 
         let updated = { ...node };
 
-        // Case 1: WiFi RSSI
-        if (cluster_system_name === 'WiFiNetworkDiagnostics' && attribute_system_name === 'Rssi') {
-            updated.wifi_rssi = new_value;
-        }
-
-        // Case 2: Full attribute detail list used by the Properties page
         updated.endpoints = (updated.endpoints || []).map(ep => ({
             ...ep,
             clusters: (ep.clusters || []).map(cl => {
