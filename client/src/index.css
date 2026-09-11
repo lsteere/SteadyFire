@@ -390,6 +390,11 @@
     --space-2xl: 2rem;      /* 32px */
     --space-3xl: 3rem;      /* 48px */
 
+    /* The icon row inside the page header and the bottom nav bar. ONE value so
+       the two bars stay the same height — each pairs it with --space-xs of
+       vertical padding. */
+    --bar-row-height: 2rem;
+
     /* ── Typography — size scale (rem, so text scales with the user's font size) ──
        The canonical, ENFORCED font-size standard: every font-size snaps to one of
        these rungs — no raw values. The .font-* classes (below) build on these; use
@@ -704,7 +709,7 @@ header {
     align-items: center;
     justify-content: space-between;
     gap: var(--space-md);
-    padding: var(--space-md) var(--space-lg);
+    padding: var(--space-xs) var(--space-lg);
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     transition: background var(--t), border-color var(--t);
@@ -716,6 +721,13 @@ header {
 /* Trailing menu button sits 24px from the preceding action icon (12px container
    gap + 12px here). Defined once so every header — home and sub-page — matches. */
 .header-menu-btn { margin-left: var(--space-md); }
+
+/* The header's height comes from its icon rows, sized like the nav bar's
+   buttons. On the ROW rather than the buttons: these are 23px-wide icon
+   buttons, and a fixed height on them would stretch their hover fill into a
+   tall sliver. */
+header .row-actions,
+.page-header .row-actions { min-height: var(--bar-row-height); }
 
 header h1 {
     letter-spacing: 0.02em;
@@ -1353,8 +1365,8 @@ header h1 {
     align-items: center;
     justify-content: space-around;
     gap: var(--space-sm);
-    padding: var(--space-sm) var(--space-md);
-    padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
+    padding: var(--space-xs) var(--space-md);
+    padding-bottom: calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
     background: var(--surface);
     border-top: 1px solid var(--border);
 }
@@ -1369,7 +1381,7 @@ header h1 {
 .nav-bar-btn {
     flex: 1 1 0;
     max-width: 5rem;
-    height: 2.25rem;
+    height: var(--bar-row-height);
     justify-content: center;
     border-radius: var(--radius-md);
     color: var(--text-muted);
@@ -1715,7 +1727,7 @@ header h1 {
    .card-grid used at ≥560px — there the class is inert and headers scroll
    normally. --sticky-card-top is measured from the live page header by
    _header.jsx (rem-based sizing means its height follows the browser font
-   size); the 48px fallback covers the un-measured first paint. Negative
+   size); the 41px fallback covers the un-measured first paint. Negative
    margins pull the header over the card's 10px padding so body content can't
    peek past its edges; width:auto restores flex-stretch for header rows that
    carry width:100% (e.g. .drawer-item); --card-bg keeps the pinned header
@@ -1741,7 +1753,7 @@ header h1 {
 @media (max-width: 559px) {
     .card-header--sticky {
         position: sticky;
-        top: var(--sticky-card-top, 48px);
+        top: var(--sticky-card-top, 41px);
         z-index: var(--z-sticky-card);
         width: auto;
         background: var(--card-bg, var(--surface));
@@ -2727,7 +2739,7 @@ header h1 {
    drawn in, so there is nothing for it to push. */
 .connection-notice {
     position: fixed;
-    top: var(--sticky-card-top, 48px);
+    top: var(--sticky-card-top, 41px);
     left: 0;
     right: 0;
     z-index: var(--z-conn-notice);
@@ -2997,7 +3009,7 @@ textarea:focus { border-color: var(--accent); }
     display: flex;
     align-items: center;
     gap: var(--space-md);
-    padding: var(--space-md) var(--space-lg);
+    padding: var(--space-xs) var(--space-lg);
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
