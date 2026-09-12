@@ -13,7 +13,7 @@
 // same set the server refuses to delete, for the same reason.
 
 import { useState, useEffect, useMemo } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
+import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import IssueCard from '../parts/issueCard.jsx';
 import Page            from '../parts/page.jsx';
 // Shared tab-strip styles (same reuse as pageDevices / pageDeviceCatalog).
@@ -22,11 +22,13 @@ import { useDeleteConfirm, ImpactList } from '../parts/editorFooter.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 import { isSystemRoutine } from '../utils/behavior.js';
+import { useUser } from '../context/UserContext.js';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function RoutineManagerPage({ open, onClose, send, devices, routines = [], onRoutinesChange, onOpenRoutineEdit, showToast }) {
     const { t } = useT();
+    const { user } = useUser();
     const setRoutines = onRoutinesChange ?? (() => {});
     const [listLoading, setListLoading] = useState(false);
     const [listError,   setListError]   = useState(null);
@@ -57,7 +59,13 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
             setListError(null);
         } else {
             loadRoutines();
-            send(COMMANDS.WATCH_GET_ALL).then(r => setWatches(r.watches || [])).catch(() => {});
+            // This page is open to every signed-in user, but watch.getAll needs
+            // watch.author — without the gate a read-only session asks on every
+            // open and has the refusal swallowed. The list only feeds the "fired
+            // by" line, which such a user cannot act on anyway.
+            if (canRun(user, COMMANDS.WATCH_GET_ALL)) {
+                send(COMMANDS.WATCH_GET_ALL).then(r => setWatches(r.watches || [])).catch(() => {});
+            }
         }
     }, [open]); // eslint-disable-line
 

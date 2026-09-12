@@ -475,7 +475,12 @@ export default function ServiceBehaviorsPage({
         try {
             await send(COMMANDS.GROUP_ADD_MEMBER, { cluster_group_cid, cluster_cid });
             const [tg, gr] = await Promise.all([
-                send(COMMANDS.WATCH_GET_ALL).catch(() => null),
+                // watch.getAll needs watch.author, but this page opens on
+                // routine.author — so an author without the watch capability
+                // would ask and have the refusal swallowed.
+                canRun(user, COMMANDS.WATCH_GET_ALL)
+                    ? send(COMMANDS.WATCH_GET_ALL).catch(() => null)
+                    : null,
                 send(COMMANDS.GROUP_GET_ALL).catch(() => null),
             ]);
             if (tg) onWatchesChange?.(tg.watches || []);

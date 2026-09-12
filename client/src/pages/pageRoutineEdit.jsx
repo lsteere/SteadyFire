@@ -23,7 +23,7 @@
 import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, ChosenIcon, RunIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../parts/deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
-import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, isGroupCid, TARGET } from '../../../shared/cid.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
 import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY } from '../utils/behavior.js';
@@ -254,7 +254,7 @@ export default function RoutineEditPage({
 }) {
     const { t } = useT();
     const { fromCid, service: labelService } = useLabel();
-    const { settings } = useUser();
+    const { user, settings } = useUser();
     const severity = useSeverity();
     const isNew = !auto?.routine_cid;
 
@@ -484,7 +484,12 @@ export default function RoutineEditPage({
     useEffect(() => {
         if (!open || !auto) return;
         let cancelled = false;
-        send(COMMANDS.WATCH_GET_ALL).then(r => !cancelled && setWatches(r.watches || [])).catch(() => {});
+        // watch.getAll needs watch.author, but this editor opens on
+        // routine.author — so an author without the watch capability would ask
+        // on every open and have the refusal swallowed.
+        if (canRun(user, COMMANDS.WATCH_GET_ALL)) {
+            send(COMMANDS.WATCH_GET_ALL).then(r => !cancelled && setWatches(r.watches || [])).catch(() => {});
+        }
         send(COMMANDS.GROUP_GET_ALL).then(r => !cancelled && setGroups(r.groups || [])).catch(() => {});
         send(COMMANDS.MODE_GET_ALL).then(r => !cancelled && setModes(r.modes || [])).catch(() => {});
         // Everything that can be told to Play — the server answers "can it

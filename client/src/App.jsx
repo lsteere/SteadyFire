@@ -216,6 +216,13 @@ export default function App() {
     useEffect(() => { writeCache('user', user); }, [user]);
     useEffect(() => { writeCache('siteTimezone', siteTimezone); }, [siteTimezone]);
 
+    // Who is signed in, for readers that cannot watch state. handleEvent is a
+    // useCallback with no deps — it must not be rebuilt, or the socket would
+    // resubscribe — so reading `user` inside it would pin the mount-time value
+    // (null) for the whole session. This ref is how it asks.
+    const userRef = useRef(user);
+    useEffect(() => { userRef.current = user; }, [user]);
+
     // Optimistic setting update — immediately reflects in UI, then confirms with server.
     // Accepts either a single key/value pair or a patch object for atomic multi-key updates.
     async function updateSetting(keyOrPatch, value) {
@@ -531,6 +538,41 @@ export default function App() {
 
     // ---- WebSocket ---------------------------------------------------------
 
+    // Every list on this page is fetched the same way: ask, take the array off
+    // the answer, and leave the last good copy standing if the ask fails — a
+    // refetch that throws is a socket blip, not news anyone can act on. The
+    // three fetches that do something else stay spelled out where they are: the
+    // first device load raises a toast, favourites fills two pieces of state,
+    // the mode list three.
+    function fetchInto(command, key, setter, params) {
+        return send(command, params)
+            .then(result => setter(result[key] || []))
+            .catch(() => {});
+    }
+
+    // Both authoring lists, together. A device that stops acting — offline, out
+    // of service, or one service muted — leaves every routine and watch that
+    // points at it unable to do its job. The server derives that, so the home
+    // screen's issue lists only tell the truth once both have been re-asked.
+    function refetchRecords() {
+        fetchInto(COMMANDS.ROUTINE_GET_ALL, 'routines', setRoutines);
+        refetchWatches();
+    }
+
+    // ⚠ THE CAPABILITY GATE LIVES HERE, not at the call sites — it was written
+    // at one of the five and forgotten at the other four. watch.getAll requires
+    // watch.author where routine.getAll needs only read, so a read-only session
+    // fired a guaranteed-FORBIDDEN request on every device event, swallowed the
+    // rejection, and filled a list that can never fill for that user anyway.
+    //
+    // `who` is passed only by the post-login load, which knows the freshly
+    // authed user while the ref still holds the previous value (null on a first
+    // connect). Every other caller reads the ref — see userRef above.
+    function refetchWatches(who = userRef.current) {
+        if (!canRun(who, COMMANDS.WATCH_GET_ALL)) return;
+        fetchInto(COMMANDS.WATCH_GET_ALL, 'watches', setWatches);
+    }
+
     const handleEvent = useCallback((event, data) => {
         if (
             event === EVENTS.DEVICE_ADDED ||
@@ -541,14 +583,10 @@ export default function App() {
             // A freshly-commissioned device is surfaced by its server-set is_new
             // flag (the home page's "Newly Commissioned Devices" section), so no
             // client-side diffing is needed here — just take the fresh list.
-            send(COMMANDS.DEVICE_GET_ALL)
-                .then(result => setDevices(result.devices || []))
-                .catch(() => {});
+            fetchInto(COMMANDS.DEVICE_GET_ALL, 'devices', setDevices);
             // Group membership changes also broadcast DEVICE_LIST_CHANGED — keep
             // the raw groups list (used by home, watches, routines) in sync too.
-            send(COMMANDS.GROUP_GET_ALL)
-                .then(result => setGroups(result.groups || []))
-                .catch(() => {});
+            fetchInto(COMMANDS.GROUP_GET_ALL, 'groups', setGroups);
         } else if (event === EVENTS.REMAP_OFFERED) {
             // Carries only the cids — whether the offer still STANDS is derived
             // and can expire before the user answers, so it is re-asked at the
@@ -570,9 +608,7 @@ export default function App() {
             if (data.status !== undefined) {
                 if (data.status === 1) {
                     // Re-fetch on coming online to restore fresh data
-                    send(COMMANDS.DEVICE_GET_ALL)
-                        .then(result => setDevices(result.devices || []))
-                        .catch(() => {});
+                    fetchInto(COMMANDS.DEVICE_GET_ALL, 'devices', setDevices);
                 } else {
                     // Offline — patch status in-place on all rows for this node
                     setDevices(prev => prev.map(d =>
@@ -582,13 +618,7 @@ export default function App() {
 
                 // A node status change moves it in and out of the unavailable_cids
                 // the server derives for any routine or watch that references it.
-                // Re-fetch both so the home screen issues list reflects it at once.
-                send(COMMANDS.ROUTINE_GET_ALL)
-                    .then(result => setRoutines(result.routines || []))
-                    .catch(() => {});
-                send(COMMANDS.WATCH_GET_ALL)
-                    .then(result => setWatches(result.watches || []))
-                    .catch(() => {});
+                refetchRecords();
             } else if (data.offline_acked !== undefined) {
                 // An offline issue was acknowledged (or cleared) — patch the flag
                 // in place, keyed on node_cid like the offline-status patch above.
@@ -602,20 +632,10 @@ export default function App() {
                 // place, keyed on node_cid — `status` is untouched on purpose,
                 // because the device's reachability has not changed and the two
                 // must not be conflated on this side either.
-                //
-                // Watches and routines are re-fetched for the same reason a
-                // status change re-fetches them: an out-of-service device fires
-                // nothing, so anything that references it has stopped working
-                // and the home page's issue lists have to say so.
                 setDevices(prev => prev.map(d =>
                     d.node_cid === data.node_cid ? { ...d, enabled: data.enabled } : d
                 ));
-                send(COMMANDS.ROUTINE_GET_ALL)
-                    .then(result => setRoutines(result.routines || []))
-                    .catch(() => {});
-                send(COMMANDS.WATCH_GET_ALL)
-                    .then(result => setWatches(result.watches || []))
-                    .catch(() => {});
+                refetchRecords();
             } else if (data.service_enabled !== undefined) {
                 // ONE SERVICE was taken out of service (or put back) — the
                 // second, independent level of the flag above (migration 2009).
@@ -633,14 +653,7 @@ export default function App() {
                         ),
                     };
                 }));
-                // Same reason the device-level branch refetches: a muted service
-                // fires nothing, so records pointing at it have stopped working.
-                send(COMMANDS.ROUTINE_GET_ALL)
-                    .then(result => setRoutines(result.routines || []))
-                    .catch(() => {});
-                send(COMMANDS.WATCH_GET_ALL)
-                    .then(result => setWatches(result.watches || []))
-                    .catch(() => {});
+                refetchRecords();
             } else if (data.is_new !== undefined) {
                 // A newly-commissioned device was acknowledged — patch the flag in
                 // place, keyed on node_cid, so it leaves the home page's "Newly
@@ -653,9 +666,7 @@ export default function App() {
                 // service need to be rebuilt since they're constructed dynamically from the
                 // underlying services. Refetch the full device list to rebuild Kits.
                 if (data.endpoint_cid && data.service_image !== undefined) {
-                    send(COMMANDS.DEVICE_GET_ALL)
-                        .then(result => setDevices(result.devices || []))
-                        .catch(() => {});
+                    fetchInto(COMMANDS.DEVICE_GET_ALL, 'devices', setDevices);
                     return;
                 }
 
@@ -736,9 +747,7 @@ export default function App() {
                 event === EVENTS.WATCH_HOLD_CLEARED ||
                 event === EVENTS.WATCH_HOLD_FIRED   ||
                 event === EVENTS.SCHEDULE_DO_ARMED) {
-                send(COMMANDS.WATCH_GET_ALL)
-                    .then(result => setWatches(result.watches || []))
-                    .catch(() => {});
+                refetchWatches();
             }
             timerListenersRef.current.forEach(fn => {
                 try { fn(); } catch { /* listener errors must not abort fan-out */ }
@@ -816,9 +825,7 @@ export default function App() {
         send(COMMANDS.DEVICE_GET_ALL)
             .then(result => setDevices(result.devices || []))
             .catch(() => showToast(t('app.load_devices_failed')));
-        send(COMMANDS.GROUP_GET_ALL)
-            .then(result => setGroups(result.groups || []))
-            .catch(() => {});
+        fetchInto(COMMANDS.GROUP_GET_ALL, 'groups', setGroups);
         send(COMMANDS.MODE_GET_ALL)
             .then(result => {
                 setModes(result.modes || []);
@@ -826,17 +833,9 @@ export default function App() {
                 setChangingModeCid(null);
             })
             .catch(() => {});
-        send(COMMANDS.LOCATION_GET_ALL)
-            .then(result => setLocations(result.locations || []))
-            .catch(() => {});
-        send(COMMANDS.ROUTINE_GET_ALL)
-            .then(result => setRoutines(result.routines || []))
-            .catch(() => {});
-        if (canRun(authed_user, COMMANDS.WATCH_GET_ALL)) {
-            send(COMMANDS.WATCH_GET_ALL)
-                .then(result => setWatches(result.watches || []))
-                .catch(() => {});
-        }
+        fetchInto(COMMANDS.LOCATION_GET_ALL, 'locations', setLocations);
+        fetchInto(COMMANDS.ROUTINE_GET_ALL, 'routines', setRoutines);
+        refetchWatches(authed_user);
     }
 
     function onConnected() {
