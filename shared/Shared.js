@@ -152,6 +152,7 @@ export const COMMANDS = {
     SCHEDULE_ALLOW_GET_ALL: 'schedule_allow.getAll',
     SCHEDULE_ALLOW_GET:     'schedule_allow.get',
     SCHEDULE_ALLOW_CREATE:  'schedule_allow.create',
+    SCHEDULE_ALLOW_DUPLICATE: 'schedule_allow.duplicate',
     SCHEDULE_ALLOW_UPDATE:  'schedule_allow.update',
     SCHEDULE_ALLOW_DELETE:  'schedule_allow.delete',
     SCHEDULE_ALLOW_STATUS:  'schedule_allow.status',
@@ -167,6 +168,7 @@ export const COMMANDS = {
     CURVE_GET_ALL:          'curve.getAll',
     CURVE_GET:              'curve.get',
     CURVE_CREATE:           'curve.create',
+    CURVE_DUPLICATE:        'curve.duplicate',
     CURVE_UPDATE:           'curve.update',
     CURVE_DELETE:           'curve.delete',
 
@@ -180,6 +182,7 @@ export const COMMANDS = {
     WATCH_GET_ALL:            'watch.getAll',
     WATCH_GET:                'watch.get',
     WATCH_CREATE:             'watch.create',
+    WATCH_DUPLICATE:          'watch.duplicate',
     WATCH_UPDATE:             'watch.update',
     WATCH_DELETE:             'watch.delete',
     WATCH_TOGGLE:             'watch.toggle',
@@ -195,6 +198,7 @@ export const COMMANDS = {
     // linking it (a watch, a Do time-frame, a mode), not by the routine editor.
     ROUTINE_GET_PARAM:       'routine.getParam',
     ROUTINE_CREATE:          'routine.create',
+    ROUTINE_DUPLICATE:       'routine.duplicate',
     ROUTINE_UPDATE:          'routine.update',
     ROUTINE_DELETE:          'routine.delete',
     ROUTINE_ACTION_UPSERT:   'routine.actionUpsert',

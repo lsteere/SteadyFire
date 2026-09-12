@@ -433,7 +433,9 @@ export function routineHandlers(app) {
         };
     }
 
-    return {
+    // Named, because `duplicate` below is create fed by get — the two handlers
+    // that already know what a routine is made of.
+    const handlers = {
 
         // ----------------------------------------------------------------
         // Queries
@@ -1102,5 +1104,50 @@ export function routineHandlers(app) {
             return { routine_cid: params.routine_cid, status: 'dry_run_complete' };
         },
 
+        // ----------------------------------------------------------------
+        // Copy
+        // ----------------------------------------------------------------
+
+        // ⚠ A COPY IS MADE WHERE THE RECORD LIVES, and this is why. The card
+        // used to read the routine back and re-state the create payload field
+        // by field — a third statement of what a routine is made of, after the
+        // editor's save and create itself, and the only one nothing else
+        // exercised. It shipped a copy with NO ALLOW GATE, which is not a
+        // slightly-less-configured routine: an Allow is a restriction, so the
+        // copy ran at times the original never would, persisted and silent. The
+        // icon went the same way on the same line.
+        //
+        // Here the source of the payload is the projection ROUTINE_GET already
+        // maintains, and the writer is ROUTINE_CREATE itself, so a field added
+        // to a routine is carried by the copy without anyone remembering it.
+        //
+        // The NAME comes from the caller: "Copy of {name}" is a translated
+        // string and translations live on the client.
+        [COMMANDS.ROUTINE_DUPLICATE]: async (params, user) => {
+            requireParams(params, ['routine_cid', 'name']);
+
+            const { routine } = await handlers[COMMANDS.ROUTINE_GET](
+                { routine_cid: params.routine_cid }, user);
+
+            const { routine_cid } = await handlers[COMMANDS.ROUTINE_CREATE]({
+                name:        params.name,
+                description: routine.description ?? null,
+                icon:        routine.icon ?? null,
+                // The rows carry the column names _insertAction reads, which is
+                // why there is nothing to map here.
+                actions:     routine.actions ?? [],
+                // replaceMods takes { cid, enabled }; the projection names the
+                // reference after what it points at.
+                schedule_allow_cids: (routine.schedule_allow_modifier ?? [])
+                    .map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled })),
+            }, user);
+
+            // Answered in the shape the list speaks, so the caller appends the
+            // record rather than assembling a second one by hand.
+            return await handlers[COMMANDS.ROUTINE_GET]({ routine_cid }, user);
+        },
+
     };
+
+    return handlers;
 }

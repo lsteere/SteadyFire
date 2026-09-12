@@ -38,7 +38,7 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 import EditableCard from '../parts/editableCard.jsx';
 import ReasonLine   from '../parts/reasonLine.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import { enabledFlag, isEnabled } from '../../../shared/Utils.js';
+import { isEnabled } from '../../../shared/Utils.js';
 
 // Human-readable countdown to a hold watch's next fire time.
 function formatHoldCountdown(fireMs, t) {
@@ -62,60 +62,16 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
         if (result) onUpdate({ ...watch, enabled: result.enabled });
     }
 
+    // The copy is made where the watch lives. Re-stating the create payload here
+    // cost this card its event sources once (a source that states no conditions
+    // is refused outright) and, before that, widened them — and it dropped each
+    // source's own switch, so a held source came back on in the copy.
     async function duplicate() {
-        const { watch: full } = await send(COMMANDS.WATCH_GET, { watch_cid: watch.watch_cid });
-        // Carry each source's full per-source shape — fire_mode, hold/schedule
-        // fields, and its own run-list (run → actions) — so the copy behaves
-        // identically (Do rows and all).
-        const sources = (full.sources || []).map(s => ({
-            target_cid:                 s.target_cid,
-            target_type:                s.target_type ?? 'cluster',
-            internal_value:             s.internal_value,
-            // An event source's conditions travel WITH it. Without them the
-            // copy would be created stating no conditions — and the server
-            // refuses that outright, so the duplicate would silently lose its
-            // event sources (it used to widen them, which was worse).
-            fields:                     s.target_type === 'event' ? (s.fields ?? []) : undefined,
-            comparison_operator:        s.comparison_operator ?? 'eq',
-            threshold_value:            s.threshold_value ?? null,
-            fire_mode:                  s.fire_mode ?? 'change',
-            hold_duration_seconds:      s.hold_duration_seconds ?? null,
-            recurring_interval_minutes: s.recurring_interval_minutes ?? null,
-            max_repeats:                s.max_repeats ?? null,
-            time_spec:                  s.time_spec ?? null,
-            actions: (s.run || []).map(r => ({ kind: r.kind, id: r.action_cid })),
-        }));
-        // The routines, as one ordered watch-default action list.
-        const actions = [
-            ...(full.routines || []).map(r => ({ order: r.execution_order ?? 0, kind: 'routine', id: r.routine_cid })),
-        ].sort((x, y) => x.order - y.order).map(({ kind, id }) => ({ kind, id }));
-
-        const result = await send(COMMANDS.WATCH_CREATE, {
-            name:         t('common.copy_of', { name: full.name }),
-            description:  full.description ?? null,
-            source_logic: full.source_logic ?? 'or',
-            // Carries each modifier's switch across, like the sources above — a
-            // duplicate should be the same watch, including which parts of it
-            // the user had parked.
-            mode_cids:    (full.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: enabledFlag(m.enabled) })),
-            actions,
-            sources,
-            schedule_allow_cids: (full.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: enabledFlag(a.enabled) })),
+        const { watch: created } = await send(COMMANDS.WATCH_DUPLICATE, {
+            watch_cid: watch.watch_cid,
+            name:      t('common.copy_of', { name: watch.name }),
         });
-        if (onDuplicate) {
-            onDuplicate({
-                watch_cid:   result.watch_cid,
-                _key:          `dup-${result.watch_cid}`,
-                name:          t('common.copy_of', { name: full.name }),
-                description:   full.description ?? null,
-                source_logic:  full.source_logic ?? 'or',
-                enabled:       1,
-                is_dangling:   0,
-                sources:       full.sources || [],
-                mode_modifier: full.mode_modifier || null,
-                routine_count: (full.routines || []).length,
-            });
-        }
+        onDuplicate?.({ ...created, _key: `dup-${created.watch_cid}` });
     }
 
     // ── Live hold countdown (active_holds comes from WATCH_GET_ALL) ──────────

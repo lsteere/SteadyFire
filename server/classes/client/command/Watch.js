@@ -354,7 +354,9 @@ export function watchHandlers(app) {
         return rows;
     }
 
-    return {
+    // Named, because `duplicate` below is create fed by get — the two handlers
+    // that already know what a watch is made of.
+    const handlers = {
 
         // Returns all watches enriched for the list view.
         // Includes routine_count, sources array (with display_value), and resolved mode_modifier (or null).
@@ -814,5 +816,62 @@ export function watchHandlers(app) {
             return { watch_cid: params.watch_cid, member_cluster_cid: params.member_cluster_cid ?? null };
         },
 
+        // ⚠ A COPY IS MADE WHERE THE RECORD LIVES. The card used to read the
+        // watch back and re-state the create payload field by field — a third
+        // statement of what a watch is made of, after the editor's save and
+        // create itself. Twice it lost something and said nothing: an event
+        // source's conditions (insertSources refuses a source that states none,
+        // so those sources vanished from the copy — and before that it widened
+        // them, which was worse), and each source's `enabled`, so a held source
+        // came back switched on.
+        //
+        // The NAME comes from the caller: "Copy of {name}" is a translated
+        // string and translations live on the client.
+        [COMMANDS.WATCH_DUPLICATE]: async (params, user) => {
+            requireParams(params, ['watch_cid', 'name']);
+
+            const { watch } = await handlers[COMMANDS.WATCH_GET](
+                { watch_cid: params.watch_cid }, user);
+
+            // Each source carries every field insertSources reads; only its own
+            // run list is named differently on the way in.
+            const sources = (watch.sources ?? []).map(s => ({
+                ...s,
+                actions: (s.run ?? []).map(r => ({ kind: r.kind, id: r.action_cid })),
+            }));
+
+            // The watch-default run list, in its stated order.
+            const actions = [...(watch.routines ?? [])]
+                .sort((a, b) => (a.execution_order ?? 0) - (b.execution_order ?? 0))
+                .map(r => ({ kind: 'routine', id: r.routine_cid }));
+
+            const { watch_cid } = await handlers[COMMANDS.WATCH_CREATE]({
+                name:         params.name,
+                description:  watch.description ?? null,
+                source_logic: watch.source_logic ?? 'or',
+                mode_cids:    (watch.mode_modifier ?? [])
+                    .map(m => ({ cid: m.mode_cid, enabled: m.enabled })),
+                schedule_allow_cids: (watch.schedule_allow_modifier ?? [])
+                    .map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled })),
+                sources,
+                actions,
+            }, user);
+
+            // Answered in the shape the LIST speaks, so the caller appends the
+            // record rather than assembling a second one by hand. Not WATCH_GET:
+            // the detail projection lacks the count columns GET_ALL adds in SQL,
+            // and shared/Broken.js grades a record from exactly those — a copy
+            // appended without them would read as broken until the next refetch.
+            const created = await app.Database.get(
+                `SELECT t.*, ${WATCH_ROUTINE_COUNTS_SQL} FROM watch t WHERE t.watch_cid = ?`,
+                [watch_cid]
+            );
+            await enrichWatch(created);
+            await attachRoutineLinks(created);
+            return { watch: created };
+        },
+
     };
+
+    return handlers;
 }

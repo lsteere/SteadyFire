@@ -37,7 +37,6 @@ import EditableCard from '../parts/editableCard.jsx';
 import ReasonLine   from '../parts/reasonLine.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { isSystemRoutine } from '../utils/behavior.js';
-import { enabledFlag } from '../../../shared/Utils.js';
 
 export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
     const { t } = useT();
@@ -110,52 +109,18 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
         if (result) onUpdate({ ...auto, enabled: result.enabled });
     }
 
+    // ⚠ THE ALLOW GATE TRAVELS WITH THE COPY, and this card is why that had to
+    // be said out loud: it used to re-state the create payload here, field by
+    // field, and the gate was not one of them — so the copy ran at times the
+    // original never would, persisted and silent. The server makes the copy
+    // now, from the projection it already maintains, and answers with the
+    // record itself.
     async function duplicate() {
-        const { routine: full } = await send(COMMANDS.ROUTINE_GET, { routine_cid: auto.routine_cid });
-        const actions = (full.actions || []).map(a => ({
-            action_type:          a.action_type,
-            target_cid:           a.target_cid           ?? null,
-            command:              a.command              ?? null,
-            params:               a.params               ?? null,
-            delay_ms:             a.delay_ms             ?? null,
-            target_routine_cid:   a.target_routine_cid   ?? null,
-            on_error:             a.on_error             ?? 'continue',
-        }));
-        // ⚠ THE ALLOW GATE TRAVELS WITH THE COPY. An Allow is a RESTRICTION —
-        // "only between these hours" — so dropping it here does not produce a
-        // slightly-less-configured duplicate, it produces one that runs at times
-        // the original never would, silently and for good. The watch card has
-        // carried its modifiers through duplicate() from the start; this side
-        // did not, and the gate is the one field where the difference is a
-        // safety question rather than a convenience.
-        const schedule_allow_cids = (full.schedule_allow_modifier || [])
-            .map(a => ({ cid: a.schedule_allow_cid, enabled: enabledFlag(a.enabled) }));
-
-        const result = await send(COMMANDS.ROUTINE_CREATE, {
-            name:        t('common.copy_of', { name: full.name }),
-            description: full.description ?? null,
-            // The copy looks like the original on the Home page too — an icon
-            // dropped here would leave a duplicate that reads as a different
-            // kind of thing than the routine it was copied from.
-            icon:        full.icon ?? null,
-            actions,
-            schedule_allow_cids,
+        const { routine: created } = await send(COMMANDS.ROUTINE_DUPLICATE, {
+            routine_cid: auto.routine_cid,
+            name:        t('common.copy_of', { name: auto.name }),
         });
-        onDuplicate?.({
-            routine_cid: result.routine_cid,
-            _local_key:  `dup-${result.routine_cid}`,
-            name:        t('common.copy_of', { name: full.name }),
-            description: full.description ?? null,
-            icon:        full.icon ?? null,
-            actions:     full.actions || [],
-            action_count: (full.actions || []).length,
-            // Carried for the same reason the create call carries it: this object
-            // IS the list entry until the next refetch, so a copy shown ungated
-            // would misreport a routine that is in fact gated.
-            schedule_allow_modifier: full.schedule_allow_modifier || [],
-            enabled:     1,
-            is_dangling: 0,
-        });
+        onDuplicate?.({ ...created, _local_key: `dup-${created.routine_cid}` });
     }
 
     return (

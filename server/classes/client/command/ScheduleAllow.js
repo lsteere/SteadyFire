@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { requireParams } from './_shared.js';
-import { COMMANDS } from '../../../../shared/Shared.js';
+import { CommandError, requireParams } from './_shared.js';
+import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 
 // ============================================================================
 // ALLOW-SCHEDULE HANDLERS — the reusable time predicates that gate a watch
@@ -29,6 +29,25 @@ export function scheduleAllowHandlers(app) {
                 params.name,
                 params.description ?? null,
                 params.segments ?? []
+            );
+            return { schedule_allow };
+        },
+
+        // Copy a schedule, made where the schedule lives. getById projects
+        // through _loadAllSegments — every segment including the HELD ones —
+        // so the copy is the same schedule, keeping which of its times the user
+        // had switched off. A card rebuilding the payload had to know that.
+        [COMMANDS.SCHEDULE_ALLOW_DUPLICATE]: async (params, _user) => {
+            requireParams(params, ['schedule_allow_cid', 'name']);
+            const source = await app.ScheduleAllow.getById(params.schedule_allow_cid);
+            if (!source) {
+                throw new CommandError(ERRORS.NOT_FOUND,
+                    `Schedule not found: ${params.schedule_allow_cid}`);
+            }
+            const schedule_allow = await app.ScheduleAllow.create(
+                params.name,
+                source.description ?? null,
+                source.segments ?? []
             );
             return { schedule_allow };
         },

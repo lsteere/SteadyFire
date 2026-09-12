@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { requireParams } from './_shared.js';
-import { COMMANDS } from '../../../../shared/Shared.js';
+import { CommandError, requireParams } from './_shared.js';
+import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 
 // ============================================================================
 // CURVE HANDLERS — the reusable time-lookup library
@@ -38,6 +38,24 @@ export function curveHandlers(app) {
         [COMMANDS.CURVE_CREATE]: async (params, _user) => {
             requireParams(params, ['name']);
             const curve = await app.Curve.create(params.name, params.rows ?? [], params.value_type ?? 'level_percent', params.description ?? null);
+            return { curve };
+        },
+
+        // Copy a curve, made where the curve lives. The card used to read the
+        // record back and re-state the create payload field by field, which is
+        // how a copied curve lost its description: the hand-written payload
+        // listed name, rows and value_type, and nothing said the fourth field
+        // was missing. Here the source IS the payload.
+        [COMMANDS.CURVE_DUPLICATE]: async (params, _user) => {
+            requireParams(params, ['curve_cid', 'name']);
+            const source = app.Curve.getById(params.curve_cid);
+            if (!source) throw new CommandError(ERRORS.NOT_FOUND, `Curve not found: ${params.curve_cid}`);
+            const curve = await app.Curve.create(
+                params.name,
+                source.rows ?? [],
+                source.value_type ?? 'level_percent',
+                source.description ?? null
+            );
             return { curve };
         },
 

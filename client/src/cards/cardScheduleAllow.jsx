@@ -24,7 +24,7 @@
 import { COMMANDS } from '../../../shared/Shared.js';
 import EditableCard from '../parts/editableCard.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import { enabledFlag, isEnabled } from '../../../shared/Utils.js';
+import { isEnabled } from '../../../shared/Utils.js';
 
 function summarize(schedule, t) {
     // Held segments are left out of the counts: the card says what the schedule
@@ -42,21 +42,12 @@ function summarize(schedule, t) {
 export default function CardScheduleAllow({ schedule, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true }) {
     const { t } = useT();
 
+    // The copy is made where the schedule lives, which is also where "every
+    // segment, held ones included" is already the projection.
     async function duplicate() {
-        const { schedule_allow: full } = await send(COMMANDS.SCHEDULE_ALLOW_GET, { schedule_allow_cid: schedule.schedule_allow_cid });
-        // Carries each segment's switch across — a duplicate should be the same
-        // schedule, including which of its times the user had held.
-        const segments = (full.segments || []).map(s => ({
-            recurrence: s.recurrence,
-            start_spec: s.start_spec ?? null,
-            end_spec:   s.end_spec   ?? null,
-            label:      s.label      ?? null,
-            enabled:    enabledFlag(s.enabled),
-        }));
-        const { schedule_allow: created } = await send(COMMANDS.SCHEDULE_ALLOW_CREATE, {
-            name:        t('common.copy_of', { name: full.name }),
-            description: full.description ?? null,
-            segments,
+        const { schedule_allow: created } = await send(COMMANDS.SCHEDULE_ALLOW_DUPLICATE, {
+            schedule_allow_cid: schedule.schedule_allow_cid,
+            name:               t('common.copy_of', { name: schedule.name }),
         });
         onDuplicate?.({ ...created, _local_key: `dup-${created.schedule_allow_cid}` });
     }
