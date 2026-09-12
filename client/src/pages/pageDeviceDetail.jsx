@@ -23,7 +23,6 @@ import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason } from '../utils/
 import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon } from '../parts/deviceComponents.jsx';
 import Header                          from '../parts/header.jsx';
 import BottomSheet, { ADD_LOCATION, locationOptions }  from '../parts/bottomSheet.jsx';
-import Sheet                           from '../parts/sheet.jsx';
 import EventLogSection                 from '../parts/eventLogSection.jsx';
 import BehaviorsSection                 from '../parts/behaviorsSection.jsx';
 import AccessCodesSection              from '../parts/accessCodesSection.jsx';
@@ -1216,11 +1215,10 @@ export default function ServiceDetailPage({
                 {/* Timer sheet — set an adhoc on/off timer, or view/cancel the
                     active one. Opened from the timer icon in the action row. */}
                 {!isGroup && targetClusterCid && (
-                    <Sheet
+                    <BottomSheet
                         open={timerPanelOpen}
                         title={t('detail.timer')}
                         onClose={resetTimerPanel}
-                        keyboardAware
                     >
                         {adhocTimer ? (
                             <div className="drawer-item drawer-item--spread">
@@ -1300,7 +1298,7 @@ export default function ServiceDetailPage({
                                 {timerError && <p className="status-error" style={{ margin: 0 }}>{timerError}</p>}
                             </div>
                         )}
-                    </Sheet>
+                    </BottomSheet>
                 )}
 
                 {/* Bars stack — Watches, Events */}
@@ -1388,19 +1386,18 @@ export default function ServiceDetailPage({
                     placeholder are one behaviour, and the watch and routine
                     editors already use this exact control for their own names.
 
-                    A Sheet is what hosts it because the strip is a horizontal
+                    A sheet is what hosts it because the strip is a horizontal
                     scroller — a text field inside one is a bad place to type —
-                    and because closing a Sheet UNMOUNTS its children, which is
+                    and because closing the sheet UNMOUNTS its children, which is
                     what keeps useAutoName's "the user took this field back"
                     claim from surviving a cancelled edit. */}
-                <Sheet
+                <BottomSheet
                     open={serviceNameSheetOpen}
                     title={targetService ? serviceLabel(targetService) : t('detail.rename_service')}
                     // The sheet's own header button reads "Close", so dismissing
                     // discards — a name field that saved on backdrop-tap would
                     // commit an edit the user was backing out of. Save commits.
                     onClose={() => setServiceNameSheetOpen(false)}
-                    keyboardAware
                 >
                     <div className="col gap-md pt-sm px-lg pb-md">
                         <AutoField
@@ -1414,7 +1411,7 @@ export default function ServiceDetailPage({
                             {t('common.save')}
                         </button>
                     </div>
-                </Sheet>
+                </BottomSheet>
 
                 {/* Behaviors. Real devices use the per-service launcher: the
                     device is a container, the service is the atomic subject, so

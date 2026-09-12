@@ -42,8 +42,14 @@
 //   children        — free-form content (e.g. help prose via <HelpBody>) rendered
 //                     in the body instead of a picklist. Reuses the same slide-up
 //                     shell; the search box is suppressed, and so is Done unless
-//                     requireDone asks for it. The title bar's Cancel and
+//                     requireDone asks for it. The title bar's dismiss button and
 //                     overlay-tap still dismiss (onClose).
+//
+// The dismiss button is labelled from the MODE, not by the caller: a picklist
+// says "Cancel" (leaving without choosing IS the cancel), free-form content says
+// "Close" (a sheet of prose, a log, or a field with its own Save has nothing to
+// cancel). The timer sheet is why this is not simply always "Cancel" — its body
+// carries a Cancel button that cancels the running timer.
 
 import { useState, useEffect, useRef } from 'react';
 import { flushSync, createPortal } from 'react-dom';
@@ -55,6 +61,11 @@ import { locationPathFull } from '../utils/labels.js';
 // Any picklist with more than this many real (selectable) rows auto-shows the
 // search box, even without the `searchable` prop. Header/action rows don't count.
 const _SEARCH_THRESHOLD = 12;
+
+// Backstop for the unmount: the slide-down is `transition: transform var(--t)`
+// (0.3s) plus a margin. A transition that never RAN fires no transitionend —
+// see the close branch of the mount effect.
+const _UNMOUNT_MS = 350;
 
 // Shared "Clear Filters" action row for filter sheets. Prepend it to the
 // options list so it sits at the top; `active` = whether any filter is set
@@ -103,6 +114,7 @@ export default function BottomSheet({ open, title, options = [], value, values, 
     const [show,     setShow]     = useState(false);
     const [animOpen, setAnimOpen] = useState(false);
     const [search,   setSearch]   = useState('');
+    const [kbInset,  setKbInset]  = useState(0);
     const bodyRef    = useRef(null);
     const overlayRef = useRef(null);
 
@@ -119,6 +131,13 @@ export default function BottomSheet({ open, title, options = [], value, values, 
     // registers onWheel/onTouchMove passive, where preventDefault is a no-op.
     useTouchScrollContain(overlayRef, show);
 
+    // Everything the close has to undo, in one place: both routes out of the
+    // slide-down (the transition's end and the timeout below) land here.
+    function finishClose() {
+        setShow(false);
+        setSearch('');
+    }
+
     useEffect(() => {
         if (open) {
             // flushSync forces React to commit setShow(true) to the DOM synchronously
@@ -126,7 +145,7 @@ export default function BottomSheet({ open, title, options = [], value, values, 
             // merge both state updates into one render — the element arrives already
             // open with no starting state to transition from, causing an instant pop.
             flushSync(() => setShow(true));
-            requestAnimationFrame(() => {
+            const raf = requestAnimationFrame(() => {
                 setAnimOpen(true);
                 // Bring the selected row into view (the list otherwise opens
                 // scrolled to the top, hiding a selection far down). Done here,
@@ -144,15 +163,42 @@ export default function BottomSheet({ open, title, options = [], value, values, 
                     }
                 }
             });
-        } else {
-            setAnimOpen(false);
+            // Cancel the frame on the way out. A sheet opened and closed again
+            // inside one frame would otherwise slide UP after the close, leaving
+            // it standing open with its caller believing it shut — and nothing
+            // dismisses it, because every exit just re-sets an already-false
+            // `open`. The overlay covers the app and holds the body scroll lock,
+            // so the page reads as frozen until a reload.
+            return () => cancelAnimationFrame(raf);
         }
+        // Closing: play the slide-down, then unmount. Driven by a timeout as
+        // well as by transitionend, which never arrives if the transition did
+        // not run at all (the same within-one-frame open/close).
+        setAnimOpen(false);
+        const timer = setTimeout(finishClose, _UNMOUNT_MS);
+        return () => clearTimeout(timer);
     }, [open]);
+
+    // Hold the sheet above the on-screen keyboard by padding the overlay by the
+    // part of the layout viewport the keyboard covers. Not opt-in: with no
+    // keyboard up the gap is 0, so a sheet without a text field is untouched,
+    // and no caller wants its field left underneath the keyboard. (While the
+    // page is pinch-zoomed this also keeps the sheet at the visible bottom
+    // edge, which is where it belongs.)
+    useEffect(() => {
+        const vv = window.visualViewport;
+        if (!show || !vv) { setKbInset(0); return; }
+        const update = () => setKbInset(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
+        update();
+        vv.addEventListener('resize', update);
+        vv.addEventListener('scroll', update);
+        return () => { vv.removeEventListener('resize', update); vv.removeEventListener('scroll', update); };
+    }, [show]);
 
     if (!show) return null;
 
     function handleTransitionEnd() {
-        if (!animOpen) { setShow(false); setSearch(''); }
+        if (!animOpen) finishClose();
     }
 
     // Cancel / overlay dismissals discard; fall back to onClose when no onCancel.
@@ -175,12 +221,16 @@ export default function BottomSheet({ open, title, options = [], value, values, 
         ? [...matchedOptions.filter(o => o.atTop), ...matchedOptions.filter(o => !o.atTop)]
         : matchedOptions;
 
-    // Portal to <body> so a CSS transform on any ancestor (e.g. the Sheet panel)
-    // can't become the containing block for our position:fixed overlay and trap it.
+    // Portal to <body> for two reasons: a CSS transform on any ancestor — the
+    // nav pane's slide animation — would otherwise become the containing block
+    // for our position:fixed overlay and trap it, and rendering inline leaves
+    // the overlay a descendant of the page's own scroll container, which hands a
+    // drag a second route into the page below.
     return createPortal(
         <div
             ref={overlayRef}
             className={`bottom-sheet-overlay${animOpen ? ' open' : ''}`}
+            style={kbInset ? { paddingBottom: kbInset } : undefined}
             onClick={requireDone ? undefined : dismiss}
         >
             <div
@@ -192,7 +242,11 @@ export default function BottomSheet({ open, title, options = [], value, values, 
                     <span>{title}</span>
                     <span className="bottom-sheet-header-actions">
                         {(multiSelect || requireDone) && <button className="bottom-sheet-done" onClick={onClose}>{t('common.done')}</button>}
-                        {showCancel && <button className="bottom-sheet-cancel" onClick={dismiss}>{t('common.cancel')}</button>}
+                        {showCancel && (
+                            <button className="bottom-sheet-cancel" onClick={dismiss}>
+                                {children ? t('common.close') : t('common.cancel')}
+                            </button>
+                        )}
                     </span>
                 </div>
                 {showSearch && (

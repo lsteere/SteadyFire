@@ -10,7 +10,7 @@
 
 import { useState, useEffect } from 'react';
 import { getServiceImageChoices } from '../utils/Icons.jsx';
-import Sheet from './sheet.jsx';
+import BottomSheet from './bottomSheet.jsx';
 import styles from './serviceImagePicker.module.css';
 
 export default function ServiceImagePicker({
@@ -43,7 +43,7 @@ export default function ServiceImagePicker({
     const defaultChoice = defaultImage ? choices.find(c => c.name === defaultImage) : null;
 
     return (
-        <Sheet open={open} onClose={onClose} title="Service Image">
+        <BottomSheet open={open} onClose={onClose} title="Service Image">
             <div className={styles.container}>
                 {/* Default option — clears the override. Its label names what
                     the default IS at this level (a device type's image, or a
@@ -103,6 +103,6 @@ export default function ServiceImagePicker({
                     );
                 })}
             </div>
-        </Sheet>
+        </BottomSheet>
     );
 }

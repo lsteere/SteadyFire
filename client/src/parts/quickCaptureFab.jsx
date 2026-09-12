@@ -28,7 +28,7 @@ import { useUser }       from '../context/UserContext.js';
 import {
     loadCards, saveCards, visibleCards, makeCard, makeItem, now, syncNotes, hydrateCards,
 } from '../utils/notes.js';
-import Sheet from './sheet.jsx';
+import BottomSheet from './bottomSheet.jsx';
 import AutoTextarea from './autoTextarea.jsx';
 import { NotesIcon, TodoListIcon, AddIcon } from '../utils/Icons.jsx';
 import styles from './quickCaptureFab.module.css';
@@ -222,7 +222,7 @@ export default function QuickCaptureFab({ send, connected }) {
                 <NotesIcon />
             </button>
 
-            <Sheet open={sheetOpen} title={sheetTitle} onClose={closeSheet} keyboardAware>
+            <BottomSheet open={sheetOpen} title={sheetTitle} onClose={closeSheet}>
                 {step === 'choose' ? (
                     <div className="p-sm pb-md">
                         {todoLists.length > 0 && <div className="drawer-section-title">{t('fab.add_to_todo')}</div>}
@@ -276,7 +276,7 @@ export default function QuickCaptureFab({ send, connected }) {
                         </div>
                     </div>
                 )}
-            </Sheet>
+            </BottomSheet>
         </>
     );
 }
