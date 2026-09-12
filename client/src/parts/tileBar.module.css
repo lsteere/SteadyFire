@@ -32,10 +32,10 @@
     color: var(--text-on-accent);
     font-size: var(--font-size-md);   /* sizes the "−" character */
     line-height: 1;
-    /* A solid surface, so a glyph inside tracks the pip's own colour instead of
+    /* A solid surface, so a glyph inside tracks the pip's own color instead of
        falling through to the brand default — the same declaration .btn-primary
-       and friends make in index.css. Without it the heart paints brand-coloured
-       on a danger-coloured circle. */
+       and friends make in index.css. Without it the heart paints brand-colored
+       on a danger-colored circle. */
     --icon-color: currentColor;
     display: flex;
     align-items: center;

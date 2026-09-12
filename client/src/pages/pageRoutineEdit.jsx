@@ -150,14 +150,14 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             // ⚠ THE ROW MUST NOT SAY WHAT THE FIELD DOES NOT. A transition of 0
             // is the absence of one — it is what the save path stores for a fade
             // nobody asked for — so a row that printed "Transition: 0s" would
-            // report a decision on every colour and brightness step in the
+            // report a decision on every color and brightness step in the
             // house. A fade the user actually typed is worth the words.
             const entries = Object.entries(p)
                 .filter(([k, v]) => !(k === 'transition_ms' && !v));
             const paramStr = entries.map(([k, v]) => {
                 // ⚠ THE STORED NUMBER IS NOT THE ONE TO PRINT — the same rule
                 // write_attribute states above, and for the same reason. A Level
-                // is stored 0-254 and a colour temperature in mireds; the type
+                // is stored 0-254 and a color temperature in mireds; the type
                 // rides on the action (param_types) because the unit belongs to
                 // the ARGUMENT, and its descriptor is only fetched when a step
                 // is actually opened.
@@ -166,7 +166,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
                 const label = argName(k, t);
                 if (v && typeof v === 'object') {
                     // Two composed values, each named by its SHAPE rather than by
-                    // the argument it arrived under: a curve, and a colour the
+                    // the argument it arrived under: a curve, and a color the
                     // adapter offered as one control over hue and saturation.
                     if (Array.isArray(v.curve))  return `${label}: ${t('curve.mode_by_time')}`;
                     if (v.hue_deg != null)       return `${label}: ${Math.round(v.hue_deg)}°, ${Math.round(v.sat_pct)}%`;
@@ -261,7 +261,7 @@ export default function RoutineEditPage({
     // The page's own edge, tinted from the SAME resolution the card in the list
     // uses — so a broken routine does not go quiet the moment it is opened.
     // Suppressed while new: a record still being built has nothing wrong with it
-    // yet, and colouring the page the user is mid-way through filling in reports
+    // yet, and coloring the page the user is mid-way through filling in reports
     // their unfinished work as a fault.
     const { level: sevLevel, reasonKey, reasonVars } = severity.forRecord(isNew ? null : auto, devices, routines);
 
@@ -1786,7 +1786,7 @@ export default function RoutineEditPage({
                         // to act on. Both reasons for absence are asked at once
                         // (isArgShown): this tested only the conditional one,
                         // and the hidden one — a mandatory TransitionTime —
-                        // made every colour and brightness command in the
+                        // made every color and brightness command in the
                         // catalogue unsaveable as a step. The value is not
                         // missing when it is stored: the save path writes
                         // TransitionTime = 0 for exactly these commands.
@@ -2045,7 +2045,7 @@ export default function RoutineEditPage({
                                                             : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid, audienceOptions, settings }, t)}</span>
                                                         }
                                                         {action.on_error === 'abort' && !action.is_parallel && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
-                                                        {/* Structural, not colour-coded — the badge says
+                                                        {/* Structural, not color-coded — the badge says
                                                             what the line does to the ORDER, and the list
                                                             has to stay readable without relying on hue. */}
                                                         {!!action.is_parallel && <span className={styles.parallelBadge}>{t('routineedit.dont_wait_badge')}</span>}

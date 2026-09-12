@@ -105,9 +105,9 @@ export function applyIconSizeVars(root = document.documentElement) {
     root.style.setProperty('--icon-size-lg', `${ICON_SIZE_LG}px`);
 }
 
-// Base inline-SVG renderer. Every glyph carries the `.icon` class, so its colour
-// comes from the centralized icon-colour system in index.css (default brand
-// colour, --icon-color container overrides, or a `tone` modifier here). props
+// Base inline-SVG renderer. Every glyph carries the `.icon` class, so its color
+// comes from the centralized icon-color system in index.css (default brand
+// color, --icon-color container overrides, or a `tone` modifier here). props
 // spread last so callers can still override size, strokeWidth, fill, style, etc.
 function Glyph({ d, size = ICON_SIZE, strokeWidth = _STROKE, tone, className, ...props }) {
     const cls = ['icon', tone && `icon--${tone}`, className].filter(Boolean).join(' ');
@@ -236,7 +236,7 @@ const _FILE_MAP = {
 // Pulls the inner markup out of a raw <svg> string. The files are pre-cleaned
 // by scripts/normalize-icons.mjs to one canonical form (24×24 viewBox, bare
 // geometry, no per-element fill/stroke), so <Glyph>'s svg attributes and caller
-// props own colour and stroke — nothing to sanitize here. Cached per key.
+// props own color and stroke — nothing to sanitize here. Cached per key.
 const _glyphCache = {};
 function _fileGlyph(key) {
     if (key in _glyphCache) return _glyphCache[key];
@@ -484,7 +484,7 @@ export function ProtoBadge({ protocol, size = ICON_SIZE, className }) {
 
 // ThreadBadge renders the Thread lettermark for devices on a Thread network. When
 // the node takes part in mesh routing it carries a small "repeat" pip in the
-// corner, coloured by its role from the SAME --status-* tokens the subsystem
+// corner, colored by its role from the SAME --status-* tokens the subsystem
 // strip uses: sage/--status-up = 'active' (Router/Leader, forwarding traffic
 // now), slate/--status-off = 'standby' (REED, router-capable and promoted only
 // when the mesh needs it). The tooltip names the state, so the distinction never

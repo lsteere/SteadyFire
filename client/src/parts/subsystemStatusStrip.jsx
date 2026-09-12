@@ -143,7 +143,7 @@ const STATES = {
 const ICON_PX = ICON_SIZE;
 
 // Subsystem identity icon. Every one is a line-art glyph sized to the large
-// token and coloured through currentColor (--icon-color), so the protocol badges
+// token and colored through currentColor (--icon-color), so the protocol badges
 // sit uniformly beside the generic ones.
 //
 // Network is the one subsystem whose icon depends on live detail. The probe is a
@@ -440,7 +440,7 @@ export default function SubsystemStatusStrip({
 
                        The pip is the same .count-badge the location cards use for
                        their device counts — one visual grammar for "how many are
-                       in here" across the app. Never coloured by state: a count of
+                       in here" across the app. Never colored by state: a count of
                        switched-off things is not good or bad, it is just true.
 
                        `wrap` is the narrow-phone escape hatch only. inline-flex
@@ -533,7 +533,7 @@ function SubsystemPip({ Row_, name, onOpenSubsystem, t }) {
                 Shown only when there is something to say: a clean system stays
                 silent, the same rule the gap rows follow. Identity is the
                 BLUETOOTH GLYPH and the corner it sits in, never hue — the owner
-                is red/green colour impaired, and this disc would otherwise be
+                is red/green color impaired, and this disc would otherwise be
                 one more amber dot. */}
             {bleTrouble && (
                 <span
@@ -550,7 +550,7 @@ function SubsystemPip({ Row_, name, onOpenSubsystem, t }) {
                 aria-hidden="true"
                 className="status-pip"
                 // Geometry lives in .status-pip (shared with the Thread repeater
-                // badge); only the per-state colours are set here. The ring
+                // badge); only the per-state colors are set here. The ring
                 // defaults to the page background, so the pip reads as a cutout
                 // over the icon on any theme.
                 style={{ '--pip-bg': s.color, color: s.ink }}
@@ -710,8 +710,8 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) 
 // The same glyph the cards, the swipe gutter and the editor banner already use
 // for this state — a second symbol for one meaning is how a vocabulary rots.
 //
-// It reads in the COUNT PILLS' colour (.icon--count-badge), not the row's severity.
-// The row's colour already says how much this one matters; the pip says
+// It reads in the COUNT PILLS' color (.icon--count-badge), not the row's severity.
+// The row's color already says how much this one matters; the pip says
 // something categorically different — that the switch was thrown here — and a
 // glyph painted in the severity ramp reads as a second opinion about the level
 // rather than a fact about the switch.
@@ -771,7 +771,7 @@ function InventorySection({ title, rows, onOpenCid, onOpenFix, t }) {
                                     // Level 0 is "Ignore", whose pip token is literally
                                     // `transparent` — setting it here would paint the
                                     // name invisible. Absent attribute = the ordinary
-                                    // link colour, which is what "no level applies"
+                                    // link color, which is what "no level applies"
                                     // should look like anyway.
                                     data-severity={row.severity ? row.severity : undefined}
                                     onClick={

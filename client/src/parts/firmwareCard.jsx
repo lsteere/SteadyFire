@@ -215,7 +215,7 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
                             </>
                         )}
 
-                        {/* Stated in words, not colour — see the red/green note
+                        {/* Stated in words, not color — see the red/green note
                             in the palette rules. */}
                         {failed && <span className="text-warning font-sm">{t('firmware.state_failed')}</span>}
                     </div>

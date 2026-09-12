@@ -170,9 +170,9 @@ export class Matter extends ProtocolAdapter {
     static MIRED_SCALE = 1000000;
 
     // ColorControl carries hue and saturation as BYTES — 0-254 across a full
-    // turn of the colour wheel, and 0-254 from grey to full strength. Nothing
-    // outside this file says colour that way: the app says degrees and percent,
-    // which is what a colour picker produces and what a swatch is painted from.
+    // turn of the color wheel, and 0-254 from grey to full strength. Nothing
+    // outside this file says color that way: the app says degrees and percent,
+    // which is what a color picker produces and what a swatch is painted from.
     // The scaling is Matter's own encoding, so it lives here with the rest of
     // the wire, beside the mired scale for the same reason.
     static HUE_MAX = 254;
@@ -924,7 +924,7 @@ export class Matter extends ProtocolAdapter {
      * the system is in.
      *
      * OPTIONAL, WHERE THE WIRE FIELD IS MANDATORY. Nobody should have to answer
-     * "how long" to set a colour, so the form does not ask — the routine editor
+     * "how long" to set a color, so the form does not ask — the routine editor
      * stores 0 when the field is untouched, exactly as it has always sent 0 for
      * the hidden argument this replaces. ColorControl's TransitionTime is
      * mandatory and NOT nullable, so something must always supply it; the
@@ -990,10 +990,10 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
-     * Replace Hue and Saturation with the one thing they mean: a colour.
+     * Replace Hue and Saturation with the one thing they mean: a color.
      *
-     * ⚠ NEITHER HALF MEANS ANYTHING ALONE. Hue 85 is not a colour; it is a
-     * direction round a wheel, and the colour it names depends entirely on the
+     * ⚠ NEITHER HALF MEANS ANYTHING ALONE. Hue 85 is not a color; it is a
+     * direction round a wheel, and the color it names depends entirely on the
      * saturation beside it. Offered as two boxes of 0-254 the pair is not an
      * argument a person can answer — which is the same complaint the raw
      * Options pair answers, and this is the same fix: one control for one
@@ -1005,7 +1005,7 @@ export class Matter extends ProtocolAdapter {
      * which set one axis on purpose — are left exactly as they are.
      *
      * The composed argument travels in DEGREES and PERCENT, so nothing above
-     * this file has to know that Matter counts colour in bytes.
+     * this file has to know that Matter counts color in bytes.
      * _applyHueSaturation is the half that puts the bytes back.
      */
     _collapseHueSaturation(args) {
@@ -1015,7 +1015,7 @@ export class Matter extends ProtocolAdapter {
 
         const revised = args.filter(Arg => Arg !== Hue && Arg !== Sat);
         revised.push({
-            // The earlier of the two ids, so the colour lands where the pair
+            // The earlier of the two ids, so the color lands where the pair
             // stood rather than after the arguments filled in around it.
             argument_id:  Math.min(Hue.argument_id, Sat.argument_id),
             name:         'Color',
@@ -1023,7 +1023,7 @@ export class Matter extends ProtocolAdapter {
             label:        null,
             unit:         null,
             // Both halves are mandatory on the wire and the composed argument
-            // inherits that: there is no colour with the hue left out.
+            // inherits that: there is no color with the hue left out.
             is_optional:  false,
             is_nullable:  false,
             hint:         null,
@@ -1033,7 +1033,7 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
-     * Compose the colour the picker chose back into the hue/saturation pair the
+     * Compose the color the picker chose back into the hue/saturation pair the
      * command actually takes — the other half of _collapseHueSaturation.
      *
      * Keyed on what the DICTIONARY says the command declares, so a caller that
@@ -1050,7 +1050,7 @@ export class Matter extends ProtocolAdapter {
         // ⚠ A LOADED MAP WITH NO ENTRY IS PROOF OF ABSENCE; a map that never
         // loaded is not. Without the first half a stray `color` would compose
         // hue and saturation onto a command that takes neither; without the
-        // second, a failed load would silently drop the colour the user asked
+        // second, a failed load would silently drop the color the user asked
         // for. The two cases need different answers, so both are tested.
         const Loaded   = this.COMMAND_ARGS;
         const Declared = Loaded?.[`${cluster_id}.${command_name}`];
@@ -1113,7 +1113,7 @@ export class Matter extends ProtocolAdapter {
      * Not a LevelControl idea, despite arriving as one from the curve path:
      * ColorControl times its fades the same way, and its TransitionTime is
      * MANDATORY and NOT NULLABLE where LevelControl's may be omitted. A caller
-     * that wants a colour to land at once says so with transition_ms 0 rather
+     * that wants a color to land at once says so with transition_ms 0 rather
      * than by saying nothing.
      */
     _applyTransitionTime(payload) {
@@ -1127,7 +1127,7 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
-     * Render a colour temperature the system speaks — Kelvin — onto the mireds
+     * Render a color temperature the system speaks — Kelvin — onto the mireds
      * argument the command actually declares.
      *
      * ★ THE UNIT INVERTS, AND ONLY THIS FILE SHOULD KNOW IT. Every reader in
@@ -1205,7 +1205,7 @@ export class Matter extends ProtocolAdapter {
         payload = this._applyColorTemperature(cluster_id, command_name, payload);
         payload = this._applyHueSaturation(cluster_id, command_name, payload);
         // Last of the transforms: it fills only what nothing above supplied, so a
-        // caller's own transition or colour survives and only the genuinely
+        // caller's own transition or color survives and only the genuinely
         // unspoken arguments become an explicit null.
         payload = this._applyOctetStrings(cluster_id, command_name, payload);
         payload = this._applyMandatoryNulls(cluster_id, command_name, payload);

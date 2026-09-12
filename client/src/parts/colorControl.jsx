@@ -4,7 +4,7 @@
 // ============================================================================
 // _colorControl.jsx
 // ============================================================================
-// Colour for any lamp that reports it can do colour — chosen by capability, not
+// Color for any lamp that reports it can do color — chosen by capability, not
 // by device type, so an ExtendedColorLight, a ColorTemperatureLight and a kit
 // stitched out of either all reach it the same way. pickColorControl reads the
 // device's own ColorCapabilities bitmap; nothing here consults an endpoint type,
@@ -15,25 +15,25 @@
 //   ColorTemperature → a slider painted with the Kelvin scale, warm at the
 //                      bottom. It is a slider because the values form one
 //                      ordered line a person moves along.
-//   HueSaturation    → a swatch holding the chosen colour. NOT a slider: colour
+//   HueSaturation    → a swatch holding the chosen color. NOT a slider: color
 //                      is not one line, and pretending it is means two sliders
 //                      for one decision.
 //
 // ★ THE TWO ARE MUTUALLY EXCLUSIVE ON THE LAMP, and the UI says so twice over:
 // whichever is not the live mode is dimmed (.control-inactive), and BOTH
 // controls change what a press DOES because of it. Press the swatch while the
-// lamp is on colour temperature and it applies its colour, moving the lamp into
-// colour mode; press it once colour is already live and it opens the square to
+// lamp is on color temperature and it applies its color, moving the lamp into
+// color mode; press it once color is already live and it opens the square to
 // edit. The Kelvin slider follows the same rule from the other side: while
-// colour is live, the first press puts the lamp back on colour temperature at
+// color is live, the first press puts the lamp back on color temperature at
 // the Kelvin it already holds, and only once it is live does a press set a new
 // one. One control, one meaning per state, the dimming says which state you are
 // in, and the first press is always "come back here" rather than "and also move
 // to wherever my finger landed".
 //
-// ★ THE SWATCH PAINTS AT FULL VALUE. A lamp at 1% is still the colour the user
+// ★ THE SWATCH PAINTS AT FULL VALUE. A lamp at 1% is still the color the user
 // chose, and multiplying the swatch by the level renders black — telling them
-// their colour is gone when only the brightness is. See utils/color.js.
+// their color is gone when only the brightness is. See utils/color.js.
 //
 // ★★ KELVIN IN, KELVIN OUT. The wire unit is mireds, which run BACKWARDS to
 // Kelvin, and this file never says the word. Reads arrive converted
@@ -78,7 +78,7 @@ const pctToSat = p => Math.round((p / 100) * SAT_MAX);
  * same mired and the lamp does not visibly move until they add up past one.
  * Down at the warm end, where a mired is ~9 K, every press tells.
  *
- * Exported because a routine's colour-temperature ARGUMENT is dialled on the
+ * Exported because a routine's color-temperature ARGUMENT is dialled on the
  * same scale by the same slider (_argInput.jsx), and a scale that steps
  * differently in two places is two scales.
  */
@@ -89,19 +89,19 @@ const HS_MODE = 'CurrentHueAndCurrentSaturation';
 const XY_MODE = 'CurrentXAndCurrentY';
 
 /**
- * The colour the PICKER holds, as CSS — the swatch's paint, and the colour a
+ * The color the PICKER holds, as CSS — the swatch's paint, and the color a
  * press of it applies.
  *
  * ★ THE SWATCH IS THE PICKER'S FACE, NOT A READOUT OF THE LAMP. It used to
  * follow ColorMode and paint whatever the lamp was actually emitting, so
  * dragging the Kelvin slider repainted it: the one control that is supposed to
- * stand for "the colour you chose" wandered off to describe something else,
+ * stand for "the color you chose" wandered off to describe something else,
  * and there was nothing left on screen showing what pressing it would do.
  * Reading hue and saturation and nothing else is what makes the swatch, the
- * square it opens, and the command it sends all one colour.
+ * square it opens, and the command it sends all one color.
  *
  * ⚠ HUE 0 / SATURATION 0 IS FLAT WHITE, and a lamp that has only ever been set
- * by colour temperature reports exactly that — the live bulb reads 0/0 while
+ * by color temperature reports exactly that — the live bulb reads 0/0 while
  * glowing warm orange at 2959 K. So its swatch is white, and pressing it sets
  * the lamp white. That is the honest answer rather than a wrong one: white IS
  * what the picker holds, and the square opens on the same white.
@@ -116,16 +116,16 @@ function pickerColorCss(Color) {
 }
 
 // ---- The hue/saturation square ----------------------------------------------
-// Hue left→right, saturation bottom→top. One drag reaches any colour, which is
+// Hue left→right, saturation bottom→top. One drag reaches any color, which is
 // the reason for a square rather than two strips.
 //
 // The saturation axis is painted by laying a white→transparent wash over the
-// full-strength spectrum, so the gradient is the colour space itself rather
+// full-strength spectrum, so the gradient is the color space itself rather
 // than a table of samples that would have to be kept in step with hueSatToRgb.
 //
 // ★ THE TWO NUMBER FIELDS ABOVE IT ARE THE SAME PICK, TYPED. A drag is the only
-// way to reach a colour by eye, and it is the only way there was: the square had
-// no readout at all, so a colour could not be read off one lamp and repeated on
+// way to reach a color by eye, and it is the only way there was: the square had
+// no readout at all, so a color could not be read off one lamp and repeated on
 // another, and nobody who cannot separate the marker from the wash it sits on
 // could aim it. The fields are also the square's only keyboard route.
 //
@@ -140,11 +140,11 @@ function pickerColorCss(Color) {
 // saturation as bytes, so 210° comes back as ~209.8° and the field shows the
 // rounded 210. Commits therefore compare ROUNDED values against what was last
 // picked or last arrived: without that, simply opening the sheet and tabbing
-// through would re-send a colour nobody touched.
+// through would re-send a color nobody touched.
 
-// Exported: the routine editor picks a colour with the same square, so that a
-// colour authored into a routine is chosen exactly the way a colour set by hand
-// is. It takes and returns degrees and percent — the units the app says colour
+// Exported: the routine editor picks a color with the same square, so that a
+// color authored into a routine is chosen exactly the way a color set by hand
+// is. It takes and returns degrees and percent — the units the app says color
 // in — and knows nothing about how any protocol encodes them.
 export function HueSatSquare({ hue_deg, sat_pct, onPick }) {
     const { t } = useT();
@@ -155,19 +155,19 @@ export function HueSatSquare({ hue_deg, sat_pct, onPick }) {
     // are both states the field has to survive without the marker jumping to 0.
     // null means "not being edited": the field shows the position instead.
     const [draft, setDraft] = useState({ h: null, s: null });
-    // The last colour handed OUT (picked) or handed IN (reported). A commit that
+    // The last color handed OUT (picked) or handed IN (reported). A commit that
     // matches it sends nothing — see the round-trip note above.
     const settled = useRef({ h: hue_deg, s: sat_pct });
 
     // Follow the props when they move on their own — the lamp reporting the
-    // colour it landed on, or another client changing it while the sheet is
+    // color it landed on, or another client changing it while the sheet is
     // open. Held off while a drag or an edit is in flight, because those are the
     // person's own hands and a reported value must not yank them mid-gesture;
     // the value is applied once the gesture ends instead of being dropped.
     //
     // ⚠ IT FOLLOWS A CHANGE IN THE PROPS, NOT A RE-RUN OF THIS EFFECT. Keyed on
     // the gesture alone it would fire the instant a drag ended, overwriting the
-    // colour just picked with the one the lamp has not reported moving off yet —
+    // color just picked with the one the lamp has not reported moving off yet —
     // the marker snapping back to where it started, every drag.
     const seen    = useRef({ h: hue_deg, s: sat_pct });
     const editing = draft.h !== null || draft.s !== null;
@@ -310,7 +310,7 @@ export function HueSatSquare({ hue_deg, sat_pct, onPick }) {
                         background:    swatch,
                         // Two rings rather than one: the marker has to stay
                         // visible against both ends of the square, and against
-                        // its own colour.
+                        // its own color.
                         boxShadow:     '0 0 0 2px #fff, 0 0 0 4px rgba(0,0,0,0.45)',
                         pointerEvents: 'none',
                     }}
@@ -334,7 +334,7 @@ export function ColorControl({ color, online, send }) {
     const swatch    = pickerColorCss(color);
 
     // ★ ONLY ONE OF THE TWO IS IN EFFECT AT A TIME, and the lamp says which.
-    // Setting a colour temperature does not merely change the numbers the hue
+    // Setting a color temperature does not merely change the numbers the hue
     // and saturation attributes hold — it takes the lamp OUT of hue/saturation
     // mode entirely, and vice versa. Two controls both drawn at full strength
     // claim both are doing something, when one of them is describing a state
@@ -384,14 +384,14 @@ export function ColorControl({ color, online, send }) {
     }
 
     /**
-     * What a press of the swatch does, which depends on whether colour is the
+     * What a press of the swatch does, which depends on whether color is the
      * mode the lamp is already in.
      *
      * ★ THE FIRST PRESS SWITCHES TO COLOUR; THE SECOND EDITS IT. While the lamp
-     * is on colour temperature, the swatch is the way BACK to the colour it
-     * holds, so pressing it sends that colour — one press, no sheet, and the
-     * dimming swaps over to show the mode moved. Once colour IS the live mode,
-     * re-sending the colour it is already showing would do nothing visible, so
+     * is on color temperature, the swatch is the way BACK to the color it
+     * holds, so pressing it sends that color — one press, no sheet, and the
+     * dimming swaps over to show the mode moved. Once color IS the live mode,
+     * re-sending the color it is already showing would do nothing visible, so
      * the press opens the square instead, which is the only thing left to want.
      *
      * A lamp that has never reported a hue has nothing to apply, so it opens the
@@ -465,11 +465,11 @@ export function ColorControl({ color, online, send }) {
             )}
 
             {/* ★ THE SQUARE APPLIES AS YOU PICK, so the sheet stays open until
-                Done. Picking a colour and having the sheet vanish makes every
+                Done. Picking a color and having the sheet vanish makes every
                 comparison a re-open, when comparing is the whole reason a person
-                opened a colour picker; and Cancel is withheld because there is
+                opened a color picker; and Cancel is withheld because there is
                 nothing left to discard — the lamp is already showing every
-                colour that was touched. Done is the only way out, and it means
+                color that was touched. Done is the only way out, and it means
                 "I am finished looking", not "commit". */}
             <BottomSheet
                 open={pickerOpen}

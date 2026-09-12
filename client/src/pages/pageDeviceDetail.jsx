@@ -1118,7 +1118,7 @@ export default function ServiceDetailPage({
                                     )}
 
 
-                                    {/* Brightness, then colour — the stack of
+                                    {/* Brightness, then color — the stack of
                                         things this lamp can be TOLD, in the order
                                         a person reaches for them. Both sliders take
                                         their geometry from STACKED_SLIDER so they
@@ -1144,7 +1144,7 @@ export default function ServiceDetailPage({
                                                 />
                                             )}
 
-                                            {/* Which of colour's two parts appear is
+                                            {/* Which of color's two parts appear is
                                                 the lamp's own answer
                                                 (ColorCapabilities), not its type's.
                                                 Gated on the same permission as every
@@ -1208,8 +1208,8 @@ export default function ServiceDetailPage({
                                 title={t('detail.timer')}
                                 onClick={() => { setTimerError(null); setTimerPanelOpen(true); }}
                             >
-                                {/* The accent is a TONE, not a colour on the button: .icon
-                                    resolves its own colour from --icon-color, so a parent
+                                {/* The accent is a TONE, not a color on the button: .icon
+                                    resolves its own color from --icon-color, so a parent
                                     `color` never reaches the glyph — which is why a running
                                     timer used to look exactly like an idle one. */}
                                 <TimerIcon tone={adhocTimer ? 'accent' : undefined} />

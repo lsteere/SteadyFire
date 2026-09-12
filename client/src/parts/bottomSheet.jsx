@@ -14,7 +14,7 @@
 //
 // requireDone makes Done the ONLY way out: it shows the button and stops the
 // overlay tap from dismissing. For sheets whose content is already applied to a
-// device as it is touched — the colour picker — where a stray tap outside is a
+// device as it is touched — the color picker — where a stray tap outside is a
 // dismissal nobody asked for, and where there is nothing to discard anyway.
 //
 // Options may be:

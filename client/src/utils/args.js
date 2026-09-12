@@ -272,7 +272,7 @@ export function commandLabel(command_name, t, type_name) {
  * ★ THE LIST IS EMPTY, AND THE HOOK STAYS — the same shape, and for the same
  * reason, as _ARG_SUPPRESSED_NAMES on the server. TransitionTime was its one
  * entry: hidden because tenths of a second is not a thing to put in front of a
- * person, which held Save down on every colour and brightness command in the
+ * person, which held Save down on every color and brightness command in the
  * house until the gate learned to ask this. It is not hidden any more — the
  * adapter now offers it as a transition in seconds — so nothing is.
  *

@@ -38,7 +38,7 @@ import { isEnabled } from './Utils.js';
 // wire carrying facts instead of a rendering decision, means a policy edit or
 // mode change costs a re-render rather than a rebroadcast of every entity, and
 // is the only way unsaved drafts (which the server has never seen) can be
-// coloured at all.
+// colored at all.
 //
 // What severity is NOT: log levels (INFO/WARN/ERROR) are developer diagnostics,
 // and ERRORS codes are request-scoped transport failures. Neither is a
@@ -66,7 +66,7 @@ export const LEVEL = Object.freeze({
 // SAME choice with the translation removed: the user says what should happen,
 // in the words they would use to say it, and that IS the level.
 //
-//     Ignore       don't even colour it
+//     Ignore       don't even color it
 //     Just show it visible in the UI, tells nobody
 //     Notify me    raises an alert
 //     Wake me      raises an alert that overrides quiet hours
@@ -565,7 +565,7 @@ export function rollup(levels) {
  * The old audit proved a 24-row table was complete. There is no table now, so
  * this proves the thing that replaced it: every DECLARED situation is either
  * configurable or has a fixed display level. A situation in neither set resolves
- * to nothing and would silently refuse to colour — the same class of gap, caught
+ * to nothing and would silently refuse to color — the same class of gap, caught
  * the same way, against two small sets instead of a matrix.
  *
  * @returns {string[]} human-readable gaps; empty when complete

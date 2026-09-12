@@ -118,7 +118,7 @@ async function _offline(App) {
     // `importance` rides along as a FACT, not a level — the same contract the
     // device list uses: the server never stamps a severity, so a policy edit
     // costs a client re-render rather than a rebroadcast. The strip resolves it
-    // through the shared resolver, so this list cannot drift from the colour the
+    // through the shared resolver, so this list cannot drift from the color the
     // device's own card shows.
     const out = await Promise.all(listed.map(async r => ({
         id:         r.node_cid,

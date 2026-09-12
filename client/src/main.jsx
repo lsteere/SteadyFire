@@ -20,7 +20,7 @@ installChunkRecovery();
 // truth and can't drift.
 applyIconSizeVars();
 
-// Re-apply any severity-colour trial from the developer picker. Here rather
+// Re-apply any severity-color trial from the developer picker. Here rather
 // than in an effect so it lands before first paint (no flash of the shipped
 // ramp) and applies app-wide 
 applySeverityColors();

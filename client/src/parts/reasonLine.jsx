@@ -19,11 +19,11 @@
 // The LEVEL rides on the ⚠ mark in front of the sentence, not on the sentence
 // itself. Tinting the whole line made a level-1 reason ("no routine attached")
 // render in the level-1 grey, which reads as de-emphasised — the opposite of
-// what a problem should look like. Colour on one small mark also pairs the
+// what a problem should look like. Color on one small mark also pairs the
 // level with a SHAPE, so it survives being read by someone who cannot separate
-// the colours.
+// the colors.
 //
-// ★★ THIS COMPONENT TAKES NO LEVEL, deliberately. The mark's colour comes from
+// ★★ THIS COMPONENT TAKES NO LEVEL, deliberately. The mark's color comes from
 // --severity-color, inherited from the card this line sits in, and the card is
 // the element that owns the level.
 //

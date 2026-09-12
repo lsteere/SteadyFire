@@ -157,7 +157,7 @@ test('a service switched off UNDER a switched-off device keeps its own switch', 
     db.close();
 });
 
-test('a disabled row carries the response its colour is read from', async () => {
+test('a disabled row carries the response its color is read from', async () => {
     // The Monitor tints these rows on the same ramp as Offline and Broken, which
     // it can only do from a response the server ships as a fact. Two things have
     // to hold: a device carries its OWN response, and a record carries the

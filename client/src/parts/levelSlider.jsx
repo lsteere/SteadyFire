@@ -21,7 +21,7 @@
 //
 // Everything about talking to a device across a network — the optimistic state,
 // the hold until the echo, the debounce, the 3 s net, pointer capture, the
-// keyboard — is HoldSlider's, so the brightness slider and the colour
+// keyboard — is HoldSlider's, so the brightness slider and the color
 // temperature slider cannot drift apart. What is left here is what is actually
 // about brightness.
 //

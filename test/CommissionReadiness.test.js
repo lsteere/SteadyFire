@@ -19,7 +19,7 @@
 // radio, matterReadiness() for matterjs-server's ability to use it. Every
 // invariant below survived that split — they moved to the function that owns
 // them, which is the point. A status that names the wrong owner is a bug even
-// when its colour is right.
+// when its color is right.
 // ============================================================================
 
 import test   from 'node:test';

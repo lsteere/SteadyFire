@@ -7,7 +7,7 @@
 // Card wrapper for an editable routine/watch row. Centralizes the severity tint
 // so every list (Routines, Watches, device-page Watches) behaves the same, and
 // suppresses it while the card is expanded for editing (the editor body must
-// not inherit a coloured background).
+// not inherit a colored background).
 //
 // The level comes from the severity matrix, not from this component: a watch
 // that does nothing is as loud as the importance of the devices it touches says

@@ -24,7 +24,7 @@ import {
 
 test('every declared situation resolves to a level — the boot audit', () => {
     // Replaces the old proof that a 24-cell matrix was complete: a situation in
-    // neither set would silently refuse to colour.
+    // neither set would silently refuse to color.
     assert.deepEqual(auditSituations(), []);
 });
 

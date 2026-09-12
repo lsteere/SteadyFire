@@ -26,7 +26,7 @@
 //   1. A policy edit or mode change becomes a client re-render rather than a
 //      rebroadcast of every device, service, watch and routine.
 //   2. Unsaved drafts (a half-built watch the server has never seen) still get
-//      coloured, which a server-stamped value could never manage.
+//      colored, which a server-stamped value could never manage.
 //   3. The payload stops encoding a rendering decision it has no business making.
 //
 // The server still resolves severity for its OWN purposes — deciding how loudly

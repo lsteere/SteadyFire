@@ -114,11 +114,11 @@ export default function App() {
         const root = document.documentElement.style;
         const body = document.body.style;
         if (theme === 'light') {
-            // Align the UA colour-scheme with the app theme so native chrome
+            // Align the UA color-scheme with the app theme so native chrome
             // (scrollbars, form-control internals, caret, autofill) renders light
             // too, instead of staying pinned to the CSS `:root { color-scheme: dark }`
             // default. App-drawn text/icons are anchored to theme tokens (see
-            // body/.btn colour in index.css), so this now governs only native chrome.
+            // body/.btn color in index.css), so this now governs only native chrome.
             root.setProperty('color-scheme', 'light');
             root.setProperty('--bg',               '#ffffff');
             body.setProperty('--bg',               '#ffffff');

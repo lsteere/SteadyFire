@@ -9,7 +9,7 @@
 // ★ THE BUG THIS EXISTS FOR. `.btn-icon:hover` was declared AFTER
 // `.btn-primary:hover`. Both are one class plus one pseudo-class, so their
 // specificity is identical and source order alone decides — the generic grey
-// won, and every icon button carrying a colour variant was repainted grey while
+// won, and every icon button carrying a color variant was repainted grey while
 // hovered.
 //
 // It surfaced as the Auto-name toggle looking dead: pressing it turned `auto`
@@ -21,7 +21,7 @@
 //
 // ⚠ SPECIFICITY DOES NOT SAVE YOU HERE, so nothing in the rule itself signals
 // the danger; only the ORDER carries the meaning. A base or shape modifier is a
-// DEFAULT and a colour variant is an OVERRIDE, so every generic hover has to be
+// DEFAULT and a color variant is an OVERRIDE, so every generic hover has to be
 // written before every variant hover. Nothing about editing CSS makes that
 // visible, which is exactly why it is asserted.
 // ============================================================================
@@ -35,10 +35,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CSS  = path.join(ROOT, 'client/src/index.css');
 
-// The colour variants — the ones that exist to OVERRIDE the base paint.
+// The color variants — the ones that exist to OVERRIDE the base paint.
 const VARIANTS = ['btn-primary', 'btn-danger', 'btn-secondary'];
 
-test('a button colour variant is declared AFTER every generic button hover', () => {
+test('a button color variant is declared AFTER every generic button hover', () => {
     const css = fs.readFileSync(CSS, 'utf8');
 
     // Every `.btn…:hover` selector, in source order, with the offset it sits at.
@@ -55,7 +55,7 @@ test('a button colour variant is declared AFTER every generic button hover', () 
     for (const v of variants) {
         for (const g of generic) {
             // A generic hover LATER in the file beats a variant hover at the same
-            // specificity, so the variant's colour never paints while hovered.
+            // specificity, so the variant's color never paints while hovered.
             if (g.at > v.at) {
                 const line = css.slice(0, g.at).split('\n').length;
                 shadowed.push(`.${g.cls}:hover (line ${line}) overrides .${v.cls}:hover`);
@@ -64,12 +64,12 @@ test('a button colour variant is declared AFTER every generic button hover', () 
     }
 
     assert.deepEqual(shadowed, [],
-        `\nA generic button hover is declared after a colour variant's. They have ` +
+        `\nA generic button hover is declared after a color variant's. They have ` +
         `equal specificity, so the generic one wins and the variant never paints ` +
         `while hovered:\n${shadowed.join('\n')}\n`);
 });
 
-// ── The same trap, worn by a STATE rather than a colour variant ──
+// ── The same trap, worn by a STATE rather than a color variant ──
 // `.nav-bar-btn[aria-current]` and `.tile-btn.active` say "this is the one you
 // are on" with a fill. That fill is equal in specificity to `.btn-icon:hover`,
 // so a generic hover declared later repaints it — and because a tap leaves

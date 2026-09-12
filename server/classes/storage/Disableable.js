@@ -468,7 +468,7 @@ export const DISABLEABLE = Object.freeze([
  * healthy house is level 0 whatever its devices are worth (see rollup() in
  * shared/Severity.js), and a switched-off device reports no situation at all by
  * design, so severityOf() correctly answers NOMINAL for one. This list asks a
- * different question. Nothing here is WRONG; the colour answers HOW MUCH IT
+ * different question. Nothing here is WRONG; the color answers HOW MUCH IT
  * MATTERS THAT IT IS OFF, which is exactly what a response says, and it is what
  * lets a switched-off freezer stand out from a switched-off porch lamp in a list
  * where every row is the same kind of true.

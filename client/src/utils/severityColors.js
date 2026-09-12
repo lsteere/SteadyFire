@@ -2,15 +2,15 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// severityColors.js — developer colour tuner for the severity ramp
+// severityColors.js — developer color tuner for the severity ramp
 // ============================================================================
-// ★ THIS IS NOT A SETTING. The four severity colours ship for everybody, the
+// ★ THIS IS NOT A SETTING. The four severity colors ship for everybody, the
 // same way a font size or a corner radius does, and index.css is their source
 // of truth. Putting them in the database would create a second registry of
 // design tokens competing with the one index.css already is, and the two would
 // drift the first time either was edited alone.
 //
-// What this module provides is a way to TRY a colour without a rebuild: it
+// What this module provides is a way to TRY a color without a rebuild: it
 // writes an inline custom property onto :root, which beats the stylesheet, and
 // remembers the trial in localStorage so it survives a reload while you live
 // with it. When a choice sticks, `cssText()` emits the lines to paste back into
@@ -19,13 +19,13 @@
 // longer than they meant it to.
 //
 // Level 0 is deliberately absent from EDITABLE_LEVELS. "Ignore" means "nothing
-// to see here, use the app's own colours" — a colour for it would contradict
+// to see here, use the app's own colors" — a color for it would contradict
 // the setting it is named after.
 // ============================================================================
 
 const _STORAGE_KEY = 'severity_colors';
 
-/** The levels a colour can be chosen for. 0 is "no colour" by definition. */
+/** The levels a color can be chosen for. 0 is "no color" by definition. */
 export const EDITABLE_LEVELS = [1, 2, 3];
 
 const _root = () => document.documentElement;
@@ -46,11 +46,11 @@ export function readSwatches() {
 }
 
 /**
- * Resolve a swatch name to the colour it actually paints, so the picker can
+ * Resolve a swatch name to the color it actually paints, so the picker can
  * render a real sample and match the current selection by value.
  *
  * @param {string} name - a palette suffix from readSwatches()
- * @returns {string} computed colour, e.g. 'rgba(156, 175, 136, 1)'
+ * @returns {string} computed color, e.g. 'rgba(156, 175, 136, 1)'
  */
 export function resolveSwatch(name) {
     return getComputedStyle(_root()).getPropertyValue(`--palette-${name}`).trim();
@@ -119,7 +119,7 @@ export function clearOverrides() {
 }
 
 /**
- * Re-apply the stored trial. Called once at boot so a trial colours the WHOLE
+ * Re-apply the stored trial. Called once at boot so a trial colors the WHOLE
  * app — the point is to walk the Devices grid and see the edges, not to preview
  * them on the settings page that set them.
  */

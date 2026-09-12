@@ -88,9 +88,9 @@ export function isOffline(device) {
 // by every watch, routine and alert that references it.
 //
 // This list is presentation only: the labels for the picker, in ascending
-// order. It deliberately carries no colour and no card status — those are
+// order. It deliberately carries no color and no card status — those are
 // derived from the severity matrix now (see shared/Severity.js), not declared
-// per tier. Baking a colour in here is exactly how the product ended up with
+// per tier. Baking a color in here is exactly how the product ended up with
 // six disagreeing status vocabularies.
 //
 // labelKey/descKey resolve with t() at the usage site (see STATUS_LABELS).

@@ -76,7 +76,7 @@
     scroll-snap-type: x mandatory;
     scrollbar-width: none;
     /* Fade the off-centre cells out. A mask (rather than gradient overlays in the
-       surface colour) keeps this correct on any background and in either theme. */
+       surface color) keeps this correct on any background and in either theme. */
     -webkit-mask-image: linear-gradient(to right, transparent, black 35%, black 65%, transparent);
             mask-image: linear-gradient(to right, transparent, black 35%, black 65%, transparent);
 }

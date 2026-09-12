@@ -337,7 +337,7 @@ const _ARG_PRIMITIVE_MAP = {
     percent:           'percent',  percent100ths: 'percent100ths',
     elapsed_s:         'integer',  temperature: 'integer',
     // Two quantities whose WIRE unit is not the unit anyone says them in: a
-    // LevelControl Level is 0-254 and a colour temperature is mireds, which run
+    // LevelControl Level is 0-254 and a color temperature is mireds, which run
     // backwards. Both keep their own input type all the way to the control,
     // which converts at its own boundary and stores what the wire wants. The
     // names are attribute_dict.conversion_type's, deliberately -- the read side

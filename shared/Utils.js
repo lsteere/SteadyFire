@@ -82,7 +82,7 @@ export function buildCid(type) {
 // front of a name without competing with it.
 //
 // ⚠ Chosen for its properties, not its looks. Latin-1, so every font has it —
-// no tofu, and no colour-emoji variant of the kind ✳ (U+2733) renders as on
+// no tofu, and no color-emoji variant of the kind ✳ (U+2733) renders as on
 // Android. Not a LIKE wildcard either, so the sweep matches it literally with
 // no ESCAPE clause. A marker that needs escaping in SQL would have to be
 // escaped identically at four call sites; this one needs it at none.

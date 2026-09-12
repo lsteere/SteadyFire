@@ -219,7 +219,7 @@ export default function HomePage({
     }, [favoritesOrder]);
 
     // Favourited devices stay on the home screen even when offline — the card
-    // greys/colours by tier rather than disappearing (offline is exactly when
+    // greys/colors by tier rather than disappearing (offline is exactly when
     // you want to see it).
     //
     // Each home entry is { favCid, device, serviceCid? }: a whole-container card

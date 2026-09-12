@@ -101,7 +101,7 @@
     line-height: 20px;
 }
 
-/* Done: struck through here, greyed by .dim beside it. ⚠ No colour here —
+/* Done: struck through here, greyed by .dim beside it. ⚠ No color here —
    .editable-text sets one, and a module rule beats a global one only by
    stylesheet order. .dim sits later in index.css, so it wins by source order
    within one file. */

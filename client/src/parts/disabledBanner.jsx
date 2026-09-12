@@ -5,7 +5,7 @@
 // _disabledBanner.jsx — "this record is disabled" strip for full-screen editors
 // ============================================================================
 // Renders nothing while the record is enabled; when it isn't, it sits at the
-// very top of the editor content and says so — in words, not just a colour,
+// very top of the editor content and says so — in words, not just a color,
 // and paired with the pause glyph the cards already use for the same state.
 // The message states the CONSEQUENCE ("will not fire") rather than restating
 // the flag, because that is the part a user can act on.

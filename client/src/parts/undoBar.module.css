@@ -4,7 +4,7 @@
 /* ============================================================================
    _undoBar.module.css — shared post-swipe timed status bar (delete / disable).
    Covers the row/card during the grace window, tinted with the pending
-   action's colour. z-index sits above the sticky card header (z 5) so a pinned
+   action's color. z-index sits above the sticky card header (z 5) so a pinned
    header can't poke through the tint while the window is showing.
    ============================================================================ */
 

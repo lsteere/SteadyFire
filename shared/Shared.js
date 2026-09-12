@@ -230,7 +230,7 @@ export const COMMANDS = {
 
     // Severity matrix. GET is a plain read every client makes at boot: the
     // client resolves severity locally (the server never stamps a level), so
-    // without the matrix nothing can colour. UPDATE is the dev-tools editor.
+    // without the matrix nothing can color. UPDATE is the dev-tools editor.
 
     // Groups
     GROUP_GET_ALL:              'group.getAll',

@@ -248,7 +248,7 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
     const custom     = iconHeight !== CARD_ICON_HEIGHT;
 
     // No device-type image available → show the service's attribute value(s) in
-    // place of the image (e.g. "72°", "45%", "Open"), coloured hot/cold like the
+    // place of the image (e.g. "72°", "45%", "Open"), colored hot/cold like the
     // rest of the card. Falls back to the endpoint-type label only when there is
     // no value to show yet. primaryAttrText is the shared value-formatting helper.
     const valueText = showText ? primaryAttrText(primaryAttr, settings) : '';

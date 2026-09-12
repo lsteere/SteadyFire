@@ -53,7 +53,7 @@ export default function SwipeRow({
     // that holds its own swipeable rows grabs by its header and slides whole;
     // see the note in useSwipeRow.js.
     handle     = null,
-    background = 'var(--card-bg, var(--surface))',   // opaque colour that covers the reveal gutter
+    background = 'var(--card-bg, var(--surface))',   // opaque color that covers the reveal gutter
     className  = '',
     style,
     children,

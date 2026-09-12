@@ -175,7 +175,7 @@ export default function WatchEditPage({
     // The page's own edge, tinted from the SAME resolution the card in the list
     // uses — so a broken watch does not go quiet the moment it is opened.
     // Suppressed while new: a record still being built has nothing wrong with it
-    // yet, and colouring the page the user is mid-way through filling in reports
+    // yet, and coloring the page the user is mid-way through filling in reports
     // their unfinished work as a fault.
     const { level: sevLevel, reasonKey, reasonVars } = severity.forRecord(isNew ? null : watch, devices, routines);
 

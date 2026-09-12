@@ -46,7 +46,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
     const watchCount = watches.filter(t => (t.routine_cids || []).includes(auto.routine_cid)).length;
 
     // Plain-language reason when this routine is broken (does nothing / dangling
-    // device). WORDS ONLY — the reason line's colour comes from the card's own
+    // device). WORDS ONLY — the reason line's color comes from the card's own
     // level, not from here.
     //
     // ⚠ Do NOT add `level` back to this destructure to feed the reason line. This

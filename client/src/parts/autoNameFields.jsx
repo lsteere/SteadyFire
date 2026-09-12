@@ -68,7 +68,7 @@ export function AutoNameToggle({ auto, onToggle }) {
            alone. Its glyph is the one that appears in the name itself, which is
            what ties the control to the "·" a user sees on a card — a word on the
            button would explain it once, the glyph explains it every time. State
-           reads as filled-vs-outline, never a colour swap. */
+           reads as filled-vs-outline, never a color swap. */
         <button
             type="button"
             className={`btn btn-icon btn-icon--small font-lg shrink-0 ${auto ? 'btn-primary' : 'btn-secondary'}`}

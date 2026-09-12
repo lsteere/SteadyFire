@@ -62,7 +62,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     const isOn = onOffAttr?.is_active === true;
 
     // Value line — identical in both modes: brightness % (for dimmables) +
-    // last-changed time, coloured by on/off. (A sensor's reading is shown on
+    // last-changed time, colored by on/off. (A sensor's reading is shown on
     // its icon via the custom control.)
     const levelPct = (() => {
         if (!levelAttr || primaryAttr?.cluster_system_name === 'LevelControl' || levelAttr.value == null) return null;

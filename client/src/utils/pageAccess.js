@@ -45,7 +45,7 @@ const PAGE_COMMAND = {
 };
 
 // The same guard for pages that have NO command of their own to key on.
-// Severity Colours is a developer tool that never talks to the server — it
+// Severity Colors is a developer tool that never talks to the server — it
 // writes a local CSS trial and offers "Copy CSS" — so there is no command whose
 // permission could stand in for it, and keying it to an unrelated dev command
 // would be a coupling nobody could explain later. It reaches the same answer by

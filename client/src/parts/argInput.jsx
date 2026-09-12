@@ -322,15 +322,15 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
             );
         }
 
-        // ── Colour ──────────────────────────────────────────────────────────────
+        // ── Color ──────────────────────────────────────────────────────────────
         // ★ COLOUR IS NOT ONE LINE, so it is not a slider. Hue and saturation
-        // reach every colour together and neither means anything alone — which
+        // reach every color together and neither means anything alone — which
         // is exactly why the adapter hands them over as ONE argument (see
         // Matter.reviseArgList) rather than two boxes of 0-254.
         //
         // The same square the device page opens, for the same reason the "?" and
-        // the picklist are shared: a colour authored into a routine is chosen
-        // the way a colour is chosen by hand, or the two surfaces teach two
+        // the picklist are shared: a color authored into a routine is chosen
+        // the way a color is chosen by hand, or the two surfaces teach two
         // different gestures for one decision.
         if (arg.input_type === 'color_hs') {
             const Picked_ = value && typeof value === 'object' ? value : null;
@@ -397,7 +397,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         // neither — those are applied on the server by ValueResolver.toWire.
         // ★ THE UNITS ARE NOT THIS CONTROL'S BUSINESS TO KNOW. Four arguments
         // are stored in something other than the unit they are read in — a
-        // Celsius setpoint, a percent100ths, a 0-254 Level, a colour temperature
+        // Celsius setpoint, a percent100ths, a 0-254 Level, a color temperature
         // in mireds — and all four convert through the one table in args.js, so
         // the label that reads a value back cannot disagree with the box that
         // took it. See argToDisplay / argFromDisplay / argBounds.
@@ -425,7 +425,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         // or a setpoint are exact quantities, where naming the number is the
         // point and a slider fights the user for the last unit.
         //
-        // Brightness and colour temperature join it by the same reasoning, and
+        // Brightness and color temperature join it by the same reasoning, and
         // they bring their own paint: the track IS the scale, dark-to-light for
         // a level and warm-to-cool for a Kelvin, which is what makes a number
         // in an unfamiliar unit readable at a glance. See trackPaint below.

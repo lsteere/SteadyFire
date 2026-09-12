@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// pageSeverityColors.jsx — "Severity Colours" (developer tool)
+// pageSeverityColors.jsx — "Severity Colors" (developer tool)
 // ============================================================================
-// The four colours the severity ramp paints, and a picker for choosing them.
+// The four colors the severity ramp paints, and a picker for choosing them.
 //
 // ★ THIS IS ALL THAT REMAINS OF THE "SYSTEM PROBLEMS" PAGE, and the story is
 // worth keeping because the same mistake was made three times in a row.
@@ -27,7 +27,7 @@
 // freezer is.
 //
 // What is left here is not a setting at all — it is a DEVELOPER tool. The four
-// colours ship for everybody and index.css is their source of truth; picking one
+// colors ship for everybody and index.css is their source of truth; picking one
 // writes a local trial (see severityColors.js), and "Copy CSS" produces the
 // lines to paste back. Nothing here reaches the server.
 //
@@ -55,7 +55,7 @@ export default function SeverityColorsPage({ open, onClose, showToast }) {
     // The CHIPS need no state — they read --severity-N-pip from CSS, so writing
     // the custom property repaints them for free. This tracks the swatch NAMES
     // only, for the label beside each row. Seeded from the live CSS so the
-    // shipped colours are already named before anything is overridden.
+    // shipped colors are already named before anything is overridden.
     const _live = () => Object.fromEntries(EDITABLE_LEVELS.map(l => [l, currentSwatch(l)]));
     const [chosen,  setChosen]  = useState(_live);
     const [picking, setPicking] = useState(null);   // level being edited, or null
@@ -67,7 +67,7 @@ export default function SeverityColorsPage({ open, onClose, showToast }) {
         return {
             value: name,
             label: name,
-            // A dynamic colour can't be a static class, so the sample is the
+            // A dynamic color can't be a static class, so the sample is the
             // real chip with its fill passed inline.
             icon: <span className="severity-chip" style={{ background: color, borderColor: color }} />,
         };

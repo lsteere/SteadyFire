@@ -495,9 +495,9 @@ export default function ServiceBehaviorsPage({
     // minus the tap, so an execution method without an editor still reads as the
     // same kind of heading as the ones that have one.
     //
-    // `counted` is the row's ONLY colour control: it picks the row's tint and the
+    // `counted` is the row's ONLY color control: it picks the row's tint and the
     // glyphs inherit it (see .behaviors-lens in index.css). Nothing in here names
-    // a colour of its own — a per-glyph .dim used to, which quietly beat the tint
+    // a color of its own — a per-glyph .dim used to, which quietly beat the tint
     // and left every counted row bright-text/dim-icon.
     //
     // `disabled` marks a row whose object is switched off. This is a reverse
@@ -505,7 +505,7 @@ export default function ServiceBehaviorsPage({
     // silently reading as working is the whole problem — it gets the pause glyph
     // the rest of the app already uses for "switched off" (the swipe gutter, the
     // editor banner and its Disable control), with the word on the tooltip. It
-    // deliberately does not touch the row's colour: that is `counted`'s single
+    // deliberately does not touch the row's color: that is `counted`'s single
     // decision, and a second opinion here muted the name of a row the lens had
     // just called bright. Every row kind on this page funnels through here, so
     // watches, their nested routines, and mode invokers all show it.

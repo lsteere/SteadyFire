@@ -16,13 +16,13 @@
 // 24-cell matrix, then a table of per-subsystem responses; both are gone
 // (migrations 0021, 0022). A device's response rides on its own payload, and
 // every other situation resolves to a constant — so there is nothing to fetch,
-// nothing to cache, and no window where a card colours wrongly because the
+// nothing to cache, and no window where a card colors wrongly because the
 // policy has not arrived yet.
 //
 // It stays a context rather than becoming bare imports because the split is
 // still worth keeping: detection lives in helpers (pure, framework-free,
 // testable), RESOLUTION lives here, and no component ever decides for itself
-// what colour something is.
+// what color something is.
 
 import { createContext, useContext, useMemo } from 'react';
 import {
@@ -69,7 +69,7 @@ export function SeverityProvider({ children }) {
             },
 
             // A watch or routine. reasonKey rides along so the card can explain
-            // itself in words as well as colour — the payoff of deriving severity
+            // itself in words as well as color — the payoff of deriving severity
             // from two named operands instead of hardcoding a tint.
             //
             // reasonVars carries the {devices} the reason line interpolates, and

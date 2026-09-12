@@ -14,7 +14,7 @@
    ★ THE LAYER-1 RULE HAS EXACTLY THREE DECLARED EXCEPTIONS, and
    test/paletteLayer.test.js enforces the rule against that list. A component
    reaching past Layer 2 cannot follow a theme, which is the whole point — so
-   an exception has to be a colour that MUST NOT follow one:
+   an exception has to be a color that MUST NOT follow one:
 
      1. --palette-artwork-* and --palette-icon — the palette the
         service_images .svg set is drawn in. An <img>-loaded SVG is opaque to
@@ -39,7 +39,7 @@
 :root {
     /* Neutrals */
     --palette-white:        rgba(255, 255, 255, 1);
-    --palette-white-a20:    rgba(255, 255, 255, 0.2);   /* translucent white — decorations on a colour fill */
+    --palette-white-a20:    rgba(255, 255, 255, 0.2);   /* translucent white — decorations on a color fill */
     --palette-white-a60:    rgba(255, 255, 255, 0.6);
     --palette-white-a85:    rgba(255, 255, 255, 0.85);
     --palette-black:        rgba(0, 0, 0, 1);
@@ -92,17 +92,17 @@
     --palette-teal-bg:      rgba(0, 200, 190, 0.13);
     --palette-teal-border:  rgba(0, 200, 190, 0.33);
 
-    /* Icon — default glyph colour */
+    /* Icon — default glyph color */
     --palette-icon:         rgba(93, 198, 178, 1);   /* #5dc6b2 */
 
     /* Service artwork — the rest of the palette the service_images .svg set
-       is drawn in. --palette-icon above is its third colour (the line work, 45 of
+       is drawn in. --palette-icon above is its third color (the line work, 45 of
        the files); these two are the body fill (38) and the live/hot element (36).
        A control that INLINES its artwork instead of loading the .svg — currently
        the thermometer — draws with these, so it matches the <img> icons beside it.
        ⚠ DELIBERATELY THEME-INDEPENDENT, DO NOT REMAP PER THEME: an <img>-loaded
        SVG is opaque to the page and cannot follow a token, so a theme swap here
-       would recolour the one inlined control and leave forty-odd icons behind.
+       would recolor the one inlined control and leave forty-odd icons behind.
        Change these only together with the .svg files. */
     --palette-artwork-fill: rgba(179, 249, 206, 1);  /* #b3f9ce */
     --palette-artwork-hot:  rgba(239,  90,  74, 1);  /* #ef5a4a */
@@ -133,14 +133,14 @@
     --palette-ink:          rgba( 16,  19,  22, 1);   /* #101316 — dark glyph on a light pip */
     --palette-ink-light:    rgba(207, 211, 214, 1);   /* #cfd3d6 — glyph on the slate pip */
     /* ── Pickable severity swatches ──────────────────────────────────────────
-       THE list the severity colour picker offers, and the only place it is
+       THE list the severity color picker offers, and the only place it is
        defined. JS reads this one property and splits on the comma rather than
        enumerating custom properties (Safari does not expose them reliably), so
-       a colour added here shows up in the picker with no JS change.
+       a color added here shows up in the picker with no JS change.
 
        Entries are --palette-* suffixes, and every one must be OPAQUE. The
        translucent -edge forms that used to live here are gone: a severity
-       colour paints a 2px edge, and an alpha edge composites into mud against
+       color paints a 2px edge, and an alpha edge composites into mud against
        whatever is behind it — which is exactly how levels 1 and 2 ended up
        rendering as the same brown. A ready-made alpha value sitting in the
        palette is how that happened, so none is offered. */
@@ -183,7 +183,7 @@
     --text-bright:      var(--palette-white);
     --text-muted:       var(--palette-gray-400);
     --text-on-accent:   var(--palette-white);
-    /* White decorations drawn ON a saturated colour fill (pairs with --text-on-accent) */
+    /* White decorations drawn ON a saturated color fill (pairs with --text-on-accent) */
     --on-accent-fill:   var(--palette-white-a20);
     --on-accent-border: var(--palette-white-a60);
     --on-accent-strong: var(--palette-white-a85);
@@ -213,7 +213,7 @@
        ★ COLOUR IS THE ONLY VARIABLE. Every level paints the SAME edge at the
        SAME width and the same size chip — only the hue changes. Level 0 is a
        TRANSPARENT edge, which is the honest rendering of "Ignore": nothing to
-       see here, use the app's own colours.
+       see here, use the app's own colors.
 
        ★ And the edge is RESERVED AT EVERY LEVEL (see `.card`, which ships
        `--severity-edge solid transparent`). A card's geometry therefore does
@@ -233,7 +233,7 @@
            right-edge line on the shorter Devices tabs. box-sizing preserves
            the width footprint, not the height one.
          · A SHAPE ramp (dot / ring / bigger dot) existed only because levels 2
-           and 3 shared one red. Four distinct colours retire the need for it.
+           and 3 shared one red. Four distinct colors retire the need for it.
 
        ★ There is no -bg and no -ink token, deliberately. Level 3 used to fill
        the whole card and invert its text, which meant overriding --card-bg —
@@ -249,7 +249,7 @@
        Levels 2 and 3 are the same red until they are picked apart; that is the
        first job the picker exists to do. */
     /* ONE width per surface, the SAME at every level, always reserved. The
-       level never changes the width — only the colour — so switching severity
+       level never changes the width — only the color — so switching severity
        can never move the layout.
        The page edge is deliberately double the card's: it frames the whole
        viewport rather than a card-sized box, so at the card's weight it reads
@@ -398,8 +398,8 @@
     /* ── Typography — size scale (rem, so text scales with the user's font size) ──
        The canonical, ENFORCED font-size standard: every font-size snaps to one of
        these rungs — no raw values. The .font-* classes (below) build on these; use
-       a bare var() when the element already carries its own weight/colour (buttons,
-       coloured text) or inside a .module.css file where the utility class can't
+       a bare var() when the element already carries its own weight/color (buttons,
+       colored text) or inside a .module.css file where the utility class can't
        reach. px equivalents at the default 16px root shown for reference. */
     --font-size-xs:  0.65rem;   /* 10.4px */
     --font-size-sm:  0.75rem;   /* 12px   */
@@ -441,9 +441,9 @@
        they are intentionally NOT defined here. Reference them via var(); never
        hardcode an icon size in this file. */
 
-    /* ── Icon colours — single source of truth for glyph colour ──
-       Every <Glyph> renders with class `.icon`; its colour resolves from
-       --icon-color (inheritable, so a container can recolour all glyphs inside
+    /* ── Icon colors — single source of truth for glyph color ──
+       Every <Glyph> renders with class `.icon`; its color resolves from
+       --icon-color (inheritable, so a container can recolor all glyphs inside
        it) falling back to the brand default. Tone modifiers override one glyph. */
     --icon-default:         var(--palette-icon);
     --icon-muted:           var(--text-muted);
@@ -463,9 +463,9 @@
 /* ============================================================
    FONT CLASSES
    Canonical typography — use these instead of ad-hoc font rules.
-   Each bundles a size + weight + colour, all drawn from the token
+   Each bundles a size + weight + color, all drawn from the token
    scales above (--font-size-*, --font-weight-*, --text). When you
-   only need the size (element already has its own weight/colour, or
+   only need the size (element already has its own weight/color, or
    you're in a .module.css file), reference the var directly instead.
    Modifiers: .bright (high contrast), .dim (muted)
    Override color inline when needed: style={{ color: '...' }}
@@ -480,7 +480,7 @@
 /* ============================================================
    TEXT UTILITIES — weight / alignment (single properties; declared
    after .font-* so they override the weight a font class bundles).
-   Semantic text colours live with .text-warning further below.
+   Semantic text colors live with .text-warning further below.
    ============================================================ */
 .fw-normal   { font-weight: var(--font-weight-normal); }
 .fw-medium   { font-weight: var(--font-weight-medium); }
@@ -491,7 +491,7 @@
 .text-center { text-align: center; }
 .text-right  { text-align: right; }
 
-/* Monospace font family (single axis — size/weight/colour picked separately). */
+/* Monospace font family (single axis — size/weight/color picked separately). */
 .mono        { font-family: monospace; }
 
 /* ============================================================
@@ -661,9 +661,9 @@
 .mx-auto   { margin-left: auto; margin-right: auto; }
 
 /* ============================================================
-   ICONS — glyph colour system (single source of truth)
-   <Glyph> (utils/Icons.jsx) renders every icon with class `.icon`. Colour
-   resolves from --icon-color (inheritable — a container can recolour every
+   ICONS — glyph color system (single source of truth)
+   <Glyph> (utils/Icons.jsx) renders every icon with class `.icon`. Color
+   resolves from --icon-color (inheritable — a container can recolor every
    glyph within it) falling back to the brand default. Interactive surfaces
    (buttons, menu rows) opt icons back into currentColor so state
    (active / danger / disabled / hover) keeps driving the glyph. A single glyph
@@ -678,12 +678,12 @@
 .icon--success { --icon-color: var(--icon-success); }
 .icon--bright  { --icon-color: var(--icon-bright); }
 .icon--inherit { --icon-color: currentColor; }
-/* Reads in the count pills' own colour — for a glyph that states a FACT beside
+/* Reads in the count pills' own color — for a glyph that states a FACT beside
    a name rather than a severity, and so must not be mistaken for one. */
 .icon--count-badge { --icon-color: var(--count-badge-bg); }
 
 /* Solid / semantic / disabled buttons keep currentColor so the glyph tracks the
-   surface's own colour (readable on the fill, and honouring active / danger /
+   surface's own color (readable on the fill, and honouring active / danger /
    disabled state). Plain transparent icon buttons — and ordinary menu rows —
    fall through to the brand default. Only the *stateful* menu rows (.active,
    --counted) opt back into currentColor below, so their icon follows the tint. */
@@ -704,10 +704,10 @@
    lived) could not help, because the button is precisely the element the
    browser declined to choose. */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-/* Anchor the base text colour to the theme token so nothing inherits the OS
-   system colour (canvastext). Without this, any element that never sets its own
-   colour falls through to a UA system colour that tracks `color-scheme`, not the
-   app theme — the class of bug behind the invisible/mis-coloured glyphs. */
+/* Anchor the base text color to the theme token so nothing inherits the OS
+   system color (canvastext). Without this, any element that never sets its own
+   color falls through to a UA system color that tracks `color-scheme`, not the
+   app theme — the class of bug behind the invisible/mis-colored glyphs. */
 body { font-family: 'Barlow', sans-serif; color: var(--text); }
 button { -webkit-appearance: none; appearance: none; }
 
@@ -1015,13 +1015,13 @@ header h1 {
    invoker above is muted). Scoped to the lens so the app-wide .drawer-item
    default is untouched.
 
-   :where() holds the row colour at a DEFAULT rather than an override — it adds
+   :where() holds the row color at a DEFAULT rather than an override — it adds
    no specificity, so this selector counts as one class (.behaviors-lens) and any
-   row that names its own colour (.text-accent on the "Add to an existing watch…"
+   row that names its own color (.text-accent on the "Add to an existing watch…"
    action, .text-danger, …) wins on its own. Without it, a two-class selector
-   silently beat every single-class colour utility and the lens repainted rows
+   silently beat every single-class color utility and the lens repainted rows
    that had explicitly asked to be otherwise. The alternative — re-listing each
-   utility here — would copy its colour value to a second place.
+   utility here — would copy its color value to a second place.
 
    The ROW owns the tint and its kind glyphs follow it (currentColor) — one
    declaration decides both halves of a row, muted and counted alike. It used to
@@ -1288,7 +1288,7 @@ header h1 {
 }
 
 /* A standing statement about the record, at the top of its page: amber, always
-   with words and a glyph, never colour alone.
+   with words and a glyph, never color alone.
    .disabled-banner — this record is switched off.
    .notice-strip    — a fact the user has to act on (a device that was re-paired
                       and is now defunct). Same strip, different fact, so it
@@ -1316,9 +1316,9 @@ header h1 {
     cursor: pointer;
     background: transparent;
     /* Buttons don't inherit `color` from their parent by default (UA gives them
-       the `buttontext` system colour). Re-inherit so a plain button's text and
+       the `buttontext` system color). Re-inherit so a plain button's text and
        any currentColor glyph track the app theme, not the OS. Semantic variants
-       (.btn-primary/-danger/-secondary, :disabled) set their own colour below. */
+       (.btn-primary/-danger/-secondary, :disabled) set their own color below. */
     color: inherit;
     align-self: center;
 /*    flex-direction: column; */
@@ -1336,7 +1336,7 @@ header h1 {
    hovers below are all one class + one pseudo-class, so they carry IDENTICAL
    specificity and SOURCE ORDER is the only thing deciding between them. Declared
    after .btn-primary:hover, `.btn-icon:hover` silently repainted every icon
-   button that also carried a colour variant — which is what made the Auto-name
+   button that also carried a color variant — which is what made the Auto-name
    toggle look stuck: pressing it turned `auto` back on and re-applied
    .btn-primary, but the pointer was still over the button (and a tap leaves
    :hover asserted on mobile until you touch elsewhere), so the grey won and the
@@ -1471,7 +1471,7 @@ header h1 {
        thing that overlaps the ring — the side lines run outside its width, which
        is why they survived and only the top went missing — so the header is
        where the missing 2px gets drawn back, as a background layer over its own
-       fill. The colour longhand from the rule above survives, so the header
+       fill. The color longhand from the rule above survives, so the header
        stays opaque.
 
        It lands where the ring would have: the shadow spreads 2px outward from
@@ -1621,7 +1621,7 @@ header h1 {
    about the device) and "something is wrong" (a judgement about it). The old
    code conflated those into a grey tint.
 
-   ★ Every level paints the SAME edge at the SAME width; only the colour
+   ★ Every level paints the SAME edge at the SAME width; only the color
    changes — no weight ramp, no fills, no ink inversion. Cards reserve that edge
    transparently (see `.card`), so these rules set border-color and nothing else
    and a severity change can never move the layout.
@@ -1638,7 +1638,7 @@ header h1 {
    arrangement needed three things right per component (compute the level, put
    data-severity on the RIGHT element, and have a matching CSS rule for THAT
    element), and its failure mode was silent: a badge nested inside a tinted card
-   simply kept its own hardcoded colour and disagreed with the edge two pixels
+   simply kept its own hardcoded color and disagreed with the edge two pixels
    away. Because --severity-color INHERITS, a container now tints everything
    inside it, including elements added later that nobody remembered to wire.
 
@@ -1668,7 +1668,7 @@ header h1 {
 [data-severity="3"] { --severity-color: var(--severity-3-pip); }
 
 /* Level 0 is "Ignore" and its pip is `transparent` — a real value that would
-   paint text invisible, so it must not flow into anything that colours INK.
+   paint text invisible, so it must not flow into anything that colors INK.
    Components omit the attribute below level 1 rather than relying on this, but
    the reset makes a stray level-0 harmless instead of blanking a name. */
 [data-severity="0"] { --severity-color: currentColor; }
@@ -1679,11 +1679,11 @@ header h1 {
 
 /* Inline reason text ("No routine attached — this watch does nothing").
 
-   The SENTENCE keeps the ordinary text colour — it is the thing to read, and
-   painting it the level colour made a level-1 reason render in the level-1
+   The SENTENCE keeps the ordinary text color — it is the thing to read, and
+   painting it the level color made a level-1 reason render in the level-1
    grey, i.e. a problem that looked like a footnote. The level rides on the ⚠
    mark in front of it instead (--icon-color, the centralized glyph channel),
-   which also pairs the level with a shape rather than colour alone. */
+   which also pairs the level with a shape rather than color alone. */
 .severity-text { --icon-color: var(--severity-color, currentColor); }
 
 /* Level-3 emphasis, from whichever element OWNS the level. The descendant form
@@ -1701,14 +1701,14 @@ header h1 {
 /* Small level swatch — names a level in config UI where there is no card to
    tint, and doubles as the picker's live sample on the System Problems page.
    ONE size, ONE shape: the chip has to be an honest preview of the card edge,
-   and the card edge varies by colour alone. An earlier version stepped 8/11/14px
+   and the card edge varies by color alone. An earlier version stepped 8/11/14px
    and turned level 2 into a ring, because 2 and 3 shared a single red and
-   needed *some* second channel; four distinct colours pay for that directly
+   needed *some* second channel; four distinct colors pay for that directly
    instead of encoding severity twice.
 
    Level 0 is a hollow chip with the ordinary card border, which is exactly what
    an Ignore-level card looks like — the legend has to be able to show "no
-   colour" as a real entry rather than an empty gap. */
+   color" as a real entry rather than an empty gap. */
 .severity-chip {
     display: inline-block;
     width: 14px;
@@ -1901,7 +1901,7 @@ header h1 {
    keep in step.
 
    The counts are what the eye comes here for, so they are the only emphasised
-   elements in a section head. Never coloured by state — a number of switched-off
+   elements in a section head. Never colored by state — a number of switched-off
    things is not good or bad, it is just true. */
 
 /* One of the three sections inside the expansion. */
@@ -1968,14 +1968,14 @@ header h1 {
    problem look like a footnote; here the name IS the item, and its level is the
    fastest way to see which of several dark devices actually matters.
 
-   Every level paints in ITS OWN defined colour, level 1 included — the ramp is
+   Every level paints in ITS OWN defined color, level 1 included — the ramp is
    the definition, and a row that opts out of it is a row saying something the
-   ramp does not. (Level 1 was briefly held at the plain link colour on the worry
+   ramp does not. (Level 1 was briefly held at the plain link color on the worry
    that grey reads as "disabled" here; the ramp wins.)
 
    Level 0 is the one exception, and not a stylistic one: --severity-0-pip is
    literally `transparent` and would paint the name invisible. The component omits
-   the attribute instead, so those rows keep the ordinary link colour. */
+   the attribute instead, so those rows keep the ordinary link color. */
 .monitor-inventory-item[data-severity] { color: var(--severity-color, inherit); }
 .monitor-inventory-item[data-severity="3"] { font-weight: var(--font-weight-semibold); }
 
@@ -2030,7 +2030,7 @@ header h1 {
 /* ── Status pip ── */
 /* The corner state disc, shared by the subsystem status strip and the Thread
    repeater badge. GEOMETRY lives here and nowhere else so the two can never
-   drift apart; callers supply colour only — --pip-bg for the fill and --pip-ring
+   drift apart; callers supply color only — --pip-bg for the fill and --pip-ring
    for the ring, which should match whatever surface the pip sits on so the disc
    reads as a cutout over the icon beneath. Sized off --icon-size-sm, the shared
    corner-badge token. Requires a positioned parent.
@@ -2077,7 +2077,7 @@ header h1 {
 
 /* ── Thread-repeater badge: Thread logo + "repeat" pip ── */
 /* A Thread node that takes part in mesh routing carries a .status-pip in the
-   corner, filled with the role colour — and it takes the SAME --status-* tokens
+   corner, filled with the role color — and it takes the SAME --status-* tokens
    the subsystem strip uses, so "this is doing its job" is one green everywhere:
    --status-up for an active Router/Leader, --status-off for a standby REED
    (router-capable but not routing, which is exactly what slate says on the
@@ -2103,7 +2103,7 @@ header h1 {
    The anchor for the .status-pip that marks a container in a "Device or Group"
    picklist (the group/kit glyph over the artwork). GEOMETRY is not restated
    here — it comes from .status-pip, so this pip can never drift from the
-   subsystem-strip and Thread ones; only the colours are local. The disc reads as
+   subsystem-strip and Thread ones; only the colors are local. The disc reads as
    a cutout in the artwork, so it takes the surface it sits on and shows no ring:
    both the open sheet and the closed trigger sit on --surface. */
 .option-icon {
@@ -2288,7 +2288,7 @@ header h1 {
    not simply take the next rung. The ladder's step below --icon-size-sm is
    --icon-size-xs, which is the size of the repeat mark ALREADY INSIDE the disc —
    a 10px disc holding a 10px glyph behind a 2px ring shows no glyph at all, and
-   colour cannot carry active-vs-standby on its own. So the diameter is derived
+   color cannot carry active-vs-standby on its own. So the diameter is derived
    instead of picked: the disc is exactly its glyph plus its two rings, which
    lands on 14px and needs no new rung on a ladder that has no room for one.
    Deriving it also states the real constraint — the disc exists to hold that
@@ -2586,7 +2586,7 @@ header h1 {
     -webkit-touch-callout: none;
     touch-action: manipulation;
     transition: background 0.15s, color 0.15s, border-color 0.15s;
-    /* Both kinds of tile artwork track the button's own colour: a chosen icon is
+    /* Both kinds of tile artwork track the button's own color: a chosen icon is
        a MASK painted in currentColor, and the fallback (a routine with no icon
        yet gets the run glyph) is an .icon, which would otherwise fall through to
        the brand default and shout louder than real artwork. */
@@ -2614,7 +2614,7 @@ header h1 {
 .tile-btn.active { background: var(--accent); color: var(--text-on-accent); border-color: var(--accent); }
 
 /* Masked so the icon inherits the button's currentColor (text/hover/active)
-   regardless of the source SVG's own colour, fill, stroke, or viewBox. */
+   regardless of the source SVG's own color, fill, stroke, or viewBox. */
 .tile-btn-icon {
     width: var(--icon-size);
     height: var(--icon-size);
@@ -2652,7 +2652,7 @@ header h1 {
       mode yet: the one it is replacing keeps its solid fill until the routines
       finish. Blinking is what separates the two, so it has to be a hard on/off
       square wave — steps(1) with no fade, the full accent fill, fast enough to
-      read as blinking rather than breathing. A soft colour pulse was tried
+      read as blinking rather than breathing. A soft color pulse was tried
       first and could not be seen at all. ── */
 .tile-btn.changing { animation: tile-changing 0.5s steps(1, end) infinite; }
 @keyframes tile-changing {
@@ -3053,7 +3053,7 @@ textarea:focus { border-color: var(--accent); }
 }
 
 /* Was a second, separate rule six lines below the block above, silently
-   overriding its colour. Folded in. */
+   overriding its color. Folded in. */
 .status-error { color: var(--offline); }
 
 .attr-writable {
@@ -3120,8 +3120,8 @@ textarea:focus { border-color: var(--accent); }
     padding: var(--space-xs) var(--space-sm);
 }
 
-/* Semantic text colours (no pill) — e.g. the transient "restarting…" note,
-   inline error/accent hints. Declared late so they override the colour a
+/* Semantic text colors (no pill) — e.g. the transient "restarting…" note,
+   inline error/accent hints. Declared late so they override the color a
    .font-* bundle sets. (.dim / .bright cover muted / bright text.) */
 .text-warning { color: var(--warning-fg); }
 .text-danger  { color: var(--danger); }
@@ -3142,7 +3142,7 @@ textarea:focus { border-color: var(--accent); }
 /* Inline count pill shown after a name (todo cards, location cards, and the
    three readings on the System Monitor's Service Status card).
 
-   ★ Its two colours are TOKENS, not the literals they were, because something
+   ★ Its two colors are TOKENS, not the literals they were, because something
    else now has to match them: the direct-disable pip in the inventory below
    (.icon--count-badge). Two rules holding the same literal is two rules that get
    retinted separately — the pip would quietly stop matching the pills it was
@@ -3203,11 +3203,11 @@ textarea:focus { border-color: var(--accent); }
 .dim      { color: var(--text-muted); }
 
 /* A control that is present and usable but is NOT the one currently in effect —
-   the colour-temperature slider while a lamp is in hue/saturation mode, and the
-   colour swatch while it is in temperature mode.
+   the color-temperature slider while a lamp is in hue/saturation mode, and the
+   color swatch while it is in temperature mode.
 
    ★ OPACITY, NOT COLOUR, because what has to recede is a painted CONTROL and
-   not a run of text: .dim above re-colours glyphs and letters and would leave a
+   not a run of text: .dim above re-colors glyphs and letters and would leave a
    Kelvin gradient at full strength, which is the part actually claiming to be
    live. Whole-control opacity is also what .tile-btn-icon already uses to say
    "this one is not the selected mode", so the two read alike.
@@ -3299,7 +3299,7 @@ textarea:focus { border-color: var(--accent); }
     cursor: pointer;
 }
 
-/* ── Swipe-action backdrop — the coloured gutter revealed behind a card or
+/* ── Swipe-action backdrop — the colored gutter revealed behind a card or
    to-do row during a swipe gesture. Base + delete/archive modifiers.
    Reused by _swipeRow + the Notes cards (cardNote.jsx: cards and to-do rows). ── */
 .swipe-action-bg {
@@ -3361,7 +3361,7 @@ textarea:focus { border-color: var(--accent); }
     font-weight: var(--font-weight-semibold);
 }
 
-/* A tab's glyph tracks the tab's own colour — muted while inactive, accent
+/* A tab's glyph tracks the tab's own color — muted while inactive, accent
    while selected — instead of holding the brand default in all of them. An
    icon that looks identical in every tab argues with the word beside it about
    which tab is the current one. Set on the container, the way .btn-primary and
@@ -3379,7 +3379,7 @@ textarea:focus { border-color: var(--accent); }
     color: var(--text);
 }
 
-/* ── Active tab — accent colour/underline/weight applied to the selected tab
+/* ── Active tab — accent color/underline/weight applied to the selected tab
    button. ★ The doubled selector is load-bearing: .tab:hover is a class plus
    a pseudo-class, so a single .tab-active would LOSE to it and the current tab
    would go grey under the pointer — on a phone, right after every tap, since a

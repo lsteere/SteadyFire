@@ -5,7 +5,7 @@
 // attributes.js
 // ============================================================================
 // Which attribute plays which ROLE on a service — the headline reading, the one
-// that drives the image, the one that earns a toggle, a slider, a colour
+// that drives the image, the one that earns a toggle, a slider, a color
 // control. The server stamps role facets on every primary_attrs entry and
 // everything here switches on those facets, never on attribute NAMES, so a new
 // device type gets the right widgets from its catalog rows alone. The facets:
@@ -192,21 +192,21 @@ export function pickModeAttr(primary_attrs) {
  *
  * ★ THE CAPABILITY IS THE DEVICE'S OWN ANSWER, NOT ITS TYPE'S. ColorControl's
  * ColorCapabilities attribute is a bitmap of the three ways a lamp can be told
- * a colour — hue/saturation, CIE xy, and colour temperature — and it carries
+ * a color — hue/saturation, CIE xy, and color temperature — and it carries
  * exactly the same bits as the cluster's FeatureMap, which is what the server
  * filters commands by. A bulb that reports 25 (HueSaturation | XY |
  * ColorTemperature) is saying which controls it will honour, and a
- * colour-temperature-only lamp says so by leaving the hue bit clear.
+ * color-temperature-only lamp says so by leaving the hue bit clear.
  *
  * This is why no endpoint type is consulted. An ExtendedColorLight, a
  * ColorTemperatureLight and a kit stitched out of either arrive here as the
  * same question — what does this thing accept — and a kit has no type to ask.
  *
- * ⚠ COLOURMODE SAYS WHICH READING IS TRUE RIGHT NOW. A bulb in colour
+ * ⚠ COLOURMODE SAYS WHICH READING IS TRUE RIGHT NOW. A bulb in color
  * temperature mode still REPORTS a hue and a saturation, and they are whatever
  * they were last set to. The live bulb reads hue 0 / sat 0 while glowing warm
  * white at 2959 K — paint the swatch from those and it is black. `authority`
- * is that answer; a caller showing a current colour must honour it.
+ * is that answer; a caller showing a current color must honour it.
  *
  * Kelvin, not mireds: attribute_dict marks the temperature attributes
  * conversion_type 'color_temp', so every value below has already been turned at

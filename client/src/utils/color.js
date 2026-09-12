@@ -4,20 +4,20 @@
 // ============================================================================
 // color.js
 // ============================================================================
-// Colour maths for the light controls — pure functions, no React, beside
+// Color maths for the light controls — pure functions, no React, beside
 // level.js for the same reason level.js exists: a .jsx file cannot be loaded
 // under plain node, so a rule that deserves testing lives in a .js sibling.
 //
-// Everything here converts SOMETHING A DEVICE REPORTS into a CSS colour to
+// Everything here converts SOMETHING A DEVICE REPORTS into a CSS color to
 // paint with. Nothing here talks to a device: the wire units (mireds, 0–254
 // hue) are the protocol adapter's business, and by the time a value arrives
 // here it is already in the units the system speaks — Kelvin, and hue in
 // degrees.
 //
 // ★ PAINT AT FULL VALUE. Every swatch below is drawn as if the lamp were at
-// 100% brightness. A bulb sitting at 1% is still emitting the colour the user
+// 100% brightness. A bulb sitting at 1% is still emitting the color the user
 // picked, and multiplying the swatch by the level would render it black —
-// telling the user their colour is gone when only the brightness is.
+// telling the user their color is gone when only the brightness is.
 // ============================================================================
 
 // Mireds are reciprocal megakelvin: K = MIRED_SCALE / mireds, and the same
@@ -51,13 +51,13 @@ function _byte(n) {
     return Math.max(0, Math.min(255, Math.round(n)));
 }
 
-/** `r,g,b` triple → a CSS colour string. */
+/** `r,g,b` triple → a CSS color string. */
 export function rgbToCss([r, g, b]) {
     return `rgb(${_byte(r)}, ${_byte(g)}, ${_byte(b)})`;
 }
 
 /**
- * Colour temperature in Kelvin → approximate sRGB.
+ * Color temperature in Kelvin → approximate sRGB.
  *
  * Tanner Helland's piecewise fit to the black-body curve, which is the
  * standard approximation for exactly this job: showing a person which end of
@@ -121,7 +121,7 @@ export function hueSatToRgb(hue_deg, sat_pct) {
 }
 
 /**
- * The warm and cool ends of a device's colour-temperature range, in Kelvin.
+ * The warm and cool ends of a device's color-temperature range, in Kelvin.
  *
  * ★★ THE NAMES LIE, AND THIS IS THE WHOLE REASON THIS FUNCTION EXISTS.
  * The attributes are ColorTempPhysicalMinMireds and …MaxMireds, and MIN MIREDS
@@ -173,7 +173,7 @@ export function levelGradient(to = 'to top') {
 
 /**
  * A CSS `linear-gradient(...)` painting the Kelvin scale across a range, for
- * the colour-temperature slider's track. Sampled rather than computed at two
+ * the color-temperature slider's track. Sampled rather than computed at two
  * ends, because the black-body curve bends and a two-stop gradient through it
  * reads as a muddy brown in the middle.
  *

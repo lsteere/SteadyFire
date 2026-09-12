@@ -24,7 +24,7 @@
 //     an input
 //
 // ★ THIS EXISTS SO THERE IS ONE COPY. Every one of the above was learned on the
-// brightness slider, and the colour-temperature slider needs all six for
+// brightness slider, and the color-temperature slider needs all six for
 // identical reasons. Two copies would be two sets of timers to keep in step,
 // and the second copy is where the 3 s net quietly goes missing.
 //
@@ -134,7 +134,7 @@ const _HOLD_NET_MS = 3000;
  *                                        and the buttons are what a person reaches for when
  *                                        the drag has already landed close.
  * @param {boolean}  [props.inactive]   - the device is not currently listening to this
- *                                        control (a lamp on colour temperature is not
+ *                                        control (a lamp on color temperature is not
  *                                        listening to hue, and the reverse). The FIRST
  *                                        gesture then ACTIVATES it at the value it already
  *                                        holds instead of setting a new one — the tap that
