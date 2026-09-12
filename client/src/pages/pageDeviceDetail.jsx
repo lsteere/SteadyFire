@@ -19,7 +19,7 @@ import { commandLabel } from '../utils/args.js';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, infoBadgeAttrs, supportsOnOffActions, telemetryChartLabel } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
-import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason } from '../utils/helpers.js';
+import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason, disableTarget } from '../utils/helpers.js';
 import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon } from '../parts/deviceComponents.jsx';
 import Header                          from '../parts/header.jsx';
 import BottomSheet, { ADD_LOCATION, locationOptions }  from '../parts/bottomSheet.jsx';
@@ -403,45 +403,46 @@ export default function ServiceDetailPage({
     // The same split routines and watches use, and for the same reason:
     // <EditorFooter> at the foot of the page owns the one-way Disable, the
     // banner at the top owns Enable, so exactly one control for each direction
-    // is on screen at a time. ⚠ The FOOTER IS DEVICE-LEVEL ONLY. A service is
-    // disabled by its own slide gesture on the card, because one button at the
-    // bottom of a page that can be scoped to any of six services cannot say
-    // which of them it means.
+    // is on screen at a time.
     //
-    // The two levels are INDEPENDENT (migration 2009), so they get one function
+    // ⚠ THE FOOTER IS NOT ALWAYS DEVICE-LEVEL. It was, and on a bridged child
+    // that made it write the BRIDGE's flag — the node row is the bridge's,
+    // shared with every sibling — while the card's slide had correctly written
+    // the child's sole SERVICE flag. So the page showed that service's Enable
+    // banner and a Disable button at once, and pressing it would have taken the
+    // bridge and all its siblings out of service. `disableTarget` in helpers.js
+    // answers WHICH record owns the flag, once, for this footer and that slide
+    // both. What the button still is NOT is a per-service control on an ordinary
+    // multi-service device: one button at the bottom of a page that can be
+    // scoped to any of six services cannot say which of them it means.
+    //
+    // The two levels are INDEPENDENT (migration 2009), so they get one writer
     // each and neither writes the other's flag — re-enabling the device must
     // leave a separately-muted service exactly as the user left it.
     // Optimistic; the server's DEVICE_UPDATED broadcast re-patches other views.
+    //
+    // One writer per level rather than an enable/disable pair per level: both
+    // directions are the same round-trip and only the value differs.
 
-    async function enableDevice() {
-        if (!device || isEnabled(device.enabled)) return;
-        setDevice(p => p && { ...p, enabled: 1 });
+    async function setDeviceEnabled(on) {
+        if (!device || isEnabled(device.enabled) === !!on) return;
+        setDevice(p => p && { ...p, enabled: on ? 1 : 0 });
         try {
-            await send(COMMANDS.DEVICE_TOGGLE, { node_cid: device.node_cid, enabled: 1 });
+            await send(COMMANDS.DEVICE_TOGGLE,
+                       { node_cid: device.node_cid, enabled: on ? 1 : 0 });
         } catch {
-            setDevice(p => p && { ...p, enabled: 0 });
+            setDevice(p => p && { ...p, enabled: on ? 0 : 1 });
         }
     }
 
-    // Device-level only — see the note above. Optimistic like its opposite.
-    async function disableDevice() {
-        if (!device || !isEnabled(device.enabled)) return;
-        setDevice(p => p && { ...p, enabled: 0 });
-        try {
-            await send(COMMANDS.DEVICE_TOGGLE, { node_cid: device.node_cid, enabled: 0 });
-        } catch {
-            setDevice(p => p && { ...p, enabled: 1 });
-        }
-    }
-
-    async function enableService(endpoint_cid) {
+    async function setServiceEnabled(endpoint_cid, on) {
         const patch = v => p => p && { ...p, services: p.services.map(x =>
             x.endpoint_cid === endpoint_cid ? { ...x, enabled: v } : x) };
-        setDevice(patch(1));
+        setDevice(patch(on ? 1 : 0));
         try {
-            await send(COMMANDS.DEVICE_TOGGLE, { endpoint_cid, enabled: 1 });
+            await send(COMMANDS.DEVICE_TOGGLE, { endpoint_cid, enabled: on ? 1 : 0 });
         } catch {
-            setDevice(patch(0));
+            setDevice(patch(on ? 0 : 1));
         }
     }
 
@@ -722,11 +723,11 @@ export default function ServiceDetailPage({
         ? manualHolds.filter(mh => mh.cluster_cid?.startsWith(devicePrefix))
         : [];
 
-    // Group-of-services derived values (is_group only).
+    // Group-of-services derived values (is_group only). A kit is the other
+    // synthetic container: no node behind it, so it deletes through its own
+    // command — and neither has an enabled flag of its own to switch, which
+    // `disableTarget` below is what now knows.
     const isGroup          = device?.is_group === true;
-    // A kit is the other synthetic container: no node behind it, so it deletes
-    // through its own command and has no enabled flag of its own to switch.
-    const isContainer      = isGroup || device?.is_kit === true;
 
     // ── Record-lifecycle footer (Delete / Disable) ───────────────────────────
     // Three commands, one for each thing this page can be showing. Delete is
@@ -741,7 +742,6 @@ export default function ServiceDetailPage({
                          : device?.is_kit ? { kit_cid:           device?.device_cid }
                          :                  { node_cid:          device?.node_cid   };
     const canDelete  = !!device && !removeBlockReason(device) && canRun(user, deleteCommand);
-    const canDisable = !!device && !isContainer && canRun(user, COMMANDS.DEVICE_TOGGLE);
     // All typed services on this real device — the sibling tab strip that
     // replaces the retired device page's service list. Switching among them is an
     // in-page scope swap (setActiveEp), so the strip is only worth showing when
@@ -749,6 +749,17 @@ export default function ServiceDetailPage({
     const serviceTabs = !isGroup
         ? (device?.services || []).filter(s => s.endpoint_type_name)
         : [];
+    // Which record the footer's Disable writes — see the note above
+    // setDeviceEnabled. The sole service is counted off the same typed list the
+    // tab strip and the card use, so a one-service device reads the same here
+    // as it does there. Containers answer null (no collective flag at all).
+    const disableTgt = disableTarget(device, serviceTabs.length === 1 ? serviceTabs[0] : null);
+    const canDisable = !!disableTgt && disableTgt.enabled
+                       && canRun(user, COMMANDS.DEVICE_TOGGLE);
+    // A bridged child's node flag is the BRIDGE's, so its own page must neither
+    // write it nor offer to: the banner says which record is switched off and
+    // sends the user to the bridge, where that flag lives with its own card.
+    const isBridgeChild = !!device?.bridge_cid && !device?.is_bridge;
     const hasIdentify      = device?.services?.some(svc =>
         svc.primary_attrs?.some(attr => attr.cluster_system_name === 'Identify')
     );
@@ -864,8 +875,9 @@ export default function ServiceDetailPage({
                     />
                     <DisabledBanner
                         disabled={!isEnabled(device.enabled)}
-                        message={t('disabled.device')}
-                        onEnable={canRun(user, COMMANDS.DEVICE_TOGGLE) ? enableDevice : null}
+                        message={t(isBridgeChild ? 'disabled.bridge' : 'disabled.device')}
+                        onEnable={!isBridgeChild && canRun(user, COMMANDS.DEVICE_TOGGLE)
+                            ? () => setDeviceEnabled(true) : null}
                     />
                     {scopedServices.filter(s => !isEnabled(s.enabled)).map(s => (
                         <DisabledBanner
@@ -879,7 +891,7 @@ export default function ServiceDetailPage({
                             // device with five other services that are fine.
                             message={t('disabled.service_named', { name: serviceLabel(s) })}
                             onEnable={canRun(user, COMMANDS.DEVICE_TOGGLE)
-                                ? () => enableService(s.endpoint_cid) : null}
+                                ? () => setServiceEnabled(s.endpoint_cid, true) : null}
                         />
                     ))}
                 </>)}
@@ -1699,8 +1711,11 @@ export default function ServiceDetailPage({
                         question={<DeviceDeleteQuestion device={device} />}
                         renderImpacts={r => <DeviceImpacts impacts={r} />}
                         onError={showToast}
-                        enabled={isEnabled(device.enabled)}
-                        onDisable={canDisable ? disableDevice : null}
+                        enabled={!!disableTgt?.enabled}
+                        onDisable={!canDisable ? null
+                            : disableTgt.level === 'service'
+                                ? () => setServiceEnabled(disableTgt.svc.endpoint_cid, false)
+                                : () => setDeviceEnabled(false)}
                         onDeleted={() => {
                             showToast?.(t('devices.removed', { name: deviceLabel(device) }));
                             onClose?.();

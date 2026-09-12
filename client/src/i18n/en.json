@@ -472,6 +472,7 @@
   "disabled.routine": "Disabled — this routine will not run, even when something calls it",
   "disabled.alert": "Disabled — this alert will not notify anyone",
   "disabled.device": "Disabled — this device won't report, can't be controlled, and won't raise offline alerts",
+  "disabled.bridge": "Disabled — the bridge that provides this device is disabled, so nothing on it reports or can be controlled. Enable the bridge on the Devices page.",
   "disabled.service": "Disabled — this service can't be controlled and won't fire anything",
   "disabled.service_named": "Disabled — {name} can't be controlled and won't fire anything",
   "cardalert.system": "System",

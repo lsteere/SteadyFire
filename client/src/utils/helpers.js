@@ -19,6 +19,7 @@
 // ============================================================================
 
 import { nodeCidOf } from '../../../shared/cid.js';
+import { isEnabled } from '../../../shared/Utils.js';
 import { usesSpeaker } from '../../../shared/Notify.js';
 
 // What is WRONG with a watch or routine (dangling / offline target / does
@@ -315,6 +316,48 @@ export function removeBlockReason(device) {
     if (device.bridge_cid && !device.is_bridge) return 'devices.bridged_child_msg';
     if (device.node_cid && device.can_remove === false) return 'devices.vendor_paired_msg';
     return null;
+}
+
+/**
+ * WHICH RECORD OWNS THIS DEVICE'S OUT-OF-SERVICE FLAG — the second reachability
+ * question about a device, and the sibling of removeBlockReason above: one rule,
+ * read by the card's slide gesture AND by the detail page's footer, because the
+ * two pointing at different flags is exactly the bug this was extracted for.
+ *
+ * ⚠ A BRIDGED CHILD DOES NOT OWN THE NODE'S FLAG. Its node row is the BRIDGE's,
+ * shared with every sibling, so writing it from a child takes the bridge and all
+ * its siblings out of service. With one service, the service's flag stands in —
+ * "the device" and "the service" are the same object to the person looking at a
+ * one-service card, and both silence the same single thing (see ★★ in
+ * deviceGestures.js). With more than one there is nothing to stand in for it, so
+ * the answer is "nothing": no such device exists yet, and inventing an aggregate
+ * out of N service flags is deferred until one can be tested.
+ *
+ * A group or kit owns no flag either — members carry their own, on their own
+ * cards — which is why the surfaces that CAN explain that (the card's slide)
+ * hand the user a sentence instead.
+ *
+ * `enabled` is the owning record's flag, already read through isEnabled, so no
+ * caller has to know which record it came from to ask whether it is on.
+ *
+ * @param {object}  device   - device POJO (is_group / is_kit / bridge_cid /
+ *                             is_bridge / enabled)
+ * @param {?object} sole_svc - this device's ONLY service, when it has exactly
+ *                             one (the caller owns that count: it filters the
+ *                             untyped services out first)
+ * @returns {?{level: 'node'|'service', svc: ?object, enabled: boolean}}
+ */
+export function disableTarget(device, sole_svc = null) {
+    if (!device) return null;
+    if (device.is_group || device.is_kit) return null;
+
+    if (device.bridge_cid && !device.is_bridge) {
+        return sole_svc
+            ? { level: 'service', svc: sole_svc, enabled: isEnabled(sole_svc.enabled) }
+            : null;
+    }
+
+    return { level: 'node', svc: null, enabled: isEnabled(device.enabled) };
 }
 
 // Strips URL wrappers from a raw QR scan value, returning just the MT: code.

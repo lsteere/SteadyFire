@@ -1,4 +1,3 @@
-import { isEnabled } from '../../../shared/Utils.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
@@ -8,6 +7,8 @@ import { isEnabled } from '../../../shared/Utils.js';
 // Which slide gestures a device card's HEADER offers. Pure, so the test suite
 // can load it — cardDevice.jsx beside it owns the SwipeRows and nothing else.
 // ============================================================================
+
+import { disableTarget } from './helpers.js';
 
 /**
  * The header's slide gestures, or null when the header offers none.
@@ -36,6 +37,13 @@ import { isEnabled } from '../../../shared/Utils.js';
  * a distinction the user has no way to see and no reason to learn. The flag we
  * hand up is the SERVICE's, never the node's; that part of the rule is intact.
  *
+ * ⚠ WHICH FLAG IS NOT DECIDED HERE ANY MORE. `disableTarget` in helpers.js owns
+ * it, because the detail page's footer has to reach the same answer: it read
+ * `device.enabled` directly and so offered a bridged child a Disable that wrote
+ * the BRIDGE's flag — the very thing the ★ above forbids — and left that button
+ * standing beside the Enable banner of a service already switched off. This
+ * function is now only about which GESTURE carries the answer.
+ *
  * @param {object}  device   - device POJO (is_group / is_kit / bridge_cid / enabled)
  * @param {?object} swipe    - handlers from the page: onDelete, onToggleDevice,
  *                             onToggleService
@@ -51,6 +59,7 @@ export function headerSwipeFor(device, swipe, sole_svc = null) {
 
     const isMemberContainer = !!(device.is_group || device.is_kit);
     const isBridgeChild     = !!device.bridge_cid && !device.is_bridge;
+    const target            = disableTarget(device, sole_svc);
 
     // ★ A CONTAINER STILL ANSWERS THE RIGHT-SLIDE, it just answers "no". It has
     // no collective on/off — its members carry their own flags on their own
@@ -71,23 +80,24 @@ export function headerSwipeFor(device, swipe, sole_svc = null) {
     if (isBridgeChild) {
         if (!swipe.onDelete) return null;
         // The sole service's flag rides up to the header — see ★★ above.
-        if (sole_svc && swipe.onToggleService) {
-            const off = !isEnabled(sole_svc.enabled);
+        if (target?.level === 'service' && swipe.onToggleService) {
+            const flip = () => swipe.onToggleService(target.svc);
             return {
                 onDelete:  swipe.onDelete,
-                onDisable: off ? undefined : () => swipe.onToggleService(sole_svc),
-                onEnable:  off ? () => swipe.onToggleService(sole_svc) : undefined,
-                open:      off,
+                onDisable: target.enabled ? flip : undefined,
+                onEnable:  target.enabled ? undefined : flip,
+                open:      !target.enabled,
             };
         }
         return { onDelete: swipe.onDelete };
     }
 
+    const flip = target && swipe.onToggleDevice ? swipe.onToggleDevice : null;
     return {
         onDelete:  swipe.onDelete,
-        onDisable: swipe.onToggleDevice && isEnabled(device.enabled) ? swipe.onToggleDevice : undefined,
-        onEnable:  swipe.onToggleDevice && !isEnabled(device.enabled) ? swipe.onToggleDevice : undefined,
-        open:      !isEnabled(device.enabled),
+        onDisable: flip &&  target.enabled ? flip : undefined,
+        onEnable:  flip && !target.enabled ? flip : undefined,
+        open:      !!target && !target.enabled,
     };
 }
 
