@@ -56,6 +56,7 @@
 
 import { nodeCidOf } from './cid.js';
 import { SITUATIONS, DEFAULT_RESPONSE, inheritResponse } from './Severity.js';
+import { isEnabled } from './Utils.js';
 
 /**
  * Reasons whose repair is NOT inside the record, and the Server Config card
@@ -207,7 +208,7 @@ export function brokenSituations(record, devices, routines) {
 // is false: "nothing there at all" is the structural case, not this one, and an
 // absent array must never be read as "all disabled".
 function _allDisabled(list) {
-    return Array.isArray(list) && list.length > 0 && list.every(x => x.enabled === 0);
+    return Array.isArray(list) && list.length > 0 && list.every(x => !isEnabled(x.enabled));
 }
 
 // Whether every routine a watch runs is disabled, across both payload
@@ -328,7 +329,7 @@ export function recordSituations(record, devices, routines) {
 
     // A record disabled as a WHOLE is excluded from the inert check: that is
     // deliberate, and already shown as a disable rather than a fault.
-    if (record.enabled !== 0) {
+    if (isEnabled(record.enabled)) {
         if (record.watch_cid) {
             if (_watchSourcesAllDisabled(record)) return _doesNothing('watch.inert_sources', response);
             if (_watchRunsAllDisabled(record))    return _doesNothing('watch.inert_routines', response);

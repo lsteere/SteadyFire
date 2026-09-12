@@ -40,6 +40,7 @@ import BottomSheet    from './bottomSheet.jsx';
 import { AddIcon, ActionIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useUser }    from '../context/UserContext.js';
 import { useT }       from '../context/I18nContext.jsx';
+import { enabledFlag, isEnabled } from '../../../shared/Utils.js';
 
 // Sentinel for the "no special date — use weekdays" option in the picker.
 const NO_SPECIAL = '__none__';
@@ -87,7 +88,7 @@ export default function ScheduleDoGrid({
     // reversible answer to "not this season": deleting the row throws away the
     // time, the day gate and the run list it took to build.
     function setRowEnabled(key, on) {
-        patchRow(key, { enabled: on ? 1 : 0 });
+        patchRow(key, { enabled: enabledFlag(on) });
     }
 
     function timeSummary(row) {
@@ -137,9 +138,9 @@ export default function ScheduleDoGrid({
                 return (
                     <div key={row._key}>
                         <SwipeRow className="item-row item-row--compact" onDelete={() => deleteRow(row._key)}
-                            onDisable={row.enabled !== 0 ? () => setRowEnabled(row._key, false) : undefined}
-                            onEnable={row.enabled === 0 ? () => setRowEnabled(row._key, true)  : undefined}
-                            open={row.enabled === 0}>
+                            onDisable={isEnabled(row.enabled) ? () => setRowEnabled(row._key, false) : undefined}
+                            onEnable={!isEnabled(row.enabled) ? () => setRowEnabled(row._key, true)  : undefined}
+                            open={!isEnabled(row.enabled)}>
                             <div className="item-header">
                                 <span className="font-md flex-1 pointer"
                                     onClick={() => setExpandedKey(open ? null : row._key)}>
@@ -176,7 +177,7 @@ export default function ScheduleDoGrid({
                                                 Named through the run list's own rule, so a time-frame
                                                 reads "Cool To ?=73" — the whole reason five time-frames
                                                 can share one routine — and not five identical "?"s. */}
-                                            <span className={`font-md grow ellipsis${a.enabled === 0 ? ' dim' : ''}`}>
+                                            <span className={`font-md grow ellipsis${!isEnabled(a.enabled) ? ' dim' : ''}`}>
                                                 {linkedName(a, routineByCid.get(a.routine_cid), t, settings)}</span>
                                         </div>
                                     );

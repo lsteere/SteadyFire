@@ -1,3 +1,4 @@
+import { isEnabled } from './Utils.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
@@ -334,7 +335,7 @@ export const CONFIGURABLE_SITUATIONS = new Set([
  */
 export function situationsForNode(node) {
     const situations = [];
-    if (node && node.enabled === 0) return situations;
+    if (node && !isEnabled(node.enabled)) return situations;
     if (node && node.status !== 1) situations.push(SITUATIONS.NODE_OFFLINE);
     return situations;
 }

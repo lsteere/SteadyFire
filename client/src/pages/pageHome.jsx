@@ -33,6 +33,7 @@ import { useT } from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns } from '../parts/activeTimerCard.jsx';
 import DiscoverySection from '../parts/discoverySection.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
+import { isEnabled } from '../../../shared/Utils.js';
 
 // ── formatOffline / locationName — Current Issues header helpers ─────────────
 
@@ -486,7 +487,7 @@ export default function HomePage({
         // A switched-off routine is skipped silently by the server, so the tile
         // says so rather than offering a hold that does nothing. Still openable
         // in edit mode, which is where it gets switched back on.
-        off:      r.enabled === 0,
+        off:      !isEnabled(r.enabled),
         routine:  r,
     })), [orderedfavRoutines, running]);
 

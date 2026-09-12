@@ -12,6 +12,32 @@
 import { formatPascalCase } from './Shared.js';
 import { parseId, ENTITY, isEntityPrefix } from './cid.js';
 
+// ── The `enabled` switch ─────────────────────────────────────────────────────
+// One rule for every record a user can switch off: ONLY an explicit 0 (or a
+// boolean false) is disabled. Absent, null and undefined all read as ENABLED,
+// which is not defensive — three columns can genuinely hold NULL (`watch.enabled`
+// is declared with no default and no NOT NULL at all; `routine_action.enabled`
+// and `watch_source.enabled` default to 1 but still accept one) and a row the
+// client has just added in an editor has no flag yet.
+//
+// Both sides ask, so it lives here: the rule crosses the wire on every save, and
+// a client that read it differently from the server would silently re-enable
+// what the user had parked (migration 0029's warning) or park what he had not.
+//
+// `false` counts as disabled so that a boolean — what an editor's checkbox state
+// actually holds — cannot slip into a wire projection and read as enabled, which
+// is exactly what `x === 0 ? 0 : 1` used to do on its own.
+
+/** Is this switch on? Anything but 0/false. */
+export function isEnabled(value) {
+    return !(value === 0 || value === false);
+}
+
+/** The same answer as the integer the database and the wire carry. */
+export function enabledFlag(value) {
+    return isEnabled(value) ? 1 : 0;
+}
+
 /**
  * Mint an entity cid: "Prefix.uuidv7" ("Wtch.019f8b9f-…").
  *

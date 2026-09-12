@@ -50,6 +50,7 @@ import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns, formatCountdown } from '../parts/activeTimerCard.jsx';
 import OfflineLabel                 from '../parts/offlineLabel.jsx';
+import { isEnabled } from '../../../shared/Utils.js';
 
 // (User Override and Safety Interlocks are rows of the Service Settings card
 // below — per-service settings beside state verification. They were cards on the
@@ -413,7 +414,7 @@ export default function ServiceDetailPage({
     // Optimistic; the server's DEVICE_UPDATED broadcast re-patches other views.
 
     async function enableDevice() {
-        if (!device || device.enabled !== 0) return;
+        if (!device || isEnabled(device.enabled)) return;
         setDevice(p => p && { ...p, enabled: 1 });
         try {
             await send(COMMANDS.DEVICE_TOGGLE, { node_cid: device.node_cid, enabled: 1 });
@@ -424,7 +425,7 @@ export default function ServiceDetailPage({
 
     // Device-level only — see the note above. Optimistic like its opposite.
     async function disableDevice() {
-        if (!device || device.enabled === 0) return;
+        if (!device || !isEnabled(device.enabled)) return;
         setDevice(p => p && { ...p, enabled: 0 });
         try {
             await send(COMMANDS.DEVICE_TOGGLE, { node_cid: device.node_cid, enabled: 0 });
@@ -862,11 +863,11 @@ export default function ServiceDetailPage({
                         onDone={onClose}
                     />
                     <DisabledBanner
-                        disabled={device.enabled === 0}
+                        disabled={!isEnabled(device.enabled)}
                         message={t('disabled.device')}
                         onEnable={canRun(user, COMMANDS.DEVICE_TOGGLE) ? enableDevice : null}
                     />
-                    {scopedServices.filter(s => s.enabled === 0).map(s => (
+                    {scopedServices.filter(s => !isEnabled(s.enabled)).map(s => (
                         <DisabledBanner
                             key={`off-${s.endpoint_cid}`}
                             disabled
@@ -1698,7 +1699,7 @@ export default function ServiceDetailPage({
                         question={<DeviceDeleteQuestion device={device} />}
                         renderImpacts={r => <DeviceImpacts impacts={r} />}
                         onError={showToast}
-                        enabled={device.enabled !== 0}
+                        enabled={isEnabled(device.enabled)}
                         onDisable={canDisable ? disableDevice : null}
                         onDeleted={() => {
                             showToast?.(t('devices.removed', { name: deviceLabel(device) }));

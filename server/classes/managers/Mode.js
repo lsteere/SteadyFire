@@ -22,7 +22,7 @@
 // ============================================================================
 
 import { EVENTS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
-import { log, buildCid }    from '../../../shared/Utils.js';
+import { log, buildCid, enabledFlag }    from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 
 export class Mode {
@@ -276,7 +276,7 @@ export class Mode {
              DO UPDATE SET execution_order = excluded.execution_order,
                            enabled         = excluded.enabled,
                            params          = excluded.params`,
-            [mode_cid, action_cid, on_event, execution_order, enabled === 0 ? 0 : 1, params]
+            [mode_cid, action_cid, on_event, execution_order, enabledFlag(enabled), params]
         );
         return await this.app.Database.get(
             `SELECT a.owner_cid AS mode_cid, a.action_cid, a.on_event,

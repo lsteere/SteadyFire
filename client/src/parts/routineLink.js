@@ -38,6 +38,7 @@
 import { routineDisplayName, referenceValue } from '../../../shared/RoutineParam.js';
 import { paramValueLabel } from '../utils/args.js';
 import { newKey } from '../utils/helpers.js';
+import { enabledFlag } from '../../../shared/Utils.js';
 
 /** Every link is a routine. Kept as a function so callers read the same. */
 export const itemKind = () => 'routine';
@@ -73,7 +74,7 @@ export function actionsFromLinked(linked) {
     return (linked || []).map(it => ({
         kind:    'routine',
         id:      itemId(it),
-        enabled: it.enabled === 0 ? 0 : 1,
+        enabled: enabledFlag(it.enabled),
         params:  it.params ?? null,
     }));
 }
@@ -94,7 +95,7 @@ export function actionsFromLinked(linked) {
 export function linkedSig(linked) {
     return (linked || []).map(it => [
         itemId(it),
-        it.enabled === 0 ? 0 : 1,
+        enabledFlag(it.enabled),
         it.params ?? '',
     ]);
 }

@@ -5,7 +5,7 @@ import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, 
 import { hasParam, markedAction } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
-import { buildCid, AUTO_NAME_PREFIX } from '../../../../shared/Utils.js';
+import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { cidExists } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
 import path from 'path';
@@ -187,7 +187,7 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
          a.target_cid ?? null, a.command ?? null, a.params ?? null,
          a.delay_ms ?? null, a.repeat_ms ?? null,
          a.target_routine_cid ?? null, a.on_error ?? 'continue',
-         a.enabled === 0 ? 0 : 1,
+         enabledFlag(a.enabled),
          a.is_parallel ? 1 : 0,
          dangling.is_dangling, dangling.dangling_cid]
     );
@@ -486,7 +486,7 @@ export function routineHandlers(app) {
                   WHERE routine_cid = ? AND modifier = 'schedule_allow'
                   ORDER BY ref_cid`,
                 [params.routine_cid]
-            )).map(row => ({ schedule_allow_cid: row.ref_cid, enabled: row.enabled === 0 ? 0 : 1 }));
+            )).map(row => ({ schedule_allow_cid: row.ref_cid, enabled: enabledFlag(row.enabled) }));
 
             return { routine };
         },
@@ -880,7 +880,7 @@ export function routineHandlers(app) {
                         params.icon !== undefined
                             ? (params.icon || null)
                             : existing?.icon ?? null,
-                        params.enabled !== undefined ? (params.enabled ? 1 : 0) : 1,
+                        params.enabled !== undefined ? enabledFlag(params.enabled) : 1,
                         params.routine_cid
                     ]
                 );
@@ -1068,7 +1068,7 @@ export function routineHandlers(app) {
                 'SELECT enabled FROM routine WHERE routine_cid=?', [routine_cid]
             );
             if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'Routine not found');
-            const enabled = row.enabled ? 0 : 1;
+            const enabled = isEnabled(row.enabled) ? 0 : 1;
 
             // ★ THE GUARD BELONGS TO THE QUESTION, NOT TO ONE COMMAND. It was
             // attached to ROUTINE_UPDATE's `enabled` field alone — and no client

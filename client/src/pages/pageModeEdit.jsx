@@ -39,6 +39,7 @@ import RoutineList from '../parts/routineList.jsx';
 import { linkedFromAction, linkedSig } from '../parts/routineLink.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
+import { enabledFlag } from '../../../shared/Utils.js';
 
 export default function ModeEditPage({
     open, mode, active, send, routines = [],
@@ -69,7 +70,7 @@ export default function ModeEditPage({
     // MODE_GET_ACTIONS row → RoutineList item. Every action_cid is a 'Rout.…'
     // now, so the prefix no longer decides anything. linkedFromAction mints _key.
     function toLinkedItem(r) {
-        return { ...linkedFromAction(r), enabled: r.enabled === 0 ? 0 : 1 };
+        return { ...linkedFromAction(r), enabled: enabledFlag(r.enabled) };
     }
 
     const actionCidOf = (it) => it.routine_cid;
@@ -131,7 +132,7 @@ export default function ModeEditPage({
             await send(COMMANDS.MODE_ADD_ACTION, {
                 mode_cid, action_cid: actionCidOf(it), on_event,
                 execution_order: it.execution_order,
-                enabled:         it.enabled === 0 ? 0 : 1,
+                enabled:         enabledFlag(it.enabled),
                 params:          it.params ?? null,
             });
         }

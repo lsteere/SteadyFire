@@ -24,6 +24,7 @@ import ServiceCard                 from '../parts/serviceCard.jsx';
 import SwipeRow                    from '../parts/swipeRow.jsx';
 import OfflineLabel                from '../parts/offlineLabel.jsx';
 import { useT } from '../context/I18nContext.jsx';
+import { isEnabled } from '../../../shared/Utils.js';
 
 // ============================================================================
 // ONE SHAPE, WHATEVER THE SERVICE COUNT
@@ -159,9 +160,9 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     // didn't that work" belongs on the gesture that asked.
     const serviceSwipe = (svc) => (rowGestures?.onToggleService && svc?.endpoint_cid) ? {
         onDelete:  rowGestures.onDeleteServiceBlocked,
-        onDisable: svc.enabled !== 0 ? () => rowGestures.onToggleService(svc) : undefined,
-        onEnable:  svc.enabled === 0 ? () => rowGestures.onToggleService(svc) : undefined,
-        open:      svc.enabled === 0,
+        onDisable: isEnabled(svc.enabled) ? () => rowGestures.onToggleService(svc) : undefined,
+        onEnable:  !isEnabled(svc.enabled) ? () => rowGestures.onToggleService(svc) : undefined,
+        open:      !isEnabled(svc.enabled),
     } : null;
 
     // With one service, the row-level SLIDE is a choice with no consequence —

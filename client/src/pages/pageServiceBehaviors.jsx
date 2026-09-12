@@ -121,6 +121,7 @@ import { AddIcon, EyeIcon, ScheduleDoIcon, ModeIcon, ActionIcon, RunIcon, PauseI
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useUser }   from '../context/UserContext.js';
+import { isEnabled } from '../../../shared/Utils.js';
 
 // Sentinel for the "＋ New schedule…" row in the add-to-schedule picker.
 const ADD_SCHEDULE = '__add_schedule__';
@@ -548,7 +549,7 @@ export default function ServiceBehaviorsPage({
         `${keyPrefix}-${r.key ?? r.routine_cid}`, r.name,
         () => onOpenRoutineEdit?.(r.routine_cid),
         { prefix: <CornerDownRightIcon size={ICON_SIZE_SM} />, icon: <ActionIcon size={ICON_SIZE_SM} />,
-          counted: counted && r.acts !== false, depth: r.depth ?? 0, disabled: r.enabled === 0 },
+          counted: counted && r.acts !== false, depth: r.depth ?? 0, disabled: !isEnabled(r.enabled) },
     ));
 
     // A heading row of a Controls block: one EXECUTION METHOD that runs the
@@ -566,7 +567,7 @@ export default function ServiceBehaviorsPage({
             ? { label: inv.record.name,
                 icon:  inv.schedule ? <ScheduleDoIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />,
                 onClick: () => onOpenWatchEdit({ watch: inv.record, presetSource, intent: inv.schedule ? 'do' : 'condition', controlTarget }),
-                disabled: inv.record.enabled === 0 }
+                disabled: !isEnabled(inv.record.enabled) }
             : inv.kind === 'mode'
             ? { label: inv.record.name,
                 icon:  <ModeIcon size={ICON_SIZE_SM} />,
@@ -614,7 +615,7 @@ export default function ServiceBehaviorsPage({
                 {linkRow(key,
                     t(`behaviors.used_${u.kind}`, { name: fromCid(u.owner_cid).qualified }),
                     Owner ? () => onOpenServiceBehaviors?.(Owner.dev.node_cid ?? node_cid, Owner.svc) : null,
-                    { icon: <Icon size={ICON_SIZE_SM} />, counted: true, disabled: u.enabled === 0 })}
+                    { icon: <Icon size={ICON_SIZE_SM} />, counted: true, disabled: !isEnabled(u.enabled) })}
             </div>
         );
     };
@@ -734,7 +735,7 @@ export default function ServiceBehaviorsPage({
                                         presetSource: gc ? { cluster_group_cid: gc } : presetSource,
                                         intent: 'condition',
                                     }),
-                                    { icon: watchFireMode(watch) === 'schedule_do' ? <ScheduleDoIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true, disabled: watch.enabled === 0 },
+                                    { icon: watchFireMode(watch) === 'schedule_do' ? <ScheduleDoIcon size={ICON_SIZE_SM} /> : <EyeIcon size={ICON_SIZE_SM} />, counted: true, disabled: !isEnabled(watch.enabled) },
                                 ))}
                                 {routineChildren(rs, `blk-${key}`)}
                             </div>

@@ -24,12 +24,13 @@
 import { COMMANDS } from '../../../shared/Shared.js';
 import EditableCard from '../parts/editableCard.jsx';
 import { useT } from '../context/I18nContext.jsx';
+import { enabledFlag, isEnabled } from '../../../shared/Utils.js';
 
 function summarize(schedule, t) {
     // Held segments are left out of the counts: the card says what the schedule
     // does, and a held one does nothing. A schedule with every row held
     // therefore reads "no times", which is exactly what it now matches.
-    const segs = (schedule.segments || []).filter(s => s.enabled !== 0);
+    const segs = (schedule.segments || []).filter(s => isEnabled(s.enabled));
     const weekly  = segs.filter(s => s.recurrence?.type === 'weekly').length;
     const special = segs.filter(s => s.recurrence?.type && s.recurrence.type !== 'weekly').length;
     const parts = [];
@@ -50,7 +51,7 @@ export default function CardScheduleAllow({ schedule, send, onOpenEdit, onDelete
             start_spec: s.start_spec ?? null,
             end_spec:   s.end_spec   ?? null,
             label:      s.label      ?? null,
-            enabled:    s.enabled === 0 ? 0 : 1,
+            enabled:    enabledFlag(s.enabled),
         }));
         const { schedule_allow: created } = await send(COMMANDS.SCHEDULE_ALLOW_CREATE, {
             name:        t('common.copy_of', { name: full.name }),

@@ -24,6 +24,7 @@ import { deviceLabel, compareLabels } from '../utils/labels.js';
 import { nodeCidOf, isOffline, removeBlockReason, STATUS_LABELS } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
+import { isEnabled } from '../../../shared/Utils.js';
 import { useUser }            from '../context/UserContext.js';
 import { SortIcon, KIND_ICONS, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useFilterFlash } from '../hooks/useFilterFlash.js';
@@ -95,10 +96,10 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
             : () => onRemove(device),
         // Both levels flip through the same command; the cid decides which.
         onToggleDevice: () => send(COMMANDS.DEVICE_TOGGLE, {
-            node_cid: device.node_cid, enabled: device.enabled === 0 ? 1 : 0,
+            node_cid: device.node_cid, enabled: isEnabled(device.enabled) ? 0 : 1,
         }).catch(() => {}),
         onToggleService: (svc) => send(COMMANDS.DEVICE_TOGGLE, {
-            endpoint_cid: svc.endpoint_cid, enabled: svc.enabled === 0 ? 1 : 0,
+            endpoint_cid: svc.endpoint_cid, enabled: isEnabled(svc.enabled) ? 0 : 1,
         }).catch(() => {}),
         // Slide-left on a SERVICE row. A service is not a thing that can be
         // removed — only the device it belongs to is — but refusing to move was

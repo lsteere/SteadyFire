@@ -41,6 +41,7 @@
 import { specMinutes, specValid } from './timeSpec.js';
 import { linkedFromAction, actionsFromLinked, linkedSig } from './routineLink.js';
 import { newKey } from '../utils/helpers.js';
+import { enabledFlag } from '../../../shared/Utils.js';
 
 // time_spec.days is an array of weekday numbers (0=Sun … 6=Sat, matching
 // Date.getDay()); the chips use a bitmask (bit i = 1<<i). 0 / all-7 = every day.
@@ -125,7 +126,7 @@ export function scheduleDoRowsFromSources(sources, watchDefaultRun) {
                 ? { name: spec.special_date.name, offset_days: spec.special_date.offset_days ?? 0 }
                 : null,
             run:          own ?? (sched.length === 1 ? (watchDefaultRun || []) : []),
-            enabled:      s.enabled === 0 ? 0 : 1,
+            enabled:      enabledFlag(s.enabled),
         };
     });
 }
@@ -154,7 +155,7 @@ export function scheduleDoRowsToSources(rows) {
                 ...(special ? { special_date: special } : {}),
             },
             evaluation_order: i + 1,
-            enabled:          r.enabled === 0 ? 0 : 1,
+            enabled:          enabledFlag(r.enabled),
             actions:          actionsFromLinked(r.run),   // per-row run (override)
         };
     });
@@ -169,5 +170,5 @@ export function scheduleDoRowSig(r) {
     return [JSON.stringify(r.spec ?? null), r.days || 0,
             r.holidays || 'ignore', JSON.stringify(r.special_date ?? null),
             linkedSig(r.run),
-            r.enabled === 0 ? 0 : 1];
+            enabledFlag(r.enabled)];
 }

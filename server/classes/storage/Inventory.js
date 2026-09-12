@@ -57,7 +57,7 @@
 // "why is this dark", which is the question the list is opened for.
 // ============================================================================
 
-import { cidName } from '../../../shared/Utils.js';
+import { cidName, isEnabled } from '../../../shared/Utils.js';
 import { nodeCidOf } from '../../../shared/cid.js';
 import { LEVEL, SITUATIONS, levelOfResponse } from '../../../shared/Severity.js';
 import { recordSituations } from '../../../shared/Broken.js';
@@ -87,7 +87,7 @@ import { listDisabled, classifyWatches, FUNCTION } from './Disableable.js';
  */
 async function _offline(App) {
     const nodes = Object.values(App.DeviceService?.getAllNodes?.() ?? {});
-    const dark  = nodes.filter(n => n.enabled !== 0 && n.status !== 1);
+    const dark  = nodes.filter(n => isEnabled(n.enabled) && n.status !== 1);
 
     const services = await _offlineServices(App, new Set(dark.map(n => n.node_cid)));
     if (dark.length === 0) return services;
@@ -169,7 +169,7 @@ async function _offlineServices(App, darkNodes) {
         .filter(({ ep, node_cid }) =>
                node_cid
             && !darkNodes.has(node_cid)
-            && Svc.getNode(node_cid)?.enabled !== 0
+            && isEnabled(Svc.getNode(node_cid)?.enabled)
             && !Svc.isServiceDisabled(ep.endpoint_cid)
             && Svc.isServiceAvailable(ep.endpoint_cid) === false);
     if (missing.length === 0) return [];

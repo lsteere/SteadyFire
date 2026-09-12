@@ -38,6 +38,7 @@ import { newKey } from '../utils/helpers.js';
 import { itemKind, itemId, encodeItem, linkedName } from './routineLink.js';
 import { useT }             from '../context/I18nContext.jsx';
 import { useUser }          from '../context/UserContext.js';
+import { enabledFlag, isEnabled } from '../../../shared/Utils.js';
 
 // Sentinel option values for the "create a new …" rows in the add sheet.
 const ADD_ROUTINE = '__add_routine__';
@@ -192,7 +193,7 @@ export default function RoutineList({
     // Hold (disable) / resume (enable) a linked item — buffered like the rest of
     // the list; the flag persists on the caller's Save and the runtime skips it.
     function setItemEnabled(index, on) {
-        onChange(linked.map((a, i) => i === index ? { ...a, enabled: on ? 1 : 0 } : a));
+        onChange(linked.map((a, i) => i === index ? { ...a, enabled: enabledFlag(on) } : a));
     }
 
     // This link's answer to a parameterized routine. Buffered like everything
@@ -283,9 +284,9 @@ export default function RoutineList({
                     {...{ [`data-${dragAttr}`]: index }}
                     style={{ ...getRowStyle(index), ...(missing ? { background: 'var(--attention-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
                     <SwipeRow className="item-row" onDelete={() => removeItem(index)}
-                        onDisable={holdable && item.enabled !== 0 ? () => setItemEnabled(index, false) : undefined}
-                        onEnable={holdable && item.enabled === 0 ? () => setItemEnabled(index, true)  : undefined}
-                        open={holdable && item.enabled === 0}>
+                        onDisable={holdable && isEnabled(item.enabled) ? () => setItemEnabled(index, false) : undefined}
+                        onEnable={holdable && !isEnabled(item.enabled) ? () => setItemEnabled(index, true)  : undefined}
+                        open={holdable && !isEnabled(item.enabled)}>
                         <div className="item-header">
                             <span className={`font-md row-inline gap-sm${canOpen ? ' pointer' : ''}`}
                                 onClick={canOpen ? () => onOpenItem(item) : undefined}>

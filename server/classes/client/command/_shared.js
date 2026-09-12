@@ -16,7 +16,7 @@ import { ERRORS, CAP, LOG_EVENT, formatPascalCase } from '../../../../shared/Sha
 import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse } from '../../../../shared/Severity.js';
 import { markedAction } from '../../../../shared/RoutineParam.js';
-import { parseJsonObject } from '../../../../shared/Utils.js';
+import { parseJsonObject, enabledFlag } from '../../../../shared/Utils.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_PATH         = path.resolve(_dirname, '../../../..');
@@ -794,7 +794,7 @@ export async function replaceMods(tx, { table, owner_column, owner_cid, modifier
     );
     for (const entry of entries ?? []) {
         const ref_cid = typeof entry === 'string' ? entry : entry?.cid;
-        const enabled = typeof entry === 'string' ? 1 : (entry?.enabled === 0 ? 0 : 1);
+        const enabled = typeof entry === 'string' ? 1 : enabledFlag(entry?.enabled);
         if (!ref_cid) continue;
         await tx.run(
             `INSERT INTO ${table} (${owner_column}, modifier, ref_cid, created_at, enabled)

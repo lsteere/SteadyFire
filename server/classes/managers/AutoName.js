@@ -35,7 +35,7 @@
 
 import { COMMANDS, DAYS }               from '../../../shared/Shared.js';
 import { ENTITY, parseId, baseCid } from '../../../shared/cid.js';
-import { log, cidName, endpointIdentity, productIdentity, isAutoName, markAutoName, stripAutoName, parseJsonObject, AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
+import { log, cidName, endpointIdentity, productIdentity, isAutoName, markAutoName, stripAutoName, parseJsonObject, AUTO_NAME_PREFIX, isEnabled } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
 import { PARAM_MARK, marksTarget, referenceValue, routineDisplayName } from '../../../shared/RoutineParam.js';
@@ -832,7 +832,7 @@ export class AutoName {
         // DOES, and a held row does nothing. getById hands over every segment
         // because the editor needs to see the held ones — this deriver is the
         // caller that has to narrow it back down.
-        const parts = (schedule?.segments ?? []).filter(seg => seg.enabled !== 0)
+        const parts = (schedule?.segments ?? []).filter(seg => isEnabled(seg.enabled))
             .map(seg => _segmentWords(seg)).filter(Boolean);
         return { description: parts.length ? parts.join('; ') : null };
     }

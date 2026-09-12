@@ -7,7 +7,7 @@ import { SERVICE_POJO_COLUMNS } from '../../managers/Device.js';
 import { referencesTo } from '../../storage/CidReferences.js';
 import { COMMANDS, ERRORS, EVENTS, LOG_EVENT } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
-import { log, parseJsonObject } from '../../../../shared/Utils.js';
+import { log, parseJsonObject, isEnabled, enabledFlag } from '../../../../shared/Utils.js';
 import { RESPONSE } from '../../../../shared/Severity.js';
 
 // ============================================================================
@@ -285,8 +285,8 @@ export function deviceHandlers(app) {
                     `SELECT enabled FROM service_settings WHERE endpoint_cid = ?`,
                     [params.endpoint_cid]);
                 const enabled = params.enabled !== undefined
-                    ? (params.enabled ? 1 : 0)
-                    : ((current?.enabled ?? 1) ? 0 : 1);
+                    ? enabledFlag(params.enabled)
+                    : (isEnabled(current?.enabled) ? 0 : 1);
 
                 await writeServiceSettings(params.endpoint_cid, { enabled });
 
@@ -308,8 +308,8 @@ export function deviceHandlers(app) {
             if (!node) throw new CommandError(ERRORS.NOT_FOUND, `Node not found: ${params.node_cid}`);
 
             const enabled = params.enabled !== undefined
-                ? (params.enabled ? 1 : 0)
-                : (node.enabled ? 0 : 1);
+                ? enabledFlag(params.enabled)
+                : (isEnabled(node.enabled) ? 0 : 1);
 
             await app.Database.run(
                 `UPDATE node SET enabled = ? WHERE node_cid = ?`, [enabled, params.node_cid]);

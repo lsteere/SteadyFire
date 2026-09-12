@@ -8,7 +8,7 @@ import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, 
 } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
-import { buildCid, AUTO_NAME_PREFIX } from '../../../../shared/Utils.js';
+import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { deriveWatchDangling } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
 
@@ -170,7 +170,7 @@ export function watchHandlers(app) {
             await tx.run(
                 `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled, params)
                  VALUES (?, ?, ?, ?, ?, ?)`,
-                [owner_cid, a.id, on_event, ++order, a.enabled === 0 ? 0 : 1, a.params ?? null]
+                [owner_cid, a.id, on_event, ++order, enabledFlag(a.enabled), a.params ?? null]
             );
         }
     }
@@ -231,7 +231,7 @@ export function watchHandlers(app) {
                     s.target_cid ?? null,
                     s.target_type ?? (isSchedule ? 'moment' : 'cluster'),
                     isSchedule ? null : (s.internal_value ?? null),
-                    s.enabled === 0 ? 0 : 1,
+                    enabledFlag(s.enabled),
                     now, positions?.get(s) ?? i + 1,
                     isSchedule ? null : (s.comparison_operator ?? 'eq'),
                     s.threshold_value ?? null,
@@ -604,7 +604,7 @@ export function watchHandlers(app) {
                         [
                             params.name         !== undefined ? AutoName.pending(params.name)        : existing.name,
                             params.description  !== undefined ? AutoName.pending(params.description, 'description') : existing.description,
-                            params.enabled      !== undefined ? (params.enabled === 1 ? 1 : 0)        : existing.enabled,
+                            params.enabled      !== undefined ? enabledFlag(params.enabled)          : existing.enabled,
                             params.source_logic !== undefined ? params.source_logic                   : existing.source_logic,
                             watch_cid,
                         ]
@@ -790,7 +790,7 @@ export function watchHandlers(app) {
                 'SELECT enabled FROM watch WHERE watch_cid=?', [watch_cid]
             );
             if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'Watch not found');
-            const enabled = row.enabled ? 0 : 1;
+            const enabled = isEnabled(row.enabled) ? 0 : 1;
 
             await app.Database.run(
                 'UPDATE watch SET enabled=? WHERE watch_cid=?', [enabled, watch_cid]

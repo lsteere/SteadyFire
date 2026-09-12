@@ -3,6 +3,7 @@
 
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, ERRORS, ORIGIN } from '../../../../shared/Shared.js';
+import { enabledFlag } from '../../../../shared/Utils.js';
 
 // ============================================================================
 // MODE HANDLERS — mode management
@@ -110,7 +111,7 @@ export function modeHandlers(app) {
                 params.action_cid,
                 params.on_event,
                 params.execution_order ?? 0,
-                params.enabled ?? 1,
+                enabledFlag(params.enabled),
                 params.params ?? null
             );
             return { action: row };

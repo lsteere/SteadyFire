@@ -38,6 +38,7 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 import EditableCard from '../parts/editableCard.jsx';
 import ReasonLine   from '../parts/reasonLine.jsx';
 import { useT } from '../context/I18nContext.jsx';
+import { enabledFlag, isEnabled } from '../../../shared/Utils.js';
 
 // Human-readable countdown to a hold watch's next fire time.
 function formatHoldCountdown(fireMs, t) {
@@ -96,10 +97,10 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
             // Carries each modifier's switch across, like the sources above — a
             // duplicate should be the same watch, including which parts of it
             // the user had parked.
-            mode_cids:    (full.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: m.enabled === 0 ? 0 : 1 })),
+            mode_cids:    (full.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: enabledFlag(m.enabled) })),
             actions,
             sources,
-            schedule_allow_cids: (full.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled === 0 ? 0 : 1 })),
+            schedule_allow_cids: (full.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: enabledFlag(a.enabled) })),
         });
         if (onDuplicate) {
             onDuplicate({
@@ -152,7 +153,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
     return (
         <EditableCard
             saved={!!watch.watch_cid}
-            enabled={watch.enabled !== 0}
+            enabled={isEnabled(watch.enabled)}
             name={watch.name || (isNew ? t('watch.new') : t('common.unnamed_paren'))}
             onOpen={() => {
                 if (onNavigate) { onNavigate(); return; }

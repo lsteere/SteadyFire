@@ -37,6 +37,7 @@ import EditableCard from '../parts/editableCard.jsx';
 import ReasonLine   from '../parts/reasonLine.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { isSystemRoutine } from '../utils/behavior.js';
+import { enabledFlag } from '../../../shared/Utils.js';
 
 export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
     const { t } = useT();
@@ -128,7 +129,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
         // did not, and the gate is the one field where the difference is a
         // safety question rather than a convenience.
         const schedule_allow_cids = (full.schedule_allow_modifier || [])
-            .map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled === 0 ? 0 : 1 }));
+            .map(a => ({ cid: a.schedule_allow_cid, enabled: enabledFlag(a.enabled) }));
 
         const result = await send(COMMANDS.ROUTINE_CREATE, {
             name:        t('common.copy_of', { name: full.name }),

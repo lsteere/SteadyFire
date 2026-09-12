@@ -43,6 +43,7 @@ import BottomSheet, { newItemOption } from './bottomSheet.jsx';
 import SwipeRow from './swipeRow.jsx';
 import { AddIcon, EditIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
+import { enabledFlag, isEnabled } from '../../../shared/Utils.js';
 
 const ADD_SCHEDULE = '__add_schedule__';
 
@@ -78,7 +79,7 @@ export default function ScheduleAllowPicker({
     // made one level up.
     const rows = useMemo(() => (value ?? []).map(v => (
         typeof v === 'string' ? { cid: v, enabled: 1 }
-                              : { cid: v.cid, enabled: v.enabled === 0 ? 0 : 1 }
+                              : { cid: v.cid, enabled: enabledFlag(v.enabled) }
     )), [value]);
     // Membership only — for the sheet and the header affordance, neither of
     // which cares whether a member is currently in force.
@@ -88,7 +89,7 @@ export default function ScheduleAllowPicker({
     // nowhere to store a switch never sees one.
     const emit = next => onChange(parkable ? next : next.map(r => r.cid));
     const setRowEnabled = (cid, on) =>
-        emit(rows.map(r => r.cid === cid ? { ...r, enabled: on ? 1 : 0 } : r));
+        emit(rows.map(r => r.cid === cid ? { ...r, enabled: enabledFlag(on) } : r));
 
     async function load() {
         try {
@@ -163,7 +164,7 @@ export default function ScheduleAllowPicker({
                 any hour. Said in words because the rows are still on screen and
                 would otherwise read as a live restriction — the same note the
                 mode modifier carries, for the same reason. */}
-            {parkable && rows.length > 0 && rows.every(r => r.enabled === 0) && (
+            {parkable && rows.length > 0 && rows.every(r => !isEnabled(r.enabled)) && (
                 <p className="detail-empty">{t('schedallowpicker.all_held')}</p>
             )}
             {rows.map(({ cid, enabled: rowOn }) => {

@@ -36,7 +36,7 @@
 // on App.ScheduleDoEngine — see routine/ScheduleDoEngine.js.)
 // ============================================================================
 
-import { log, buildCid } from '../../../shared/Utils.js';
+import { log, buildCid, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { AutoName }   from './AutoName.js';
 import { DAYS }           from '../../../shared/Shared.js';
@@ -321,7 +321,7 @@ export class ScheduleAllow {
      * Two levels, two meanings; migration 2086 has the long version.
      */
     async _loadSegments(schedule_allow_cid) {
-        return (await this._loadAllSegments(schedule_allow_cid)).filter(s => s.enabled !== 0);
+        return (await this._loadAllSegments(schedule_allow_cid)).filter(s => isEnabled(s.enabled));
     }
 
     /**
@@ -346,7 +346,7 @@ export class ScheduleAllow {
                 start_spec: row.start_spec != null ? this._parse(row.start_spec, schedule_allow_cid) : null,
                 end_spec:   row.end_spec   != null ? this._parse(row.end_spec,   schedule_allow_cid) : null,
                 label:      row.label ?? null,
-                enabled:    row.enabled === 0 ? 0 : 1,
+                enabled:    enabledFlag(row.enabled),
             });
         }
         return segments;
@@ -368,7 +368,7 @@ export class ScheduleAllow {
                     // Wholesale replacement on save means a held row survives
                     // ONLY if the client sends its flag back — which is why
                     // getById projects through _loadAllSegments.
-                    seg.enabled === 0 ? 0 : 1,
+                    enabledFlag(seg.enabled),
                 ]
             );
         }

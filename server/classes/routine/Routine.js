@@ -33,7 +33,7 @@
 //   - WebSocket clients directly (uses app.broadcastEvent)
 // ============================================================================
 
-import { log, buildCid } from '../../../shared/Utils.js';
+import { log, buildCid, isEnabled } from '../../../shared/Utils.js';
 import { ENTITY, isGroupCid, TARGET } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 import { ORIGIN, COMMAND_STATUS, isStepFailure, EVENT_TYPE, LOG_EVENT } from '../../../shared/Shared.js';
@@ -221,7 +221,7 @@ export class Routine {
             for (const action of actions) {
                 // Held (disabled) actions are skipped but keep their slot/order —
                 // the user parked this step without deleting it.
-                if (action.enabled === 0) {
+                if (!isEnabled(action.enabled)) {
                     actionsSkipped++;
                     continue;
                 }

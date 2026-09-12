@@ -24,7 +24,7 @@
 //   - WebSocket transport
 // ============================================================================
 
-import { log, buildCid, customName, productIdentity, qualifyLabel, containerStatus } from '../../../shared/Utils.js';
+import { log, buildCid, customName, productIdentity, qualifyLabel, containerStatus, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { EVENTS, LOG_EVENT } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
@@ -928,7 +928,7 @@ export class Device {
             // objects `x` is. Two spellings of one concept is how a client ends
             // up testing a boolean against 0 and silently reading every disabled
             // service as enabled.
-            enabled:                 s.enabled ?? 1,
+            enabled:                 enabledFlag(s.enabled),
         };
 
         // Endpoint not yet in the in-memory index (mid-sync / removed) — return
@@ -1128,7 +1128,7 @@ export class Device {
             // "dark because I switched it off" from "dark because it died" —
             // situationsForNode reads both, and only this one silences the
             // offline situation.
-            enabled:              node?.enabled ?? 1,
+            enabled:              enabledFlag(node?.enabled),
             is_bridge:            dev.is_bridge ? 1 : 0,
             can_remove:           this.canRemove(protocol),
             // One of the two operands of severity (the other is `status`). Both

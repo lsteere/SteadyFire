@@ -45,7 +45,7 @@ import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine } from
 import { qualifyLabel } from '../utils/labels.js';
 import { nodeCidOf, newKey } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
-import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
+import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { useDragReorder }  from '../hooks/useDragReorder.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel } from '../parts/deviceComponents.jsx';
@@ -87,10 +87,10 @@ function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows,
         sources:  (sources || []).map(s => [s.target_cid, s.internal_value, s.comparison_operator ?? 'eq', s.threshold_value ?? null,
                                              (s.fields ?? []).map(f => [f.field_id, [...(f.values ?? [])].sort()]),
                                              s.fire_mode ?? 'change', s.hold_duration_seconds ?? null, s.recurring_interval_minutes ?? null, s.max_repeats ?? null,
-                                             s.enabled === 0 ? 0 : 1]),
+                                             enabledFlag(s.enabled)]),
         logic:    sourceLogic,
-        modes:    (modeRows || []).map(m => [m.cid, m.enabled === 0 ? 0 : 1]).sort((a, b) => a[0] < b[0] ? -1 : 1),
-        scheds:   (scheduleAllows || []).map(a => [a.cid, a.enabled === 0 ? 0 : 1]).sort((a, b) => a[0] < b[0] ? -1 : 1),
+        modes:    (modeRows || []).map(m => [m.cid, enabledFlag(m.enabled)]).sort((a, b) => a[0] < b[0] ? -1 : 1),
+        scheds:   (scheduleAllows || []).map(a => [a.cid, enabledFlag(a.enabled)]).sort((a, b) => a[0] < b[0] ? -1 : 1),
         routines: linkedSig(routines),
         do:       (scheduleDoRows || []).map(scheduleDoRowSig),
     });
@@ -194,7 +194,7 @@ export default function WatchEditPage({
     // moment it is used and saving would silently re-enable a just-disabled watch.
     // The page remounts per edit, so seeding from the prop is safe; the mount load
     // below refreshes it from the server's copy.
-    const [enabled, setEnabled] = useState(watch.enabled !== 0);
+    const [enabled, setEnabled] = useState(isEnabled(watch.enabled));
 
     // ── Name / description ─────────────────────────────────────────────────
     // Held verbatim, marker and all. A field marked with a leading "·" is the
@@ -347,7 +347,7 @@ export default function WatchEditPage({
     // losing it. Held as objects rather than as a cid list plus a set of parked
     // cids; two collections describing one set is how they drift.
     const [selectedModes, setSelectedModes] = useState(
-        () => (watch.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: m.enabled === 0 ? 0 : 1 }))
+        () => (watch.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: enabledFlag(m.enabled) }))
     );
     // Membership only — for the picker and the dirty signature, neither of which
     // cares whether a member is currently in force.
@@ -360,7 +360,7 @@ export default function WatchEditPage({
     // so parking one suspends that gate on THIS watch without disturbing the
     // schedule itself or any other watch pointing at it.
     const [selectedScheduleAllows, setSelectedScheduleAllows] = useState(
-        () => (watch.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled === 0 ? 0 : 1 }))
+        () => (watch.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: enabledFlag(a.enabled) }))
     );
     const [editRoutines, setEditRoutines] = useState([]);
 
@@ -425,13 +425,13 @@ export default function WatchEditPage({
                     // init (inferred from these same sources).
                     const deviceSrcs = (full.sources || []).filter(s => s.fire_mode !== 'schedule_do');
                     const sortedSources = deviceSrcs.slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }));
-                    const modeRows     = (full.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: m.enabled === 0 ? 0 : 1 }));
-                    const scheduleAllows = (full.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled === 0 ? 0 : 1 }));
+                    const modeRows     = (full.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: enabledFlag(m.enabled) }));
+                    const scheduleAllows = (full.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: enabledFlag(a.enabled) }));
                     const rows         = scheduleDoRowsFromSources(full.sources, acts);
 
                     setNameValue(full.name || '');
                     setDescriptionValue(full.description ?? AUTO_NAME_PREFIX);
-                    setEnabled(full.enabled !== 0);
+                    setEnabled(isEnabled(full.enabled));
                     setSelectedModes(modeRows);
                     setSelectedScheduleAllows(scheduleAllows);
                     setEditRoutines(acts);
@@ -795,7 +795,7 @@ export default function WatchEditPage({
     // Hold (disable) / resume (enable) a condition — buffered like every other
     // edit; the flag persists on Save and the matcher skips held sources.
     function setSourceEnabled(index, on) {
-        setEditSources(prev => prev.map((s, i) => i === index ? { ...s, enabled: on ? 1 : 0 } : s));
+        setEditSources(prev => prev.map((s, i) => i === index ? { ...s, enabled: enabledFlag(on) } : s));
     }
 
     function toggleMode(mode_cid) {
@@ -812,7 +812,7 @@ export default function WatchEditPage({
     // screen, struck through, is what keeps that from being a surprise.
     function setModeEnabled(mode_cid, on) {
         setSelectedModes(prev =>
-            prev.map(m => m.cid === mode_cid ? { ...m, enabled: on ? 1 : 0 } : m)
+            prev.map(m => m.cid === mode_cid ? { ...m, enabled: enabledFlag(on) } : m)
         );
     }
 
@@ -1022,7 +1022,7 @@ export default function WatchEditPage({
         if (isNew || !watch.watch_cid) return;
         const result = await send(COMMANDS.WATCH_TOGGLE, { watch_cid: watch.watch_cid }).catch(() => null);
         if (!result) return;
-        setEnabled(result.enabled !== 0);
+        setEnabled(isEnabled(result.enabled));
         onSaved?.({ ...watch, enabled: result.enabled });
     }
 
@@ -1070,7 +1070,7 @@ export default function WatchEditPage({
                 hold_duration_seconds:      s.fire_mode === 'hold' ? (s.hold_duration_seconds ?? 0) : null,
                 recurring_interval_minutes: s.fire_mode === 'hold' ? (s.recurring_interval_minutes ?? null) : null,
                 max_repeats:                s.fire_mode === 'hold' ? (s.max_repeats ?? null) : null,
-                enabled:                    s.enabled === 0 ? 0 : 1,
+                enabled:                    enabledFlag(s.enabled),
             }));
             actions = actionsFromLinked(editRoutines);
         }
@@ -1091,7 +1091,7 @@ export default function WatchEditPage({
                 await send(COMMANDS.WATCH_UPDATE, {
                     watch_cid:  cid,
                     name, description,
-                    enabled:      enabled ? 1 : 0,
+                    enabled:      enabledFlag(enabled),
                     source_logic: sourceLogic,
                     mode_cids:    selectedModes,
                     schedule_allow_cids: selectedScheduleAllows,
@@ -1122,7 +1122,7 @@ export default function WatchEditPage({
                 name, description,
                 source_logic: sourceLogic,
                 sources,
-                enabled:      enabled ? 1 : 0,
+                enabled:      enabledFlag(enabled),
                 is_dangling:  watch.is_dangling ?? 0,
             });
             if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
@@ -1490,9 +1490,9 @@ export default function WatchEditPage({
                                         <SwipeRow className="item-row"
                                             disabled={!!sourceForm}
                                             onDelete={() => setPendingSourceDeleteIdx(index)}
-                                            onDisable={source.enabled !== 0 ? () => setSourceEnabled(index, false) : undefined}
-                                            onEnable={source.enabled === 0 ? () => setSourceEnabled(index, true)  : undefined}
-                                            open={source.enabled === 0}>
+                                            onDisable={isEnabled(source.enabled) ? () => setSourceEnabled(index, false) : undefined}
+                                            onEnable={!isEnabled(source.enabled) ? () => setSourceEnabled(index, true)  : undefined}
+                                            open={!isEnabled(source.enabled)}>
                                             <div className="item-header">
                                                 <span className="font-md row-inline gap-sm flex-1 pointer"
                                                     onClick={() => {
@@ -1575,7 +1575,7 @@ export default function WatchEditPage({
                                 fires in all of them. Said in words here because the rows
                                 are still on screen and would otherwise read as a live
                                 restriction. */}
-                            {selectedModes.length > 0 && selectedModes.every(m => m.enabled === 0) && (
+                            {selectedModes.length > 0 && selectedModes.every(m => !isEnabled(m.enabled)) && (
                                 <p className="detail-empty">{t('watchedit.all_modes_held')}</p>
                             )}
                             {selectedModes.map(({ cid, enabled: modeOn }) => {

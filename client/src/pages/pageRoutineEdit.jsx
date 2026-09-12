@@ -30,7 +30,7 @@ import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY } 
 import { commandLabel, paramValueLabel, argApplies, isArgShown, argName, argToDisplay, argUnit, COMPOSED_ARG_INPUT_TYPES } from '../utils/args.js';
 import { deviceNameFromCid, qualifyLabel } from '../utils/labels.js';
 import { newKey, canRunInParallel } from '../utils/helpers.js';
-import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
+import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from '../parts/page.jsx';
@@ -314,7 +314,7 @@ export default function RoutineEditPage({
     // in-editor toggle writes through immediately (ROUTINE_TOGGLE), so the prop
     // goes stale and saving would silently re-enable a just-disabled routine.
     // Refreshed from the server's copy by the load effect below.
-    const [enabled, setEnabled] = useState(auto?.enabled !== 0);
+    const [enabled, setEnabled] = useState(isEnabled(auto?.enabled));
 
     // From the one app-wide counter (see newKey) — a per-mount ref restarts each
     // time this editor opens while the rows it keyed are still in state.
@@ -415,7 +415,7 @@ export default function RoutineEditPage({
         if (isNew || !auto?.routine_cid) return;
         const result = await send(COMMANDS.ROUTINE_TOGGLE, { routine_cid: auto.routine_cid }).catch(() => null);
         if (!result) return;
-        setEnabled(result.enabled !== 0);
+        setEnabled(isEnabled(result.enabled));
         onSaved?.({ ...auto, enabled: result.enabled });
     }
 
@@ -439,7 +439,7 @@ export default function RoutineEditPage({
             repeat_ms:            a.repeat_ms            ?? null,
             target_routine_cid:   a.target_routine_cid   ?? null,
             on_error:             a.on_error             ?? 'continue',
-            enabled:              a.enabled === 0 ? 0 : 1,
+            enabled:              enabledFlag(a.enabled),
             is_parallel:          a.is_parallel ? 1 : 0,
         }));
         try {
@@ -449,7 +449,7 @@ export default function RoutineEditPage({
             // without a re-fetch.
             let stored;
             if (cid) {
-                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, icon: iconValue, enabled: enabled ? 1 : 0, actions, schedule_allow_cids: selectedScheduleAllows });
+                stored = await send(COMMANDS.ROUTINE_UPDATE, { routine_cid: cid, name, description, icon: iconValue, enabled: enabledFlag(enabled), actions, schedule_allow_cids: selectedScheduleAllows });
             } else {
                 stored = await send(COMMANDS.ROUTINE_CREATE, { name, description, icon: iconValue, actions, schedule_allow_cids: selectedScheduleAllows });
                 cid = stored.routine_cid;
@@ -467,7 +467,7 @@ export default function RoutineEditPage({
                 // the upsert carries it rather than waiting for a refetch — the
                 // Home tile is drawn from this same list entry.
                 icon: iconValue,
-                enabled: enabled ? 1 : 0, actions: currentActions, action_count: currentActions.length });
+                enabled: enabledFlag(enabled), actions: currentActions, action_count: currentActions.length });
         } catch {}
         if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
         onClose();
@@ -479,13 +479,13 @@ export default function RoutineEditPage({
     // a cid-only signature would call that edit "no change" and let the user
     // walk away from it unprompted.
     function allowSig(list) {
-        return (list || []).map(a => `${a.cid}:${a.enabled === 0 ? 0 : 1}`).sort().join(',');
+        return (list || []).map(a => `${a.cid}:${enabledFlag(a.enabled)}`).sort().join(',');
     }
     function actionsSig(list) {
         return JSON.stringify((list || []).map(a => [
             a.action_type, a.target_cid ?? null, a.command ?? null, a.params ?? null,
             a.delay_ms ?? null, a.repeat_ms ?? null, a.target_routine_cid ?? null, a.on_error ?? 'continue',
-            a.enabled === 0 ? 0 : 1, a.is_parallel ? 1 : 0,
+            enabledFlag(a.enabled), a.is_parallel ? 1 : 0,
         ]));
     }
 
@@ -542,11 +542,11 @@ export default function RoutineEditPage({
             setEditAuto(full);
             setNameValue(full.name || '');
             setDescValue(full.description ?? AUTO_NAME_PREFIX);
-            setEnabled(full.enabled !== 0);
+            setEnabled(isEnabled(full.enabled));
             setIconValue(full.icon ?? null);
             setEditActions(sorted);
             setActionForm(null);
-            const allows = (full.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled === 0 ? 0 : 1 }));
+            const allows = (full.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: enabledFlag(a.enabled) }));
             setSelectedScheduleAllows(allows);
             loadedSig.current = `${(full.name || '').trim()}|${(full.description ?? AUTO_NAME_PREFIX).trim()}|`
                 + `${full.icon ?? ''}|${allowSig(allows)}|${actionsSig(sorted)}`;
@@ -639,7 +639,7 @@ export default function RoutineEditPage({
     // Hold (disable) / resume (enable) an action — buffered like every other
     // edit; the flag persists on Save and the runtime skips held steps.
     function setActionEnabled(index, on) {
-        setEditActions(prev => prev.map((a, i) => i === index ? { ...a, enabled: on ? 1 : 0 } : a));
+        setEditActions(prev => prev.map((a, i) => i === index ? { ...a, enabled: enabledFlag(on) } : a));
     }
 
     // ── Action form helpers ───────────────────────────────────────────────────
@@ -2029,9 +2029,9 @@ export default function RoutineEditPage({
                                                 <SwipeRow className={`item-row${action.is_dangling ? ` ${styles.actionBroken}` : ''}`}
                                                     disabled={!!actionForm}
                                                     onDelete={() => setPendingDeleteIdx(index)}
-                                                    onDisable={action.enabled !== 0 ? () => setActionEnabled(index, false) : undefined}
-                                                    onEnable={action.enabled === 0 ? () => setActionEnabled(index, true)  : undefined}
-                                                    open={action.enabled === 0}>
+                                                    onDisable={isEnabled(action.enabled) ? () => setActionEnabled(index, false) : undefined}
+                                                    onEnable={!isEnabled(action.enabled) ? () => setActionEnabled(index, true)  : undefined}
+                                                    open={!isEnabled(action.enabled)}>
                                                     <div className="item-header">
                                                         <span className="font-md flex-1 pointer"
                                                             onClick={() => {

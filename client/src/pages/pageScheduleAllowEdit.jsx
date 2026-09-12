@@ -31,7 +31,7 @@ import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
 import { AutoField } from '../parts/autoNameFields.jsx';
-import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
+import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import EditorFooter, { WatchImpacts } from '../parts/editorFooter.jsx';
 import BottomSheet  from '../parts/bottomSheet.jsx';
 import SwipeRow from '../parts/swipeRow.jsx';
@@ -70,7 +70,7 @@ function segmentsToState(segments = []) {
         // it costs nothing and a half-held group (only reachable by editing the
         // database by hand) splits into two honest rows instead of silently
         // collapsing into one whose switch is a coin toss.
-        const enabled = seg.enabled === 0 ? 0 : 1;
+        const enabled = enabledFlag(seg.enabled);
 
         if (r.type === 'weekly') {
             const holidays = r.holidays || 'ignore';
@@ -99,7 +99,7 @@ function stateToSegments(groups, specials) {
                 recurrence: { type: 'weekly', days: g.days, holidays: g.holidays || 'ignore' },
                 start_spec: f.start || null,
                 end_spec:   f.end   || null,
-                enabled:    g.enabled === 0 ? 0 : 1,
+                enabled:    enabledFlag(g.enabled),
             });
         }
     }
@@ -107,7 +107,7 @@ function stateToSegments(groups, specials) {
         const frames = s.frames.length ? s.frames : [emptyFrame()];
         for (const f of frames) {
             segments.push({ recurrence: s.recurrence, start_spec: f.start || null, end_spec: f.end || null,
-                            enabled: s.enabled === 0 ? 0 : 1 });
+                            enabled: enabledFlag(s.enabled) });
         }
     }
     return segments;
@@ -269,7 +269,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
     // one record fire freely. Both rows are a slide apart, so the consequence is
     // said in words rather than left to be discovered.
     const allHeld = (groups.length + specials.length) > 0
-        && groups.every(g => g.enabled === 0) && specials.every(x => x.enabled === 0);
+        && groups.every(g => !isEnabled(g.enabled)) && specials.every(x => !isEnabled(x.enabled));
 
     // ── Day-group drawer open/close (with Cancel = discard) ─────────────────
     function openGroupEditor(i) { setGroupsBackup(groups); setOpenGroup(i); }
@@ -424,9 +424,9 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                                 <div key={i}>
                                     <SwipeRow className="item-row item-row--compact" disabled={isOpen}
                                         onDelete={() => { setGroupsBackup(null); setOpenGroup(null); setGroups(prev => prev.filter((_, j) => j !== i)); }}
-                                        onDisable={g.enabled !== 0 ? () => setGroup(i, { enabled: 0 }) : undefined}
-                                        onEnable={g.enabled === 0 ? () => setGroup(i, { enabled: 1 }) : undefined}
-                                        open={g.enabled === 0}>
+                                        onDisable={isEnabled(g.enabled) ? () => setGroup(i, { enabled: 0 }) : undefined}
+                                        onEnable={!isEnabled(g.enabled) ? () => setGroup(i, { enabled: 1 }) : undefined}
+                                        open={!isEnabled(g.enabled)}>
                                         <div className="item-header">
                                             <span className="font-md flex-1 pointer"
                                                 onClick={() => isOpen ? closeGroup(true) : openGroupEditor(i)}>{groupSummary(g, settings, t)}</span>
@@ -483,9 +483,9 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                                 <div key={i}>
                                     <SwipeRow className="item-row item-row--compact" disabled={isOpen}
                                         onDelete={() => { setSpecialsBackup(null); setOpenSpecial(null); setSpecials(prev => prev.filter((_, j) => j !== i)); }}
-                                        onDisable={s.enabled !== 0 ? () => setSpecial(i, { enabled: 0 }) : undefined}
-                                        onEnable={s.enabled === 0 ? () => setSpecial(i, { enabled: 1 }) : undefined}
-                                        open={s.enabled === 0}>
+                                        onDisable={isEnabled(s.enabled) ? () => setSpecial(i, { enabled: 0 }) : undefined}
+                                        onEnable={!isEnabled(s.enabled) ? () => setSpecial(i, { enabled: 1 }) : undefined}
+                                        open={!isEnabled(s.enabled)}>
                                         <div className="item-header">
                                             <span className="font-md flex-1 pointer"
                                                 onClick={() => isOpen ? closeSpecial(true) : openSpecialEditor(i)}>

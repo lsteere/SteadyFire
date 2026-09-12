@@ -24,7 +24,7 @@
 
 import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT } from '../../../shared/Shared.js';
 import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
-import { log, buildCid, markReported, cidName } from '../../../shared/Utils.js';
+import { log, buildCid, markReported, cidName, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { ENTITY, parseId, nodeCidOf } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 
@@ -1721,7 +1721,7 @@ export class DeviceService {
     isMuted(cid) {
         if (!cid) return false;
         const { node_cid, endpoint_cid } = parseId(cid);
-        if (this.getNode(node_cid)?.enabled === 0) return true;
+        if (!isEnabled(this.getNode(node_cid)?.enabled)) return true;
         return this.isServiceDisabled(endpoint_cid);
     }
 
@@ -1821,7 +1821,7 @@ export class DeviceService {
              row.command_name ?? null, row.attribute_id ?? null,
              row.target_cid, row.target_type ?? 'cluster',
              row.comparison_operator ?? 'eq', row.internal_value ?? null,
-             row.threshold_value ?? null, row.enabled ?? 1,
+             row.threshold_value ?? null, enabledFlag(row.enabled),
              row.evaluation_order ?? null, new Date().toISOString()]
         );
         await this.loadInterlocks();

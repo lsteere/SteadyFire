@@ -25,7 +25,7 @@
 //   - How routines are executed (delegates to this.app.Routine)
 // ============================================================================
 
-import { log, buildCid, cidName } from '../../../shared/Utils.js';
+import { log, buildCid, cidName, isEnabled } from '../../../shared/Utils.js';
 import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, eventTargetCid, ENTITY } from '../../../shared/cid.js';
 import { formatDurationHMS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
@@ -998,7 +998,7 @@ export class Watch {
 
         const Mods = new Map();
         for (const row of rows) {
-            if (row.enabled === 0) continue;
+            if (!isEnabled(row.enabled)) continue;
             if (!Mods.has(row.modifier)) Mods.set(row.modifier, []);
             Mods.get(row.modifier).push(row.ref_cid);
         }

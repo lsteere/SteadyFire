@@ -38,7 +38,7 @@
 // minutes after boot rather than a day later.
 // ============================================================================
 
-import { log, nameList, cidName } from '../../../shared/Utils.js';
+import { log, nameList, cidName, isEnabled } from '../../../shared/Utils.js';
 import { Periodic }              from '../Periodic.js';
 
 export class Firmware {
@@ -140,7 +140,7 @@ export class Firmware {
             // is switched off is not ours to be planning maintenance for. Status
             // 1 is online; offline, removed and pending all wait for a later
             // sweep (see STATUS_LABELS).
-            if (Node.status !== 1 || Node.enabled === 0) continue;
+            if (Node.status !== 1 || !isEnabled(Node.enabled)) continue;
 
             let update = null;
             try {

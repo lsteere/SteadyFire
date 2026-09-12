@@ -58,7 +58,7 @@
 //   - Routine watches or events
 // ============================================================================
 
-import { log, cidName }             from '../../../shared/Utils.js';
+import { log, cidName, isEnabled, enabledFlag } from '../../../shared/Utils.js';
 import { buildId }                  from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 import { EVENTS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
@@ -932,7 +932,7 @@ export class SyncService {
         // straight back into service at the next sync. Same shape as the status
         // restore below: protocol data supplies what the device says, the row
         // supplies what the user said.
-        Node.enabled = existing_row?.enabled ?? 1;
+        Node.enabled = enabledFlag(existing_row?.enabled);
 
         // If the adapter says the node is not reachable, hand it to the
         // verification queue — do NOT conclude offline here.
@@ -1305,7 +1305,7 @@ export class SyncService {
         // would print the raw cid — cidName resolves to a real name instead.
         const node_name = await cidName(this.App, node_cid);
 
-        if (Node?.enabled === 0) return;
+        if (!isEnabled(Node?.enabled)) return;
 
         // The RESPONSE decides WHETHER to speak ("Ignore" and "Just show it"
         // stay silent) and which alert to fire. What that alert then does is the

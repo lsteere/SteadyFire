@@ -25,6 +25,7 @@
 // ============================================================================
 
 import { buildId } from '../../../shared/cid.js';
+import { enabledFlag } from '../../../shared/Utils.js';
 
 export class Node {
     constructor(Data = {}) {
@@ -63,7 +64,7 @@ export class Node {
         // next reconnect erase the user's decision. Migration 0030 has the full
         // argument. Defaults to in-service — every device is, until said
         // otherwise.
-        this.enabled = Data.enabled ?? 1;
+        this.enabled = enabledFlag(Data.enabled);
 
     }
 

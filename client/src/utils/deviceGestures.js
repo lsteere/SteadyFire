@@ -1,3 +1,4 @@
+import { isEnabled } from '../../../shared/Utils.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
@@ -71,7 +72,7 @@ export function headerSwipeFor(device, swipe, sole_svc = null) {
         if (!swipe.onDelete) return null;
         // The sole service's flag rides up to the header — see ★★ above.
         if (sole_svc && swipe.onToggleService) {
-            const off = sole_svc.enabled === 0;
+            const off = !isEnabled(sole_svc.enabled);
             return {
                 onDelete:  swipe.onDelete,
                 onDisable: off ? undefined : () => swipe.onToggleService(sole_svc),
@@ -84,9 +85,9 @@ export function headerSwipeFor(device, swipe, sole_svc = null) {
 
     return {
         onDelete:  swipe.onDelete,
-        onDisable: swipe.onToggleDevice && device.enabled !== 0 ? swipe.onToggleDevice : undefined,
-        onEnable:  swipe.onToggleDevice && device.enabled === 0 ? swipe.onToggleDevice : undefined,
-        open:      device.enabled === 0,
+        onDisable: swipe.onToggleDevice && isEnabled(device.enabled) ? swipe.onToggleDevice : undefined,
+        onEnable:  swipe.onToggleDevice && !isEnabled(device.enabled) ? swipe.onToggleDevice : undefined,
+        open:      !isEnabled(device.enabled),
     };
 }
 

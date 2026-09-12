@@ -44,6 +44,7 @@
 
 import { matchesCondition, COMPARISON_OPERATORS } from './Severity.js';
 import { parseId } from './cid.js';
+import { isEnabled } from './Utils.js';
 
 /**
  * Evaluate every interlock guarding one command.
@@ -61,7 +62,7 @@ export function evaluateInterlocks(rules, readValue) {
         // A rule switched off is not a rule. This is the ONLY way an interlock
         // stops applying — there is deliberately no path where failing to
         // resolve one lets the command through.
-        if (rule.enabled === 0 || rule.enabled === false) continue;
+        if (!isEnabled(rule.enabled)) continue;
 
         const value = readValue(rule.target_cid);
 
