@@ -28,7 +28,7 @@ import { parseId, isGroupCid, TARGET } from '../../../shared/cid.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
 import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY } from '../utils/behavior.js';
 import { commandLabel, paramValueLabel, argApplies, isArgShown, argName, argToDisplay, argUnit, COMPOSED_ARG_INPUT_TYPES } from '../utils/args.js';
-import { deviceNameFromCid, qualifyLabel } from '../utils/labels.js';
+import { deviceNameFromCid, qualifyLabel, serviceRows } from '../utils/labels.js';
 import { newKey, canRunInParallel } from '../utils/helpers.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -284,21 +284,11 @@ export default function RoutineEditPage({
     // The picker selects a service directly — no device→service two-step — so every
     // option matches the resolved labels in the action summaries and elsewhere.
     const routineSources = (() => {
-        const out = [];
-        for (const d of (devices || [])) {
-            if (d.is_bridge || d.is_group || d.is_kit) continue;
-            if (d.status === 3) continue;   // removed
-            for (const s of (d.services || [])) {
-                if (!s.has_commands) continue;
-                // Picklist rows show the full location path (not the minimal suffix).
-                const { label, location } = labelService(s, d, { fullPath: true });
-                // endpoint_type_name rides along so the action picklist can ask
-                // for this TYPE's word for a command — an annunciator says
-                // Start/Stop where a lamp says On/Off (commandLabel).
-                out.push({ node_cid: d.node_cid, endpoint_cid: s.endpoint_cid, name: label, location,
-                           image_key: serviceImageKey(s), endpoint_type_name: s.endpoint_type_name ?? null });
-            }
-        }
+        const out = serviceRows(devices, {
+            label:    labelService,
+            imageKey: serviceImageKey,
+            include:  s => s.has_commands,
+        });
         for (const g of (groups || [])) {
             if (!g.has_commands) continue;
             out.push({ is_group: true, cluster_group_cid: g.cluster_group_cid, name: g.name, image_key: groupImageByCid.get(g.cluster_group_cid) ?? null });

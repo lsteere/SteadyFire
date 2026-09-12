@@ -40,10 +40,11 @@ import { useState, useEffect } from 'react';
 import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { invalidInterlockReason } from '../../../shared/Interlock.js';
 import { COMPARISON_OPERATORS } from '../../../shared/Severity.js';
-import { compareLabels } from '../utils/labels.js';
+import { compareLabels, serviceRows } from '../utils/labels.js';
 import BottomSheet  from './bottomSheet.jsx';
 import SwipeRow     from './swipeRow.jsx';
-import { AddIcon } from '../utils/Icons.jsx';
+import { AddIcon, serviceImageKey } from '../utils/Icons.jsx';
+import { deviceOrGroupOption, byDeviceName } from './deviceComponents.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useUser }  from '../context/UserContext.js';
@@ -158,24 +159,19 @@ export default function InterlockSection({ service, devices, send, active }) {
         }))
         .sort((a, b) => compareLabels(a.label, b.label));
 
-    // Every service that could supply a condition. A bridge, a group and a kit
-    // are excluded for the same reason the watch editor excludes them: none is
-    // a thing that reports a state of its own.
-    const targetServices = (devices || [])
-        .filter(d => !d.is_bridge && !d.is_group && !d.is_kit)
-        .flatMap(d => (d.services || [])
-            // ★ Its own services are not offered, because a rule read at the
-            // moment of the command would be judged against the very state the
-            // command is about to change. The server refuses it too.
-            .filter(s => s.endpoint_cid !== endpoint_cid)
-            .map(s => {
-                const { label, location } = labelService(s, d, { fullPath: true });
-                return {
-                    value: s.endpoint_cid,
-                    label: location ? `${label} (${location})` : label,
-                };
-            }))
-        .sort((a, b) => compareLabels(a.label, b.label));
+    // Every service that could supply a condition — the same rows the watch
+    // editor's source picker is built from, for the same reason: a condition is
+    // read exactly the way a watch source is, and the attribute list below comes
+    // from WATCH_GET_ENDPOINT_ATTRS. A service with nothing watchable would open
+    // an empty attribute sheet.
+    const targetServices = serviceRows(devices, {
+        label:    labelService,
+        imageKey: serviceImageKey,
+        // ★ Its own services are not offered, because a rule read at the moment
+        // of the command would be judged against the very state the command is
+        // about to change. The server refuses it too.
+        include:  s => s.has_watch_attrs && s.endpoint_cid !== endpoint_cid,
+    }).sort(byDeviceName).map(deviceOrGroupOption);
 
     const seen = new Set();
     const attrOptions = attrs

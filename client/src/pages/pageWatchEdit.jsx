@@ -42,7 +42,7 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid, splitAttrSuffix } from '../../../shared/cid.js';
 import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine } from '../utils/behavior.js';
-import { qualifyLabel } from '../utils/labels.js';
+import { qualifyLabel, serviceRows } from '../utils/labels.js';
 import { nodeCidOf, newKey } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
@@ -475,22 +475,13 @@ export default function WatchEditPage({
     // (no device→service two-step), so every option matches the resolved labels
     // shown in the When list and everywhere else — a multi-service device simply
     // contributes one option per service rather than a single device-named row.
-    const watchServices = (() => {
-        const out = [];
-        for (const d of (devices || [])) {
-            if (d.is_bridge) continue;
-            if (d.is_group)  continue; // groups come from the `groups` prop — avoid a duplicate entry
-            if (d.is_kit)    continue; // kits are display-only co-locations, never routine sources/targets
-            if (d.status === 3) continue; // removed
-            for (const s of (d.services || [])) {
-                if (!s.has_watch_attrs) continue;
-                // Picklist rows show the full location path (not the minimal suffix).
-                const { label, location } = labelService(s, d, { fullPath: true });
-                out.push({ node_cid: d.node_cid, endpoint_cid: s.endpoint_cid, name: label, location, image_key: serviceImageKey(s) });
-            }
-        }
-        return out;
-    })();
+    // Groups are NOT here: they come from the `groups` prop and are merged in at
+    // sourceOptions below, which is also where the whole list is sorted.
+    const watchServices = serviceRows(devices, {
+        label:    labelService,
+        imageKey: serviceImageKey,
+        include:  s => s.has_watch_attrs,
+    });
 
     const seenAttrCids = new Set();
     const attrOptions  = endpointAttrs

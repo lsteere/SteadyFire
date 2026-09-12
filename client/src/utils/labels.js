@@ -233,3 +233,51 @@ export function deviceNameFromCid(cid, devices) {
     const device = deviceFromCid(cid, devices);
     return device ? deviceLabel(device) : (cid || '?');
 }
+
+/**
+ * One row per SERVICE across the real devices — the body every "pick a service"
+ * picklist is built from (the routine editor's action targets, the watch
+ * editor's sources, the interlock's condition services).
+ *
+ * What each caller still decides is `include`: which services its picker can
+ * use. Everything else is the same question every time and lives here — a
+ * bridge, a group and a kit are excluded because none is a thing with a state
+ * or a command of its own, a REMOVED device is excluded because it has left the
+ * fabric, and the label is the full location path, which is what a picklist row
+ * needs (the minimal suffix is for a card, where the context is already on
+ * screen). The rows come out in the shape deviceOrGroupOption consumes; sort
+ * them with byDeviceName, both in parts/deviceComponents.jsx.
+ *
+ * ⚠ `label` and `imageKey` are ARGUMENTS rather than imports. The labeller is
+ * context-bound (useLabel().service), and serviceImageKey lives in Icons.jsx —
+ * importing that here would put JSX in a module two tests load under plain node.
+ *
+ * @param {object[]} devices           - device list (from DEVICE_GET_ALL)
+ * @param {object}   resolvers
+ * @param {Function} resolvers.label   - useLabel().service
+ * @param {Function} resolvers.imageKey- Icons.serviceImageKey
+ * @param {Function} [resolvers.include] - (service, device) => boolean
+ * @returns {object[]} { node_cid, endpoint_cid, name, location, image_key, endpoint_type_name }
+ */
+export function serviceRows(devices, { label, imageKey, include = () => true } = {}) {
+    const out = [];
+    for (const d of (devices || [])) {
+        if (d.is_bridge || d.is_group || d.is_kit) continue;
+        if (d.status === 3) continue;   // removed — gone from the fabric
+        for (const s of (d.services || [])) {
+            if (!include(s, d)) continue;
+            const { label: name, location } = label(s, d, { fullPath: true });
+            out.push({
+                node_cid:           d.node_cid,
+                endpoint_cid:       s.endpoint_cid,
+                name,
+                location,
+                image_key:          imageKey(s),
+                // The routine editor's action picker asks this TYPE for its word
+                // for a command — an annunciator says Start where a lamp says On.
+                endpoint_type_name: s.endpoint_type_name ?? null,
+            });
+        }
+    }
+    return out;
+}
