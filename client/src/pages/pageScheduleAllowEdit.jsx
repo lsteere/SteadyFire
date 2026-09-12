@@ -36,6 +36,7 @@ import EditorFooter, { WatchImpacts } from '../parts/editorFooter.jsx';
 import BottomSheet  from '../parts/bottomSheet.jsx';
 import SwipeRow from '../parts/swipeRow.jsx';
 import { TimeSpecField, DayChips } from '../parts/timeSpec.jsx';
+import DateFields   from '../parts/dateFields.jsx';
 import { DAY_LABELS, normalizeSpec, specValid, specLabel, specMinutes,
          HOLIDAY_RULES, holidayRuleLabel } from '../parts/timeSpec.js';
 import { useUser }   from '../context/UserContext.js';
@@ -514,17 +515,15 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                                                     {s.recurrence.type === 'date' && (
                                                         <div className="field">
                                                             <label className="dim">{t('common.date')}</label>
-                                                            <div className="row wrap">
-                                                                <input className="name-edit" type="number" min="1" max="12" style={{ width: 70 }}
-                                                                    placeholder="MM" value={s.recurrence.month}
-                                                                    onChange={e => setSpecial(i, { recurrence: { ...s.recurrence, month: parseInt(e.target.value, 10) || 1 } })} />
-                                                                <input className="name-edit" type="number" min="1" max="31" style={{ width: 70 }}
-                                                                    placeholder="DD" value={s.recurrence.day}
-                                                                    onChange={e => setSpecial(i, { recurrence: { ...s.recurrence, day: parseInt(e.target.value, 10) || 1 } })} />
-                                                                <input className="name-edit" type="number" style={{ width: 90 }}
-                                                                    placeholder={t('schedallow.year_any')} value={s.recurrence.year ?? ''}
-                                                                    onChange={e => setSpecial(i, { recurrence: { ...s.recurrence, year: e.target.value ? parseInt(e.target.value, 10) : null } })} />
-                                                            </div>
+                                                            <DateFields
+                                                                month={s.recurrence.month} day={s.recurrence.day} year={s.recurrence.year}
+                                                                yearPlaceholder={t('schedallow.year_any')}
+                                                                onChange={(field, value) => setSpecial(i, { recurrence: {
+                                                                    ...s.recurrence,
+                                                                    // A recurrence has to name a day; only the year may be
+                                                                    // blank, which is what "every year" is.
+                                                                    [field]: field === 'year' ? value : (value ?? 1),
+                                                                } })} />
                                                         </div>
                                                     )}
 

@@ -20,6 +20,7 @@ import Page          from '../parts/page.jsx';
 import BottomSheet   from '../parts/bottomSheet.jsx';
 import SwipeRow from '../parts/swipeRow.jsx';
 import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
+import DateFields from '../parts/dateFields.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function SpecialDatesPage({ open, onClose, send }) {
@@ -61,16 +62,17 @@ export default function SpecialDatesPage({ open, onClose, send }) {
         } catch (e) { setError(e.message); await load(); }
     }
 
-    function openAdd()  { setFormError(null); setForm({ mode: 'add', holiday_id: null, name: '', month: '', day: '', year: '' }); }
+    function openAdd()  { setFormError(null); setForm({ mode: 'add', holiday_id: null, name: '', month: null, day: null, year: null }); }
     function openEdit(c) {
         setFormError(null);
-        setForm({ mode: 'edit', holiday_id: c.holiday_id, name: c.name, month: String(c.month), day: String(c.day), year: c.year ? String(c.year) : '' });
+        setForm({ mode: 'edit', holiday_id: c.holiday_id, name: c.name, month: c.month, day: c.day, year: c.year ?? null });
     }
     function cancelForm() { setForm(null); setFormError(null); }
 
     async function saveForm() {
-        const month = parseInt(form.month, 10);
-        const day   = parseInt(form.day, 10);
+        // Already numbers or null — DateFields parses, so a blank box arrives as
+        // null and fails the range test below rather than as an unparsed string.
+        const { month, day } = form;
         if (!form.name.trim() || !(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) {
             setFormError(t('specialdates.form_error'));
             return;
@@ -78,7 +80,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
         const params = {
             name:  form.name.trim(),
             month, day,
-            year:  form.year ? parseInt(form.year, 10) : null,
+            year:  form.year ?? null,
         };
         try {
             const res = form.mode === 'edit'
@@ -121,14 +123,10 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                 </div>
                 <div className="field">
                     <label className="dim">{t('common.date')}</label>
-                    <div className="row wrap">
-                        <input className="name-edit" type="number" min="1" max="12" style={{ width: 70 }} placeholder="MM"
-                            value={form.month} onChange={e => setFormField({ month: e.target.value })} />
-                        <input className="name-edit" type="number" min="1" max="31" style={{ width: 70 }} placeholder="DD"
-                            value={form.day} onChange={e => setFormField({ day: e.target.value })} />
-                        <input className="name-edit" type="number" style={{ width: 90 }} placeholder={t('specialdates.year')}
-                            value={form.year} onChange={e => setFormField({ year: e.target.value })} />
-                    </div>
+                    <DateFields
+                        month={form.month} day={form.day} year={form.year}
+                        yearPlaceholder={t('specialdates.year')}
+                        onChange={(field, value) => setFormField({ [field]: value })} />
                     <p className="font-sm dim mt-xs">{t('specialdates.year_hint')}</p>
                 </div>
                 {formError && <p className="status-error">{formError}</p>}
