@@ -1,32 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (C) 2026 Larry Steere */
 
-.iconBtn {
-    background: none;
-    border: none;
-    cursor: pointer;
-    color: var(--text-muted);
-    padding: var(--space-xs) var(--space-xs);
-    display: flex;
-    align-items: center;
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-lg);
-    line-height: 1;
-    flex-shrink: 0;
-}
-
-.iconBtn:hover:not(:disabled) {
-    color: var(--text);
-    background: var(--surface2);
-}
-
-/* Same treatment .btn:disabled gives every other button in the app. */
-.iconBtn:disabled {
-    color: var(--text-muted);
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-
 /* Location Row */
 .locationRow {
     display: flex;
@@ -179,14 +153,6 @@
        wrap only ran full width from line THREE — i.e. almost never. 1.4 gives
        ~19px, so the chain sits inside line one and line two gets the row. */
     line-height: 1.4;
-}
-/* Contains the floated icon chain, so a one-line row is still as tall as its
-   icons and the next row's border sits below them. Same job .card-flow-text
-   does for a card's corner cluster. */
-.eventAttr::after {
-    content: '';
-    display: block;
-    clear: both;
 }
 
 /* ★ FLOATED, NOT A RIGID COLUMN. The chain can run to five glyphs, and as an

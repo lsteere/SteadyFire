@@ -131,7 +131,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                 </ServiceArtwork>
             </div>
 
-            <div className="card-flow-text">
+            <div className="card-flow-text clearfix">
 
                 {/* Corner cluster — badges + favorite/drag, floated top-right so
                     the text below wraps around it. Badges live here, inline with

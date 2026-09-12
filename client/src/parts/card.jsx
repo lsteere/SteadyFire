@@ -45,7 +45,7 @@ export default function Card({
     return (
         <Root className={`card-flow${className ? ' ' + className : ''}`} {...rootProps}>
             {status}
-            <div className="card-flow-text">
+            <div className="card-flow-text clearfix">
                 {/* Floated FIRST — a float only affects the content after it. */}
                 {actions != null && (
                     <div className="card-flow-actions"

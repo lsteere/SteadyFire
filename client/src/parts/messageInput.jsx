@@ -112,7 +112,7 @@ export default function MessageInput({ value = '', onChange, placeholder, rows =
     }
 
     return (
-        <div className={`message-input${className ? ' ' + className : ''}`}>
+        <div className={`message-input clearfix${className ? ' ' + className : ''}`}>
             {!value && <span className="message-input-placeholder" aria-hidden="true">{placeholder}</span>}
             {/* Floated ahead of the editable so the text below wraps around it. */}
             <button

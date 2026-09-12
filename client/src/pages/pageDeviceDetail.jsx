@@ -1203,20 +1203,22 @@ export default function ServiceDetailPage({
                             timer stays cancellable from the Active Timers card below. */}
                         {!isGroup && targetClusterCid && canRun(user, COMMANDS.TIMER_SET) && (
                             <button
-                                className={styles.iconBtn}
+                                className="btn btn-icon"
                                 disabled={!online}
                                 title={t('detail.timer')}
-                                style={{ color: adhocTimer ? 'var(--accent)' : undefined, background: 'transparent', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' }}
                                 onClick={() => { setTimerError(null); setTimerPanelOpen(true); }}
                             >
-                                <TimerIcon />
+                                {/* The accent is a TONE, not a colour on the button: .icon
+                                    resolves its own colour from --icon-color, so a parent
+                                    `color` never reaches the glyph — which is why a running
+                                    timer used to look exactly like an idle one. */}
+                                <TimerIcon tone={adhocTimer ? 'accent' : undefined} />
                             </button>
                         )}
                         {!isGroup && online && primaryOnOff && (
                             <button
-                                className={styles.iconBtn}
+                                className="btn btn-icon"
                                 title={isOn ? t('device.turn_off') : t('device.turn_on')}
-                                style={{ background: 'transparent' }}
                                 onClick={() => send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: primaryOnOff.cluster_cid, command: 'Toggle' }).catch(() => {})}
                             >
                                 <PowerIcon tone={isOn ? 'accent-amber' : undefined} />

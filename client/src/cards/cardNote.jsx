@@ -135,7 +135,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
                 <button className="btn-bare shrink-0" onClick={onToggle} title={item.done ? 'Mark undone' : 'Mark done'}>
                     {item.done ? <CircleCheckIcon /> : <CircleIcon />}
                 </button>
-                <div className="card-flow-text">
+                <div className="card-flow-text clearfix">
                     {!item.text && <span className={styles.todoPlaceholder} aria-hidden="true">List item…</span>}
                     {/* Flag · star · drag, floated to the top-right so the editable text
                         below wraps around them (drag sits rightmost). These live OUTSIDE

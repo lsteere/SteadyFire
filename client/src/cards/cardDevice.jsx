@@ -308,7 +308,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                      className="card-header--sticky card-flow card-flow--device"
                      style={{ cursor: onControl ? 'pointer' : 'default' }}
                      onClick={cardActivate(onControl ? e => { e.stopPropagation(); onControl(); } : null)}>
-                    <div className="card-flow-text">
+                    <div className="card-flow-text clearfix">
                         {/* Badges sit on the header's top row, inline with the favorite,
                             so a wrapping device title can't drag them onto a second line. */}
                         {((isMemberContainer && onToggleFavorite) || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.battery != null)) && (

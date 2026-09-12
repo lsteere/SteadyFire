@@ -554,6 +554,17 @@
    inherits by accident. */
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Contain a floated child, so a box whose text is shorter than the thing
+   floated beside it is still as tall as that thing. Three layouts float a
+   corner cluster or a trailing button into their text — a card's badge row, the
+   message field's send button, an event row's icon chain — and each had written
+   this out. Wear it beside the class that does the floating. */
+.clearfix::after {
+    content: '';
+    display: block;
+    clear: both;
+}
+
 /* ============================================================
    SPACING UTILITIES
    Margin/padding on the --space-* scale — use instead of inline
@@ -2166,17 +2177,12 @@ header h1 {
    what it is given, which lets a .card-header--sticky row (which uses this class
    on its own, with no icon column) keep the width:auto its pinned state needs.
    position:relative makes it the containing block for the pegged power button;
-   the ::after clear makes it contain the float, so a one-line card is still as
-   tall as its badge row. */
+   the .clearfix it is worn with contains the float, so a one-line card is still
+   as tall as its badge row. */
 .card-flow-text {
     position: relative;
     flex: 1;
     min-width: 0;
-}
-.card-flow-text::after {
-    content: '';
-    display: block;
-    clear: both;
 }
 
 /* Badges / favorite / drag — the top-right corner cluster the text wraps
@@ -2925,13 +2931,6 @@ textarea:focus { border-color: var(--accent); }
 .message-input {
     position: relative;
     cursor: text;
-}
-/* Contain the floated button so the box grows to include it even when the
-   text is shorter than the button is tall. */
-.message-input::after {
-    content: '';
-    display: block;
-    clear: both;
 }
 
 /* Placeholder over the empty editable (contentEditable has no native one).

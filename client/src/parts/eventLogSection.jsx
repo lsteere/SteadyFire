@@ -241,7 +241,7 @@ function EventRow({ timeStr, service, icons, children }) {
     if (!service) {
         return (
             <div className={styles.eventRow}>
-                <span className={styles.eventAttr}>
+                <span className={`${styles.eventAttr} clearfix`}>
                     {icons}
                     <span className={styles.eventTime}>{timeStr}</span>
                     {children}
@@ -256,7 +256,7 @@ function EventRow({ timeStr, service, icons, children }) {
                 <span className={styles.eventService}>{service}</span>
             </div>
             <div className={styles.eventBody}>
-                <span className={styles.eventAttr}>
+                <span className={`${styles.eventAttr} clearfix`}>
                     {icons}
                     {children}
                 </span>
