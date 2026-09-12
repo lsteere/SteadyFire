@@ -212,7 +212,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
             }>
             <main className="card-grid">
                 {loadError && <p className="status-error">{t('securitypolicy.load_failed')}</p>}
-                {!loaded && !loadError && <p className="status-loading">Loading…</p>}
+                {!loaded && !loadError && <p className="status-loading">{t('common.loading')}</p>}
 
                 {loaded && <>
                     {/* ── Roles ── */}

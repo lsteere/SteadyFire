@@ -343,8 +343,8 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                             <div className="row gap-md">
                                 <span className="font-md col gap-xs flex-1 dim">
                                     {envFlags.wifi_credentials_set ? (<>
-                                        {envFlags.wifi_ssid && <span>SSID: <strong>{envFlags.wifi_ssid}</strong></span>}
-                                        <span>PWD: ●●●●●●●●</span>
+                                        {envFlags.wifi_ssid && <span>{t('matter.ssid_prefix')} <strong>{envFlags.wifi_ssid}</strong></span>}
+                                        <span>{t('matter.password_masked')}</span>
                                     </>) : t('matter.not_set')}
                                 </span>
                                 <button

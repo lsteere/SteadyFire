@@ -614,11 +614,11 @@ export default function DeviceControlPage({ open, node_cid, endpoint_cid, connec
             )}
 
             <main className="card-grid">
-                {loading && <p className="status-loading">Loading…</p>}
+                {loading && <p className="status-loading">{t('common.loading')}</p>}
                 {error   && <p className="status-error">Failed to load: {error}</p>}
 
                 {controlData && !loading && controlData.services.length === 0 && (
-                    <p className="status-loading">No controls available for this device.</p>
+                    <p className="status-loading">{t('devicecontrol.no_controls')}</p>
                 )}
 
                 {controlData && !loading && controlData.services.map(svc => (

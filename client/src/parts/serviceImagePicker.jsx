@@ -12,15 +12,17 @@ import { useState, useEffect } from 'react';
 import { getServiceImageChoices } from '../utils/Icons.jsx';
 import BottomSheet from './bottomSheet.jsx';
 import styles from './serviceImagePicker.module.css';
+import { useT } from '../context/I18nContext.jsx';
 
 export default function ServiceImagePicker({
     open,
     currentImage,
     defaultImage = null,
-    defaultLabel = 'Default',
+    defaultLabel = null,
     onSelect,
     onClose,
 }) {
+    const { t } = useT();
     const [choices, setChoices] = useState([]);
 
     useEffect(() => {
@@ -43,7 +45,7 @@ export default function ServiceImagePicker({
     const defaultChoice = defaultImage ? choices.find(c => c.name === defaultImage) : null;
 
     return (
-        <BottomSheet open={open} onClose={onClose} title="Service Image">
+        <BottomSheet open={open} onClose={onClose} title={t('serviceimage.title')}>
             <div className={styles.container}>
                 {/* Default option — clears the override. Its label names what
                     the default IS at this level (a device type's image, or a
@@ -54,20 +56,20 @@ export default function ServiceImagePicker({
                     className={`${styles.row} ${!currentImage ? styles.selected : ''}`}
                     onClick={handleClear}
                 >
-                    <div className={styles.rowLabel}>{defaultLabel}</div>
+                    <div className={styles.rowLabel}>{defaultLabel ?? t('serviceimage.default')}</div>
                     {defaultChoice && (
                         <div className="row">
                             <img
                                 src={defaultChoice.coldUrl}
-                                alt={`${defaultChoice.name} (cold)`}
+                                alt={t('serviceimage.alt_cold', { name: defaultChoice.name })}
                                 className={styles.previewImg}
-                                title="Cold variant"
+                                title={t('serviceimage.cold')}
                             />
                             <img
                                 src={defaultChoice.hotUrl}
-                                alt={`${defaultChoice.name} (hot)`}
+                                alt={t('serviceimage.alt_hot', { name: defaultChoice.name })}
                                 className={styles.previewImg}
-                                title="Hot variant"
+                                title={t('serviceimage.hot')}
                             />
                         </div>
                     )}
@@ -87,15 +89,15 @@ export default function ServiceImagePicker({
                             <div className="row">
                                 <img
                                     src={img.coldUrl}
-                                    alt={`${img.name} (cold)`}
+                                    alt={t('serviceimage.alt_cold', { name: img.name })}
                                     className={styles.previewImg}
-                                    title="Cold variant"
+                                    title={t('serviceimage.cold')}
                                 />
                                 <img
                                     src={img.hotUrl}
-                                    alt={`${img.name} (hot)`}
+                                    alt={t('serviceimage.alt_hot', { name: img.name })}
                                     className={styles.previewImg}
-                                    title="Hot variant"
+                                    title={t('serviceimage.hot')}
                                 />
                             </div>
                             {isSelected && <span className={styles.check}>✓</span>}

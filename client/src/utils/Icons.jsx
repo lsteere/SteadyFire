@@ -81,6 +81,8 @@
 //                    e.g. the Server Config subsystem-status row.
 // Only the service/device-type artwork (getServiceIcon / getEndpointIcon) sits
 // outside this set — those are photographic-style images, not UI glyphs.
+import { useT } from '../context/I18nContext.jsx';
+
 export const ICON_SIZE_XS = 10;
 export const ICON_SIZE    = 23;
 export const ICON_SIZE_SM = 18;
@@ -391,12 +393,13 @@ export const ModeIcon             = (props) => <Glyph d={_d('shieldCheck')} {...
 // Renders nothing when onToggle is not provided.
 // Filled heart uses the amber accent tone; empty heart uses the icon default.
 export function FavoriteButton({ cid, favorites, onToggle }) {
+    const { t } = useT();
     if (!onToggle) return null;
     const isFav = favorites?.has(cid);
     return (
         <button
             className="btn btn-icon"
-            title={isFav ? 'Remove from Favourites' : 'Add to Favourites'}
+            title={isFav ? t('common.remove_favorite') : t('common.add_favorite')}
             onClick={e => { e.stopPropagation(); onToggle(cid); }}
         >
             {isFav

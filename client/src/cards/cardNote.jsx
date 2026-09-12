@@ -132,11 +132,12 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
             >
                 {/* btn-bare, not btn-icon: .btn's align-self:center would drop the
                     box to the middle of a wrapped item instead of its first line. */}
-                <button className="btn-bare shrink-0" onClick={onToggle} title={item.done ? 'Mark undone' : 'Mark done'}>
+                <button className="btn-bare shrink-0" onClick={onToggle}
+                        title={item.done ? t('notes.todo_mark_undone') : t('notes.todo_mark_done')}>
                     {item.done ? <CircleCheckIcon /> : <CircleIcon />}
                 </button>
                 <div className="card-flow-text clearfix">
-                    {!item.text && <span className={styles.todoPlaceholder} aria-hidden="true">List item…</span>}
+                    {!item.text && <span className={styles.todoPlaceholder} aria-hidden="true">{t('notes.todo_placeholder')}</span>}
                     {/* Flag · star · drag, floated to the top-right so the editable text
                         below wraps around them (drag sits rightmost). These live OUTSIDE
                         the contentEditable: with no non-editable node inside the editable,
@@ -198,7 +199,12 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
             </div>
             {item.conflict ? (
                 <div className={styles.itemConflict}>
-                    ⚠ Conflict{item.conflict_group ? ` #${item.conflict_group}` : ''} — this copy {item.editor_name ? `by ${item.editor_name}` : 'edited by someone'}. Keep one, delete the other.
+                    {t('notes.conflict', {
+                        group: item.conflict_group ? ` #${item.conflict_group}` : '',
+                        who:   item.editor_name
+                            ? t('notes.conflict_by', { name: item.editor_name })
+                            : t('notes.conflict_anon'),
+                    })}
                 </div>
             ) : null}
         </div>

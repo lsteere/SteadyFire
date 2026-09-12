@@ -812,7 +812,7 @@ export default function ServiceDetailPage({
                 onClose={onClose}
             />
 
-            {loading && <p className="status-loading">Loading…</p>}
+            {loading && <p className="status-loading">{t('common.loading')}</p>}
             {error   && <p className="status-error">Failed to load: {error}</p>}
 
             {device && !loading && <>

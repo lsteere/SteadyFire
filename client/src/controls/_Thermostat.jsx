@@ -14,6 +14,7 @@
 // Overlay positions are expressed as percentages of the SVG viewBox.
 
 import { useUser }                          from '../context/UserContext.js';
+import { useT }                             from '../context/I18nContext.jsx';
 import { formatAttributeValue } from '../utils/display.js';
 import { ServiceImage, CARD_ICON_HEIGHT }   from '../parts/deviceComponents.jsx';
 import { COMMANDS }                         from '../../../shared/Shared.js';
@@ -32,9 +33,11 @@ const SVG_H = 200;
 
 // Attribute value overlays — x/y are SVG coordinates (viewBox 260×200)
 const OVERLAYS = [
-    { system_name: 'LocalTemperature',        x: 135, y: 129, fontSize: '2.5rem',  color: 'var(--palette-artwork-ink)',   label: 'Current Temp' },
-    { system_name: 'OccupiedHeatingSetpoint', x: 92,  y: 48,  fontSize: '1.50rem', color: 'var(--setpoint-heat)',  label: 'Heat To'      },
-    { system_name: 'OccupiedCoolingSetpoint', x: 174, y: 48,  fontSize: '1.50rem', color: 'var(--setpoint-cool)', label: 'Cool To'      },
+    // label_key, not a label: this list is module-level, where t() cannot be
+    // called. The component resolves it at render.
+    { system_name: 'LocalTemperature',        x: 135, y: 129, fontSize: '2.5rem',  color: 'var(--palette-artwork-ink)',   label_key: 'thermostat.current_temp' },
+    { system_name: 'OccupiedHeatingSetpoint', x: 92,  y: 48,  fontSize: '1.50rem', color: 'var(--setpoint-heat)',  label_key: 'thermostat.heat_to'      },
+    { system_name: 'OccupiedCoolingSetpoint', x: 174, y: 48,  fontSize: '1.50rem', color: 'var(--setpoint-cool)', label_key: 'thermostat.cool_to'      },
 ];
 
 // Up/down arrow button pairs — x/y are the centre point between the two arrows
@@ -45,6 +48,7 @@ const SETPOINT_CONTROLS = [
 
 export default function ThermostatControl({ service, online, variant = 'detail', iconHeight, send }) {
     const { settings } = useUser();
+    const { t } = useT();
 
     const isDetail = variant !== 'card';
     const attrs    = service.primary_attrs ?? [];
@@ -134,7 +138,7 @@ export default function ThermostatControl({ service, online, variant = 'detail',
                 <ServiceImage svc={service} online={online} width={width} height={height} />
 
                 {/* ── Attribute value overlays ── */}
-                {OVERLAYS.map(({ system_name, x, y, fontSize, color, label }) => {
+                {OVERLAYS.map(({ system_name, x, y, fontSize, color, label_key }) => {
                     const attr = attrs.find(a => a.system_name === system_name);
                     if (!attr || attr.value == null) return null;
                     const display = formatAttributeValue(attr.value, attr.type, settings, attr.precision)
@@ -162,7 +166,7 @@ export default function ThermostatControl({ service, online, variant = 'detail',
                             </span>
                             {isDetail && (
                                 <span style={{ color, fontSize: '0.65rem', fontWeight: 400 }}>
-                                    {label}
+                                    {t(label_key)}
                                 </span>
                             )}
                         </div>
