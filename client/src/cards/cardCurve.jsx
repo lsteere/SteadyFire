@@ -6,7 +6,7 @@
 // ============================================================================
 // Curve summary card for the curves library list. Tapping it opens the
 // full-screen editor (pageCurveEdit.jsx) via onOpenEdit; the card renders the
-// row summary plus the duplicate affordance. Built on <EditableCard> (swipe-to-
+// description plus the duplicate affordance. Built on <EditableCard> (swipe-to-
 // delete + card menu + duplicate-confirm), mirroring cardScheduleAllow. A curve has
 // no enable/disable state and nothing to "run".
 //
@@ -20,14 +20,11 @@
 import { COMMANDS } from '../../../shared/Shared.js';
 import EditableCard from '../parts/editableCard.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import { useUser } from '../context/UserContext.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import ReasonLine from '../parts/reasonLine.jsx';
-import { specLabel } from '../parts/timeSpec.js';
 
 export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true }) {
     const { t } = useT();
-    const { settings } = useUser();
     const severity = useSeverity();
 
     // A curve has no devices and runs no routines, so the rule needs neither —
@@ -36,12 +33,6 @@ export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplica
     const { reasonKey, reasonVars } = curve.curve_cid
         ? severity.forRecord({ ...curve, row_count: (curve.rows || []).length }, [], [])
         : { reasonKey: null, reasonVars: {} };
-
-    function summarize() {
-        const rows = curve.rows || [];
-        if (!rows.length) return t('curves.empty');
-        return rows.map(r => `${specLabel(r.from, settings, t)} → ${r.value}%`).join(' · ');
-    }
 
     async function duplicate() {
         const { curve: created } = await send(COMMANDS.CURVE_CREATE, {
@@ -64,21 +55,35 @@ export default function CardCurve({ curve, send, onOpenEdit, onDelete, onDuplica
             showMenu={showMenu}
             swipe={swipe}
         >
-            {showMenu && <div className="font-sm dim">{summarize()}</div>}
             {/* A curve whose sun-based points cannot be placed on the clock is
                 the one failure with no other symptom: evaluateCurveRows drops
                 the point and returns a value from the rows that DID resolve, so
                 the light simply sits at the wrong level and nothing looks
                 wrong. The sentence is a link to the setting that fixes it. */}
             <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
-            {/* Same block, same classes as the Allow card: a curve describes
-                itself now (AutoName), and a description written for a record
-                that never shows it is a description nobody reads. */}
-            {curve.description && (
-                <div className="item-desc">
-                    <span className="font-sm dim">{curve.description}</span>
-                </div>
-            )}
+            {/* ★★ THE POINTS ARE THE DESCRIPTION'S JOB, and this card once drew
+                them a second time on the count line above — the line the watch,
+                routine and Allow cards fill with "(3 actions) (1 watch)". A
+                curve's count is its point list, so counting them and then
+                listing them said the same thing twice in two vocabularies
+                ("10:30 AM → 100%" over "100% at 10:30"). AutoName._deriveCurve
+                is now the only speller; read its ⚠ about the stored clock
+                before putting a live-formatted list back here.
+
+                An EMPTY curve is the one thing the description cannot say — it
+                derives to null, by the rule that a description the server
+                cannot write is better left blank — so the card says it. A blank
+                description with points is a person having cleared the box, and
+                is left blank on purpose. */}
+            {curve.description
+                ? (
+                    <div className="item-desc">
+                        <span className="font-sm dim">{curve.description}</span>
+                    </div>
+                )
+                : !(curve.rows || []).length && (
+                    <div className="font-sm dim">{t('curves.empty')}</div>
+                )}
         </EditableCard>
     );
 }

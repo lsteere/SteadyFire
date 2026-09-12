@@ -40,6 +40,7 @@ import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
 import { PARAM_MARK, marksTarget, referenceValue, routineDisplayName } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS }              from '../../../shared/Notify.js';
+import { withOffset }                   from '../../../shared/TimeSpec.js';
 
 // What a name says when the thing it describes has been deleted. The record is
 // flagged dangling too (CID_REFERENCES), so this is the wording that flag reads
@@ -803,14 +804,30 @@ export class AutoName {
     //
     // ★★ THE CURVE DERIVER IS BACK BY USER DECISION (2026-09-04), reversing
     // migration 2083 — which had removed it on the grounds that a curve is
-    // nothing but its points and cardCurve already draws every one of them
-    // through specLabel, live and in the reader's own clock format. That
-    // observation still holds; what changed is that it argued against the wrong
-    // thing. The derived sentence is an OFFER, not an imposition: the Auto
-    // toggle beside the field is what puts the marker there, and anyone who
-    // wants the box for what the points cannot say — "Kitchen counters, bright
-    // for cooking" — types in it and keeps it. Do not re-remove this on 2083's
-    // reasoning alone; that reasoning was heard and answered.
+    // nothing but its points and cardCurve already drew every one of them
+    // through specLabel, live and in the reader's own clock format. The
+    // derived sentence is an OFFER, not an imposition: the Auto toggle beside
+    // the field is what puts the marker there, and anyone who wants the box for
+    // what the points cannot say — "Kitchen counters, bright for cooking" —
+    // types in it and keeps it.
+    //
+    // ★★ AND IT IS NO LONGER MERELY AN OFFER (2026-09-12). cardCurve's own
+    // point list is GONE: it was the one card in the set whose top line carried
+    // the DETAIL rather than a count (the watch, routine and Allow cards all
+    // say "(3 actions) (1 watch)" there), so an auto-described curve stated its
+    // points twice, in two different vocabularies. The description is now the
+    // only place a curve's points appear on a card, which makes this deriver
+    // load-bearing — re-remove it and the card goes blank below the name.
+    // Do not re-remove this on 2083's reasoning; that reasoning was heard,
+    // answered, and has now had its premise taken away.
+    //
+    // ⚠ THE ACCEPTED COST IS THE CLOCK. One stored string serves every reader,
+    // so the times here are the stored 24h ones while `time_format` stays
+    // per-user — measured on this house: three accounts on 12h, one on 24h, and
+    // at least one of them reads a clock that is not theirs. A curve is the only
+    // record whose derived description is pure machine data (times and levels);
+    // a watch's is words, which have no per-user format. Weighed and taken in
+    // exchange for the card saying one thing once.
     //
     // Neither quotes another record's name, with one exception — a holiday
     // segment names its holiday — so nothing outside the record itself can make
@@ -825,7 +842,7 @@ export class AutoName {
         };
     }
 
-    /** "Every day, 00:00 to 12:00; Weekdays, sunset−30m to 23:00" */
+    /** "Every day, 00:00 to 12:00; Weekdays, Sunset −30m to 23:00" */
     async _deriveScheduleAllow(schedule_allow_cid) {
         const schedule = await this.App.ScheduleAllow?.getById?.(schedule_allow_cid);
         // Held segments are left out: the description says what the schedule
@@ -849,7 +866,7 @@ export class AutoName {
         };
     }
 
-    /** "0% at sunrise+15m, 100% at 10:30, 50% at sunset" */
+    /** "Sunrise +15m → 0%, 10:30 → 100%, Sunset → 50%" */
     async _deriveCurve(curve_cid) {
         // The in-memory map, not the row: Curve holds the parsed rows and is the
         // authority the follower reads, so describing from anywhere else would
@@ -858,12 +875,20 @@ export class AutoName {
         const rows  = curve?.rows ?? [];
         if (rows.length === 0) return { description: null };
 
+        // TIME first, then the level it goes to — the way every other surface
+        // that draws a curve point says it (curveEditor's rows, the chart's
+        // x-axis), and the way the point is ordered. "100% at 10:30" inverts
+        // the key the rows are sorted by and reads backwards beside them.
         const words = rows.map(r =>
-            `${_curveValueWords(r.value, curve.value_type)} at ${_specWords(r.from) ?? '?'}`);
+            `${_specWords(r.from) ?? '?'} → ${_curveValueWords(r.value, curve.value_type)}`);
 
         // A curve is a handful of points, but nothing stops it being thirty, and
         // a description is read in a card-width line. Past a few, the shape is
         // the first ones plus how many more there are.
+        //
+        // Joined with ", " and NOT with " · ": `·` is AUTO_NAME_PREFIX, the
+        // cards print a description with its marker still on, and a dot
+        // separator would make the flag indistinguishable from a delimiter.
         return {
             description: words.length > _CURVE_POINTS_SHOWN
                 ? `${words.slice(0, _CURVE_POINTS_SHOWN).join(', ')}, +${words.length - _CURVE_POINTS_SHOWN} more`
@@ -894,7 +919,7 @@ const _MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
                      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
- * One time anchor as text: "20:00", "sunrise", "sunset−30m".
+ * One time anchor as text: "20:00", "Sunset", "Sunset −30m".
  *
  * The same three shapes serve an Allow segment's ends and a curve point's start
  * — they are one spec kind stored in two tables — so one reader describes both.
@@ -907,11 +932,15 @@ function _specWords(spec) {
     if (spec.type === 'fixed') return spec.time ?? null;
     if (spec.type !== 'sunrise' && spec.type !== 'sunset') return null;
 
-    const offset = Number(spec.offset_minutes ?? 0);
-    if (!offset) return spec.type;
-    // A true minus sign, matching the way an offset is shown in the editor —
-    // "sunset-30m" reads as a hyphenated word.
-    return `${spec.type}${offset > 0 ? '+' : '−'}${Math.abs(offset)}m`;
+    // ★ CAPITALIZED, and the shape comes from shared/TimeSpec — because the
+    // editor one screen away prints the same anchor through specLabel, off the
+    // `timespec.sunrise` / `timespec.sunset` labels, which are capitalized for
+    // the picker they also fill. This used to read `sunset−30m` against the
+    // editor's `Sunset −30m`: the same point, spelled two ways, one line apart.
+    // Mid-sentence in an Allow description ("00:00 to Sunset −30m") that
+    // capital is the deliberate price of agreeing with what the user just
+    // picked; the Allow editor's own frame summary says it the same way.
+    return withOffset(spec.type === 'sunrise' ? 'Sunrise' : 'Sunset', spec.offset_minutes);
 }
 
 /** A day-of-week bitmask as words: "Every day", "Weekdays", "Mon, Wed, Fri". */
@@ -960,7 +989,7 @@ function _segmentWords(seg) {
     // an all-day segment describes itself as the whole day rather than as blank.
     const from = _specWords(seg.start_spec) ?? '00:00';
     const to   = _specWords(seg.end_spec)   ?? '24:00';
-    // "to" rather than a dash: an end can be "sunset−30m", and a dash between
+    // "to" rather than a dash: an end can be "Sunset −30m", and a dash between
     // two anchors that already carry signs is unreadable.
     return `${when}, ${from} to ${to}`;
 }

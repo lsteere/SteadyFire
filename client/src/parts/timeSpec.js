@@ -15,7 +15,7 @@
 // ============================================================================
 
 import { formatClock } from '../utils/display.js';
-import { normalizeSpec } from '../../../shared/TimeSpec.js';
+import { normalizeSpec, withOffset } from '../../../shared/TimeSpec.js';
 
 // The SHAPE rules live in shared/TimeSpec.js — the server resolves specs and the
 // broken-record rule asks about them, so a second definition here would be a
@@ -67,10 +67,7 @@ export function specLabel(spec, settings, t) {
     spec = normalizeSpec(spec);
     if (!spec) return '';
     if (spec.type === 'fixed') return spec.time ? formatClock(spec.time, settings) : '';
-    const base = t ? t('timespec.' + spec.type) : spec.type;
-    const off = spec.offset_minutes ?? 0;
-    if (off === 0) return base;
-    return `${base} ${off > 0 ? '+' : '−'}${Math.abs(off)}m`;
+    return withOffset(t ? t('timespec.' + spec.type) : spec.type, spec.offset_minutes);
 }
 
 // One-line summary shown on the collapsed field button.
@@ -81,9 +78,15 @@ export function specLabel(spec, settings, t) {
  * words have to survive whichever surface asks for them.
  */
 export function specSummary(value, settings, allowNone, t) {
+    // The two cases a LABEL has no answer for, and they are the whole reason
+    // this function exists: nothing chosen yet, which reads differently
+    // depending on whether "any time" is allowed. Everything past them is a
+    // spec with something to say, which specLabel already says.
+    //
+    // ⚠ `value` is NOT normalized here, deliberately — a legacy bare "HH:MM"
+    // has no `.type` and must keep reading as "not set on this field", which is
+    // what the collapsed button has always shown for one.
     if (!value || !value.type) return allowNone ? t('timespec.any_time') : t('timespec.set_time');
-    if (value.type === 'fixed') return value.time ? formatClock(value.time, settings) : t('timespec.set_time');
-    const off  = value.offset_minutes ?? 0;
-    const base = value.type === 'sunrise' ? t('timespec.sunrise') : t('timespec.sunset');
-    return off === 0 ? base : `${base} ${off > 0 ? '+' : '−'}${Math.abs(off)}m`;
+    if (value.type === 'fixed' && !value.time) return t('timespec.set_time');
+    return specLabel(value, settings, t);
 }

@@ -19,8 +19,15 @@
 // in two of those files before this one existed.
 //
 // Only the rules that BOTH sides need are here. Display and ordering stay in
-// client/src/parts/_timeSpec.js, which is where the words and the widget
-// live; nothing on the server formats a spec for a human.
+// client/src/parts/_timeSpec.js, which is where the words and the widget live.
+//
+// ⚠ BOTH SIDES DO FORMAT A SPEC FOR A HUMAN, and this file used to say only the
+// client did. The server writes derived descriptions (AutoName's Allow and
+// curve derivers), in English and on the stored 24h clock, because a stored
+// string serves every reader at once; the client renders the same spec in the
+// reader's own language and time_format. Those are different jobs and stay
+// apart — but the SHAPE of the offset is one rule, and it drifted into three
+// spellings before withOffset() below existed.
 // ============================================================================
 
 /**
@@ -98,4 +105,26 @@ export function parseSpec(raw) {
     // A bare clock string is a spec in its own right, not JSON.
     if (/^\d{1,2}:\d{2}$/.test(raw)) return { type: 'fixed', time: raw };
     try { return JSON.parse(raw); } catch { return null; }
+}
+
+/**
+ * A sun word with its offset: "Sunset −30m", "sunrise +15m", or the bare word
+ * when the offset is zero.
+ *
+ * ★ The CALLER supplies the word, because that is the half that legitimately
+ * differs — the client passes a translated, capitalized label, the server
+ * passes plain English it is about to store. What must NOT differ is the rest:
+ * a space before the sign, a true minus (U+2212) rather than a hyphen, and the
+ * "m". Three callers each wrote that themselves, and the server's copy had no
+ * space, so one curve read "Sunrise +15m → 0%" in its editor and
+ * "sunrise+15m → 0%" on its card.
+ *
+ * @param {string} base            — the already-chosen word ("Sunset")
+ * @param {?number} offset_minutes — signed minutes; 0/absent returns `base`
+ */
+export function withOffset(base, offset_minutes) {
+    const off = Number(offset_minutes ?? 0);
+    if (!off) return base;
+    // A true minus sign, not a hyphen: "sunset-30m" reads as a hyphenated word.
+    return `${base} ${off > 0 ? '+' : '−'}${Math.abs(off)}m`;
 }
