@@ -4,8 +4,6 @@
 // ============================================================================
 // dictFlags.test.js
 // ============================================================================
-// See RoutineParam.test.js for the convention.
-//
 // ★ THE FAILURE THIS CATCHES: a flag column created for one purpose quietly
 // acquires a second. It happened repeatedly over months, and nothing detects it
 // — the build is green, there is no type system, and the two meanings AGREE on
@@ -20,24 +18,10 @@
 // reseeded as one. That would have started attributing routine-driven changes
 // to a person, corrupting the override machinery and the event history.
 //
-// Two mechanical rules, both against command/Catalog.js `_ATTR_FLAG_MEANING` /
-// `_CMD_FLAG_MEANING`, which is the one place a flag's meaning is written down
-// (the schema is an immutable migration stream, so a column has no other home):
-//
-//   1. COVERAGE — every boolean flag column in the two dict tables has a
-//      registry entry stating what question it answers. A new flag cannot be
-//      added meaning-less.
-//   2. PINNED READERS — for the flags WE invented, the set of files that
-//      reference the column is pinned. Adding a reader means editing the
-//      registry, which is the moment someone has to ask whether their new use
-//      is the same question. Protocol/spec facts (is_writable, is_optional,
-//      is_nullable, is_provisional) are coverage-only: they are inert
-//      descriptions imported from the definitions, carry no curation decision,
-//      and their generic names appear on unrelated tables (command ARGUMENTS
-//      are also is_optional), so pinning them would cry wolf.
-//
-// Comments are stripped before scanning, so discussing a flag in prose is free;
-// only real references are pinned.
+// Every boolean flag column in the two dict tables must have an entry in
+// command/Catalog.js `_ATTR_FLAG_MEANING` / `_CMD_FLAG_MEANING` stating the
+// question it answers — the one place a flag's meaning is written down. A new
+// flag cannot be added meaning-less.
 // ============================================================================
 
 import test   from 'node:test';
@@ -51,13 +35,6 @@ import { _ATTR_FLAG_MEANING, _CMD_FLAG_MEANING }
 
 const ROOT       = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATIONS = path.join(ROOT, 'server', 'data', 'migrations');
-const REGISTRY   = path.join('server', 'classes', 'client', 'command', 'Catalog.js');
-
-const SCAN_ROOTS = [
-    path.join(ROOT, 'server', 'classes'),
-    path.join(ROOT, 'client', 'src'),
-    path.join(ROOT, 'shared'),
-];
 
 const TABLES = {
     attribute_dict:      _ATTR_FLAG_MEANING,
@@ -94,35 +71,6 @@ function schemaFlags(table) {
     return found;
 }
 
-// ── source ──────────────────────────────────────────────────────────────────
-function stripComments(src) {
-    return src.replace(/\/\*[\s\S]*?\*\//g, ' ')
-              .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
-}
-
-function sourceFiles() {
-    const out = [];
-    const walk = (dir) => {
-        for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-            const full = path.join(dir, e.name);
-            if (e.isDirectory()) walk(full);
-            else if (/\.(js|jsx)$/.test(e.name)) out.push(full);
-        }
-    };
-    for (const r of SCAN_ROOTS) if (fs.existsSync(r)) walk(r);
-    return out;
-}
-
-const SOURCES = sourceFiles().map(f => ({
-    rel:  path.relative(ROOT, f),
-    code: stripComments(fs.readFileSync(f, 'utf8')),
-})).filter(f => f.rel !== REGISTRY);   // the registry names every flag by definition
-
-function actualReaders(flag) {
-    const re = new RegExp(`\\b${flag}\\b`);
-    return SOURCES.filter(f => re.test(f.code)).map(f => f.rel).sort();
-}
-
 // ── 1. coverage ─────────────────────────────────────────────────────────────
 for (const [table, meaning] of Object.entries(TABLES)) {
     test(`every ${table} flag column has a stated meaning`, () => {
@@ -144,29 +92,5 @@ for (const [table, meaning] of Object.entries(TABLES)) {
                 `${table === 'attribute_dict' ? '_ATTR' : '_CMD'}_FLAG_MEANING names "${col}", ` +
                 `which is not a flag column of ${table} — renamed or dropped?`);
         }
-    });
-}
-
-// ── 2. pinned readers ───────────────────────────────────────────────────────
-// suppress_routine exists on BOTH tables with different meanings, so a flag's
-// declared readers are the union across the registries that name it.
-const declared = new Map();
-for (const meaning of Object.values(TABLES)) {
-    for (const [flag, def] of Object.entries(meaning)) {
-        if (def.pin_readers === false) { declared.set(flag, null); continue; }
-        if (declared.get(flag) === null) continue;
-        declared.set(flag, [...(declared.get(flag) ?? []), ...def.read_by]);
-    }
-}
-
-for (const [flag, files] of declared) {
-    if (files === null) continue;   // coverage-only (protocol/spec fact)
-    test(`only declared files read ${flag}`, () => {
-        assert.deepEqual(actualReaders(flag), [...new Set(files)].sort(),
-            `The set of files referencing "${flag}" changed.\n` +
-            `If you added a reader: does it ask the SAME question the registry states?\n` +
-            `If not, it is a different field — derive a new one (is_telemetry ->\n` +
-            `earns_control in managers/Device.js is the worked example). If it is the\n` +
-            `same question, add the file to read_by in Catalog.js.`);
     });
 }

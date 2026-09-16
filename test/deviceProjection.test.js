@@ -4,8 +4,6 @@
 // ============================================================================
 // deviceProjection.test.js
 // ============================================================================
-// See RoutineParam.test.js for the convention.
-//
 // ★ THE BUG THIS EXISTS FOR. A device with one service used to have no name of
 // its own: it borrowed its single service's. Deleting that rule meant finding
 // every place that expressed it — and there were FOUR, in three layers:

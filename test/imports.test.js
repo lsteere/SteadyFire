@@ -4,8 +4,6 @@
 // ============================================================================
 // imports.test.js
 // ============================================================================
-// See RoutineParam.test.js for the convention.
-//
 // ★ Moving logic out of a .jsx file into its testable .js sibling is a refactor
 // this codebase does deliberately and often (see the note at the bottom of
 // _scheduleDoRow.js). It has one silent failure: the symbol moves, the file that

@@ -4,8 +4,6 @@
 // ============================================================================
 // buttonHoverOrder.test.js
 // ============================================================================
-// See RoutineParam.test.js for the convention.
-//
 // ★ THE BUG THIS EXISTS FOR. `.btn-icon:hover` was declared AFTER
 // `.btn-primary:hover`. Both are one class plus one pseudo-class, so their
 // specificity is identical and source order alone decides — the generic grey

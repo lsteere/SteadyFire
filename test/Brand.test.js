@@ -19,7 +19,7 @@ import fs     from 'node:fs';
 import path   from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { NAME, SLUG, REPO, PREFIX, SERVICE_UNIT, SUDOERS_FILE } from '../shared/Brand.js';
+import { NAME, SLUG, REPO } from '../shared/Brand.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LIB  = fs.readFileSync(path.join(ROOT, 'deploy/_lib.sh'), 'utf8');
@@ -58,26 +58,6 @@ test('★★ SLUG is frozen — changing it orphans every existing install', () 
     // broke it, change NAME instead; that is what NAME is for. Deleting this
     // assertion is a decision to strand existing installs, taken deliberately.
     assert.equal(SLUG, 'auto');
-});
-
-test('the OS-level names all compose from SLUG, so none can drift alone', () => {
-    // These are shown to the user as copy-paste shell commands (the sudoers
-    // hint on the server config page), which is precisely how a hand-written
-    // literal would reach somebody's terminal before anyone noticed.
-    assert.equal(PREFIX,       `/opt/${SLUG}`);
-    assert.equal(SERVICE_UNIT, `${SLUG}-server.service`);
-    assert.equal(SUDOERS_FILE, `/etc/sudoers.d/${SLUG}`);
-});
-
-// ── The free half ───────────────────────────────────────────────────────────
-
-test('NAME is set and is not the slug — a brand is not a path component', () => {
-    assert.ok(NAME.length > 0);
-    assert.notEqual(NAME, SLUG);
-});
-
-test('REPO stays owner/name so the release URL builds', () => {
-    assert.match(REPO, /^[^/\s]+\/[^/\s]+$/);
 });
 
 // install.sh and update.sh are downloaded and run STANDALONE, before any

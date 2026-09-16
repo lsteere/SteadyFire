@@ -4,7 +4,7 @@
 // ============================================================================
 // swipeRowNesting.test.js
 // ============================================================================
-// See RoutineParam.test.js for the convention; this one reads source rather than
+// This one reads source rather than
 // importing it, like imports.test.js — useSwipeRow pulls in React and cannot
 // load under plain node, and the rule it needs enforced lives in .jsx anyway.
 //

@@ -298,7 +298,7 @@ plays × `SPEAKER_TONE_MS`. (It took migration 2018 to make the first of those
 true: the canonical field counted *plays* until then, so the adapter subtracted
 one at its own edge. `Repeat` now counts repeats exactly as YoLink's does — `0`
 sounds it once — which is both the honest reading of the word and the only one
-that gives "just once" a spelling. `test/YoLink.test.js` pins the direction.)
+that gives "just once" a spelling.)
 That estimate is deliberately generous and can never
 stick ON. Attributes marked `inferred` in a definition are skipped by
 `_emitState` and `readEndpointState`, so a device report carrying no such field
@@ -506,7 +506,7 @@ sounding would be worse off than sharing the generic one.
 **The word is display; `is_active` is not.** It is derived from `inbound_value`,
 never from `internal_value`, so renaming a state cannot change what the state
 means — which is what keeps a sounding speaker's own card lit. That is defect 4's
-failure shape, and `test/ValueResolver.test.js` now pins it.
+failure shape.
 
 **The confirmation path was traced first, and the gap was real** — not a hazard waiting
 for this migration but a live defect on the garage door and the valve.

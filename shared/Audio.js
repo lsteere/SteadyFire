@@ -247,8 +247,7 @@ export function loopCount(duration_ms, clip_ms) {
  * action, a group member, a service setting. Changing the arithmetic silently
  * re-points all of them at a speaker that may not be the one the user chose,
  * with nothing to detect it: every cid still parses, still resolves, and now
- * means something else. The golden values in Audio.test.js exist to make an
- * edit here fail loudly.
+ * means something else.
  *
  * ★ WHY A HASH RATHER THAN THE POSITION IN THE CONFIG. endpoint_id has to be a
  * number (parseId parses it), and config.audio_devices is an ordered list a

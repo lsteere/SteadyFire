@@ -37,8 +37,7 @@ import { log } from '../../../../shared/Utils.js';
 // DICT FLAG MEANINGS — ★★ THE ONE PLACE A FLAG COLUMN'S MEANING IS WRITTEN
 // ============================================================================
 // Every boolean column on attribute_dict and cluster_command_dict, with THE
-// QUESTION IT ANSWERS and who reads it. dictFlags.test.js asserts this covers
-// the schema, so a new flag column cannot be added without stating its meaning.
+// QUESTION IT ANSWERS. dictFlags.test.js asserts this covers the schema, so a new flag column cannot be added without stating its meaning.
 //
 // ★ WHY THIS EXISTS. The schema is an immutable migration stream, so a column
 // is defined in a historical file nobody may edit — no comment, no owner, no
@@ -67,46 +66,18 @@ import { log } from '../../../../shared/Utils.js';
 // answered by a new field, one chokepoint to change later.
 //
 //   means     — the question the column answers, in one sentence.
-//   read_by   — every consumer of the MEANING (the catalog editor reads all of
-//               them generically and is not listed).
 //   editable  — the editor owns it. False = a protocol/spec fact imported from
 //               the definitions, not a curation choice a user may flip.
 const _ATTR_FLAG_MEANING = Object.freeze({
     suppress_watch: {
         editable: true,
         means:    'Do NOT offer this attribute as a WATCH SOURCE.',
-        read_by:  ['client/src/pages/pageDeviceCatalog.jsx',
-                   'server/classes/client/command/Group.js',
-                   'server/classes/client/command/_shared.js',
-                   'server/classes/managers/Device.js'],
     },
     suppress_routine: {
         editable: true,
-        // ⚠ read_by here is the UNION across BOTH tables' suppress_routine, and
-        // is identical in _CMD_FLAG_MEANING below. dictFlags.test.js greps an
-        // IDENTIFIER and cannot tell which table a reference means, so a
-        // per-table list would be a claim nothing checks — and an unchecked
-        // claim in this file is the exact rot it exists to prevent.
         means:    'Do NOT offer this attribute as a routine WRITE TARGET. '
                 + '⚠ The identically-named cluster_command_dict column is a '
                 + 'DIFFERENT flag on a different table — see below.',
-        read_by:  ['client/src/pages/pageDeviceCatalog.jsx',
-                   // ★ SHOWS AND EDITS the flag; never filters by it. Device
-                   // Control lists every command the device accepts, so the flag
-                   // is a toggle on the row rather than a reason to omit it. The
-                   // write goes through CATALOG_UPDATE — the same handler and the
-                   // same column as the catalog editor — so it is the same
-                   // question asked from a second surface, not a second meaning.
-                   'client/src/pages/pageDeviceControl.jsx',
-                   'server/classes/client/command/Endpoint.js',
-                   'server/classes/client/command/Group.js',
-                   'server/classes/client/command/Node.js',
-                   'server/classes/client/command/Routine.js',
-                   'server/classes/client/command/_shared.js',
-                   // Device.hasCommands — "is there anything here a routine
-                   // could aim at", the same question the action picker asks,
-                   // asked of one service so the target list can filter by it.
-                   'server/classes/managers/Device.js'],
     },
     log_changes: {
         editable: true,
@@ -114,8 +85,6 @@ const _ATTR_FLAG_MEANING = Object.freeze({
                 + 'attribute, or (on cluster_event_dict, migration 2054) an '
                 + 'occurrence of the event. One question, asked of both kinds '
                 + 'of thing a device reports; the answer is read in one place.',
-        read_by:  ['client/src/pages/pageDeviceCatalog.jsx',
-                   'server/classes/routine/Event.js'],
     },
     user_interactive: {
         editable: true,
@@ -129,11 +98,6 @@ const _ATTR_FLAG_MEANING = Object.freeze({
                 + 'diverged from this one at the first row that needed it. '
                 + 'Seeding this one wider to render controls would attribute '
                 + 'routine-driven changes to a person.',
-        // ★ managers/Device.js LEFT THIS LIST at migration 2070, and that is the
-        // whole point of the split: the projection now reads `earns_control`
-        // and no client-facing code touches the attribution flag at all.
-        read_by:  ['client/src/pages/pageDeviceCatalog.jsx',
-                   'server/classes/routine/Event.js'],
     },
     earns_control: {
         editable: true,
@@ -147,56 +111,37 @@ const _ATTR_FLAG_MEANING = Object.freeze({
                 + 'set once and forgotten — setpoint LIMITS, PIR delays, ballast '
                 + 'factor — is writable and does NOT earn a control; the catalog '
                 + 'editor is where those live.',
-        read_by:  ['client/src/pages/pageDeviceCatalog.jsx',
-                   'client/src/utils/attributes.js',
-                   'server/classes/managers/Device.js'],
     },
     is_telemetry: {
         editable: true,
         means:    'Record every value of this attribute as a TIME SERIES rather '
                 + 'than as audit rows. Governs capture only — whether a chart is '
                 + 'SHOWN is the derived facet in managers/Device.js.',
-        read_by:  ['client/src/pages/pageContainerDetail.jsx',
-                   'client/src/pages/pageDeviceCatalog.jsx',
-                   'client/src/pages/pageDeviceDetail.jsx',
-                   'server/classes/managers/Device.js',
-                   'server/classes/routine/TelemetryLog.js'],
     },
     display_in_ui: {
         editable: true,
         means:    'Show this attribute as a descriptor badge when it earned no '
                 + 'other visible role (PowerMode AC/DC and its like).',
-        read_by:  ['client/src/pages/pageDeviceCatalog.jsx',
-                   'client/src/utils/attributes.js',
-                   'server/classes/managers/Device.js'],
     },
     coalesce_transitions: {
         editable: false,
         means:    'This attribute RAMPS — a dimmer sweeping to a level emits a '
                 + 'flood of intermediate values. Collapse a run of them into one '
                 + 'event once it goes quiet, instead of logging every step.',
-        read_by:  ['server/classes/routine/Event.js'],
     },
     is_writable: {
         editable: false,
-        pin_readers: false,   // spec fact: inert, nothing to overload
         means:    'PROTOCOL FACT: the spec says this attribute accepts a write. '
                 + 'Declared, not proven — see project_declared_vs_reported.',
-        read_by:  ['command/_shared.js', 'command/Node.js', 'command/Endpoint.js',
-                   'routine/TelemetryLog.js'],
     },
     is_optional: {
         editable: false,
-        pin_readers: false,   // spec fact: inert, nothing to overload
         means:    'PROTOCOL FACT: the spec makes this attribute optional for the '
                 + 'cluster, so its absence on a device is not a fault.',
-        read_by:  [],
     },
     is_nullable: {
         editable: false,
-        pin_readers: false,   // spec fact: inert, nothing to overload
         means:    'PROTOCOL FACT: the spec allows this attribute to report null.',
-        read_by:  [],
     },
 });
 
@@ -214,38 +159,17 @@ const _CMD_FLAG_MEANING = Object.freeze({
                 + '⚠ DELIBERATELY NOT applied in DeviceService.eligibleCommands — '
                 + 'it is a presentation choice, not a fact about what the device '
                 + 'can run, and Local\'s `On` carries it AND reaches a state.',
-        read_by:  ['client/src/pages/pageDeviceCatalog.jsx',
-                   // ★ SHOWS AND EDITS the flag; never filters by it. Device
-                   // Control lists every command the device accepts, so the flag
-                   // is a toggle on the row rather than a reason to omit it. The
-                   // write goes through CATALOG_UPDATE — the same handler and the
-                   // same column as the catalog editor — so it is the same
-                   // question asked from a second surface, not a second meaning.
-                   'client/src/pages/pageDeviceControl.jsx',
-                   'server/classes/client/command/Endpoint.js',
-                   'server/classes/client/command/Group.js',
-                   'server/classes/client/command/Node.js',
-                   'server/classes/client/command/Routine.js',
-                   'server/classes/client/command/_shared.js',
-                   // Device.hasCommands — "is there anything here a routine
-                   // could aim at", the same question the action picker asks,
-                   // asked of one service so the target list can filter by it.
-                   'server/classes/managers/Device.js'],
     },
     is_repeatable: {
         editable: false,
         means:    'Sending this command again when the device is ALREADY in the '
                 + 'resulting state still does something (Play sounds again), so '
                 + 'the already-in-state short-circuit must not skip it.',
-        read_by:  ['client/src/utils/attributes.js',
-                   'server/classes/domain/DeviceService.js'],
     },
     is_provisional: {
         editable: false,
-        pin_readers: false,   // spec fact: inert, nothing to overload
         means:    'PROTOCOL FACT: the spec marks this command provisional — not '
                 + 'ratified, never offered. Dropped by eligibleCommands.',
-        read_by:  ['domain/DeviceService.js'],
     },
 });
 

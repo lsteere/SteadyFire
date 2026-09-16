@@ -33,8 +33,8 @@ meant "may assign any assignable role", so every admin was one click from `dev`
 and the ladder enforced nothing.
 
 `USER_GET_ALL` returns `Authz.grantableRoles(actor)` rather than the full list, so
-the picker offers exactly what the guard will accept. Both read one rule —
-`test/Authz.test.js` asserts they can never disagree.
+the picker offers exactly what the guard will accept. Both read one rule, so
+they cannot disagree.
 
 > ⚠ **Do not implement this by clearing `authz_role.is_assignable` on `dev`.**
 > `Authz._onLadder` is built from that same flag, so `dev` would drop off the tier

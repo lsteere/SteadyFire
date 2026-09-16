@@ -4,7 +4,7 @@
 // ============================================================================
 // cssSyntax.test.js
 // ============================================================================
-// See RoutineParam.test.js for the convention; source-scanned like
+// Source-scanned like
 // imports.test.js, since a stylesheet cannot be imported under plain node.
 //
 // ★ A BROKEN STYLESHEET BUILDS CLEAN. Editing a long explanatory comment in

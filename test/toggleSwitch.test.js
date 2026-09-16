@@ -4,7 +4,7 @@
 // ============================================================================
 // toggleSwitch.test.js
 // ============================================================================
-// See RoutineParam.test.js for the convention; this one reads source rather than
+// This one reads source rather than
 // importing it, like imports.test.js, because the rule it enforces lives in .jsx.
 //
 // ★ `.toggle-switch` is not a self-contained control. index.css hides its real

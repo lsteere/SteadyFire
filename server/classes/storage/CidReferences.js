@@ -326,8 +326,8 @@ export const CID_REFERENCES = Object.freeze([
     // record. THIS ONE IS VERIFIED: shared/Interlock.js permits only when the
     // condition MATCHES, and matchesCondition answers false for a null value,
     // so a deleted target is refused by the same path as an offline one, with
-    // no flag involved. test/Interlock.test.js asserts exactly that, and it was
-    // checked by breaking it. See migration 2044 for the full argument.
+    // no flag involved. That was checked by breaking it. See migration 2044 for
+    // the full argument.
     //
     // ★ `used_by` and `policy` part company here, which is why they are two
     //   fields. The policy is `keep` because forgetting a sensor must never

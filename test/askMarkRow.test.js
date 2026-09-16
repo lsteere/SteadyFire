@@ -4,7 +4,7 @@
 // ============================================================================
 // askMarkRow.test.js
 // ============================================================================
-// See RoutineParam.test.js for the convention; this one reads source rather than
+// This one reads source rather than
 // importing it, like toggleSwitch.test.js, because the rule it enforces lives in
 // .jsx.
 //

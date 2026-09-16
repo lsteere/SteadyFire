@@ -4,8 +4,6 @@
 // ============================================================================
 // CidReferences.test.js
 // ============================================================================
-// See RoutineParam.test.js for the convention.
-//
 // ★ A CID COLUMN WITH NO REGISTRY ENTRY IS A LEAK NOTHING CLEANS UP, and the
 // symptom is invisible: the UI resolves a stored cid to a live record and skips
 // what it cannot resolve, so a dead reference shows nowhere at all — until a
