@@ -12,7 +12,7 @@ skipping it cost us something once.
 | `CHANGELOG-<version>.md` | one bullet per commit since the last tag |
 
 `releases/` is gitignored. The assets are **not** in git; they live only on
-GitHub as release attachments. That matters — see Step 9.
+GitHub as release attachments. That matters — see Step 10.
 
 ---
 
@@ -25,6 +25,13 @@ release pass, and a fix committed *after* the tag is not in the tarball.
 **Rule 2: don't consolidate the schema in the same release.** Closing a schema
 epoch (`docs/schema-consolidation.md`) rewrites the whole migration stream and
 changes which old installs can upgrade. Do it in its own release, not this one.
+
+**The release comes first, then the consolidation.** A box partway through the
+old epoch can only cross into the new one through a release that still ships
+the *whole* old stream — and `update.sh` always jumps to `latest`. So: cut and
+publish the final release of the old epoch, get any existing installs onto it,
+*then* consolidate and ship the new epoch as the next minor (epoch N ⇔ `0.N.x`).
+Consolidate first and there is no stepping stone to point anyone at.
 
 ---
 
@@ -173,7 +180,59 @@ means a fresh install boots an empty database.
 
 ---
 
-## Step 8 — Push
+## Step 8 — Verify the artifact actually installs
+
+Do not skip this. It is the only step that tests what a stranger receives, and
+it comes **before** the push: once the release is published it is `latest`, and
+the README install command hands it to anyone who asks. Nothing here needs the
+release published — it installs from the local tarball.
+
+Install to a scratch prefix with the ports moved, so it cannot collide with the
+running dev server:
+
+```bash
+sudo env "PATH=$PATH" bash releases/0.2.0-alpha/install.sh \
+     --tarball releases/0.2.0-alpha/auto-0.2.0-alpha.tar.gz \
+     --prefix /tmp/rf-test --no-systemd --no-matter
+```
+
+(`env "PATH=$PATH"` because on the dev box `node` comes from nvm, which is not
+on root's PATH. A tester's apt `node` does not need it.)
+
+Then start it by hand against a genuinely empty database and read the boot log
+for:
+
+- `server v0.2.0-alpha · schema vN` — both numbers as expected
+- the Migrator applying the baseline **for real** (not adopting)
+- zero `ERROR` / `FATAL`
+- an empty Bucket-2: 0 nodes, 0 routines, 0 services
+
+That last one is the real proof — it is the fresh-user experience, and nothing
+else exercises it.
+
+### If this release closes a schema epoch — also test the upgrade
+
+A fresh install is the half of a consolidation that is *not* in doubt. The risk
+is an existing box crossing into the new epoch. Install the **previous** release
+(the old epoch's last) into a second scratch prefix, boot it once so its
+database reaches the old head, then update it to this one with the **installed**
+copy's `update.sh` — that is the script a real box would run:
+
+```bash
+sudo env "PATH=$PATH" bash /tmp/rf-upgrade/current/deploy/update.sh \
+     --tarball releases/<new>/auto-<new>.tar.gz --prefix /tmp/rf-upgrade --no-restart
+```
+
+Boot it and read the log. You want `Adopted v<N>.1 … no SQL executed` and the
+new head. **`Applied v<N>.1` means stop** — a baseline ran against a populated
+database.
+
+Anything that fails in this step is fixed **in front of the tag** — same
+recovery as Step 6.
+
+---
+
+## Step 9 — Push
 
 ```bash
 git push origin main v0.2.0-alpha
@@ -184,7 +243,7 @@ the point of no return.
 
 ---
 
-## Step 9 — Publish the GitHub release
+## Step 10 — Publish the GitHub release
 
 `gh` runs on the Pi. It is in Debian trixie's own repo — no third-party apt
 source — and needs authenticating once:
@@ -210,7 +269,7 @@ gh release create v0.2.0-alpha \
 most recent non-prerelease*, and two things read exactly that URL:
 
 - the install command in `README.md` —
-  `https://github.com/lsteere/auto/releases/latest/download/install.sh`
+  `https://github.com/lsteere/SteadyFire/releases/latest/download/install.sh`
 - the update badge, via `getLatestRelease()` in `_shared.js`
 
 Flag the release as a prerelease and both go quiet, with no error anywhere. The
@@ -218,31 +277,6 @@ Flag the release as a prerelease and both go quiet, with no error anywhere. The
 
 Attach the tarball and `install.sh`. The changelog goes in the release *body*
 (`--notes-file`), not as an attachment.
-
----
-
-## Step 10 — Verify the artifact actually installs
-
-Do not skip this. It is the only step that tests what a stranger receives.
-Install to a scratch prefix with the ports moved, so it cannot collide with the
-running dev server:
-
-```bash
-sudo bash releases/0.2.0-alpha/install.sh \
-     --tarball releases/0.2.0-alpha/auto-0.2.0-alpha.tar.gz \
-     --prefix /tmp/rf-test --no-systemd --no-matter
-```
-
-Then start it by hand against a genuinely empty database and read the boot log
-for:
-
-- `server v0.2.0-alpha · schema vN` — both numbers as expected
-- the Migrator applying the baseline **for real** (not adopting)
-- zero `ERROR` / `FATAL`
-- an empty Bucket-2: 0 nodes, 0 routines, 0 services
-
-That last one is the real proof — it is the fresh-user experience, and nothing
-else exercises it.
 
 ---
 
@@ -268,6 +302,7 @@ git switch main && git status && npm test           # 1
 git commit -am "Release vX"                         # 4
 git tag -a vX -m "SteadyFire vX"                     # 5
 deploy/make-release.sh vX                           # 6
-git push origin main vX                             # 8
-# gh release create ... (not from the Pi)           # 9
+# install the tarball to a scratch prefix           # 8  BEFORE the push
+git push origin main vX                             # 9
+gh release create vX ... (works on the Pi)          # 10
 ```
