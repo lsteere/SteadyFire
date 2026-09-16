@@ -170,15 +170,16 @@ Caveats:
 
 | Version | File | Purpose |
 |---|---|---|
-| v2.1 | `2001_baseline.sqlite.sql` | Full schema for a fresh SQLite install (56 tables). |
-| v2.2 | `2002_seed.sqlite.sql` | Shipped catalog + system defaults (21 tables, 8,623 rows). |
-| v2.3 | `2003_capture-curated-catalog.sqlite.sql` | 19 curated catalog rows edited on live and never migrated. |
-| v2.4 | `2004_capture-curated-authz.sql` | `curve.*` capability re-pointed to `routine.run` on live, never migrated. |
+| v3.1 | `3001_baseline.sqlite.sql` | Full schema for a fresh SQLite install (55 tables). |
+| v3.2 | `3002_seed.sqlite.sql` | Shipped catalog + system defaults (20 tables, 8,725 rows). |
+| v3.3 | `3003_capture-curated-catalog.sqlite.sql` | 142 catalog rows set in the Device Catalog editor on live and never migrated (service images, suppress flags, a valve's hot state). |
 
-⚠ v2.3/v2.4 are the standing lesson: a consolidation reproduces **the stream**,
-so anything curated directly in the live database and never written as a
-migration does not survive it. Run `diff-migration.mjs --check` against a
-freshly-built install *before* consolidating, not after.
+⚠ v2.3/v2.4 and v3.3 are the same lesson twice: the live box can hold curated
+catalog rows that no migration carries, and a fresh install silently goes
+without them. `docs/release-process.md` Step 2 now runs `diff-migration.mjs
+--check` before every release; v3.3 was captured AFTER the consolidation, on
+purpose, so the epoch still supersedes exactly v2.96 — the last version
+0.2.3-alpha ships.
 
 ### Epoch history
 
@@ -187,7 +188,11 @@ freshly-built install *before* consolidating, not after.
   procedure. Closed at v1.33.
 - **Epoch 2** — opened by `consolidate-migrations.mjs`, the first consolidation
   the runner performs rather than a human. Existing box adopted at head, no SQL
-  executed, data verified untouched.
+  executed, data verified untouched. Closed at v2.96; **v0.2.3-alpha** is the
+  last release carrying it, and the stepping stone for any older epoch-2 box.
+- **Epoch 3** — opened 2026-09-16 (104 files → 2). Verified on a copy of the
+  live DB and on a simulated 0.2.3-alpha install: both adopt v3.1/v3.2 with no
+  SQL executed, then apply v3.3.
 
 Both squashes fixed the same rot: a fresh install building a months-old schema
 and then mutating it dozens of times to catch up. Epoch 1 ended with the stream

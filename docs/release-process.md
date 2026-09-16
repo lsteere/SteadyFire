@@ -12,7 +12,7 @@ skipping it cost us something once.
 | `CHANGELOG-<version>.md` | one bullet per commit since the last tag |
 
 `releases/` is gitignored. The assets are **not** in git; they live only on
-GitHub as release attachments. That matters — see Step 10.
+GitHub as release attachments. That matters — see Step 11.
 
 ---
 
@@ -49,7 +49,60 @@ hard to reason about afterwards: you can no longer tell what you tested.
 
 ---
 
-## Step 2 — Pick the version number
+## Step 2 — Capture catalog edits made on the live box
+
+**This is the step that shipped 0.2.3-alpha without 142 curated catalog rows.**
+It was intended as a pre-tag guard from the day the Device Catalog editor was
+built, but was only ever written into the consolidation runbook.
+
+The catalog editor writes to the **live database only**. A release installs
+whatever the **migration files** build — so every icon, suppress flag and
+mapping you set in the editor is missing from a fresh install until it has been
+written down as a migration. Nothing else notices: the live box looks right,
+and every test passes.
+
+Build what a fresh install would get, then compare the live box against it:
+
+```bash
+S=$(mktemp -d)
+node --input-type=module -e "
+import fs from 'node:fs'; import {DatabaseSync} from 'node:sqlite';
+import {resolveMigrationFiles} from './server/classes/storage/Migrator.js';
+const D='server/data/migrations/', d=new DatabaseSync('$S/fresh.db');
+d.exec('PRAGMA foreign_keys = ON');
+for (const {file} of resolveMigrationFiles(D, 'sqlite')) {
+  d.exec('BEGIN'); d.exec(fs.readFileSync(D+file, 'utf8')); d.exec('COMMIT');
+} d.close();"
+
+node server/tools/diff-migration.mjs --check --db server/data/auto.db --backup $S/fresh.db
+```
+
+(`resolveMigrationFiles` is the Migrator's own file selection. Running every
+`*.sql` in the directory instead hands the `.postgres.sql` variants to SQLite.)
+
+- **"No changes found."** → go on.
+- **A list of statements** → drop `--check`, add a name, and it writes the
+  migration:
+
+  ```bash
+  node server/tools/diff-migration.mjs --db server/data/auto.db \
+       --backup $S/fresh.db capture-curated-catalog
+  ```
+
+  Read it, commit it on its own, restart the server (it is a no-op on the live
+  box, which already has the values), and repeat the check until it is clean.
+
+`diff-migration` covers the catalog tables only. `docs/schema-consolidation.md`
+Step 2c compares the system tables too, and needs judgement rather than a blind
+capture — worth running before a release that has touched authz or system
+routines.
+
+It is **not** part of `make-release.sh`, deliberately: that packages a committed
+ref, and a migration generated mid-build would not be in it.
+
+---
+
+## Step 3 — Pick the version number
 
 We ship prereleases: `0.2.0-alpha`, `0.2.1-alpha`, `0.3.0-alpha`, …
 
@@ -76,7 +129,7 @@ everything. Nothing to do about it now except know that upgrades *out of*
 
 ---
 
-## Step 3 — Bump the version in both packages
+## Step 4 — Bump the version in both packages
 
 The version lives in **`server/package.json`** — that is the app version the
 server logs at boot and reports to the client. The client carries a matching
@@ -93,11 +146,11 @@ git diff --stat        # expect exactly 4 files, 1-2 lines each
 ```
 
 `--no-git-tag-version` is what stops npm from making its own commit and tag —
-we make them ourselves, in Step 4, with our own message.
+we make them ourselves, in Step 5, with our own message.
 
 ---
 
-## Step 4 — Commit the bump, on `main`
+## Step 5 — Commit the bump, on `main`
 
 ```bash
 git add server/package.json server/package-lock.json \
@@ -111,7 +164,7 @@ the changelog.
 
 ---
 
-## Step 5 — Tag it
+## Step 6 — Tag it
 
 ```bash
 git tag -a v0.2.0-alpha -m "SteadyFire v0.2.0-alpha"
@@ -123,7 +176,7 @@ with `git describe --tags`, and the tag date is part of the record.
 
 ---
 
-## Step 6 — Build the assets
+## Step 7 — Build the assets
 
 ```bash
 deploy/make-release.sh v0.2.0-alpha
@@ -147,7 +200,7 @@ Anything you fix here has to go **in front of the tag**:
 git tag -d v0.2.0-alpha
 git reset HEAD~1                     # un-commit the bump, keep the edits
 # ... fix, and commit the fix on its own ...
-# ... then redo Step 4 and Step 5 ...
+# ... then redo Step 5 and Step 6 ...
 rm -rf releases/0.2.0-alpha          # never publish a half-built directory
 deploy/make-release.sh v0.2.0-alpha
 ```
@@ -156,7 +209,7 @@ Nothing is pushed yet, so rewriting costs nothing.
 
 ---
 
-## Step 7 — Read the changelog
+## Step 8 — Read the changelog
 
 ```bash
 less releases/0.2.0-alpha/CHANGELOG-0.2.0-alpha.md
@@ -179,7 +232,7 @@ means a fresh install boots an empty database.
 
 ---
 
-## Step 8 — Verify the artifact actually installs
+## Step 9 — Verify the artifact actually installs
 
 Do not skip this. It is the only step that tests what a stranger receives, and
 it comes **before** the push: once the release is published it is `latest`, and
@@ -227,11 +280,11 @@ new head. **`Applied v<N>.1` means stop** — a baseline ran against a populated
 database.
 
 Anything that fails in this step is fixed **in front of the tag** — same
-recovery as Step 6.
+recovery as Step 7.
 
 ---
 
-## Step 9 — Push
+## Step 10 — Push
 
 ```bash
 git push origin main v0.2.0-alpha
@@ -242,7 +295,7 @@ the point of no return.
 
 ---
 
-## Step 10 — Publish the GitHub release
+## Step 11 — Publish the GitHub release
 
 `gh` runs on the Pi. It is in Debian trixie's own repo — no third-party apt
 source — and needs authenticating once:
@@ -279,7 +332,7 @@ Attach the tarball and `install.sh`. The changelog goes in the release *body*
 
 ---
 
-## Step 11 — If history gets rewritten afterwards
+## Step 12 — If history gets rewritten afterwards
 
 **★ Release assets are not touched by a `git filter-repo` or a force-push.**
 They are blobs on GitHub, attached to a tag that may no longer point where it
@@ -287,7 +340,7 @@ did. Rewrite history and the tarball keeps shipping the *old* code — which onc
 meant shipping a tarball that predated the AGPL §13 source link, a compliance
 gap rather than a cosmetic one.
 
-After any rewrite: move the tag, re-run Step 6, and **replace the uploaded
+After any rewrite: move the tag, re-run Step 7, and **replace the uploaded
 assets**. Force-pushing looks like it finished the job. It did not.
 
 ---
@@ -296,12 +349,13 @@ assets**. Force-pushing looks like it finished the job. It did not.
 
 ```bash
 git switch main && git status && npm test           # 1
-(cd server && npm version --no-git-tag-version X)   # 3
+node server/tools/diff-migration.mjs --check ...    # 2  build fresh.db first
+(cd server && npm version --no-git-tag-version X)   # 4
 (cd client && npm version --no-git-tag-version X)
-git commit -am "Release vX"                         # 4
-git tag -a vX -m "SteadyFire vX"                     # 5
-deploy/make-release.sh vX                           # 6
-# install the tarball to a scratch prefix           # 8  BEFORE the push
-git push origin main vX                             # 9
-gh release create vX ... (works on the Pi)          # 10
+git commit -am "Release vX"                         # 5
+git tag -a vX -m "SteadyFire vX"                     # 6
+deploy/make-release.sh vX                           # 7
+# install the tarball to a scratch prefix           # 9  BEFORE the push
+git push origin main vX                             # 10
+gh release create vX ... (works on the Pi)          # 11
 ```

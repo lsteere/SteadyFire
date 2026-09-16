@@ -1,18 +1,18 @@
--- 2001_baseline.sqlite.sql
+-- 3001_baseline.sqlite.sql
 -- Full schema for a fresh SQLite install.
 --
--- Schema v2.1. Generated 2026-08-02T22:22:27.999Z by
--- server/tools/consolidate-migrations.mjs from the v1.33 migration
+-- Schema v3.1. Generated 2026-09-16T19:29:10.182Z by
+-- server/tools/consolidate-migrations.mjs from the v2.96 migration
 -- stream — NOT from any live database, so it carries no user data.
 --
--- @supersedes 33
+-- @supersedes 2096
 --
 -- The line above is read by Migrator: a database already at or past
--- v1.33 records this file without executing it. A database short of
--- v1.33 is refused, and told to install the last epoch-1 release first.
+-- v2.96 records this file without executing it. A database short of
+-- v2.96 is refused, and told to install the last epoch-2 release first.
 -- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
 
--- 56 table(s), 21 index(s).
+-- 55 table(s), 23 index(s).
 -- The schema_migrations ledger is owned by Migrator.js and is NOT defined here.
 
 
@@ -27,36 +27,6 @@ CREATE TABLE action (
     execution_order integer NOT NULL,
     enabled integer DEFAULT 1 NOT NULL, params text,
     CONSTRAINT action_pkey PRIMARY KEY (owner_cid, action_cid, on_event)
-);
-CREATE TABLE alert_ (
-    alert_id text NOT NULL,
-    name text NOT NULL,
-    description text,
-    priority text DEFAULT 'normal' NOT NULL,
-    is_emergency integer DEFAULT 0 NOT NULL,
-    enabled integer DEFAULT 1 NOT NULL,
-    created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) NOT NULL,
-    message_template text, system_key text,
-    CONSTRAINT alert__name_key UNIQUE (name),
-    CONSTRAINT alert__pkey PRIMARY KEY (alert_id)
-);
-CREATE TABLE alert_action (
-    action_id text NOT NULL,
-    alert_id text NOT NULL,
-    action_type text NOT NULL,
-    target_users text,
-    user_id text,
-    sound_type text,
-    sound_id text,
-    volume integer,
-    enabled integer DEFAULT 1 NOT NULL,
-    target_role text,
-    audio_device_id text,
-    subject_template text,
-    CONSTRAINT alert_action_pkey PRIMARY KEY (action_id),
-    CONSTRAINT alert_action_alert_id_fkey FOREIGN KEY (alert_id) REFERENCES alert_(alert_id) ON DELETE CASCADE,
-    CONSTRAINT alert_action_sound_id_fkey FOREIGN KEY (sound_id) REFERENCES sound_library(sound_id) ON DELETE SET NULL,
-    CONSTRAINT alert_action_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE SET NULL
 );
 CREATE TABLE attribute_dict (
     protocol text NOT NULL,
@@ -78,7 +48,7 @@ CREATE TABLE attribute_dict (
     log_changes integer DEFAULT 1 NOT NULL,
     suppress_routine integer DEFAULT 1,
     user_interactive integer DEFAULT 0,
-    is_telemetry integer DEFAULT 0 NOT NULL, display_in_ui INTEGER NOT NULL DEFAULT 0, coalesce_transitions INTEGER NOT NULL DEFAULT 0,
+    is_telemetry integer DEFAULT 0 NOT NULL, display_in_ui INTEGER NOT NULL DEFAULT 0, coalesce_transitions INTEGER NOT NULL DEFAULT 0, earns_control integer NOT NULL DEFAULT 0,
     CONSTRAINT attribute_dict_conversion_type_check CHECK ((conversion_type IN ('linear', 'illuminance', 'color_temp', 'epoch', 'custom', 'level'))),
     CONSTRAINT attribute_dict_value_category_check CHECK ((value_category IN ('mapped', 'numeric', 'string', 'custom', 'ignore', 'complex'))),
     CONSTRAINT attribute_dict_pkey PRIMARY KEY (protocol, cluster_id, attribute_id)
@@ -92,20 +62,6 @@ CREATE TABLE cluster_bit_dict (
     summary text,
     is_provisional integer DEFAULT 0 NOT NULL,
     CONSTRAINT cluster_feature_dict_pkey PRIMARY KEY (protocol, cluster_id, bit_position)
-);
-CREATE TABLE cluster_command_arg_dict (
-    protocol text DEFAULT 'Matter' NOT NULL,
-    cluster_id integer NOT NULL,
-    command_id integer NOT NULL,
-    argument_id integer NOT NULL,
-    name text NOT NULL,
-    type text NOT NULL,
-    min_value text,
-    max_value text,
-    is_optional integer DEFAULT 0 NOT NULL,
-    is_nullable integer DEFAULT 0 NOT NULL,
-    notes text,
-    CONSTRAINT cluster_command_arg_dict_pkey PRIMARY KEY (protocol, cluster_id, command_id, argument_id)
 );
 CREATE TABLE cluster_dict (
     protocol text NOT NULL,
@@ -127,7 +83,7 @@ CREATE TABLE cluster_event_dict (
     priority text,
     is_optional integer DEFAULT 0 NOT NULL,
     is_provisional integer DEFAULT 0 NOT NULL,
-    description text,
+    description text, log_changes integer NOT NULL DEFAULT 0,
     CONSTRAINT cluster_event_dict_pkey PRIMARY KEY (protocol, cluster_id, event_id)
 );
 CREATE TABLE cluster_event_field_dict (
@@ -207,7 +163,7 @@ CREATE TABLE endpoint_type_dict (
     class text NOT NULL,
     scope text,
     superset text,
-    primary_cluster_id integer, service_image text, icon_always_hot INTEGER NOT NULL DEFAULT 0, primary_attribute_id  INTEGER NOT NULL DEFAULT 0, identity_attribute_id INTEGER NOT NULL DEFAULT 0,
+    primary_cluster_id integer, service_image text, icon_always_hot INTEGER NOT NULL DEFAULT 0, primary_attribute_id  INTEGER NOT NULL DEFAULT 0, identity_attribute_id INTEGER NOT NULL DEFAULT 0, is_annunciator integer NOT NULL DEFAULT 0, is_overridable integer NOT NULL DEFAULT 0,
     CONSTRAINT endpoint_type_dict_pkey PRIMARY KEY (protocol, endpoint_type_id)
 );
 CREATE TABLE event_log (
@@ -325,36 +281,25 @@ CREATE TABLE note_message (
     agent_model text,
     CONSTRAINT note_message_pkey PRIMARY KEY (message_id)
 );
-CREATE TABLE notification_channel (
-    user_id text NOT NULL,
-    channel_type text NOT NULL,
-    address text NOT NULL,
-    is_active integer DEFAULT 1 NOT NULL,
-    created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) NOT NULL,
-    CONSTRAINT notification_channel_pkey PRIMARY KEY (user_id, channel_type),
-    CONSTRAINT notification_channel_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE CASCADE
-);
 CREATE TABLE notification_log (
     log_id text NOT NULL,
     user_id text,
-    alert_id text,
+    source_cid text,
     channel_type text NOT NULL,
     event_type text NOT NULL,
     title text NOT NULL,
     message text,
-    priority text NOT NULL,
     status text NOT NULL,
     error_msg text,
     sent_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) NOT NULL,
     acked_at text,
-    acked_by text, target_cid text,
+    acked_by text, target_cid text, level integer,
     CONSTRAINT notification_log_pkey PRIMARY KEY (log_id)
 );
 CREATE TABLE notification_pref (
     user_id text NOT NULL,
     event_type text NOT NULL,
     channel_type text NOT NULL,
-    min_priority text DEFAULT 'normal' NOT NULL,
     is_active integer NOT NULL,
     CONSTRAINT notification_pref_pkey PRIMARY KEY (user_id, event_type, channel_type),
     CONSTRAINT notification_pref_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE CASCADE
@@ -376,7 +321,7 @@ CREATE TABLE routine (
     name text NOT NULL,
     description text,
     enabled integer DEFAULT 1 NOT NULL,
-    created_at text NOT NULL,
+    created_at text NOT NULL, system_key text, icon text,
     CONSTRAINT routine_pkey PRIMARY KEY (routine_cid)
 );
 CREATE TABLE routine_action (
@@ -392,7 +337,7 @@ CREATE TABLE routine_action (
     target_routine_cid text,
     on_error text DEFAULT 'continue' NOT NULL,
     enabled integer DEFAULT 1,
-    created_at text,
+    created_at text, is_parallel integer NOT NULL DEFAULT 0, repeat_ms integer,
     CONSTRAINT routine_action_pkey PRIMARY KEY (routine_cid, execution_order)
 );
 CREATE TABLE "schedule_allow" (
@@ -409,7 +354,7 @@ CREATE TABLE "schedule_allow_segment" (
     start_spec text,
     end_spec text,
     label text,
-    created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), "enabled" integer NOT NULL DEFAULT 1,
     CONSTRAINT schedule_segment_pkey PRIMARY KEY (segment_id)
 );
 CREATE TABLE session_token (
@@ -419,17 +364,6 @@ CREATE TABLE session_token (
     created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) NOT NULL,
     CONSTRAINT session_token_pkey PRIMARY KEY (token_id),
     CONSTRAINT session_token_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE CASCADE
-);
-CREATE TABLE sound_library (
-    sound_id text NOT NULL,
-    name text NOT NULL,
-    file_path text NOT NULL,
-    category text NOT NULL,
-    is_active integer DEFAULT 1 NOT NULL,
-    created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) NOT NULL,
-    CONSTRAINT sound_library_filepath_key UNIQUE (file_path),
-    CONSTRAINT sound_library_name_key UNIQUE (name),
-    CONSTRAINT sound_library_pkey PRIMARY KEY (sound_id)
 );
 CREATE TABLE system_log (
     "timestamp" text,
@@ -497,7 +431,7 @@ CREATE TABLE service_settings (
     override_held           integer DEFAULT 0 NOT NULL,
     override_held_state     text,
     override_held_since     text,
-    level_curve_cid text, state_verification INTEGER NOT NULL DEFAULT 0);
+    level_curve_cid text, state_verification INTEGER NOT NULL DEFAULT 0, enabled integer NOT NULL DEFAULT 1);
 CREATE TABLE curve (
     curve_cid  text PRIMARY KEY,
     name       text NOT NULL,
@@ -505,7 +439,7 @@ CREATE TABLE curve (
     rows       text NOT NULL,   -- JSON: [{ from: <TimeSpec>, value: 0-100 }]
     created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     updated_at text
-);
+, "description" TEXT);
 CREATE TABLE kit (
     kit_cid text NOT NULL,
     name text,
@@ -520,7 +454,6 @@ CREATE TABLE kit_member (
 CREATE TABLE "node" (
     node_cid text NOT NULL,
     date_commissioned text,
-    last_seen text,
     status integer DEFAULT 1,
     is_bridge integer DEFAULT 0 NOT NULL,
     protocol text NOT NULL,
@@ -528,7 +461,7 @@ CREATE TABLE "node" (
     node_id text,
     vendor_id text,
     product_id text,
-    importance text DEFAULT 'non_critical' NOT NULL, last_wifi_rssi integer, offline_acked_since text, commission_acked_at text, enabled integer NOT NULL DEFAULT 1,
+    importance text DEFAULT 'non_critical' NOT NULL, last_wifi_rssi integer, offline_acked_since text, commission_acked_at text, enabled integer NOT NULL DEFAULT 1, serial_number text, unique_id     text, hardware_id   text,
     CONSTRAINT node_pkey PRIMARY KEY (node_cid)
 );
 CREATE TABLE "cluster_adapter_dict" (
@@ -541,24 +474,6 @@ CREATE TABLE "cluster_adapter_dict" (
 	"endpoint_type_name"	text,
 	"hot_value"	integer DEFAULT 0,
 	CONSTRAINT "cluster_adapter_dict_pkey" PRIMARY KEY("protocol","cluster_id","attribute_id","inbound_value","endpoint_type_id")
-);
-CREATE TABLE "cluster_command_dict" (
-    protocol text DEFAULT 'Matter' NOT NULL,
-    cluster_id integer NOT NULL,
-    command_id integer NOT NULL,
-    name text NOT NULL,
-    direction text NOT NULL,
-    is_optional integer DEFAULT 0 NOT NULL,
-    is_provisional integer DEFAULT 0 NOT NULL,
-    description text,
-    required_feature text,
-    suppress_routine integer DEFAULT 0,
-    result_attribute_id integer,
-    result_type text,
-    result_value text,
-    CONSTRAINT cluster_command_dict_direction_check CHECK ((direction IN ('client', 'server'))),
-    CONSTRAINT cluster_command_dict_result_type_check CHECK ((result_type IN ('static', 'inverted', 'from_param', 'any'))),
-    CONSTRAINT cluster_command_dict_pkey PRIMARY KEY (protocol, cluster_id, command_id)
 );
 CREATE TABLE authz_role (
     role_name     text PRIMARY KEY,
@@ -634,7 +549,122 @@ CREATE INDEX idx_telemetry_rollup_bucket ON telemetry_rollup (bucket);
 CREATE INDEX idx_telemetry_target_time ON telemetry (target_cid, recorded_at);
 CREATE UNIQUE INDEX timer_one_active_adhoc_per_target ON timer (target_cid) WHERE ((timer_type = 'adhoc') AND (status = 'active'));
 CREATE UNIQUE INDEX timer_one_active_override_per_target ON timer (target_cid) WHERE ((timer_type = 'override') AND (status = 'active'));
-CREATE UNIQUE INDEX alert__system_key_key ON alert_(system_key);
 CREATE INDEX idx_watch_source_watch ON watch_source (watch_cid);
 CREATE INDEX idx_schedule_allow_segment_cid
     ON schedule_allow_segment (schedule_allow_cid);
+CREATE UNIQUE INDEX routine_system_key_key ON routine (system_key);
+
+-- ========================================================================
+-- TABLES
+-- ========================================================================
+
+CREATE TABLE service_interlock (
+    interlock_cid       text NOT NULL,
+    -- What is guarded. The PRE-swap cluster_cid, matching where the gate sits:
+    -- Adapter.resolveCommand can retarget a command to a sibling cluster (On →
+    -- MoveToLevelWithOnOff on LevelControl), so a rule keyed on the resolved
+    -- cluster would be slipped past by exactly the commands that get rewritten.
+    -- The override guard is keyed the same way for the same reason.
+    cluster_cid         text NOT NULL,
+    command_name        text NOT NULL,
+
+    -- What must hold. Same three columns a watch source uses, evaluated by the
+    -- same matchesCondition() in shared/Severity.js, so a user who has learned
+    -- what `gte` means on a watch never meets a second comparison language.
+    target_cid          text NOT NULL,
+    target_type         text DEFAULT 'cluster' NOT NULL,
+    comparison_operator text DEFAULT 'eq' NOT NULL,
+    internal_value      text,
+    threshold_value     text,
+
+    enabled             integer DEFAULT 1 NOT NULL,
+    evaluation_order    integer,
+    created_at          text, guard_kind text DEFAULT 'command' NOT NULL, attribute_id integer,
+
+    CONSTRAINT service_interlock_pkey PRIMARY KEY (interlock_cid),
+    CONSTRAINT service_interlock_comparison_operator_check
+        CHECK ((comparison_operator IN
+            ('eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'outside')))
+);
+
+-- ========================================================================
+-- INDEXS
+-- ========================================================================
+
+CREATE INDEX service_interlock_cluster_idx
+    ON service_interlock (cluster_cid, command_name);
+
+-- ========================================================================
+-- TABLES
+-- ========================================================================
+
+CREATE TABLE watch_source_field (
+    source_cid          text    NOT NULL,
+    field_id            integer NOT NULL,
+    comparison_operator text    NOT NULL DEFAULT 'eq',
+    internal_value      text    NOT NULL,
+    threshold_value     text,
+    created_at          text,
+    CONSTRAINT watch_source_field_pkey PRIMARY KEY (source_cid, field_id, internal_value)
+);
+
+-- ========================================================================
+-- INDEXS
+-- ========================================================================
+
+CREATE INDEX idx_event_log_parent
+    ON event_log (parent_event_id)
+    WHERE parent_event_id IS NOT NULL;
+
+-- ========================================================================
+-- TABLES
+-- ========================================================================
+
+CREATE TABLE "cluster_command_arg_dict" (
+    protocol      text DEFAULT 'Matter' NOT NULL,
+    cluster_id    integer NOT NULL,
+    command_id    integer NOT NULL,
+    direction     text NOT NULL,
+    argument_id   integer NOT NULL,
+    name          text NOT NULL,
+    type          text NOT NULL,
+    min_value     text,
+    max_value     text,
+    is_optional   integer DEFAULT 0 NOT NULL,
+    is_nullable   integer DEFAULT 0 NOT NULL,
+    notes         text,
+    default_value text,
+    is_secret     integer DEFAULT 0 NOT NULL,
+    CONSTRAINT cluster_command_arg_dict_direction_check
+        CHECK ((direction IN ('client', 'server'))),
+    CONSTRAINT cluster_command_arg_dict_pkey
+        PRIMARY KEY (protocol, cluster_id, command_id, direction, argument_id)
+);
+CREATE TABLE "cluster_command_dict" (
+    protocol            text DEFAULT 'Matter' NOT NULL,
+    cluster_id          integer NOT NULL,
+    command_id          integer NOT NULL,
+    direction           text NOT NULL,
+    name                text NOT NULL,
+    is_provisional      integer DEFAULT 0 NOT NULL,
+    description         text,
+    required_feature    text,
+    suppress_routine    integer DEFAULT 0,
+    result_attribute_id integer,
+    result_type         text,
+    result_value        text,
+    is_repeatable       integer DEFAULT 0 NOT NULL, response_command_id integer,
+    CONSTRAINT cluster_command_dict_direction_check
+        CHECK ((direction IN ('client', 'server'))),
+    CONSTRAINT cluster_command_dict_result_type_check
+        CHECK ((result_type IN ('static', 'inverted', 'from_param', 'any'))),
+    CONSTRAINT cluster_command_dict_pkey
+        PRIMARY KEY (protocol, cluster_id, command_id, direction)
+);
+CREATE TABLE routine_mod (
+    routine_cid text NOT NULL,
+    modifier    text NOT NULL,
+    ref_cid     text NOT NULL,
+    created_at  text, "enabled" integer NOT NULL DEFAULT 1,
+    CONSTRAINT routine_mod_pkey PRIMARY KEY (routine_cid, modifier, ref_cid)
+);

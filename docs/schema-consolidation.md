@@ -69,14 +69,18 @@ security capability change. They had to be recovered afterwards as v2.3 and v2.4
 
 ```bash
 mkdir -p /tmp/consolidate && rm -f /tmp/consolidate/fresh.db
-node -e "
-const fs=require('node:fs'),{DatabaseSync}=require('node:sqlite');
-const D='server/data/migrations/';
-const d=new DatabaseSync('/tmp/consolidate/fresh.db'); d.exec('PRAGMA foreign_keys = ON');
-for(const f of fs.readdirSync(D).filter(f=>f.endsWith('.sql')).sort()){
-  d.exec('BEGIN'); d.exec(fs.readFileSync(D+f,'utf8')); d.exec('COMMIT');
+node --input-type=module -e "
+import fs from 'node:fs'; import {DatabaseSync} from 'node:sqlite';
+import {resolveMigrationFiles} from './server/classes/storage/Migrator.js';
+const D='server/data/migrations/', d=new DatabaseSync('/tmp/consolidate/fresh.db');
+d.exec('PRAGMA foreign_keys = ON');
+for (const {file} of resolveMigrationFiles(D, 'sqlite')) {
+  d.exec('BEGIN'); d.exec(fs.readFileSync(D+file, 'utf8')); d.exec('COMMIT');
 } d.close(); console.log('built');"
 ```
+
+`resolveMigrationFiles` is the Migrator's own file selection. Running every
+`*.sql` in the directory instead hands the `.postgres.sql` variants to SQLite.
 
 ### 2b. Ask what your live box has that it doesn't
 
