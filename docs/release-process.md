@@ -267,13 +267,21 @@ else exercises it.
 A fresh install is the half of a consolidation that is *not* in doubt. The risk
 is an existing box crossing into the new epoch. Install the **previous** release
 (the old epoch's last) into a second scratch prefix, boot it once so its
-database reaches the old head, then update it to this one with the **installed**
-copy's `update.sh` — that is the script a real box would run:
+database reaches the old head, then update it to this one. Use **this
+release's** `deploy/update.sh` (the checkout at the tag), not the installed
+copy — only from v0.3.0-alpha does it have `--no-systemd`, and an older copy
+exits on the unknown option:
 
 ```bash
-sudo env "PATH=$PATH" bash /tmp/rf-upgrade/current/deploy/update.sh \
-     --tarball releases/<new>/auto-<new>.tar.gz --prefix /tmp/rf-upgrade --no-restart
+sudo env "PATH=$PATH" bash deploy/update.sh \
+     --tarball releases/<new>/auto-<new>.tar.gz --prefix /tmp/rf-upgrade --no-systemd
 ```
+
+**⚠ `--no-systemd` is not optional here.** `--prefix` does not confine
+`update.sh`: it re-renders the units in `/etc/systemd/system`, rewrites sudoers,
+and stops and starts services, all of which belong to the install that owns this
+machine. The first run of this step, without the flag, pointed the live
+`piper-tts.service` into `/tmp/rf-upgrade` and restarted it.
 
 Boot it and read the log. You want `Adopted v<N>.1 … no SQL executed` and the
 new head. **`Applied v<N>.1` means stop** — a baseline ran against a populated

@@ -23,6 +23,10 @@
 #   --tarball FILE    update from a local tarball instead of GitHub
 #   --repo OWNER/NAME GitHub repo to fetch releases from
 #   --no-restart      flip the symlink but do not restart the service
+#   --no-systemd      touch nothing outside the prefix: no unit re-render, no
+#                     sudoers, no setcap, no service stop/start, no matterjs
+#                     convergence. For a scratch install on a machine whose
+#                     real services must not be touched (see install.sh).
 # ============================================================================
 set -euo pipefail
 
@@ -33,6 +37,7 @@ PREFIX="$(cd "$SCRIPT_DIR/../../.." 2>/dev/null && pwd || echo /opt/auto)"
 [ -d "$PREFIX/releases" ] || PREFIX="/opt/auto"
 TARBALL=""
 NO_RESTART=0
+NO_SYSTEMD=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -40,6 +45,7 @@ while [ $# -gt 0 ]; do
         --tarball)    TARBALL="$2"; shift 2 ;;
         --repo)       REPO="$2";    shift 2 ;;
         --no-restart) NO_RESTART=1; shift ;;
+        --no-systemd) NO_SYSTEMD=1; shift ;;
         *) echo "Unknown option: $1" >&2; exit 1 ;;
     esac
 done
@@ -79,18 +85,25 @@ fi
 # deployment-level fixes land on existing installs and not just new ones. The
 # service user comes from the unit rather than SUDO_USER — the person running
 # the updater is not necessarily the account the service runs as.
-refresh_server_unit "$RELEASE_DIR"
-refresh_piper_unit  "$RELEASE_DIR"
-install_sudoers "$(awk -F= '/^User=/{print $2; exit}' \
-    /etc/systemd/system/auto-server.service 2>/dev/null)"
+#
+# ★★ --prefix does NOT confine these — they write /etc/systemd/system and
+# /etc/sudoers.d, which belong to whatever install owns this MACHINE. Run against
+# a scratch prefix on a live box without --no-systemd, this re-rendered the real
+# piper-tts.service to point into the scratch dir and restarted it.
+if [ "$NO_SYSTEMD" -eq 0 ]; then
+    refresh_server_unit "$RELEASE_DIR"
+    refresh_piper_unit  "$RELEASE_DIR"
+    install_sudoers "$(awk -F= '/^User=/{print $2; exit}' \
+        /etc/systemd/system/auto-server.service 2>/dev/null)"
 
-# Re-grant on every update, not just at install: a node upgrade replaces the
-# binary and silently drops its capabilities, taking BLE commissioning with it
-# and reporting a device-discovery failure instead. Idempotent when already set.
-# The binary comes from the matterjs unit — that is the node that opens the HCI
-# socket, and it need not be the one on this shell's PATH.
-grant_ble_capability "$(awk -F'=' '/^ExecStart=/{print $2; exit}' \
-    /etc/systemd/system/matterjs-server.service 2>/dev/null | awk '{print $1}')"
+    # Re-grant on every update, not just at install: a node upgrade replaces the
+    # binary and silently drops its capabilities, taking BLE commissioning with
+    # it and reporting a device-discovery failure instead. Idempotent when
+    # already set. The binary comes from the matterjs unit — that is the node
+    # that opens the HCI socket, and it need not be the one on this shell's PATH.
+    grant_ble_capability "$(awk -F'=' '/^ExecStart=/{print $2; exit}' \
+        /etc/systemd/system/matterjs-server.service 2>/dev/null | awk '{print $1}')"
+fi
 
 # Same reason as the unit re-render above: an install that predates this setting
 # has a matterjs.env without it, and nothing else would ever add it. A key that
@@ -101,7 +114,7 @@ ensure_primary_interface
 # Flip + restart. The Migrator backs up the DB and applies any pending
 # migrations on startup; its downgrade guard refuses to run old code against
 # a newer schema, so a failed flip can always be reverted safely.
-if [ "$NO_RESTART" -eq 0 ] && command -v systemctl >/dev/null 2>&1 \
+if [ "$NO_RESTART" -eq 0 ] && [ "$NO_SYSTEMD" -eq 0 ] && command -v systemctl >/dev/null 2>&1 \
    && systemctl is-active --quiet auto-server.service; then
     say "Stopping auto-server..."
     systemctl stop auto-server.service
@@ -110,7 +123,7 @@ if [ "$NO_RESTART" -eq 0 ] && command -v systemctl >/dev/null 2>&1 \
     systemctl start auto-server.service
 else
     activate_release "$VERSION"
-    if [ "$NO_RESTART" -eq 1 ]; then say "Symlink flipped; restart skipped (--no-restart)."; fi
+    if [ "$NO_RESTART" -eq 1 ] || [ "$NO_SYSTEMD" -eq 1 ]; then say "Symlink flipped; restart skipped."; fi
 fi
 
 # Bring matterjs-server into line with the version this release is pegged to.
@@ -118,9 +131,11 @@ fi
 # here rather than through any user-facing action. No-op when Matter isn't
 # installed/enabled or is already at the peg; a failed build never blocks the
 # update that just completed.
-MATTER_PEG="$(node -p "require('$RELEASE_DIR/server/package.json').matterjsServer || ''" 2>/dev/null || echo "")"
-converge_matterjs "$PREFIX" "$MATTER_PEG" "${SUDO_USER:-$USER}" \
-    || say "matterjs-server not converged (see warning above); the update itself is complete."
+if [ "$NO_SYSTEMD" -eq 0 ]; then
+    MATTER_PEG="$(node -p "require('$RELEASE_DIR/server/package.json').matterjsServer || ''" 2>/dev/null || echo "")"
+    converge_matterjs "$PREFIX" "$MATTER_PEG" "${SUDO_USER:-$USER}" \
+        || say "matterjs-server not converged (see warning above); the update itself is complete."
+fi
 
 prune_releases 3
 say "Updated: ${CURRENT:-none} -> $VERSION"
