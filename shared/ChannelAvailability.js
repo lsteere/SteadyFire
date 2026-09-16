@@ -26,11 +26,6 @@
 // send outcomes. Collapse the two and a working config that starts failing
 // quietly reads as "not configured" instead of going down.
 //
-// Lives in shared/ rather than on Notification for a mechanical reason worth
-// knowing: `make-release.sh` runs the suite against the staged git archive,
-// which has NO node_modules. Notification.js imports nodemailer at module top,
-// so anything that reaches it is unreachable from the release gate. A rule with
-// no third-party imports can be tested at the one moment testing matters most.
 // Notification owns the FACTS; this owns the RULE. Same split as
 // shared/CommissionReadiness.js.
 // ============================================================================

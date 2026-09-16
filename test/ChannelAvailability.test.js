@@ -11,12 +11,6 @@
 // _dispatch caught it, and the result was an ERROR log line plus a `failed`
 // outcome row — per alert, per action, forever. A new user's first look at a
 // perfectly healthy system was a log full of email errors.
-//
-// ⚠ This file's ancestor imported Notification.js directly and PASSED locally
-// while failing the release gate, which runs the suite against a staged archive
-// with no node_modules — Notification imports nodemailer. The rule moved to
-// shared/ so it could be tested at the one moment testing matters most. See
-// .gitattributes for the general form of that trap.
 // ============================================================================
 
 import test   from 'node:test';

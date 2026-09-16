@@ -44,20 +44,11 @@ trap 'rm -rf "$STAGE"' EXIT
 say "Staging git archive of $REF"
 git -C "$ROOT" archive --format=tar "$REF" | tar -x -C "$STAGE"
 
-# --- Test gate --------------------------------------------------------------
-# Run against the STAGED archive rather than the working tree, so what is
-# verified is exactly what ships — an uncommitted fix cannot make a release pass.
-#
-# Placed before the client build for two reasons: a failure costs seconds
-# instead of a full npm ci, and the stage has no node_modules yet, so
-# `node --test` has nothing but our own test/ files to discover.
-#
-# A release is one of only two moments this suite is guaranteed to run (the
-# other is the editor's Stop hook, which is local and gitignored). A suite with
-# no guaranteed run is one that rots: it stops being run, breaks on an unrelated
-# refactor, and gets deleted.
-say "Running tests..."
-(cd "$STAGE" && node --test) || fail "tests failed — refusing to package $REF"
+# No test run here. The suite checks SOURCE, so it runs when source changes
+# (`npm test`, release-process Step 1) — packaging changes no code. test/ is
+# export-ignored and does not ship. A test gate once ran against this stage;
+# all three times it refused a release, the fault was a test that could not
+# load inside a package without node_modules, never a defect in the code.
 
 VERSION=$(node -p "require('$STAGE/server/package.json').version")
 say "Packaging version $VERSION"

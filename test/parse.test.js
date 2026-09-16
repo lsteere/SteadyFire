@@ -11,10 +11,9 @@
 // top level, four files that were not JavaScript — and all 665 tests passed on
 // that tree, because none of them opens a page.
 //
-// The bundler does catch a syntax error, but it is not what gates `npm test`,
-// and `npm test` is what gates deploy/make-release.sh. This closes the window
-// between "the suite is green" and "the code is parseable" for the whole tree
-// in about a second.
+// The bundler does catch a syntax error, but it is not what gates `npm test`.
+// This closes the window between "the suite is green" and "the code is
+// parseable" for the whole tree in about a second.
 // ============================================================================
 
 import test   from 'node:test';

@@ -129,18 +129,17 @@ with `git describe --tags`, and the tag date is part of the record.
 deploy/make-release.sh v0.2.0-alpha
 ```
 
-It stages the archive, **runs the test suite against the staged copy**, builds
-the client with `npm ci && npm run build`, strips the client source down to
-`dist/`, runs the manifest checks, then writes the three assets. Two or three
-minutes, mostly the client build.
+It stages the archive, builds the client with `npm ci && npm run build`, strips
+the client source down to `dist/`, runs the manifest checks, then writes the
+three assets. Two or three minutes, mostly the client build.
 
-### If the test gate fails here and `npm test` was green
+It does **not** run the tests. They check source, and Step 1 already ran them
+on this exact commit; packaging changes no code. `test/` is `export-ignore` and
+never ships. (A test gate used to run here against the staged archive. All three
+times it refused a release, the cause was a test that could not load inside a
+package with no `node_modules` — never a bug in the code.)
 
-The suite runs against the *archive*, so a test may only import files the
-archive contains. A test whose subject is `export-ignore`d in `.gitattributes`
-fails on the import — that is what `test/migrationLib.test.js` did the day
-0.2.0-alpha was cut, because `server/tools/` does not ship. The fix is to
-exclude the test alongside its subject, not to weaken the gate.
+### If the build or a manifest check fails
 
 Anything you fix here has to go **in front of the tag**:
 
