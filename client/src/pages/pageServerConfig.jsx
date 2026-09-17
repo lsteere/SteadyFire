@@ -18,7 +18,7 @@ import { COMMANDS, canRun, userCan, CAP } from '../../../shared/Shared.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from '../parts/page.jsx';
-import { RestartBadge, SectionError, SaveRow } from '../parts/configComponents.jsx';
+import { RestartBadge, SectionError, SaveRow, CommandFixBox, sudoersSetupCmd } from '../parts/configComponents.jsx';
 import BottomSheet             from '../parts/bottomSheet.jsx';
 import SwipeRow           from '../parts/swipeRow.jsx';
 import CollapseCard            from '../parts/collapseCard.jsx';
@@ -33,7 +33,7 @@ import { appliedAdapter, isAdapterDirty, isAdapterActive } from '../parts/blueto
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 import { loadString, saveString } from '../utils/localPrefs.js';
-import { NAME as BRAND, REPO, SUDOERS_FILE } from '../../../shared/Brand.js';
+import { NAME as BRAND, REPO } from '../../../shared/Brand.js';
 
 // The IANA zone list, built once on first use. ~400 entries and constant for
 // the life of the tab, so it is not worth rebuilding per render — and not worth
@@ -103,36 +103,6 @@ function UpdateBadge({ version }) {
         <span className="badge-warning">
             {t('matter.update_available', { version })}
         </span>
-    );
-}
-
-// A permission/setup failure the user fixes by pasting shell commands. Three
-// places needed this exact box — Bluetooth apply (denied), Bluetooth apply (unit
-// not wired), and the power actions — and the first two had grown separate
-// copies of the same markup and inline styles.
-function CommandFixBox({ msg, commands }) {
-    const { t } = useT();
-    const size = commands.length > 1 ? 'var(--font-size-sm)' : 'var(--font-size-md)';
-    return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)',
-            background: 'var(--bg)', border: '1px solid var(--border)',
-            borderRadius: 'var(--radius-md)', padding: 'var(--space-md) var(--space-md)', fontSize: 'var(--font-size-md)' }}>
-            <span className="text-danger">{msg}</span>
-            {commands.map((cmd, i) => (
-                <div key={i} className="row">
-                    <code className="mono flex-1 dim" style={{ fontSize: size, wordBreak: 'break-all' }}>
-                        {cmd}
-                    </code>
-                    <button
-                        className="btn btn-secondary shrink-0 py-xs px-md"
-                        style={{ fontSize: size }}
-                        onClick={() => navigator.clipboard.writeText(cmd)}
-                    >
-                        {t('common.copy')}
-                    </button>
-                </div>
-            ))}
-        </div>
     );
 }
 
@@ -383,15 +353,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [btPermErr,  setBtPermErr]  = useState(false);
 
     // The repair line for any PERMISSION_DENIED — Bluetooth apply, reboot or
-    // shutdown. The RULE is composed server-side from the commands the code
-    // actually runs (SYSTEM_CONFIG_GET.sudoers_rule); only the shell wrapper
-    // that installs it is built here. Hand-writing the rule client-side is how
-    // a hint ends up authorising something other than what sudo is refusing.
-    const sudoRule    = sudoersRule || `${osUser || '<your-user>'} ALL=(root) NOPASSWD: …`;
-    // SUDOERS_FILE, not a literal — this string is copy-pasted into a terminal,
-    // so a drift from the path deploy/_lib.sh actually installs would only
-    // surface as a second, ignored sudoers file on someone else's machine.
-    const sudoSetupCmd = `echo "${sudoRule}" | sudo tee ${SUDOERS_FILE} && sudo chmod 0440 ${SUDOERS_FILE}`;
+    // shutdown. See sudoersSetupCmd for why the rule comes from the server.
+    const sudoSetupCmd = sudoersSetupCmd(sudoersRule, osUser);
 
     // Power — restart the server, reboot or shut down the machine.
     const [powerConfirm, setPowerConfirm] = useState(null); // 'restart' | 'reboot' | 'shutdown' | null

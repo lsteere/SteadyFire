@@ -5,7 +5,7 @@
 // SYSTEM CONFIG HANDLERS — admin-only access to config.json and .env
 // ============================================================================
 
-import { requireParams, getLatestRelease, isNewerVersion } from './_shared.js';
+import { requireParams, requireMatter, getLatestRelease, isNewerVersion } from './_shared.js';
 import { sudoersRule } from '../../Host.js';
 import { currentTimezone, isValidTimezone } from '../../Config.js';
 import { listAdapters, adapterPresent } from '../../Bluetooth.js';
@@ -17,10 +17,6 @@ import os from 'os';
 import { exec } from 'child_process';
 import { promises as fsp } from 'fs';
 import path from 'path';
-
-// ot-ctl talks to otbr-agent over a local socket; if that is wedged it never
-// returns at all. Bounded so the request fails instead of stranding.
-const _OTCTL_TIMEOUT_MS = 10_000;
 
 export function systemConfigHandlers(app) {
     return {
@@ -328,41 +324,8 @@ export function systemConfigHandlers(app) {
         [COMMANDS.SYSTEM_SHUTDOWN]: async (_params, user) => app.Host.shutdown(user),
 
         [COMMANDS.SYSTEM_OTBR_DATASET_GET]: async (_params, user) => {
-            const dataset = await new Promise((resolve, reject) => {
-                // ⚠ `-n` AND A TIMEOUT, both for the same reason: this must fail
-                // rather than hang. A plain `sudo` with no matching sudoers rule
-                // sits on a password prompt nobody can answer (the reason
-                // Host._sudo passes -n), and ot-ctl itself does not return when
-                // otbr-agent is wedged — which is a state this deployment has
-                // been in before. Either one left the promise unsettled forever,
-                // stranding the request and orphaning the child; repeated calls
-                // accumulated both.
-                exec('sudo -n ot-ctl dataset active -x', { timeout: _OTCTL_TIMEOUT_MS }, (error, stdout, stderr) => {
-                    if (error) {
-                        if (error.killed || error.signal) {
-                            reject(new Error(
-                                `ot-ctl did not answer within ${_OTCTL_TIMEOUT_MS / 1000}s — is otbr-agent running?`));
-                            return;
-                        }
-                        const msg = stderr || error.message || '';
-                        if (msg.includes('password') || msg.includes('Permission') || msg.includes('NOPASSWD')) {
-                            const err = new Error('PERMISSION_DENIED');
-                            err.code  = 'PERMISSION_DENIED';
-                            reject(err);
-                        } else {
-                            reject(new Error(msg || 'Failed to read Thread dataset'));
-                        }
-                        return;
-                    }
-                    const hex = stdout.trim().split('\n')[0].trim();
-                    if (!hex || !/^[0-9a-fA-F]+$/.test(hex)) {
-                        reject(new Error('Unexpected output from ot-ctl — is OTBR running?'));
-                        return;
-                    }
-                    resolve(hex);
-                });
-            });
-            return { dataset };
+            requireMatter(app);
+            return { dataset: await app.Matter.readThreadDataset() };
         },
 
         [COMMANDS.SYSTEM_PIPER_MODEL_LIST]: async (_params, user) => {

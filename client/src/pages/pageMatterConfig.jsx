@@ -20,7 +20,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import { useFocusTarget }      from '../hooks/useFocusTarget.js';
 import Header                  from '../parts/header.jsx';
-import { RestartBadge, SectionError, SaveRow } from '../parts/configComponents.jsx';
+import { RestartBadge, SectionError, SaveRow, CommandFixBox, sudoersSetupCmd } from '../parts/configComponents.jsx';
 import PasswordInput           from '../parts/passwordInput.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }                from '../context/I18nContext.jsx';
@@ -60,11 +60,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
     const [matterDraft,      setMatterDraft]      = useState({});
     const [matterVersions,   setMatterVersions]   = useState({ server: null, recommended: null, updateAvailable: false, serverLatest: null, lib: null });
     const [osUser,           setOsUser]           = useState(null);
-
-    // sudoers snippets shown when a privileged helper is missing — built from
-    // the server's actual OS user, never a hardcoded name
-    const osUserForCmd   = osUser || '<your-user>';
-    const otbrSudoCmd    = `echo "${osUserForCmd} ALL=(ALL) NOPASSWD: /usr/bin/ot-ctl dataset active -x" | sudo tee /etc/sudoers.d/otbr-dataset`;
+    const [sudoersRule,      setSudoersRule]      = useState(null);  // server-composed NOPASSWD line
     const [matterSaving,     setMatterSaving]     = useState(false);
     const [matterError,      setMatterError]      = useState('');
     const [matterRestarting, setMatterRestarting] = useState(false);
@@ -113,6 +109,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                     lib:             result.matterjs_lib_version                ?? null,
                 });
                 setOsUser(result.os_user ?? null);
+                setSudoersRule(result.sudoers_rule ?? null);
                 setEnabledDraft(c.matter?.enabled !== false);
                 setMatterDraft({ matterServerUrl: c.matterServerUrl ?? '' });
                 setLoading(false);
@@ -460,23 +457,11 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                         )}
 
                         {threadPermErr && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)', width: '100%',
-                                background: 'var(--bg)', border: '1px solid var(--border)',
-                                borderRadius: 'var(--radius-md)', padding: 'var(--space-md) var(--space-md)', fontSize: 'var(--font-size-md)' }}>
-                                <span className="text-danger">
-                                    {t('matter.perm_denied')}
-                                </span>
-                                <div className="row">
-                                    <code className="mono flex-1 dim" style={{ fontSize: 'var(--font-size-md)', wordBreak: 'break-all' }}>
-                                        {otbrSudoCmd}
-                                    </code>
-                                    <button
-                                        className="btn btn-secondary font-md shrink-0 py-xs px-md"
-                                        onClick={() => navigator.clipboard.writeText(otbrSudoCmd)}
-                                    >
-                                        {t('common.copy')}
-                                    </button>
-                                </div>
+                            <div className="w-full">
+                                <CommandFixBox
+                                    msg={t('matter.perm_denied')}
+                                    commands={[sudoersSetupCmd(sudoersRule, osUser)]}
+                                />
                             </div>
                         )}
 

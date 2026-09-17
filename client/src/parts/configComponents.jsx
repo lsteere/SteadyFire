@@ -17,6 +17,7 @@
 // ============================================================================
 
 import { useT } from '../context/I18nContext.jsx';
+import { SUDOERS_FILE } from '../../../shared/Brand.js';
 
 export function RestartBadge() {
     const { t } = useT();
@@ -55,6 +56,48 @@ export function SaveRow({ dirty, saving, onSave, restarting }) {
                     {t('matter.restarting')}
                 </span>
             )}
+        </div>
+    );
+}
+
+// The repair line for any PERMISSION_DENIED. The RULE is composed server-side
+// from the commands the code actually runs (SYSTEM_CONFIG_GET.sudoers_rule);
+// only the shell wrapper that installs it is built here. Hand-writing the rule
+// client-side is how a hint ends up authorising something other than what sudo
+// is refusing — the Thread dataset hint once named /usr/bin/ot-ctl, which does
+// not exist. SUDOERS_FILE, not a literal: a drift from the path deploy/_lib.sh
+// installs would only surface as a second, ignored sudoers file.
+export function sudoersSetupCmd(sudoers_rule, os_user) {
+    const rule = sudoers_rule || `${os_user || '<your-user>'} ALL=(root) NOPASSWD: …`;
+    return `echo "${rule}" | sudo tee ${SUDOERS_FILE} && sudo chmod 0440 ${SUDOERS_FILE}`;
+}
+
+// A permission/setup failure the user fixes by pasting shell commands. Several
+// places need this exact box — Bluetooth apply (denied), Bluetooth apply (unit
+// not wired), the power actions, and the Thread dataset fetch — and they had
+// grown separate copies of the same markup and inline styles.
+export function CommandFixBox({ msg, commands }) {
+    const { t } = useT();
+    const size = commands.length > 1 ? 'var(--font-size-sm)' : 'var(--font-size-md)';
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)',
+            background: 'var(--bg)', border: '1px solid var(--border)',
+            borderRadius: 'var(--radius-md)', padding: 'var(--space-md) var(--space-md)', fontSize: 'var(--font-size-md)' }}>
+            <span className="text-danger">{msg}</span>
+            {commands.map((cmd, i) => (
+                <div key={i} className="row">
+                    <code className="mono flex-1 dim" style={{ fontSize: size, wordBreak: 'break-all' }}>
+                        {cmd}
+                    </code>
+                    <button
+                        className="btn btn-secondary shrink-0 py-xs px-md"
+                        style={{ fontSize: size }}
+                        onClick={() => navigator.clipboard.writeText(cmd)}
+                    >
+                        {t('common.copy')}
+                    </button>
+                </div>
+            ))}
         </div>
     );
 }

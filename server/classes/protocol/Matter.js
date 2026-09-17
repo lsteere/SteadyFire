@@ -58,6 +58,14 @@ const _MATTERJS_UNIT     = 'matterjs-server.service';
 const _MATTERJS_SERVICE  = `/etc/systemd/system/${_MATTERJS_UNIT}`;
 const _MATTERJS_RESTART  = '/usr/bin/systemctl restart matterjs-server';
 
+// OTBR's ot-ctl, run through sudo to read the Thread dataset. Absolute path
+// because the sudoers rule grants this exact string — OTBR installs it in
+// /usr/sbin, and a rule naming any other path authorises nothing. ot-ctl talks
+// to otbr-agent over a local socket and never returns if that is wedged, so the
+// read is bounded.
+const _OTCTL_DATASET     = '/usr/sbin/ot-ctl dataset active -x';
+const _OTCTL_TIMEOUT_MS  = 10_000;
+
 // CAP_NET_RAW, from <linux/capability.h>. matter.js opens raw HCI sockets, and
 // this is the bit the kernel checks before letting an unprivileged process do it.
 const _CAP_NET_RAW = 13;
@@ -2711,6 +2719,45 @@ export class Matter extends ProtocolAdapter {
         });
     }
 
+    // Read the active Thread dataset (hex) from the local OTBR. Throws
+    // 'PERMISSION_DENIED' when sudoers does not grant _OTCTL_DATASET, so the
+    // client can show the one sudoers rule.
+    async readThreadDataset() {
+        return new Promise((resolve, reject) => {
+            // ⚠ `-n` AND A TIMEOUT, both for the same reason: this must fail
+            // rather than hang. A plain `sudo` with no matching sudoers rule
+            // sits on a password prompt nobody can answer, and ot-ctl itself
+            // does not return when otbr-agent is wedged — which is a state this
+            // deployment has been in before. Either one left the promise
+            // unsettled forever, stranding the request and orphaning the child;
+            // repeated calls accumulated both.
+            exec(`sudo -n ${_OTCTL_DATASET}`, { timeout: _OTCTL_TIMEOUT_MS }, (error, stdout, stderr) => {
+                if (error) {
+                    if (error.killed || error.signal) {
+                        reject(new Error(
+                            `ot-ctl did not answer within ${_OTCTL_TIMEOUT_MS / 1000}s — is otbr-agent running?`));
+                        return;
+                    }
+                    const msg = stderr || error.message || '';
+                    if (msg.includes('password') || msg.includes('Permission') || msg.includes('NOPASSWD')) {
+                        const err = new Error('PERMISSION_DENIED');
+                        err.code  = 'PERMISSION_DENIED';
+                        reject(err);
+                    } else {
+                        reject(new Error(msg || 'Failed to read Thread dataset'));
+                    }
+                    return;
+                }
+                const hex = stdout.trim().split('\n')[0].trim();
+                if (!hex || !/^[0-9a-fA-F]+$/.test(hex)) {
+                    reject(new Error('Unexpected output from ot-ctl — is OTBR running?'));
+                    return;
+                }
+                resolve(hex);
+            });
+        });
+    }
+
     async setThreadDataset(dataset) {
         return await this.sendCommand('set_thread_dataset', { dataset });
     }
@@ -2947,7 +2994,7 @@ export class Matter extends ProtocolAdapter {
     // Host.sudoersRule() takes these as `extra` precisely so it never has to
     // know a protocol's unit name.
     sudoCommands() {
-        return [_MATTERJS_RESTART];
+        return [_MATTERJS_RESTART, _OTCTL_DATASET];
     }
 
     // Restart matterjs-server so it re-reads its env (e.g. after a BLE-adapter

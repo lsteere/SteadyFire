@@ -184,10 +184,11 @@ install_sudoers() {
     cat > "$tmp" <<EOF
 # Installed by $BRAND. Do not edit by hand — reinstalling overwrites it.
 # Grants the server the exact privileged commands it invokes:
-#   Matter.restartServer()  — apply a Bluetooth adapter change
-#   Host.reboot()           — Server Config -> Reboot
-#   Host.shutdown()         — Server Config -> Shut Down
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff
+#   Matter.restartServer()      — apply a Bluetooth adapter change
+#   Matter.readThreadDataset()  — Matter -> Thread -> Fetch from Border Router
+#   Host.reboot()               — Server Config -> Reboot
+#   Host.shutdown()             — Server Config -> Shut Down
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/sbin/ot-ctl dataset active -x, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -199,7 +200,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (restart matterjs-server, reboot, poweroff)."
+    say "Installed $dest (restart matterjs-server, read Thread dataset, reboot, poweroff)."
 }
 
 # ----------------------------------------------------------------------------
