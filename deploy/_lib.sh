@@ -416,21 +416,35 @@ check_node() {
 # with Accept: octet-stream — that works both authenticated and anonymous.
 # ----------------------------------------------------------------------------
 
-# github_latest_release — print "<tag> <asset-api-url>" for the newest release
+# github_latest_release — set TAG and URL ("<tag>", "<asset-api-url>") for the
+# newest release, or stop the script.
+#
+# ⚠ It sets globals rather than printing, and the difference is the bug it
+# fixes. Callers used to read its output with `read TAG URL <<< "$(...)"`, and a
+# failure inside that substitution does not trip `set -e`: TAG came back empty,
+# an empty version sorts below every real one, and update.sh reported "Already
+# up to date" whenever the lookup failed — offline, rate-limited, or a release
+# with no tarball under this SLUG — while the app said an update was waiting.
 github_latest_release() {
-    curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
+    local out
+    out=$(curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
         -H "Accept: application/vnd.github+json" \
         "https://api.github.com/repos/${REPO}/releases/latest" | node -e '
         let raw = "";
         process.stdin.on("data", d => raw += d);
         process.stdin.on("end", () => {
-            const rel   = JSON.parse(raw);
+            // An empty body means curl already failed and said why; a stack trace
+            // on top of that would bury its one useful line.
+            let rel;
+            try { rel = JSON.parse(raw); } catch { process.exit(1); }
             const slug  = process.argv[1];
             const asset = (rel.assets || []).find(a => a.name.startsWith(slug + "-") && a.name.endsWith(".tar.gz"));
             if (!asset) { console.error("No " + slug + "-*.tar.gz asset on release " + rel.tag_name); process.exit(1); }
             console.log(rel.tag_name + " " + asset.url);
         });
-    ' "$SLUG"
+    ' "$SLUG") || fail "Could not look up the latest release of $REPO (see the message above)."
+    read -r TAG URL <<< "$out"
+    [ -n "$TAG" ] && [ -n "$URL" ] || fail "The latest release of $REPO has no $SLUG-*.tar.gz to install."
 }
 
 # download_release_asset <asset-api-url> <dest-file>

@@ -143,7 +143,7 @@ fi
 # ============================================================================
 if [ -z "$TARBALL" ]; then
     say "Looking up the latest release of $REPO..."
-    read -r TAG URL <<< "$(github_latest_release)"
+    github_latest_release
     say "Latest release: $TAG"
     TARBALL=$(mktemp /tmp/$SLUG-release-XXXX.tar.gz)
     trap 'rm -f "$TARBALL"' EXIT

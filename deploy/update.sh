@@ -61,14 +61,14 @@ CURRENT=$(current_version)
 say "Installed version: ${CURRENT:-none}"
 
 if [ -z "$TARBALL" ]; then
-    read -r TAG URL <<< "$(github_latest_release)"
+    github_latest_release
     LATEST="${TAG#v}"
     if [ -n "$CURRENT" ] && [ "$(printf '%s\n%s\n' "$LATEST" "$CURRENT" | sort -V | tail -n1)" = "$CURRENT" ]; then
         say "Already up to date ($CURRENT >= $LATEST)."
         exit 0
     fi
     say "Updating to $TAG"
-    TARBALL=$(mktemp /tmp/auto-release-XXXX.tar.gz)
+    TARBALL=$(mktemp /tmp/$SLUG-release-XXXX.tar.gz)
     trap 'rm -f "$TARBALL"' EXIT
     download_release_asset "$URL" "$TARBALL"
 fi

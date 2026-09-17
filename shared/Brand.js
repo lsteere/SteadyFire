@@ -23,7 +23,7 @@
 // moves the breakage. `update.sh` runs from the copy already on the user's disk,
 // with the OLD value, so it keeps looking for the old release asset, writing the
 // old unit and unpacking under the old prefix — no release can rename itself.
-// Every install has to be MOVED once, by hand (README: "Moving from /opt/auto").
+// Every install has to be MOVED once, by hand (docs/moving-from-opt-auto.md).
 //
 // It was `auto` until 0.3.x and was changed to `steadyfire` deliberately, while
 // the only installs were ones the owner could move: `auto` was generic enough
