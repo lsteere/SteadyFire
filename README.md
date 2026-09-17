@@ -80,15 +80,45 @@ In the app: **Server Config → Protocol Adapters → YoLink** — switch Enable
 
 ## Updating
 
-The System card in the app shows a notice when a new release is available. To install it:
+When a new release is available, **Server Config → System** shows an "Update available" badge next to the version. To install it, run this on the server:
 
 ```bash
 sudo bash /opt/auto/current/deploy/update.sh
 ```
 
-Updates are safe by design: the new version is unpacked next to the old one, the database is backed up automatically before any schema migration, and the previous release stays on disk. To roll back, point the `current` symlink at the previous release directory, restore the matching `auto.db.bak-*` file from `/opt/auto/data/`, and restart the service.
+This installs the latest **published release** on GitHub — not the newest code on the `main` branch. If you already have it, the script says "Already up to date" and changes nothing.
 
-Disk cleanup is automatic — SteadyFire keeps the **3 most recent releases** and the **3 most recent database backups**, pruning anything older on each update.
+If you installed somewhere other than `/opt/auto` (with `--prefix`), run the `update.sh` inside that directory instead: `sudo bash <your-prefix>/current/deploy/update.sh`.
+
+The update takes care of everything, including Matter: matterjs-server is brought to the version this release was tested with, so there is no separate step for it.
+
+Updates are safe by design: the new version is unpacked next to the old one, the database is backed up automatically before any schema migration, and the previous release stays on disk. Disk cleanup is automatic — SteadyFire keeps the **3 most recent releases** and the **3 most recent database backups**, pruning anything older on each update.
+
+### Rolling back
+
+Stop the server and point `current` back at the previous release:
+
+```bash
+sudo systemctl stop auto-server
+ls /opt/auto/releases/                     # the versions still on disk
+sudo ln -sfn /opt/auto/releases/<previous-version> /opt/auto/current
+```
+
+If the update changed the database schema, you must also restore the backup taken just before it — an older server refuses to start against a newer database. The backup is named for the schema version it was taken *before* migrating to, e.g. `auto.db.bak-v3004-<timestamp>`; use the newest one. If there is no backup from the update's date, the update did not touch the database and you can skip this step.
+
+```bash
+ls -l /opt/auto/data/auto.db.bak-*
+sudo rm -f /opt/auto/data/auto.db-wal /opt/auto/data/auto.db-shm   # stale side files would corrupt the restore
+sudo cp /opt/auto/data/auto.db.bak-v<NNNN>-<timestamp> /opt/auto/data/auto.db
+```
+
+Then start it again:
+
+```bash
+sudo systemctl start auto-server
+```
+
+Anything changed in the app after the update (new routines, settings, devices) is lost when you restore the backup.
 
 ## Uninstall
 
