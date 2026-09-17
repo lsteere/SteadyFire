@@ -51,12 +51,24 @@ run_as() {
 # No-op when: Matter isn't installed (no checkout), the Matter adapter is
 # disabled in config, no peg is declared, or it's already at the target.
 #
-# git/npm run as the checkout owner; the service restart runs as root.
-# Build-before-restart: the restart happens only after a successful build, so a
-# failed convergence never restarts into broken middleware — the running process
-# keeps its old code in memory. Returns non-zero on failure; callers warn and
-# continue (a failed middleware build must not block the update).
+# git/npm run as <service-user>, which must own the checkout; the service
+# restart runs as root. Build-before-restart: the restart happens only after a
+# successful build, so a failed convergence never restarts into broken middleware
+# — the running process keeps its old code in memory. Returns non-zero on
+# failure; callers warn and continue (a failed middleware build must not block
+# the update).
+#
+# ★ "Converged" is read from the BUILD MARKER (matterjs_built_marker), not from
+# the tag plus a built file. The build does not clean dist/, so a build that died
+# after checkout left the OLD MatterServer.js in place: the tag matched, the
+# file existed, and every later run said "already at pegged version" over a
+# half-rebuilt tree that the next restart would run. The marker is removed
+# before any checkout or build and written only after a build succeeds.
 # ----------------------------------------------------------------------------
+matterjs_built_marker() {
+    printf '%s' "$1/.matterjs-server-built"
+}
+
 converge_matterjs() {
     local prefix="$1" target="$2" user="$3"
     local dir="$prefix/matterjs-server"
@@ -76,6 +88,10 @@ converge_matterjs() {
     fi
 
     local built="$dir/packages/matter-server/dist/esm/MatterServer.js"
+    local marker
+    marker=$(matterjs_built_marker "$prefix")
+    local built_ref
+    built_ref=$(tr -d '[:space:]' 2>/dev/null < "$marker" || true)
 
     local installed
     installed=$(run_as "$user" "git -C '$dir' describe --tags --always 2>/dev/null" | tr -d '[:space:]' || true)
@@ -90,16 +106,19 @@ converge_matterjs() {
     #
     # Same rule as the readiness model: check the END STATE, not a component of
     # it. A missing artifact falls through to the build below, which is idempotent.
-    if [ "$installed" = "$target" ] && [ -f "$built" ]; then
+    if [ "$installed" = "$target" ] && [ "$built_ref" = "$target" ] && [ -f "$built" ]; then
         say "matterjs-server already at pegged version ($target)."
         return 0
     fi
 
+    run_as "$user" "rm -f '$marker'"
+
     if [ "$installed" = "$target" ]; then
-        # Right code, no artifact. Skip the network entirely — re-fetching a tag
-        # we already have can itself fail ("would clobber existing tag") and
-        # would abort the one thing this box actually needs, which is a build.
-        say "matterjs-server is at $target but was never finished building — completing it."
+        # Right code, no finished build on record. Skip the network entirely —
+        # re-fetching a tag we already have can itself fail ("would clobber
+        # existing tag") and would abort the one thing this box actually needs,
+        # which is a build. Installs that predate the marker land here once.
+        say "matterjs-server is at $target with no record of a finished build — building it."
     else
         say "Converging matterjs-server: ${installed:-unknown} -> $target (this can take several minutes)..."
 
@@ -119,6 +138,7 @@ converge_matterjs() {
     if run_as "$user" "cd '$dir' && npm install --no-audit --no-fund --loglevel=error" \
        && run_as "$user" "cd '$dir' && npm run build" \
        && [ -f "$built" ]; then
+        run_as "$user" "printf '%s\\n' '$target' > '$marker'"
         if command -v systemctl >/dev/null 2>&1 \
            && systemctl list-unit-files matterjs-server.service >/dev/null 2>&1; then
             say "Restarting matterjs-server..."
@@ -128,7 +148,8 @@ converge_matterjs() {
         return 0
     fi
 
-    say "WARNING: matterjs-server build for $target FAILED. The running middleware is untouched; re-run the updater to complete it."
+    say "WARNING: matterjs-server build for $target FAILED. The running process still has the old code in memory, but"
+    say "         the files on disk are half-built — re-run the updater before restarting matterjs-server or rebooting."
     return 1
 }
 

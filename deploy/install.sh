@@ -220,6 +220,12 @@ if [ "$NO_MATTER" -eq 0 ]; then
             say "Building matterjs-server..."
             (cd "$PREFIX/matterjs-server" && npm run build)
         fi
+        # Record the finished build, or the first update rebuilds it all again
+        # (converge_matterjs trusts only the marker). Only when the clone really
+        # is the ref: the fallback clone above lands on the default branch.
+        if [ "$(git -C "$PREFIX/matterjs-server" describe --tags --always 2>/dev/null)" = "$MATTER_REF" ]; then
+            printf '%s\n' "$MATTER_REF" > "$(matterjs_built_marker "$PREFIX")"
+        fi
     else
         # Already installed — bring it in step with this release's peg (no-op if
         # already matching or if Matter is disabled). Never abort the install.

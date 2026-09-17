@@ -79,8 +79,16 @@ say "Unpacked release $VERSION"
 
 wire_release "$RELEASE_DIR"
 
-if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
-    chown -R "$SUDO_USER":"$(id -gn "$SUDO_USER")" "$RELEASE_DIR"
+# The account that owns this install. install.sh chowns the whole prefix to the
+# service user, so the prefix's owner is that account — under --no-systemd too,
+# where there is no unit to read it from. NOT $SUDO_USER: the person running the
+# updater is not necessarily the account the service runs as, and a root shell
+# has no SUDO_USER at all. Files written as the wrong account leave the next
+# update failing on permissions inside the checkout.
+OWNER=$(stat -c %U "$PREFIX")
+
+if [ "$(id -u)" -eq 0 ]; then
+    chown -R "$OWNER":"$(id -gn "$OWNER")" "$RELEASE_DIR"
 fi
 
 # Deliver this release's systemd unit and sudoers rule before the restart, so
@@ -135,7 +143,7 @@ fi
 # update that just completed.
 if [ "$NO_SYSTEMD" -eq 0 ]; then
     MATTER_PEG="$(node -p "require('$RELEASE_DIR/server/package.json').matterjsServer || ''" 2>/dev/null || echo "")"
-    converge_matterjs "$PREFIX" "$MATTER_PEG" "${SUDO_USER:-$USER}" \
+    converge_matterjs "$PREFIX" "$MATTER_PEG" "$OWNER" \
         || say "matterjs-server not converged (see warning above); the update itself is complete."
 fi
 
