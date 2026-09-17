@@ -102,6 +102,36 @@ ref, and a migration generated mid-build would not be in it.
 
 ---
 
+## Step 2b — Pin matterjs-server to what the dev Pi runs
+
+**Rule: a release pins the matterjs-server version running on the dev Pi.**
+That version is the only one that has actually been tested against this
+code. `"matterjsServer"` in `server/package.json` is what `install.sh` clones and
+what `update.sh` rebuilds every existing install to. Nothing checks that it
+matches the dev Pi's version, so the pin can stay behind an upgrade tested here
+and ship an old middleware. It can also get ahead and ship one nobody has run.
+
+```bash
+D=$(systemctl show -p WorkingDirectory --value matterjs-server)
+git -C "$D" describe --tags --exact-match                   # running
+node -p "require('./server/package.json').matterjsServer"   # pinned
+git -C "$D" status --porcelain | grep -v package-lock.json  # must print nothing
+```
+
+- **The two versions match** → go on.
+- **They differ** → set `"matterjsServer"` in `server/package.json` to the running
+  tag and commit it **on its own**, before Step 4. Don't include it in the
+  release commit: `changelog.sh` drops `Release v` subjects, and a middleware
+  upgrade is exactly what a tester needs to read about.
+- **`describe --exact-match` fails** → the dev Pi runs a branch or commit, not a
+  tag. Stop. `converge_matterjs` fetches `refs/tags/<pin>`, so only a tag can
+  be pinned. Check out a released tag and test on it first.
+- **`status` shows changes** → the dev Pi runs local edits that no install will
+  get. Stop until they are gone. (`package-lock.json` changes are just
+  `npm install` rewriting the lockfile, and `converge_matterjs` discards them.)
+
+---
+
 ## Step 3 — Pick the version number
 
 We ship prereleases: `0.2.0-alpha`, `0.2.1-alpha`, `0.3.0-alpha`, …
@@ -358,6 +388,7 @@ assets**. Force-pushing looks like it finished the job. It did not.
 ```bash
 git switch main && git status && npm test           # 1
 node server/tools/diff-migration.mjs --check ...    # 2  build fresh.db first
+git -C ~/matterjs-server describe --tags --exact-match  # 2b pin == running tag
 (cd server && npm version --no-git-tag-version X)   # 4
 (cd client && npm version --no-git-tag-version X)
 git commit -am "Release vX"                         # 5
