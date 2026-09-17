@@ -17,6 +17,7 @@ import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, e
 import { LEVEL, levelOfResponse } from '../../../../shared/Severity.js';
 import { markedAction } from '../../../../shared/RoutineParam.js';
 import { parseJsonObject, enabledFlag } from '../../../../shared/Utils.js';
+import { SLUG } from '../../../../shared/Brand.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_PATH         = path.resolve(_dirname, '../../../..');
@@ -201,7 +202,7 @@ export async function getLatestRelease(repo) {
     }
     try {
         const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
-            headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'auto-server' },
+            headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': `${SLUG}-server` },
             signal: AbortSignal.timeout(3000),
         });
         if (!res.ok) return cached?.tag ?? null;

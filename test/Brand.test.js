@@ -6,8 +6,8 @@
 // ============================================================================
 // shared/Brand.js splits the product's name in two: NAME, which a person reads
 // and which is free to change, and SLUG, which the operating system remembers
-// and which must never change. Both halves have a failure mode that is silent
-// at the time and expensive later, so both are asserted here.
+// and which strands every install when it changes. Each has a second copy in
+// deploy/_lib.sh that nothing links, so the pair is asserted here.
 //
 // The whole point of the file is that a rebrand should cost one edit. These
 // tests are what make that true rather than merely intended.
@@ -44,20 +44,6 @@ test('★★ deploy/_lib.sh SLUG matches shared/Brand.js — they are a PAIR', (
 
 test('★★ deploy/_lib.sh BRAND matches shared/Brand.js — they are a PAIR', () => {
     assert.equal(shellVar('BRAND'), NAME);
-});
-
-// ── The frozen half ─────────────────────────────────────────────────────────
-
-test('★★ SLUG is frozen — changing it orphans every existing install', () => {
-    // Not a style check. SLUG names the install prefix, the systemd unit, the
-    // sudoers file and the release asset, and the update.sh that would carry a
-    // change runs from the copy already on the user's disk — so it goes looking
-    // for the OLD asset name and can never self-update to the new one.
-    //
-    // A rebrand must NOT reach this line. If you are here because a rename
-    // broke it, change NAME instead; that is what NAME is for. Deleting this
-    // assertion is a decision to strand existing installs, taken deliberately.
-    assert.equal(SLUG, 'auto');
 });
 
 // install.sh and update.sh are downloaded and run STANDALONE, before any

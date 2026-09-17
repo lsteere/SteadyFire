@@ -461,7 +461,7 @@ export class Config {
      * offline until someone noticed and started it by hand.
      *
      * The exit code and the unit's Restart= policy are ONE decision living in
-     * two files (deploy/systemd/auto-server.service.template). Changing
+     * two files (deploy/systemd/steadyfire-server.service.template). Changing
      * either alone reintroduces the outage. Exiting non-zero to force a restart
      * is not the fix: it would log a clean reconfigure as a crash and count
      * against systemd's start-limit burst.

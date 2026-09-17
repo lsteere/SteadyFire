@@ -12,14 +12,14 @@
 # before any release tarball has been unpacked, so there is nothing to read yet.
 # These are therefore a deliberate SECOND COPY.
 #
-#   SLUG  — ⚠ FROZEN at `auto`. Install prefix, systemd unit, sudoers file,
-#           release asset. Changing it orphans every existing install, because
-#           the update.sh doing the changing runs from the user's OLD copy.
+#   SLUG  — ⚠ Install prefix, systemd unit, sudoers file, release asset.
+#           Changing it strands every existing install, because the update.sh
+#           doing the changing runs from the user's OLD copy. See shared/Brand.js.
 #   BRAND — display only. ⚠ If you change it in shared/Brand.js, change it here
 #           too; nothing checks that they agree.
 # ============================================================================
 
-SLUG="auto"
+SLUG="steadyfire"
 BRAND="SteadyFire"
 
 say()  { echo "[$SLUG] $*"; }

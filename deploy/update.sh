@@ -7,7 +7,7 @@
 # ============================================================================
 # Typical use:
 #
-#   sudo bash /opt/auto/current/deploy/update.sh
+#   sudo bash /opt/steadyfire/current/deploy/update.sh
 #
 # Downloads the newest GitHub release, unpacks it NEXT TO the running version,
 # flips the 'current' symlink, and restarts the service. The database is
@@ -19,7 +19,7 @@
 #
 # Options:
 #   --prefix DIR      install root (default: derived from this script's path,
-#                     falling back to /opt/auto)
+#                     falling back to /opt/steadyfire)
 #   --tarball FILE    update from a local tarball instead of GitHub
 #   --repo OWNER/NAME GitHub repo to fetch releases from
 #   --no-restart      flip the symlink but do not restart the service
@@ -33,8 +33,9 @@ set -euo pipefail
 REPO="lsteere/SteadyFire"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # Default prefix: this script normally lives at <prefix>/releases/<v>/deploy/.
-PREFIX="$(cd "$SCRIPT_DIR/../../.." 2>/dev/null && pwd || echo /opt/auto)"
-[ -d "$PREFIX/releases" ] || PREFIX="/opt/auto"
+# The /opt/$SLUG fallback is applied below, once _lib.sh has defined SLUG.
+PREFIX="$(cd "$SCRIPT_DIR/../../.." 2>/dev/null && pwd || true)"
+[ -n "$PREFIX" ] && [ -d "$PREFIX/releases" ] || PREFIX=""
 TARBALL=""
 NO_RESTART=0
 NO_SYSTEMD=0
@@ -52,6 +53,7 @@ done
 
 # shellcheck source=deploy/_lib.sh
 . "$SCRIPT_DIR/_lib.sh"
+PREFIX="${PREFIX:-/opt/$SLUG}"
 
 [ -d "$PREFIX/releases" ] || fail "No $BRAND install found at $PREFIX (use --prefix)."
 
@@ -94,7 +96,7 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     refresh_server_unit "$RELEASE_DIR"
     refresh_piper_unit  "$RELEASE_DIR"
     install_sudoers "$(awk -F= '/^User=/{print $2; exit}' \
-        /etc/systemd/system/auto-server.service 2>/dev/null)"
+        /etc/systemd/system/$SLUG-server.service 2>/dev/null)"
 
     # Re-grant on every update, not just at install: a node upgrade replaces the
     # binary and silently drops its capabilities, taking BLE commissioning with
@@ -115,12 +117,12 @@ ensure_primary_interface
 # migrations on startup; its downgrade guard refuses to run old code against
 # a newer schema, so a failed flip can always be reverted safely.
 if [ "$NO_RESTART" -eq 0 ] && [ "$NO_SYSTEMD" -eq 0 ] && command -v systemctl >/dev/null 2>&1 \
-   && systemctl is-active --quiet auto-server.service; then
-    say "Stopping auto-server..."
-    systemctl stop auto-server.service
+   && systemctl is-active --quiet $SLUG-server.service; then
+    say "Stopping $SLUG-server..."
+    systemctl stop $SLUG-server.service
     activate_release "$VERSION"
-    say "Starting auto-server..."
-    systemctl start auto-server.service
+    say "Starting $SLUG-server..."
+    systemctl start $SLUG-server.service
 else
     activate_release "$VERSION"
     if [ "$NO_RESTART" -eq 1 ] || [ "$NO_SYSTEMD" -eq 1 ]; then say "Symlink flipped; restart skipped."; fi

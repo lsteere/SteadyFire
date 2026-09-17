@@ -47,7 +47,7 @@ import os   from 'os';
 import { fileURLToPath } from 'url';
 
 import { log, setDebug }     from '../shared/Utils.js';
-import { NAME as BRAND }      from '../shared/Brand.js';
+import { NAME as BRAND, SLUG } from '../shared/Brand.js';
 import { Matter }            from './classes/protocol/Matter.js';
 import { YoLink }            from './classes/protocol/YoLink.js';
 import { Local }             from './classes/protocol/Local.js';
@@ -257,7 +257,7 @@ class AutoServer {
         // Local variables
         // ====================================================================
         this._shuttingDown = false;
-        this._pidFile      = path.join(__dirname, '..', 'auto-server.pid');
+        this._pidFile      = path.join(__dirname, '..', `${SLUG}-server.pid`);
 
         // ====================================================================
         // Classes

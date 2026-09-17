@@ -26,5 +26,5 @@ A clear description of the problem.
 **Logs**
 If relevant, paste output from:
 ```
-journalctl -u auto-server --since "-15 min"
+journalctl -u steadyfire-server --since "-15 min"
 ```

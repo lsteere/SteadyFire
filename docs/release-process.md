@@ -7,7 +7,7 @@ skipping it cost us something once.
 
 | Asset | What it is |
 |---|---|
-| `auto-<version>.tar.gz` | the release itself: server, shared, **pre-built** client, deploy scripts |
+| `steadyfire-<version>.tar.gz` | the release itself: server, shared, **pre-built** client, deploy scripts |
 | `install.sh` | standalone installer (`deploy/_lib.sh` inlined) — testers download this one file |
 | `CHANGELOG-<version>.md` | one bullet per commit since the last tag |
 
@@ -223,7 +223,7 @@ range you expect (previous tag → this tag).
 Sanity-check the tarball while you're here:
 
 ```bash
-tar -tzf releases/0.2.0-alpha/auto-0.2.0-alpha.tar.gz \
+tar -tzf releases/0.2.0-alpha/steadyfire-0.2.0-alpha.tar.gz \
     | grep -E 'client/dist/index.html|migrations/.*baseline'
 ```
 
@@ -244,7 +244,7 @@ running dev server:
 
 ```bash
 sudo env "PATH=$PATH" bash releases/0.2.0-alpha/install.sh \
-     --tarball releases/0.2.0-alpha/auto-0.2.0-alpha.tar.gz \
+     --tarball releases/0.2.0-alpha/steadyfire-0.2.0-alpha.tar.gz \
      --prefix /tmp/rf-test --no-systemd --no-matter
 ```
 
@@ -274,7 +274,7 @@ exits on the unknown option:
 
 ```bash
 sudo env "PATH=$PATH" bash deploy/update.sh \
-     --tarball releases/<new>/auto-<new>.tar.gz --prefix /tmp/rf-upgrade --no-systemd
+     --tarball releases/<new>/steadyfire-<new>.tar.gz --prefix /tmp/rf-upgrade --no-systemd
 ```
 
 **⚠ `--no-systemd` is not optional here.** `--prefix` does not confine
@@ -319,7 +319,7 @@ which is why the first two releases were published from the web UI.)
 
 ```bash
 gh release create v0.2.0-alpha \
-  releases/0.2.0-alpha/auto-0.2.0-alpha.tar.gz \
+  releases/0.2.0-alpha/steadyfire-0.2.0-alpha.tar.gz \
   releases/0.2.0-alpha/install.sh \
   --title v0.2.0-alpha \
   --notes-file releases/0.2.0-alpha/CHANGELOG-0.2.0-alpha.md

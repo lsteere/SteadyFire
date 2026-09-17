@@ -9,11 +9,11 @@
 #
 #   sudo bash install.sh
 #
-# Downloads the latest GitHub release, installs to /opt/auto, sets up
+# Downloads the latest GitHub release, installs to /opt/steadyfire, sets up
 # the matterjs-server middleware, and creates + starts the systemd services.
 #
 # Options:
-#   --prefix DIR      install root (default /opt/auto)
+#   --prefix DIR      install root (default /opt/steadyfire)
 #   --tarball FILE    install from a local tarball instead of GitHub
 #   --repo OWNER/NAME GitHub repo to fetch releases from
 #   --user NAME       user the services run as (default: the invoking user)
@@ -38,7 +38,7 @@
 set -euo pipefail
 
 REPO="lsteere/SteadyFire"
-PREFIX="/opt/auto"
+PREFIX=""        # default /opt/$SLUG, resolved once _lib.sh is loaded
 TARBALL=""
 SERVICE_USER="${SUDO_USER:-$USER}"
 MATTER_REPO="https://github.com/matter-js/matterjs-server.git"
@@ -66,6 +66,7 @@ done
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=deploy/_lib.sh
 . "$SCRIPT_DIR/_lib.sh"
+PREFIX="${PREFIX:-/opt/$SLUG}"
 
 # ============================================================================
 # PREFLIGHT — fail loudly and early, with instructions
@@ -144,7 +145,7 @@ if [ -z "$TARBALL" ]; then
     say "Looking up the latest release of $REPO..."
     read -r TAG URL <<< "$(github_latest_release)"
     say "Latest release: $TAG"
-    TARBALL=$(mktemp /tmp/auto-release-XXXX.tar.gz)
+    TARBALL=$(mktemp /tmp/$SLUG-release-XXXX.tar.gz)
     trap 'rm -f "$TARBALL"' EXIT
     say "Downloading $URL"
     download_release_asset "$URL" "$TARBALL"
@@ -246,7 +247,7 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     # too — see refresh_server_unit(). A unit rendered once at install and never
     # again means template fixes only ever reach new installs.
     unit() { render_unit "$1" "$RELEASE_DIR" "$NODE_BIN" "$SERVICE_USER" "$PREFIX/current/server"; }
-    unit auto-server.service
+    unit $SLUG-server.service
     if [ "$NO_MATTER" -eq 0 ]; then unit matterjs-server.service; fi
     systemctl daemon-reload
 
@@ -268,7 +269,7 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
 
     if [ "$NO_START" -eq 0 ]; then
         if [ "$NO_MATTER" -eq 0 ]; then systemctl enable --now matterjs-server.service; fi
-        systemctl enable --now auto-server.service
+        systemctl enable --now $SLUG-server.service
         say "Services started."
     else
         say "Units created (not started; --no-start)."
@@ -283,7 +284,7 @@ say ""
 say "$BRAND $VERSION installed at $PREFIX"
 say "Open http://${IP:-<this-machine>}:8443 in a browser."
 say "The first login creates the admin account — pick your email and password there."
-say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u auto-server -f"
+say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u $SLUG-server -f"
 
 # Report what this install can actually DO, not just what got copied. Every
 # failure of the last two releases was silent at runtime — discovery returns

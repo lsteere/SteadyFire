@@ -13,7 +13,7 @@
 #   -o      output directory (default: releases/<version>/). All three assets
 #           for a release land together in that per-version subdirectory.
 #
-# Produces auto-<version>.tar.gz where <version> comes from
+# Produces <slug>-<version>.tar.gz (SLUG from deploy/_lib.sh) where <version> comes from
 # server/package.json at the packaged ref. The tarball contains only runtime
 # files: server/, shared/, client/dist/ (built here, so users never need the
 # client toolchain), deploy/, config.example.json, README.md,
@@ -51,6 +51,11 @@ git -C "$ROOT" archive --format=tar "$REF" | tar -x -C "$STAGE"
 # load inside a package without node_modules, never a defect in the code.
 
 VERSION=$(node -p "require('$STAGE/server/package.json').version")
+# The asset name comes from the PACKAGED ref, like the version: a tag cut before
+# a rename must still produce the name its own update.sh looks for. Read, not
+# sourced — _lib.sh's say/fail would replace the [make-release] prefix.
+SLUG=$(sed -n 's/^SLUG="\(.*\)"$/\1/p' "$STAGE/deploy/_lib.sh")
+[ -n "$SLUG" ] || fail "Could not read SLUG from deploy/_lib.sh at $REF."
 say "Packaging version $VERSION"
 
 # Default the output to a per-version subdir under releases/; -o still overrides.
@@ -73,7 +78,7 @@ rm -rf "$STAGE/package.json" "$STAGE/package-lock.json"
 for f in server/Server.js server/package.json \
          shared/Shared.js client/dist/index.html config.example.json \
          deploy/install.sh deploy/update.sh deploy/_lib.sh deploy/Preflight.js \
-         deploy/systemd/auto-server.service.template; do
+         deploy/systemd/$SLUG-server.service.template; do
     [ -e "$STAGE/$f" ] || fail "Manifest check failed: $f missing from release."
 done
 
@@ -99,7 +104,7 @@ got=$(find "$STAGE/$YOLINK_DIR" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l)
 node --check "$STAGE/server/Server.js" || fail "server/Server.js does not parse."
 
 # --- Pack --------------------------------------------------------------------
-OUT="$OUTDIR/auto-$VERSION.tar.gz"
+OUT="$OUTDIR/$SLUG-$VERSION.tar.gz"
 tar -czf "$OUT" -C "$STAGE" .
 say "Wrote $OUT ($(du -h "$OUT" | cut -f1))"
 

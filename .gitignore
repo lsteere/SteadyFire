@@ -6,6 +6,7 @@ connectedhomeip/
 config.json
 .env
 auto-server.pid
+steadyfire-server.pid
 
 # Developer guide — kept local, not published with the public repo.
 Developer.md

@@ -18,7 +18,7 @@
 # expensive part (see the unit template for the measurements).
 #
 # Options:
-#   --prefix DIR   install root (default /opt/auto)
+#   --prefix DIR   install root (default /opt/steadyfire)
 #   --user NAME    user the service runs as (default: the invoking user)
 #   --voice NAME   voice to ensure is present (default: en_US-ljspeech-medium)
 #   --no-start     create the unit but do not enable/start it
@@ -34,7 +34,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=deploy/_lib.sh
 . "$SCRIPT_DIR/_lib.sh"
 
-PREFIX="/opt/auto"
+PREFIX="/opt/$SLUG"
 SERVICE_USER="${SUDO_USER:-$USER}"
 VOICE="en_US-ljspeech-medium"
 NO_START=0

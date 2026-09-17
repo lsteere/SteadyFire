@@ -206,8 +206,8 @@ running a baseline against a populated database is not safe.
 
 ```bash
 npm test                                  # still green
-sudo systemctl restart auto-server   # or restart however you run it
-journalctl -u auto-server -n 30 | grep -i -E "migrat|schema"
+sudo systemctl restart steadyfire-server   # or restart however you run it
+journalctl -u steadyfire-server -n 30 | grep -i -E "migrat|schema"
 ```
 
 You should see the adopt lines once, then `schema v2.2` (or wherever you landed)

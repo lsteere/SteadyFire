@@ -36,8 +36,8 @@
         "from":   "SteadyFire <you@proton.me>"
     },
 
-    "piper_model":       "/opt/auto/voices/en_US-ljspeech-medium.onnx",
-    "piper_voices_dir":  "/opt/auto/voices",
+    "piper_model":       "/opt/steadyfire/voices/en_US-ljspeech-medium.onnx",
+    "piper_voices_dir":  "/opt/steadyfire/voices",
     "piper_url":         "http://127.0.0.1:5000",
     "sounds_dir":        "./sounds",
 

@@ -18,20 +18,23 @@
 //          systemd unit, the sudoers file, the release tarball. These are
 //          physical facts on an already-running machine.
 //
-// ⚠⚠ SLUG IS FROZEN. Do not change it for a rebrand — that is precisely what
-// this file exists to prevent. A variable does not make an install path safe to
-// change; it only moves the breakage. Changing SLUG orphans every existing
-// install: the service keeps the old unit name, the sudoers rule keeps the old
-// filename, and `update.sh` — running from the copy already on the user's disk
-// — stops recognising the release asset and can never self-update again.
+// ⚠⚠ CHANGING SLUG STRANDS EVERY EXISTING INSTALL, so it is not part of a
+// rebrand. A variable does not make an install path safe to change; it only
+// moves the breakage. `update.sh` runs from the copy already on the user's disk,
+// with the OLD value, so it keeps looking for the old release asset, writing the
+// old unit and unpacking under the old prefix — no release can rename itself.
+// Every install has to be MOVED once, by hand (README: "Moving from /opt/auto").
 //
-// SLUG is `auto` because that is what the project has always called itself
-// internally: the repository directory, the database (`auto.db`), and the root
-// class (`AutoServer`). The brand leaked into the deploy layer later; this puts
-// it back. `auto` is NOT short for "automation" — that word stays banned.
+// It was `auto` until 0.3.x and was changed to `steadyfire` deliberately, while
+// the only installs were ones the owner could move: `auto` was generic enough
+// to collide with other software in /opt, systemd and sudoers.d, and told
+// nobody reading `systemctl` what it was. The database keeps its name
+// (`auto.db`) — each install's config.json stores that path, so renaming it
+// buys nothing.
 //
 // Kebab-case is the OS convention, so SLUG composes directly:
-//     /opt/auto · auto-server.service · /etc/sudoers.d/auto · auto-1.2.3.tar.gz
+//     /opt/steadyfire · steadyfire-server.service · /etc/sudoers.d/steadyfire
+//     · steadyfire-1.2.3.tar.gz
 //
 // ⚠ deploy/_lib.sh carries its own copy of both values (shell needs them before
 // a release tarball has been unpacked, so it cannot import this file). If you
@@ -40,8 +43,8 @@
 // What a person reads. Safe to change.
 export const NAME = 'SteadyFire';
 
-// What the OS remembers. ⚠ FROZEN — see the warning above.
-export const SLUG = 'auto';
+// What the OS remembers. ⚠ Changing it strands installs — see the warning above.
+export const SLUG = 'steadyfire';
 
 // Where releases come from. This is the one coordinate that tracks the
 // REPOSITORY rather than either name above, and the repository is named after

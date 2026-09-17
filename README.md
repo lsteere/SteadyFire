@@ -61,7 +61,7 @@ curl -fsSL https://github.com/lsteere/SteadyFire/releases/latest/download/instal
 sudo bash install.sh
 ```
 
-The script checks your machine meets the requirements, downloads the latest release to `/opt/auto/`, creates the SQLite database, and sets up and starts the `auto-server` and `matterjs-server` systemd services.
+The script checks your machine meets the requirements, downloads the latest release to `/opt/steadyfire/`, creates the SQLite database, and sets up and starts the `steadyfire-server` and `matterjs-server` systemd services.
 
 **Matter is included by default.** The installer clones and sets up [matterjs-server](https://github.com/matter-js/matterjs-server) (the Matter protocol bridge) for you — you don't need to install it yourself. If you only use YoLink, install with `sudo bash install.sh --no-matter` to skip the whole Matter stack; it then shows as "not configured" rather than down. To add Matter later, re-run the installer *without* that flag, then turn Matter on under **Server Config → Matter** — the in-app toggle alone won't work if the middleware was never installed.
 
@@ -70,7 +70,7 @@ After the install completes, open `http://<your-server-ip>:8443` in a browser. *
 Service logs, if you need them:
 
 ```bash
-journalctl -u auto-server -f
+journalctl -u steadyfire-server -f
 journalctl -u matterjs-server -f
 ```
 
@@ -83,12 +83,12 @@ In the app: **Server Config → Protocol Adapters → YoLink** — switch Enable
 When a new release is available, **Server Config → System** shows an "Update available" badge next to the version. To install it, run this on the server:
 
 ```bash
-sudo bash /opt/auto/current/deploy/update.sh
+sudo bash /opt/steadyfire/current/deploy/update.sh
 ```
 
 This installs the latest **published release** on GitHub — not the newest code on the `main` branch. If you already have it, the script says "Already up to date" and changes nothing.
 
-If you installed somewhere other than `/opt/auto` (with `--prefix`), run the `update.sh` inside that directory instead: `sudo bash <your-prefix>/current/deploy/update.sh`.
+If you installed somewhere other than `/opt/steadyfire` (with `--prefix`), run the `update.sh` inside that directory instead: `sudo bash <your-prefix>/current/deploy/update.sh`.
 
 The update takes care of everything, including Matter: matterjs-server is brought to the version this release was tested with, so there is no separate step for it.
 
@@ -99,34 +99,70 @@ Updates are safe by design: the new version is unpacked next to the old one, the
 Stop the server and point `current` back at the previous release:
 
 ```bash
-sudo systemctl stop auto-server
-ls /opt/auto/releases/                     # the versions still on disk
-sudo ln -sfn /opt/auto/releases/<previous-version> /opt/auto/current
+sudo systemctl stop steadyfire-server
+ls /opt/steadyfire/releases/                     # the versions still on disk
+sudo ln -sfn /opt/steadyfire/releases/<previous-version> /opt/steadyfire/current
 ```
 
 If the update changed the database schema, you must also restore the backup taken just before it — an older server refuses to start against a newer database. The backup is named for the schema version it was taken *before* migrating to, e.g. `auto.db.bak-v3004-<timestamp>`; use the newest one. If there is no backup from the update's date, the update did not touch the database and you can skip this step.
 
 ```bash
-ls -l /opt/auto/data/auto.db.bak-*
-sudo rm -f /opt/auto/data/auto.db-wal /opt/auto/data/auto.db-shm   # stale side files would corrupt the restore
-sudo cp /opt/auto/data/auto.db.bak-v<NNNN>-<timestamp> /opt/auto/data/auto.db
+ls -l /opt/steadyfire/data/auto.db.bak-*
+sudo rm -f /opt/steadyfire/data/auto.db-wal /opt/steadyfire/data/auto.db-shm   # stale side files would corrupt the restore
+sudo cp /opt/steadyfire/data/auto.db.bak-v<NNNN>-<timestamp> /opt/steadyfire/data/auto.db
 ```
 
 Then start it again:
 
 ```bash
-sudo systemctl start auto-server
+sudo systemctl start steadyfire-server
 ```
 
 Anything changed in the app after the update (new routines, settings, devices) is lost when you restore the backup.
 
+### Moving from /opt/auto
+
+Earlier releases installed to `/opt/auto` and ran as `auto-server`. If yours is one of them (`ls /opt` shows `auto`), note that it cannot update itself to the new name — its `update.sh` looks for the old one — so it has to be moved once, by hand. Your settings, database, certificates and paired Matter devices all come with it.
+
+```bash
+# 1. Stop the old services. Matter's data must not change while it is copied.
+sudo systemctl disable --now auto-server matterjs-server
+
+# 2. Copy your settings, database, certificates and Matter network across,
+#    and point the copied config.json at the new folder.
+sudo mkdir -p /opt/steadyfire
+sudo cp -a /opt/auto/config.json /opt/auto/.env /opt/steadyfire/
+sudo cp -a /opt/auto/data /opt/auto/certs /opt/auto/matter_data /opt/steadyfire/
+sudo sed -i 's#"/opt/auto#"/opt/steadyfire#g' /opt/steadyfire/config.json
+
+# 3. Install. It keeps the files you just copied, and starts the new services.
+curl -fsSL https://github.com/lsteere/SteadyFire/releases/latest/download/install.sh -o install.sh
+sudo bash install.sh
+
+# 4. Remove the old service and its permissions file.
+sudo rm /etc/systemd/system/auto-server.service /etc/sudoers.d/auto
+sudo systemctl daemon-reload
+```
+
+If you set up text-to-speech, copy the voices and re-run its setup. Don't copy `piper-venv` — it has the old folder built into it, and the setup rebuilds it:
+
+```bash
+sudo systemctl stop piper-tts
+sudo cp -a /opt/auto/voices /opt/steadyfire/
+sudo bash /opt/steadyfire/current/deploy/setup-tts.sh
+```
+
+If you added your own overrides under `/etc/systemd/system/auto-server.service.d/`, move that folder to `steadyfire-server.service.d/` and run `sudo systemctl daemon-reload`. If you installed with `--prefix`, use your folder in place of `/opt/auto`.
+
+Once everything works — devices respond, you can log in — delete the old folder: `sudo rm -rf /opt/auto`.
+
 ## Uninstall
 
 ```bash
-sudo systemctl disable --now auto-server matterjs-server
-sudo rm /etc/systemd/system/auto-server.service /etc/systemd/system/matterjs-server.service
+sudo systemctl disable --now steadyfire-server matterjs-server
+sudo rm /etc/systemd/system/steadyfire-server.service /etc/systemd/system/matterjs-server.service /etc/sudoers.d/steadyfire
 sudo systemctl daemon-reload
-sudo rm -rf /opt/auto        # removes the database too — back it up first if you care
+sudo rm -rf /opt/steadyfire        # removes the database too — back it up first if you care
 ```
 
 ## More
