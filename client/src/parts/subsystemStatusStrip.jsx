@@ -281,9 +281,16 @@ export default function SubsystemStatusStrip({
     // The reasons behind any non-green pip, one per subsystem. The server sends
     // gaps in fix order, so [0] is the thing to do first — and the only one worth
     // putting on a strip whose job is to be read at a glance.
+    //
+    // ★ `to` is where tapping the reason goes, and it follows the GAP, not the
+    // icon. Matter reports its Bluetooth gaps (by owner) but their repairs live
+    // on the Bluetooth card, so a BLE gap under Matter must open Bluetooth.
     const gapRowsFor = Rows_ => Rows_
         .filter(Row => Row.detail?.gaps?.length)
-        .map(Row => ({ key: Row.key, gap: Row.detail.gaps[0], name: nameOf(Row.key, Row.detail) }));
+        .map(Row => {
+            const gap = Row.detail.gaps[0];
+            return { key: Row.key, gap, to: isBleGap(gap) ? 'bluetooth' : Row.key, name: nameOf(Row.key, Row.detail) };
+        });
 
     // ⚠ `group` COMES FROM THE SERVER, and an absent one means host. The
     // registry that orders these icons is the same one that says which card
@@ -336,13 +343,13 @@ export default function SubsystemStatusStrip({
                 every subsystem is clean, so a healthy system stays silent. */}
             {gapRowsFor(Rows_).length > 0 && (
                 <div className="col gap-xs pt-sm">
-                    {gapRowsFor(Rows_).map(({ key, gap, name }) => (
+                    {gapRowsFor(Rows_).map(({ key, gap, to, name }) => (
                         <button
                             key={`${key}-${gap}`}
                             type="button"
                             className="monitor-inventory-item text-warning font-sm"
-                            onClick={hasSubsystemRoute(key) && onOpenSubsystem ? () => onOpenSubsystem(key) : undefined}
-                            disabled={!hasSubsystemRoute(key) || !onOpenSubsystem}
+                            onClick={hasSubsystemRoute(to) && onOpenSubsystem ? () => onOpenSubsystem(to) : undefined}
+                            disabled={!hasSubsystemRoute(to) || !onOpenSubsystem}
                         >
                             {`⚠ ${name} — ${t(`monitor.gap_${gap}`)}`}
                         </button>
