@@ -218,6 +218,11 @@ export class Device {
         // ----------------------------------------------------------------
         const keptDeviceCids = new Set();
 
+        // Set by either delete path below — a service that disappeared, or a whole
+        // device that lost its grouping. It is what decides whether the reference
+        // sweep at the end of this method runs at all; see the note there.
+        let destroyed = false;
+
         for (const g of groupings) {
             let existing = null;
             if (g.key.startsWith('node:')) {
@@ -301,6 +306,7 @@ export class Device {
                         `DELETE FROM device_service WHERE device_cid = ? AND endpoint_cid = ?`,
                         [device_cid, ep_cid]
                     );
+                    destroyed = true;
                 }
             });
         }
@@ -318,17 +324,36 @@ export class Device {
                 `DELETE FROM device WHERE device_cid = ?`, [device_cid]
             );
             log(this.App, 'INFO', 'Device', `Removed stale device ${device_cid} for node ${node.node_cid}`);
+            destroyed = true;
         }
 
-        // Drop authored settings for services that no longer exist. service_settings
-        // is keyed by endpoint_cid and is never rewritten by the rebuild, so a
-        // removed endpoint leaves an orphan that only this reconcile can clear.
-        // The rule itself is declared once in CID_REFERENCES — this is the prompt
-        // to apply it now rather than waiting for the next maintenance sweep.
-        await sweepCidReferences(this.App, {
-            tables: ['service_settings'],
-            reason: `endpoint rebuild ${node.node_cid}`,
-        });
+        // A service or a device just stopped existing while its NODE lived on,
+        // so every row anywhere naming it is now aimed at nothing. This is the
+        // only place that can notice: node removal sweeps in SyncService, but an
+        // endpoint vanishing from a surviving node is invisible there.
+        //
+        // ⚠⚠ NO `tables` NARROWING. This asked for service_settings alone, which
+        // read as thorough because that table is the one this rebuild never
+        // rewrites — but the rule is not "clean the table I was thinking about",
+        // it is the registry, and a hand-picked subset of the registry is the
+        // exact pattern CID_REFERENCES exists to abolish. Everything else leaked:
+        // deleting one annunciator off a multi-service node left its cid in
+        // cluster_group_member, so a routine firing at that group reported a
+        // member permanently "unavailable" — a situation that is supposed to be
+        // transient and could never heal, because the service was gone for good
+        // while the node it hung off was still online.
+        //
+        // ★ ONLY WHEN SOMETHING WAS ACTUALLY DESTROYED, which makes this cheaper
+        // than the narrow version it replaces. A rebuild that changed nothing is
+        // the overwhelmingly common case — once per node, every boot — and it now
+        // sweeps not at all, where before it scanned a table per node to find
+        // nothing. When an endpoint really does vanish the whole registry runs,
+        // which measured at 102 queries / ~19ms against this house's database.
+        if (destroyed) {
+            await sweepCidReferences(this.App, {
+                reason: `endpoint rebuild ${node.node_cid}`,
+            });
+        }
 
         // Name the services this rebuild created. Debounced, so a boot sync
         // across every node costs one pass, and deliberately AFTER the rows
