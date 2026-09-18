@@ -93,6 +93,40 @@ function tryParse(json) {
     try { return JSON.parse(json); } catch { return {}; }
 }
 
+/**
+ * The commands on ONE cluster that reach a named state — On/Off, Lock/Unlock.
+ * `state_value` is the server's answer, from the same catalog the device page's
+ * buttons come from. Two or more of them is what makes "let the caller choose"
+ * a real question, and the first stands in for the row while the choice is open.
+ */
+function stateCommandsOn(actions, cluster_cid) {
+    return (actions || []).filter(a =>
+        a.kind === 'command' && a.cluster_cid === cluster_cid && a.state_value != null);
+}
+
+/**
+ * Which of a target's clusters can be asked about at all.
+ *
+ * ⚠ ANSWERED FROM THE LIST, NOT FROM THE PICKED COMMAND. The mark MEANS "no one
+ * command is chosen here", so gating it on having picked one made the user
+ * choose the very thing the mark exists to leave open — and then threw that
+ * choice away the moment the mark went on. The cluster still has to be known,
+ * because the row is stored as target_cid + "?" and the server describes the
+ * option list from that cluster: a mark with no cluster is a step with nothing
+ * to send. So one qualifying cluster is offered before any pick, and the rare
+ * target with two falls back to picking a command first — a second askable
+ * cluster on one endpoint is a genuinely ambiguous question, not a missing
+ * shortcut.
+ */
+function askableClusters(actions) {
+    const Counts_ = new Map();
+    for (const a of actions || []) {
+        if (a.kind !== 'command' || a.state_value == null) continue;
+        Counts_.set(a.cluster_cid, (Counts_.get(a.cluster_cid) ?? 0) + 1);
+    }
+    return [...Counts_].filter(([, n]) => n > 1).map(([cid]) => cid);
+}
+
 // Convert PascalCase / camelCase to readable words: "MoveToLevel" → "Move to Level"
 function toWords(str) {
     if (!str) return '';
@@ -915,8 +949,7 @@ export default function RoutineEditPage({
             // answer. The first stands in as the representative (it carries the
             // cluster and kind the form needs) and the box below says the caller
             // chooses; the picker shows the question, not this stand-in.
-            match  = actions.find(a =>
-                a.kind === 'command' && a.cluster_cid === cluster_cid && a.state_value != null);
+            match  = stateCommandsOn(actions, cluster_cid)[0] ?? null;
             asking = true;
         } else {
             // command action — match by cluster_cid + action_name
@@ -1081,9 +1114,9 @@ export default function RoutineEditPage({
             match.value_category !== 'discrete' ||
             options.some(o => String(o.internal_value) === String(carry.attr_value)));
         // The mark survives only where it would still be offered: two state
-        // commands make the choice, and a group is never asked (askCommandOffered).
-        const keepAsk = carry.ask_command && !group_cid && actions.filter(a =>
-            a.kind === 'command' && a.cluster_cid === match.cluster_cid && a.state_value != null).length > 1;
+        // commands make the choice, and a group is never asked (askCluster).
+        const keepAsk = carry.ask_command && !group_cid
+            && stateCommandsOn(actions, match.cluster_cid).length > 1;
 
         setActionForm(prev => prev ? { ...prev, dirty: true, draft: { ...prev.draft,
             target_cid:          group_cid || match.cluster_cid,
@@ -1109,7 +1142,13 @@ export default function RoutineEditPage({
         // against — the new target gets it back if it can honour it.
         const carry = carriedSelection(actionForm?.draft, actionsList);
 
-        setActionForm(prev => ({ ...prev, dirty: true, draft: { ...prev.draft, target_cid: '', command: '', command_id: '' } }));
+        // ⚠ THE MARK GOES WITH THE TARGET IT WAS SET ON. It names that target's
+        // cluster (askCluster), so leaving it set over a blank target_cid shows a
+        // lit "?" with nothing behind it and a Save that stays down unexplained.
+        // carry was read above, so applyCarriedSelection still hands it back
+        // wherever the new target offers the same choice.
+        setActionForm(prev => ({ ...prev, dirty: true, draft: {
+            ...prev.draft, target_cid: '', command: '', command_id: '', ask_command: false } }));
         setActionsList([]); setArgSchema(null); setArgValues({});
 
         if (!value) {
@@ -1168,6 +1207,30 @@ export default function RoutineEditPage({
         if (action.kind === 'command') {
             loadArgSchema(action.cluster_cid, action.command_id, null);
         }
+    }
+
+    /**
+     * Put the mark on the COMMAND, or take it off.
+     *
+     * ★ MARKING IS ALSO WHAT NAMES THE CLUSTER when no command has been picked.
+     * The row is stored as target_cid + "?", so the mark cannot be set on a draft
+     * that points at nothing — and `kind` has to become 'command' with it, since
+     * that is what forks the save path away from writing an attribute. Which
+     * cluster is askCluster's answer; nothing calls this without one.
+     *
+     * Taking the mark off leaves the cluster in place: the picklist goes back to
+     * reading "Select action", Save stays down until one is chosen, and the mark
+     * stays on offer. `command` is untouched either way, which is what lets an
+     * unticked mark hand back the command that was picked before it.
+     */
+    function onAskCommandToggle(next, cluster_cid) {
+        setActionForm(prev => prev ? { ...prev, dirty: true, draft: {
+            ...prev.draft,
+            ask_command: next,
+            ...(next && !prev.draft.target_cid
+                ? { target_cid: cluster_cid, kind: 'command' }
+                : null),
+        } } : prev);
     }
 
     // ── Save action (memory-only — committed to DB when main Save is pressed) ──
@@ -1420,13 +1483,20 @@ export default function RoutineEditPage({
     function renderActionPicker() {
         const { draft } = actionForm;
 
-        // Is there a set of mutually exclusive states this cluster can be
-        // commanded into? state_value is the server's answer (from the command
-        // catalog, the same source the device page's buttons come from), and two
-        // of them is what makes a choice.
-        const askCommandOffered = draft.kind === 'command' && !pickerGroupCid && !!draft.target_cid
-            && actionsList.filter(a => a.kind === 'command'
-                && a.cluster_cid === draft.target_cid && a.state_value != null).length > 1;
+        // WHICH cluster this mark would ask about — null when there is nothing to
+        // ask. A picked command names its own cluster; before anything is picked,
+        // the target's one askable cluster is the answer (askableClusters), so the
+        // mark is there from the moment the device is chosen instead of appearing
+        // only after a command is picked for it to overrule.
+        //
+        // ⚠ NEVER ON AN ATTRIBUTE ROW, and the kind has to say so rather than the
+        // cid: a write to the OnOff attribute sits on the very cluster whose
+        // On/Off commands make it askable, so target_cid alone would offer a
+        // command question in front of a value picklist.
+        const Askable_ = pickerGroupCid || draft.kind === 'attribute' ? [] : askableClusters(actionsList);
+        const askCluster = draft.target_cid
+            ? (Askable_.includes(draft.target_cid) ? draft.target_cid : null)
+            : (Askable_.length === 1 ? Askable_[0] : null);
 
         return (
             <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -1461,16 +1531,17 @@ export default function RoutineEditPage({
                     value to write, only commands and the states they reach, so
                     what varies between callers is WHICH command is sent. The
                     mark is offered only where there is a genuine choice to be
-                    asked about: two or more commands on this cluster that reach
-                    a named state. Group targets are excluded — the server
+                    asked about: two or more commands on one cluster that reach
+                    a named state — askCluster, which does NOT wait for a command
+                    to be picked. Group targets are excluded — the server
                     resolves the option list from a live cluster, and a group is
                     not one — so without the mark the picklist stands alone. */}
                 {(pickerEpCid || pickerGroupCid) && !actionsLoading && actionsList.length > 0 && (
                     <AskMark
                         label={t('routineedit.action_singular')}
-                        offered={askCommandOffered}
+                        offered={!!askCluster}
                         asking={!!draft.ask_command}
-                        onToggle={next => updateDraft('ask_command', next)}
+                        onToggle={next => onAskCommandToggle(next, askCluster)}
                     >
                         <button className="sheet-trigger" onClick={() => setActionSheetOpen(true)}>
                             {draft.ask_command
@@ -1721,7 +1792,7 @@ export default function RoutineEditPage({
                 const selectedMode = modes.find(m => m.mode_cid === draft.mode_cid);
                 const label = draft.mode_cid === CLEAR_MODE ? t('routineedit.clear_mode') : selectedMode?.name;
                 // The mark is offered only where there is a genuine choice to be
-                // asked about — the same rule askCommandOffered applies to a
+                // asked about — the same rule askableClusters applies to a
                 // cluster's state commands. One mode is not a question.
                 return (
                     <>
