@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams } from './_shared.js';
+import { CommandError, requireParams, discardsIfDeleted } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
@@ -38,11 +38,23 @@ export function kitHandlers(app) {
             requireParams(params, ['kit_cid']);
             const force = params.force ?? true;
 
-            // A kit is never a watch/routine target, so a delete never breaks
-            // routine. The probe pass mirrors GROUP_DELETE's shape so the
-            // client can reuse the same confirm flow, but it always reports clear.
+            // A kit is never a watch/routine target — no registry column accepts
+            // a 'kit' authority except its own member rows and favourites — so
+            // a delete cannot leave a watch or a routine aiming at nothing, and
+            // those two lists are empty by derivation rather than by omission.
+            //
+            // ★ `discards` is NOT empty, and reporting it as such is what this
+            // probe got wrong. KIT_DELETE is in SWEEP_AFTER: the sweep behind the
+            // confirm drops the kit's member list and any favourite pointing at
+            // it. Exact match, never a prefix — a kit cid names its row directly.
             if (!force) {
-                return { confirm_required: false, watches: [], routines: [] };
+                const discards = await discardsIfDeleted(app, params.kit_cid);
+                return {
+                    confirm_required: discards.length > 0,
+                    watches:  [],
+                    routines: [],
+                    discards,
+                };
             }
 
             await app.Kit.deleteKit(params.kit_cid);

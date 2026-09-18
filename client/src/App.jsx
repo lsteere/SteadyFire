@@ -20,7 +20,7 @@
 import { useState, useCallback, useEffect, useRef, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
 import { COMMANDS, EVENTS, canRun, DISCLAIMER_VERSION } from '../../shared/Shared.js';
-import { CLEARS_AS, labelled } from './utils/remapLabels.js';
+import { LOST_AS, labelled } from './utils/remapLabels.js';
 import { parseId, ENTITY }  from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
 import { UserContext } from './context/UserContext.js';
@@ -1874,12 +1874,12 @@ export default function App() {
                             but always empty — it is seconds old — but this prompt
                             survives the commission modal closing, so it must be
                             able to say so rather than assume it. */}
-                        {labelled(remapOffer?.discards, CLEARS_AS).length > 0 && (<>
+                        {labelled(remapOffer?.discards, LOST_AS).length > 0 && (<>
                             <p><strong>{t('repair.clearing', { name: remapOffer?.name || '' })}</strong></p>
                             <ul>
-                                {labelled(remapOffer?.discards, CLEARS_AS).map(d => (
+                                {labelled(remapOffer?.discards, LOST_AS).map(d => (
                                     <li key={`${d.table}.${d.column}`}>
-                                        {t(CLEARS_AS[`${d.table}.${d.column}`])}
+                                        {t(LOST_AS[`${d.table}.${d.column}`])}
                                     </li>
                                 ))}
                             </ul>

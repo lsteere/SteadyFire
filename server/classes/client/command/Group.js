@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, danglingIfDeleted } from './_shared.js';
+import { CommandError, requireParams, danglingIfDeleted, discardsIfDeleted } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { parseId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid } from '../../../../shared/Utils.js';
@@ -79,13 +79,24 @@ export function groupHandlers(app) {
             // Probe pass (force:false) — report every watch/routine that
             // references this group so the client can warn before deleting.
             // The group cid (Group.*) is globally unique, so matching target_cid
-            // alone is sufficient.
+            // alone is sufficient — hence no prefix on either call.
+            //
+            // ★ `discards` is the half this probe used to omit. GROUP_DELETE is in
+            // SWEEP_AFTER, so the sweep behind the confirm drops this group's
+            // favourites, its pending timers and its job as another service's
+            // override indicator — all of it silently, because the dialog only
+            // ever spoke about what DANGLED. Same registry, same shape and the
+            // same renderer as a device delete.
             if (!force) {
-                const { watches, routines } = await danglingIfDeleted(app, cid);
+                const [{ watches, routines }, discards] = await Promise.all([
+                    danglingIfDeleted(app, cid),
+                    discardsIfDeleted(app, cid),
+                ]);
                 return {
-                    confirm_required: watches.length > 0 || routines.length > 0,
+                    confirm_required: watches.length > 0 || routines.length > 0 || discards.length > 0,
                     watches,
                     routines,
+                    discards,
                 };
             }
 

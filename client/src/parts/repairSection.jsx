@@ -30,7 +30,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useT } from '../context/I18nContext.jsx';
 import ModalConfirm from './modalConfirm.jsx';
-import { MOVES_AS, CLEARS_AS, labelled } from '../utils/remapLabels.js';
+import { MOVES_AS, LOST_AS, labelled } from '../utils/remapLabels.js';
 
 export default function RepairSection({
     node_cid, send, connected, showToast, onDone,
@@ -131,7 +131,7 @@ export default function RepairSection({
                     // IS ANY. These are the minor attachments the re-pair clears
                     // to make room — small enough not to refuse the operation,
                     // far too big to delete without saying so.
-                    const clearing = labelled(probe.discards, CLEARS_AS);
+                    const clearing = labelled(probe.discards, LOST_AS);
                     return (<>
                         <p>{t('repair.offer_body', { name: name || '' })}</p>
                         {named.length > 0 && (<>
@@ -143,7 +143,7 @@ export default function RepairSection({
                             <ul>
                                 {clearing.map(d => (
                                     <li key={`${d.table}.${d.column}`}>
-                                        {t(CLEARS_AS[`${d.table}.${d.column}`])}
+                                        {t(LOST_AS[`${d.table}.${d.column}`])}
                                     </li>
                                 ))}
                             </ul>

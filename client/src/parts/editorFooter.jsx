@@ -70,6 +70,7 @@ import { DeleteIcon, PauseIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { deviceLabel } from '../utils/labels.js';
 import { KIND_LABEL_KEY } from '../utils/behavior.js';
+import { LOST_AS, labelled } from '../utils/remapLabels.js';
 
 export function ImpactList({ heading, items, keyOf, nameOf }) {
     if (!items || items.length === 0) return null;
@@ -123,18 +124,6 @@ export function WatchImpacts({ records, soleHeading, sharedHeading }) {
     );
 }
 
-// Registry table → the words the user knows those rows by. A table absent here
-// is not listed: this exists to tell the user what they are about to lose, and
-// a raw table name does not do that.
-const _DISCARD_LABELS = {
-    cluster_group_member: 'discard.cluster_group_member',
-    kit_member:           'discard.kit_member',
-    user_favorites:       'discard.user_favorites',
-    timer:                'discard.timer',
-    service_settings:     'discard.service_settings',
-    service_interlock:    'discard.service_interlock',
-};
-
 // What deleting a DEVICE costs, in the four buckets its probe reports
 // (NODE_REMOVE / GROUP_DELETE / KIT_DELETE all answer in this shape).
 //
@@ -145,8 +134,15 @@ const _DISCARD_LABELS = {
 //
 // ★ Watches and routines are only FLAGGED and can be re-pointed; everything
 // under `discards` is gone for good. The dialog used to be silent about all of
-// it. Tables with no name of their own stay out — a line reading
-// "watch_source: 2" tells nobody anything.
+// it. Columns with no name of their own stay out — a line reading
+// "watch_source.target_cid: 2" tells nobody anything.
+//
+// ⭐⭐ THE WORDS COME FROM remapLabels.js, WHICH THE RE-PAIR DIALOG ALSO READS,
+// and they are keyed by table AND column. This file kept its own copy keyed by
+// TABLE, and that copy could not tell a device's own settings row from another
+// service pointing at this one as its override indicator — so deleting an
+// override indicator listed "Service names, images and settings" twice (with a
+// duplicate React key) and never named the thing actually being broken.
 export function DeviceImpacts({ impacts }) {
     const { t } = useT();
     if (!impacts) return null;
@@ -157,8 +153,9 @@ export function DeviceImpacts({ impacts }) {
             <ImpactList heading={t('devices.routines_break')}
                         items={impacts.routines} keyOf={x => x.routine_cid} />
             <ImpactList heading={t('devices.remove_discards')}
-                        items={(impacts.discards ?? []).filter(d => _DISCARD_LABELS[d.table])}
-                        keyOf={d => d.table} nameOf={d => t(_DISCARD_LABELS[d.table])} />
+                        items={labelled(impacts.discards, LOST_AS)}
+                        keyOf={d => `${d.table}.${d.column}`}
+                        nameOf={d => t(LOST_AS[`${d.table}.${d.column}`])} />
             {/* The alternative, offered where the loss is described: if this
                 device's identity is already on a live node, Delete is almost
                 certainly the wrong button. */}

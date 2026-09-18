@@ -18,6 +18,7 @@ import { LEVEL, levelOfResponse } from '../../../../shared/Severity.js';
 import { markedAction } from '../../../../shared/RoutineParam.js';
 import { parseJsonObject, enabledFlag } from '../../../../shared/Utils.js';
 import { SLUG } from '../../../../shared/Brand.js';
+import { CID_REFERENCES } from '../../storage/CidReferences.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_PATH         = path.resolve(_dirname, '../../../..');
@@ -736,6 +737,65 @@ export async function danglingIfDeleted(app, cid, prefix = false) {
         watches:  watchRows.map(r   => ({ watch_cid:   r.watch_cid,   name: r.name })),
         routines: routineRows.map(r => ({ routine_cid: r.routine_cid, name: r.name })),
     };
+}
+
+/**
+ * WHAT A DELETE WOULD DESTROY — the registry columns whose rows do not survive
+ * this cid, counted, so the confirm dialog can name them.
+ *
+ * The other half of the pair above, and the same EXACT-OR-PREFIX rule applies
+ * for the same reason: a node cid names nothing directly, a group cid names its
+ * row exactly.
+ *
+ * ★ COUNTED THROUGH CID_REFERENCES, NEVER A HAND LIST. The previous hand-written
+ * version of this surface was stale on the day it was written (it missed
+ * service_interlock), which is what moved it onto the registry — and then the
+ * node handler was the only caller, so deleting a GROUP reported nothing at all
+ * while the sweep behind it dropped that group's favourites and pending timers.
+ *
+ * ⭐⭐ A ROW IS IDENTIFIED BY table AND column, NOT BY TABLE. service_settings
+ * appears twice with two different meanings — the service's own settings row
+ * (endpoint_cid) versus ANOTHER service pointing at this one as its override
+ * indicator (override_indicator_cid) — and collapsing them to the table name
+ * printed the first meaning twice and never mentioned the second. The client
+ * keys its wording off the pair for exactly this reason (remapLabels.js).
+ *
+ * ⚠ NO `accepts` FILTER, DELIBERATELY. In prefix mode the subject is a NODE
+ * while every row matched sits on an ENDPOINT below it, so filtering on the
+ * subject's own authority would discard every entry there is. A cid is
+ * unambiguous, so the comparison itself is the filter.
+ *
+ * Only `delete` and `null_out` are destructive; `flag`, `keep` and `or_member`
+ * leave the row in place and are reported by danglingIfDeleted instead. `device`
+ * and `device_service` are structural ownership, not something a user loses.
+ *
+ * @param {object}  app
+ * @param {string}  cid
+ * @param {boolean} [prefix]  match everything below the cid as well as the cid
+ * @returns {Promise<Array<{table: string, column: string, count: number}>>}
+ */
+export async function discardsIfDeleted(app, cid, prefix = false) {
+    const discards = [];
+
+    for (const Reference of CID_REFERENCES) {
+        if (Reference.policy !== 'delete' && Reference.policy !== 'null_out') continue;
+        if (Reference.table === 'device' || Reference.table === 'device_service') continue;
+
+        const where  = prefix
+            ? `${Reference.column} = ? OR ${Reference.column} LIKE ?`
+            : `${Reference.column} = ?`;
+        const params = prefix ? [cid, `${cid}.%`] : [cid];
+
+        try {
+            const row = await app.Database.get(
+                `SELECT COUNT(*) AS n FROM ${Reference.table} WHERE ${where}`, params);
+            if (row?.n > 0) {
+                discards.push({ table: Reference.table, column: Reference.column, count: row.n });
+            }
+        } catch { /* a table this database has not migrated yet */ }
+    }
+
+    return discards;
 }
 
 /**

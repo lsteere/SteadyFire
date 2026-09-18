@@ -154,6 +154,25 @@ import { EVENTS, COMMANDS } from '../../../shared/Shared.js';
 // per-handler version is what the whole registry exists to replace. Node removal
 // is absent on purpose — it sweeps at the moment of removal (SyncService), where
 // it also knows which node went, and this hook cannot improve on that.
+//
+// ⭐ SIX IS NOT AN ARBITRARY LIST — IT IS ONE PER DELETABLE AUTHORITY. Of the
+// nine in AUTHORITIES below, three are protocol-owned and sweep through their
+// own path (node via SyncService.removeNode, device via the endpoint reconcile
+// in Device.js, endpoint has no delete command at all); the other six are
+// reachable only by a wire command, and those six commands are exactly this set.
+// Adding a tenth authority means adding its delete command here.
+//
+// ★ DELIBERATELY DECLARED, NOT DERIVED, and both derivations were measured.
+// Hanging a `deleted_by` field on AUTHORITIES would make that structure answer a
+// second question it does not otherwise ask, on three entries that would have to
+// answer "no command". Deriving the name instead — every one of these happens to
+// be `<authority>.delete` — would make the sweep depend on a command STRING, so
+// naming the next one `.remove` would silently skip it with no list left to grep.
+//
+// ⚠ The bound on forgetting is what makes the plain list enough: Maintenance
+// sweeps everything at boot+60s and every 6h, so a missing entry delays a repair
+// rather than losing it. That is a tier below what auditCidCoverage guards — a
+// missing REGISTRY entry is permanent, because nothing else ever looks.
 const SWEEP_AFTER = new Set([
     COMMANDS.GROUP_DELETE,
     COMMANDS.KIT_DELETE,
@@ -283,8 +302,15 @@ export const CID_REFERENCES = Object.freeze([
     //   That is a driver with no watch, no routine and no mode in the loop, so
     //   until this was declared the indicator's own behaviors page showed
     //   nothing at all for it.
+    //   ⭐⭐ 'group' IS IN `accepts`, and leaving it out was a live leak. The
+    //   indicator may be a GROUP (override_indicator_type = 'group', which
+    //   _fireIndicator branches on), and a column that does not accept the
+    //   authority its value resolves to is skipped by every registry reader —
+    //   so deleting that group left the pointer behind, _fireIndicator looked up
+    //   a group that no longer existed and switched nothing, and neither the
+    //   sweep, the group's behaviors page nor its delete dialog could see it.
     { table: 'service_settings', column: 'override_indicator_cid', keys: ['endpoint_cid'],
-      policy: 'null_out', accepts: ['endpoint'],
+      policy: 'null_out', accepts: ['endpoint', 'group'],
       // A display link on another service's page: no decision, one picker to
       // restore, and plainly missing once gone.
       on_remap: 'clear',
@@ -850,11 +876,25 @@ export async function sweepCidReferences(App, { tables = null, reason = 'sweep' 
  * Called from the one place every command passes through, for the same reason
  * the name hook lives there: a delete command added later cannot forget.
  *
+ * ⚠ A PROBE IS NOT A DELETE. Every command in SWEEP_AFTER answers `force:false`
+ * by reporting what a delete WOULD cost and returning without touching a row —
+ * so the confirm dialog the user is still reading was costing a full registry
+ * sweep, one scan per entry, for a question whose answer is always "nothing was
+ * orphaned". It is charged again on the real delete a tap later, and paid in
+ * full when the user cancels.
+ *
+ * `params.force` is read here rather than in the router because this function
+ * already owns the question "did this command destroy anything", and force is
+ * the wire-level probe/commit switch all six handlers share (`params.force ??
+ * true`) — the same convention useDeleteConfirm drives every one of them with.
+ *
  * @param {AutoServer} App
  * @param {string}     command
+ * @param {object}     [params]  the command's params; force:false means a probe
  */
-export async function sweepAfterCommand(App, command) {
+export async function sweepAfterCommand(App, command, params = null) {
     if (!SWEEP_AFTER.has(command)) return;
+    if (params?.force === false) return;
     try {
         await sweepCidReferences(App, { reason: command });
     } catch (error) {

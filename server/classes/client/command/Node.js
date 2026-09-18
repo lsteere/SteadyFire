@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, danglingIfDeleted } from './_shared.js';
+import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, danglingIfDeleted, discardsIfDeleted } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
-import { CID_REFERENCES } from '../../storage/CidReferences.js';
 
 // ============================================================================
 // NODE HANDLERS — protocol-agnostic node management
@@ -326,21 +325,8 @@ export function nodeHandlers(app) {
                 // — it is taken INSTEAD of Remove — so the one dialog standing
                 // between the user and the loss has to name it.
                 //
-                // Counted through CID_REFERENCES rather than a hand-written list:
-                // the previous hand list of this exact surface was stale on the
-                // day it was written (it missed service_interlock).
-                const discards = [];
-                for (const Reference of CID_REFERENCES) {
-                    if (Reference.policy !== 'delete' && Reference.policy !== 'null_out') continue;
-                    if (Reference.table === 'device' || Reference.table === 'device_service') continue;
-                    try {
-                        const row = await app.Database.get(
-                            `SELECT COUNT(*) AS n FROM ${Reference.table}
-                              WHERE ${Reference.column} = ? OR ${Reference.column} LIKE ?`,
-                            [params.node_cid, `${params.node_cid}.%`]);
-                        if (row?.n > 0) discards.push({ table: Reference.table, count: row.n });
-                    } catch { /* a table this database has not migrated yet */ }
-                }
+                // Prefix again, and through the registry: see discardsIfDeleted.
+                const discards = await discardsIfDeleted(app, params.node_cid, true);
 
                 // Offered as the alternative, not as advice: if this device's
                 // identity already turned up on a live node, Remove is almost

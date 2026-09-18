@@ -210,7 +210,9 @@ export class Commands {
         // Deleting a group, kit, routine, curve or mode leaves every row that
         // pointed at it aimed at nothing. Awaited before the name hook below so
         // dangling flags are already set when names are rebuilt from them.
-        await sweepAfterCommand(this.app, command);
+        // `params` goes with it so a force:false PROBE, which deletes nothing,
+        // does not pay for a sweep — see sweepAfterCommand.
+        await sweepAfterCommand(this.app, command, params);
 
         // Auto-generated names quote the names of OTHER records, so a rename
         // anywhere can leave one describing a configuration that no longer
