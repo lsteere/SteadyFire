@@ -34,10 +34,17 @@
 //     server-projected override_engages_hold so "Use default" tracks the real
 //     global default.
 //
-// Writes are NOT optimistic: DEVICE_UPDATE broadcasts DEVICE_UPDATED, App
-// patches the service in `devices`, and this card renders from that — one
-// source of truth, and a rejected save simply leaves the row as it was (the
-// same stance as the curve row on this page).
+// Writes are NOT optimistic: the save lands, then `onSaved` asks the page that
+// owns the device to re-read it — so the rows show what the server actually
+// holds, and a refused save simply leaves them as they were.
+//
+// ⚠ THE SERVICE THESE ROWS RENDER IS THE PAGE'S COPY, NOT `devices`. This used
+// to say the DEVICE_UPDATED broadcast moved App's `devices` and the card read
+// from that, which was true on the behaviors lens it came from. The device page
+// holds its OWN device, fetched once by DEVICE_GET, and that is what supplies
+// the `service` prop — so the broadcast patched a store these rows never read
+// and the picklist kept its old value until the page was reopened. Re-reading
+// through the owner is the same answer `onTimersChange` gives below.
 // ============================================================================
 
 import { useState, useEffect } from 'react';
@@ -77,7 +84,7 @@ const USE_DEFAULT = '__default__';
  * release. Two subscriptions to one feed is how the two views start disagreeing
  * about whether a hold is still engaged.
  */
-export default function OverrideSection({ service, device_cid, devices, send, timers = [], manualHolds = [], onTimersChange }) {
+export default function OverrideSection({ service, device_cid, devices, send, timers = [], manualHolds = [], onTimersChange, onSaved }) {
     const { t }       = useT();
     const { user }    = useUser();
     const { fromCid } = useLabel();
@@ -117,9 +124,14 @@ export default function OverrideSection({ service, device_cid, devices, send, ti
         finally { onTimersChange?.(); }
     }
 
-    function update(patch) {
-        send(COMMANDS.DEVICE_UPDATE, { device_cid, endpoint_cid, ...patch })
-            .catch(() => { /* broadcast never lands; the row keeps its value */ });
+    // Same contract as the two above: on success and on failure alike, ask the
+    // owner to re-read. The server has an opinion of its own here — a mode
+    // change moves override_engages_hold, which decides whether the indicator
+    // row exists at all — so the re-read is what the rows are drawn from.
+    async function update(patch) {
+        try { await send(COMMANDS.DEVICE_UPDATE, { device_cid, endpoint_cid, ...patch }); }
+        catch { /* the re-read below puts the row back to what the server holds */ }
+        finally { onSaved?.(); }
     }
 
     // ---- Display values -----------------------------------------------------

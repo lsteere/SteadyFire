@@ -1510,6 +1510,7 @@ export default function ServiceDetailPage({
                                 timers={timerList}
                                 manualHolds={manualHolds}
                                 onTimersChange={refreshTimers}
+                                onSaved={reloadDevice}
                             />
 
                             {/* Safety Interlocks — the stronger arbiter, straight
