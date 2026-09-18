@@ -643,7 +643,22 @@ export function routineHandlers(app) {
         // are returned, so the routine can safely target the whole group.
         //
         // Response shape matches ROUTINE_GET_ENDPOINT_ACTIONS so the client
-        // can use the same rendering path.
+        // can use the same rendering path — with TWO EXCEPTIONS a reader has to
+        // know about, because both are absent rather than false:
+        //
+        // ⚠ NO `has_args`, so a reader testing it falsy concludes every command
+        // here is one-tap. `Play` on the annunciator group needs a sound, a
+        // volume and a repeat. Anything offering these as one-tap rows must add
+        // the field first (the endpoint handler's arg query, keyed WITH the
+        // protocol — a group spans protocols, so cluster+command alone would let
+        // one protocol's arg rows answer for another's same-numbered command).
+        //
+        // ⚠ NO `is_askable`: a group is never asked. Not an oversight —
+        // _describeCommandChoice resolves the target through
+        // DeviceService.getCluster and returns null for anything that is not a
+        // real cluster, so a "?" on a group target would be undescribable:
+        // is_parameterized true, descriptor null, and a question in the run list
+        // with nothing to answer it.
         [COMMANDS.ROUTINE_GET_GROUP_ACTIONS]: async (params, user) => {
             requireParams(params, ['cluster_group_cid']);
 

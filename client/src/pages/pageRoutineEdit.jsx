@@ -26,7 +26,8 @@ import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, isGroupCid, TARGET } from '../../../shared/cid.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
-import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY } from '../utils/behavior.js';
+import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY,
+         askableCommandsOn, askableClusters } from '../utils/behavior.js';
 import { commandLabel, paramValueLabel, argApplies, isArgShown, argName, argToDisplay, argUnit, COMPOSED_ARG_INPUT_TYPES } from '../utils/args.js';
 import { deviceNameFromCid, qualifyLabel, serviceRows } from '../utils/labels.js';
 import { newKey, canRunInParallel } from '../utils/helpers.js';
@@ -93,43 +94,9 @@ function tryParse(json) {
     try { return JSON.parse(json); } catch { return {}; }
 }
 
-/**
- * The commands on ONE cluster a caller may be asked to name — On/Off/Toggle,
- * Lock/Unlock. `is_askable` is the server's answer, and it is exactly the option
- * list the "?" will offer (_describeCommandChoice), so two or more of them is
- * what makes "let the caller choose" a real question. The first stands in for
- * the row while the choice is open.
- *
- * ⚠ NOT "REACHES A STATE", which this tested before by asking `state_value !=
- * null`. Toggle reaches no fixed state and is still a perfectly good answer.
- */
-function askableCommandsOn(actions, cluster_cid) {
-    return (actions || []).filter(a =>
-        a.kind === 'command' && a.cluster_cid === cluster_cid && a.is_askable);
-}
-
-/**
- * Which of a target's clusters can be asked about at all.
- *
- * ⚠ ANSWERED FROM THE LIST, NOT FROM THE PICKED COMMAND. The mark MEANS "no one
- * command is chosen here", so gating it on having picked one made the user
- * choose the very thing the mark exists to leave open — and then threw that
- * choice away the moment the mark went on. The cluster still has to be known,
- * because the row is stored as target_cid + "?" and the server describes the
- * option list from that cluster: a mark with no cluster is a step with nothing
- * to send. So one qualifying cluster is offered before any pick, and the rare
- * target with two falls back to picking a command first — a second askable
- * cluster on one endpoint is a genuinely ambiguous question, not a missing
- * shortcut.
- */
-function askableClusters(actions) {
-    const Counts_ = new Map();
-    for (const a of actions || []) {
-        if (a.kind !== 'command' || !a.is_askable) continue;
-        Counts_.set(a.cluster_cid, (Counts_.get(a.cluster_cid) ?? 0) + 1);
-    }
-    return [...Counts_].filter(([, n]) => n > 1).map(([cid]) => cid);
-}
+// askableCommandsOn / askableClusters — WHICH COMMANDS A CALLER MAY BE ASKED TO
+// NAME — live in utils/behavior.js, because the run picker's "?" quick action
+// asks the identical question of the identical payload. Do not restate them.
 
 // Convert PascalCase / camelCase to readable words: "MoveToLevel" → "Move to Level"
 function toWords(str) {

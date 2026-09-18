@@ -41,7 +41,8 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid, splitAttrSuffix } from '../../../shared/cid.js';
-import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine } from '../utils/behavior.js';
+import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine,
+         quickCommandRows } from '../utils/behavior.js';
 import { qualifyLabel, serviceRows } from '../utils/labels.js';
 import { nodeCidOf, newKey } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
@@ -260,12 +261,11 @@ export default function WatchEditPage({
 
     // ── One-tap quick actions for the target service ─────────────────────────
     // A freshly commissioned device has no routine yet, so the Run picklist would
-    // offer only "New routine…". Instead we surface the service's own
-    // parameterless commands (On / Off / Toggle) as one-tap rows that
-    // find-or-create a tiny "Lamp — On" routine on demand and reuse it thereafter.
-    // Scoped to an endpoint target (a group uses the intersection API; not wired
-    // here). The command catalog already knows what a service can do — no routine
-    // has to exist for us to offer its capabilities.
+    // offer only "New routine…". Instead we surface the service's own commands as
+    // one-tap rows that find-or-create a tiny routine on demand and reuse it
+    // thereafter. Scoped to an endpoint target (a group uses the intersection API;
+    // not wired here). The command catalog already knows what a service can do —
+    // no routine has to exist for us to offer its capabilities.
     const [endpointActions, setEndpointActions] = useState([]);
     useEffect(() => {
         // Only when controlling a concrete service (endpoint cid has a 4th segment).
@@ -278,24 +278,13 @@ export default function WatchEditPage({
         return () => { cancelled = true; };
     }, [controlTarget]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Parameterless commands that DON'T already have a materialized atomic routine
-    // (once created, one shows up as a normal routine row instead — never both).
+    // The rows themselves are a RULE over the catalog payload, so they live in
+    // behavior.js with the askable lenses they are built from — see
+    // quickCommandRows for why one "?" replaces a cluster's askable commands.
     const targetQualified = controlTarget ? fromCid(controlTarget)?.qualified ?? '' : '';
-    const quickActions = useMemo(() => {
-        if (!controlTarget) return [];
-        return endpointActions
-            .filter(a => a.kind === 'command' && !a.has_args)
-            .filter(a => !findAtomicCommandRoutine(routines, a.cluster_cid, a.action_name))
-            .map(a => ({
-                cluster_cid: a.cluster_cid,
-                command:     a.action_name,
-                // Name + label share one string, matching the routine editor's
-                // auto-derived "Device — Command" form, so what you pick is what
-                // it is called.
-                name:  `${targetQualified} — ${formatPascalCase(a.action_name)}`,
-                label: `${targetQualified} — ${formatPascalCase(a.action_name)}`,
-            }));
-    }, [endpointActions, routines, controlTarget, targetQualified]);
+    const quickActions = useMemo(
+        () => (controlTarget ? quickCommandRows(endpointActions, routines, targetQualified) : []),
+        [endpointActions, routines, controlTarget, targetQualified]);
 
     // Find-or-create the atomic routine behind a quick action, add it to the
     // shared routine list (so it is reusable and shows everywhere), and return it
@@ -310,8 +299,16 @@ export default function WatchEditPage({
         const res = await send(COMMANDS.ROUTINE_CREATE, { actions: [action] });
         if (!res?.routine_cid) return null;
         const name = res.name ?? qa.name;
+        // ⚠ is_parameterized COMES BACK AND MUST BE CARRIED. The run list asks
+        // this record whether the link needs answering, so a locally-assembled
+        // routine without it links a "?" with no value input — and then starts
+        // offering one after the next refetch, for no visible reason. ROUTINE_CREATE
+        // already returns the param fields for exactly this case; spread them
+        // rather than restating which ones there are.
+        const { routine_cid: _cid, name: _n, description: _d, ...paramFields } = res;
         const routine = {
             routine_cid: res.routine_cid, name, description: res.description ?? null, enabled: 1,
+            ...paramFields,
             actions: [{ ...action, routine_cid: res.routine_cid, execution_order: 1 }],
         };
         onRoutinesChange?.([...routines, routine]);

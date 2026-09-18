@@ -66,11 +66,13 @@ export default function RoutineList({
     active, onCreateRoutine,
     newRoutineId, onConsumeNewRoutine,
     // One-tap quick actions for a targeted service (optional). Each is
-    // { cluster_cid, command, name, label } — a parameterless command the run can
-    // fire (On/Off/Toggle). Picking one calls onQuickAction to find-or-create the
-    // backing routine, then links it. Only commands with NO materialized routine
-    // yet appear here (once created they show as a normal routine row), so the
-    // list never duplicates an existing routine.
+    // { cluster_cid, command, name, label } — something the run can fire without
+    // a routine existing first: either ONE "?" standing in for a cluster's
+    // askable commands, or a command that can never be an answer. Built by
+    // quickCommandRows, which is where that split is explained. Picking one calls
+    // onQuickAction to find-or-create the backing routine, then links it. Rows
+    // with a materialized routine are already filtered out (it shows as a normal
+    // routine row instead), so the list never duplicates one.
     quickActions = [], onQuickAction,
     // Server comms — needed only to ask what a parameterized routine's value
     // input should look like. Without it such a routine still links and still
@@ -230,7 +232,7 @@ export default function RoutineList({
     const linkedRoutineCids = linked.filter(it => itemKind(it) === 'routine').map(itemId);
 
     const options = [
-        // One-tap quick actions first (hoisted): "Lamp — On" / "Lamp — Off".
+        // One-tap quick actions first (hoisted): "Lamp — ?", "Lock — Unbolt Door".
         // action:true so a tap fires immediately (find-or-create + link) instead
         // of toggling into the buffered multi-select.
         ...quickActions.map((qa, i) => ({

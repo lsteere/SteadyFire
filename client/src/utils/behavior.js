@@ -16,7 +16,8 @@
 
 import { isAttrSuffixOf } from '../../../shared/cid.js';
 import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
-import { referenceValue, runKey } from '../../../shared/RoutineParam.js';
+import { PARAM_MARK, referenceValue, runKey } from '../../../shared/RoutineParam.js';
+import { formatPascalCase } from '../../../shared/Shared.js';
 
 // The watch's overall "type" derived from its sources' per-source fire_mode.
 // (The server dissolved the watch-level watch_type into per-source fire_mode;
@@ -229,8 +230,9 @@ export function routineControlsGroup(routine, cluster_group_cid) {
 
 // An "atomic command" routine does exactly ONE thing: fire `command` on
 // `cluster_cid` with no arguments — the shape the run-picker's quick actions
-// ("Lamp — On" / "Lamp — Off") create and then REUSE, so a service's turn-on /
-// turn-off lives in exactly one routine instead of a fresh duplicate each time.
+// create and then REUSE, so a service's commands live in one routine instead of
+// a fresh duplicate each time. `command` may be the MARK, which is how a
+// service's whole askable set comes to be one parameterized routine.
 // Returns the matching routine (with its .actions) or null.
 //   routines — the full routine list, each carrying its .actions
 export function findAtomicCommandRoutine(routines, cluster_cid, command) {
@@ -244,6 +246,95 @@ export function findAtomicCommandRoutine(routines, cluster_cid, command) {
             && a.command === command
             && noParams(a.params);
     }) ?? null;
+}
+
+// ── Which commands a CALLER may be asked to name ─────────────────────────────
+// `is_askable` is the server's answer (ROUTINE_GET_ENDPOINT_ACTIONS) and is
+// exactly the option list a "?" will offer, so these two lenses are the client
+// side of one rule and live together. Both the routine editor's mark and the
+// run picker's "?" quick action read them; a second copy of the predicate is
+// how the two surfaces come to offer marks over different command sets.
+//
+// ⚠ NOT "REACHES A STATE", which this tested before by asking `state_value !=
+// null`. Toggle reaches no fixed state and is still a perfectly good answer.
+const isAskableCommand = (a) => a?.kind === 'command' && !!a.is_askable;
+
+// The askable commands on ONE cluster. The first stands in for the row while
+// the choice is open.
+export function askableCommandsOn(actions, cluster_cid) {
+    return (actions || []).filter(a => isAskableCommand(a) && a.cluster_cid === cluster_cid);
+}
+
+/**
+ * Which of a target's clusters can be asked about at all.
+ *
+ * ⚠ ANSWERED FROM THE LIST, NOT FROM THE PICKED COMMAND. The mark MEANS "no one
+ * command is chosen here", so gating it on having picked one made the user
+ * choose the very thing the mark exists to leave open — and then threw that
+ * choice away the moment the mark went on. The cluster still has to be known,
+ * because the row is stored as target_cid + "?" and the server describes the
+ * option list from that cluster: a mark with no cluster is a step with nothing
+ * to send. So one qualifying cluster is offered before any pick, and the rare
+ * target with two falls back to picking a command first — a second askable
+ * cluster on one endpoint is a genuinely ambiguous question, not a missing
+ * shortcut.
+ *
+ * Two or more is what makes "let the caller choose" a real question: one
+ * askable command is a picklist with a single row.
+ */
+export function askableClusters(actions) {
+    const Counts_ = new Map();
+    for (const a of actions || []) {
+        if (!isAskableCommand(a)) continue;
+        Counts_.set(a.cluster_cid, (Counts_.get(a.cluster_cid) ?? 0) + 1);
+    }
+    return [...Counts_].filter(([, n]) => n > 1).map(([cid]) => cid);
+}
+
+/**
+ * The run picker's one-tap rows for a targeted service — what it can be told to
+ * do, before any routine exists to do it.
+ *
+ * ★★ ONE "?" ROW STANDS IN FOR THE COMMANDS IT CAN BE ANSWERED WITH. An askable
+ * cluster used to contribute a row per command — "Lamp — On", "— Off",
+ * "— Toggle" — and picking each one minted its own routine, so a house that
+ * answers these at the link ended up with three routines where one
+ * parameterized routine does the job. The askable set IS the "?"'s option list
+ * (same `is_askable`, same >=2 rule askableClusters states), so the mark row
+ * covers exactly what it removes and nothing else.
+ *
+ * ⚠ A command that is NOT askable keeps its own row. UnboltDoor on a lock names
+ * no state and can never be an answer, so folding it in would offer a question
+ * its own picklist could not answer.
+ *
+ * ⚠ THE REUSE FILTER ASKS ABOUT THE ROW'S COMMAND, NOT THE CATALOG'S. It
+ * matched command names only, so a service that already had its "?" routine was
+ * still offered On/Off/Toggle — no name matches '?' — and every pick minted
+ * another redundant routine. Same question, right subject.
+ *
+ *   actions   — ROUTINE_GET_ENDPOINT_ACTIONS rows for ONE endpoint
+ *   routines  — the full routine list, each carrying its .actions
+ *   qualified — the service's display name; name and label share one string so
+ *               what you pick is what it ends up called (AutoName derives the
+ *               same "Device — Command" form, and the same "— ?" for a mark)
+ */
+export function quickCommandRows(actions, routines, qualified) {
+    const row = (cluster_cid, command) => {
+        const text = `${qualified} — ${command === PARAM_MARK ? PARAM_MARK : formatPascalCase(command)}`;
+        return { cluster_cid, command, name: text, label: text };
+    };
+    const Asked_ = new Set(askableClusters(actions));
+    return [
+        // Hoisted: the question comes before whatever fixed answers are left.
+        ...[...Asked_].map(cid => row(cid, PARAM_MARK)),
+        ...(actions || [])
+            .filter(a => a.kind === 'command' && !a.has_args)
+            .filter(a => !(a.is_askable && Asked_.has(a.cluster_cid)))
+            .map(a => row(a.cluster_cid, a.action_name)),
+    ]
+        // Once materialized, a routine shows as a normal routine row instead —
+        // never both.
+        .filter(qa => !findAtomicCommandRoutine(routines, qa.cluster_cid, qa.command));
 }
 
 // True if any routine `routineCids` REACHES acts on `epCids` (see
