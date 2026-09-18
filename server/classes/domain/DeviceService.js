@@ -800,6 +800,48 @@ export class DeviceService {
     }
 
     /**
+     * Every command a CALLER may be asked to name on this cluster, keyed by the
+     * attribute it lands on — the answers to a routine's "?" in the command slot.
+     *
+     * ★★ A SUPERSET OF getStateCommandsByAttribute, AND NOT THAT METHOD WIDENED.
+     * The two answer different questions and only one of them is "which command":
+     *   • that one says which STATES a service can be put into, one entry per
+     *     state, which is what the device page's buttons are;
+     *   • this one says which commands are a legal ANSWER, and Toggle is one —
+     *     a plug accepts On, Off and Toggle, so a "?" offering two of the three
+     *     was narrower than both the device and the editor's own picklist.
+     * Toggle must NOT reach the first: it names no state, so its button could
+     * never read as current and the already-in-state check would have nothing to
+     * compare. Hence a second method rather than a looser test in the first.
+     *
+     * ★ THE LIMIT THAT IS REAL IS ARGUMENTS, NOT STATES. An answer is a bare
+     * command name, so anything needing an argument cannot be one — a caller
+     * answering 'MoveToLevel' names no Level. result_type is what draws that
+     * line: 'static' and 'inverted' are complete on their own, while
+     * 'from_param' and 'any' exist precisely because a value comes with them.
+     *
+     * @param {string} cluster_cid
+     * @returns {Object<number, Array<{command_name: string, state_value: string|null}>>}
+     */
+    getCommandChoicesByAttribute(cluster_cid) {
+        // A fresh object per call, so adding to it is safe.
+        const byAttribute = this.getStateCommandsByAttribute(cluster_cid);
+
+        for (const cmd of this.eligibleCommands(cluster_cid)) {
+            if (cmd.result_type !== 'inverted' || cmd.result_attribute_id == null) continue;
+            (byAttribute[cmd.result_attribute_id] ??= []).push({
+                command_name:  cmd.name,
+                // It reaches the OPPOSITE of whatever the service is in, so there
+                // is no one state to name — and a choice does not need one. It is
+                // the COMMAND being chosen here, not a destination.
+                state_value:   null,
+                is_repeatable: !!cmd.is_repeatable,
+            });
+        }
+        return byAttribute;
+    }
+
+    /**
      * Does invoking this command again DO something again, even when the service
      * already reads the state it produces?
      *

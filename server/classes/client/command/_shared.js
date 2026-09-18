@@ -1166,15 +1166,19 @@ export function annunciatorClusterCid(app, annunciator_cid) {
 }
 
 /**
- * The "?" in place of the COMMAND — a picklist of the states this cluster can be
- * commanded into (Lock/Unlock, On/Off).
+ * The "?" in place of the COMMAND — a picklist of the commands the caller may
+ * name (Lock/Unlock, On/Off/Toggle).
  *
- * The option set is the cluster's state commands, which is the same call the
- * device page's own buttons are built from: a routine's question therefore
- * offers exactly the buttons the device offers, and a cluster that grows a
- * third state grows a third option with no code here changing. Commands that
- * take arguments never appear — reaching a named state is what qualifies one,
- * and that is a property of the catalog row, not a list kept in this file.
+ * The option set is getCommandChoicesByAttribute, so a cluster that grows a
+ * command grows an option with no code here changing. Commands that take
+ * arguments never appear — an answer is a bare NAME and carries no Level — and
+ * that limit is a property of the catalog row, not a list kept in this file.
+ *
+ * ⚠ NOT getStateCommandsByAttribute, which this used to call. That one answers
+ * which STATES a service can be put into, which is the device page's buttons
+ * and not this question: Toggle names no state, so a plug whose picklist
+ * offered On, Off and Toggle could only be ANSWERED On or Off. See that pair of
+ * methods for why they stay two.
  *
  * The options carry command NAMES with no labels. 'LockDoor' is an identifier
  * and has no business in front of a person, but the word that replaces it is
@@ -1185,11 +1189,14 @@ function _describeCommandChoice(app, action) {
     if (!Cluster) return null;
 
     const { protocol, cluster_id } = parseId(action.target_cid);
-    const byAttribute = app.DeviceService.getStateCommandsByAttribute(action.target_cid);
+    const byAttribute = app.DeviceService.getCommandChoicesByAttribute(action.target_cid);
 
-    // One cluster, one commanded state in every case built so far; if a cluster
-    // ever commands two different attributes, the first is the one the routine
-    // was authored against and the rest are a separate question.
+    // One cluster, one commanded attribute in every case built so far; if a
+    // cluster ever commands two different attributes, the first is the one the
+    // routine was authored against and the rest are a separate question. ★ THE
+    // EDITOR TAKES THE SAME FIRST GROUP (is_askable, ROUTINE_GET_ENDPOINT_ACTIONS)
+    // — it used to count every group, so it could offer a mark whose picklist
+    // was narrower than the count that justified offering it.
     const [attribute_id, commands] = Object.entries(byAttribute)[0] ?? [];
     if (!commands || commands.length === 0) return null;
 

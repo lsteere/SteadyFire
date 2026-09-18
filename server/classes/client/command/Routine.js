@@ -560,15 +560,19 @@ export function routineHandlers(app) {
                 const clusterEntry = clusterDict?.[protocol]?.[cl.cluster_id];
                 const cluster_name    = clusterEntry?.name ?? null;
                 const dictCmds        = app.DeviceService.eligibleCommands(cl.cluster_cid);
-                // Which of this cluster's commands reach a named STATE — the same
-                // set the device page's buttons are built from. A command with a
-                // sibling here is one of a mutually exclusive pair (Lock/Unlock,
-                // On/Off), which is what makes "let the caller choose" meaningful:
-                // there is a picklist to choose FROM.
-                const stateCommands = Object.values(
-                    app.DeviceService.getStateCommandsByAttribute(cl.cluster_cid)).flat();
-                const stateValueOf = (name) =>
-                    stateCommands.find(sc => sc.command_name === name)?.state_value ?? null;
+                // Which of this cluster's commands a CALLER may be asked to name —
+                // the option list a "?" in the command slot will offer. A command
+                // with a sibling here is one of a mutually exclusive set
+                // (Lock/Unlock, On/Off/Toggle), which is what makes "let the caller
+                // choose" meaningful: there is a picklist to choose FROM.
+                //
+                // ⚠ THE SAME FIRST GROUP _describeCommandChoice DESCRIBES, not
+                // every group flattened. The editor decides whether to OFFER the
+                // mark by counting these, so counting a second attribute's
+                // commands would offer a question the answer list never asks.
+                const Choices_ = new Set((Object.values(
+                    app.DeviceService.getCommandChoicesByAttribute(cl.cluster_cid))[0] ?? [])
+                    .map(c => c.command_name));
                 for (const cmd of dictCmds) {
                     if (cmd.suppress_routine && cmd.name !== keep_command) continue;
                     commandActions.push({
@@ -579,10 +583,14 @@ export function routineHandlers(app) {
                         action_name: cmd.name,
                         description: cmd.description ?? null,
                         has_args:    hasArgs.has(`${cl.cluster_id}.${cmd.command_id}`),
-                        // The state this command reaches, or null when it reaches
-                        // none. Presence — not the value — is what tells the editor
-                        // this action can be left for the caller to choose.
-                        state_value: stateValueOf(cmd.name),
+                        // ★ MAY THIS COMMAND BE A CALLER'S ANSWER — the one
+                        // question the editor asks of it, so it is the one this
+                        // field states. It shipped as `state_value` and was read
+                        // as "not null", which is a NEARBY fact and not this one:
+                        // Toggle is a legal answer that reaches no fixed state, so
+                        // a plug's "?" could only be answered On or Off while its
+                        // own picklist offered Toggle as well.
+                        is_askable:  Choices_.has(cmd.name),
                     });
                 }
             }

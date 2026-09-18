@@ -94,14 +94,18 @@ function tryParse(json) {
 }
 
 /**
- * The commands on ONE cluster that reach a named state — On/Off, Lock/Unlock.
- * `state_value` is the server's answer, from the same catalog the device page's
- * buttons come from. Two or more of them is what makes "let the caller choose"
- * a real question, and the first stands in for the row while the choice is open.
+ * The commands on ONE cluster a caller may be asked to name — On/Off/Toggle,
+ * Lock/Unlock. `is_askable` is the server's answer, and it is exactly the option
+ * list the "?" will offer (_describeCommandChoice), so two or more of them is
+ * what makes "let the caller choose" a real question. The first stands in for
+ * the row while the choice is open.
+ *
+ * ⚠ NOT "REACHES A STATE", which this tested before by asking `state_value !=
+ * null`. Toggle reaches no fixed state and is still a perfectly good answer.
  */
-function stateCommandsOn(actions, cluster_cid) {
+function askableCommandsOn(actions, cluster_cid) {
     return (actions || []).filter(a =>
-        a.kind === 'command' && a.cluster_cid === cluster_cid && a.state_value != null);
+        a.kind === 'command' && a.cluster_cid === cluster_cid && a.is_askable);
 }
 
 /**
@@ -121,7 +125,7 @@ function stateCommandsOn(actions, cluster_cid) {
 function askableClusters(actions) {
     const Counts_ = new Map();
     for (const a of actions || []) {
-        if (a.kind !== 'command' || a.state_value == null) continue;
+        if (a.kind !== 'command' || !a.is_askable) continue;
         Counts_.set(a.cluster_cid, (Counts_.get(a.cluster_cid) ?? 0) + 1);
     }
     return [...Counts_].filter(([, n]) => n > 1).map(([cid]) => cid);
@@ -928,7 +932,7 @@ export default function RoutineEditPage({
         // What this row ALREADY points at, handed to the server so it is not
         // filtered out of the list this restore has to match against. A "?"
         // names no one command, so it keeps nothing — the stand-in below is
-        // found among the state commands, which are offered anyway.
+        // found among the askable commands, which are offered anyway.
         const Keep_   = p.attribute_id !== undefined ? { keep_attribute_id: p.attribute_id }
                       : isMark(command_name_or_attr_name) || !command_name_or_attr_name ? null
                       : { keep_command: command_name_or_attr_name };
@@ -945,11 +949,11 @@ export default function RoutineEditPage({
             );
         } else if (isMark(command_name_or_attr_name)) {
             // The command itself is the question, so there is no one action to
-            // restore — every state command on this cluster is equally the
+            // restore — every askable command on this cluster is equally the
             // answer. The first stands in as the representative (it carries the
             // cluster and kind the form needs) and the box below says the caller
             // chooses; the picker shows the question, not this stand-in.
-            match  = stateCommandsOn(actions, cluster_cid)[0] ?? null;
+            match  = askableCommandsOn(actions, cluster_cid)[0] ?? null;
             asking = true;
         } else {
             // command action — match by cluster_cid + action_name
@@ -993,7 +997,7 @@ export default function RoutineEditPage({
         // What this row ALREADY points at, handed to the server so it is not
         // filtered out of the list this restore has to match against. A "?"
         // names no one command, so it keeps nothing — the stand-in below is
-        // found among the state commands, which are offered anyway.
+        // found among the askable commands, which are offered anyway.
         const Keep_   = p.attribute_id !== undefined ? { keep_attribute_id: p.attribute_id }
                       : isMark(command_name) || !command_name ? null
                       : { keep_command: command_name };
@@ -1113,10 +1117,10 @@ export default function RoutineEditPage({
             isMark(carry.attr_value) ||
             match.value_category !== 'discrete' ||
             options.some(o => String(o.internal_value) === String(carry.attr_value)));
-        // The mark survives only where it would still be offered: two state
+        // The mark survives only where it would still be offered: two askable
         // commands make the choice, and a group is never asked (askCluster).
         const keepAsk = carry.ask_command && !group_cid
-            && stateCommandsOn(actions, match.cluster_cid).length > 1;
+            && askableCommandsOn(actions, match.cluster_cid).length > 1;
 
         setActionForm(prev => prev ? { ...prev, dirty: true, draft: { ...prev.draft,
             target_cid:          group_cid || match.cluster_cid,
@@ -1191,9 +1195,9 @@ export default function RoutineEditPage({
                     ...prev.draft,
                     target_cid:          effectiveTargetCid,
                     command:             action.action_name,
-                    // Picking an action that reaches no state is picking one that
-                    // has no alternatives to be asked between.
-                    ask_command:         prev.draft.ask_command && action.state_value != null,
+                    // Picking an action no caller could be asked to name is
+                    // picking one with no alternatives to be asked between.
+                    ask_command:         prev.draft.ask_command && !!action.is_askable,
                     kind:                action.kind,
                     command_id:          action.kind === 'command'    ? action.command_id            : '',
                     attribute_id:        action.kind === 'attribute'  ? String(action.attribute_id)  : '',
@@ -1284,7 +1288,7 @@ export default function RoutineEditPage({
                 } else {
                     action.target_cid  = draft.target_cid || null;
                     // The mark goes in the command's own slot: this row sends
-                    // whichever of the cluster's state commands the caller picks.
+                    // whichever of the cluster's askable commands the caller picks.
                     action.command     = draft.ask_command ? PARAM_MARK : (draft.command || null);
                     if (argSchema?.args?.length > 0) {
                         const paramsObj = {};
@@ -1531,9 +1535,9 @@ export default function RoutineEditPage({
                     value to write, only commands and the states they reach, so
                     what varies between callers is WHICH command is sent. The
                     mark is offered only where there is a genuine choice to be
-                    asked about: two or more commands on one cluster that reach
-                    a named state — askCluster, which does NOT wait for a command
-                    to be picked. Group targets are excluded — the server
+                    asked about: two or more commands on one cluster that a caller
+                    could name — askCluster, which does NOT wait for a command to
+                    be picked. Group targets are excluded — the server
                     resolves the option list from a live cluster, and a group is
                     not one — so without the mark the picklist stands alone. */}
                 {(pickerEpCid || pickerGroupCid) && !actionsLoading && actionsList.length > 0 && (
@@ -1793,7 +1797,7 @@ export default function RoutineEditPage({
                 const label = draft.mode_cid === CLEAR_MODE ? t('routineedit.clear_mode') : selectedMode?.name;
                 // The mark is offered only where there is a genuine choice to be
                 // asked about — the same rule askableClusters applies to a
-                // cluster's state commands. One mode is not a question.
+                // cluster's askable commands. One mode is not a question.
                 return (
                     <>
                         <AskMark
