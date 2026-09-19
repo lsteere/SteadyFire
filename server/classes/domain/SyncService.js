@@ -1210,9 +1210,19 @@ export class SyncService {
      * everything downstream that renders a user-facing name (cidName, scrubCids)
      * resolves through the index. Without this, those alerts show the raw cid.
      *
+     * ★ PUBLIC because the index is a cache of what the adapter currently
+     * reports, while the node TABLE is the durable record — so any caller
+     * asking "which node is this?" has to be able to fall back to the table.
+     * NODE_REMOVE is the second such caller, and its case is not a transient
+     * window but a permanent one: a node the adapter has stopped listing is
+     * dropped by clearIndexByFabric on every later sync and never re-indexed,
+     * because _syncNodes only hydrates leftovers whose row still reads ONLINE.
+     * Without this the one device that most needs removing is the one the
+     * remove command cannot name.
+     *
      * @param {string} node_cid
      */
-    async _ensureNodeIndexed(node_cid) {
+    async ensureNodeIndexed(node_cid) {
         if (this.App.DeviceService.getNode(node_cid)) return;
 
         const row = await this.App.Database.get(
@@ -1318,7 +1328,7 @@ export class SyncService {
     async _handleNodeOffline(node_cid) {
         // The handler mutates the indexed Node and renders a user-facing name —
         // make sure the node is resolvable even mid-boot-sync.
-        await this._ensureNodeIndexed(node_cid);
+        await this.ensureNodeIndexed(node_cid);
 
         // The device's importance sets how loudly we LOG: benign = INFO (offline
         // is normal), non_critical = WARN, critical = ERROR. Telling the USER is
@@ -1355,7 +1365,7 @@ export class SyncService {
      */
     async _handleNodeRestored(node_cid) {
         // Same mid-boot-sync guard as _handleNodeOffline.
-        await this._ensureNodeIndexed(node_cid);
+        await this.ensureNodeIndexed(node_cid);
 
         log(this.App, 'INFO', 'SyncService._handleNodeRestored', `Restoring node: ${node_cid}`);
 

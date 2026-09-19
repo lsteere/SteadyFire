@@ -545,7 +545,7 @@ export class DeviceService {
             // — clearing the index does not touch the table. A protocol that
             // keeps reporting during our boot (YoLink does, continuously) lands
             // here for a node the rebuild has not reached yet. That is the
-            // documented window `_ensureNodeIndexed` exists for, not a fault,
+            // documented window `ensureNodeIndexed` exists for, not a fault,
             // and it is the fourth benign case: the other three below describe a
             // node we are not expecting to be indexed, and this one describes an
             // index we are in the middle of rebuilding.

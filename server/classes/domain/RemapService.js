@@ -648,7 +648,7 @@ export class RemapService {
     /**
      * Re-read one node from the database and rebuild its devices and services.
      *
-     * `new NodeDef(row)` is how SyncService._ensureNodeIndexed hydrates a node
+     * `new NodeDef(row)` is how SyncService.ensureNodeIndexed hydrates a node
      * from a row; the same spelling is used here so both paths agree on what a
      * database row means.
      */

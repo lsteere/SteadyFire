@@ -3,6 +3,7 @@
 
 import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, danglingIfDeleted, discardsIfDeleted } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
+import { log } from '../../../../shared/Utils.js';
 
 // ============================================================================
 // NODE HANDLERS — protocol-agnostic node management
@@ -305,8 +306,19 @@ export function nodeHandlers(app) {
         [COMMANDS.NODE_REMOVE]: async (params, user) => {
             requireParams(params, ['node_cid']);
 
+            // Identity comes from the node TABLE, not the index. The index holds
+            // what the adapter currently reports, and a node the adapter has
+            // stopped listing is absent from it for good — _syncNodes re-hydrates
+            // only the leftovers whose row still reads ONLINE, so from the second
+            // sync after a device leaves the vendor account onwards it is indexed
+            // nowhere. Asking the index alone made the devices that most need
+            // removing the exact ones that answered "The device could not be
+            // found", with no other way to retire them.
+            await app.SyncService.ensureNodeIndexed(params.node_cid);
+
             const node = app.DeviceService.getNode(params.node_cid);
             if (!node) {
+                // Nothing in the index AND no row to hydrate from — genuinely unknown.
                 throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${params.node_cid}`);
             }
 
@@ -355,18 +367,52 @@ export function nodeHandlers(app) {
                     `No adapter registered for protocol: ${node.protocol}`);
             }
 
+            // Is the node STILL on the fabric? getNodeInfo() is the adapter-
+            // agnostic answer — both adapters return null for a node that is
+            // gone, and it is the same call syncNodeById uses to conclude one
+            // has left — so this asks the vendor rather than trusting our cache.
+            //
+            // ⚠ FAILS CLOSED, and that is the whole safety of it. Not being able
+            // to ask is not evidence the node is gone: a disconnected transport,
+            // a fabric mid-sync, or one rate-limited list call must all read as
+            // "still paired", or a YoLink hiccup becomes a deletion that takes
+            // the device's watches and group memberships with it.
+            let still_paired = true;
+            if (adapter.isConnected() && !app.SyncService.isSyncingProtocol(node.protocol)) {
+                try {
+                    still_paired = (await adapter.getNodeInfo(node.node_id)) != null;
+                } catch (error) {
+                    log(app, 'WARN', 'NODE_REMOVE',
+                        `Could not confirm whether ${params.node_cid} is still paired — ` +
+                        `treating it as paired: ${error.message}`);
+                }
+            }
+
             // Refuse BEFORE touching the database. A protocol that doesn't own
             // pairing can't be unpaired from here, and deleting our records
             // anyway would not remove the device — the next sync rebuilds it
             // from the vendor account, so the user would watch a "deleted"
             // device come back and take its watches and routines with it.
-            if (!adapter.can_remove_node) {
-                throw new CommandError(ERRORS.INVALID_OPERATION,
-                    `${node.protocol} devices are paired in the ${node.protocol} account, ` +
-                    `not here — remove it in the ${node.protocol} app instead.`);
+            //
+            // ★ That reasoning only holds while the vendor STILL HAS IT. Once it
+            // does not, there is nothing to unpair and nothing to rebuild from,
+            // and this refusal was sending the user to go and do the thing they
+            // had already done — the only exit from a device that could be seen,
+            // could not work, and could not be deleted. Removing it here is then
+            // purely forgetting our own records, which is exactly what is wanted.
+            if (still_paired) {
+                if (!adapter.can_remove_node) {
+                    throw new CommandError(ERRORS.INVALID_OPERATION,
+                        `${node.protocol} devices are paired in the ${node.protocol} account, ` +
+                        `not here — remove it in the ${node.protocol} app instead.`);
+                }
+                await adapter.removeNode(node.node_id);
+            } else {
+                log(app, 'INFO', 'NODE_REMOVE',
+                    `${params.node_cid} is no longer on the ${node.protocol} fabric — ` +
+                    `removing our records only (nothing to unpair)`);
             }
 
-            await adapter.removeNode(node.node_id);
             await app.SyncService.removeNode(adapter, node.node_id);
             app.broadcastEvent(EVENTS.DEVICE_REMOVED, { node_cid: params.node_cid });
             return { node_cid: params.node_cid };
