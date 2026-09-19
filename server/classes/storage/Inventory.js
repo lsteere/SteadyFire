@@ -71,9 +71,29 @@ import { listDisabled, classifyWatches, FUNCTION } from './Disableable.js';
 /**
  * Devices that are dark and worth mentioning.
  *
- * Read from the in-memory node index rather than the table — the index is what
- * the adapters keep current, and a status the database has not caught up on yet
- * would report a device as dark seconds after it came back.
+ * EXISTENCE comes from the node table; STATUS comes from the index. Those are
+ * two different questions and they have two different best answers, which is
+ * why this reads both instead of picking one:
+ *
+ *   • The index is what the adapters keep current, so it holds the freshest
+ *     status — a row the database has not caught up on yet would report a
+ *     device as dark seconds after it came back.
+ *   • But the index only holds what the adapter still REPORTS. Enumerating it
+ *     meant a node the adapter had stopped listing was counted by nothing at
+ *     all: _syncNodes re-hydrates only the leftovers whose row still reads
+ *     ONLINE, so from the second sync after a device leaves a vendor account
+ *     onwards it is indexed nowhere — and this list went QUIET about exactly
+ *     the devices that were most broken, while every card still showed them
+ *     dark. Four dark devices reported as one, with no way to tell from here
+ *     that the other three existed.
+ *
+ * ⚠ Absent from the index therefore reads as DARK, the same rule the device
+ * card applies (`node?.status ?? 2`) — with one tolerance the card does not
+ * need. A full sync CLEARS its fabric from the index before rebuilding it, and
+ * this list rides a 12s poll, so that window is reachable: without the
+ * isSyncingProtocol() check every device on the fabric would read dark for the
+ * seconds a restart takes. Inside that window the table's status is the honest
+ * answer, because index absence proves nothing while the index is being rebuilt.
  *
  * Two exclusions, both of them the user's own instruction:
  *   `enabled = 0`     out of service is not offline (counted under Disabled)
@@ -86,27 +106,36 @@ import { listDisabled, classifyWatches, FUNCTION } from './Disableable.js';
  * which is the surface that ack was built for.
  */
 async function _offline(App) {
-    const nodes = Object.values(App.DeviceService?.getAllNodes?.() ?? {});
-    const dark  = nodes.filter(n => isEnabled(n.enabled) && n.status !== 1);
-
-    const services = await _offlineServices(App, new Set(dark.map(n => n.node_cid)));
-    if (dark.length === 0) return services;
-
-    const cids  = dark.map(n => n.node_cid);
-    const holes = cids.map(() => '?').join(',');
-    const rows  = await App.Database.all(
-        `SELECT n.node_cid, n.importance
-           FROM node n
-          WHERE n.node_cid IN (${holes})`,
-        cids
+    // status IN (1, 2) — a REMOVED row is not a device that has gone dark, and
+    // it is the same pair _reconcileIndexStatus treats as "live rows". One
+    // query: importance rides along with the enumeration instead of being
+    // fetched for the survivors afterwards.
+    const rows = await App.Database.all(
+        `SELECT node_cid, protocol, status, enabled, importance FROM node WHERE status IN (1, 2)`
     );
+
+    const Svc = App.DeviceService;
+    const dark = rows.filter(row => {
+        const Node = Svc?.getNode?.(row.node_cid);
+        // Index first (freshest), then the row, and only then the assumption
+        // that an unindexed node is dark — see the ⚠ above for why the middle
+        // case exists at all.
+        const status  = Node ? Node.status
+                      : App.SyncService?.isSyncingProtocol?.(row.protocol) ? row.status
+                      : 2;
+        const enabled = Node ? Node.enabled : row.enabled;
+        return isEnabled(enabled) && status !== 1;
+    });
+
+    const services = await _offlineServices(App, new Set(dark.map(r => r.node_cid)));
+    if (dark.length === 0) return services;
 
     // ★ The Ignore filter, and the whole of change (1). Testing the LEVEL rather
     // than a literal means the list tracks the setting instead of disagreeing
     // with it: Ignore (0) is absent, everything from "Just show it" (1) up is
     // present, which is what those words promise. Home's Current Issues has
     // tested exactly this since severity was rebuilt.
-    const listed = rows.filter(r => levelOfResponse(r.importance) > LEVEL.NOMINAL);
+    const listed = dark.filter(r => levelOfResponse(r.importance) > LEVEL.NOMINAL);
 
     // Named HERE, through cidName — the app's one cid→readable chokepoint, and
     // the same call the offline ALERT uses to name the very same device.
