@@ -4,7 +4,7 @@
 // ============================================================================
 // _navBar.jsx — the pinned bottom bar of top-level destinations
 // ============================================================================
-// The five top-level pages (navDestinations.js), icons only, pinned to the
+// The six top-level pages (navDestinations.js), icons only, pinned to the
 // bottom of the viewport. A per-user setting switches it off.
 //
 // ★ RENDERED ONCE, BY App.jsx, OUTSIDE THE NAV PANES. It is deliberately not a
@@ -17,26 +17,26 @@
 // not move.
 //
 // ★ THERE IS NO HOME BUTTON, AND THE BAR STILL SHOWS ON HOME. Those are two
-// separate facts and both are deliberate. Home is not a peer of the five: it is
+// separate facts and both are deliberate. Home is not a peer of the six: it is
 // the floor of the stack rather than a push, it has no gate, and it is already
 // one tap away from every sub-page via the header's own Home button — a sixth
 // icon would be a second way to do a thing that is not missing. Showing the bar
 // on Home is what makes the FIRST hop free; without it the bar would only ever
-// help somebody already inside one of the five. On Home no button is marked
+// help somebody already inside one of the six. On Home no button is marked
 // current, because none of them is where you are.
 //
-// ★ IT SHOWS ONLY WHERE ITS DESTINATIONS ARE PEERS — Home and the five. Push
+// ★ IT SHOWS ONLY WHERE ITS DESTINATIONS ARE PEERS — Home and the six. Push
 // into a record (a watch, a routine, a device) and it goes, for two reasons
 // that point the same way: those pages already own their bottom edge with the
 // record-lifecycle footer, and a tab tap out of a dirty editor would have to be
 // routed through its unsaved-changes guard first. Letting the bar retire on the
 // way in costs nothing and is what a phone user already expects.
 //
-// ⚠ Fewer than three destinations and it does not render at all. Only Devices
-// is ungated; the other four each need a command, so a restricted account can
-// be entitled to Devices and nothing else — and a one- or two-icon "bar" reads
-// as broken furniture rather than as a short list. The hamburger still offers
-// whatever that user can reach.
+// ⚠ Fewer than three destinations and it does not render at all. Devices and
+// Notes are ungated; the other four each need a command, so a restricted
+// account can be entitled to those two and nothing else — and a one- or
+// two-icon "bar" reads as broken furniture rather than as a short list. The
+// hamburger still offers whatever that user can reach.
 
 import { useLayoutEffect, useRef } from 'react';
 import { useNav }  from '../context/NavContext.js';

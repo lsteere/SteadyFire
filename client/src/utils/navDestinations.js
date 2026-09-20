@@ -4,13 +4,19 @@
 // ============================================================================
 // navDestinations.js — the top-level places both nav surfaces can send you
 // ============================================================================
-// ★ ONE TABLE, BECAUSE TWO SURFACES NOW OFFER THE SAME FIVE DESTINATIONS.
+// ★ ONE TABLE, BECAUSE TWO SURFACES NOW OFFER THE SAME SIX DESTINATIONS.
 // The hamburger menu used to be the only one, so its rows carried their own
-// icon, label and gate inline. The bottom nav bar shows the same five, and a
+// icon, label and gate inline. The bottom nav bar shows the same six, and a
 // second hand-written copy of icon+label+gate is the kind of duplication that
 // only shows up as a bug the day somebody edits one of them: a menu row and a
 // bar button for the same page, drawn with different glyphs, or offered to
 // different users.
+//
+// Notes is in the table for that reason and not by accident. It used to be a
+// glyph in the Home header and a hand-written row of its own in the hamburger
+// — two copies, and reachable from Home alone. It is a top-level page like the
+// rest, so it is a row like the rest, and the hamburger no longer spells it out
+// separately.
 //
 // Adding a top-level destination is adding a row here, and nothing else.
 //
@@ -37,6 +43,7 @@ import {
     ActionIcon,
     WatchIcon,
     ScheduleIcon,
+    NotesIcon,
 } from './Icons.jsx';
 import { pageAllowed } from './pageAccess.js';
 
@@ -47,6 +54,7 @@ export const NAV_DESTINATIONS = [
     { page: 'routine',   navKey: 'onRoutineManager',   labelKey: 'menu.routines',   Icon: ActionIcon   },
     { page: 'watches',   navKey: 'onWatchesManager',   labelKey: 'menu.watches',    Icon: WatchIcon    },
     { page: 'schedules', navKey: 'onSchedulesManager', labelKey: 'menu.schedules',  Icon: ScheduleIcon },
+    { page: 'notes',     navKey: 'onNotes',            labelKey: 'menu.notes',      Icon: NotesIcon    },
 ];
 
 /** The rows this user may actually open — the same answer the route guard gives. */

@@ -7,9 +7,10 @@
 // Reusable hamburger button + dropdown, used in the main header and all
 // full-screen overlays.
 //
-// Navigation actions come from NavContext — no props needed. The five
+// Navigation actions come from NavContext — no props needed. The six
 // top-level destinations in the middle come from navDestinations.js, shared
-// with the bottom nav bar.
+// with the bottom nav bar. Notes is one of those six: it used to be a row of
+// its own here AND a glyph in the Home header, and it is now neither.
 
 import { useState } from 'react';
 import { useNav }  from '../context/NavContext.js';
@@ -23,14 +24,13 @@ import {
     AccountIcon,
     MenuIcon,
     SettingsIcon,
-    NotesIcon,
     ServerConfigIcon,
     UserAdminIcon,
 } from '../utils/Icons.jsx';
 
 export default function MenuHamburger() {
     const nav = useNav();
-    const { onNotes, onSettingsManager, onAccount, onServerConfig, onUserAdmin } = nav;
+    const { onSettingsManager, onAccount, onServerConfig, onUserAdmin } = nav;
     const { user } = useUser();
     const { t } = useT();
     const [open, setOpen] = useState(false);
@@ -47,11 +47,9 @@ export default function MenuHamburger() {
                 <AccountIcon />{user?.display_name || user?.email || t('menu.account')}
             </div>
             <div className="drawer-divider" />
-            <div className="drawer-item" onClick={() => go(onNotes)}><NotesIcon />{t('menu.notes')}</div>
-            <div className="drawer-divider" />
-            {/* The five top-level destinations, from the one table the bottom
+            {/* The six top-level destinations, from the one table the bottom
                 nav bar also renders (navDestinations.js) — same order, same
-                glyph, same gate, because they are the same five places.
+                glyph, same gate, because they are the same six places.
                 ⚠ The gate is `visibleDestinations`, i.e. pageAccess's answer,
                 not a per-row <Gate>: the menu's own commands and the route
                 guard's PAGE_COMMAND agreed only by hand, so the menu could

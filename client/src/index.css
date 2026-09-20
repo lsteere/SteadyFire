@@ -1347,7 +1347,7 @@ header h1 {
 .btn-icon:hover { background: var(--border); }
 
 /* ── Bottom nav bar ──
-   The five top-level destinations, icons only, pinned to the bottom of the
+   The six top-level destinations, icons only, pinned to the bottom of the
    viewport (navBar.jsx). It sits ABOVE the panes and outside them, so it holds
    still while pages slide underneath.
 

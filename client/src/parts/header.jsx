@@ -9,13 +9,13 @@
 
 import { useRef, useLayoutEffect } from 'react';
 import MenuHamburger from './menuHamburger.jsx';
-import { AddIcon, BackIcon, HomeIcon, NotesIcon }  from '../utils/Icons.jsx';
+import { AddIcon, BackIcon, HomeIcon }  from '../utils/Icons.jsx';
 import { useNav } from '../context/NavContext.js';
 import { useT } from '../context/I18nContext.jsx';
 import { NAME as BRAND } from '../../../shared/Brand.js';
 
 export default function Header({ title, titleIcon, onClose, actions, onAdd }) {
-    const { onFavorites, onNotes } = useNav();
+    const { onFavorites } = useNav();
     const { t } = useT();
 
     // Publish the header's real height as --sticky-card-top so sticky card
@@ -58,8 +58,11 @@ export default function Header({ title, titleIcon, onClose, actions, onAdd }) {
             <div className="header-center">
                 <h1 className="font-xl">{BRAND}</h1>
             </div>
+            {/* Notes is NOT here. It is a top-level destination like the other
+                five (navDestinations.js), so it is reached from the bottom nav
+                bar and the hamburger, which every page carries — the header
+                glyph only ever existed on Home. */}
             <div className="row-actions">
-                <button className="btn btn-icon" onClick={onNotes} title={t('menu.notes')}><NotesIcon/></button>
                 {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('devices.add_device')}><AddIcon/></button>}
                 <MenuHamburger />
             </div>
