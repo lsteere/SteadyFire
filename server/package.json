@@ -4,7 +4,7 @@
   "license": "AGPL-3.0-or-later",
   "author": "Larry Steere",
   "description": "middleware for device automation",
-  "matterjsServer": "v1.2.6",
+  "matterjsServer": "v1.4.0",
   "type": "module",
   "main": "server.js",
   "scripts": {
