@@ -76,6 +76,10 @@
         "interval_seconds": 300
     },
 
+    "logging": {
+        "debug": false
+    },
+
     "maintenance": {
         "interval_hours": 6,
         "run_on_start": true,

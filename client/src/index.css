@@ -1555,6 +1555,11 @@ header h1 {
 .toggle-switch input:checked + .toggle-slider         { background: var(--toggle-on); }
 .toggle-switch input:checked + .toggle-slider::before { transform: translateX(16px); }
 
+/* A switch something else is holding. AFTER the :checked pair on purpose —
+   a forced-on toggle has to keep its on-track and merely look untouchable,
+   and an earlier rule of equal weight would lose to them. */
+.toggle-switch input:disabled + .toggle-slider { opacity: 0.5; cursor: not-allowed; }
+
 /* ============================================================
    CARD (base)
    ============================================================ */

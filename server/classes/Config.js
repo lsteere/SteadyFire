@@ -17,7 +17,7 @@ import net             from 'net';
 import path            from 'path';
 import { fileURLToPath } from 'url';
 
-import { log }    from '../../shared/Utils.js';
+import { log, setDebug } from '../../shared/Utils.js';
 import { EVENTS } from '../../shared/Shared.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -273,6 +273,24 @@ export function applyTimezone(zone, { warn = console.warn } = {}) {
 
     process.env.TZ = zone;
     return zone;
+}
+
+/**
+ * True when the command line or the environment is forcing DEBUG logging on.
+ *
+ * ★ ONE computation, read in two places: Server.js ORs it with the
+ * `logging.debug` setting at boot, and SYSTEM_CONFIG_GET ships it so the Server
+ * Config page can disable its toggle and say what is overriding it. Written out
+ * twice it would drift, and the drift is invisible — the page would show a live
+ * switch that the next restart ignores.
+ *
+ * The environment can only force debug ON. `--debug` is for a hand-started
+ * process and DEBUG=1 for a unit file; both exist to reach a server whose UI
+ * cannot be, so neither may be used to switch the setting off.
+ */
+export function isDebugForced() {
+    return process.argv.slice(2).includes('--debug')
+        || ['1', 'true', 'yes', 'on'].includes(String(process.env.DEBUG).toLowerCase());
 }
 
 /**
@@ -565,6 +583,19 @@ export class Config {
         if (patch.maintenance) {
             this.App.Maintenance?.reload();
             reloaded.push('maintenance');
+        }
+
+        // ★ Applied LIVE, and `logging` is deliberately not a RESTART_KEY: the
+        // whole point of the switch is to watch what the server is doing right
+        // now, and a restart to reach that both loses the moment and takes the
+        // house down for it.
+        //
+        // ⚠ The env var still wins. isDebugForced() is ORed back in so saving
+        // `false` on a box started with DEBUG=1 cannot half-apply — the page
+        // reports that state rather than offering the switch.
+        if (patch.logging) {
+            setDebug(isDebugForced() || this.App.config.logging?.debug === true);
+            reloaded.push('logging');
         }
 
         // ⚠ AN AUDIO OUTPUT IS A SERVICE NOW, not just a row read at call time.

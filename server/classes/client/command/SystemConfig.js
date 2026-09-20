@@ -7,7 +7,7 @@
 
 import { requireParams, requireMatter, getLatestRelease, isNewerVersion } from './_shared.js';
 import { sudoersRule } from '../../Host.js';
-import { currentTimezone, isValidTimezone } from '../../Config.js';
+import { currentTimezone, isValidTimezone, isDebugForced } from '../../Config.js';
 import { listAdapters, adapterPresent } from '../../Bluetooth.js';
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
@@ -81,6 +81,14 @@ export function systemConfigHandlers(app) {
                 // Auto-detected at runtime (no user input) unless overridden by
                 // config.invite.public_url; shown read-only on the config page.
                 public_url_effective:     app.getPublicUrl(),
+                // ★ `logging.debug` is shipped as SAVED, not as in force — unlike
+                // the timezone above, which has no stated value to be wrong
+                // about. Here the environment can force debug on over a saved
+                // `false`, so reporting the effective state would hydrate the
+                // toggle as ON and the next save would write back a setting the
+                // user never chose. The page disables the switch and names the
+                // override instead.
+                debug_forced_by_env:      isDebugForced(),
                 email_password_is_set:    !!process.env.EMAIL_PASSWORD,
                 db_password_is_set:       !!process.env.DB_PASSWORD,
                 yolink_secret_is_set,

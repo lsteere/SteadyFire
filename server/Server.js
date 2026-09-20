@@ -91,7 +91,7 @@ import { Authz }             from './classes/managers/Authz.js';
 import { Severity }          from './classes/managers/Severity.js';
 import { AutoName }          from './classes/managers/AutoName.js';
 import { Notification }      from './classes/notification/Notification.js';
-import { Config, RUNTIME_SECRETS, applyTimezone } from './classes/Config.js';
+import { Config, RUNTIME_SECRETS, applyTimezone, isDebugForced } from './classes/Config.js';
 import { Host }              from './classes/Host.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -220,13 +220,23 @@ if (missing.length > 0) {
 // ============================================================================
 // DEBUG FLAG
 // ============================================================================
-// `node Server.js --debug` (or DEBUG=1 in the environment) turns on DEBUG-level
-// logging. Off by default so production logs stay clean.
+// DEBUG-level logging is ON if ANY of three say so: the `logging.debug` setting
+// (the Server Config page's toggle), the `--debug` argument, or DEBUG=1 in the
+// environment. Off by default so production logs stay clean.
+//
+// ★ The environment can only force it ON, never off. The setting is the switch
+// a person throws day to day and applies live (Config._reloadLiveSettings); the
+// flag and the env var are the route into a server whose UI cannot be reached,
+// which is exactly when the logs are wanted. Because that means an env var can
+// beat the toggle, SYSTEM_CONFIG_GET reports `debug_forced_by_env` so the page
+// can say so rather than leave a switch that silently does nothing.
 
-const DEBUG = process.argv.slice(2).includes('--debug')
-    || ['1', 'true', 'yes', 'on'].includes(String(process.env.DEBUG).toLowerCase());
+const DEBUG_ENV = isDebugForced();
+const DEBUG     = DEBUG_ENV || fileConfig.logging?.debug === true;
 setDebug(DEBUG);
-if (DEBUG) console.log('[Server] Debug logging enabled (--debug)');
+if (DEBUG) {
+    console.log(`[Server] Debug logging enabled (${DEBUG_ENV ? '--debug/DEBUG env' : 'logging.debug setting'})`);
+}
 
 // ============================================================================
 // AUTOMATION SERVER

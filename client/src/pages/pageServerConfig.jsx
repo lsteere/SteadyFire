@@ -139,13 +139,13 @@ function FieldInfo({ labelKey, descKey, className = 'dim font-sm' }) {
 // and FieldInfo's ⓘ is a <button> — labelable, and earlier in the row than the
 // checkbox. Implicit wrapping made every tap on the switch open the help sheet
 // instead of toggling it.
-function ToggleRow({ labelKey, descKey, checked, onChange }) {
+function ToggleRow({ labelKey, descKey, checked, onChange, disabled = false }) {
     const id = useId();
     return (
         <label className="drawer-item drawer-item--spread" htmlFor={id}>
             <FieldInfo labelKey={labelKey} descKey={descKey} className="" />
             <span className="toggle-switch">
-                <input id={id} type="checkbox" checked={checked} onChange={onChange} />
+                <input id={id} type="checkbox" checked={checked} onChange={onChange} disabled={disabled} />
                 <span className="toggle-slider" />
             </span>
         </label>
@@ -242,6 +242,7 @@ function advancedFromConfig(c) {
         health_gateway:             c?.health?.gateway ?? '',
         telemetry_enabled:          c?.telemetry?.enabled === true,
         telemetry_poll_seconds:     String(c?.telemetry?.poll_seconds     ?? 900),
+        debug_logging:              c?.logging?.debug === true,
         maintenance_interval_hours: String(c?.maintenance?.interval_hours ?? 6),
         maintenance_run_on_start:   c?.maintenance?.run_on_start ?? true,
         notif_repeat_suppress_seconds:
@@ -282,7 +283,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [loading,   setLoading]   = useState(true);
     const [loadError, setLoadError] = useState(null);
     const [configRef, setConfigRef] = useState(null);
-    const [envFlags,  setEnvFlags]  = useState({ email_password_is_set: false, db_password_is_set: false });
+    const [envFlags,  setEnvFlags]  = useState({ email_password_is_set: false, db_password_is_set: false, debug_forced_by_env: false });
     const [sysInfo,   setSysInfo]   = useState({ appVersion: null, latestVersion: null, updateAvailable: false, schemaVersion: null, sourceRepo: null });
 
     // Draft state — one object per section
@@ -431,6 +432,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 setEnvFlags({
                     email_password_is_set: result.email_password_is_set,
                     db_password_is_set:    result.db_password_is_set,
+                    debug_forced_by_env:   result.debug_forced_by_env,
                 });
                 setOsUser(result.os_user ?? null);
                 setSudoersRule(result.sudoers_rule ?? null);
@@ -818,6 +820,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     enabled:      !!d.telemetry_enabled,
                     poll_seconds: Math.max(1, parseInt(d.telemetry_poll_seconds, 10) || 900),
                 },
+                logging: {
+                    debug: !!d.debug_logging,
+                },
                 maintenance: {
                     interval_hours: Math.max(1, parseInt(d.maintenance_interval_hours, 10) || 6),
                     run_on_start:   !!d.maintenance_run_on_start,
@@ -841,6 +846,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 watches:                       { ...prev.watches, ...patch.watches },
                 health:                        { ...prev.health, ...patch.health },
                 telemetry:                     { ...prev.telemetry, ...patch.telemetry },
+                logging:                       { ...prev.logging, ...patch.logging },
                 maintenance:                   { ...prev.maintenance, ...patch.maintenance },
                 notification_defaults:         { ...prev.notification_defaults, ...patch.notification_defaults },
                 discovery:                     { ...prev.discovery, ...patch.discovery },
@@ -1955,9 +1961,19 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                             onChange={e => setAdvancedDraft(p => ({ ...p, telemetry_poll_seconds: e.target.value }))} />
                     </div>
 
-                    {/* Log maintenance */}
+                    {/* Logging */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_maintenance')}</div>
+                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_logging')}</div>
+                    <ToggleRow labelKey="serverconfig.adv_debug_logging" descKey="serverconfig.help_debug_logging"
+                        checked={envFlags.debug_forced_by_env || !!advancedDraft.debug_logging}
+                        disabled={envFlags.debug_forced_by_env}
+                        onChange={e => setAdvancedDraft(p => ({ ...p, debug_logging: e.target.checked }))} />
+                    {/* ⚠ A switch that cannot be thrown has to say who is holding
+                        it. The env var wins at boot, so without this the toggle
+                        reads as stuck. */}
+                    {envFlags.debug_forced_by_env && (
+                        <div className="drawer-item font-md dim">{t('serverconfig.debug_forced_hint')}</div>
+                    )}
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.adv_maintenance_interval" descKey="serverconfig.help_maintenance_interval" />
                         <input type="number" min={1} value={advancedDraft.maintenance_interval_hours}
