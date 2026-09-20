@@ -449,15 +449,23 @@ export default function RoutineEditPage({
                 stored = await send(COMMANDS.ROUTINE_CREATE, { name, description, icon: iconValue, actions, schedule_allow_cids: selectedScheduleAllows });
                 cid = stored.routine_cid;
             }
+            // Server-derived, like name/description: everything about this
+            // routine's QUESTION — whether it asks, what KIND of value, and the
+            // key an answer that names a record is read back through. Carried
+            // through because the upserted object IS the list entry every other
+            // surface reads.
+            //
+            // ⚠ SPREAD, NEVER RESTATED. This named is_parameterized alone and
+            // left param_type and param_options behind, so a run list printed a
+            // mode ANSWER as its raw cid — a cid in front of a person — until the
+            // next full refetch. Same rule, same reason, as ensureQuickRoutine in
+            // pageWatchEdit.jsx: the fields a caller cannot compute are the
+            // server's to enumerate, not this one's.
+            const { routine_cid: _cid, name: _name, description: _desc, ...Param_ } = stored ?? {};
             onSaved({ ...auto, routine_cid: cid,
                 name:        stored?.name        ?? name,
                 description: stored?.description ?? description,
-                // Server-derived, like name/description: whether this routine
-                // now asks its callers for a value. Carried through because the
-                // upserted object IS the list entry every other surface reads —
-                // omit it and a new "Cool To ?" shows no value input anywhere
-                // until the next full refetch.
-                is_parameterized: stored?.is_parameterized ?? false,
+                ...Param_,
                 // Sent, not echoed: the icon is exactly what was chosen here, so
                 // the upsert carries it rather than waiting for a refetch — the
                 // Home tile is drawn from this same list entry.
