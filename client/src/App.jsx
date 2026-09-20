@@ -91,7 +91,7 @@ const ModeEditPage         = lazyPage(() => import('./pages/pageModeEdit.jsx'));
 const NotesPage            = lazyPage(() => import('./pages/pageNotes.jsx'));
 
 import { applyClusterStateToDevices } from './utils/clusterState.js';
-import { nodeCidOf, firstServiceEpFilter } from './utils/helpers.js';
+import { nodeCidOf, firstServiceEpFilter, containerHoldsDevice } from './utils/helpers.js';
 import { useNavStack } from './hooks/useNavStack.js';
 import { readCache, writeCache, clearCache, readConnectedBefore, markConnectedBefore } from './utils/appCache.js';
 import { loadString, saveString } from './utils/localPrefs.js';
@@ -309,6 +309,12 @@ export default function App() {
     // in a fresh session where the only honest answer is whatever the server's
     // next MODE_GET_ALL says.
     const [changingModeCid, setChangingModeCid] = useState(null);
+
+    // The loaded device list, for readers that cannot watch state — the same
+    // problem (and the same answer) as userRef above: handleEvent has no deps,
+    // so reading `devices` inside it would pin the mount-time value forever.
+    const devicesRef = useRef(devices);
+    useEffect(() => { devicesRef.current = devices; }, [devices]);
 
     useEffect(() => { writeCache('devices',        devices);        }, [devices]);
     useEffect(() => { writeCache('groups',         groups);         }, [groups]);
@@ -605,10 +611,16 @@ export default function App() {
                 };
             }));
         } else if (event === EVENTS.DEVICE_UPDATED) {
+            // Set by any branch that has already asked for the WHOLE list — the
+            // container rebuild at the tail is then already covered, and asking
+            // twice for the same answer is the only cost of getting this wrong.
+            let refetchedAll = false;
+
             if (data.status !== undefined) {
                 if (data.status === 1) {
                     // Re-fetch on coming online to restore fresh data
                     fetchInto(COMMANDS.DEVICE_GET_ALL, 'devices', setDevices);
+                    refetchedAll = true;
                 } else {
                     // Offline — patch status in-place on all rows for this node
                     setDevices(prev => prev.map(d =>
@@ -662,14 +674,6 @@ export default function App() {
                     d.node_cid === data.node_cid ? { ...d, is_new: data.is_new } : d
                 ));
             } else if (data.device_cid) {
-                // When a service is updated (service_image, etc.), Kits that contain that
-                // service need to be rebuilt since they're constructed dynamically from the
-                // underlying services. Refetch the full device list to rebuild Kits.
-                if (data.endpoint_cid && data.service_image !== undefined) {
-                    fetchInto(COMMANDS.DEVICE_GET_ALL, 'devices', setDevices);
-                    return;
-                }
-
                 // User-facing fields updated (name, location_id, importance,
                 // service-level updates). Patched in place so the change shows
                 // instantly; refreshDevice below then lands the AUTHORITATIVE
@@ -719,6 +723,14 @@ export default function App() {
 
                 // …and then ask the server what the row actually says.
                 refreshDevice(data.device_cid);
+            }
+
+            // Every branch above patches the REAL device. A group or kit holds
+            // copies of it that only the server can rebuild — see
+            // containerHoldsDevice for why re-deriving them here would be a
+            // second copy of the server's rollup rules.
+            if (!refetchedAll && containerHoldsDevice(devicesRef.current, data)) {
+                fetchInto(COMMANDS.DEVICE_GET_ALL, 'devices', setDevices);
             }
         } else if (event === EVENTS.MODE_CHANGING) {
             // A switch has started. The active mode does not move yet — the bar

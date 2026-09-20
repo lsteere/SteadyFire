@@ -68,6 +68,53 @@ export const STATUS_LABELS = {
     4: 'status.pending',
 };
 
+// Is this device a MEMBER CONTAINER — a group or a kit — rather than real
+// hardware? The two flags are one question everywhere they are read, and the
+// question has a name ("is this a container?") that neither flag carries on its
+// own. Spelled out, it was the same disjunction in eighteen places.
+export function isContainer(device) {
+    return !!(device?.is_group || device?.is_kit);
+}
+
+/**
+ * Does any group or kit in this list carry a service of the device a
+ * DEVICE_UPDATED names?
+ *
+ * A container is a SERVER-BUILT projection: each member row is a COPY of the
+ * real service plus its parent device's chrome — name, location, response,
+ * badges — taken when device.getAll assembled the list, and the container's own
+ * status and response are rolled up from those copies. Patching the real device
+ * in place cannot reach any of it, and re-deriving it here would be a second
+ * copy of the server's rollup rules, so the only answer is to rebuild the list.
+ *
+ * ⚠ THE TEST IS WHAT THE EVENT TOUCHES, NOT WHICH FIELD IT CARRIES. This
+ * arrived as "service_image changed, so kits need rebuilding" — one of the
+ * copied fields named instead of the class of them — so a device MOVED TO
+ * ANOTHER ROOM, renamed, or given a different response kept the old one on every
+ * kit card until something else refetched. A field list here would be a third
+ * copy of what the container builder copies, free to fall out of step with it.
+ *
+ * @param {object[]} devices - the loaded device list (real + synthetic)
+ * @param {object}   data    - the DEVICE_UPDATED payload
+ * @returns {boolean}
+ */
+export function containerHoldsDevice(devices, data) {
+    // The services this event is about: the one it names, or — for a
+    // device-level or node-level change — every service of the device it names.
+    const touched = data?.endpoint_cid
+        ? new Set([data.endpoint_cid])
+        : new Set((devices || [])
+            .filter(d => !isContainer(d) && (data?.device_cid
+                ? d.device_cid === data.device_cid
+                : !!data?.node_cid && d.node_cid === data.node_cid))
+            .flatMap(d => (d.services || []).map(s => s.endpoint_cid)));
+
+    if (touched.size === 0) return false;
+
+    return (devices || []).some(d =>
+        isContainer(d) && (d.services || []).some(s => touched.has(s.endpoint_cid)));
+}
+
 // Is anything about this device offline? A device card shows an Offline label
 // for its own status, and — for a member container (group/kit), whose members
 // are foreign services carrying their own `status` — for each offline member.
@@ -349,7 +396,7 @@ export function removeBlockReason(device) {
  */
 export function disableTarget(device, sole_svc = null) {
     if (!device) return null;
-    if (device.is_group || device.is_kit) return null;
+    if (isContainer(device)) return null;
 
     if (device.bridge_cid && !device.is_bridge) {
         return sole_svc

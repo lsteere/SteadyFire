@@ -21,7 +21,7 @@ import { useDeleteConfirm, DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitl
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
 import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
 import { deviceLabel, compareLabels } from '../utils/labels.js';
-import { nodeCidOf, isOffline, removeBlockReason, STATUS_LABELS } from '../utils/helpers.js';
+import { nodeCidOf, isOffline, removeBlockReason, STATUS_LABELS, isContainer } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
 import { isEnabled } from '../../../shared/Utils.js';
@@ -78,7 +78,7 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
         ? device.services?.[0]?.endpoint_cid ?? null
         : null;
     // Groups and kits have no node_cid — navigate by their device_cid instead.
-    const group_cid = (device.is_group || device.is_kit) ? device.device_cid : null;
+    const group_cid = isContainer(device) ? device.device_cid : null;
     // Some devices can't be removed from here at all — a bridged child, or a
     // protocol that doesn't own its own pairing. Swiping one explains why
     // instead of walking it through a confirm dialog that would then fail.
@@ -499,7 +499,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     // devices). Every tab is rendered; DeviceTab hides the inactive ones.
     const fullList = devices || [];
     const listFor  = {
-        devices: fullList.filter(d => !d.is_group && !d.is_kit),
+        devices: fullList.filter(d => !isContainer(d)),
         groups:  fullList.filter(d =>  d.is_group),
         kits:    fullList.filter(d =>  d.is_kit),
     };

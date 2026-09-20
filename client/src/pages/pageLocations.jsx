@@ -15,6 +15,7 @@ import CardLocation from '../cards/cardLocation.jsx';
 import { ServiceOptionIcon } from '../parts/deviceComponents.jsx';
 import { serviceImageKey } from '../utils/Icons.jsx';
 import { deviceLabel, compareLabels } from '../utils/labels.js';
+import { isContainer } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function LocationManagerPage({
@@ -81,7 +82,7 @@ export default function LocationManagerPage({
         : null;
 
     const deviceOptions = devices
-        .filter(d => !d.is_group && !d.is_kit)
+        .filter(d => !isContainer(d))
         .map(d => {
             const elsewhere = d.location_id != null && d.location_id !== devicesForLocId;
             return {
@@ -95,7 +96,7 @@ export default function LocationManagerPage({
         .sort((a, b) => compareLabels(a.label, b.label));
 
     const devicesHereCids = devices
-        .filter(d => !d.is_group && !d.is_kit && d.location_id === devicesForLocId)
+        .filter(d => !isContainer(d) && d.location_id === devicesForLocId)
         .map(d => d.device_cid);
 
     function handleDeviceToggle(device_cid) {

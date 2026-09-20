@@ -15,7 +15,7 @@
 
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
-import { serviceOnline, cardActivate } from '../utils/helpers.js';
+import { serviceOnline, cardActivate, isContainer } from '../utils/helpers.js';
 import { headerSwipeFor, rowsSlideWithin } from '../utils/deviceGestures.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon } from '../utils/Icons.jsx';
@@ -138,7 +138,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     // badges), and the container shows no per-service stars. Neither has a
     // collective on/off — groups' is deferred, and a kit is a viewport rather
     // than a controllable unit — so power lives on the service rows either way.
-    const isMemberContainer = device.is_group || device.is_kit;
+    const isMemberContainer = isContainer(device);
 
     // ── Gesture wiring (see the block above the component) ──────────────────
     // ⚠ ROWS ONLY — the header reads none of this. One `gestures` variable used

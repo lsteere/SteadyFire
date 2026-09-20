@@ -21,6 +21,7 @@
 
 import { createContext, useContext, useMemo } from 'react';
 import { deviceLabel, serviceLabel, resolveLabel, deviceFromCid } from '../utils/labels.js';
+import { isContainer } from '../utils/helpers.js';
 import { parseId, baseCid, isProtocolCid } from '../../../shared/cid.js';
 
 const LabelContext = createContext(null);
@@ -50,7 +51,7 @@ export function LabelProvider({ devices = [], locations = [], children }) {
         // otherwise-unique service.
         const svcEntries = [];
         for (const d of devices) {
-            if (d.is_group || d.is_kit) continue;
+            if (isContainer(d)) continue;
             for (const s of (d.services || [])) {
                 if (!s.endpoint_cid) continue;
                 svcEntries.push({

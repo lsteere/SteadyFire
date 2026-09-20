@@ -8,7 +8,7 @@
 // can load it — cardDevice.jsx beside it owns the SwipeRows and nothing else.
 // ============================================================================
 
-import { disableTarget } from './helpers.js';
+import { disableTarget, isContainer } from './helpers.js';
 
 /**
  * The header's slide gestures, or null when the header offers none.
@@ -57,7 +57,7 @@ import { disableTarget } from './helpers.js';
 export function headerSwipeFor(device, swipe, sole_svc = null) {
     if (!device || !swipe) return null;
 
-    const isMemberContainer = !!(device.is_group || device.is_kit);
+    const isMemberContainer = isContainer(device);
     const isBridgeChild     = !!device.bridge_cid && !device.is_bridge;
     const target            = disableTarget(device, sole_svc);
 
@@ -113,5 +113,5 @@ export function headerSwipeFor(device, swipe, sole_svc = null) {
  * (see above) growing back.
  */
 export function rowsSlideWithin(device) {
-    return !(device?.is_group || device?.is_kit);
+    return !isContainer(device);
 }

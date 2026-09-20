@@ -28,6 +28,7 @@ import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
+import { isContainer } from '../utils/helpers.js';
 import Header from '../parts/header.jsx';
 import PageHero from '../parts/pageHero.jsx';
 import BottomSheet from '../parts/bottomSheet.jsx';
@@ -221,7 +222,7 @@ export default function ContainerDetailPage({
             const existing = new Set((dev?.services || []).map(s => s.endpoint_cid));
             const cands = [];
             for (const d of (devices || [])) {
-                if (d.is_group || d.is_kit) continue;
+                if (isContainer(d)) continue;
                 for (const s of (d.services || [])) {
                     if (!s.endpoint_type_name || s.icon_name === 'Aggregator') continue;
                     if (existing.has(s.endpoint_cid)) continue;

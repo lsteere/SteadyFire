@@ -22,6 +22,7 @@
 // ============================================================================
 
 import { formatPascalCase } from '../../../shared/Shared.js';
+import { isContainer } from './helpers.js';
 import { stripAutoName, productIdentity, qualifyLabel } from '../../../shared/Utils.js';
 import { parseId } from '../../../shared/cid.js';
 
@@ -262,7 +263,7 @@ export function deviceNameFromCid(cid, devices) {
 export function serviceRows(devices, { label, imageKey, include = () => true } = {}) {
     const out = [];
     for (const d of (devices || [])) {
-        if (d.is_bridge || d.is_group || d.is_kit) continue;
+        if (d.is_bridge || isContainer(d)) continue;
         if (d.status === 3) continue;   // removed — gone from the fabric
         for (const s of (d.services || [])) {
             if (!include(s, d)) continue;

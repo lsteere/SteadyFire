@@ -13,7 +13,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { formatElapsedSince } from '../utils/display.js';
 import { groupBySharedParents } from '../utils/behavior.js';
 import { deviceLabel } from '../utils/labels.js';
-import { nodeCidOf } from '../utils/helpers.js';
+import { nodeCidOf, isContainer } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
@@ -234,7 +234,7 @@ export default function HomePage({
         (devices || []).forEach(d => {
             if (favorites?.has(d.device_cid)) {
                 entries.push({ favCid: d.device_cid, device: d });
-            } else if (!d.is_group && !d.is_kit) {
+            } else if (!isContainer(d)) {
                 (d.services || []).forEach(s => {
                     if (s.endpoint_cid && favorites?.has(s.endpoint_cid)) {
                         entries.push({ favCid: s.endpoint_cid, device: d, serviceCid: s.endpoint_cid });
@@ -327,7 +327,7 @@ export default function HomePage({
         // is currently down.
         const brokenAutos    = (routines || []).filter(r => brokenCauseCids(r).length > 0);
 
-        const devicesByNode  = new Map((devices || []).filter(d => !d.is_group && !d.is_kit).map(d => [d.node_cid, d]));
+        const devicesByNode  = new Map((devices || []).filter(d => !isContainer(d)).map(d => [d.node_cid, d]));
         // An acknowledged offline episode drops off Current Issues (the device
         // card/page still show offline). It's excluded here — cause AND effect —
         // so the routines/watches it broke also leave the list, since with the
@@ -339,7 +339,7 @@ export default function HomePage({
         // instead of disagreeing with it: Ignore (0) is absent, everything from
         // "Just show it" (1) up is present, which is what those words promise.
         const _listed = d => levelOfResponse(d.importance) > LEVEL.NOMINAL;
-        const offlineDevices = (devices || []).filter(d => d.status !== 1 && !d.is_group && !d.is_kit && _listed(d) && !d.offline_acked);
+        const offlineDevices = (devices || []).filter(d => d.status !== 1 && !isContainer(d) && _listed(d) && !d.offline_acked);
 
         // Per device: watches (each with the broken routines it runs, regrouped
         // into watchBlocks by pass D so neither side repeats) and loose routines
@@ -457,7 +457,7 @@ export default function HomePage({
     // first by date_commissioned so the most recent add sits on top.
     const newlyCommissioned = useMemo(() =>
         (devices || [])
-            .filter(d => d.is_new && !d.is_group && !d.is_kit)
+            .filter(d => d.is_new && !isContainer(d))
             .sort((a, b) => String(b.date_commissioned ?? '').localeCompare(String(a.date_commissioned ?? ''))),
         [devices]
     );
@@ -575,7 +575,7 @@ export default function HomePage({
         const consider = (s) => { if (s.level > worst.level) worst = { level: s.level }; };
 
         for (const d of (devices || [])) {
-            if (d.is_group || d.is_kit) continue;   // synthetic — their members already counted
+            if (isContainer(d)) continue;   // synthetic — their members already counted
             consider(forDevice(d));
         }
         for (const r of (routines || [])) consider(forRecord(r, devices, routines));
@@ -859,8 +859,8 @@ export default function HomePage({
                                     serviceCid={entry.serviceCid ?? null}
                                     send={send}
                                     locations={locations}
-                                    onControl={() => onControl(device.node_cid, null, (device.is_group || device.is_kit) ? device.device_cid : null)}
-                                    onProperties={() => onProperties(device.node_cid, null, (device.is_group || device.is_kit) ? device.device_cid : null)}
+                                    onControl={() => onControl(device.node_cid, null, isContainer(device) ? device.device_cid : null)}
+                                    onProperties={() => onProperties(device.node_cid, null, isContainer(device) ? device.device_cid : null)}
                                     onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
                                     favorites={favorites}
                                     onToggleFavorite={null}
