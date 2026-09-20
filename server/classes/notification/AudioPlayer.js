@@ -216,6 +216,25 @@ export class AudioPlayer {
         return this._speech !== null;
     }
 
+    /**
+     * Is the speech service ANSWERING? The display question, and deliberately
+     * not the one above.
+     *
+     * ⚠⚠ THESE TWO MUST NOT BE COLLAPSED — they were, once, and the bug is
+     * written on speechInstalled. They differ for exactly one state (`false`:
+     * installed and silent) and that state is the whole point: the EXECUTOR
+     * must attempt it, so it fails loudly and raises a fault, while a person
+     * BUILDING a routine wants to be told plainly that it will not work right
+     * now. Dispatch and display are different questions about the same fact.
+     *
+     * ⚠ `undefined` (never probed) reads as working, for the same fail-open
+     * reason — an editor must not accuse a service the health poll has not
+     * reached yet.
+     */
+    speechWorking() {
+        return this._speech !== false && this._speech !== null;
+    }
+
     // ========================================================================
     // QUEUED PLAYBACK  (the annunciator service's entry point)
     // ========================================================================

@@ -973,6 +973,12 @@ export class Notification {
             // Last known, never a probe: this is on the path of every
             // announcement, and the health poll already refreshes it.
             speech_installed: this.Audio ? this.Audio.speechInstalled() : true,
+            // The two HEALTH facts, read only by the DISPLAY question
+            // (channelNotWorking), never by dispatch. Kept beside their
+            // configured/installed counterparts rather than folded into them —
+            // see speechWorking for why collapsing the pair is a bug.
+            email_healthy:    this.emailHealthy(),
+            speech_working:   this.Audio ? this.Audio.speechWorking() : true,
             ...Overrides_,
         };
     }

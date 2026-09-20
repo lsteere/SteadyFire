@@ -5,7 +5,7 @@ import { requireParams, requireSelfOrAdmin, annunciatorClusterCid } from './_sha
 import { COMMANDS } from '../../../../shared/Shared.js';
 import { cidName } from '../../../../shared/Utils.js';
 import { parseId, TARGET } from '../../../../shared/cid.js';
-import { unavailableChannels } from '../../../../shared/ChannelAvailability.js';
+import { notWorkingChannels } from '../../../../shared/ChannelAvailability.js';
 import { NOTIFY_CHANNELS } from '../../../../shared/Notify.js';
 
 // ============================================================================
@@ -124,12 +124,18 @@ export function notificationHandlers(app) {
             // default output: a house with one named speaker and no default set
             // can still sound, and telling that user they have no speaker would
             // be a lie with a 190MB download attached.
-            const unavailable_channels = unavailableChannels(NOTIFY_CHANNELS,
+            // ⚠ THE DISPLAY QUESTION (notWorkingChannels), NOT THE DISPATCH ONE.
+            // An editor must warn about a channel that is set up and BROKEN as
+            // well as one that was never set up — to the person ticking the box
+            // they are the same news, "this will not work". The executor
+            // deliberately answers differently for the broken case, so it
+            // attempts and fails loudly. See channelNotWorking.
+            const not_working_channels = notWorkingChannels(NOTIFY_CHANNELS,
                 app.Notification.channelFacts({
                     speaker_configured: groups.length + services.length > 0,
                 }));
 
-            return { targets: [...groups, ...services], default_cid, unavailable_channels };
+            return { targets: [...groups, ...services], default_cid, not_working_channels };
         },
 
         // ⚠ NOTIFICATION_CHANNEL_LIST / _SET STOOD HERE AND ARE GONE (2043). They

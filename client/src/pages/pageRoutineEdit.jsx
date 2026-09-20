@@ -517,7 +517,7 @@ export default function RoutineEditPage({
             .then(r => {
                 if (cancelled) return;
                 setAnnunciators(r.targets || []);
-                setDeadChannels(r.unavailable_channels || {});
+                setDeadChannels(r.not_working_channels || {});
             })
             // A rejected promise left in the ref would deny every later Play
             // schema the '@speaker' resolution it awaits. Dropped so the next
@@ -1691,17 +1691,27 @@ export default function RoutineEditPage({
                         <div className="field">
                             <label className="dim">{t('routineedit.how')}</label>
                             <div className="row-inline gap-sm">
-                                {NOTIFY_CHANNELS.map(c => (
-                                    <button key={c}
-                                        className={`btn ${channels.includes(c) ? 'btn-primary' : 'btn-secondary'}`}
-                                        // The reason, verbatim from the server, on
-                                        // the button it is about — so the note
-                                        // below says WHICH and the control says WHY.
-                                        title={deadChannels[c] || undefined}
-                                        onClick={() => toggleChannel(c)}>
-                                        {t(`routineedit.channel_${c}`)}
-                                    </button>
-                                ))}
+                                {NOTIFY_CHANNELS.map(c => {
+                                    const picked = channels.includes(c);
+                                    // ★ RED ONLY WHEN PICKED. An unticked channel
+                                    // that would not work is not a problem with
+                                    // THIS step — the note below still names it,
+                                    // so the information is not lost, but a form
+                                    // that arrives already shouting about choices
+                                    // nobody made is a form people stop reading.
+                                    const broken = picked && !!deadChannels[c];
+                                    return (
+                                        <button key={c}
+                                            className={`btn ${broken ? 'btn-danger' : picked ? 'btn-primary' : 'btn-secondary'}`}
+                                            // The reason, verbatim from the server, on
+                                            // the button it is about — so the note
+                                            // below says WHICH and the control says WHY.
+                                            title={deadChannels[c] || undefined}
+                                            onClick={() => toggleChannel(c)}>
+                                            {t(`routineedit.channel_${c}`)}
+                                        </button>
+                                    );
+                                })}
                             </div>
                             {/* ★ SAID BEFORE THE STEP IS BUILT, not after it has
                                 run and said nothing. A channel this server cannot
@@ -1710,6 +1720,15 @@ export default function RoutineEditPage({
                                 somebody standing in a quiet house. This is the
                                 one screen that can prevent it.
 
+                                ★★ IT IS ALSO THE NON-COLOUR CUE FOR THE RED
+                                BUTTONS ABOVE, and that is not decoration: the
+                                owner is red/green impaired, so no state in this
+                                app may rest on hue alone. The fill draws the
+                                eye, this line NAMES the channels, and each
+                                button's title carries the reason. Removing this
+                                line would leave the warning encoded in colour
+                                only.
+
                                 ⚠ A NOTE, NOT A DISABLED BUTTON. The channel may
                                 be minutes away from working (setup-tts.sh, an
                                 SMTP password), and a control that refuses the
@@ -1717,7 +1736,7 @@ export default function RoutineEditPage({
                                 that warns. notifyProblem still decides Save. */}
                             {NOTIFY_CHANNELS.some(c => deadChannels[c]) && (
                                 <div className="dim font-sm">
-                                    {t('routineedit.channels_not_set_up', {
+                                    {t('routineedit.channels_not_working', {
                                         channels: NOTIFY_CHANNELS
                                             .filter(c => deadChannels[c])
                                             .map(c => t(`routineedit.channel_${c}`))
@@ -1915,6 +1934,7 @@ export default function RoutineEditPage({
                             <HelpItem term={t('routineedit.action_singular')}  desc={t('help.action.action')} />
                             <HelpItem term={t('help.action.settings_term')}    desc={t('help.action.settings')} />
                             <HelpItem term={PARAM_MARK}                        desc={t('help.action.ask')} />
+                            <HelpItem term={t('help.action.red_term')}         desc={t('help.action.red')} />
                             <HelpItem term={t('routineedit.if_fails')}         desc={t('help.action.on_error')} />
                         </HelpBody>
                     </HelpButton>

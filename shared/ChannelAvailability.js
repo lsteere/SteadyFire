@@ -166,3 +166,41 @@ export function notifyGap(channels, Facts = {}) {
     }
     return null;
 }
+
+/**
+ * Why a channel will not deliver RIGHT NOW, or null when it will.
+ *
+ * ★★ THE DISPLAY QUESTION, AND IT IS BROADER THAN THE DISPATCH ONE ABOVE.
+ * `channelUnavailable` asks "may we skip this?" and deliberately answers NO for
+ * a channel that is set up and merely broken, because such a step must be
+ * attempted so it fails loudly and raises a System Fault. A person BUILDING a
+ * routine needs the other answer: whether the thing they just ticked is going
+ * to work. Same facts, two questions, and folding them into one is how a
+ * crashed service came to be reported as one that was never installed.
+ *
+ * ⚠ ONLY THE `false` HEALTH FACTS COUNT. `undefined`/absent means the health
+ * poll has not reached that channel yet, and an editor must never accuse a
+ * service it has no evidence against.
+ */
+export function channelNotWorking(action_type, Facts = {}) {
+    const unavailable = channelUnavailable(action_type, Facts);
+    if (unavailable) return unavailable;
+
+    if (action_type === 'email' && Facts.email_healthy === false) {
+        return 'Email is set up but the server is refusing our messages';
+    }
+    if (action_type === 'tts' && Facts.speech_working === false) {
+        return 'Text-to-speech is installed but not responding';
+    }
+    return null;
+}
+
+/** The display counterpart of unavailableChannels — { channel: reason }. */
+export function notWorkingChannels(channels, Facts = {}) {
+    const out = {};
+    for (const channel of channels ?? []) {
+        const why = channelNotWorking(channel, Facts);
+        if (why) out[channel] = why;
+    }
+    return out;
+}
