@@ -1351,6 +1351,7 @@ export default function App() {
                 return (<>
                     <Header onAdd={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined} />
                     <HomePage
+                        active={active}
                         devices={devices}
                         groups={groups}
                         routines={routines}

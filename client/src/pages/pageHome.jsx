@@ -85,6 +85,12 @@ function reorder(arr, from, to) {
 }
 
 export default function HomePage({
+    // Whether Home is the VISIBLE pane. Home is the floor of the nav stack and
+    // stays mounted under every pushed page, so without this its polls run
+    // forever no matter what the user is looking at — two clients' worth of
+    // system.status when a page carrying its own Monitor strip is open.
+    // Defaults true: a caller that forgets it gets the old always-poll.
+    active = true,
     devices,
     groups,
     routines,
@@ -141,12 +147,14 @@ export default function HomePage({
     }
 
     useEffect(() => {
-        if (!connected) return;
+        if (!connected || !active) return;
         loadTimers();
         // Poll every 30 s as a safety net for any events that may have been missed.
+        // The net only has to hold while somebody is looking: the live subscription
+        // below keeps running regardless, and re-activating refetches immediately.
         timerPollRef.current = setInterval(loadTimers, 30_000);
         return () => clearInterval(timerPollRef.current);
-    }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [connected, active]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Reactively refresh whenever any timer event arrives.
     useSubscribeTimerEvents(loadTimers);
@@ -529,14 +537,25 @@ export default function HomePage({
     // and a dead border router leaving every Thread device dark must not leave
     // the home badge reading nominal. The strip receives the rows as a prop, so
     // there is still only one poll.
+    //
+    // ⚠ That last sentence holds only once this poll has ANSWERED. The strip
+    // skips its own poll when the `subsystems` prop is non-null, so a Home that
+    // has never fetched hands it null and the strip starts polling for itself —
+    // reachable, because the nav stack is restored from storage and can come up
+    // with Home already covered. Hence `open` below carries `active` too: a
+    // covered strip is shut, not merely unsupplied.
     const [subsystems, setSubsystems] = useState(null);
     // The inventory counts ride the SAME response — kept here and handed down
     // for exactly the reason the subsystem rows are, so this page still makes
     // one poll rather than two.
     const [inventory,  setInventory]  = useState(null);
     const [firmware,   setFirmware]   = useState(null);
+    // Gated on `active` as well as `connected`: nothing reads this while Home is
+    // covered (the rollup renders on Home alone), and re-activating re-runs the
+    // effect, so the cost is one immediate fetch on return instead of a poll that
+    // never sleeps. The strip below is gated with it for a second reason.
     useEffect(() => {
-        if (!connected) return;
+        if (!connected || !active) return;
         let alive = true;
         const fetchStatus = () => {
             send(COMMANDS.SYSTEM_STATUS)
@@ -551,11 +570,11 @@ export default function HomePage({
         fetchStatus();
         const id = setInterval(fetchStatus, 12000);
         return () => { alive = false; clearInterval(id); };
-    }, [connected, send]);
+    }, [connected, active, send]);
 
     const healthStrip = monitorMode === MONITOR_ON_HOME.NEVER ? null : (
         <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
-            <SubsystemStatusStrip open={connected} send={send} onOpenSubsystem={onOpenSubsystem}
+            <SubsystemStatusStrip open={connected && active} send={send} onOpenSubsystem={onOpenSubsystem}
                 subsystems={subsystems} inventory={inventory} firmware={firmware}
                 onOpenCid={onNavigateToCid} mode={monitorMode} />
         </Gate>
