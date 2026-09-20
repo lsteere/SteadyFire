@@ -290,7 +290,7 @@ say ""
 say "$BRAND $VERSION installed at $PREFIX"
 say "Open http://${IP:-<this-machine>}:8443 in a browser."
 say "The first login creates the admin account — pick your email and password there."
-say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u $SLUG-server -f"
+say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u $SLUG-server -f -o cat"
 
 # Report what this install can actually DO, not just what got copied. Every
 # failure of the last two releases was silent at runtime — discovery returns

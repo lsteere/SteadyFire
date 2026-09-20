@@ -68,9 +68,12 @@ After the install completes, open `http://<your-server-ip>:8443` in a browser. *
 Service logs, if you need them:
 
 ```bash
-journalctl -u steadyfire-server -f
-journalctl -u matterjs-server -f
+journalctl -u steadyfire-server -f -o cat
+journalctl -u matterjs-server -f -o cat
 ```
+
+`-o cat` drops journald's own date/host/pid prefix — each service already
+stamps its own lines, so without it every line carries the time twice.
 
 ## YoLink devices
 

@@ -11,6 +11,7 @@
 
 import { formatPascalCase } from './Shared.js';
 import { parseId, ENTITY, isEntityPrefix } from './cid.js';
+import { logStamp } from './Day.js';
 
 // ── The `enabled` switch ─────────────────────────────────────────────────────
 // One rule for every record a user can switch off: ONLY an explicit 0 (or a
@@ -682,7 +683,10 @@ export function log(app, level, category, message, data = null) {
     // DEBUG output is gated behind debug mode — neither shown nor stored when off.
     if (level === 'DEBUG' && !_debugEnabled) return;
 
-    const timestamp = new Date().toISOString();
+    // The instant is captured here and carried as a Date, so the cid-scrub
+    // path below stamps the log CALL rather than the resolve. _emitLog decides
+    // how it is rendered (console) and stored (DB) — two shapes, one instant.
+    const at = new Date();
 
     const dataStr = data
         ? (data instanceof Error
@@ -697,12 +701,12 @@ export function log(app, level, category, message, data = null) {
     const regex  = _cidRegex(app);
     const hasCid = !!regex && (regex.test(message) || regex.test(dataStr));
     if (!hasCid) {
-        _emitLog(app, level, category, timestamp, message, dataStr, data);
+        _emitLog(app, level, category, at, message, dataStr, data);
         return;
     }
     Promise.all([scrubCids(app, message), scrubCids(app, dataStr)])
-        .then(([m, d])  => _emitLog(app, level, category, timestamp, m, d, data))
-        .catch(()       => _emitLog(app, level, category, timestamp, message, dataStr, data));
+        .then(([m, d])  => _emitLog(app, level, category, at, m, d, data))
+        .catch(()       => _emitLog(app, level, category, at, message, dataStr, data));
 }
 
 /**
@@ -711,10 +715,13 @@ export function log(app, level, category, message, data = null) {
  * `message`/`dataStr` are already cid-scrubbed; `data` is the original
  * structured payload, stored raw as diagnostic detail.
  */
-function _emitLog(app, level, category, timestamp, message, dataStr, data) {
+function _emitLog(app, level, category, at, message, dataStr, data) {
     // LOG level writes to database only — keep the console clean
     if (level !== 'LOG') {
-        console.log(`[${timestamp}] [${level}] [${category}] ${message}${dataStr ? ': ' + dataStr : ''}`);
+        // Local wall clock, not ISO: journald stamps the same line in the process
+        // zone, and the house has one clock (see logStamp). Tail with `-o cat` to
+        // drop journald's own prefix, which this line already answers for.
+        console.log(`[${logStamp(at)}] [${level}] [${category}] ${message}${dataStr ? ': ' + dataStr : ''}`);
     }
 
     // Write to database once the schema is guaranteed (Server.js sets
@@ -724,7 +731,7 @@ function _emitLog(app, level, category, timestamp, message, dataStr, data) {
         app.Database.run(
             'INSERT INTO system_log (timestamp, level, function, message, data) VALUES (?, ?, ?, ?, ?)',
             [
-                timestamp,
+                at.toISOString(),   // stored as an instant; rendered on the reader's clock
                 level,
                 category,
                 message,

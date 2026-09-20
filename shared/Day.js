@@ -70,3 +70,26 @@ export function clockLabel(date) {
     const mm = String(date.getMinutes()).padStart(2, '0');
     return `${hh}:${mm}`;
 }
+
+/**
+ * An instant as a local-clock log stamp: `2026-09-20 01:02:05.479`.
+ *
+ * ★ LOCAL, not UTC, and that is the point. The console line used to carry
+ * `toISOString()` while journald stamped the same line in the process zone, so
+ * one log line reported one instant twice, five hours apart. Migration 2087
+ * settled that question for the house — one clock — and the console was the
+ * last surface still answering it differently.
+ *
+ * Storage is unaffected: `system_log.timestamp` keeps the full ISO instant,
+ * because a stored instant is rendered on the reader's clock by the client.
+ * This is the rendering, not the record.
+ *
+ * ★ The shape deliberately matches matterjs-server's own stamp, so the two
+ * services on the box can be read side by side without converting either.
+ */
+export function logStamp(date) {
+    const p = (n, w = 2) => String(n).padStart(w, '0');
+    return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())} `
+         + `${p(date.getHours())}:${p(date.getMinutes())}:${p(date.getSeconds())}`
+         + `.${p(date.getMilliseconds(), 3)}`;
+}
