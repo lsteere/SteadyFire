@@ -61,7 +61,7 @@ import { cidName, isEnabled } from '../../../shared/Utils.js';
 import { nodeCidOf } from '../../../shared/cid.js';
 import { LEVEL, SITUATIONS, levelOfResponse } from '../../../shared/Severity.js';
 import { recordSituations } from '../../../shared/Broken.js';
-import { unavailableCids, buildUnavailableContext, WATCH_ROUTINE_COUNTS_SQL } from '../client/command/_shared.js';
+import { unavailableCids, buildUnavailableContext, WATCH_ROUTINE_COUNTS_SQL, notifyGap } from '../client/command/_shared.js';
 import { listDisabled, classifyWatches, FUNCTION } from './Disableable.js';
 
 // ============================================================================
@@ -272,8 +272,12 @@ async function _broken(App) {
     // One query for every action row the rule needs to see, grouped in JS. The
     // rule reads `actions[].is_dangling` for deleted targets and needs the
     // target cids to decide which are merely offline.
+    // `action_type` and `params` ride along for notifyGap — a Tell Someone step
+    // has to be read to know which channels it uses, and reading them in the
+    // same sweep keeps this at one query rather than one per routine.
     const actionRows = await App.Database.all(
-        `SELECT routine_cid, enabled, is_dangling, dangling_cid, target_cid
+        `SELECT routine_cid, enabled, is_dangling, dangling_cid, target_cid,
+                action_type, params
            FROM routine_action`
     );
     const actionsByRoutine = new Map();
@@ -295,6 +299,8 @@ async function _broken(App) {
         routine.target_cids = routine.actions.map(a => a.target_cid).filter(Boolean);
         routine.unavailable_cids = await unavailableCids(App, routine.target_cids, unavailableCtx);
         routine.needs_home_location = needRoutineLocation.has(routine.routine_cid) ? 1 : 0;
+        // The same computer the routine's own card uses — see notifyGap.
+        routine.notify_gap = notifyGap(App, routine.actions);
     }
     const routineByCid = new Map(routines.map(r => [r.routine_cid, r]));
 

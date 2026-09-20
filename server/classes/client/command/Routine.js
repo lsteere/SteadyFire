@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam } from './_shared.js';
+import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, notifyGap } from './_shared.js';
 import { hasParam, markedAction } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
@@ -412,6 +412,12 @@ export function routineHandlers(app) {
         await _stampActionTypes(app, routine.actions);
         routine.unavailable_cids = await unavailableCids(
             app, routine.actions.map(a => a.target_cid), ctx?.unavailable ?? null);
+        // Which server setting, if any, leaves one of this routine's
+        // announcements reaching nobody. Same contract as needs_home_location
+        // above — server-decided, one reader (shared/Broken.js), and computed by
+        // the SAME function the Monitor's inventory uses, which is the whole
+        // point of the note at the top of this block.
+        routine.notify_gap = notifyGap(app, routine.actions);
 
         // Enough for a picker to show the "?" and know it must ask. The
         // descriptor behind it costs dictionary lookups per routine and is

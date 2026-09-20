@@ -38,11 +38,18 @@ import path            from 'path';
 import { log }         from '../../../shared/Utils.js';
 import { LEVEL }       from '../../../shared/Severity.js';
 import { playPlan, loopCount, preempts, parseAplayOutputs, leadInSpec, leadInSample } from '../../../shared/Audio.js';
+import { unitProperty } from '../Systemd.js';
 
 const execAsync = promisify(exec);
 
 // How long to wait for the speech service to return one utterance.
 const _SYNTH_TIMEOUT_MS = 20000;
+
+// The unit setup-tts.sh installs, and how long the readiness probe may take.
+// /info is a local loopback read that synthesizes nothing, so a second is
+// generous; the health poll must not be held open by a wedged service.
+const _SPEECH_SERVICE    = 'piper-tts.service';
+const _SPEECH_PROBE_MS   = 1500;
 
 // ⚠ HOW DEEP ONE OUTPUT'S QUEUE MAY GET. A speaker plays in real time and
 // nothing upstream waits for it: Local.sendClusterCommand fires play() and
@@ -80,6 +87,17 @@ export class AudioPlayer {
         // that name no device are contending for the same speaker and must share
         // one queue, or they would collide exactly as before.
         this._Outputs = new Map();
+
+        // Last known readiness of the speech service. FOUR states, and the
+        // fourth is what makes the gate safe: `undefined` is NEVER PROBED, which
+        // reads as available, while `null` is a host that has no speech service
+        // installed. Collapsing those two would skip every spoken line in the
+        // window before the first health poll lands. true = answering,
+        // false = installed but silent.
+        //
+        // Written only by probeSpeech; read on the hot path by speechInstalled,
+        // so an announcement never pays for a round-trip.
+        this._speech = undefined;
     }
 
     // ========================================================================
@@ -114,6 +132,88 @@ export class AudioPlayer {
             // an answer, not a failure, and it is the same empty list either way.
             return [];
         }
+    }
+
+    // ========================================================================
+    // THE SPEECH SERVICE
+    // ========================================================================
+
+    /**
+     * Is the local speech service set up, and is it answering?
+     *
+     * @returns {Promise<boolean|null>} true = answering, false = installed but
+     *          not answering, null = not set up on this host.
+     *
+     * ★★ /info FIRST, THE UNIT ONLY TO EXPLAIN A SILENCE. A service that answers
+     * is up, however it was installed — which keeps a hand-rolled deployment
+     * working. The unit is consulted ONLY when nothing answered, and only to
+     * tell the two silences apart:
+     *
+     *   never installed  → null → the Monitor's grey `not_configured`. TTS is an
+     *                      optional operator install, and a fresh box that never
+     *                      ran setup-tts.sh is complete, not broken.
+     *   installed, dead  → false → red. This box HAD speech and lost it.
+     *
+     * ⚠ THAT SPLIT IS THE WHOLE POINT, AND `piper_model` CANNOT MAKE IT.
+     * config.example.json ships a piper_model path on EVERY install, so reading
+     * the config would paint a fresh box red for a service nobody asked for —
+     * the same shape as the border-router bug, where `systemctl is-active`
+     * answered "inactive" for a unit that was never installed. LoadState is the
+     * fix that one landed on, and it is the fix here.
+     *
+     * ⚠ AN UNREADABLE UNIT READS AS NOT-INSTALLED. unitProperty answers null for
+     * no systemctl, no such unit and a timeout alike. Grey is the safe reading of
+     * all three: it alerts nobody and states no fault we cannot substantiate.
+     */
+    async probeSpeech() {
+        let answering = false;
+        try {
+            const Res_ = await fetch(`${this._PIPER_URL}/info`, {
+                signal: AbortSignal.timeout(_SPEECH_PROBE_MS),
+            });
+            answering = Res_.ok;
+        } catch { /* nothing listening, or it did not answer in time */ }
+
+        if (answering) { this._speech = true; return true; }
+
+        const load = (await unitProperty(_SPEECH_SERVICE, 'LoadState'))?.trim();
+        const installed = load === 'loaded';
+        this._speech = installed ? false : null;
+        return this._speech;
+    }
+
+    /**
+     * Does this host HAVE a speech service at all?
+     *
+     * ★★ "INSTALLED", NOT "WORKING", AND THE DIFFERENCE DECIDES WHICH PATH A
+     * SPOKEN LINE TAKES. It answered "working" at first, which collapsed two
+     * states that need opposite handling and produced a wrong sentence for one
+     * of them:
+     *
+     *   never installed (null)    → the step SKIPS. Optional software nobody
+     *                               asked for is not a failure, and "Text-to-
+     *                               speech is not set up on this server" is true.
+     *   installed, silent (false) → the step must ATTEMPT and FAIL. It IS set
+     *                               up, so saying otherwise sends the user to
+     *                               install what they already have — and the
+     *                               failure is a real one that deserves the
+     *                               System Fault a dead speaker gets.
+     *
+     * ⚠ Gating the skip on "working" also made the crash case unreachable from
+     * Local's playback fault: skipped upstream, it never got as far as the Play
+     * that raises it. So a crashed speech service went quiet while a crashed
+     * SPEAKER raised a fault — asymmetric, and backwards.
+     *
+     * This mirrors email exactly: channelUnavailable('email') asks whether a
+     * transporter was ever BUILT, and emailHealthy() answers separately for
+     * whether sends are landing. Two questions, two answers.
+     *
+     * ⚠ FAILS OPEN — `undefined` (never probed) reads as installed, so the
+     * window before the first health poll behaves as it always did rather than
+     * silently skipping every spoken line.
+     */
+    speechInstalled() {
+        return this._speech !== null;
     }
 
     // ========================================================================

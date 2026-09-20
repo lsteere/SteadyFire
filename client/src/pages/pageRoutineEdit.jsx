@@ -361,6 +361,10 @@ export default function RoutineEditPage({
     // Someone step can both be open across an edit, and sharing one slot let the
     // speaker's Play schema land in the Control form's arguments.
     const [annunciators,     setAnnunciators]     = useState([]);
+    // Channels this SERVER cannot deliver on, { channel: reason }, from the same
+    // response the annunciator list arrives in. A hint beside the buttons, never
+    // a gate on Save — see the note on the server side.
+    const [deadChannels,     setDeadChannels]     = useState({});
     // The annunciator list REQUEST, not its result. loadPlayArgs needs the
     // '@speaker' resolution that rides on the same response, and it can be
     // called (from openEditActionForm) before that response has landed — so it
@@ -510,7 +514,11 @@ export default function RoutineEditPage({
         // needs a device type written down here.
         annunciatorListRef.current = send(COMMANDS.NOTIFICATION_ANNUNCIATOR_LIST);
         annunciatorListRef.current
-            .then(r => !cancelled && setAnnunciators(r.targets || []))
+            .then(r => {
+                if (cancelled) return;
+                setAnnunciators(r.targets || []);
+                setDeadChannels(r.unavailable_channels || {});
+            })
             // A rejected promise left in the ref would deny every later Play
             // schema the '@speaker' resolution it awaits. Dropped so the next
             // ask re-requests instead of re-failing.
@@ -1686,11 +1694,37 @@ export default function RoutineEditPage({
                                 {NOTIFY_CHANNELS.map(c => (
                                     <button key={c}
                                         className={`btn ${channels.includes(c) ? 'btn-primary' : 'btn-secondary'}`}
+                                        // The reason, verbatim from the server, on
+                                        // the button it is about — so the note
+                                        // below says WHICH and the control says WHY.
+                                        title={deadChannels[c] || undefined}
                                         onClick={() => toggleChannel(c)}>
                                         {t(`routineedit.channel_${c}`)}
                                     </button>
                                 ))}
                             </div>
+                            {/* ★ SAID BEFORE THE STEP IS BUILT, not after it has
+                                run and said nothing. A channel this server cannot
+                                deliver on is skipped at fire time with a row in
+                                the delivery log — correct, and invisible to
+                                somebody standing in a quiet house. This is the
+                                one screen that can prevent it.
+
+                                ⚠ A NOTE, NOT A DISABLED BUTTON. The channel may
+                                be minutes away from working (setup-tts.sh, an
+                                SMTP password), and a control that refuses the
+                                thing you are about to enable is worse than one
+                                that warns. notifyProblem still decides Save. */}
+                            {NOTIFY_CHANNELS.some(c => deadChannels[c]) && (
+                                <div className="dim font-sm">
+                                    {t('routineedit.channels_not_set_up', {
+                                        channels: NOTIFY_CHANNELS
+                                            .filter(c => deadChannels[c])
+                                            .map(c => t(`routineedit.channel_${c}`))
+                                            .join(', '),
+                                    })}
+                                </div>
+                            )}
                         </div>
 
                         {/* ★ THE SENTENCE LIVES HERE NOW, ON THE STEP THAT SAYS

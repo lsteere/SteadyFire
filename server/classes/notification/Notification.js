@@ -88,6 +88,10 @@ export class Notification {
         // health monitor via emailHealthy(). See _initEmailTransporter.
         this._emailHealthy = null;
 
+        // Re-entrancy guard for fireFault — see the ⚠⚠ there. A fault announced
+        // through a channel that is itself faulting must not raise another.
+        this._announcingFault = false;
+
         // The host's sound devices. This class decides WHICH sound a notice
         // wants and who should hear it; the player knows how to make a given
         // sound come out of a given output, and owns the queue that keeps two
@@ -690,17 +694,70 @@ export class Notification {
      * Loudness is the "System Fault" alert's own business, like every other
      * system condition — see fireSubsystem.
      *
+     * ─── THE CALL SITES, AND WHY THEY ARE THE ONLY ONES ─────────────────────
+     *
+     * Measured against a live system_log holding 149 ERROR rows over two weeks
+     * (2026-09-19). The question asked of each was the contract above: does
+     * anything ELSE report this, and does a retry or debounce already cover it?
+     *
+     *   Server.js uncaughtException  the house is about to lose its server
+     *   _deliverEmail                mail is configured and being refused
+     *   Local.sendClusterCommand     a present speaker was told to sound and could not
+     *
+     * ⚠ EVERYTHING ELSE IN THAT LOG WAS REJECTED, and the counts are why —
+     * re-adding any of these is re-adding the "every ERROR raises an alert"
+     * behaviour this function replaced:
+     *
+     *   YoLink.mqtt connack timeouts (61 rows)  the yolink subsystem announced
+     *       the same fortnight as THREE outages. 20 log lines per event is
+     *       exactly what a debounce is for, and it already ran.
+     *   PwaServer / ClientConnector command errors (50)  already returned to the
+     *       client that asked. A person saw it; nobody needs telling twice.
+     *   Matter.readAttribute, processClusterCommand, _handleNodeOffline (24)
+     *       a device being dark, restated by whichever layer noticed. fireOffline
+     *       owns that, severity-gated, once.
+     *   Matter.connect (2)  the matter subsystem, alerting, behind a retry loop.
+     *   HealthMonitor "probe could not run" (1)  the probe's own designed answer
+     *       — it reports unknown rather than down, which is the point.
+     *   _log write failures  a database that cannot be written cannot be
+     *       announced by a stack that reads its own rows out of it. Stated on
+     *       the `database` subsystem, which is status-only for the same reason.
+     *
      * @param {object} context template tokens ({category}, {message})
      */
     async fireFault(context = {}) {
         const route = this._route([SITUATIONS.SYSTEM_FAULT]);
         if (!route) return;
 
-        // system_key IS the situation key, as with conditions — no lookup table
-        // between detecting something and announcing it.
-        await this.fireSystem(SITUATIONS.SYSTEM_FAULT, {
-            ...context,
-        });
+        // ⚠⚠ A FAULT RAISED WHILE ANNOUNCING A FAULT IS A LOOP, and the shape is
+        // not hypothetical: the System Fault routine ships with an `email`
+        // channel, so a fault about EMAIL is announced down the very pipe that
+        // just failed — which fails, which raises a fault. The delivery call
+        // sites below each key on a state TRANSITION, which already closes their
+        // own version of this; the guard is here because the next call site
+        // might not, and a loop in the notification stack takes the house's
+        // ability to report anything with it.
+        //
+        // An unrelated fault arriving inside this window is dropped rather than
+        // queued. Deliberate: it is still in system_log with everything a person
+        // needs, and a queue here is a queue that can itself fail while full.
+        if (this._announcingFault) {
+            log(this.App, 'WARN', 'Notification',
+                `Fault during a fault announcement — logged, not announced: ` +
+                `${context.category ?? '?'}: ${context.message ?? ''}`);
+            return;
+        }
+
+        this._announcingFault = true;
+        try {
+            // system_key IS the situation key, as with conditions — no lookup
+            // table between detecting something and announcing it.
+            await this.fireSystem(SITUATIONS.SYSTEM_FAULT, {
+                ...context,
+            });
+        } finally {
+            this._announcingFault = false;
+        }
     }
 
     /**
@@ -840,6 +897,44 @@ export class Notification {
     }
 
     /**
+     * Record that a channel was not even TRIED, and why.
+     *
+     * ★★ THE ONE WRITER OF A SKIP, and it exists because the speaker channels
+     * had no way to reach it. `sound` and `tts` never pass through _dispatch —
+     * they become a Play on an annunciator — so a house with no speaker, or no
+     * speech service, left NO row at all while email in the identical state left
+     * a `skipped` row with a sentence. Four channels, one question, one answer,
+     * one place it is written down.
+     *
+     * The caller supplies only what it knows about the announcement; the notice
+     * shape is built here so a skip row and a delivered row are the same kind of
+     * record and can be read together.
+     */
+    async recordChannelSkip({ source_cid, name, context = {}, channel, reason, user_id = null }) {
+        await this._recordSkip({
+            source_cid,
+            name,
+            message_template: '{message}',
+            level:            LEVEL.SERIOUS,
+            event_type:       context.event_type ?? DEFAULT_EVENT_TYPE,
+        }, channel, reason, { user_id });
+    }
+
+    // The shared half: one log line and one `skipped` row, however the caller got
+    // here. `level` is the LOG level only — an unimplemented channel is a WARN
+    // for the developer, an optional one that was never set up is ordinary INFO —
+    // and the row is identical either way, because to a reader asking "why did
+    // nothing happen" the two are the same answer.
+    async _recordSkip(Notice_, channel_type, reason, { user_id = null, level = 'INFO' } = {}) {
+        log(this.App, level, 'Notification',
+            `Skipped "${channel_type}" for "${Notice_.name}": ${reason}`);
+        await this._logOutcome(Notice_, channel_type, 'skipped', {
+            user_id,
+            error_msg: reason,
+        });
+    }
+
+    /**
      * Why a channel cannot deliver right now, or null when it can.
      *
      * This class owns the FACTS (is a transporter built?); the RULE lives in
@@ -850,10 +945,36 @@ export class Notification {
      * own throws instead of calling this: someone who presses "send test email"
      * has asked a direct question and is owed an error, not a silent skip.
      */
-    channelUnavailable(action_type) {
-        return channelUnavailable(action_type, {
+    channelUnavailable(action_type, Overrides_ = {}) {
+        return channelUnavailable(action_type, this.channelFacts(Overrides_));
+    }
+
+    /**
+     * Everything the availability rule needs to know about THIS server.
+     *
+     * ★ ONE ASSEMBLY OF THE FACTS, so the executor's skip, the Broken
+     * inventory's "reaches nobody" and the routine editor's greyed-out button
+     * are all answering from the same reading. Three call sites each building
+     * their own object is three chances for one of them to forget a channel.
+     *
+     * ⚠ `speaker_configured` IS NOT A SERVER FACT and is not assembled here.
+     * Whether an announcement has a speaker depends on WHICH annunciator that
+     * step names — a step pointing at a real speaker is configured even on a box
+     * whose default output is unset — so the caller that knows the step passes it
+     * in. It defaults to true in the rule for exactly that reason: a reader with
+     * no step in hand must not be told the house has no speakers.
+     */
+    channelFacts(Overrides_ = {}) {
+        return {
             email_configured: !!this._emailTransporter,
-        });
+            // ⚠ INSTALLED, not working. A crashed speech service is reported by
+            // the tts pip and fails loudly through the Play; it must NOT be
+            // skipped here as though it were absent. See speechInstalled.
+            // Last known, never a probe: this is on the path of every
+            // announcement, and the health poll already refreshes it.
+            speech_installed: this.Audio ? this.Audio.speechInstalled() : true,
+            ...Overrides_,
+        };
     }
 
     /**
@@ -875,23 +996,16 @@ export class Notification {
         // all, was producing the identical false failure.
         const unavailable = this.channelUnavailable(action.action_type);
         if (unavailable) {
-            log(this.App, 'INFO', 'Notification',
-                `Skipped "${action.action_type}" for "${Notice_.name}": ${unavailable}`);
-            await this._logOutcome(Notice_, action.action_type, 'skipped', {
-                user_id:   action.user_id ?? null,
-                error_msg: unavailable,
-            });
+            await this._recordSkip(Notice_, action.action_type, unavailable,
+                { user_id: action.user_id ?? null });
             return;
         }
 
         const sender = this._senders[action.action_type];
         if (!sender) {
-            log(this.App, 'WARN', 'Notification',
-                `Unknown action_type "${action.action_type}" for "${Notice_.name}" — skipping`);
-            await this._logOutcome(Notice_, action.action_type, 'skipped', {
-                user_id:   action.user_id ?? null,
-                error_msg: `Unknown action_type: ${action.action_type}`,
-            });
+            await this._recordSkip(Notice_, action.action_type,
+                `Unknown action_type: ${action.action_type}`,
+                { user_id: action.user_id ?? null, level: 'WARN' });
             return;
         }
 
@@ -1016,7 +1130,34 @@ export class Notification {
             this._emailHealthy = true;
             return result;
         } catch (error) {
+            // ★★ THE FAULT IS RAISED ON THE TRANSITION, NOT ON THE FAILURE, and
+            // that is the whole difference between a report and a flood. Three
+            // recipients refused by one bad password is ONE outage; firing per
+            // send would announce it three times, and a nightly routine would
+            // announce it again every night. Same rule HealthMonitor applies to
+            // a subsystem going down, for the same reason.
+            //
+            // ★ IT IS ALSO WHAT MAKES THE ANNOUNCEMENT SAFE. The System Fault
+            // routine carries an `email` channel, so this fault is sent down the
+            // pipe that just failed — and that send lands here again with
+            // _emailHealthy ALREADY false, so there is no second transition and
+            // no second fault. fireFault's own re-entrancy guard is the belt to
+            // this brace.
+            //
+            // ⚠ NOT AWAITED. This is the per-recipient send path; holding it
+            // open for a whole fault announcement — which itself waits on an
+            // SMTP round-trip that is going to time out — would make one bounce
+            // cost every later recipient that delay. Same reasoning as the
+            // unawaited verify() above.
+            const was_healthy = this._emailHealthy !== false;
             this._emailHealthy = false;
+            if (was_healthy) {
+                this.fireFault({
+                    category: 'Email',
+                    message:  `Delivery failed and no mail is being sent: ${error.message}`,
+                }).catch(err => log(this.App, 'ERROR', 'Notification',
+                    `Could not announce the email fault: ${err.message}`));
+            }
             throw error;
         }
     }

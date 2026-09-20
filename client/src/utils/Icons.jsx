@@ -221,7 +221,12 @@ const _FILE_MAP = {
     Database:            'database',
     Network:             'network',
     Mail:                'mail',
-    Volume:              'volume',
+    // volume-2 (speaker + two arcs), not the bare `volume` cone: this icon's
+    // job on the Monitor is "can the box make a noise", and a cone with no
+    // sound coming off it reads as MUTED — the same glyph family carries
+    // volume-off for exactly that meaning.
+    Volume:              'volume-2',
+    Speech:              'speech',
     Device:              'tablet',
     Save:                'save',
     SliderVertical:      'git-commit-vertical',
@@ -351,6 +356,11 @@ export const MailIcon             = (props) => <Glyph d={_d('Mail')} {...props} 
 // can make a noise at all. It replaced bell-ring for exactly that reason, and
 // nothing else used bell-ring, so that export went with it.
 export const VolumeIcon           = (props) => <Glyph d={_d('Volume')} {...props} />;
+// The SPEECH service (Piper), not the speaker it comes out of. A head
+// talking rather than a second speaker glyph, because the two sit beside each
+// other on the Monitor and answer different questions — whether the box has an
+// output at all, and whether it can put words through one.
+export const SpeechIcon           = (props) => <Glyph d={_d('Speech')} {...props} />;
 export const UserAdminIcon        = (props) => <Glyph d={_d('Users')} {...props} />;
 export const UserActionIcon       = (props) => <Glyph d={_d('User')} {...props} />;
 export const AccountIcon          = (props) => <Glyph d={_d('User')} {...props} />;

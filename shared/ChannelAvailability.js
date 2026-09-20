@@ -30,22 +30,66 @@
 // shared/CommissionReadiness.js.
 // ============================================================================
 
+import { NOTIFY_CHANNELS, SPEAKER_CHANNELS } from './Notify.js';
+
 /**
  * Why a channel cannot deliver right now, or null when it can.
  *
  * The reason is a sentence, not a code: it is written straight into the outcome
  * log and read by a person asking why they got no email.
  *
- * @param  {string} action_type   'email' | 'audio' | 'sms' | 'app_notification'
+ * ★★ ALL FOUR CHANNELS ANSWER HERE NOW, not two. `sound` and `tts` leave
+ * Notification._dispatch entirely — they become a Play on an annunciator — so
+ * they were the two channels with no way to say "never set up", and they were
+ * also the two whose absence is INVISIBLE: a silent house looks exactly like a
+ * house with nothing to say. A fresh install with no speaker skipped them in a
+ * WARN line naming the wrong sentinel, and one with no Piper threw a good
+ * sentence that was swallowed by the detached play. Same fault email had before
+ * `2f1d586`, two channels later.
+ *
+ * @param  {string} action_type   'email' | 'sound' | 'tts' | 'sms' |
+ *                                'app_notification'
  * @param  {object} Facts
- *   email_configured  boolean   an SMTP transporter has been built
+ *   email_configured    boolean   an SMTP transporter has been built
+ *   speaker_configured  boolean   the announcement's annunciator resolves to a
+ *                                 real output (the '@speaker' sentinel included)
+ *   speech_installed    boolean   this host HAS a speech service (NOT whether
+ *                                 it is answering — see the ⚠ below)
  * @returns {string|null}
  */
 export function channelUnavailable(action_type, Facts = {}) {
-    const { email_configured = false } = Facts;
+    const {
+        email_configured   = false,
+        speaker_configured = true,
+        speech_installed   = true,
+    } = Facts;
 
     if (action_type === 'email' && !email_configured) {
         return 'Email is not configured on this server';
+    }
+
+    // ⚠ BOTH SPEAKER CHANNELS FAIL ON A MISSING SPEAKER, and `tts` additionally
+    // on a missing speech service — a house can own a speaker and still be
+    // unable to put words through it, which is the ordinary state of a box that
+    // has never run setup-tts.sh.
+    //
+    // ⚠ THIS IS "NOT SET UP", NEVER "OFFLINE". A speaker someone unplugged is a
+    // DIFFERENT fact with a different repair, answered by isTargetAvailable
+    // before this is asked. Merging them would send a user to install software
+    // because a cable came out.
+    if (SPEAKER_CHANNELS.includes(action_type) && !speaker_configured) {
+        return 'No speaker is set up on this server';
+    }
+    // ⚠⚠ INSTALLED, NOT WORKING — the two need OPPOSITE handling and this asks
+    // only the first. A host that never ran setup-tts.sh skips, because optional
+    // software nobody asked for has not failed. A host whose speech service is
+    // installed and CRASHED must attempt and fail: it IS set up, so skipping it
+    // with this sentence would send the user to install what they already have,
+    // and the failure would never reach the System Fault that a dead speaker
+    // raises. Same split email has had all along — a transporter that was never
+    // built skips; one that is refused fails.
+    if (action_type === 'tts' && !speech_installed) {
+        return 'Text-to-speech is not set up on this server';
     }
 
     // Declared in the sender table and not implemented — _sendSms throws "not
@@ -55,5 +99,70 @@ export function channelUnavailable(action_type, Facts = {}) {
         return 'SMS delivery is not available yet';
     }
 
+    return null;
+}
+
+/**
+ * Which of a step's channels cannot deliver, as { channel: reason }.
+ *
+ * ★ ONE CALL FOR A WHOLE ANNOUNCEMENT, because every reader of this asks about
+ * a SET: the executor deciding which halves of a Play to build, the Broken rule
+ * asking whether anything at all still reaches a person, and the editor
+ * annotating four buttons. Three loops over the singular form is three places
+ * for a channel to be forgotten.
+ */
+export function unavailableChannels(channels, Facts = {}) {
+    const out = {};
+    for (const channel of channels ?? []) {
+        const why = channelUnavailable(channel, Facts);
+        if (why) out[channel] = why;
+    }
+    return out;
+}
+
+/**
+ * Does this step still reach SOMEBODY?
+ *
+ * ★★ THE GUARD THAT KEEPS "NOT SET UP" FROM BEING REPORTED AS BROKEN. A Tell
+ * Someone step listing app_notification, email and tts on a box with no Piper
+ * still puts the sentence on every screen in the house — nothing a person needed
+ * was lost, and flagging it would put seventeen faults on a fresh install for a
+ * feature nobody asked for. That exact mistake is what `2f1d586` was written to
+ * undo. A step whose channels are ALL unavailable is a different thing: it is
+ * live, and it does nothing, which is Broken.js's own definition.
+ */
+export function reachesNobody(channels, Facts = {}) {
+    const list = channels ?? [];
+    if (list.length === 0) return false;   // structural emptiness is not this fault
+    return list.every(channel => channelUnavailable(channel, Facts) !== null);
+}
+
+/**
+ * Which SERVER SETTING a step's silence points at, or null when nothing is
+ * missing — one of 'speaker', 'tts', 'email'.
+ *
+ * ★ The token is a Server Config CARD, not a channel, because that is what the
+ * answer is FOR: Broken.js turns it into `broken.no_<gap>`, REASON_FIX turns
+ * that into the card, and the Monitor gathers every record stopped by the same
+ * unset thing under its name. A reason nobody can act on is just a complaint.
+ *
+ * ⚠ THE SPEAKER OUTRANKS THE VOICE. A `tts` channel on a box with no speaker at
+ * all is repaired on the Audio Devices card, not by installing Piper — sending
+ * that user to run setup-tts.sh would cost them twenty minutes and a 190MB
+ * download and leave them exactly as silent.
+ *
+ * Walked in NOTIFY_CHANNELS order rather than the order the step happens to
+ * store its channels in, so two identically-broken steps cannot name two
+ * different cards.
+ */
+export function notifyGap(channels, Facts = {}) {
+    const list = channels ?? [];
+    for (const channel of NOTIFY_CHANNELS) {
+        if (!list.includes(channel)) continue;
+        if (!channelUnavailable(channel, Facts)) continue;
+        if (SPEAKER_CHANNELS.includes(channel) && Facts.speaker_configured === false) return 'speaker';
+        if (channel === 'tts')   return 'tts';
+        if (channel === 'email') return 'email';
+    }
     return null;
 }

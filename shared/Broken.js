@@ -79,6 +79,13 @@ import { isEnabled } from './Utils.js';
  */
 export const REASON_FIX = Object.freeze({
     'broken.no_home_location': 'location',
+    // A Tell Someone step whose every channel needs something this server does
+    // not have. Same shape as the location above — the record is built
+    // correctly, one server-wide setting is missing, and the record's own editor
+    // is the one page that cannot repair it.
+    'broken.no_speaker':       'audio',
+    'broken.no_tts':           'tts',
+    'broken.no_email':         'email',
 });
 
 // The cids that impair a routine/watch, from BOTH causes, deduped.
@@ -299,6 +306,29 @@ export function recordSituations(record, devices, routines) {
         // rule, as the watch branch above.
         if (record.needs_home_location === 1 || record.needs_home_location === true)
             return _doesNothing('broken.no_home_location', response);
+
+        // A Tell Someone step every one of whose channels needs something this
+        // server has not got — no speaker, no speech service, no SMTP. The
+        // routine runs, the step is skipped, and NOBODY hears it.
+        //
+        // ★★ THE TEST IS "REACHES NOBODY", NOT "A CHANNEL IS MISSING", and the
+        // difference is the whole reason this is safe to report. Every system
+        // routine the product ships also carries app_notification, so a fresh
+        // install with no speaker, no Piper and no SMTP reports ZERO of them —
+        // the sentence still lands on every screen in the house, which is what
+        // the user needed. Flagging those would re-create the exact fault
+        // `2f1d586` was written to remove: "not set up" read as BROKEN.
+        //
+        // ★ The server decides it, like needs_home_location above and for the
+        // same reason: it is a fact about the SERVER's settings, not about the
+        // record, and a per-record copy of "are we configured" goes stale. See
+        // notifyGap for which card the token names.
+        //
+        // ★ BELOW the home location, by this file's own precedence rule: the
+        // more TOTAL failure claims the reason line. An unplaceable Allow means
+        // the routine never runs at all; this means it runs and one step of it
+        // says nothing.
+        if (record.notify_gap) return _doesNothing(`broken.no_${record.notify_gap}`, response);
     } else if (record.curve_cid) {
         // A curve is neither a watch nor a routine: it has no sources, nothing
         // to run, and no targets of its own — it is a shape that something else

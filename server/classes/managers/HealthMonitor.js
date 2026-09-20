@@ -45,6 +45,15 @@
 //                    can still say so — which makes it the one whose silence
 //                    nobody would otherwise discover until the night it was
 //                    needed.
+//   tts            — the local speech service (piper-tts.service). Probed by its
+//                    own /info endpoint, with the unit's LoadState consulted only
+//                    to explain a silence. not_configured until somebody runs
+//                    setup-tts.sh, which on a fresh install is the normal state.
+//                    ★ It sits beside local_audio because the two are halves of
+//                    one question a user actually asks — "will the house say
+//                    this out loud?" — and either half missing answers no. They
+//                    stay SEPARATE subsystems because the repairs are in
+//                    different places: one is a cable, the other is an install.
 //   email          — SMTP delivery. not_configured until credentials exist,
 //                    which on a fresh install is the normal, correct state.
 //
@@ -123,6 +132,12 @@ export class HealthMonitor {
         { key: 'border_router', alerting: true,  group: 'protocol' },
         { key: 'yolink',        alerting: true,  group: 'protocol' },
         { key: 'local_audio',   alerting: true,  group: 'host'     },
+        // ★ STATUS-ONLY, and not because nobody cares. An alerting subsystem
+        // needs a system routine pair to speak through, and the one channel that
+        // cannot announce a speech outage is speech. Whether TTS is set up is a
+        // standing fact a person reads when they go looking — which is what the
+        // Monitor is — not news that has to interrupt them.
+        { key: 'tts',           alerting: false, group: 'host'     },
         { key: 'email',         alerting: false, group: 'host'     },
     ];
 
@@ -249,6 +264,8 @@ export class HealthMonitor {
                 return this.App.Database ? this.App.Database.isConnected() : null;
             case 'local_audio':
                 return this._areSpeakersPresent();
+            case 'tts':
+                return await this._isSpeechReady();
             default:
                 return null;
         }
@@ -673,6 +690,29 @@ export class HealthMonitor {
         const N = this.App.Notification;
         if (!N || N.channelUnavailable('email')) return null;
         return N.emailHealthy();
+    }
+
+    /**
+     * The local speech service. Same shape as email above, and for the same
+     * reason: an optional install that a fresh box is CORRECT not to have.
+     *
+     * ⚠ THE PROBE IS ALSO THE REFRESH — the AudioPlayer caches what this learns
+     * and every announcement reads that cache rather than making its own
+     * round-trip. One read, two surfaces, exactly as _areSpeakersPresent does
+     * for the outputs. A second independent probe would be two answers a few
+     * lines apart, free to disagree about the same instant.
+     *
+     * Everything it knows about speech it asks the AudioPlayer, which owns the
+     * service URL and the unit name. A copy of either here is a copy that drifts.
+     */
+    async _isSpeechReady() {
+        const Audio = this.App.Notification?.Audio;
+        if (!Audio) return null;
+        return await Audio.probeSpeech()
+            .catch(err => {
+                log(this.App, 'ERROR', 'HealthMonitor', 'Speech service probe failed', err);
+                return null;
+            });
     }
 
     // ⚠ ALSO USED TO BE A LIE, for the same reason: `isConnected()` on the

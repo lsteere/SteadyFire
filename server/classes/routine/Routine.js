@@ -39,6 +39,7 @@ import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 import { ORIGIN, COMMAND_STATUS, isStepFailure, EVENT_TYPE, LOG_EVENT } from '../../../shared/Shared.js';
 import { bindMark, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
+import { unavailableChannels } from '../../../shared/ChannelAvailability.js';
 
 const MAX_DEPTH = 10;
 
@@ -768,6 +769,23 @@ export class Routine {
     }
 
     /**
+     * Why a target came back empty, in the words of the sentinel that failed.
+     *
+     * ⚠ BOTH SKIP SITES NAMED '@watch', WHATEVER HAD ACTUALLY FAILED. There are
+     * two sentinels and they fail for opposite reasons — no firing device, or no
+     * speaker on the box — and a person grepping the log for why the house said
+     * nothing was told, in both cases, about a firing device they had not asked
+     * about. One sentence per sentinel, read by every site that can hit one.
+     */
+    _unresolvedTargetReason(action) {
+        if (action.target_cid === TARGET.SPEAKER)
+            return `targets the default speaker and this server has none set up`;
+        if (action.target_cid === TARGET.WATCH)
+            return `targets '@watch' but context has no firing device`;
+        return `targets "${action.target_cid ?? ''}", which did not resolve`;
+    }
+
+    /**
      * Send a cluster command to a device (or every member of a group) via
      * the protocol adapter.
      *
@@ -784,7 +802,7 @@ export class Routine {
         const target_cid = this._resolveActionTarget(action, context);
         if (target_cid == null) {
             log(this.app, 'WARN', 'Routine',
-                `Command action targets '@watch' but context has no firing device — skipping`);
+                `Command action ${this._unresolvedTargetReason(action)} — skipping`);
             return;
         }
         action = { ...action, target_cid };
@@ -997,7 +1015,7 @@ export class Routine {
         const target_cid = this._resolveActionTarget(action, context);
         if (target_cid == null) {
             log(this.app, 'WARN', 'Routine',
-                `write_attribute action targets '@watch' but context has no firing device — skipping`);
+                `write_attribute action ${this._unresolvedTargetReason(action)} — skipping`);
             return;
         }
         action = { ...action, target_cid };
@@ -1457,6 +1475,48 @@ export class Routine {
     async _announceOnSpeaker(channels, params, context) {
         const target_cid = params.annunciator_cid;
 
+        // ── Is this server able to make this noise at all? ───────────────────
+        // ★★ ASKED FIRST, BEFORE OFFLINE AND BEFORE THE REPEAT GATE, because it
+        // is the only one of the three that can see the case. With no speaker
+        // configured, '@speaker' resolves to nothing — and isTargetAvailable
+        // reads an unresolvable target as AVAILABLE by contract, so the offline
+        // check waves it through and _executeCommand drops it with a WARN naming
+        // the wrong sentinel. A fresh install announced nothing, said nothing
+        // about announcing nothing, and reported the routine as Completed.
+        //
+        // ⚠ NOT SET UP IS NOT OFFLINE. This asks whether the house HAS the
+        // thing; the check below asks whether it is answering. Two different
+        // repairs — install it, or plug it back in — so two different questions
+        // in two different places.
+        const Speaker_Channels = channels.filter(c => SPEAKER_CHANNELS.includes(c));
+        const Facts_ = this.app.Notification.channelFacts({
+            // Resolved through the executor's own resolver, so "does this step
+            // have a speaker" is answered by the same code that will aim the
+            // Play. A group or a named speaker passes through as itself; only
+            // the sentinel can come back empty.
+            speaker_configured: !!this._resolveActionTarget({ target_cid }, context),
+        });
+        const Unavailable_ = unavailableChannels(Speaker_Channels, Facts_);
+        const Sounding_    = Speaker_Channels.filter(c => !Unavailable_[c]);
+
+        const recordSkips = async () => {
+            for (const [channel, reason] of Object.entries(Unavailable_)) {
+                await this.app.Notification.recordChannelSkip({
+                    source_cid: context.routine_cid,
+                    name:       context.routine_name ?? '',
+                    context,
+                    channel,
+                    reason,
+                });
+            }
+        };
+
+        // ★★ NOTHING LEFT TO SOUND — record and leave WITHOUT stamping the
+        // repeat gate. Same reasoning the gate's own note gives for sitting
+        // below the offline check: the window must not be spent on an
+        // announcement that was never made.
+        if (Sounding_.length === 0) { await recordSkips(); return; }
+
         // The same question executeRoutine asks of a normal action's target,
         // asked of this one channel. A speaker that is off carries no severity
         // at its importance, so it is a SKIP: the announcement still reached
@@ -1487,15 +1547,30 @@ export class Routine {
             discriminator:    'speaker',
         })) return;
 
+        // The announcement is going ahead, so anything it could NOT carry is
+        // recorded now — after the gate, so a suppressed repeat does not leave a
+        // trail of skips for a sound nobody was going to hear anyway.
+        await recordSkips();
+
         // Read by case, not from a nested object — see playArgsOf for why the
         // arguments are leaves. By the time this runs any "?" among them has
         // already been bound by executeRoutine, exactly as on a Play row.
+        //
+        // ★★ BUILT FROM `Sounding_`, NOT `channels` — THE CHIME STILL SOUNDS
+        // WHEN THE WORDS CANNOT. A house with a speaker but no speech service
+        // asked for "chime, then say there is water in the basement" and got
+        // silence, because one unavailable half took the whole Play with it. It
+        // now gets the chime: a siren for a leak is worth sounding without its
+        // narration, the skipped words are on the record above, and every screen
+        // in the house still has the sentence. The reverse case falls out of the
+        // same line — words with no chime — because soundArg and Message each
+        // read only their own channel.
         const Args_ = playArgsOf(params);
-        Args_.Sound = soundArg(channels, Args_.Sound);
+        Args_.Sound = soundArg(Sounding_, Args_.Sound);
         // '{message}' rather than the resolved text: _executeCommand resolves arg
         // tokens against the same context, so the spoken line and the emailed one
         // come from one resolution instead of two that can disagree.
-        if (channels.includes('tts')) Args_.Message = '{message}';
+        if (Sounding_.includes('tts')) Args_.Message = '{message}';
         else delete Args_.Message;
 
         try {

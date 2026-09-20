@@ -1611,7 +1611,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 </CollapseCard>
 
                 {/* ── Voice / TTS ──────────────────────────────────────────── */}
-                <CollapseCard title={t('serverconfig.voice_tts')} persistKey="serverconfig.tts">
+                <CollapseCard
+                    title={t('serverconfig.voice_tts')}
+                    persistKey="serverconfig.tts"
+                    focus={focusTokenFor('tts')}
+                >
 
                     <div className="drawer-item drawer-item--spread">
                         <span className="col gap-xs grow">

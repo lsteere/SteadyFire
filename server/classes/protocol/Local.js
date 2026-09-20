@@ -331,8 +331,34 @@ export class Local extends ProtocolAdapter {
         // right — the message belonged to the alert being preempted.
         this._emitSounding(endpoint_id, true);
         const Sounding_ = Promise.all(Jobs_.map(Job_ => this.app.Notification.Audio.play(Job_)))
-            .catch(err => log(this.app, 'WARN', 'Local.play',
-                `Playback failed on "${Output_.name}": ${err.message}`))
+            .catch(err => {
+                log(this.app, 'WARN', 'Local.play',
+                    `Playback failed on "${Output_.name}": ${err.message}`);
+                // ★★ NOTHING ELSE REPORTS THIS, WHICH IS WHY IT IS A FAULT. The
+                // command was ACCEPTED — Play does not await the sound (see the
+                // note above), so the adapter has already acked, the routine has
+                // already logged Completed, and the only evidence that the house
+                // stayed silent was this WARN line. A speaker that is merely
+                // absent is a different thing and is already announced by the
+                // local_audio subsystem; this is one that is present, was told
+                // to sound, and could not.
+                //
+                // ⚠ A STOP IS NOT A FAILURE. AudioPlayer.play RESOLVES when a job
+                // is stopped, preempted or shed from a full queue, so none of
+                // those arrive here — only a genuine fault does (aplay exited
+                // non-zero, an unreadable WAV, the speech service refusing).
+                //
+                // ⚠ NO TRANSITION TO KEY ON, unlike the email fault, so a
+                // flapping sensor driving a chime relies on fireSystem's repeat
+                // suppression to collapse it — which it does, because the
+                // sentence is identical each time. If that ever stops holding,
+                // the answer is an availability state on the output, not a
+                // counter here.
+                this.app.Notification?.fireFault({
+                    category: 'Speaker',
+                    message:  `"${Output_.name}" was told to sound and could not: ${err.message}`,
+                }).catch(() => { /* best effort — the WARN above is the record */ });
+            })
             .finally(() => {
                 // ⚠ ONLY THE LATEST PLAY MAY DECLARE THE OUTPUT SILENT. A
                 // second Play queues BEHIND this one in the player, so this

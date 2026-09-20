@@ -60,8 +60,19 @@ find them by name.
 Everything after that is in the app under **Server Config → Voice / TTS**: pick
 your installed voice, choose the output under **Audio Devices**, and hit the
 built-in test phrase to confirm sound comes out. Changing the voice there takes
-effect on the next sentence — no restart. If the service isn't set up, spoken
-alerts are skipped with a message saying so; nothing else breaks.
+effect on the next sentence — no restart.
+
+The **System Monitor** carries a *Voice* pip beside *Speakers*, so you can see at
+a glance which state you are in: grey means TTS was never installed (the normal
+state on a fresh box — nothing is wrong), and red means it was installed and has
+stopped answering. Tapping the pip opens this card.
+
+If the service isn't set up, spoken alerts are skipped and the skip is recorded
+against the announcement with the reason; nothing else breaks. A step that asks
+for a chime *and* a spoken line still plays the chime. A step that can reach
+nobody at all — one whose every channel needs something this server hasn't got —
+is reported in the Monitor's **Broken** list, under the setting that would fix
+it.
 
 **Why it runs as a service.** Loading a voice costs about 0.9s and synthesizing
 a sentence only about 0.5s, so a process started per sentence pays the expensive

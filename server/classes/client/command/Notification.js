@@ -5,6 +5,8 @@ import { requireParams, requireSelfOrAdmin, annunciatorClusterCid } from './_sha
 import { COMMANDS } from '../../../../shared/Shared.js';
 import { cidName } from '../../../../shared/Utils.js';
 import { parseId, TARGET } from '../../../../shared/cid.js';
+import { unavailableChannels } from '../../../../shared/ChannelAvailability.js';
+import { NOTIFY_CHANNELS } from '../../../../shared/Notify.js';
 
 // ============================================================================
 // NOTIFICATION HANDLERS
@@ -107,7 +109,27 @@ export function notificationHandlers(app) {
             // learn what a default_audio_device is.
             const default_cid = annunciatorClusterCid(app, TARGET.SPEAKER);
 
-            return { targets: [...groups, ...services], default_cid };
+            // ★ WHICH CHANNELS THIS SERVER CANNOT DELIVER ON, so the editor can
+            // say so beside the buttons instead of letting somebody build an
+            // announcement that will be skipped in silence. It rides HERE
+            // because this is already the editor's one "what can this house do
+            // when told to tell someone" request — a second round trip for the
+            // other half of the same question is a second thing to keep in sync.
+            //
+            // ⚠ A HINT, NEVER A REFUSAL. notifyProblem decides what is SAVEABLE
+            // and does not read this: a user about to run setup-tts.sh must be
+            // able to write the routine first, and availability is not validity.
+            //
+            // `speaker_configured` is the whole annunciator list, not the
+            // default output: a house with one named speaker and no default set
+            // can still sound, and telling that user they have no speaker would
+            // be a lie with a 190MB download attached.
+            const unavailable_channels = unavailableChannels(NOTIFY_CHANNELS,
+                app.Notification.channelFacts({
+                    speaker_configured: groups.length + services.length > 0,
+                }));
+
+            return { targets: [...groups, ...services], default_cid, unavailable_channels };
         },
 
         // ⚠ NOTIFICATION_CHANNEL_LIST / _SET STOOD HERE AND ARE GONE (2043). They

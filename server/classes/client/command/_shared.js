@@ -16,9 +16,10 @@ import { ERRORS, CAP, LOG_EVENT, formatPascalCase } from '../../../../shared/Sha
 import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse } from '../../../../shared/Severity.js';
 import { markedAction } from '../../../../shared/RoutineParam.js';
-import { parseJsonObject, enabledFlag } from '../../../../shared/Utils.js';
+import { parseJsonObject, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { SLUG } from '../../../../shared/Brand.js';
 import { CID_REFERENCES } from '../../storage/CidReferences.js';
+import { reachesNobody, notifyGap as _notifyGapRule } from '../../../../shared/ChannelAvailability.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_PATH         = path.resolve(_dirname, '../../../..');
@@ -1163,6 +1164,46 @@ export function annunciatorClusterCid(app, annunciator_cid) {
         return app.Group?.getGroup(annunciator_cid)?.members?.[0] ?? null;
     }
     return annunciator_cid;
+}
+
+/**
+ * Which server setting stops one of this routine's announcements reaching
+ * ANYBODY — 'speaker', 'tts', 'email' — or null when none does.
+ *
+ * ★★ ONE COMPUTER OF THIS FACT, FOR BOTH PROJECTIONS. The list (the Monitor's
+ * inventory) and the detail (a routine's own card) ask the same question, and
+ * the last time a `broken.*` flag was computed twice the two drifted
+ * immediately: `needs_home_location` was list-only, so a NEW sun-anchored record
+ * — which is upserted from the DETAIL response — graded itself healthy. Both
+ * callers take this function.
+ *
+ * ⚠ A DISABLED STEP IS NOT COUNTED. A switched-off action is downstream of a
+ * decision the user already made, which is the same rule Inventory states for
+ * switched-off records, and a routine whose only speaking step is parked is not
+ * broken by a missing speaker.
+ *
+ * `actions` rows need `action_type`, `params` and `enabled`.
+ */
+export function notifyGap(app, actions) {
+    const Base_ = app.Notification?.channelFacts?.() ?? {};
+
+    for (const action of actions ?? []) {
+        if (action.action_type !== 'notify') continue;
+        if (!isEnabled(action.enabled)) continue;
+
+        const Params_ = parseJsonObject(action.params);
+        const Facts_  = {
+            ...Base_,
+            // Resolved the same way the executor resolves it, so the card cannot
+            // call a step broken that would in fact have sounded.
+            speaker_configured: !!annunciatorClusterCid(app, Params_.annunciator_cid),
+        };
+        if (!reachesNobody(Params_.channels, Facts_)) continue;
+
+        const gap = _notifyGapRule(Params_.channels, Facts_);
+        if (gap) return gap;
+    }
+    return null;
 }
 
 /**

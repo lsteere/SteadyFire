@@ -8,8 +8,8 @@
 // on Home. THREE CARDS, from one response:
 //
 //   • SUBSYSTEM STATUS — one icon per HOST resource (Network, Bluetooth,
-//     Database, Speakers, Email), each with a corner status pip, plus a line of
-//     words under any pip that is not green.
+//     Database, Speakers, Voice, Email), each with a corner status pip, plus a
+//     line of words under any pip that is not green.
 //   • PROTOCOL STATUS — the same rendering for the protocols (Matter, Thread
 //     border router, YoLink).
 //   • SERVICE STATUS — an expandable card summarised by three readings
@@ -112,7 +112,7 @@ import { useNav }   from '../context/NavContext.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import {
     ProtoBadge, ThreadBadge, WifiIcon, PauseIcon,
-    BluetoothIcon, DatabaseIcon, NetworkIcon, MailIcon, VolumeIcon,
+    BluetoothIcon, DatabaseIcon, NetworkIcon, MailIcon, VolumeIcon, SpeechIcon,
     ICON_SIZE, ICON_SIZE_SM, ICON_SIZE_XS,
 } from '../utils/Icons.jsx';
 import SectionHeader from './sectionHeader.jsx';
@@ -164,6 +164,7 @@ function SubsystemIcon({ subKey, detail }) {
         case 'border_router': return <ThreadBadge isThread size={ICON_PX} />;
         case 'yolink':        return <ProtoBadge protocol="YoLink" size={ICON_PX} />;
         case 'local_audio':   return <VolumeIcon     size={ICON_PX} />;
+        case 'tts':           return <SpeechIcon     size={ICON_PX} />;
         case 'email':         return <MailIcon     size={ICON_PX} />;
         default:              return null;
     }
@@ -261,6 +262,7 @@ export default function SubsystemStatusStrip({
         border_router: { name: t('serverconfig.sub_thread')       },
         yolink:        { name: 'YoLink'                           },
         local_audio:   { name: t('serverconfig.sub_local_audio')  },
+        tts:           { name: t('serverconfig.sub_tts')          },
         email:         { name: t('serverconfig.sub_email')        },
     };
 
