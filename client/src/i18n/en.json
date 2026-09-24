@@ -675,6 +675,7 @@
   "help.action.title": "About Actions",
   "help.action.lead": "An action is one step of the routine. The steps run in the order they are listed, top to bottom. Only the controls that apply to the step you are building are shown.",
   "help.action.type": "What kind of step this is: control a device, wait a while, run another routine, send an alert, or change the mode.",
+  "help.action.type_if": "If lets a routine check something before it acts — a device reading, whether a device is online, the mode, or a system service. The steps between If and End run only when the check passes. Turn on Else to add steps that run when it doesn't. If a device can't be read, the If does neither: it skips the block or stops the routine, whichever you choose, and tells you why.",
   "help.action.target": "Which service this step acts on. Pick a group instead and every member gets the same command at once.",
   "help.action.action": "What to do to it — a command to send, or a value to write. A service that makes noise offers Start and Stop; a lamp offers On and Off.",
   "help.action.settings_term": "Settings under the action",

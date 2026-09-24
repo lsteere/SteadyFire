@@ -2170,7 +2170,10 @@ export default function RoutineEditPage({
                     <h4>{isNewAction ? t('routineedit.add_action') : t('routineedit.edit_action')}</h4>
                     <HelpButton title={t('help.action.title')}>
                         <HelpBody lead={t('help.action.lead')}>
-                            <HelpItem term={t('routineedit.action_type')}      desc={t('help.action.type')} />
+                            <HelpItem term={t('routineedit.action_type')}      desc={<>
+                                <div>{t('help.action.type')}</div>
+                                <div className="mt-sm">{t('help.action.type_if')}</div>
+                            </>} />
                             <HelpItem term={t('common.device_or_group')}       desc={t('help.action.target')} />
                             <HelpItem term={t('routineedit.action_singular')}  desc={t('help.action.action')} />
                             <HelpItem term={t('help.action.settings_term')}    desc={t('help.action.settings')} />
