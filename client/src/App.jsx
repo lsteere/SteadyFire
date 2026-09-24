@@ -34,6 +34,7 @@ import { useT } from './context/I18nContext.jsx';
 import { clearEmail } from './utils/userIdentity.js';
 import { retryChunk } from './utils/chunkRecovery.js';
 import { subsystemRoute } from './utils/subsystemRoutes.js';
+import { runProblems } from './utils/runReport.js';
 import LoginPage          from './pages/pageLogin.jsx';
 import SetPasswordPage    from './pages/pageSetPassword.jsx';
 import DisclaimerPage     from './pages/pageDisclaimer.jsx';
@@ -1127,12 +1128,22 @@ export default function App() {
 
     const openModeEdit = (mode = null) => pushPage({ page: 'mode_edit', mode, _editKey: Date.now() });
 
+    // The mode changes even when its routines hit trouble, so the reply's run
+    // report is the only place the person who switched learns what did not
+    // happen — "Away is on, but the back door was not locked". Held until
+    // dismissed, like the routine Run button's.
     async function handleModeActivate(mode_cid) {
-        await send(COMMANDS.MODE_SET, { mode_cid }).catch(() => {});
+        const result = await send(COMMANDS.MODE_SET, { mode_cid }).catch(() => null);
+        const problems = runProblems(result);
+        if (problems) {
+            const name = modes.find(m => m.mode_cid === mode_cid)?.name ?? '';
+            showToast(t('modebar.set_problems', { name, problems }), { sticky: true });
+        }
     }
 
     async function handleModeDeactivate() {
-        await send(COMMANDS.MODE_CLEAR).catch(() => {});
+        const problems = runProblems(await send(COMMANDS.MODE_CLEAR).catch(() => null));
+        if (problems) showToast(t('modebar.clear_problems', { problems }), { sticky: true });
     }
 
     // ---- Location actions --------------------------------------------------

@@ -1087,9 +1087,11 @@ export function routineHandlers(app) {
             requireParams(params, ['routine_cid']);
             await _requireParamValue(app, params);
 
-            await app.Routine.executeRoutine(params.routine_cid, null, params.value);
+            // ★ The report is the answer. This said 'complete' whatever
+            // happened — skipped for an offline device, failed, stopped.
+            const run_report = await app.Routine.executeRoutine(params.routine_cid, null, params.value);
 
-            return { routine_cid: params.routine_cid, status: 'complete' };
+            return { routine_cid: params.routine_cid, status: 'complete', run_report };
         },
 
         [COMMANDS.ROUTINE_TOGGLE]: async (params, user) => {
@@ -1128,9 +1130,9 @@ export function routineHandlers(app) {
                 params.routine_cid, true  // dry_run = true
             );
 
-            await app.Routine.executeRoutine(params.routine_cid, context, params.value);
+            const run_report = await app.Routine.executeRoutine(params.routine_cid, context, params.value);
 
-            return { routine_cid: params.routine_cid, status: 'dry_run_complete' };
+            return { routine_cid: params.routine_cid, status: 'dry_run_complete', run_report };
         },
 
         // ----------------------------------------------------------------

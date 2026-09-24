@@ -28,6 +28,7 @@ import ArgInput                from './argInput.jsx';
 import ModalConfirm            from './modalConfirm.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 import { createRequestCache }  from '../utils/requestCache.js';
+import { runProblems }         from '../utils/runReport.js';
 
 // In-flight requests, keyed by routine_cid. A thermostat schedule has one row
 // per time-frame all running the same two routines, so without this, opening it
@@ -83,9 +84,17 @@ export function useRoutineRun(send, routines, showToast) {
         showToast?.(dryRun ? t('routines.running_dry') : t('routines.running'), { sticky: true });
         setRunning(prev => new Set(prev).add(routine_cid));
         try {
-            await send(dryRun ? COMMANDS.ROUTINE_DRY_RUN : COMMANDS.ROUTINE_RUN,
+            const result = await send(dryRun ? COMMANDS.ROUTINE_DRY_RUN : COMMANDS.ROUTINE_RUN,
                        value === undefined ? { routine_cid } : { routine_cid, value });
-            showToast?.(dryRun ? t('routines.dry_started') : t('routines.started'));
+            // ★ What went wrong is said HERE, to the person who pressed Run, and
+            // held until they dismiss it — a skipped lock is not a 4.5s message.
+            const problems = runProblems(result);
+            if (problems) {
+                showToast?.(t(dryRun ? 'routines.dry_problems' : 'routines.run_problems', { problems }),
+                            { sticky: true });
+            } else {
+                showToast?.(dryRun ? t('routines.dry_started') : t('routines.started'));
+            }
         } catch (err) {
             showToast?.(t('common.error', { error: err.message }));
         } finally {

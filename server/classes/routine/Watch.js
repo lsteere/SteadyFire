@@ -402,8 +402,7 @@ export class Watch {
 
         if (logic === 'and') {
             const otherSources = sources.filter(s => !changedSources.includes(s));
-            const allMet = otherSources.every(s =>
-                this._checkCondition(s, this._getCurrentValue(s.target_cid, s.target_type)));
+            const allMet = otherSources.every(s => this._isSatisfiedNow(s));
             return allMet ? firingSource : null;
         }
 
@@ -491,24 +490,26 @@ export class Watch {
     }
 
     /**
-     * Read the current in-memory value of an attribute.
-     * Used by AND logic to check whether non-changed sources are satisfied.
+     * Is this source's condition true RIGHT NOW? Used by AND logic to check the
+     * sources that did not just change.
      *
-     * @param {string} attribute_cid - Full attribute-level composite ID (depth 6)
-     * @returns {*} Current attribute value, or null if not found
+     * ★★ UNKNOWN IS NOT SATISFIED. This read the raw index, so an AND sibling
+     * whose sensor had gone offline kept passing on the last value it reported
+     * — "the door is closed" from a sensor dead for a week. It now goes through
+     * DeviceService.readConditionValues, the same fail-closed reader the safety
+     * interlocks use, so offline, out of service and never reported all fail.
+     *
+     * ★ A GROUP IS SATISFIED WHEN ANY MEMBER IS. It used members[0] as a
+     * representative, so which member decided depended on sort order. "Any"
+     * is what a group source already means on a watch: it fires when any
+     * member changes.
+     *
+     * @param {object} source - watch_source row
+     * @returns {boolean}
      */
-    _getCurrentValue(target_cid, target_type) {
-        if (target_type === 'group') {
-            // target_cid format: "cluster_group_cid:attribute_id"
-            const { cid: group_cid, attribute_id } = splitAttrSuffix(target_cid);
-            const attr_id = parseInt(attribute_id, 10);
-            const group   = this.app.Group.getGroup(group_cid);
-            if (!group?.members?.length) return null;
-            // Use the first member as a representative for AND-logic checks
-            return this.app.DeviceService.CLUSTERS[group.members[0]]?.getAttribute(attr_id) ?? null;
-        }
-        const { parent_id, attribute_id } = parseId(target_cid);
-        return this.app.DeviceService.CLUSTERS[parent_id]?.getAttribute(attribute_id) ?? null;
+    _isSatisfiedNow(source) {
+        return this.app.DeviceService.readConditionValues(source.target_cid, source.target_type)
+            .some(reading => 'value' in reading && this._checkCondition(source, reading.value));
     }
 
     // ========================================================================

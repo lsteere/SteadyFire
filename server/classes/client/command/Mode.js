@@ -4,6 +4,7 @@
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, ERRORS, ORIGIN } from '../../../../shared/Shared.js';
 import { enabledFlag } from '../../../../shared/Utils.js';
+import { newRunReport } from '../../routine/Routine.js';
 
 // ============================================================================
 // MODE HANDLERS — mode management
@@ -38,13 +39,17 @@ export function modeHandlers(app) {
 
         [COMMANDS.MODE_SET]: async (params, user) => {
             requireParams(params, ['mode_cid']);
-            await app.Mode?.setActiveMode(params.mode_cid, { origin: ORIGIN.UI });
-            return { mode_cid: params.mode_cid };
+            // The report rides back so the person who switched hears, on the
+            // spot, what the mode's routines could not do.
+            const report = newRunReport();
+            await app.Mode?.setActiveMode(params.mode_cid, { origin: ORIGIN.UI, report });
+            return { mode_cid: params.mode_cid, run_report: report };
         },
 
         [COMMANDS.MODE_CLEAR]: async (_params, _user) => {
-            await app.Mode?.clearActiveMode({ origin: ORIGIN.UI });
-            return {};
+            const report = newRunReport();
+            await app.Mode?.clearActiveMode({ origin: ORIGIN.UI, report });
+            return { run_report: report };
         },
 
         [COMMANDS.MODE_CREATE]: async (params, user) => {

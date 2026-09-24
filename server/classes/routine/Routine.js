@@ -33,8 +33,8 @@
 //   - WebSocket clients directly (uses app.broadcastEvent)
 // ============================================================================
 
-import { log, buildCid, isEnabled } from '../../../shared/Utils.js';
-import { ENTITY, isGroupCid, TARGET } from '../../../shared/cid.js';
+import { log, buildCid, isEnabled, cidName, scrubCids } from '../../../shared/Utils.js';
+import { ENTITY, isGroupCid, TARGET, baseCid } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
 import { ORIGIN, COMMAND_STATUS, isStepFailure, EVENT_TYPE, LOG_EVENT } from '../../../shared/Shared.js';
 import { bindMark, referenceValue, runKey } from '../../../shared/RoutineParam.js';
@@ -42,6 +42,16 @@ import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } fr
 import { unavailableChannels } from '../../../shared/ChannelAvailability.js';
 
 const MAX_DEPTH = 10;
+
+/**
+ * An empty run report: the sentences a person who started a run should read.
+ * Shared by reference down the whole chain — see executeRoutine.
+ *
+ * @returns {{problems: string[]}}
+ */
+export function newRunReport() {
+    return { problems: [] };
+}
 
 // Shortest a single pass of a repeated routine may occupy. See _repeatRoutine —
 // this is a spin floor, not a pacing choice, and a real body never reaches it.
@@ -90,21 +100,32 @@ export class Routine {
      * @param {*}      [param_value]    The value a parameterized routine asked
      *                                  its caller for. undefined for the
      *                                  ordinary case.
+     * @returns {Promise<{problems: string[]}>} the RUN REPORT — see newRunReport
      */
     async executeRoutine(routine_cid, context = null, param_value = undefined) {
         context = context ?? this._buildDefaultContext(routine_cid);
+        // The report is created by whoever starts the chain and SHARED down it:
+        // every nested context is a spread of this one, so a Run Routine step
+        // three levels down writes into the same object the top-level caller
+        // returns. A caller with nobody to tell (a watch) simply never reads it.
+        if (!context.report) context = { ...context, report: newRunReport() };
+        const report = context.report;
 
         if (context.depth > MAX_DEPTH) {
             log(this.app, 'ERROR', 'Routine',
                 `Max recursion depth (${MAX_DEPTH}) exceeded - aborting at ${routine_cid}`);
-            return;
+            await this._reportRoutine(context, routine_cid,
+                'did not run — too many routines calling each other');
+            return report;
         }
 
         const run_key = runKey(routine_cid, param_value);
         if (this._runningRoutines.has(run_key)) {
             log(this.app, 'WARN', 'Routine',
                 `${routine_cid} already running — skipping to prevent re-entrant execution`);
-            return;
+            await this._reportRoutine(context, routine_cid,
+                'was already running, so this run was skipped');
+            return report;
         }
 
         this._runningRoutines.add(run_key);
@@ -117,16 +138,22 @@ export class Routine {
 
             if (!routine) {
                 log(this.app, 'ERROR', 'Routine', `Routine not found: ${routine_cid}`);
-                return;
+                this._report(context, 'A routine this run needed no longer exists');
+                return report;
             }
 
             if (!routine.enabled) {
                 log(this.app, 'INFO', 'Routine',
                     `Routine "${routine.name}" is disabled - skipping`);
-                return;
+                this._report(context, `"${routine.name}" is disabled, so it did not run`);
+                return report;
             }
 
-            if (!await this._allowsNow(routine, context)) return;
+            if (!await this._allowsNow(routine, context)) {
+                this._report(context,
+                    `"${routine.name}" is outside its Allow schedule, so it did not run`);
+                return report;
+            }
 
             // ★★ WHAT KIND OF NEWS THIS IS BELONGS TO THE ROUTINE, NOT THE CALLER.
             // A notice's event_type decides which switch on Notification
@@ -219,9 +246,15 @@ export class Routine {
             // failed" is not an answer when three lines launched at once.
             const Detached_ = [];
             let aborted_order = null;
-            for (const action of actions) {
+            for (const [index, action] of actions.entries()) {
+                // The step NUMBER a person sees in the editor, not
+                // execution_order, which has gaps. Stamped on the row so a
+                // handler several calls down can name it too.
+                action.step = index + 1;
+
                 // Held (disabled) actions are skipped but keep their slot/order —
-                // the user parked this step without deleting it.
+                // the user parked this step without deleting it. NOT reported:
+                // a step somebody deliberately held is not a problem.
                 if (!isEnabled(action.enabled)) {
                     actionsSkipped++;
                     continue;
@@ -233,6 +266,7 @@ export class Routine {
                     log(this.app, 'WARN', 'Routine',
                         `Skipping dangling action [order ${action.execution_order}] ` +
                         `in ${routine_cid} (dangling_cid: ${action.dangling_cid})`);
+                    this._reportStep(context, action, 'skipped — what it acts on was deleted');
                     actionsSkipped++;
                     continue;
                 }
@@ -240,6 +274,8 @@ export class Routine {
                     log(this.app, 'WARN', 'Routine',
                         `Skipping action [order ${action.execution_order}] in ${routine_cid} — ` +
                         `target is offline (${action.target_cid})`);
+                    this._reportStep(context, action,
+                        `skipped — ${await this._nameOf(action.target_cid)} is offline`);
                     actionsSkipped++;
                     continue;
                 }
@@ -263,6 +299,7 @@ export class Routine {
                     log(this.app, 'WARN', 'Routine',
                         `Skipping action [order ${action.execution_order}] in ${routine_cid} — ` +
                         `routine asks for a value and its caller supplied none`);
+                    this._reportStep(context, action, 'skipped — no value was given for its "?"');
                     actionsSkipped++;
                     continue;
                 }
@@ -285,6 +322,7 @@ export class Routine {
                     Detached_.push({
                         order:   action.execution_order,
                         type:    action.action_type,
+                        action,
                         on_error: action.on_error,
                         settled: this._executeAction(prepared, { ...context })
                             .then(ran => ({ ok: true, ran }), error => ({ ok: false, error })),
@@ -307,6 +345,8 @@ export class Routine {
                         log(this.app, 'WARN', 'Routine',
                             `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
                             `skipped in "${routine.name}" — target offline (no severity at its importance)`);
+                        this._reportStep(context, action,
+                            `skipped — ${await this._nameOf(action.target_cid)} is offline`);
                     } else {
                         // Offline-caused failures are announced at the device
                         // layer by fireOffline (severity-gated); this line is
@@ -314,6 +354,8 @@ export class Routine {
                         log(this.app, 'ERROR', 'Routine',
                             `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
                             `failed in ${routine_cid}: ${error.message}`);
+                        this._reportStep(context, action,
+                            `failed — ${await scrubCids(this.app, error.message)}`);
                     }
                     actionsSkipped++;
 
@@ -328,6 +370,8 @@ export class Routine {
                         // failure from the routine's own report. Abort stops
                         // starting NEW work; it cannot un-start what is running.
                         aborted_order = action.execution_order;
+                        this._reportStep(context, action,
+                            'stopped the routine here (it is set to stop on error)');
                         break;
                     }
                     // on_error = 'continue' (default): log and move to the next action
@@ -348,6 +392,9 @@ export class Routine {
                     log(this.app, expected ? 'WARN' : 'ERROR', 'Routine',
                         `Action [order ${D_.order}, type "${D_.type}", don't wait] ` +
                         `${expected ? 'skipped' : 'failed'} in ${routine_cid}: ${R_.error.message}`);
+                    this._reportStep(context, D_.action, expected
+                        ? `skipped — ${await this._nameOf(D_.action.target_cid)} is offline`
+                        : `failed — ${await scrubCids(this.app, R_.error.message)}`);
                     actionsSkipped++;
                     // ⚠ on_error='abort' on a parallel line is recorded, never
                     // obeyed — every other line has already run. The editor does
@@ -373,9 +420,55 @@ export class Routine {
             log(this.app, (allSkipped || failed || stopped) ? 'WARN' : 'INFO', 'Routine',
                 `${prefix}${allSkipped ? 'No actions succeeded' : 'Completed'} "${routine.name}"${suffix}${stopped}${failed}`);
 
+            return report;
         } finally {
             this._runningRoutines.delete(run_key);
         }
+    }
+
+    // ========================================================================
+    // RUN REPORT
+    // ========================================================================
+    // What went wrong in a run, in words, for the person who started it.
+    //
+    // ★★ IT EXISTS BECAUSE A RUN USED TO ANSWER "complete" WHATEVER HAPPENED.
+    // routine.run and mode.set replied with success while steps were skipped for
+    // an offline device, failed outright, or stopped the routine — the same
+    // silent success the safety interlock had until its outcome was spread into
+    // the reply. A person who presses Away on their way out needs to hear, right
+    // there, that the back door was not locked.
+    //
+    // ★ HELD STEPS ARE NOT PROBLEMS. A person parked them on purpose.
+    //
+    // Nobody-looking runs (a watch, a schedule) build a report too and simply
+    // never read it; the journal lines beside each report call remain the
+    // developer's record, and notices remain the house's.
+
+    /** A problem against a STEP of the running routine. */
+    _reportStep(context, action, text) {
+        this._report(context, `"${context.routine_name}" step ${action.step}: ${text}`);
+    }
+
+    /** A problem against a whole routine that has not loaded, named by its cid. */
+    async _reportRoutine(context, routine_cid, text) {
+        this._report(context, `"${await this._nameOf(routine_cid)}" ${text}`);
+    }
+
+    /**
+     * Add one sentence to the run report. Identical sentences are kept once —
+     * a 30-second repeat of a blink with one bulb offline would otherwise say
+     * the same thing a few hundred times.
+     */
+    _report(context, message) {
+        const problems = context?.report?.problems;
+        if (!problems || problems.includes(message)) return;
+        problems.push(message);
+    }
+
+    /** A person-readable name for a target, never a cid. */
+    async _nameOf(cid) {
+        if (!cid) return 'its target';
+        return await cidName(this.app, baseCid(cid));
     }
 
     // ========================================================================
@@ -617,6 +710,12 @@ export class Routine {
                 log(this.app, 'WARN', 'Routine',
                     `Skipping ${row.action_cid} linked to ${owner_cid} — routine is ` +
                     `${row.routine_enabled == null ? 'missing' : 'disabled'}`);
+                if (row.routine_enabled == null) {
+                    this._report(context, 'A routine this run needed no longer exists');
+                } else {
+                    await this._reportRoutine(context, row.action_cid,
+                        'is disabled, so it did not run');
+                }
                 continue;
             }
             await this.executeRoutine(
@@ -682,13 +781,13 @@ export class Routine {
      */
     async _executeAction(action, context) {
         switch (action.action_type) {
+            // Returned, so a handler that SKIPPED (false) is counted as skipped
+            // rather than as run.
             case 'command':
-                await this._executeCommand(action, context);
-                break;
+                return await this._executeCommand(action, context);
 
             case 'write_attribute':
-                await this._executeWriteAttribute(action, context);
-                break;
+                return await this._executeWriteAttribute(action, context);
 
             case 'delay':
                 await this._executeDelay(action, context);
@@ -779,10 +878,10 @@ export class Routine {
      */
     _unresolvedTargetReason(action) {
         if (action.target_cid === TARGET.SPEAKER)
-            return `targets the default speaker and this server has none set up`;
+            return `acts on the default speaker, and none is set up`;
         if (action.target_cid === TARGET.WATCH)
-            return `targets '@watch' but context has no firing device`;
-        return `targets "${action.target_cid ?? ''}", which did not resolve`;
+            return `acts on whatever set off its watch, and no watch started this run`;
+        return `acts on something that could not be found`;
     }
 
     /**
@@ -802,8 +901,10 @@ export class Routine {
         const target_cid = this._resolveActionTarget(action, context);
         if (target_cid == null) {
             log(this.app, 'WARN', 'Routine',
-                `Command action ${this._unresolvedTargetReason(action)} — skipping`);
-            return;
+                `Command action ${this._unresolvedTargetReason(action)} ` +
+                `(${action.target_cid ?? 'no target'}) — skipping`);
+            this._reportStep(context, action, `skipped — it ${this._unresolvedTargetReason(action)}`);
+            return false;
         }
         action = { ...action, target_cid };
 
@@ -1015,8 +1116,10 @@ export class Routine {
         const target_cid = this._resolveActionTarget(action, context);
         if (target_cid == null) {
             log(this.app, 'WARN', 'Routine',
-                `write_attribute action ${this._unresolvedTargetReason(action)} — skipping`);
-            return;
+                `write_attribute action ${this._unresolvedTargetReason(action)} ` +
+                `(${action.target_cid ?? 'no target'}) — skipping`);
+            this._reportStep(context, action, `skipped — it ${this._unresolvedTargetReason(action)}`);
+            return false;
         }
         action = { ...action, target_cid };
 
@@ -1113,6 +1216,7 @@ export class Routine {
         if (group.members.length === 0) {
             log(this.app, 'WARN', 'Routine',
                 `Group "${group.name}" has no members — skipping ${labels.skipped}`);
+            this._reportStep(context, action, `skipped — group "${group.name}" has no members`);
             return false;
         }
 
@@ -1274,6 +1378,7 @@ export class Routine {
             depth:           context.depth + 1,
             origin:          context.origin ?? ORIGIN.ROUTINE,
             parent_event_id: context.event_id,
+            report:          context.report,
         });
     }
 
@@ -1297,6 +1402,7 @@ export class Routine {
             depth:           context.depth + 1,
             origin:          context.origin ?? ORIGIN.ROUTINE,
             parent_event_id: context.event_id,
+            report:          context.report,
         });
     }
 

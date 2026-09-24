@@ -25,7 +25,7 @@
 import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT } from '../../../shared/Shared.js';
 import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
 import { log, buildCid, markReported, cidName, enabledFlag, isEnabled } from '../../../shared/Utils.js';
-import { ENTITY, parseId, nodeCidOf } from '../../../shared/cid.js';
+import { ENTITY, parseId, nodeCidOf, splitAttrSuffix, buildId } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 
 // How long a verified command waits for the device's state-change echo before it
@@ -1878,32 +1878,64 @@ export class DeviceService {
     }
 
     /**
-     * The current value of an interlock's own sensor, or null when unknown.
+     * The current value of a condition's target, or the reason it cannot be
+     * trusted. THE one reader for every predicate that asks "what does this
+     * sensor say right now": safety interlocks, a watch's AND conditions, and
+     * (next) a routine's If.
      *
-     * ★★ THIS IS WHERE FAIL-CLOSED IS EARNED, and it is why the reader is here
-     * rather than inside shared/Interlock.js. The last value a sensor reported
+     * ★★ THIS IS WHERE FAIL-CLOSED IS EARNED. The last value a sensor reported
      * stays in CLUSTERS after the sensor goes offline or is taken out of
-     * service, so reading the index alone would hand the guard a STALE answer
-     * and let it permit a lock on the strength of a contact sensor that has
-     * been dead for a week. Not knowing must read as null, and null refuses.
+     * service, so reading the index alone hands the caller a STALE answer — an
+     * interlock permitting a lock on the strength of a contact sensor that has
+     * been dead for a week, or a watch's AND condition passing on it. Not
+     * knowing must read as unknown.
+     *
+     * ★ THE REASON IS KEPT, not collapsed to null, because "the sensor is not
+     * reporting" and "the door is open" send a person to two different places,
+     * and a routine's run report has to say which.
      *
      * ⚠ The node offline check further down processClusterCommand is about the
      * WRONG NODE — the lock's, not the sensor's. Nothing else asks whether the
-     * guard's own sensor is alive.
+     * condition's own sensor is alive.
      *
-     * @param {string} target_cid - attribute cid the rule points at
-     * @returns {*} the value, or null when it cannot be trusted
+     * @param {string} target_cid - attribute cid
+     * @returns {{value: *}|{unknown: 'offline'|'out_of_service'|'not_reporting'}}
      */
-    _readInterlockTarget(target_cid) {
-        if (!target_cid) return null;
-        if (!this.isTargetAvailable(target_cid)) return null;   // offline
-        if (this.isMuted(target_cid)) return null;              // out of service
+    readConditionValue(target_cid) {
+        if (!target_cid) return { unknown: 'not_reporting' };
+        if (!this.isTargetAvailable(target_cid)) return { unknown: 'offline' };
+        if (this.isMuted(target_cid)) return { unknown: 'out_of_service' };
 
         const { cluster_cid, attribute_id } = parseId(target_cid);
         // Never reported, or the sensor was DELETED and its cluster is gone —
-        // both land here, and both refuse. That single path is the reason this
-        // feature stores no dangling flag; see migration 2044.
-        return this.CLUSTERS[cluster_cid]?.getAttribute(attribute_id) ?? null;
+        // both land here. That single path is the reason an interlock stores no
+        // dangling flag; see migration 2044.
+        const value = this.CLUSTERS[cluster_cid]?.getAttribute(attribute_id) ?? null;
+        return value == null ? { unknown: 'not_reporting' } : { value };
+    }
+
+    /**
+     * readConditionValue for a condition that may name a GROUP, one reading per
+     * member. A cluster target answers a list of one.
+     *
+     * ★ THE CALLER COMBINES, because how a group's members add up is the
+     * caller's question, not the reader's: a watch's group source means "any
+     * member", and a routine's If lets the user choose every or any.
+     *
+     * @param {string} target_cid  - attribute cid, or "cluster_group_cid:attribute_id"
+     * @param {string} target_type - 'cluster' | 'group'
+     * @returns {Array<{cid: string, value?: *, unknown?: string}>}
+     */
+    readConditionValues(target_cid, target_type) {
+        if (target_type !== 'group') {
+            return [{ cid: target_cid, ...this.readConditionValue(target_cid) }];
+        }
+        const { cid: group_cid, attribute_id } = splitAttrSuffix(target_cid);
+        const members = this.app.Group?.getGroup(group_cid)?.members ?? [];
+        return members.map(cluster_cid => {
+            const cid = buildId(cluster_cid, attribute_id);
+            return { cid, ...this.readConditionValue(cid) };
+        });
     }
 
     /**
@@ -1936,7 +1968,7 @@ export class DeviceService {
         const rules = this.INTERLOCKS?.[interlockKey(cluster_cid, guard_kind, op)];
         if (!rules?.length) return null;
 
-        const verdict = evaluateInterlocks(rules, cid => this._readInterlockTarget(cid));
+        const verdict = evaluateInterlocks(rules, cid => this.readConditionValue(cid).value ?? null);
         if (!verdict.blocked) return null;
 
         const guarded = await cidName(this.app, parseId(cluster_cid).endpoint_cid);
@@ -1980,7 +2012,7 @@ export class DeviceService {
      */
     async _interlockReason(target_cid) {
         const name  = await cidName(this.app, parseId(target_cid).endpoint_cid);
-        const value = this._readInterlockTarget(target_cid);
+        const { value } = this.readConditionValue(target_cid);
         return value == null ? `${name} is not reporting` : `${name} is ${value}`;
     }
 

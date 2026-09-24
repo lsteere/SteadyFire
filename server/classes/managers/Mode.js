@@ -66,9 +66,13 @@ export class Mode {
      * @param {string} [context.origin=ORIGIN.UI] - What caused the switch.
      * @param {string} [context.parent_event_id] - The event this switch answers,
      *   so the recorded row joins that chain instead of starting a new one.
+     * @param {object} [context.report] - A run report (Routine's newRunReport)
+     *   the mode's routines write their problems into, so the person who
+     *   switched hears what did not happen. The mode still changes: refusing
+     *   Away over one unlocked door would leave every other part of Away undone.
      * @returns {object|null} The activated mode
      */
-    async setActiveMode(mode_cid, { depth = 0, origin = ORIGIN.UI, parent_event_id = null } = {}) {
+    async setActiveMode(mode_cid, { depth = 0, origin = ORIGIN.UI, parent_event_id = null, report = null } = {}) {
         const mode = await this.getModeById(mode_cid);
         if (!mode) throw new Error(`Mode not found: ${mode_cid}`);
 
@@ -83,7 +87,7 @@ export class Mode {
             // Run deselect routines for the outgoing mode before making any changes.
             const outgoing = await this.getActiveMode();
             if (outgoing) {
-                await this._runModeActions(outgoing.mode_cid, 'deselect', depth);
+                await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report);
             }
 
             // Deactivate all modes (mutually exclusive)
@@ -95,7 +99,7 @@ export class Mode {
             );
 
             // Run select routines for the newly activated mode.
-            await this._runModeActions(mode_cid, 'select', depth);
+            await this._runModeActions(mode_cid, 'select', depth, report);
 
             // ★ RECORDED HERE, WHERE THE SWITCH IS REAL. A mode is not changed
             // until its routines have run, so a row written any earlier would
@@ -137,10 +141,10 @@ export class Mode {
      *
      * @param {object} [context] - See setActiveMode.
      */
-    async clearActiveMode({ depth = 0, origin = ORIGIN.UI, parent_event_id = null } = {}) {
+    async clearActiveMode({ depth = 0, origin = ORIGIN.UI, parent_event_id = null, report = null } = {}) {
         const outgoing = await this.getActiveMode();
         if (outgoing) {
-            await this._runModeActions(outgoing.mode_cid, 'deselect', depth);
+            await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report);
         }
 
         await this.app.Database.run(`UPDATE mode SET is_active = 0`);
@@ -168,13 +172,14 @@ export class Mode {
 
     // ── Private helpers ──────────────────────────────────────────────────────
 
-    async _runModeActions(mode_cid, on_event, depth = 0) {
+    async _runModeActions(mode_cid, on_event, depth = 0, report = null) {
         // Routines AND alerts linked to this mode/event, dispatched through the
         // single shared path (same one the Watch engine uses). `depth` carries
         // the caller's cascade depth so a routine that changes mode does not reset
         // the recursion counter — the engine's MAX_DEPTH guard then bounds
         // routine→mode→routine loops.
-        await this.app.Routine?.runActions(mode_cid, on_event, { origin: ORIGIN.MODE, run_by: 'mode', depth });
+        await this.app.Routine?.runActions(mode_cid, on_event,
+            { origin: ORIGIN.MODE, run_by: 'mode', depth, ...(report ? { report } : {}) });
     }
 
     // ========================================================================
