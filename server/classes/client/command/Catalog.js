@@ -152,7 +152,7 @@ const _CMD_FLAG_MEANING = Object.freeze({
                 + '★ A COMMAND CARRIES ITS OWN suppress_routine, ON A DIFFERENT '
                 + 'TABLE. Excluding every attribute of a cluster does NOT exclude '
                 + 'its commands: the routine action picker offers commands '
-                + '(Endpoint.js COMMAND_GET_ENDPOINT_COMMANDS) and reads this '
+                + '(Routine.js ROUTINE_GET_ENDPOINT_ACTIONS) and reads this '
                 + 'column, so "Identify" went on being offered while both Identify '
                 + 'ATTRIBUTES were flagged. 68 commands were curated this way by '
                 + 'hand-written migration before the flag had an editor. '

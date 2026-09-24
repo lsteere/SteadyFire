@@ -116,9 +116,7 @@ export const COMMANDS = {
     // Clusters
     CLUSTER_SET_STATE:          'cluster.setState',
     CLUSTER_TOGGLE:             'cluster.toggle',
-    COMMAND_GET_COMMANDS:           'cluster.getCommands',
     COMMAND_GET_ARG_SCHEMA:         'cluster.getArgSchema',
-    COMMAND_GET_ENDPOINT_COMMANDS:  'cluster.getEndpointCommands',
 
     // Access codes (a lock's user credentials)
     CREDENTIAL_LIST:            'credential.list',

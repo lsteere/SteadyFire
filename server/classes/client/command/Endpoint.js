@@ -3,7 +3,6 @@
 
 import { requireParams, argSchemaFor } from './_shared.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
-import { parseId } from '../../../../shared/cid.js';
 
 // ============================================================================
 // ENDPOINT HANDLERS — endpoint queries and cluster commands
@@ -50,67 +49,8 @@ export function endpointHandlers(app) {
         },
 
         // ----------------------------------------------------------------
-        // Dictionary-driven command and argument schema queries
+        // Dictionary-driven argument schema query
         // ----------------------------------------------------------------
-
-        [COMMANDS.COMMAND_GET_COMMANDS]: async (params, user) => {
-            requireParams(params, ['cluster_id', 'protocol']);
-
-            const { cluster_id, protocol, cluster_cid } = params;
-
-            // With a cluster_cid there is a real device to ask, so this answers
-            // what THAT cluster accepts. Without one there is no instance and no
-            // FeatureMap, so it can only answer what the cluster TYPE defines —
-            // a weaker question, and feature-gated commands are dropped because
-            // nothing can confirm the feature is present.
-            const dictCmds = cluster_cid
-                ? app.DeviceService.eligibleCommands(cluster_cid)
-                : Object.values(app.Dictionaries?.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {})
-                    .filter(c => c.direction === 'client' && !c.is_provisional && c.required_feature == null)
-                    .sort((a, b) => a.command_id - b.command_id);
-
-            const commands = dictCmds
-                .filter(c => !c.suppress_routine)
-                .map(c => ({
-                    command_id:  c.command_id,
-                    system_name: c.name,
-                    description: c.description ?? null,
-                }));
-
-            return { commands };
-        },
-
-        // Returns all commandable clusters for an endpoint as a flat labeled list.
-        // Eliminates the cluster picker step from the routine action editor.
-        [COMMANDS.COMMAND_GET_ENDPOINT_COMMANDS]: async (params, user) => {
-            requireParams(params, ['endpoint_cid']);
-
-            const { endpoint_cid } = params;
-            const { protocol }     = parseId(endpoint_cid);
-            const clusterDict      = app.Dictionaries?.CLUSTER_DICT;
-
-            const clusters = app.DeviceService.getClustersByEndpoint(endpoint_cid);
-
-            const commands = [];
-            for (const cl of clusters) {
-                const clusterEntry   = clusterDict?.[protocol]?.[cl.cluster_id];
-                const cluster_name   = clusterEntry?.name ?? null;
-                const dictCmds       = app.DeviceService.eligibleCommands(cl.cluster_cid);
-                for (const cmd of dictCmds) {
-                    if (cmd.suppress_routine) continue;
-                    commands.push({
-                        cluster_cid:  cl.cluster_cid,
-                        cluster_name,
-                        command_id:   cmd.command_id,
-                        command_name: cmd.name,
-                        description:  cmd.description ?? null,
-                    });
-                }
-            }
-
-            commands.sort((a, b) => a.command_name.localeCompare(b.command_name));
-            return { commands };
-        },
 
         [COMMANDS.COMMAND_GET_ARG_SCHEMA]: async (params, user) => {
             requireParams(params, ['cluster_id', 'command_id', 'protocol']);
