@@ -121,6 +121,21 @@ export const ONLINE_ALERT_KEY = Object.freeze({
     [RESPONSE.WAKE]:   'node.online.critical',
 });
 
+/**
+ * response -> the system routine a routine's UNREADABLE If step fires, when
+ * nobody started the routine from the app.
+ *
+ * ★ The response is the unreadable DEVICE's, not a setting on the If. How much
+ * a door sensor matters is already said once, on the door sensor — a lock-up
+ * routine that cannot see a Wake-me door is as loud as that door, and one that
+ * cannot see a Just-show-it lamp sensor says nothing out loud. Same shape and
+ * the same two tiers as OFFLINE_ALERT_KEY, for the same reason.
+ */
+export const CONDITION_UNKNOWN_ALERT_KEY = Object.freeze({
+    [RESPONSE.NOTIFY]: 'condition.unknown',
+    [RESPONSE.WAKE]:   'condition.unknown.critical',
+});
+
 /** response -> level. The whole translation layer, deliberately trivial. */
 const _RESPONSE_LEVEL = Object.freeze({
     [RESPONSE.IGNORE]: LEVEL.NOMINAL,
@@ -255,6 +270,13 @@ export const SITUATIONS = Object.freeze({
     // a mode asking for something the house cannot allow. See
     // DeviceService.interlockRefusal.
     INTERLOCK_BLOCKED:        'interlock.blocked',
+
+    // A routine's If step could not read a device it tests — offline, out of
+    // service or never reported — so the routine could not decide what to do.
+    // Like the interlock, the event is the house being UNABLE to act, which
+    // only the engine can see, and it is raised only when nobody is looking: a
+    // person who pressed Run or switched the mode reads it in the run report.
+    CONDITION_UNKNOWN:        'condition.unknown',
 });
 
 /**
@@ -301,6 +323,7 @@ export const CONFIGURABLE_SITUATIONS = new Set([
                                        // from, so this one lands on the default
     SITUATIONS.TARGET_UNAVAILABLE,     // inherits the dark device's response
     SITUATIONS.RECORD_NOT_CONFIGURED,  // nothing broke it — also the default
+    SITUATIONS.CONDITION_UNKNOWN,      // from the unreadable device's OWN response
 ]);
 
 // ── Situation detection ─────────────────────────────────────────────────────

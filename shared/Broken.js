@@ -57,6 +57,7 @@
 import { nodeCidOf } from './cid.js';
 import { SITUATIONS, DEFAULT_RESPONSE, inheritResponse } from './Severity.js';
 import { isEnabled } from './Utils.js';
+import { blockStructure } from './RoutineBlocks.js';
 
 /**
  * Reasons whose repair is NOT inside the record, and the Server Config card
@@ -160,6 +161,10 @@ export function referencedCids(record, routines) {
         ...(r.target_cids || []),
         ...(r.sources || []).map(s => s.target_cid),
         ...(r.actions || []).map(a => a.target_cid),
+        // An If READS its targets rather than acting on them, but a routine
+        // that checks a Wake-me door before locking up is exactly as important
+        // as that door.
+        ...(r.actions || []).flatMap(a => (a.conditions || []).map(c => c.target_cid)),
     ].filter(Boolean)))];
 }
 
@@ -298,6 +303,16 @@ export function recordSituations(record, devices, routines) {
     } else if (record.routine_cid) {
         const actionCount = record.action_count ?? (record.actions || []).length;
         if (actionCount === 0) return _doesNothing('cardroutine.broken_no_action', response);
+
+        // An If with no End, an Else outside any If, or an If with nothing to
+        // test. The engine refuses to run such a list at all — guessing where a
+        // block ends is guessing which steps a security routine skips — so it
+        // does nothing, and says why. Same rule the save refuses with.
+        if (record.actions) {
+            const { problem } = blockStructure(record.actions);
+            if (problem === 'empty_if') return _doesNothing('cardroutine.broken_empty_if', response);
+            if (problem) return _doesNothing('cardroutine.broken_blocks', response);
+        }
 
         // A routine gated on an Allow schedule anchored to sunrise or sunset
         // cannot resolve that time either, and the Allow is a REQUIREMENT — so

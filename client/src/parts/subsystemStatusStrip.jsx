@@ -106,6 +106,8 @@ import { isBleGap } from '../../../shared/CommissionReadiness.js';
 import { brokenRowPresentation } from './_inventoryRow.js';
 import { MONITOR_ON_HOME, subsystemsNeedAttention, inventoryNeedsAttention, firmwareNeedsAttention } from './monitorVisibility.js';
 import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
+import { subsystemName } from '../utils/labels.js';
+import { SUBSYSTEMS } from '../../../shared/Subsystems.js';
 import FirmwareCard from './firmwareCard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useNav }   from '../context/NavContext.js';
@@ -254,17 +256,8 @@ export default function SubsystemStatusStrip({
     // here — it is hasSubsystemRoute(key), so a subsystem is tappable if and
     // only if there is a page to tap through to. See subsystemRoutes.js for the
     // two icons that were wrong while this map owned that flag.
-    const META = {
-        network:       { name: t('serverconfig.sub_network')      },
-        database:      { name: t('serverconfig.sub_database')     },
-        bluetooth:     { name: 'Bluetooth'                        },
-        matter:        { name: 'Matter'                           },
-        border_router: { name: t('serverconfig.sub_thread')       },
-        yolink:        { name: 'YoLink'                           },
-        local_audio:   { name: t('serverconfig.sub_local_audio')  },
-        tts:           { name: t('serverconfig.sub_tts')          },
-        email:         { name: t('serverconfig.sub_email')        },
-    };
+    // The names come from subsystemName, shared with a routine's If step.
+    const META = Object.fromEntries(SUBSYSTEMS.map(({ key }) => [key, { name: subsystemName(key, t) }]));
 
     // Network names the medium it actually measured, and its strength on WiFi,
     // so the label answers "what is this checking?" rather than leaving it to

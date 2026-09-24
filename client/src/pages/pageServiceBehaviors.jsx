@@ -613,13 +613,20 @@ export default function ServiceBehaviorsPage({
     // the rows around it.
     const usedByRow = (u) => {
         const Icon  = usedByIcon(u.kind);
-        const Owner = ownerService(u.owner_cid);
         const key   = `used-${u.kind}-${u.owner_cid}`;
+        // Most owners are another SERVICE; a routine's If step is owned by the
+        // routine, which is named from the routine list and opens its editor.
+        const Routine_ = routines.find(r => r.routine_cid === u.owner_cid);
+        const Owner    = Routine_ ? null : ownerService(u.owner_cid);
+        const name     = Routine_ ? Routine_.name : fromCid(u.owner_cid).qualified;
+        const onTap    = Routine_
+            ? () => onOpenRoutineEdit?.(Routine_.routine_cid)
+            : Owner ? () => onOpenServiceBehaviors?.(Owner.dev.node_cid ?? node_cid, Owner.svc) : null;
         return (
             <div key={key} className="behavior-set">
                 {linkRow(key,
-                    t(`behaviors.used_${u.kind}`, { name: fromCid(u.owner_cid).qualified }),
-                    Owner ? () => onOpenServiceBehaviors?.(Owner.dev.node_cid ?? node_cid, Owner.svc) : null,
+                    t(`behaviors.used_${u.kind}`, { name }),
+                    onTap,
                     { icon: <Icon size={ICON_SIZE_SM} />, counted: true, disabled: !isEnabled(u.enabled) })}
             </div>
         );

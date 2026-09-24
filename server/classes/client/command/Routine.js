@@ -4,9 +4,11 @@
 import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, notifyGap } from './_shared.js';
 import { hasParam, markedAction } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
+import { parseId, buildId, ENTITY, isGroupCid as isGroupCidOf, baseCid, splitAttrSuffix } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { cidExists } from '../../storage/CidReferences.js';
+import { newRunReport, attachConditions } from '../../routine/Routine.js';
+import { BLOCK, isBlockMarker, invalidBlocksReason } from '../../../../shared/RoutineBlocks.js';
 import { AutoName } from '../../managers/AutoName.js';
 import path from 'path';
 
@@ -146,6 +148,17 @@ async function _replaceAllowMods(tx, routine_cid, entries) {
  * @returns {Promise<{is_dangling: number, dangling_cid: string|null}>}
  */
 async function _danglingFields(app, action) {
+    // An If aims at nothing itself; it dangles when a device or mode one of its
+    // tests reads is gone — the same flag the cid sweep sets through the
+    // routine_condition registry entry.
+    if (action.action_type === BLOCK.IF) {
+        for (const condition of action.conditions || []) {
+            if (condition.target_cid && !await cidExists(app, condition.target_cid)) {
+                return { is_dangling: 1, dangling_cid: condition.target_cid };
+            }
+        }
+        return { is_dangling: 0, dangling_cid: null };
+    }
     const target = action.target_cid ?? action.target_routine_cid ?? null;
     if (!target) return { is_dangling: 0, dangling_cid: null };
 
@@ -176,21 +189,65 @@ async function _danglingFields(app, action) {
  * @param {object} dangling     - from _danglingFields
  */
 async function _insertAction(tx, routine_cid, order, a, dangling) {
+    const marker = isBlockMarker(a);
     await tx.run(
         `INSERT INTO routine_action
              (routine_cid, execution_order, action_type, target_cid,
               command, params, delay_ms, repeat_ms,
               target_routine_cid, on_error, enabled,
-              is_parallel, is_dangling, dangling_cid)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              is_parallel, is_dangling, dangling_cid, condition_match)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [routine_cid, order, a.action_type,
          a.target_cid ?? null, a.command ?? null, a.params ?? null,
          a.delay_ms ?? null, a.repeat_ms ?? null,
          a.target_routine_cid ?? null, a.on_error ?? 'continue',
-         enabledFlag(a.enabled),
-         a.is_parallel ? 1 : 0,
-         dangling.is_dangling, dangling.dangling_cid]
+         // Only an If can be held — holding it holds its block. An Else or End
+         // on its own has nothing to hold.
+         (marker && a.action_type !== BLOCK.IF) ? 1 : enabledFlag(a.enabled),
+         // A marker cannot "not wait": it decides which steps run next.
+         (!marker && a.is_parallel) ? 1 : 0,
+         dangling.is_dangling, dangling.dangling_cid,
+         a.action_type === BLOCK.IF ? (a.condition_match === 'any' ? 'any' : 'all') : null]
     );
+    if (a.action_type === BLOCK.IF) await _insertConditions(tx, routine_cid, order, a.conditions);
+}
+
+/**
+ * Write an If step's tests, in the order given. Keyed by the If's
+ * execution_order — safe because steps are only ever replaced wholesale, and
+ * every such replace deletes routine_condition alongside routine_action.
+ */
+async function _insertConditions(tx, routine_cid, order, conditions) {
+    for (let i = 0; i < (conditions?.length ?? 0); i++) {
+        const c = conditions[i];
+        await tx.run(
+            `INSERT INTO routine_condition
+                 (routine_cid, execution_order, seq, test_kind, target_cid,
+                  target_type, subsystem_key, comparison_operator,
+                  internal_value, threshold_value, member_match, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [routine_cid, order, i + 1, c.test_kind,
+             c.target_cid ?? null, c.target_type ?? null, c.subsystem_key ?? null,
+             c.comparison_operator ?? 'eq',
+             c.internal_value == null ? null : String(c.internal_value),
+             c.threshold_value == null || c.threshold_value === '' ? null : String(c.threshold_value),
+             // A group checks every member unless told otherwise; a single
+             // service has no members to count.
+             c.target_type === 'group' || isGroupCidOf(c.target_cid)
+                 ? (c.member_match === 'any' ? 'any' : 'every') : null,
+             new Date().toISOString()]
+        );
+    }
+}
+
+/**
+ * Refuse a step list the engine would refuse to run. Asked before any write,
+ * so a malformed list never reaches the table.
+ */
+function _requireValidBlocks(actions) {
+    if (actions === undefined) return;
+    const why = invalidBlocksReason(actions);
+    if (why) throw new CommandError(ERRORS.INVALID_REQUEST, why);
 }
 
 /**
@@ -355,6 +412,30 @@ async function _paramTypes(app, actions) {
     }
 }
 
+/**
+ * Name the reading each of an If's device tests checks ("Contact State"), so
+ * the editor can say the test as a sentence. The client has no attribute
+ * dictionary, and a test shown as a cid is a test nobody audits.
+ */
+function _stampConditionNames(app, actions) {
+    for (const action of actions || []) {
+        for (const c of action.conditions || []) {
+            if (c.test_kind !== 'attribute' || !c.target_cid) continue;
+            let cluster_cid, attribute_id;
+            if (c.target_type === 'group') {
+                const split = splitAttrSuffix(c.target_cid);
+                cluster_cid  = app.Group?.getGroup(split.cid)?.members?.[0] ?? null;
+                attribute_id = split.attribute_id;
+            } else {
+                ({ cluster_cid, attribute_id } = parseId(c.target_cid));
+            }
+            if (!cluster_cid) continue;
+            const { protocol, cluster_id } = parseId(cluster_cid);
+            c.attribute_name = app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.name ?? null;
+        }
+    }
+}
+
 /** Stamp every row of a loaded routine with what its value IS. */
 async function _stampActionTypes(app, actions) {
     for (const action of actions || []) action.attr_type = _attrType(app, action);
@@ -409,9 +490,17 @@ export function routineHandlers(app) {
              ORDER BY execution_order`,
             [routine.routine_cid]
         );
+        await attachConditions(app.Database, routine.routine_cid, routine.actions);
+        _stampConditionNames(app, routine.actions);
         await _stampActionTypes(app, routine.actions);
-        routine.unavailable_cids = await unavailableCids(
-            app, routine.actions.map(a => a.target_cid), ctx?.unavailable ?? null);
+        // An If's device tests count: a routine that cannot see the door it
+        // checks is as impaired as one that cannot reach the lock it turns.
+        routine.unavailable_cids = await unavailableCids(app, [
+            ...routine.actions.map(a => a.target_cid),
+            ...routine.actions.flatMap(a => (a.conditions || [])
+                .filter(c => c.test_kind === 'attribute' || c.test_kind === 'online')
+                .map(c => baseCid(c.target_cid))),
+        ], ctx?.unavailable ?? null);
         // Which server setting, if any, leaves one of this routine's
         // announcements reaching nobody. Same contract as needs_home_location
         // above — server-decided, one reader (shared/Broken.js), and computed by
@@ -804,6 +893,8 @@ export function routineHandlers(app) {
             // No required name: an absent, blank or marked name means the
             // server derives it (shared/Utils.js AUTO_NAME_PREFIX).
 
+            _requireValidBlocks(params.actions);
+
             const routine_cid = buildCid(ENTITY.ROUTINE);
             const now         = new Date().toISOString();
 
@@ -874,6 +965,8 @@ export function routineHandlers(app) {
                 await _refuseSystemRoutine(app, params.routine_cid, 'given an Allow schedule');
             }
 
+            _requireValidBlocks(params.actions);
+
             await app.Database.transaction(async (tx) => {
                 // A field the caller left out keeps whatever it has — including
                 // its marker if it was auto. One the caller sent is normalized
@@ -921,6 +1014,10 @@ export function routineHandlers(app) {
                 if (params.actions !== undefined) {
                     await tx.run(
                         `DELETE FROM routine_action WHERE routine_cid = ?`,
+                        [params.routine_cid]
+                    );
+                    await tx.run(
+                        `DELETE FROM routine_condition WHERE routine_cid = ?`,
                         [params.routine_cid]
                     );
                     for (let i = 0; i < params.actions.length; i++) {
@@ -977,106 +1074,12 @@ export function routineHandlers(app) {
 
             await app.Routine.flagActionsDanglingByRoutine(app.Database, params.routine_cid);
             await app.Database.run(`DELETE FROM routine_action  WHERE routine_cid = ?`, [params.routine_cid]);
+            await app.Database.run(`DELETE FROM routine_condition WHERE routine_cid = ?`, [params.routine_cid]);
             await app.Database.run(`DELETE FROM routine_mod     WHERE routine_cid = ?`, [params.routine_cid]);
             await app.Database.run(`DELETE FROM action          WHERE action_cid = ?`, [params.routine_cid]);
             await app.Database.run(`DELETE FROM routine         WHERE routine_cid = ?`, [params.routine_cid]);
 
             return { routine_cid: params.routine_cid };
-        },
-
-        // ----------------------------------------------------------------
-        // Action management
-        // ----------------------------------------------------------------
-
-        [COMMANDS.ROUTINE_ACTION_UPSERT]: async (params, user) => {
-            requireParams(params, ['routine_cid', 'execution_order', 'action_type']);
-
-            const dangling = await _danglingFields(app, params);
-
-            await app.Database.run(
-                // Deliberately NOT _insertAction: this one is an UPSERT and does
-                // not touch `enabled` (a row being edited keeps whether it was
-                // held). The column lists genuinely differ, so folding them
-                // together would mean a conditional inside the shared writer —
-                // which is how the two would start disagreeing again.
-                `INSERT INTO routine_action
-                     (routine_cid, execution_order, action_type, target_cid,
-                      command, params, delay_ms, repeat_ms,
-                      target_routine_cid, on_error,
-                      is_parallel, is_dangling, dangling_cid)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                 ON CONFLICT (routine_cid, execution_order) DO UPDATE SET
-                     action_type        = excluded.action_type,
-                     target_cid         = excluded.target_cid,
-                     command            = excluded.command,
-                     params             = excluded.params,
-                     delay_ms           = excluded.delay_ms,
-                     repeat_ms          = excluded.repeat_ms,
-                     target_routine_cid = excluded.target_routine_cid,
-                     on_error           = excluded.on_error,
-                     is_parallel        = excluded.is_parallel,
-                     is_dangling        = excluded.is_dangling,
-                     dangling_cid       = excluded.dangling_cid`,
-                [
-                    params.routine_cid,
-                    params.execution_order,
-                    params.action_type,
-                    params.target_cid            ?? null,
-                    params.command               ?? null,
-                    params.params                ?? null,
-                    params.delay_ms              ?? null,
-                    params.repeat_ms             ?? null,
-                    params.target_routine_cid    ?? null,
-                    params.on_error              ?? 'continue',
-                    params.is_parallel ? 1 : 0,
-                    dangling.is_dangling,
-                    dangling.dangling_cid
-                ]
-            );
-
-            return {
-                routine_cid:     params.routine_cid,
-                execution_order: params.execution_order
-            };
-        },
-
-        [COMMANDS.ROUTINE_ACTION_REORDER]: async (params, user) => {
-            requireParams(params, ['routine_cid', 'order']);
-
-            // order is an array of { old_order, new_order }
-            // Use a temp offset to avoid primary key conflicts during swap
-            const offset = 10000;
-            for (const item of params.order) {
-                await app.Database.run(
-                    `UPDATE routine_action SET execution_order = ?
-                     WHERE routine_cid = ? AND execution_order = ?`,
-                    [item.new_order + offset, params.routine_cid, item.old_order]
-                );
-            }
-            for (const item of params.order) {
-                await app.Database.run(
-                    `UPDATE routine_action SET execution_order = ?
-                     WHERE routine_cid = ? AND execution_order = ?`,
-                    [item.new_order, params.routine_cid, item.new_order + offset]
-                );
-            }
-
-            return { routine_cid: params.routine_cid };
-        },
-
-        [COMMANDS.ROUTINE_ACTION_DELETE]: async (params, user) => {
-            requireParams(params, ['routine_cid', 'execution_order']);
-
-            await app.Database.run(
-                `DELETE FROM routine_action
-                 WHERE routine_cid = ? AND execution_order = ?`,
-                [params.routine_cid, params.execution_order]
-            );
-
-            return {
-                routine_cid:     params.routine_cid,
-                execution_order: params.execution_order
-            };
         },
 
         // ----------------------------------------------------------------
@@ -1089,7 +1092,13 @@ export function routineHandlers(app) {
 
             // ★ The report is the answer. This said 'complete' whatever
             // happened — skipped for an offline device, failed, stopped.
-            const run_report = await app.Routine.executeRoutine(params.routine_cid, null, params.value);
+            // `watched`: the person who pressed Run reads this, so an If that
+            // cannot check tells them here rather than by notice.
+            const context = {
+                ...app.Routine._buildDefaultContext(params.routine_cid),
+                report: newRunReport({ watched: true }),
+            };
+            const run_report = await app.Routine.executeRoutine(params.routine_cid, context, params.value);
 
             return { routine_cid: params.routine_cid, status: 'complete', run_report };
         },
@@ -1126,9 +1135,10 @@ export function routineHandlers(app) {
             await _requireParamValue(app, params);
 
             // Dry run is awaited — the caller wants the full result synchronously
-            const context = app.Routine._buildDefaultContext(
-                params.routine_cid, true  // dry_run = true
-            );
+            const context = {
+                ...app.Routine._buildDefaultContext(params.routine_cid, true),  // dry_run = true
+                report: newRunReport({ watched: true }),
+            };
 
             const run_report = await app.Routine.executeRoutine(params.routine_cid, context, params.value);
 

@@ -705,6 +705,31 @@ export class RemapService {
             cleared++;
         }
 
+        // An If step dangles on what its TESTS read (migration 3007), so its
+        // flag names a test's target rather than its own target_cid. Cleared
+        // only once every test it holds resolves again.
+        const Ifs_ = await db.all(
+            `SELECT routine_cid, execution_order FROM routine_action
+              WHERE is_dangling = 1 AND action_type = 'if'
+                AND (dangling_cid = ? OR dangling_cid LIKE ?)`,
+            [node_cid, `${node_cid}.%`]);
+        for (const If_ of Ifs_) {
+            const targets = await db.all(
+                `SELECT target_cid FROM routine_condition
+                  WHERE routine_cid = ? AND execution_order = ? AND target_cid IS NOT NULL`,
+                [If_.routine_cid, If_.execution_order]);
+            let all_back = true;
+            for (const T_ of targets) {
+                if (!await cidExists(this.App, T_.target_cid)) { all_back = false; break; }
+            }
+            if (!all_back) continue;
+            await db.run(
+                `UPDATE routine_action SET is_dangling = 0, dangling_cid = NULL
+                  WHERE routine_cid = ? AND execution_order = ?`,
+                [If_.routine_cid, If_.execution_order]);
+            cleared++;
+        }
+
         const watches = await db.all(
             `SELECT DISTINCT watch_cid FROM watch_source
               WHERE target_cid = ? OR target_cid LIKE ?`,

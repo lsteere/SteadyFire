@@ -18,6 +18,7 @@
 //   clusterState.js  folding a live attribute change into the loaded state
 // ============================================================================
 
+import { isBlockMarker } from '../../../shared/RoutineBlocks.js';
 import { nodeCidOf } from '../../../shared/cid.js';
 import { isEnabled } from '../../../shared/Utils.js';
 import { usesSpeaker } from '../../../shared/Notify.js';
@@ -272,6 +273,9 @@ export function serviceOnline(device, svc) {
 export function canRunInParallel(action, devices) {
     if (!action?.action_type) return false;
     if (action.action_type === 'delay') return false;
+    // An If, Else or End decides which steps run next, so there is no "next"
+    // for it to not wait for. The server drops the flag on a marker too.
+    if (isBlockMarker(action)) return false;
 
     // ⚠ A TELL SOMEONE STEP THAT SOUNDS IS AIMED AT A NOISEMAKER TOO, and it
     // does not say so through target_cid — the speaker rides in params, so the

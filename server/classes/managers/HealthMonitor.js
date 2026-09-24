@@ -76,6 +76,7 @@ import { promisify }       from 'util';
 import { promises as fsp } from 'fs';
 import { log }             from '../../../shared/Utils.js';
 import { SITUATIONS }     from '../../../shared/Severity.js';
+import { SUBSYSTEMS }     from '../../../shared/Subsystems.js';
 import { bleReadiness, matterReadiness } from '../../../shared/CommissionReadiness.js';
 import { readRadio } from '../Bluetooth.js';
 import { Periodic }  from '../Periodic.js';
@@ -119,27 +120,10 @@ export class HealthMonitor {
     // notice; that is precisely the shape subsystemRoutes.js exists to prevent.
     static GROUPS = ['host', 'protocol'];
 
-    static SUBSYSTEMS = [
-        // ⚠ THIS ORDER IS THE ORDER ON SCREEN — the Monitor renders what arrives,
-        // unsorted, so moving a row here moves an icon. The two radios lead.
-        { key: 'network',       alerting: true,  group: 'host'     },
-        { key: 'bluetooth',     alerting: false, group: 'host'     },
-        { key: 'database',      alerting: false, group: 'host'     },
-        { key: 'matter',        alerting: true,  group: 'protocol' },
-        // Thread is a protocol, and this is the border router that carries it.
-        // It sits with Matter because that is what it serves, and because the
-        // detail behind it is delegated to Matter.js.
-        { key: 'border_router', alerting: true,  group: 'protocol' },
-        { key: 'yolink',        alerting: true,  group: 'protocol' },
-        { key: 'local_audio',   alerting: true,  group: 'host'     },
-        // ★ STATUS-ONLY, and not because nobody cares. An alerting subsystem
-        // needs a system routine pair to speak through, and the one channel that
-        // cannot announce a speech outage is speech. Whether TTS is set up is a
-        // standing fact a person reads when they go looking — which is what the
-        // Monitor is — not news that has to interrupt them.
-        { key: 'tts',           alerting: false, group: 'host'     },
-        { key: 'email',         alerting: false, group: 'host'     },
-    ];
+    // The list itself lives in shared/Subsystems.js, because a routine's If can
+    // test a subsystem and the editor offering that test is on the other side
+    // of the wire. One list, read by both.
+    static SUBSYSTEMS = SUBSYSTEMS;
 
 
     // Each check shells out and probes the network. See Periodic for why a

@@ -282,3 +282,28 @@ export function serviceRows(devices, { label, imageKey, include = () => true } =
     }
     return out;
 }
+/**
+ * A subsystem's name in front of a person. Matter, YoLink and Bluetooth are
+ * brand names and are not translated; the rest are.
+ *
+ * ★ ONE MAP for the System Monitor's status pips and a routine If step that
+ * tests a subsystem, so "Voice" on the pip is "Voice" in the routine.
+ *
+ * @param {string}   key - a shared/Subsystems.js key
+ * @param {Function} t
+ * @returns {string}
+ */
+export function subsystemName(key, t) {
+    switch (key) {
+        case 'network':       return t('serverconfig.sub_network');
+        case 'database':      return t('serverconfig.sub_database');
+        case 'bluetooth':     return 'Bluetooth';
+        case 'matter':        return 'Matter';
+        case 'border_router': return t('serverconfig.sub_thread');
+        case 'yolink':        return 'YoLink';
+        case 'local_audio':   return t('serverconfig.sub_local_audio');
+        case 'tts':           return t('serverconfig.sub_tts');
+        case 'email':         return t('serverconfig.sub_email');
+        default:              return key;
+    }
+}

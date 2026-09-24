@@ -34,8 +34,9 @@
 // ============================================================================
 
 import { log, buildCid, isEnabled, cidName, scrubCids } from '../../../shared/Utils.js';
-import { ENTITY, isGroupCid, TARGET, baseCid } from '../../../shared/cid.js';
-import { SITUATIONS, LEVEL } from '../../../shared/Severity.js';
+import { ENTITY, isGroupCid, TARGET, baseCid, nodeCidOf } from '../../../shared/cid.js';
+import { SITUATIONS, LEVEL, matchesCondition, resolveResponse, inheritResponse } from '../../../shared/Severity.js';
+import { BLOCK, blockStructure, combineAnswers } from '../../../shared/RoutineBlocks.js';
 import { ORIGIN, COMMAND_STATUS, isStepFailure, EVENT_TYPE, LOG_EVENT } from '../../../shared/Shared.js';
 import { bindMark, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
@@ -47,10 +48,52 @@ const MAX_DEPTH = 10;
  * An empty run report: the sentences a person who started a run should read.
  * Shared by reference down the whole chain — see executeRoutine.
  *
- * @returns {{problems: string[]}}
+ * ★ `watched` SAYS SOMEONE WILL READ IT. Only the callers that hand the report
+ * back to a person (Run, a dry run, a mode switched from the app) set it; a
+ * watch or a schedule builds one that nobody reads. It is how an If that could
+ * not tell decides between the run report and a notice — telling the person
+ * standing there by email as well is the house repeating itself.
+ *
+ * @param {{watched?: boolean}} [options]
+ * @returns {{problems: string[], watched: boolean}}
  */
-export function newRunReport() {
-    return { problems: [] };
+export function newRunReport({ watched = false } = {}) {
+    return { problems: [], watched };
+}
+
+// How an unreadable test reads in a sentence, by readConditionValue's reason.
+const _UNKNOWN_WORDS = Object.freeze({
+    offline:        'is offline',
+    out_of_service: 'is out of service',
+    not_reporting:  'is not reporting',
+    deleted:        'was deleted',
+    no_subsystem:   'is not a subsystem this server has',
+});
+
+/**
+ * Hang each If row's tests on it, as `conditions`, in their saved order.
+ *
+ * ★ ONE READER for the engine and the routine projection, so the editor and
+ * the run see the same tests. Keyed by execution_order, which is safe only
+ * because a routine's steps are always replaced wholesale (migration 3007).
+ *
+ * @param {object}   db       - Database or a transaction handle
+ * @param {string}   routine_cid
+ * @param {object[]} actions  - routine_action rows, mutated in place
+ */
+export async function attachConditions(db, routine_cid, actions) {
+    const Ifs_ = (actions || []).filter(a => a.action_type === BLOCK.IF);
+    if (Ifs_.length === 0) return actions;
+
+    const rows = await db.all(
+        `SELECT * FROM routine_condition WHERE routine_cid = ?
+          ORDER BY execution_order, seq`,
+        [routine_cid]
+    );
+    for (const If_ of Ifs_) {
+        If_.conditions = rows.filter(row => row.execution_order === If_.execution_order);
+    }
+    return actions;
 }
 
 // Shortest a single pass of a repeated routine may occupy. See _repeatRoutine —
@@ -189,6 +232,22 @@ export class Routine {
                  ORDER BY execution_order`,
                 [routine_cid]
             );
+            await attachConditions(this.app.Database, routine_cid, actions);
+
+            // ★★ A MALFORMED LIST DOES NOT RUN AT ALL. An If with no End, or an
+            // Else outside any If, leaves the engine guessing where a block
+            // ends — and that guess is which steps a lock-up routine skips. The
+            // save refuses such a list and Broken.js reports one; this catches
+            // anything that got past both.
+            const { problem: block_problem, jumps } = blockStructure(actions);
+            if (block_problem) {
+                log(this.app, 'ERROR', 'Routine',
+                    `"${routine.name}" has an If/Else/End out of place (${block_problem}) — not running`);
+                this._report(context, block_problem === 'empty_if'
+                    ? `"${routine.name}" has an If step with nothing to check, so it did not run`
+                    : `"${routine.name}" has an If, Else or End step out of place, so it did not run`);
+                return report;
+            }
 
             // The value is recorded beside the name because without it the
             // history of a parameterized routine reads "Cool To ?" for every
@@ -246,11 +305,49 @@ export class Routine {
             // failed" is not an answer when three lines launched at once.
             const Detached_ = [];
             let aborted_order = null;
-            for (const [index, action] of actions.entries()) {
-                // The step NUMBER a person sees in the editor, not
-                // execution_order, which has gaps. Stamped on the row so a
-                // handler several calls down can name it too.
-                action.step = index + 1;
+            // Stamped up front rather than as the loop reaches each row, because
+            // a block jump passes over rows the loop never visits and a step's
+            // number must not depend on which branch ran.
+            actions.forEach((action, i) => { action.step = i + 1; });
+
+            // An index loop, not for…of, because If / Else move it: a false If
+            // jumps to its Else or End, and reaching an Else means the Then half
+            // has finished and the rest of the block is passed over.
+            for (let index = 0; index < actions.length; index++) {
+                const action = actions[index];
+
+                // ── If / Else / End ───────────────────────────────────────────
+                // Answered before every skip check below: a marker has no target
+                // to be offline, and a HELD If holds its whole block — both
+                // branches — rather than being stepped over like one line.
+                if (action.action_type === BLOCK.END) continue;
+                if (action.action_type === BLOCK.ELSE) {
+                    index = jumps.get(index).end_at;
+                    continue;
+                }
+                if (action.action_type === BLOCK.IF) {
+                    const Jump = jumps.get(index);
+                    if (!isEnabled(action.enabled)) {
+                        index = Jump.end_at;
+                        continue;
+                    }
+                    const answer = await this._decideIf(action, context);
+                    if (answer === true) continue;
+                    if (answer === false) {
+                        index = Jump.else_at ?? Jump.end_at;
+                        continue;
+                    }
+                    // Could not tell. The If's own on_error says what that
+                    // means: carry on past the whole block, or stop here.
+                    if (action.on_error === 'abort') {
+                        aborted_order = action.execution_order;
+                        this._reportStep(context, action,
+                            'stopped the routine here (it is set to stop when it cannot check)');
+                        break;
+                    }
+                    index = Jump.end_at;
+                    continue;
+                }
 
                 // Held (disabled) actions are skipped but keep their slot/order —
                 // the user parked this step without deleting it. NOT reported:
@@ -408,7 +505,10 @@ export class Routine {
                 }
             }
 
-            const allSkipped = actions.length > 0 && actionsRun === 0;
+            // A block not taken is not a skip — an If that answered no did its
+            // job — so "nothing succeeded" is asked only of steps that were
+            // actually attempted.
+            const allSkipped = actionsSkipped > 0 && actionsRun === 0;
             const prefix = context.dry_run ? '[DRY RUN] ' : '';
             const suffix = actionsSkipped > 0 ? ` (${actionsSkipped} skipped)` : '';
             // Named, not counted: three lines launched at once and "1 failed"
@@ -423,6 +523,139 @@ export class Routine {
             return report;
         } finally {
             this._runningRoutines.delete(run_key);
+        }
+    }
+
+    // ========================================================================
+    // IF
+    // ========================================================================
+
+    /**
+     * Answer an If step: true, false, or null when it cannot tell.
+     *
+     * ★ Unknown is reported where it is DECIDED, here, because only here are
+     * the unreadable devices known by name. With someone looking it goes into
+     * the run report; with nobody looking it is a notice at the unreadable
+     * device's own importance (Notification.fireConditionUnknown).
+     *
+     * ★ A dry run evaluates for real. Reading a sensor sends nothing, and the
+     * branch a routine WOULD take is the most useful thing a dry run can say.
+     *
+     * @param {object} action  - the If row, with `conditions` attached
+     * @param {object} context
+     * @returns {Promise<boolean|null>}
+     */
+    async _decideIf(action, context) {
+        const Unknown_ = [];   // { cid, reason } — what could not be read, and why
+        let answer;
+
+        if (action.is_dangling) {
+            // A test's target was deleted (the cid sweep flags the If row).
+            // Nothing can be read from a record that is gone.
+            answer = null;
+            Unknown_.push({ cid: action.dangling_cid, reason: 'deleted' });
+        } else {
+            const Answers_ = [];
+            for (const condition of action.conditions || []) {
+                Answers_.push(await this._testCondition(condition, Unknown_));
+            }
+            answer = combineAnswers(Answers_, action.condition_match);
+        }
+
+        const said = answer === null ? 'could not tell' : answer ? 'yes' : 'no';
+        log(this.app, 'INFO', 'Routine',
+            `${context.dry_run ? '[DRY RUN] ' : ''}"${context.routine_name}" If at step ` +
+            `${action.step}: ${said}`);
+        if (answer !== null) return answer;
+
+        // Only the reads that could have changed the answer are named — by
+        // construction, since a known answer returned above.
+        // A deleted record has no name left to resolve — cidName would hand
+        // back the raw cid, and a name must never be a cid.
+        const names = [];
+        for (const U_ of Unknown_) {
+            const who = U_.name
+                ?? (U_.reason === 'deleted' ? 'a device it tests' : await this._nameOf(U_.cid));
+            names.push(`${who} ${_UNKNOWN_WORDS[U_.reason] ?? 'could not be read'}`);
+        }
+        const why  = [...new Set(names)].join(', ') || 'a test could not be read';
+        const then = action.on_error === 'abort' ? 'the routine stopped' : 'its block was skipped';
+        this._reportStep(context, action, `could not check — ${why}`);
+
+        if (!context.report?.watched && !context.dry_run) {
+            // As loud as the loudest device it could not read. Not awaited: the
+            // routine's next step should not wait on a mail server.
+            const responses = Unknown_
+                .map(U_ => this.app.DeviceService.getNode(nodeCidOf(U_.cid) ?? '') ?? null)
+                .filter(Boolean)
+                .map(node => resolveResponse(node));
+            this.app.Notification?.fireConditionUnknown(inheritResponse(responses), {
+                message:            `"${context.routine_name}" could not check its If step — ${why} — so ${then}.`,
+                source_device_name: [...new Set(names)].join(', '),
+            }).catch(error => log(this.app, 'ERROR', 'Routine',
+                `Could not announce an If that could not check: ${error.message}`));
+        }
+        return null;
+    }
+
+    /**
+     * One test of an If: true, false or null. Unknown reads are pushed onto
+     * `Unknown_` so the caller can name them.
+     *
+     * @param {object}   condition - routine_condition row
+     * @param {object[]} Unknown_
+     * @returns {Promise<boolean|null>}
+     */
+    async _testCondition(condition, Unknown_) {
+        const negate = condition.comparison_operator === 'ne';
+
+        switch (condition.test_kind) {
+            case 'attribute': {
+                // The fail-closed reader every predicate uses: offline, out of
+                // service and never reported are unknown, never a stale value.
+                const Answers_ = this.app.DeviceService
+                    .readConditionValues(condition.target_cid, condition.target_type)
+                    .map(reading => {
+                        if ('value' in reading) return matchesCondition(condition, reading.value);
+                        Unknown_.push({ cid: reading.cid, reason: reading.unknown });
+                        return null;
+                    });
+                return combineAnswers(Answers_, condition.member_match ?? 'every');
+            }
+
+            case 'online': {
+                // Reachability is never unknown: "offline" IS the answer.
+                const want_online = condition.internal_value !== 'offline';
+                const members = isGroupCid(condition.target_cid)
+                    ? (this.app.Group?.getGroup(condition.target_cid)?.members ?? [])
+                    : [condition.target_cid];
+                const Answers_ = members.map(cid =>
+                    this.app.DeviceService.isTargetAvailable(cid) === want_online);
+                const answer = combineAnswers(Answers_, condition.member_match ?? 'every');
+                return answer === null ? null : answer !== negate;
+            }
+
+            case 'mode': {
+                // The server always knows its own mode, so this is never unknown.
+                const active = await this.app.Mode?.getActiveMode();
+                return (active?.mode_cid === condition.target_cid) !== negate;
+            }
+
+            case 'subsystem': {
+                // Nor its own subsystems — the same answer the status pips show.
+                const Row_ = this.app.Health?.getStatus()
+                    .find(row => row.key === condition.subsystem_key);
+                if (!Row_) {
+                    Unknown_.push({ cid: null, name: condition.subsystem_key, reason: 'no_subsystem' });
+                    return null;
+                }
+                return (Row_.state === condition.internal_value) !== negate;
+            }
+
+            default:
+                log(this.app, 'WARN', 'Routine',
+                    `Unknown If test kind "${condition.test_kind}" — treating as could not tell`);
+                return null;
         }
     }
 

@@ -41,13 +41,13 @@ export function modeHandlers(app) {
             requireParams(params, ['mode_cid']);
             // The report rides back so the person who switched hears, on the
             // spot, what the mode's routines could not do.
-            const report = newRunReport();
+            const report = newRunReport({ watched: true });
             await app.Mode?.setActiveMode(params.mode_cid, { origin: ORIGIN.UI, report });
             return { mode_cid: params.mode_cid, run_report: report };
         },
 
         [COMMANDS.MODE_CLEAR]: async (_params, _user) => {
-            const report = newRunReport();
+            const report = newRunReport({ watched: true });
             await app.Mode?.clearActiveMode({ origin: ORIGIN.UI, report });
             return { run_report: report };
         },

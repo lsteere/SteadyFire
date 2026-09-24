@@ -39,9 +39,9 @@
 import { useState, useEffect } from 'react';
 import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { invalidInterlockReason } from '../../../shared/Interlock.js';
-import { COMPARISON_OPERATORS } from '../../../shared/Severity.js';
 import { compareLabels, serviceRows } from '../utils/labels.js';
 import BottomSheet  from './bottomSheet.jsx';
+import ConditionSheets from './conditionSheets.jsx';
 import SwipeRow     from './swipeRow.jsx';
 import { AddIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName } from './deviceComponents.jsx';
@@ -49,23 +49,11 @@ import { useT }     from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useUser }  from '../context/UserContext.js';
 
-// Which sheet of the add-a-rule walk is open. One at a time, in the order a
-// person says the rule out loud: don't DO THIS unless THAT reads THIS.
-//
-// A discrete attribute ends at VALUE — its rows carry the value, so one tap
-// says "Closed" and the operator is `eq` and never asked. A numeric one needs
-// the comparison spelled out first, which is why OPERATOR and NUMBER are two
-// steps and not one sheet: BottomSheet renders `children` INSTEAD of `options`
-// (`{children ?? visibleOptions.map(…)}`), so a sheet trying to be both shows
-// only the children — and children gated on an operator the hidden options
-// were supposed to set is a dead end that renders as an empty sheet.
-const STEP = { NONE: 0, GUARD: 1, DEVICE: 2, ATTR: 3, VALUE: 4, OPERATOR: 5, NUMBER: 6 };
-
-// Operators offered for a numeric condition, in the order a picklist reads
-// best. Sourced from the shared set so this cannot drift from what the server
-// accepts — the set is the authority, this is only the ordering.
-const NUMERIC_OPS = ['lt', 'lte', 'gt', 'gte', 'eq', 'ne', 'between', 'outside']
-    .filter(op => COMPARISON_OPERATORS.has(op));
+// Which part of the add-a-rule walk is open. GUARD is this card's own
+// question (what to block); CONDITION hands over to the shared ConditionSheets
+// walk, which asks the same device / reading / value questions a routine's If
+// step asks.
+const STEP = { NONE: 0, GUARD: 1, CONDITION: 2 };
 
 export default function InterlockSection({ service, devices, send, active }) {
     const { t }        = useT();
@@ -77,7 +65,6 @@ export default function InterlockSection({ service, devices, send, active }) {
     const [rules,   setRules]   = useState([]);
     const [step,    setStep]    = useState(STEP.NONE);
     const [draft,   setDraft]   = useState(null);
-    const [attrs,   setAttrs]   = useState([]);
     const [error,   setError]   = useState(null);
 
     const canConfigure = canRun(user, COMMANDS.INTERLOCK_SET);
@@ -103,14 +90,6 @@ export default function InterlockSection({ service, devices, send, active }) {
             .then(res => setActions(res.actions || []))
             .catch(() => setActions([]));
     }, [endpoint_cid, canConfigure]); // eslint-disable-line
-
-    async function loadAttrs(target_endpoint_cid) {
-        try {
-            const res = await send(COMMANDS.WATCH_GET_ENDPOINT_ATTRS,
-                { endpoint_cid: target_endpoint_cid });
-            setAttrs(res.attrs || []);
-        } catch { setAttrs([]); }
-    }
 
     // ---- Save / delete ------------------------------------------------------
     async function save(rule) {
@@ -172,21 +151,6 @@ export default function InterlockSection({ service, devices, send, active }) {
         // about to change. The server refuses it too.
         include:  s => s.has_watch_attrs && s.endpoint_cid !== endpoint_cid,
     }).sort(byDeviceName).map(deviceOrGroupOption);
-
-    const seen = new Set();
-    const attrOptions = attrs
-        .filter(a => { if (seen.has(a.attribute_cid)) return false; seen.add(a.attribute_cid); return true; })
-        .map(a => ({
-            value: a.attribute_cid,
-            label: a.cluster_name
-                ? `${formatPascalCase(a.cluster_name)} — ${formatPascalCase(a.attribute_name)}`
-                : formatPascalCase(a.attribute_name),
-        }));
-
-    const valueOptions = attrs
-        .filter(a => a.attribute_cid === draft?.target_cid && a.internal_value !== null)
-        .map(a => ({ value: a.internal_value, label: a.display_name || a.internal_value }));
-
 
     // ---- Rendering a saved rule as a sentence -------------------------------
     // A rule read back as columns is a rule nobody audits. The sentence is the
@@ -281,75 +245,31 @@ export default function InterlockSection({ service, devices, send, active }) {
                         command_name: picked.action_name,
                         attribute_id: picked.kind === 'attribute' ? picked.attribute_id : null,
                     });
-                    setStep(STEP.DEVICE);
+                    setStep(STEP.CONDITION);
                 }}
                 onClose={() => {}}
                 onCancel={() => setStep(STEP.NONE)} />
 
-            {/* 2 — whose state decides */}
-            <BottomSheet
-                open={step === STEP.DEVICE} title={t('interlock.pick_device')}
-                options={targetServices} searchable
-                onSelect={async v => { await loadAttrs(v); setStep(STEP.ATTR); }}
-                onClose={() => {}}
-                onCancel={() => setStep(STEP.NONE)} />
-
-            {/* 3 — which reading. The fork is decided HERE, from the attribute
-                just picked, rather than in the render of a single value sheet:
-                the category has to be read off the row that was chosen, and
-                choosing the next step is what that answer is for. */}
-            <BottomSheet
-                open={step === STEP.ATTR} title={t('interlock.pick_attr')}
-                options={attrOptions} searchable
-                onSelect={v => {
-                    setDraft(d => ({ ...d, target_cid: v }));
-                    const discrete = attrs.some(a => a.attribute_cid === v && a.internal_value !== null);
-                    setStep(discrete ? STEP.VALUE : STEP.OPERATOR);
+            {/* 2 — whose state decides, which reading, and what it must be:
+                the shared condition walk. A rule reads one service, never a
+                group, so the members question is not asked. */}
+            <ConditionSheets
+                open={step === STEP.CONDITION}
+                deviceOptions={targetServices}
+                send={send}
+                titles={{
+                    device: t('interlock.pick_device'),
+                    attr:   t('interlock.pick_attr'),
+                    value:  t('interlock.pick_value'),
                 }}
-                onClose={() => {}}
+                onDone={condition => save({
+                    ...draft,
+                    target_cid:          condition.target_cid,
+                    comparison_operator: condition.comparison_operator,
+                    internal_value:      condition.internal_value,
+                    threshold_value:     condition.threshold_value,
+                })}
                 onCancel={() => setStep(STEP.NONE)} />
-
-            {/* 4a — a discrete attribute is one tap. The row carries the value,
-                so the operator is `eq` and is never asked. */}
-            <BottomSheet
-                open={step === STEP.VALUE} title={t('interlock.pick_value')}
-                options={valueOptions}
-                onSelect={v => save({ ...draft, comparison_operator: 'eq', internal_value: v })}
-                onClose={() => {}}
-                onCancel={() => setStep(STEP.NONE)} />
-
-            {/* 4b — a numeric attribute: the comparison, then the number. */}
-            <BottomSheet
-                open={step === STEP.OPERATOR} title={t('interlock.pick_operator')}
-                options={NUMERIC_OPS.map(op => ({ value: op, label: t(`interlock.op_${op}`) }))}
-                onSelect={op => { setDraft(d => ({ ...d, comparison_operator: op })); setStep(STEP.NUMBER); }}
-                onClose={() => {}}
-                onCancel={() => setStep(STEP.NONE)} />
-
-            <BottomSheet
-                open={step === STEP.NUMBER} title={t('interlock.pick_value')}
-                onClose={() => {}}
-                onCancel={() => setStep(STEP.NONE)}>
-                <div className="drawer-item drawer-item--spread">
-                    <input className="input" type="number" inputMode="decimal"
-                           placeholder={t('interlock.value_placeholder')}
-                           value={draft?.internal_value ?? ''}
-                           onChange={e => setDraft(d => ({ ...d, internal_value: e.target.value }))} />
-                    {(draft?.comparison_operator === 'between' || draft?.comparison_operator === 'outside') && (
-                        <input className="input" type="number" inputMode="decimal"
-                               placeholder={t('interlock.value_placeholder_upper')}
-                               value={draft?.threshold_value ?? ''}
-                               onChange={e => setDraft(d => ({ ...d, threshold_value: e.target.value }))} />
-                    )}
-                    <button className="btn btn-secondary font-sm shrink-0 py-xs px-md"
-                            disabled={!draft?.internal_value
-                                || ((draft.comparison_operator === 'between'
-                                  || draft.comparison_operator === 'outside') && !draft.threshold_value)}
-                            onClick={() => save(draft)}>
-                        {t('common.save')}
-                    </button>
-                </div>
-            </BottomSheet>
 
         </>
     );

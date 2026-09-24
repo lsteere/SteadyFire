@@ -29,7 +29,7 @@ import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.
 import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY,
          askableCommandsOn, askableClusters } from '../utils/behavior.js';
 import { commandLabel, paramValueLabel, argApplies, isArgShown, argName, argToDisplay, argUnit, COMPOSED_ARG_INPUT_TYPES } from '../utils/args.js';
-import { deviceNameFromCid, qualifyLabel, serviceRows } from '../utils/labels.js';
+import { deviceNameFromCid, qualifyLabel, serviceRows, subsystemName } from '../utils/labels.js';
 import { newKey, canRunInParallel } from '../utils/helpers.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -40,6 +40,9 @@ import IconPicker     from '../parts/iconPicker.jsx';
 import ScheduleAllowPicker from '../parts/scheduleAllowPicker.jsx';
 import MessageInput   from '../parts/messageInput.jsx';
 import BottomSheet from '../parts/bottomSheet.jsx';
+import ConditionSheets from '../parts/conditionSheets.jsx';
+import { BLOCK, isBlockMarker, blockStructure, invalidBlocksReason, TEST_KIND } from '../../../shared/RoutineBlocks.js';
+import { SUBSYSTEMS, SUBSYSTEM_STATES } from '../../../shared/Subsystems.js';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import DisabledBanner  from '../parts/disabledBanner.jsx';
 import ReasonLine     from '../parts/reasonLine.jsx';
@@ -73,12 +76,70 @@ const ACTION_TYPE_LABEL_KEYS = {
     // 'set_mode'); the "Clear active mode" sentinel row forks to clear_mode at save.
     set_mode:          'routineedit.type_set_mode',
     clear_mode:        'routineedit.type_set_mode',
+    // The block markers (migration 3007). Else and End are never PICKED — an
+    // If brings its End with it, and its form offers the Else.
+    [BLOCK.IF]:        'routineedit.type_if',
+    [BLOCK.ELSE]:      'routineedit.type_else',
+    [BLOCK.END]:       'routineedit.type_end',
 };
 
 // Types shown in the action type picker. "Send a Message" was retired — App
 const ACTION_TYPE_OPTIONS = [
-    'command', 'delay', 'run_routine', 'notify', 'set_mode',
+    'command', 'delay', 'run_routine', 'notify', 'set_mode', BLOCK.IF,
 ];
+
+/**
+ * How deep in If blocks each step sits — the indent the list draws. An If,
+ * its Else and its End sit at the block's own depth; the steps between them
+ * one deeper.
+ */
+function blockDepths(actions) {
+    let depth = 0;
+    return (actions || []).map(a => {
+        if (a.action_type === BLOCK.IF)   return depth++;
+        if (a.action_type === BLOCK.END)  return Math.max(0, --depth);
+        if (a.action_type === BLOCK.ELSE) return Math.max(0, depth - 1);
+        return depth;
+    });
+}
+
+// The indent per depth, from the spacing scale. Capped: past three levels the
+// row would run out of width before it ran out of meaning.
+const DEPTH_INDENT = ['', 'pl-md', 'pl-xl', 'pl-xl'];
+
+/**
+ * One If test as a sentence: "Front Door — Contact State is Closed",
+ * "Mode is Away", "Voice is Up".
+ */
+function conditionSentence(c, { groups, modes, labelFor, devices }, t) {
+    const op = t(`interlock.op_${c.comparison_operator ?? 'eq'}`);
+    const who = () => {
+        const base = (c.target_cid || '').split(':')[0];
+        if (isGroupCid(base)) return (groups || []).find(g => g.cluster_group_cid === base)?.name ?? base;
+        const parsed = labelFor?.(c.target_cid);
+        return qualifyLabel(parsed?.label || deviceNameFromCid(c.target_cid, devices), parsed?.location);
+    };
+    const members = c.member_match ? ` (${t(`condition.members_${c.member_match}`)})` : '';
+
+    switch (c.test_kind) {
+        case TEST_KIND.ATTRIBUTE: {
+            const value = c.threshold_value != null && c.threshold_value !== ''
+                ? `${c.internal_value}–${c.threshold_value}` : c.internal_value;
+            const reading = c.attribute_name ? ` ${formatPascalCase(c.attribute_name)}` : '';
+            return `${who()}${reading} ${op} ${value}${members}`;
+        }
+        case TEST_KIND.ONLINE:
+            return `${who()} ${t(c.internal_value === 'offline' ? 'condition.is_offline' : 'condition.is_online')}${members}`;
+        case TEST_KIND.MODE: {
+            const mode = (modes || []).find(m => m.mode_cid === c.target_cid)?.name ?? '?';
+            return `${t('condition.mode')} ${op} ${mode}`;
+        }
+        case TEST_KIND.SUBSYSTEM:
+            return `${subsystemName(c.subsystem_key, t)} ${op} ${t(`serverconfig.state_${c.internal_value}`)}`;
+        default:
+            return '?';
+    }
+}
 
 // ⚠ THE CHANNEL LIST AND ITS RULES LIVE IN shared/Notify.js, not here. The
 // executor reads the same ones, so what the form OFFERS and what the server
@@ -88,6 +149,21 @@ const ACTION_TYPE_OPTIONS = [
 // Sentinel mode-picker value: deactivate the current mode with no replacement
 // (stored as a clear_mode action rather than set_mode).
 const CLEAR_MODE = '__clear_mode__';
+
+// The columns one If test is saved with — everything else on the row (the
+// reading's display name, the keys it was loaded under) is for showing.
+function testFields(c) {
+    return {
+        test_kind:           c.test_kind,
+        target_cid:          c.target_cid ?? null,
+        target_type:         c.target_type ?? null,
+        subsystem_key:       c.subsystem_key ?? null,
+        comparison_operator: c.comparison_operator ?? 'eq',
+        internal_value:      c.internal_value ?? null,
+        threshold_value:     c.threshold_value ?? null,
+        member_match:        c.member_match ?? null,
+    };
+}
 
 function tryParse(json) {
     if (!json) return {};
@@ -232,6 +308,14 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
         }
         case 'clear_mode':
             return t('routineedit.summary_clear_mode');
+        case BLOCK.IF: {
+            const tests = (action.conditions || [])
+                .map(c => conditionSentence(c, { groups, modes, labelFor, devices }, t));
+            return t(action.condition_match === 'any' ? 'routineedit.summary_if_any' : 'routineedit.summary_if_all',
+                     { tests: tests.join(' · ') || '?' });
+        }
+        case BLOCK.ELSE: return t('routineedit.summary_else');
+        case BLOCK.END:  return '';
         default: return action.action_type ?? t('routineedit.unknown_action');
     }
 }
@@ -301,6 +385,24 @@ export default function RoutineEditPage({
         return out.sort(byDeviceName);
     })();
 
+    // What an If can test. A READING needs a service with watchable
+    // attributes — the same filter the watch editor's sources use, since a
+    // test reads exactly the way a watch source does. REACHABILITY is asked of
+    // any service at all. Every group is offered to both; a group's test asks
+    // whether every member or any one must pass.
+    const ifGroupRows = (groups || []).map(g => ({
+        is_group: true, cluster_group_cid: g.cluster_group_cid, name: g.name,
+        image_key: groupImageByCid.get(g.cluster_group_cid) ?? null,
+    }));
+    const ifReadOptions = [
+        ...serviceRows(devices, { label: labelService, imageKey: serviceImageKey, include: s => s.has_watch_attrs }),
+        ...ifGroupRows,
+    ].sort(byDeviceName).map(deviceOrGroupOption);
+    const ifReachOptions = [
+        ...serviceRows(devices, { label: labelService, imageKey: serviceImageKey }),
+        ...ifGroupRows,
+    ].sort(byDeviceName).map(deviceOrGroupOption);
+
     // ── Editor state ─────────────────────────────────────────────────────────
     const [editAuto,    setEditAuto]    = useState(isNew ? auto : null);
     const [editActions, setEditActions] = useState([]);
@@ -345,6 +447,11 @@ export default function RoutineEditPage({
     const [routineSheetOpen,     setRoutineSheetOpen]     = useState(false);
     const [onErrorSheetOpen,         setOnErrorSheetOpen]         = useState(false);
     const [modeSheetOpen,            setModeSheetOpen]            = useState(false);
+    // The If form's test walk: which sheet is up, and the test being built.
+    // Device readings hand over to the shared ConditionSheets ('attribute').
+    const [testSheet,  setTestSheet]  = useState(null);
+    const [testDraft,  setTestDraft]  = useState({});
+    const [matchSheetOpen, setMatchSheetOpen] = useState(false);
 
     // ── Picker / command state ───────────────────────────────────────────────
     const [pickerNodeCid,    setPickerNodeCid]    = useState('');
@@ -401,6 +508,10 @@ export default function RoutineEditPage({
             const arr = [...editActions];
             const [item] = arr.splice(from, 1);
             arr.splice(to, 0, item);
+            // A drop that would put an End above its If, or an Else outside
+            // one, is refused rather than saved — the row springs back, and the
+            // blocks keep meaning what the user built.
+            if (blockStructure(arr).problem) return;
             setEditActions(arr.map((a, i) => ({ ...a, execution_order: i + 1 })));
         }
     );
@@ -440,6 +551,10 @@ export default function RoutineEditPage({
             on_error:             a.on_error             ?? 'continue',
             enabled:              enabledFlag(a.enabled),
             is_parallel:          a.is_parallel ? 1 : 0,
+            ...(a.action_type === BLOCK.IF ? {
+                condition_match: a.condition_match === 'any' ? 'any' : 'all',
+                conditions:      (a.conditions || []).map(testFields),
+            } : {}),
         }));
         try {
             let cid = auto.routine_cid;
@@ -493,6 +608,8 @@ export default function RoutineEditPage({
             a.action_type, a.target_cid ?? null, a.command ?? null, a.params ?? null,
             a.delay_ms ?? null, a.repeat_ms ?? null, a.target_routine_cid ?? null, a.on_error ?? 'continue',
             enabledFlag(a.enabled), a.is_parallel ? 1 : 0,
+            a.action_type === BLOCK.IF ? (a.condition_match ?? 'all') : null,
+            a.action_type === BLOCK.IF ? (a.conditions || []).map(testFields) : null,
         ]));
     }
 
@@ -646,7 +763,17 @@ export default function RoutineEditPage({
     // ── Delete action ─────────────────────────────────────────────────────────
 
     function deleteAction(index) {
-        const remaining = editActions.filter((_, i) => i !== index)
+        // An If goes with its Else and End, and the steps inside STAY — they
+        // become ordinary steps. An Else can only be deleted once its branch is
+        // empty (the row offers nothing otherwise), so nothing moves silently
+        // from "otherwise" to "always".
+        const gone = new Set([index]);
+        if (editActions[index]?.action_type === BLOCK.IF) {
+            const Jump = blockStructure(editActions).jumps.get(index);
+            if (Jump?.else_at !== undefined) gone.add(Jump.else_at);
+            if (Jump) gone.add(Jump.end_at);
+        }
+        const remaining = editActions.filter((_, i) => !gone.has(i))
             .map((a, i) => ({ ...a, execution_order: i + 1 }));
         setEditActions(remaining);
         setPendingDeleteIdx(null);
@@ -688,6 +815,10 @@ export default function RoutineEditPage({
             message:              '',    // the sentence — this step's own, not the routine's
             audience:             [],    // email only: ['all'] | ['role:x','user:y']
             annunciator_cid:      '',    // speaker channels only — NEVER action.target_cid
+            // ── If ──
+            conditions:           [],    // the tests, in order
+            condition_match:      'all', // 'all' | 'any'
+            has_else:             false, // the block carries an Else
             // Play args (Sound, Volume, Repeat, Duration) are NOT declared here:
             // they arrive from the annunciator's own schema and ride on the draft
             // under their PascalCase names, which is what keeps each a leaf.
@@ -729,6 +860,12 @@ export default function RoutineEditPage({
             is_parallel:           a.is_parallel ? 1 : 0,
         };
         const p = tryParse(a.params);
+
+        if (a.action_type === BLOCK.IF) {
+            draft.conditions      = (a.conditions || []).map(c => ({ ...c }));
+            draft.condition_match = a.condition_match === 'any' ? 'any' : 'all';
+            draft.has_else        = blockStructure(editActions).jumps.get(index)?.else_at !== undefined;
+        }
 
         setActionForm({ mode: 'edit', index, draft, dirty: false });
         setActionsList([]); setArgSchema(null); setArgValues({});
@@ -1333,6 +1470,11 @@ export default function RoutineEditPage({
                 action.params = JSON.stringify(p);
                 break;
             }
+            case BLOCK.IF:
+                action.conditions      = draft.conditions || [];
+                action.condition_match = draft.condition_match === 'any' ? 'any' : 'all';
+                action.is_parallel     = 0;
+                break;
             case 'set_mode':
                 // "Clear active mode" sentinel forks to the clear_mode action type
                 // (no target); any real mode is the action's target_cid, the same
@@ -1355,7 +1497,9 @@ export default function RoutineEditPage({
         }
 
         let newActions;
-        if (mode === 'add') {
+        if (draft.action_type === BLOCK.IF) {
+            newActions = placeIfBlock(action, draft, mode, index);
+        } else if (mode === 'add') {
             newActions = [...editActions, { ...action, _key: nextActionKey() }];
         } else {
             newActions = editActions.map((a, i) => i === index ? { ...action, _key: a._key } : a);
@@ -1363,6 +1507,35 @@ export default function RoutineEditPage({
         setEditActions(newActions);
         setActionForm(null);
         return newActions;
+    }
+
+    // An If never stands alone. Added, it arrives with its End (and an Else
+    // when asked for); edited, its Else is added or removed to match the form.
+    // Removing one is only offered while its branch is empty.
+    function marker(type) {
+        return { action_type: type, on_error: 'continue', enabled: 1, is_parallel: 0,
+                 is_dangling: 0, target_cid: null, _key: nextActionKey() };
+    }
+    function placeIfBlock(action, draft, mode, index) {
+        let list;
+        if (mode === 'add') {
+            list = [...editActions, { ...action, enabled: 1, _key: nextActionKey() },
+                    ...(draft.has_else ? [marker(BLOCK.ELSE)] : []), marker(BLOCK.END)];
+        } else {
+            const old = editActions[index];
+            list = editActions.map((a, i) => i === index
+                ? { ...action, enabled: old.enabled, is_dangling: old.is_dangling, dangling_cid: old.dangling_cid, _key: old._key }
+                : a);
+            const Jump = blockStructure(list).jumps.get(index);
+            if (Jump) {
+                if (draft.has_else && Jump.else_at === undefined) {
+                    list.splice(Jump.end_at, 0, marker(BLOCK.ELSE));
+                } else if (!draft.has_else && Jump.else_at !== undefined && Jump.end_at === Jump.else_at + 1) {
+                    list.splice(Jump.else_at, 1);
+                }
+            }
+        }
+        return list.map((a, i) => ({ ...a, execution_order: i + 1 }));
     }
 
     // ── Render: arg inputs ────────────────────────────────────────────────────
@@ -1609,11 +1782,76 @@ export default function RoutineEditPage({
 
     // ── Render: action type-specific fields ───────────────────────────────────
 
+    // ── If ─────────────────────────────────────────────────────────────────
+    // An If is its tests, whether all or any of them must hold, and whether
+    // the block has an Else. What it does when it cannot tell is the ordinary
+    // "if this fails" field below, worded for an If.
+    function renderIfFields(draft) {
+        const index   = actionForm.mode === 'edit' ? actionForm.index : null;
+        const Jump    = index != null ? blockStructure(editActions).jumps.get(index) : null;
+        // An Else with steps under it cannot be switched off here: those steps
+        // would have to go somewhere, and every answer to where changes what
+        // they mean. Move or delete them first.
+        const elseLocked = !!Jump && Jump.else_at !== undefined && Jump.end_at > Jump.else_at + 1;
+        const conditions = draft.conditions || [];
+        return (
+            <>
+                <div className="field">
+                    <label className="dim">{t('routineedit.if_match')}</label>
+                    <button className="sheet-trigger" onClick={() => setMatchSheetOpen(true)}>
+                        <span>{t(draft.condition_match === 'any' ? 'routineedit.if_match_any' : 'routineedit.if_match_all')}</span>
+                        <span className="sheet-trigger-arrow">▾</span>
+                    </button>
+                </div>
+
+                <div className="drawer-item drawer-item--spread">
+                    <span className="dim">{t('routineedit.if_tests')}</span>
+                    <button className="btn btn-icon btn-icon--small" title={t('routineedit.if_add_test')}
+                            onClick={() => { setTestDraft({}); setTestSheet('kind'); }}>
+                        <AddIcon />
+                    </button>
+                </div>
+                {conditions.length === 0 && <p className="detail-empty">{t('routineedit.if_no_tests')}</p>}
+                {conditions.map((c, i) => (
+                    <SwipeRow key={`test-${i}`} className="item-row item-row--compact" undo={false}
+                              onDelete={() => updateDraft('conditions', conditions.filter((_, j) => j !== i))}>
+                        <div className="item-header">
+                            <span className="font-md">
+                                {conditionSentence(c, { groups, modes, labelFor: fromCid, devices }, t)}
+                            </span>
+                        </div>
+                    </SwipeRow>
+                ))}
+
+                <label className="drawer-item drawer-item--spread">
+                    <span className="dim">{t('routineedit.if_has_else')}</span>
+                    <span className="toggle-switch">
+                        <input type="checkbox" checked={!!draft.has_else} disabled={elseLocked}
+                            onChange={e => updateDraft('has_else', e.target.checked)} />
+                        <span className="toggle-slider" />
+                    </span>
+                </label>
+                {elseLocked && (
+                    <div className="drawer-item"><span className="dim font-sm">{t('routineedit.if_else_locked')}</span></div>
+                )}
+            </>
+        );
+    }
+
+    // A test finished in any of the walks below joins the If being edited.
+    function addTest(test) {
+        setTestSheet(null);
+        setTestDraft({});
+        updateDraft('conditions', [...(actionForm?.draft?.conditions || []), test]);
+    }
+
     function renderActionFields() {
         if (!actionForm) return null;
         const { draft } = actionForm;
 
         switch (draft.action_type) {
+            case BLOCK.IF:
+                return renderIfFields(draft);
             case 'command':
             case 'write_attribute':
                 return renderActionPicker();
@@ -1916,6 +2154,9 @@ export default function RoutineEditPage({
             }) === null;
         }
         if (draft.action_type === 'set_mode') canSave = draft.ask_mode || !!draft.mode_cid;
+        // An If with nothing to test would have to answer something — and every
+        // answer it could give would be a guess.
+        if (draft.action_type === BLOCK.IF) canSave = isDirty && (draft.conditions || []).length > 0;
 
         return (
             <div className="editor-form">
@@ -1981,9 +2222,11 @@ export default function RoutineEditPage({
                     is how a debugging session gets spent a year from now. */}
                 {draft.action_type && draft.action_type !== 'delay' && !draft.is_parallel && (
                     <div className="field">
-                        <label className="dim">{t('routineedit.if_fails')}</label>
+                        <label className="dim">{t(draft.action_type === BLOCK.IF ? 'routineedit.if_unknown' : 'routineedit.if_fails')}</label>
                         <button className="sheet-trigger" onClick={() => setOnErrorSheetOpen(true)}>
-                            <span>{draft.on_error === 'abort' ? t('routineedit.stop_routine') : t('routineedit.continue_next')}</span>
+                            <span>{draft.on_error === 'abort'
+                                ? t('routineedit.stop_routine')
+                                : t(draft.action_type === BLOCK.IF ? 'routineedit.if_skip_block' : 'routineedit.continue_next')}</span>
                             <span className="sheet-trigger-arrow">▾</span>
                         </button>
                     </div>
@@ -1996,6 +2239,13 @@ export default function RoutineEditPage({
             </div>
         );
     }
+
+    // ── Blocks ────────────────────────────────────────────────────────────────
+    // How deep each step sits, where each If and Else jumps, and — when the
+    // list cannot run — why, in the same words the server refuses a save with.
+    const depths        = blockDepths(editActions);
+    const blockJumps    = blockStructure(editActions).jumps;
+    const blocksProblem = invalidBlocksReason(editActions);
 
     // ── Dirty tracking + unsaved-changes guard ────────────────────────────────
 
@@ -2033,7 +2283,7 @@ export default function RoutineEditPage({
             actions={<>
                 {auto?.routine_cid && <FavoriteButton cid={auto.routine_cid} favorites={favorites} onToggle={onToggleFavorite} />}
                 <button className="btn btn-icon" title={t('common.save')}
-                    onClick={saveEditor} disabled={!isDirty}>
+                    onClick={saveEditor} disabled={!isDirty || !!blocksProblem}>
                     <SaveIcon />
                 </button>
             </>}
@@ -2116,25 +2366,41 @@ export default function RoutineEditPage({
                                     <p className="detail-empty">{t('routineedit.no_actions')}</p>
                                 )}
 
+                                {blocksProblem && <p className="detail-empty">{blocksProblem}</p>}
+
                                 {editActions.map((action, index) => {
                                     const isEditing  = actionForm?.mode === 'edit' && actionForm.index === index;
                                     const isClosingA = closingActionIndex === index;
                                     const drawerOpen = isEditing && !isClosingA;
                                     const showForm   = isEditing || isClosingA;
 
+                                    // An Else or End is structure, not a step:
+                                    // no form, no hold. An End goes with its If;
+                                    // an Else may go once nothing sits under it.
+                                    const isShape    = action.action_type === BLOCK.ELSE || action.action_type === BLOCK.END;
+                                    const elseEmpty  = action.action_type === BLOCK.ELSE
+                                        && blockJumps.get(index)?.end_at === index + 1;
+                                    const canDelete  = action.action_type === BLOCK.END ? false
+                                                     : action.action_type === BLOCK.ELSE ? elseEmpty : true;
+
                                     return (
                                         <div key={action._key ?? index}>
-                                            <div data-action-row={index} style={getActionRowStyle(index)}>
-                                                <SwipeRow className={`item-row${action.is_dangling ? ` ${styles.actionBroken}` : ''}`}
+                                            <div data-action-row={index} style={getActionRowStyle(index)}
+                                                 className={DEPTH_INDENT[Math.min(depths[index] ?? 0, DEPTH_INDENT.length - 1)]}>
+                                                {/* --compact: the list's own gap already separates
+                                                    steps, and the full row padding on top of it left
+                                                    a lake between them. */}
+                                                <SwipeRow className={`item-row item-row--compact${action.is_dangling ? ` ${styles.actionBroken}` : ''}`}
                                                     disabled={!!actionForm}
-                                                    onDelete={() => setPendingDeleteIdx(index)}
+                                                    onDelete={canDelete ? () => setPendingDeleteIdx(index) : undefined}
                                                     undo={false}
-                                                    onDisable={isEnabled(action.enabled) ? () => setActionEnabled(index, false) : undefined}
-                                                    onEnable={!isEnabled(action.enabled) ? () => setActionEnabled(index, true)  : undefined}
-                                                    open={!isEnabled(action.enabled)}>
+                                                    onDisable={!isShape && isEnabled(action.enabled) ? () => setActionEnabled(index, false) : undefined}
+                                                    onEnable={!isShape && !isEnabled(action.enabled) ? () => setActionEnabled(index, true)  : undefined}
+                                                    open={!isShape && !isEnabled(action.enabled)}>
                                                     <div className="item-header">
-                                                        <span className="font-md flex-1 pointer"
+                                                        <span className={`font-md flex-1${isShape ? '' : ' pointer'}`}
                                                             onClick={() => {
+                                                                if (isShape) return;
                                                                 if (isEditing) { setClosingActionIndex(index); }
                                                                 else if (!actionForm) { setClosingActionIndex(null); openEditActionForm(index); }
                                                             }}>
@@ -2147,7 +2413,8 @@ export default function RoutineEditPage({
                                                     <div className="pl-xs">
                                                         {action.is_dangling
                                                             ? <span className={styles.broken}>{t('common.broken_missing', { refs: action.dangling_cid || t('common.unknown_ref') })}</span>
-                                                            : <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid, audienceOptions, settings }, t)}</span>
+                                                            : action.action_type !== BLOCK.END && action.action_type !== BLOCK.ELSE
+                                                                && <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid, audienceOptions, settings }, t)}</span>
                                                         }
                                                         {action.on_error === 'abort' && !action.is_parallel && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
                                                         {/* Structural, not color-coded — the badge says
@@ -2471,12 +2738,137 @@ export default function RoutineEditPage({
             />
             <BottomSheet
                 open={onErrorSheetOpen}
-                title={t('routineedit.if_fails_title')}
-                options={[{ value: 'continue', label: t('routineedit.continue_next') }, { value: 'abort', label: t('routineedit.stop_routine') }]}
+                title={t(actionForm?.draft?.action_type === BLOCK.IF ? 'routineedit.if_unknown_title' : 'routineedit.if_fails_title')}
+                options={[
+                    { value: 'continue', label: t(actionForm?.draft?.action_type === BLOCK.IF ? 'routineedit.if_skip_block' : 'routineedit.continue_next') },
+                    { value: 'abort',    label: t('routineedit.stop_routine') },
+                ]}
                 value={actionForm?.draft?.on_error || 'continue'}
                 onSelect={v => updateDraft('on_error', v)}
                 onClose={() => setOnErrorSheetOpen(false)}
             />
+            {/* ── If: the test walks ─────────────────────────────────────
+                Every sheet in a chain dismisses through onCancel — see
+                conditionSheets.jsx for why onClose must not clear the walk. */}
+            <BottomSheet
+                open={matchSheetOpen}
+                title={t('routineedit.if_match')}
+                options={[
+                    { value: 'all', label: t('routineedit.if_match_all') },
+                    { value: 'any', label: t('routineedit.if_match_any') },
+                ]}
+                value={actionForm?.draft?.condition_match || 'all'}
+                onSelect={v => updateDraft('condition_match', v)}
+                onClose={() => setMatchSheetOpen(false)}
+            />
+            <BottomSheet
+                open={testSheet === 'kind'}
+                title={t('routineedit.if_test_kind')}
+                options={[
+                    { value: TEST_KIND.ATTRIBUTE, label: t('routineedit.test_attribute') },
+                    { value: TEST_KIND.ONLINE,    label: t('routineedit.test_online') },
+                    { value: TEST_KIND.MODE,      label: t('routineedit.test_mode') },
+                    { value: TEST_KIND.SUBSYSTEM, label: t('routineedit.test_subsystem') },
+                ]}
+                onSelect={v => setTestSheet(v)}
+                onClose={() => {}} onCancel={() => setTestSheet(null)}
+            />
+            <ConditionSheets
+                open={testSheet === TEST_KIND.ATTRIBUTE}
+                deviceOptions={ifReadOptions}
+                send={send}
+                allowMembers
+                titles={{
+                    device: t('routineedit.test_which_device'),
+                    attr:   t('routineedit.test_which_reading'),
+                    value:  t('routineedit.test_which_value'),
+                }}
+                onDone={c => addTest({ test_kind: TEST_KIND.ATTRIBUTE, ...c })}
+                onCancel={() => setTestSheet(null)}
+            />
+            <BottomSheet
+                open={testSheet === TEST_KIND.ONLINE}
+                title={t('routineedit.test_which_device')}
+                options={ifReachOptions} searchable
+                onSelect={v => {
+                    setTestDraft({ test_kind: TEST_KIND.ONLINE, target_cid: v,
+                                   target_type: isGroupCid(v) ? 'group' : 'endpoint', comparison_operator: 'eq' });
+                    setTestSheet('online_state');
+                }}
+                onClose={() => {}} onCancel={() => setTestSheet(null)}
+            />
+            <BottomSheet
+                open={testSheet === 'online_state'}
+                title={t('routineedit.test_online')}
+                options={[
+                    { value: 'online',  label: t('condition.is_online') },
+                    { value: 'offline', label: t('condition.is_offline') },
+                ]}
+                onSelect={v => {
+                    const test = { ...testDraft, internal_value: v };
+                    if (test.target_type === 'group') { setTestDraft(test); setTestSheet('online_members'); }
+                    else addTest(test);
+                }}
+                onClose={() => {}} onCancel={() => setTestSheet(null)}
+            />
+            <BottomSheet
+                open={testSheet === 'online_members'}
+                title={t('condition.members_title')}
+                options={[
+                    { value: 'every', label: t('condition.members_every') },
+                    { value: 'any',   label: t('condition.members_any') },
+                ]}
+                onSelect={v => addTest({ ...testDraft, member_match: v })}
+                onClose={() => {}} onCancel={() => setTestSheet(null)}
+            />
+            <BottomSheet
+                open={testSheet === TEST_KIND.MODE}
+                title={t('routineedit.test_mode')}
+                options={modes.map(m => ({ value: m.mode_cid, label: m.name, icon: <ModeGlyph mode={m} /> }))}
+                onSelect={v => {
+                    setTestDraft({ test_kind: TEST_KIND.MODE, target_cid: v, target_type: 'mode' });
+                    setTestSheet('mode_op');
+                }}
+                onClose={() => {}} onCancel={() => setTestSheet(null)}
+            />
+            <BottomSheet
+                open={testSheet === 'mode_op'}
+                title={t('routineedit.test_mode')}
+                options={[
+                    { value: 'eq', label: t('interlock.op_eq') },
+                    { value: 'ne', label: t('interlock.op_ne') },
+                ]}
+                onSelect={v => addTest({ ...testDraft, comparison_operator: v })}
+                onClose={() => {}} onCancel={() => setTestSheet(null)}
+            />
+            <BottomSheet
+                open={testSheet === TEST_KIND.SUBSYSTEM}
+                title={t('routineedit.test_subsystem')}
+                options={SUBSYSTEMS.map(({ key }) => ({ value: key, label: subsystemName(key, t) }))}
+                onSelect={v => {
+                    setTestDraft({ test_kind: TEST_KIND.SUBSYSTEM, subsystem_key: v });
+                    setTestSheet('subsystem_op');
+                }}
+                onClose={() => {}} onCancel={() => setTestSheet(null)}
+            />
+            <BottomSheet
+                open={testSheet === 'subsystem_op'}
+                title={t('routineedit.test_subsystem')}
+                options={[
+                    { value: 'eq', label: t('interlock.op_eq') },
+                    { value: 'ne', label: t('interlock.op_ne') },
+                ]}
+                onSelect={v => { setTestDraft(d => ({ ...d, comparison_operator: v })); setTestSheet('subsystem_state'); }}
+                onClose={() => {}} onCancel={() => setTestSheet(null)}
+            />
+            <BottomSheet
+                open={testSheet === 'subsystem_state'}
+                title={t('routineedit.test_subsystem')}
+                options={SUBSYSTEM_STATES.map(state => ({ value: state, label: t(`serverconfig.state_${state}`) }))}
+                onSelect={v => addTest({ ...testDraft, internal_value: v })}
+                onClose={() => {}} onCancel={() => setTestSheet(null)}
+            />
+
             <BottomSheet
                 open={modeSheetOpen}
                 title={t('routineedit.mode')}

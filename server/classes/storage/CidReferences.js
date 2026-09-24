@@ -472,6 +472,23 @@ export const CID_REFERENCES = Object.freeze([
       flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'action aimed at something removed' },
 
+    // What a routine's If step TESTS (migration 3007). `flag`, never `delete`:
+    // dropping a test when its sensor is removed would silently change what the
+    // If decides — "all doors closed" quietly becoming "the other doors closed".
+    // The flag lands on the If row itself, so the routine reports as broken and
+    // the engine treats that If as unable to tell.
+    //
+    // ★ READS, so it is a 'watches' edge on the sensor's own page, beside the
+    // interlocks. A subsystem test stores its key in subsystem_key, not here —
+    // a subsystem is not a record that can be deleted.
+    { table: 'routine_condition', column: 'target_cid',
+      keys: ['routine_cid', 'execution_order'],
+      policy: 'flag', accepts: ['endpoint', 'group', 'mode'],
+      on_remap: 'block',
+      used_by: { lens: 'watches', kind: 'routine_condition', owner: 'routine_cid' },
+      flag_table: 'routine_action', flag_column: 'is_dangling', broken_column: 'dangling_cid',
+      note: 'routine If testing something removed' },
+
     { table: 'routine_action', column: 'target_routine_cid',
       keys: ['routine_cid', 'execution_order'],
       policy: 'flag', accepts: ['routine'],
@@ -555,6 +572,8 @@ export const CID_REFERENCES = Object.freeze([
     { table: 'routine_action', column: 'dangling_cid',
       policy: 'keep', used_by: false, note: 'records WHAT broke — deliberately outlives its target' },
     { table: 'routine_action', column: 'routine_cid',
+      policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
+    { table: 'routine_condition', column: 'routine_cid',
       policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
     { table: 'watch',          column: 'dangling_cid',
       policy: 'keep', used_by: false, note: 'records WHAT broke — deliberately outlives its target' },

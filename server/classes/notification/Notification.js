@@ -39,7 +39,7 @@ import { isSoundFile, soundLabel, soundLoops } from '../../../shared/Audio.js';
 import { log, buildCid, scrubCids, nameList } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { EVENTS, EVENT_TYPE, DEFAULT_EVENT_TYPE } from '../../../shared/Shared.js';
-import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY, ONLINE_ALERT_KEY } from '../../../shared/Severity.js';
+import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY, ONLINE_ALERT_KEY, CONDITION_UNKNOWN_ALERT_KEY } from '../../../shared/Severity.js';
 import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
 import { readAudience }       from '../../../shared/Notify.js';
 import { NAME as BRAND }      from '../../../shared/Brand.js';
@@ -789,6 +789,31 @@ export class Notification {
         await this.fireSystem(SITUATIONS.INTERLOCK_BLOCKED, {
             ...context,
         });
+    }
+
+    /**
+     * Fire the notice for a routine's If step that COULD NOT TELL — a device it
+     * tests is offline, out of service or never reported, so the routine could
+     * not decide what to do.
+     *
+     * ★ HOW LOUD IS THE UNREADABLE DEVICE'S OWN RESPONSE, not a setting on the
+     * If: Ignore and Just show it stay silent, Notify me and Wake me each fire
+     * their own editable system routine — the same two tiers, and the same
+     * _route gate, as a device going offline.
+     *
+     * ⚠ THE CALLER DECIDES WHETHER TO CALL, and it calls only when nobody is
+     * looking — a person who pressed Run or switched the mode reads it in the
+     * run report instead. Same split as fireInterlock.
+     *
+     * @param {string} response the unreadable device's RESPONSE (node.importance)
+     * @param {object} context  template tokens ({message}, {source_device_name})
+     */
+    async fireConditionUnknown(response, context = {}) {
+        const route = this._route([SITUATIONS.CONDITION_UNKNOWN], response);
+        if (!route) return;
+
+        const key = CONDITION_UNKNOWN_ALERT_KEY[response] ?? CONDITION_UNKNOWN_ALERT_KEY[RESPONSE.NOTIFY];
+        await this.fireSystem(key, { ...context });
     }
 
     /**
