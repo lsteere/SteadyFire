@@ -75,7 +75,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
     const swipe = useSwipeRow(onRemove, {
         onSwipeRight: onArchive,
         onBlockedRight: onArchive ? null : onBlockedArchive,
-        undoMs: 3000,
+        undo: true,
         holdMs: 0,
     });
     const taRef = useRef(null);
@@ -272,7 +272,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     const swipe = useSwipeRow(canDelete ? onDelete : null, {
         onSwipeRight: canArchive ? onArchive : null,
         onBlockedLeft: blockedDelete ? onBlockedDelete : null,
-        undoMs: 3000,
+        undo: true,
         holdMs: 0,   // see TodoItem — notes opt out of hold-to-arm
     });
 

@@ -312,6 +312,13 @@ export const COMMANDS = {
 // next login.
 export const DISCLAIMER_VERSION = '1';
 
+// How long a swipe-delete that has no confirm dialog waits, under a Cancel bar,
+// before it acts. config.swipe_cancel_seconds overrides it (Server Config >
+// Advanced); this is the answer when the key is absent. Shared because the
+// client needs the same fallback before its first USER_AUTH — notes work
+// offline, and a missing value must not read as "delete instantly".
+export const SWIPE_CANCEL_SECONDS_DEFAULT = 3;
+
 // ========================================================================
 // EVENTS (Server → all Clients)
 // ========================================================================
@@ -388,6 +395,11 @@ export const EVENTS = {
     // that is powering off is a lie the user acts on. Nothing consumed the old
     // name, so this cost nothing to correct.
     SYSTEM_GOING_DOWN:         'system.goingDown',
+
+    // A server setting every client reads (Config.siteSettings) was saved.
+    // Payload: the whole siteSettings object, so a client replaces rather than
+    // merges.
+    SITE_SETTINGS_CHANGED:     'system.siteSettingsChanged',
 
     // User — a user's role was changed by an admin (live permission update)
     USER_ROLE_CHANGED:         'user.roleChanged',

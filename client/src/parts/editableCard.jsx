@@ -103,6 +103,7 @@ export default function EditableCard({
                 as={SwipeRow}
                 disabled={!(canDelete || canToggle)}
                 onDelete={canDelete ? onDelete : undefined}
+                undo={false}                     // every card's parent confirms the delete
                 onDisable={canToggle && enabled  ? onToggle : undefined}
                 onEnable={canToggle && !enabled ? onToggle : undefined}
                 open={canToggle && !enabled}

@@ -1478,6 +1478,7 @@ export default function WatchEditPage({
                                         <SwipeRow className="item-row"
                                             disabled={!!sourceForm}
                                             onDelete={() => setPendingSourceDeleteIdx(index)}
+                                            undo={false}
                                             onDisable={isEnabled(source.enabled) ? () => setSourceEnabled(index, false) : undefined}
                                             onEnable={!isEnabled(source.enabled) ? () => setSourceEnabled(index, true)  : undefined}
                                             open={!isEnabled(source.enabled)}>

@@ -2128,6 +2128,7 @@ export default function RoutineEditPage({
                                                 <SwipeRow className={`item-row${action.is_dangling ? ` ${styles.actionBroken}` : ''}`}
                                                     disabled={!!actionForm}
                                                     onDelete={() => setPendingDeleteIdx(index)}
+                                                    undo={false}
                                                     onDisable={isEnabled(action.enabled) ? () => setActionEnabled(index, false) : undefined}
                                                     onEnable={!isEnabled(action.enabled) ? () => setActionEnabled(index, true)  : undefined}
                                                     open={!isEnabled(action.enabled)}>

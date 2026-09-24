@@ -6,8 +6,11 @@
 // ============================================================================
 // Post-swipe timed status bar: covers a row/card during a grace window after a
 // completed swipe, showing what's about to happen, a Cancel button, and a thin
-// countdown bar. Shared by swipe-to-delete (Notes) and slide-to-disable
-// (EditableCard) so every deferred swipe action looks and behaves the same.
+// countdown bar. Shared by every swipe that waits out a cancel window (Notes,
+// and SwipeRow's delete) so each one looks and behaves the same.
+//
+// `data-undo-bar` is read by useSwipeRow: pressing a button commits every
+// pending swipe first, EXCEPT a button inside one of these — Cancel.
 //
 // Props:
 //   label       — what's happening (e.g. "Deleting…", "Disabling…").
@@ -23,6 +26,7 @@ export default function UndoBar({ label, background, durationMs, onCancel }) {
     return (
         <div
             className={styles.undoOverlay}
+            data-undo-bar
             style={{ background }}
             onPointerDown={e => e.stopPropagation()}
         >

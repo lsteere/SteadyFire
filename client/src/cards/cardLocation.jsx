@@ -322,6 +322,7 @@ export default function CardLocation({
                 className="card-layout"
                 disabled={isNew || editingName}
                 onDelete={() => handleDelete(loc.location_id, loc.name)}
+                undo={false}                     // handleDelete confirms
                 onClick={cardActivate(rowLive ? (e) => { e.stopPropagation(); toggleDrawer(); } : null)}
             >
                 <div className="card-left">
@@ -413,6 +414,7 @@ export default function CardLocation({
                                             style={editingId === item.location_id ? { borderBottom: 'none' } : undefined}
                                             disabled={editingId === item.location_id}
                                             onDelete={() => handleDelete(item.location_id, item.name)}
+                                            undo={false}
                                             onClick={cardActivate(editingId === item.location_id ? null : () => handleItemClick(item))}
                                         >
                                             {editingId === item.location_id ? (
@@ -452,6 +454,7 @@ export default function CardLocation({
                                                             style={editingId === child.location_id ? { borderBottom: 'none' } : undefined}
                                                             disabled={editingId === child.location_id}
                                                             onDelete={() => handleDelete(child.location_id, child.name)}
+                                                            undo={false}
                                                             onClick={cardActivate(editingId === child.location_id ? null : () => handleChildClick(item.location_id, child))}
                                                         >
                                                             {editingId === child.location_id ? (

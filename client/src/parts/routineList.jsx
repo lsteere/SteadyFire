@@ -185,9 +185,11 @@ export default function RoutineList({
         setAwaiting(null);
     }, [awaiting, active, newRoutineId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    function removeItem(index) {
+    // By identity, not position: a swipe-delete fires after a cancel window,
+    // by which time an earlier row may already be gone.
+    function removeItem(item) {
         onChange(
-            linked.filter((_, i) => i !== index)
+            linked.filter(a => encodeItem(a) !== encodeItem(item))
                   .map((a, i) => ({ ...a, execution_order: i + 1 }))
         );
     }
@@ -275,7 +277,7 @@ export default function RoutineList({
                 const missing = brokenMissing(item);
                 const canOpen = !!onOpenItem;
                 return (
-                <div key={item._key ?? index}
+                <div key={item._key ?? encodeItem(item)}
                     ref={el => {
                         if (el && scrollKey && item._key === scrollKey) {
                             el.scrollIntoView({ block: 'nearest' });
@@ -285,7 +287,7 @@ export default function RoutineList({
                     data-placeholder={`${dragAttr}-${index}`}
                     {...{ [`data-${dragAttr}`]: index }}
                     style={{ ...getRowStyle(index), ...(missing ? { background: 'var(--attention-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
-                    <SwipeRow className="item-row" onDelete={() => removeItem(index)}
+                    <SwipeRow className="item-row" onDelete={() => removeItem(item)}
                         onDisable={holdable && isEnabled(item.enabled) ? () => setItemEnabled(index, false) : undefined}
                         onEnable={holdable && !isEnabled(item.enabled) ? () => setItemEnabled(index, true)  : undefined}
                         open={holdable && !isEnabled(item.enabled)}>

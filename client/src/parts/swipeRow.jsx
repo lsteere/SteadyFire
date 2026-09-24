@@ -21,11 +21,18 @@
 // broken rather than as an answer, which is the same reason an unremovable
 // device still slides left (pageDevices' removeBlockReason).
 //
+// A delete waits out the house's cancel window under an UndoBar before it fires
+// (see `undo` in useSwipeRow.js). Pass `undo={false}` when onDelete does not
+// delete on the spot — it opens a confirm dialog (already the chance to back
+// out) or explains why it cannot — where a timer would only delay the answer.
+//
 // Props beyond the ones below are spread onto the moving row element, so a
 // caller can pass `className`/`style` to keep the row's existing look.
 
 import { useEffect }         from 'react';
 import { useSwipeRow } from '../hooks/useSwipeRow.js';
+import { useT }              from '../context/I18nContext.jsx';
+import UndoBar               from './undoBar.jsx';
 import { DeleteIcon, PauseIcon } from '../utils/Icons.jsx';
 import styles                from './swipeRow.module.css';
 
@@ -40,6 +47,7 @@ const CONTENT_PAD = 10;
 
 export default function SwipeRow({
     onDelete,
+    undo       = true,               // false: onDelete confirms or explains — see above
     onDisable  = null,
     onEnable   = null,
     // A right-slide that CANNOT disable, but must say why rather than refuse to
@@ -59,8 +67,10 @@ export default function SwipeRow({
     children,
     ...rowProps
 }) {
+    const { t }  = useT();
     const detent = !!(onDisable || onEnable || onBlockedDisable);
     const swipe  = useSwipeRow(onDelete, {
+        undo,
         restOpenPx: detent ? GUTTER : 0,
         open,
         onOpen:     onDisable,
@@ -127,6 +137,10 @@ export default function SwipeRow({
                 Fixed to the gutter width so the icon sits centred in it, not adrift. */}
             {detent && swipe.dx > 0 && (
                 <div className={styles.disableBg} style={{ width: GUTTER }}><PauseIcon /></div>
+            )}
+            {swipe.pending === 'left' && (
+                <UndoBar label={t('common.deleting')} background="var(--danger)"
+                    durationMs={swipe.undoMs} onCancel={swipe.cancel} />
             )}
             {/* Right reveal — swipe-to-delete trash gutter (sliding left). */}
             {swipe.dx < 0 && (

@@ -42,6 +42,7 @@
     "sounds_dir":        "./sounds",
 
     "user_override_default_seconds": 0,
+    "swipe_cancel_seconds": 3,
 
     "location": {
         "latitude": null,

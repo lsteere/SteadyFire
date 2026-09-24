@@ -18,10 +18,22 @@
 // back — no dismiss/action, no undo. Lets a caller explain why the action is
 // unavailable (e.g. a toast) instead of the swipe silently doing nothing.
 //
-// Optional `undoMs`: when > 0, a completed swipe does NOT fire immediately.
+// Optional `undo`: a completed left/right swipe does NOT fire immediately.
 // Instead it enters a `pending` state and arms a timer that fires the action
-// after `undoMs`; callers can render an undo affordance and call cancel() to
-// abort. Callers that omit `undoMs` keep firing instantly.
+// after the house's cancel window (config.swipe_cancel_seconds, read from
+// settings — no caller supplies a number); callers render an UndoBar and call
+// cancel() to abort. Callers that omit `undo` keep firing instantly.
+//   ★ The timer fires the handler of the LATEST render, not the one captured
+//     when the swipe ended. A list edited during the window (a second row
+//     deleted) has moved on, and the old closure's copy of it would put the
+//     first row back.
+//   ★ A pending action is COMMITTED, never dropped, when the row unmounts
+//     (the user left the page) or on any tap outside an UndoBar — the user has
+//     moved on. The tap case is what makes Save honest: an editor's Save reads
+//     the draft, and a delete still counting down would otherwise be saved as a
+//     row that was never deleted. Cancel is the only way to undo. The click a
+//     swipe itself ends with is not a tap, so a second swipe leaves the first
+//     one pending.
 //
 // Rest-open detent (opt-in via `restOpenPx > 0`) — used by slide-to-disable.
 // The row can *rest* slid open to the right by `restOpenPx` px, exposing a
@@ -33,8 +45,8 @@
 //     springs back — a gutter is there to be answered, not to be inert.
 //   • From OPEN, sliding left past `threshold` commits onClose(); sliding
 //     right is clamped at the detent.
-//   • onOpen/onClose route through the same `undoMs` pending machinery as
-//     onDismiss, so the caller shows one timed status bar for all three.
+//   • onOpen/onClose fire at once even with `undo` — a disable is its own
+//     undo (slide it back), so a cancel window there would only be a delay.
 // When `restOpenPx` is 0 (the default) none of this engages and the hook
 // behaves exactly as the transient left/right swipe above.
 //
@@ -69,7 +81,10 @@
 // regions of the same card.
 
 import { useRef, useState, useCallback, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { isControlTarget } from '../utils/helpers.js';
+import { useUser } from '../context/UserContext.js';
+import { SWIPE_CANCEL_SECONDS_DEFAULT } from '../../../shared/Shared.js';
 import { MOVE_SLOP as _ARM_SLOP } from './useLongPress.js';
 
 // _ARM_SLOP — VERTICAL movement (px) tolerated between touch-down and the arm;
@@ -88,6 +103,31 @@ const _AXIS_LOCK = 4;
 const _ARM_CLASS = 'swipe-armed';
 // Haptic tick at the moment of arming. Short — a confirmation, not a buzz.
 const _ARM_HAPTIC_MS = 10;
+
+// Every swipe waiting out its cancel window, as a function that commits it now.
+const _PENDING = new Set();
+let _listening = false;
+// Set by end() for the one click a held or slid press produces on release (see
+// swipedRef). That click is the gesture, not a tap.
+let _gestureClick = false;
+
+// A tap is the user moving on, and whatever it does may read the list a pending
+// swipe is about to change (Save most of all) — so commit first. flushSync
+// re-renders before React dispatches this same click, so its handler sees the
+// list with the row gone. An UndoBar's own Cancel is exempt.
+function _commitPendingOnTap(e) {
+    if (_gestureClick) { _gestureClick = false; return; }
+    if (_PENDING.size === 0) return;
+    if (e.target instanceof Element && e.target.closest('[data-undo-bar]')) return;
+    flushSync(() => { for (const commitNow of [..._PENDING]) commitNow(); });
+}
+
+function _listen() {
+    if (_listening) return;
+    _listening = true;
+    document.addEventListener('click', _commitPendingOnTap, true);
+    document.addEventListener('pointerdown', () => { _gestureClick = false; }, true);
+}
 
 // The style a row wears at horizontal offset `dx`. Exported because a row can be
 // carried by ANOTHER row's drag (notes: sliding one completed item slides every
@@ -111,7 +151,7 @@ export function useSwipeRow(
         onSwipeRight = null,
         onBlockedLeft = null,
         onBlockedRight = null,
-        undoMs = 0,
+        undo = false,
         restOpenPx = 0,
         open = false,
         onOpen = null,
@@ -120,6 +160,8 @@ export function useSwipeRow(
         handleSelector = null,
     } = {},
 ) {
+    const { settings } = useUser() ?? {};
+    const undoMs = undo ? (settings?.swipe_cancel_seconds ?? SWIPE_CANCEL_SECONDS_DEFAULT) * 1000 : 0;
     const detent = restOpenPx > 0;
     const restAt = detent && open ? restOpenPx : 0;   // resting offset for current state
 
@@ -134,6 +176,7 @@ export function useSwipeRow(
     const baseRef       = useRef(restAt); // resting offset captured at gesture start
     const draggingRef   = useRef(false);
     const timerRef      = useRef(null);   // pending-undo timeout handle
+    const commitNowRef  = useRef(null);   // commits the pending swipe now (also in _PENDING)
     const holdTimerRef  = useRef(null);   // arm-on-hold timeout handle
     const armedRef      = useRef(false);  // same as `armed`, readable inside handlers
     const elRef         = useRef(null);   // row element, for the armed class
@@ -176,10 +219,15 @@ export function useSwipeRow(
         else if (dir === 'open')  onOpen?.();
         else if (dir === 'close') onClose?.();
     }, [onDismiss, onSwipeRight, onOpen, onClose]);
+    // The pending timer calls THIS, so it reaches the latest render's handlers.
+    const fireRef = useRef(fire);
+    fireRef.current = fire;
 
     // Abort a pending swipe (the undo affordance).
     const cancel = useCallback(() => {
         if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+        _PENDING.delete(commitNowRef.current);
+        commitNowRef.current = null;
         setPending(null);
         set(restAt);
     }, [restAt]);
@@ -198,10 +246,11 @@ export function useSwipeRow(
         set(restAt);
     }, [restAt, disarm]);
 
-    // Clear any pending timer if the row unmounts mid-undo or mid-hold.
+    // A row unmounting mid-hold drops the hold; one unmounting mid-undo COMMITS
+    // — leaving the page is not asking for the row back.
     useEffect(() => () => {
-        if (timerRef.current)     clearTimeout(timerRef.current);
         if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+        commitNowRef.current?.();
     }, []);
 
     const onPointerDown = useCallback((e) => {
@@ -316,17 +365,24 @@ export function useSwipeRow(
     }, [allowLeft, allowRight, detent, restOpenPx, disarm]);
 
     const commit = useCallback((dir) => {
-        if (undoMs > 0) {
+        if (undoMs > 0 && (dir === 'left' || dir === 'right')) {
             // Defer the action and expose `pending` so the caller can offer undo.
             // Snap the row back to its current resting position; the caller's
             // status bar covers it during the grace window.
             set(restAt);
             setPending(dir);
-            timerRef.current = setTimeout(() => {
+            const commitNow = () => {
+                clearTimeout(timerRef.current);
                 timerRef.current = null;
+                _PENDING.delete(commitNow);
+                commitNowRef.current = null;
                 setPending(null);
-                fire(dir);
-            }, undoMs);
+                fireRef.current(dir);
+            };
+            commitNowRef.current = commitNow;
+            _PENDING.add(commitNow);
+            _listen();
+            timerRef.current = setTimeout(commitNow, undoMs);
         } else {
             fire(dir);
         }
@@ -339,6 +395,9 @@ export function useSwipeRow(
         pointerRef.current = null;
         const wasArmed = armedRef.current;
         disarm();
+        // Mark the release click as the gesture's own, for _commitPendingOnTap.
+        // If none comes (a pointercancel sends none), the next press clears it.
+        if (swipedRef.current) _gestureClick = true;
         if (!startRef.current) return;
         startRef.current = null;
         draggingRef.current = false;
@@ -407,7 +466,7 @@ export function useSwipeRow(
         armed,                    // hold landed — the row is live and will slide
         dx,                       // total translate (px); sign tells direction (− left, + right)
         pending,                  // null | 'left' | 'right' | 'open' | 'close' while awaiting undo
-        undoMs,                   // the configured grace window (for rendering a countdown)
+        undoMs,                   // the cancel window in ms (for rendering a countdown)
         cancel,                   // abort a pending swipe
         reset,                    // snap back to rest and drop any in-flight gesture
         wasSwipe: () => swipedRef.current,   // "the click you just got was a swipe ending"

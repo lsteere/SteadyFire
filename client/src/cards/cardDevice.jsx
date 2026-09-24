@@ -284,6 +284,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                 handle={rowsLive ? '[data-device-handle]' : null}
                 disabled={!headerSwipe}
                 onDelete={headerSwipe?.onDelete}
+                undo={false}                     // removal confirms, or a toast says why not
                 onDisable={headerSwipe?.onDisable}
                 onEnable={headerSwipe?.onEnable}
                 onBlockedDisable={headerSwipe?.onBlockedDisable}
@@ -370,6 +371,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                             <SwipeRow className={rowClass(i)}
                                 disabled={!rowSwipe}
                                 onDelete={rowSwipe?.onDelete}
+                                undo={false}
                                 onDisable={rowSwipe?.onDisable}
                                 onEnable={rowSwipe?.onEnable}
                                 open={!!rowSwipe?.open}>

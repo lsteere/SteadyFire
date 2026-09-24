@@ -27,6 +27,7 @@
 // ============================================================================
 
 import { useState } from 'react';
+import { newKey } from '../utils/helpers.js';
 import { TimeSpecField } from './timeSpec.jsx';
 import { specLabel, specValid, specMinutes } from './timeSpec.js';
 import SwipeRow from './swipeRow.jsx';
@@ -40,6 +41,16 @@ import { useT } from '../context/I18nContext.jsx';
 // sits IS the value — so a row being added has to open at a real brightness
 // rather than at nothing, and full is the one a person drags DOWN from.
 const _NEW_ROW_VALUE = 100;
+
+// A row's React key, by object identity. Rows carry no id and are replaced
+// only by the Add/Edit form, so the object IS the row. Position will not do: a
+// swipe-delete fires after a cancel window, and a row keyed by index hands its
+// pending delete to whichever row slides into the slot.
+const _ROW_KEYS = new WeakMap();
+function rowKey(r) {
+    if (!_ROW_KEYS.has(r)) _ROW_KEYS.set(r, newKey('curve-row'));
+    return _ROW_KEYS.get(r);
+}
 
 export default function CurveEditor({ rows = [], onChange, title }) {
     const { t } = useT();
@@ -65,9 +76,8 @@ export default function CurveEditor({ rows = [], onChange, title }) {
             : [...sortedRows, entry]);
         setForm(null);
     }
-    function remove(i) {
-        commit(sortedRows.filter((_, idx) => idx !== i));
-        if (form?.mode === 'edit' && form.index === i) setForm(null);
+    function remove(r) {
+        commit(sortedRows.filter(x => x !== r));
     }
 
     function rowSummary(r) {
@@ -117,8 +127,8 @@ export default function CurveEditor({ rows = [], onChange, title }) {
             {sortedRows.map((r, i) => {
                 const editing = form?.mode === 'edit' && form.index === i;
                 return (
-                    <div key={i}>
-                        <SwipeRow className="item-row item-row--compact" disabled={!!form} onDelete={() => remove(i)}>
+                    <div key={rowKey(r)}>
+                        <SwipeRow className="item-row item-row--compact" disabled={!!form} onDelete={() => remove(r)}>
                             <div className="item-header">
                                 <span className="font-md flex-1 pointer"
                                     onClick={() => (editing ? cancel() : (!form && openEdit(i)))}>

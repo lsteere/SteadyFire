@@ -142,6 +142,7 @@ export default function MembershipPicker({
                         className="drawer-item"
                         disabled={busy}
                         onDelete={() => setPendingRemove(x)}
+                        undo={false}             // setPendingRemove opens a confirm
                     >
                         {/* No glyph in front of the name: the card's own title
                             icon already says what these are, and repeating it on

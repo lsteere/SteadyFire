@@ -18,7 +18,7 @@ import path            from 'path';
 import { fileURLToPath } from 'url';
 
 import { log, setDebug } from '../../shared/Utils.js';
-import { EVENTS } from '../../shared/Shared.js';
+import { EVENTS, SWIPE_CANCEL_SECONDS_DEFAULT } from '../../shared/Shared.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -227,6 +227,21 @@ export async function assertBindable(port, key) {
  */
 export function currentTimezone() {
     return process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/**
+ * The server settings EVERY client reads, not just an admin — which is why they
+ * travel with the user row (USER_AUTH / USER_LOGIN) rather than through
+ * SYSTEM_CONFIG_GET, which is gated on system.admin. The client merges them into
+ * its one `settings` object. One builder, so the two login paths and the live
+ * broadcast cannot ship different shapes.
+ */
+export function siteSettings(config) {
+    const secs = Number(config?.swipe_cancel_seconds);
+    return {
+        timezone:             currentTimezone(),
+        swipe_cancel_seconds: Number.isFinite(secs) && secs > 0 ? secs : SWIPE_CANCEL_SECONDS_DEFAULT,
+    };
 }
 
 /**
@@ -625,6 +640,14 @@ export class Config {
         if (Object.prototype.hasOwnProperty.call(patch, 'sounds_dir') && this.App.Notification) {
             await this.App.Notification._loadSounds();
             reloaded.push('sounds_dir');
+        }
+
+        // Read by every client, so a save has to reach the ones already
+        // connected — otherwise it lands on each phone only at its next
+        // reconnect. The timezone needs no broadcast here: changing it restarts.
+        if (Object.prototype.hasOwnProperty.call(patch, 'swipe_cancel_seconds')) {
+            this.App.broadcastEvent(EVENTS.SITE_SETTINGS_CHANGED, siteSettings(this.App.config));
+            reloaded.push('swipe_cancel_seconds');
         }
 
         // piper_model, session,
