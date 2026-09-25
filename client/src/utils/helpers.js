@@ -78,6 +78,15 @@ export function isContainer(device) {
 }
 
 /**
+ * The id a container keys one of its members by: a kit holds whole services
+ * (endpoint_cid), a group holds one cluster of each (member_cluster_cid, which
+ * the server annotates onto every group member).
+ */
+export function memberCidOf(container, svc) {
+    return container?.is_kit ? svc?.endpoint_cid : svc?.member_cluster_cid;
+}
+
+/**
  * Does any group or kit in this list carry a service of the device a
  * DEVICE_UPDATED names?
  *

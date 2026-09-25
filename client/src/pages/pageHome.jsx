@@ -23,6 +23,7 @@ import { useSubscribeNotificationEvents } from '../context/NotificationEventsCon
 import { useUser } from '../context/UserContext.js';
 import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
+import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
 import ModeBar from '../parts/modeBar.jsx';
 import TileBar from '../parts/tileBar.jsx';
 import SubsystemStatusStrip from '../parts/subsystemStatusStrip.jsx';
@@ -480,6 +481,11 @@ export default function HomePage({
     const { runRoutine: handleAutoRun, prompt: autoRunPrompt, running } =
         useRoutineRun(send, routines, showToast);
 
+    // The same card slides the Devices page offers — delete / disable, and the
+    // resting-open pause that is the only sign a device is out of service.
+    // Without them a disabled favourite looked live and could not be switched.
+    const { swipeFor, confirmModal: removeConfirm } = useDeviceSwipe({ send, showToast });
+
     // ── Favourite routine tiles ───────────────────────────────────────────────
     // The same tile a mode gets (tileBar.jsx), so the gesture is the same one:
     // HOLD to run. A routine has no on/off state to show — it is momentary — so
@@ -794,6 +800,7 @@ export default function HomePage({
                                 onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
                                 favorites={favorites}
                                 onToggleFavorite={onToggleFavorite}
+                                swipe={swipeFor(device)}
                             />
                             {onAckCommission && (
                                 <>
@@ -884,6 +891,7 @@ export default function HomePage({
                                     favorites={favorites}
                                     onToggleFavorite={null}
                                     dragHandle={renderDragHandle(devicesDrag, index)}
+                                    swipe={swipeFor(device)}
                                 />
                             </div>
                             );
@@ -894,6 +902,9 @@ export default function HomePage({
 
             {/* Asks a favourited routine's question before running it. */}
             {autoRunPrompt}
+
+            {/* Delete confirmation for a card's slide-left. */}
+            {removeConfirm}
 
         </main>
     );

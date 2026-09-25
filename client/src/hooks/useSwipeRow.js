@@ -44,7 +44,9 @@
 //     but an onBlockedRight, that same slide fires the blocked callback and
 //     springs back — a gutter is there to be answered, not to be inert.
 //   • From OPEN, sliding left past `threshold` commits onClose(); sliding
-//     right is clamped at the detent.
+//     right is clamped at the detent. With no onClose but an onBlockedClose,
+//     that slide fires the blocked callback and springs back OPEN — the flag
+//     holding the row open is one this row cannot put back.
 //   • onOpen/onClose fire at once even with `undo` — a disable is its own
 //     undo (slide it back), so a cancel window there would only be a delay.
 // When `restOpenPx` is 0 (the default) none of this engages and the hook
@@ -156,6 +158,7 @@ export function useSwipeRow(
         open = false,
         onOpen = null,
         onClose = null,
+        onBlockedClose = null,
         holdMs = 350,
         handleSelector = null,
     } = {},
@@ -414,8 +417,11 @@ export function useSwipeRow(
                 // Snap flush shut first so the row doesn't sit open during a (possibly
                 // slow) enable round-trip before the `open` prop flips — mirrors the
                 // delete branch below.
-                if (d <= restOpenPx / 2)           { set(0); return commit('close'); }
-                return set(restOpenPx);            // not far enough — stay open
+                if (d <= restOpenPx / 2) {
+                    if (onClose) { set(0); return commit('close'); }
+                    onBlockedClose?.();
+                }
+                return set(restOpenPx);            // not far enough, or blocked — stay open
             }
             // Resting closed: a right slide past the halfway point disables; left
             // past threshold deletes. Halfway, NOT the full gutter: `d` is
@@ -455,7 +461,7 @@ export function useSwipeRow(
         if (dir === 'left'  && !onDismiss)    { onBlockedLeft?.();  return; }
         if (dir === 'right' && !onSwipeRight) { onBlockedRight?.(); return; }
         commit(dir);
-    }, [commit, onDismiss, onSwipeRight, onOpen, onBlockedLeft, onBlockedRight, allowLeft, allowRight, threshold, detent, restOpenPx, disarm, restAt]);
+    }, [commit, onDismiss, onSwipeRight, onOpen, onClose, onBlockedClose, onBlockedLeft, onBlockedRight, allowLeft, allowRight, threshold, detent, restOpenPx, disarm, restAt]);
 
     const style = swipeStyle(dx, dragging);
 

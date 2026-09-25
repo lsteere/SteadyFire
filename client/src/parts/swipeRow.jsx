@@ -55,6 +55,10 @@ export default function SwipeRow({
     // thing — an explanation reachable only at some other distance is no better
     // than no explanation. See the group/kit header in deviceGestures.js.
     onBlockedDisable = null,
+    // Its mirror: a row resting open on a flag it cannot put back (a service
+    // whose whole DEVICE is disabled). The slide back tracks, explains, and the
+    // row springs back open. See standaloneSwipeFor in deviceGestures.js.
+    onBlockedEnable = null,
     open       = false,              // currently disabled → the row rests slid-open
     disabled   = false,
     // Restrict where the gesture may START, without changing what MOVES. A card
@@ -68,7 +72,7 @@ export default function SwipeRow({
     ...rowProps
 }) {
     const { t }  = useT();
-    const detent = !!(onDisable || onEnable || onBlockedDisable);
+    const detent = !!(onDisable || onEnable || onBlockedDisable || onBlockedEnable);
     const swipe  = useSwipeRow(onDelete, {
         undo,
         restOpenPx: detent ? GUTTER : 0,
@@ -76,6 +80,7 @@ export default function SwipeRow({
         onOpen:     onDisable,
         onClose:    onEnable,
         onBlockedRight: onBlockedDisable,
+        onBlockedClose: onBlockedEnable,
         handleSelector: handle,
     });
 

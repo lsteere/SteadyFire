@@ -9,6 +9,7 @@
 // ============================================================================
 
 import { disableTarget, isContainer } from './helpers.js';
+import { isEnabled } from '../../../shared/Utils.js';
 
 /**
  * The header's slide gestures, or null when the header offers none.
@@ -62,8 +63,8 @@ export function headerSwipeFor(device, swipe, sole_svc = null) {
     const target            = disableTarget(device, sole_svc);
 
     // ★ A CONTAINER STILL ANSWERS THE RIGHT-SLIDE, it just answers "no". It has
-    // no collective on/off — its members carry their own flags on their own
-    // cards — but a card that refuses to move reads as broken, not as an answer,
+    // no collective on/off — its members carry their own flags, on their own
+    // rows — but a card that refuses to move reads as broken, not as an answer,
     // and whoever slid it has already held it for 350ms to be told it is live.
     // So the gutter opens and names where the flag actually lives.
     //
@@ -102,16 +103,80 @@ export function headerSwipeFor(device, swipe, sole_svc = null) {
 }
 
 /**
- * Do the rows INSIDE this card slide?
+ * The slide on ONE service pulled out of its device as a card of its own (a
+ * Home favourite). It switches exactly the flag the same thing switches on the
+ * Devices page, so a card behaves the same on both screens:
+ *   · the device's ONLY service → what the header would switch there
+ *     (`disableTarget`: the node's flag, or the service's on a bridged child);
+ *   · one service of several → that service's own flag, as its row would.
  *
- * A group/kit's rows are foreign service leaves borrowed from other cards, and
- * a leaf's out-of-service flag belongs where the leaf lives. Muting one from
- * inside a view of it would put the same flag in two places.
+ * ★ HELD BY THE DEVICE. When the flag switched here is the service's but the
+ * NODE's is off (the device, or a bridged child's bridge), the service is dead
+ * whatever its own flag says. The card rests disabled, and sliding it back
+ * explains instead of enabling — writing the service's flag would not bring it
+ * back, and the node's is not this card's to write.
  *
- * Separate from headerSwipeFor deliberately: this is the half of the container
- * rule that IS true, and keeping them apart is what stops the false half
- * (see above) growing back.
+ * Slide-left never deletes: a favourite is a service, and a service is not a
+ * thing that can be removed. The slide says where deleting the device lives.
+ *
+ * @param {object}  device - device POJO the service belongs to
+ * @param {object}  svc    - the service shown
+ * @param {?object} swipe  - handlers from useDeviceSwipe
+ * @param {boolean} sole   - svc is this device's only (typed) service
  */
-export function rowsSlideWithin(device) {
-    return !isContainer(device);
+export function standaloneSwipeFor(device, svc, swipe, sole) {
+    if (!device || !svc?.endpoint_cid || !swipe || isContainer(device)) return null;
+
+    const target = sole
+        ? disableTarget(device, svc)
+        : { level: 'service', svc, enabled: isEnabled(svc.enabled) };
+    const onDelete = swipe.onDeleteStandaloneBlocked;
+
+    if (target.level !== 'node' && !isEnabled(device.enabled)) {
+        return { onDelete, onBlockedEnable: swipe.onEnableHeldByDevice, open: true };
+    }
+
+    const flip = target.level === 'node'
+        ? swipe.onToggleDevice
+        : () => swipe.onToggleService(target.svc);
+    return {
+        onDelete,
+        onDisable: target.enabled ? flip : undefined,
+        onEnable:  target.enabled ? undefined : flip,
+        open:      !target.enabled,
+    };
+}
+
+/**
+ * The slide on one MEMBER row of a group or kit card. Each direction acts on
+ * what the row stands for, and the two stand for DIFFERENT SCOPES:
+ *   · right — the SERVICE's own flag, which is the same flag everywhere: the
+ *     service goes out of service in every routine, watch and container, not
+ *     just this one. The handler says so as it fires (onDisableMember).
+ *   · left  — the MEMBERSHIP: out of this group or kit, nothing else touched.
+ *     The header's slide-left is the one that deletes the container.
+ *
+ * ★ HELD BY THE DEVICE. A member whose device (`device_enabled`, which the
+ * server puts on every member) is off rests disabled whatever its own flag
+ * says, and sliding it back explains rather than enabling — same as a
+ * standalone card, see standaloneSwipeFor.
+ *
+ * @param {object}  svc   - member service POJO
+ * @param {?object} swipe - handlers from useDeviceSwipe
+ */
+export function memberSwipeFor(svc, swipe) {
+    if (!svc?.endpoint_cid || !swipe) return null;
+    const onDelete = () => swipe.onRemoveMember(svc);
+
+    if (!isEnabled(svc.device_enabled)) {
+        return { onDelete, onBlockedEnable: swipe.onEnableHeldByDevice, open: true };
+    }
+
+    const on = isEnabled(svc.enabled);
+    return {
+        onDelete,
+        onDisable: on ? () => swipe.onDisableMember(svc) : undefined,
+        onEnable:  on ? undefined : () => swipe.onToggleService(svc),
+        open:      !on,
+    };
 }

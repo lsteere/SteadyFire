@@ -17,14 +17,13 @@ import { useState } from 'react';
 import DeviceSummary from '../cards/cardDevice.jsx';
 import Header from '../parts/header.jsx';
 import DiscoverySection from '../parts/discoverySection.jsx';
-import { useDeleteConfirm, DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
+import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
-import { COMMANDS, formatPascalCase }   from '../../../shared/Shared.js';
+import { formatPascalCase }   from '../../../shared/Shared.js';
 import { deviceLabel, compareLabels } from '../utils/labels.js';
-import { nodeCidOf, isOffline, removeBlockReason, STATUS_LABELS, isContainer } from '../utils/helpers.js';
+import { nodeCidOf, isOffline, STATUS_LABELS, isContainer } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
-import { isEnabled } from '../../../shared/Utils.js';
 import { useUser }            from '../context/UserContext.js';
 import { SortIcon, KIND_ICONS, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useFilterFlash } from '../hooks/useFilterFlash.js';
@@ -68,8 +67,7 @@ const _STATUS_BUCKETS = [
 // DevicesPage it would be a new component type on every render, making React
 // unmount/remount every card (and refire each control's mount effects, e.g.
 // the temperature sensor's telemetry fetch) on every device-list update.
-function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorite, onControl, onProperties, onRemove, showToast }) {
-    const { t } = useT();
+function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorite, onControl, onProperties, swipeFor }) {
     const { forDevice } = useSeverity();
     const { level } = forDevice(device);
     // For bridge children the properties screen still keys off the underlying
@@ -79,41 +77,11 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
         : null;
     // Groups and kits have no node_cid — navigate by their device_cid instead.
     const group_cid = isContainer(device) ? device.device_cid : null;
-    // Some devices can't be removed from here at all — a bridged child, or a
-    // protocol that doesn't own its own pairing. Swiping one explains why
-    // instead of walking it through a confirm dialog that would then fail.
-    const blocked = removeBlockReason(device);
-
     // The gestures are HANDED TO the card rather than wrapped around it: which
     // region means the device and which means one service depends on the card's
-    // shape, and only cardDevice.jsx knows that shape. Wrapping from out here
-    // would either re-derive its container/bridge/single rules (a second copy of
-    // the rule, free to drift) or put one gesture over the whole card and lose
-    // the distinction entirely.
-    const swipe = {
-        onDelete: blocked
-            ? () => showToast?.(t(blocked, { protocol: device.protocol }))
-            : () => onRemove(device),
-        // Both levels flip through the same command; the cid decides which.
-        onToggleDevice: () => send(COMMANDS.DEVICE_TOGGLE, {
-            node_cid: device.node_cid, enabled: isEnabled(device.enabled) ? 0 : 1,
-        }).catch(() => {}),
-        onToggleService: (svc) => send(COMMANDS.DEVICE_TOGGLE, {
-            endpoint_cid: svc.endpoint_cid, enabled: isEnabled(svc.enabled) ? 0 : 1,
-        }).catch(() => {}),
-        // Slide-left on a SERVICE row. A service is not a thing that can be
-        // removed — only the device it belongs to is — but refusing to move was
-        // read as the gesture being broken rather than the action being wrong,
-        // and now that a row has to be HELD before it slides, the user has
-        // already been told the row is live. So it slides, and spends the commit
-        // saying where the real action lives. Same shape as `blocked` above.
-        onDeleteServiceBlocked: () => showToast?.(t('devices.service_not_removable')),
-        // Slide-right on a GROUP or KIT header. There is no collective out-of-
-        // service flag to set — members carry their own — so the slide spends
-        // itself naming where that flag lives, rather than refusing to move.
-        onDisableContainerBlocked: () => showToast?.(
-            t(device.is_kit ? 'devices.kit_not_disablable' : 'devices.group_not_disablable')),
-    };
+    // shape, and only cardDevice.jsx knows that shape. What each handler does is
+    // useDeviceSwipe's — Home draws the same cards and must not keep a copy.
+    const swipe = swipeFor(device);
 
     return (
         <div className="card" data-severity={level || undefined}>
@@ -161,7 +129,7 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
 // shape the bug lives in.
 function DeviceTab({
     view, active, open, devices, locations, send, settings, updateSetting,
-    favorites, onToggleFavorite, onControl, onProperties, onRemove, showToast,
+    favorites, onToggleFavorite, onControl, onProperties, swipeFor,
     discovered, onAddDiscovered, onDismissDiscovered,
 }) {
     const { t } = useT();
@@ -423,8 +391,7 @@ function DeviceTab({
                         onToggleFavorite={onToggleFavorite}
                         onControl={onControl}
                         onProperties={onProperties}
-                        onRemove={onRemove}
-                        showToast={showToast}
+                        swipeFor={swipeFor}
                     />
             ))}
         </main>
@@ -470,28 +437,8 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     // handler directly (Devices → commission, Groups → new group, Kits → new kit).
     const addAction = view === 'groups' ? onNewGroup : view === 'kits' ? onNewKit : onAddDevice;
 
-    // ── Device removal (swipe-to-remove + confirm) ──────────────────────────────
-    // Probe with force:false to learn which Watches/Routines break, show the same
-    // confirm dialog the detail page uses, then remove with force:true. Groups go
-    // through GROUP_DELETE, kits through KIT_DELETE, real devices/bridges through
-    // NODE_REMOVE — the command is the ONE thing that varies, so it is resolved
-    // in a single place instead of the two force:false / force:true ladders this
-    // used to carry. The list refreshes itself on the resulting DEVICE_REMOVED /
-    // DEVICE_LIST_CHANGED event.
-    const { requestDelete: requestRemove, confirmModal } = useDeleteConfirm({
-        send,
-        resolve: device =>
-            device.is_group ? { command: COMMANDS.GROUP_DELETE, idParams: { cluster_group_cid: device.device_cid } } :
-            device.is_kit   ? { command: COMMANDS.KIT_DELETE,   idParams: { kit_cid: device.device_cid } } :
-                              { command: COMMANDS.NODE_REMOVE,  idParams: { node_cid: device.node_cid } },
-        title:    device => t(deviceDeleteTitleKey(device)),
-        question: device => <DeviceDeleteQuestion device={device} />,
-        // `discards` is what removal DELETES, as opposed to what it merely
-        // flags; the probe used to report only the survivors.
-        renderImpacts: impacts => <DeviceImpacts impacts={impacts} />,
-        onError:   showToast,
-        onDeleted: device => showToast?.(t('devices.removed', { name: deviceLabel(device) })),
-    });
+    // ── Card slides (delete / disable) + the delete confirm they open ──────────
+    const { swipeFor, confirmModal } = useDeviceSwipe({ send, showToast });
 
     // Devices, Groups, and Kits are mutually exclusive tabs. Split the source
     // list ONCE, here, and hand each tab only its own slice — the distinction is
@@ -577,8 +524,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                 onToggleFavorite={onToggleFavorite}
                 onControl={onControl}
                 onProperties={onProperties}
-                onRemove={requestRemove}
-                showToast={showToast}
+                swipeFor={swipeFor}
                 discovered={discovered}
                 onAddDiscovered={onAddDiscovered}
                 onDismissDiscovered={onDismissDiscovered}

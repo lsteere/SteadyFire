@@ -13,8 +13,9 @@
 
 /* Delete gutter → global .swipe-action-bg.swipe-action-bg--delete */
 
-/* Left-side reveal for slide-to-disable — anchored to the left edge with a
-   neutral/muted tint (disable is not destructive like delete). Width is set
+/* Left-side reveal for slide-to-disable — anchored to the left edge, painted
+   in the SAME tokens as .disabled-banner at the top of a record's page, so the
+   card and the page say "disabled" in one colour. Width is set
    inline to the gutter size; the icon is centred within it with no extra
    padding so the disabled card gives up minimal content width. */
 .disableBg {
@@ -25,6 +26,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--text-muted);
-    color: var(--text-on-accent);
+    background: var(--warning-bg);
+    color: var(--warning-fg);
+    --icon-color: var(--warning-fg);
 }

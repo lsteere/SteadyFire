@@ -1366,6 +1366,10 @@ export class Device {
                 wifi_rssi:     dev.wifi_rssi ?? null,
                 offline_since: dev.offline_since ?? null,
                 importance:    dev.importance ?? 'notify',
+                // The member's DEVICE flag (a bridged child's is its bridge's).
+                // `enabled` above is only the service's own, and a service on a
+                // disabled device is out of service whatever that one says.
+                device_enabled: dev.enabled,
             });
         }
 

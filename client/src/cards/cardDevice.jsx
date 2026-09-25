@@ -16,7 +16,7 @@
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
 import { serviceOnline, cardActivate, isContainer } from '../utils/helpers.js';
-import { headerSwipeFor, rowsSlideWithin } from '../utils/deviceGestures.js';
+import { headerSwipeFor, standaloneSwipeFor, memberSwipeFor } from '../utils/deviceGestures.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon } from '../utils/Icons.jsx';
 import { DeviceBadges }             from '../parts/deviceComponents.jsx';
@@ -57,13 +57,15 @@ import { isEnabled } from '../../../shared/Utils.js';
 //                           NOT own — its "device" is the
 //                           bridge, shared with siblings  → that service
 //   bridge itself           the node                      → device (+ children)
-//   group / kit             a VIEW over other cards'
+//   group / kit header      a VIEW over other cards'
 //                           services, not a thing that
 //                           can be out of service         → delete only
+//   group / kit member row  right: that SERVICE, everywhere
+//                           left:  its MEMBERSHIP only    → see memberSwipeFor
 //
-// ⚠ THE GROUP/KIT LINE IS ABOUT OUT OF SERVICE, NOT ABOUT DELETE. A container
-// has no collective on/off, so nothing inside it slides and its members keep
-// their flags on their own cards — but the container itself is still removable,
+// ⚠ THE GROUP/KIT HEADER IS ABOUT OUT OF SERVICE, NOT ABOUT DELETE. A container
+// has no collective on/off — its members carry their own flags, switched on
+// their own rows — but the container itself is still removable,
 // and its own header is the ONLY card that can offer it, because deleting a
 // member is not deleting the container. Reading this line as "no gesture" is
 // what silently disabled slide-to-delete on both tabs; see deviceGestures.js.
@@ -95,7 +97,7 @@ import { isEnabled } from '../../../shared/Utils.js';
 //
 // ⚠ ONLY WHEN THE ROWS ACTUALLY SLIDE. `handle` is a referee, and a referee with
 // nothing to arbitrate just makes the card hard to grab: a sole-service device
-// and a group both have inert rows, and scoping the gesture to the header there
+// has inert rows, and scoping the gesture to the header there
 // left everything below the title dead to the touch. See rowsLive below.
 //
 // That same `handle` is what arbitrates the nesting, which is why nesting is
@@ -141,11 +143,11 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     const isMemberContainer = isContainer(device);
 
     // ── Gesture wiring (see the block above the component) ──────────────────
-    // ⚠ ROWS ONLY — the header reads none of this. One `gestures` variable used
-    // to feed both, which is exactly how a group lost its delete: "members bring
-    // their own" is true of the rows and false of the header, and one name could
-    // only ever say one of them.
-    const rowGestures   = rowsSlideWithin(device) ? swipe : null;
+    // ⚠ ROWS ONLY — the header reads none of this; headerSwipeFor answers it.
+    // A device's rows get serviceSwipe below, a container's get memberSwipeFor,
+    // and the two are not the same answer: a member row can also leave its
+    // container, which a service row of a device cannot.
+    const rowGestures   = swipe;
 
     // Service level: no delete — a service isn't a thing you can remove, only
     // mute. Built per service because `open` reads that service's own flag.
@@ -203,11 +205,11 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     // inert, with the gesture hiding in a thin title strip. Half the house is a
     // one-service device, so "long-press does nothing" was the ordinary case.
     //
-    // Note this asks whether the rows SLIDE, not whether they exist: a group's
-    // rows are foreign leaves that never slide here, so a container card is
-    // grabbable end to end too. Children keep their own taps — SwipeRow's
-    // capture-phase guard is what stops an armed release from firing them.
-    const rowsLive = showRowSwipe && !!rowGestures?.onToggleService;
+    // Note this asks whether the rows SLIDE, not whether they exist. Children
+    // keep their own taps — SwipeRow's capture-phase guard is what stops an
+    // armed release from firing them.
+    const rowSwipeFor = (svc) => isMemberContainer ? memberSwipeFor(svc, swipe) : serviceSwipe(svc);
+    const rowsLive = showRowSwipe && services.some(({ svc }) => !!rowSwipeFor(svc));
     // ★ NOT gated on !soleService any more. It used to be, because a lone
     // service's star and the device's were interchangeable — but the DEVICE
     // star is gone (migration 2081), so gating here would leave a one-service
@@ -228,29 +230,43 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
         const entry = services.find(s => s.svc.endpoint_cid === serviceCid);
         if (!entry) return null;
         const { svc, primaryAttr, onOffAttr, levelAttr } = entry;
+        // The same slide this service answers to on the Devices page, so a
+        // favourite shows — and can change — whether it is in service.
+        const soloSwipe = standaloneSwipeFor(device, svc, swipe, soleService);
         return (
-            <ServiceCard
-                svc={svc}
-                primaryAttr={primaryAttr}
-                onOffAttr={onOffAttr}
-                levelAttr={levelAttr}
-                online={serviceOnline(device, svc)}
-                send={send}
-                onOpen={onOpenService ? () => onOpenService(svc) : null}
-                favorite={onToggleFavorite ? { cid: svc.endpoint_cid, favorites, onToggle: onToggleFavorite } : null}
-                standalone={{
-                    label: serviceLabel(svc),
-                    locationName,
-                    protocol: device.protocol,
-                    isThread: device.is_thread,
-                    repeaterRole: device.repeater_role,
-                    wifiRssi: device.wifi_rssi,
-                    battery: device.battery,
-                    offlineSince: device.offline_since,
-                    tier: device.importance,
-                    dragHandle,
-                }}
-            />
+            <SwipeRow
+                style={{ display: 'flex', flexDirection: 'column', width: '100%' }}
+                disabled={!soloSwipe}
+                onDelete={soloSwipe?.onDelete}
+                undo={false}                     // it only ever explains
+                onDisable={soloSwipe?.onDisable}
+                onEnable={soloSwipe?.onEnable}
+                onBlockedEnable={soloSwipe?.onBlockedEnable}
+                open={!!soloSwipe?.open}
+            >
+                <ServiceCard
+                    svc={svc}
+                    primaryAttr={primaryAttr}
+                    onOffAttr={onOffAttr}
+                    levelAttr={levelAttr}
+                    online={serviceOnline(device, svc)}
+                    send={send}
+                    onOpen={onOpenService ? () => onOpenService(svc) : null}
+                    favorite={onToggleFavorite ? { cid: svc.endpoint_cid, favorites, onToggle: onToggleFavorite } : null}
+                    standalone={{
+                        label: serviceLabel(svc),
+                        locationName,
+                        protocol: device.protocol,
+                        isThread: device.is_thread,
+                        repeaterRole: device.repeater_role,
+                        wifiRssi: device.wifi_rssi,
+                        battery: device.battery,
+                        offlineSince: device.offline_since,
+                        tier: device.importance,
+                        dragHandle,
+                    }}
+                />
+            </SwipeRow>
         );
     }
 
@@ -355,7 +371,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     The device header has none to compete with. */}
                 <div>
                     {services.map(({ svc, primaryAttr, onOffAttr, levelAttr }, i) => {
-                      const rowSwipe = showRowSwipe ? serviceSwipe(svc) : null;
+                      const rowSwipe = showRowSwipe ? rowSwipeFor(svc) : null;
                       return (
                         <div key={svc.endpoint_cid}>
                             {/* Divider sits OUTSIDE the padded wrapper so the per-service
@@ -371,9 +387,13 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                             <SwipeRow className={rowClass(i)}
                                 disabled={!rowSwipe}
                                 onDelete={rowSwipe?.onDelete}
-                                undo={false}
+                                // A member's slide-left really removes (from the
+                                // container), so it waits out the cancel window;
+                                // a device's service row only ever explains.
+                                undo={isMemberContainer}
                                 onDisable={rowSwipe?.onDisable}
                                 onEnable={rowSwipe?.onEnable}
+                                onBlockedEnable={rowSwipe?.onBlockedEnable}
                                 open={!!rowSwipe?.open}>
                             <ServiceCard
                                 svc={svc}

@@ -28,7 +28,7 @@ import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
-import { isContainer } from '../utils/helpers.js';
+import { isContainer, memberCidOf } from '../utils/helpers.js';
 import Header from '../parts/header.jsx';
 import PageHero from '../parts/pageHero.jsx';
 import BottomSheet from '../parts/bottomSheet.jsx';
@@ -137,7 +137,7 @@ export default function ContainerDetailPage({
     // edited. Computed in render (drives the header Save icon) and mirrored
     // into refs every render so the nav-guard closure always sees current state.
     const curMemberIds = (device?.services || [])
-        .map(s => device?.is_kit === true ? s.endpoint_cid : s.member_cluster_cid)
+        .map(s => memberCidOf(device, s))
         .filter(Boolean);
     const isDirty = !!device && (
         curMemberIds.length !== origMembersRef.current.length
