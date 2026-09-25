@@ -82,6 +82,7 @@ const _UNKNOWN_WORDS = Object.freeze({
     not_reporting:  'is not reporting',
     deleted:        'was deleted',
     no_subsystem:   'is not a subsystem this server has',
+    no_switch:      'was not started by a mode change',
 });
 
 /**
@@ -587,7 +588,7 @@ export class Routine {
             Unknown_.push({ cid: action.dangling_cid, reason: 'deleted' });
         } else {
             for (const condition of action.conditions || []) {
-                Tests_.push(await this._testCondition(condition, Unknown_));
+                Tests_.push(await this._testCondition(condition, Unknown_, context));
             }
             answer = combineAnswers(Tests_.map(T_ => T_.answer), action.condition_match);
         }
@@ -650,7 +651,7 @@ export class Routine {
         for (const M_ of Picked_) {
             const name = M_.name ?? await this._nameOf(parseId(M_.cid ?? '').endpoint_cid ?? M_.cid);
             names.push(name);
-            values.push(`${name} is ${M_.shown}`);
+            values.push(M_.said ?? `${name} is ${M_.shown}`);
         }
         return {
             if_name:  [...new Set(names)].join(', '),
@@ -667,10 +668,12 @@ export class Routine {
      *
      * @param {object}   condition - routine_condition row
      * @param {object[]} Unknown_
+     * @param {object}   context   - the run; a mode switch test reads its
+     *                               `mode_switch`
      * @returns {Promise<{answer: boolean|null, member_match: string,
-     *                    Members_: Array<{answer, cid?, name?, shown?}>}>}
+     *                    Members_: Array<{answer, cid?, name?, shown?, said?}>}>}
      */
-    async _testCondition(condition, Unknown_) {
+    async _testCondition(condition, Unknown_, context) {
         const negate       = condition.comparison_operator === 'ne';
         const member_match = condition.member_match ?? 'every';
         const one = (Member_) => ({ answer: Member_.answer, member_match, Members_: [Member_] });
@@ -714,6 +717,31 @@ export class Routine {
                     answer: (active?.mode_cid === condition.target_cid) !== negate,
                     name:   'Mode',
                     shown:  active?.name ?? 'not set',
+                });
+            }
+
+            case 'mode_from':
+            case 'mode_to': {
+                // The switch this run is part of (Mode._runModeActions). A run
+                // no switch started has no from or to — it cannot tell, and
+                // "no" would be a guess; the editor offers these tests only on
+                // a routine a mode runs, so this is a hand-run or a dry run of one.
+                const from = condition.test_kind === 'mode_from';
+                const label = from ? 'Switching from' : 'Switching to';
+                const Switch_ = context?.mode_switch;
+                if (!Switch_) {
+                    Unknown_.push({ cid: null, name: 'This run', reason: 'no_switch' });
+                    return one({ answer: null, name: label });
+                }
+                const end = from ? Switch_.from : Switch_.to;
+                const name = end
+                    ? (await this.app.Mode?.getModeById(end))?.name ?? 'a deleted mode'
+                    : 'no mode';
+                return one({
+                    answer: ((end ?? null) === (condition.target_cid ?? null)) !== negate,
+                    name:   label,
+                    shown:  name,
+                    said:   `${label} ${name}`,
                 });
             }
 

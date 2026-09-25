@@ -22,6 +22,10 @@
 // A GROUP picked as the device adds one question — must EVERY member read this,
 // or is ANY one enough — asked only when the caller allows groups at all.
 //
+// Handed the condition being CHANGED (`initial`), the walk is the same walk
+// with that condition's choices marked on each sheet it reaches — and its
+// numbers already typed, while the same reading and comparison are kept.
+//
 // ⚠ EVERY SHEET DISMISSES THROUGH onCancel, NOT onClose. BottomSheet calls
 // onSelect and then onClose in the SAME click, so a walk that advances in
 // onSelect and clears in onClose batches both and the clear wins — the next
@@ -32,7 +36,7 @@
 import { useState, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
 import { COMPARISON_OPERATORS } from '../../../shared/Severity.js';
-import { isGroupCid } from '../../../shared/cid.js';
+import { isGroupCid, baseCid, parseId } from '../../../shared/cid.js';
 import BottomSheet from './bottomSheet.jsx';
 import { useT }    from '../context/I18nContext.jsx';
 
@@ -55,8 +59,10 @@ const NEEDS_UPPER = new Set(['between', 'outside']);
  *                                          comparison_operator, internal_value,
  *                                          threshold_value, member_match }) => void
  * @param {Function} props.onCancel
+ * @param {object}   [props.initial]     - the condition being changed, or null
+ *                                         when adding one
  */
-export default function ConditionSheets({ open, deviceOptions, send, allowMembers = false, titles, onDone, onCancel }) {
+export default function ConditionSheets({ open, deviceOptions, send, allowMembers = false, titles, onDone, onCancel, initial = null }) {
     const { t } = useT();
     const [step,  setStep]  = useState(STEP.NONE);
     const [attrs, setAttrs] = useState([]);
@@ -68,6 +74,14 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
     }, [open]);
 
     function cancel() { setStep(STEP.NONE); onCancel?.(); }
+
+    // What `initial` chose at each step — only while the walk is still on the
+    // path it took, so a different reading shows nothing marked.
+    const Was_         = initial ?? {};
+    const wasDevice    = Was_.target_cid
+        ? (isGroupCid(baseCid(Was_.target_cid)) ? baseCid(Was_.target_cid) : parseId(Was_.target_cid).endpoint_cid)
+        : undefined;
+    const sameReading  = !!initial && draft.target_cid === Was_.target_cid;
 
     // The one exit. A group asks its members question last, so every path
     // through the walk funnels here with the condition otherwise complete.
@@ -116,6 +130,7 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
             <BottomSheet
                 open={step === STEP.DEVICE} title={titles.device}
                 options={deviceOptions} searchable
+                value={wasDevice} scrollToActive
                 onSelect={pickDevice}
                 onClose={() => {}} onCancel={cancel} />
 
@@ -124,6 +139,7 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
             <BottomSheet
                 open={step === STEP.ATTR} title={titles.attr}
                 options={attrOptions} searchable
+                value={Was_.target_cid}
                 onSelect={v => {
                     // The reading's name rides along so a caller can say the
                     // condition as a sentence without a dictionary of its own.
@@ -137,13 +153,21 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
             <BottomSheet
                 open={step === STEP.VALUE} title={titles.value}
                 options={valueOptions}
+                value={sameReading ? Was_.internal_value : undefined}
                 onSelect={v => finish({ ...draft, comparison_operator: 'eq', internal_value: v, threshold_value: null })}
                 onClose={() => {}} onCancel={cancel} />
 
             <BottomSheet
                 open={step === STEP.OPERATOR} title={titles.value}
                 options={NUMERIC_OPS.map(op => ({ value: op, label: t(`interlock.op_${op}`) }))}
-                onSelect={op => { setDraft(d => ({ ...d, comparison_operator: op })); setStep(STEP.NUMBER); }}
+                value={sameReading ? Was_.comparison_operator : undefined}
+                onSelect={op => {
+                    const keep = sameReading && op === Was_.comparison_operator;
+                    setDraft(d => ({ ...d, comparison_operator: op,
+                                     internal_value:  keep ? Was_.internal_value  : null,
+                                     threshold_value: keep ? Was_.threshold_value : null }));
+                    setStep(STEP.NUMBER);
+                }}
                 onClose={() => {}} onCancel={cancel} />
 
             <BottomSheet
@@ -177,6 +201,7 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
                     { value: 'every', label: t('condition.members_every') },
                     { value: 'any',   label: t('condition.members_any') },
                 ]}
+                value={Was_.member_match ?? undefined}
                 onSelect={v => { setStep(STEP.NONE); onDone({ ...draft, member_match: v }); }}
                 onClose={() => {}} onCancel={cancel} />
         </>

@@ -131,12 +131,32 @@ function conditionSentence(c, { groups, modes, labelFor, devices }, t) {
             const mode = (modes || []).find(m => m.mode_cid === c.target_cid)?.name ?? '?';
             return `${t('condition.mode')} ${op} ${mode}`;
         }
+        case TEST_KIND.MODE_FROM:
+        case TEST_KIND.MODE_TO:
+            return modeSwitchSentence(c.test_kind, c.comparison_operator, c.target_cid, modes, t);
         case TEST_KIND.SUBSYSTEM:
             return `${subsystemName(c.subsystem_key, t)} ${op} ${t(`serverconfig.state_${c.internal_value}`)}`;
         default:
             return '?';
     }
 }
+
+/**
+ * A mode switch test as a sentence: "Switching from Away", "Not switching to
+ * No mode". Also the op sheet's two choices, so the picker offers exactly the
+ * sentence the list will show.
+ */
+function modeSwitchSentence(kind, op, target_cid, modes, t) {
+    const mode = target_cid == null
+        ? t('condition.no_mode')
+        : (modes || []).find(m => m.mode_cid === target_cid)?.name ?? '?';
+    const end = kind === TEST_KIND.MODE_FROM ? 'from' : 'to';
+    return `${t(op === 'ne' ? `condition.not_switching_${end}` : `condition.switching_${end}`)} ${mode}`;
+}
+
+// Sentinel mode-picker value for a mode switch test's "no mode" end (stored as
+// a NULL target_cid).
+const NO_MODE = '__no_mode__';
 
 // ⚠ THE CHANNEL LIST AND ITS RULES LIVE IN shared/Notify.js, not here. The
 // executor reads the same ones, so what the form OFFERS and what the server
@@ -422,6 +442,9 @@ export default function RoutineEditPage({
     // to go there.
     const [watchInvokers,     setWatchInvokers]     = useState([]);
     const [modeInvokers,      setModeInvokers]      = useState([]);
+    // A mode runs this routine, directly or down a Run Routine chain — the only
+    // routines whose If can ask which mode a switch is leaving or entering.
+    const [runByModeSwitch,   setRunByModeSwitch]   = useState(false);
     const [routineInvokers,   setRoutineInvokers]   = useState([]);
 
     // ── Allow schedule state ───────────────────────────────────────────────
@@ -448,6 +471,11 @@ export default function RoutineEditPage({
     // Device readings hand over to the shared ConditionSheets ('attribute').
     const [testSheet,  setTestSheet]  = useState(null);
     const [testDraft,  setTestDraft]  = useState({});
+    // The test being CHANGED — { index, test } — or null while adding one. The
+    // walk is the same either way; this decides where its answer lands and
+    // which choices each sheet shows as already made.
+    const [editingTest, setEditingTest] = useState(null);
+    const wasTest = editingTest?.test ?? {};
     const [matchSheetOpen, setMatchSheetOpen] = useState(false);
 
     // ── Picker / command state ───────────────────────────────────────────────
@@ -690,6 +718,7 @@ export default function RoutineEditPage({
                     if (!cancelled) {
                         setWatchInvokers(r.watches || []);
                         setModeInvokers(r.modes || []);
+                        setRunByModeSwitch(!!r.run_by_mode_switch);
                         setRoutineInvokers(r.routines || []);
                     }
                 } catch {}
@@ -1801,26 +1830,33 @@ export default function RoutineEditPage({
                     </button>
                 </div>
 
-                <div className="drawer-item drawer-item--spread">
+                {/* .row, not .drawer-item: a drawer row's own side padding set
+                    Tests and Else in from Action Type and Check above. */}
+                <div className="row between">
                     <span className="dim">{t('routineedit.if_tests')}</span>
                     <button className="btn btn-icon btn-icon--small" title={t('routineedit.if_add_test')}
-                            onClick={() => { setTestDraft({}); setTestSheet('kind'); }}>
+                            onClick={() => { setEditingTest(null); setTestDraft({}); setTestSheet('kind'); }}>
                         <AddIcon />
                     </button>
                 </div>
-                {conditions.length === 0 && <p className="detail-empty">{t('routineedit.if_no_tests')}</p>}
-                {conditions.map((c, i) => (
-                    <SwipeRow key={`test-${i}`} className="item-row item-row--compact" undo={false}
-                              onDelete={() => updateDraft('conditions', conditions.filter((_, j) => j !== i))}>
-                        <div className="item-header">
-                            <span className="font-md">
-                                {conditionSentence(c, { groups, modes, labelFor: fromCid, devices }, t)}
-                            </span>
-                        </div>
-                    </SwipeRow>
-                ))}
+                <div className="pl-md">
+                    {conditions.length === 0 && <p className="detail-empty">{t('routineedit.if_no_tests')}</p>}
+                    {conditions.map((c, i) => (
+                        <SwipeRow key={`test-${i}`} className="item-row item-row--compact" undo={false}
+                                  onDelete={() => updateDraft('conditions', conditions.filter((_, j) => j !== i))}>
+                            <div className="item-header">
+                                {/* Tap to change: the walk for this test's own kind,
+                                    its choices marked. A different kind is a new test. */}
+                                <span className="font-md flex-1 pointer"
+                                      onClick={() => { setEditingTest({ index: i, test: c }); setTestDraft(c); setTestSheet(c.test_kind); }}>
+                                    {conditionSentence(c, { groups, modes, labelFor: fromCid, devices }, t)}
+                                </span>
+                            </div>
+                        </SwipeRow>
+                    ))}
+                </div>
 
-                <label className="drawer-item drawer-item--spread">
+                <label className="row between pointer">
                     <span className="dim">{t('routineedit.if_has_else')}</span>
                     <span className="toggle-switch">
                         <input type="checkbox" checked={!!draft.has_else} disabled={elseLocked}
@@ -1828,18 +1864,22 @@ export default function RoutineEditPage({
                         <span className="toggle-slider" />
                     </span>
                 </label>
-                {elseLocked && (
-                    <div className="drawer-item"><span className="dim font-sm">{t('routineedit.if_else_locked')}</span></div>
-                )}
+                {elseLocked && <div className="dim font-sm pl-md">{t('routineedit.if_else_locked')}</div>}
             </>
         );
     }
 
-    // A test finished in any of the walks below joins the If being edited.
+    // A test finished in any of the walks below joins the If being edited — or,
+    // when it was a change, takes the old test's place.
     function addTest(test) {
+        const conditions = actionForm?.draft?.conditions || [];
+        const at = editingTest?.index;
         setTestSheet(null);
         setTestDraft({});
-        updateDraft('conditions', [...(actionForm?.draft?.conditions || []), test]);
+        setEditingTest(null);
+        updateDraft('conditions', at == null
+            ? [...conditions, test]
+            : conditions.map((c, j) => j === at ? test : c));
     }
 
     function renderActionFields() {
@@ -2774,6 +2814,10 @@ export default function RoutineEditPage({
                     { value: TEST_KIND.ATTRIBUTE, label: t('routineedit.test_attribute') },
                     { value: TEST_KIND.ONLINE,    label: t('routineedit.test_online') },
                     { value: TEST_KIND.MODE,      label: t('routineedit.test_mode') },
+                    ...(runByModeSwitch ? [
+                        { value: TEST_KIND.MODE_FROM, label: t('routineedit.test_mode_from') },
+                        { value: TEST_KIND.MODE_TO,   label: t('routineedit.test_mode_to') },
+                    ] : []),
                     { value: TEST_KIND.SUBSYSTEM, label: t('routineedit.test_subsystem') },
                 ]}
                 onSelect={v => setTestSheet(v)}
@@ -2789,6 +2833,7 @@ export default function RoutineEditPage({
                     attr:   t('routineedit.test_which_reading'),
                     value:  t('routineedit.test_which_value'),
                 }}
+                initial={editingTest?.test.test_kind === TEST_KIND.ATTRIBUTE ? editingTest.test : null}
                 onDone={c => addTest({ test_kind: TEST_KIND.ATTRIBUTE, ...c })}
                 onCancel={() => setTestSheet(null)}
             />
@@ -2796,6 +2841,7 @@ export default function RoutineEditPage({
                 open={testSheet === TEST_KIND.ONLINE}
                 title={t('routineedit.test_which_device')}
                 options={ifReachOptions} searchable
+                value={wasTest.target_cid} scrollToActive
                 onSelect={v => {
                     setTestDraft({ test_kind: TEST_KIND.ONLINE, target_cid: v,
                                    target_type: isGroupCid(v) ? 'group' : 'endpoint', comparison_operator: 'eq' });
@@ -2810,6 +2856,7 @@ export default function RoutineEditPage({
                     { value: 'online',  label: t('condition.is_online') },
                     { value: 'offline', label: t('condition.is_offline') },
                 ]}
+                value={wasTest.internal_value}
                 onSelect={v => {
                     const test = { ...testDraft, internal_value: v };
                     if (test.target_type === 'group') { setTestDraft(test); setTestSheet('online_members'); }
@@ -2824,26 +2871,37 @@ export default function RoutineEditPage({
                     { value: 'every', label: t('condition.members_every') },
                     { value: 'any',   label: t('condition.members_any') },
                 ]}
+                value={wasTest.member_match}
                 onSelect={v => addTest({ ...testDraft, member_match: v })}
                 onClose={() => {}} onCancel={() => setTestSheet(null)}
             />
+            {/* The current mode and both ends of a switch share one picker; only
+                a switch can have "no mode" at an end. */}
             <BottomSheet
-                open={testSheet === TEST_KIND.MODE}
-                title={t('routineedit.test_mode')}
-                options={modes.map(m => ({ value: m.mode_cid, label: m.name, icon: <ModeGlyph mode={m} /> }))}
+                open={[TEST_KIND.MODE, TEST_KIND.MODE_FROM, TEST_KIND.MODE_TO].includes(testSheet)}
+                title={t(`routineedit.test_${testSheet}`)}
+                options={[
+                    ...modes.map(m => ({ value: m.mode_cid, label: m.name, icon: <ModeGlyph mode={m} /> })),
+                    ...(testSheet === TEST_KIND.MODE ? [] : [{ value: NO_MODE, label: t('condition.no_mode') }]),
+                ]}
+                value={wasTest.test_kind === testSheet ? (wasTest.target_cid ?? NO_MODE) : undefined}
                 onSelect={v => {
-                    setTestDraft({ test_kind: TEST_KIND.MODE, target_cid: v, target_type: 'mode' });
+                    setTestDraft({ test_kind: testSheet, target_cid: v === NO_MODE ? null : v, target_type: 'mode' });
                     setTestSheet('mode_op');
                 }}
                 onClose={() => {}} onCancel={() => setTestSheet(null)}
             />
             <BottomSheet
                 open={testSheet === 'mode_op'}
-                title={t('routineedit.test_mode')}
-                options={[
+                title={t(`routineedit.test_${testDraft.test_kind ?? TEST_KIND.MODE}`)}
+                options={testDraft.test_kind === TEST_KIND.MODE ? [
                     { value: 'eq', label: t('interlock.op_eq') },
                     { value: 'ne', label: t('interlock.op_ne') },
-                ]}
+                ] : ['eq', 'ne'].map(op => ({
+                    value: op,
+                    label: modeSwitchSentence(testDraft.test_kind, op, testDraft.target_cid, modes, t),
+                }))}
+                value={wasTest.comparison_operator}
                 onSelect={v => addTest({ ...testDraft, comparison_operator: v })}
                 onClose={() => {}} onCancel={() => setTestSheet(null)}
             />
@@ -2851,6 +2909,7 @@ export default function RoutineEditPage({
                 open={testSheet === TEST_KIND.SUBSYSTEM}
                 title={t('routineedit.test_subsystem')}
                 options={SUBSYSTEMS.map(({ key }) => ({ value: key, label: subsystemName(key, t) }))}
+                value={wasTest.subsystem_key}
                 onSelect={v => {
                     setTestDraft({ test_kind: TEST_KIND.SUBSYSTEM, subsystem_key: v });
                     setTestSheet('subsystem_op');
@@ -2864,6 +2923,7 @@ export default function RoutineEditPage({
                     { value: 'eq', label: t('interlock.op_eq') },
                     { value: 'ne', label: t('interlock.op_ne') },
                 ]}
+                value={wasTest.comparison_operator}
                 onSelect={v => { setTestDraft(d => ({ ...d, comparison_operator: v })); setTestSheet('subsystem_state'); }}
                 onClose={() => {}} onCancel={() => setTestSheet(null)}
             />
@@ -2871,6 +2931,7 @@ export default function RoutineEditPage({
                 open={testSheet === 'subsystem_state'}
                 title={t('routineedit.test_subsystem')}
                 options={SUBSYSTEM_STATES.map(state => ({ value: state, label: t(`serverconfig.state_${state}`) }))}
+                value={wasTest.internal_value}
                 onSelect={v => addTest({ ...testDraft, internal_value: v })}
                 onClose={() => {}} onCancel={() => setTestSheet(null)}
             />

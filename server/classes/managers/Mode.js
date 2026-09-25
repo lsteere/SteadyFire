@@ -86,8 +86,9 @@ export class Mode {
         try {
             // Run deselect routines for the outgoing mode before making any changes.
             const outgoing = await this.getActiveMode();
+            const mode_switch = { from: outgoing?.mode_cid ?? null, to: mode_cid };
             if (outgoing) {
-                await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report);
+                await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report, mode_switch);
             }
 
             // Deactivate all modes (mutually exclusive)
@@ -99,7 +100,7 @@ export class Mode {
             );
 
             // Run select routines for the newly activated mode.
-            await this._runModeActions(mode_cid, 'select', depth, report);
+            await this._runModeActions(mode_cid, 'select', depth, report, mode_switch);
 
             // ★ RECORDED HERE, WHERE THE SWITCH IS REAL. A mode is not changed
             // until its routines have run, so a row written any earlier would
@@ -144,7 +145,8 @@ export class Mode {
     async clearActiveMode({ depth = 0, origin = ORIGIN.UI, parent_event_id = null, report = null } = {}) {
         const outgoing = await this.getActiveMode();
         if (outgoing) {
-            await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report);
+            await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report,
+                { from: outgoing.mode_cid, to: null });
         }
 
         await this.app.Database.run(`UPDATE mode SET is_active = 0`);
@@ -172,14 +174,21 @@ export class Mode {
 
     // ── Private helpers ──────────────────────────────────────────────────────
 
-    async _runModeActions(mode_cid, on_event, depth = 0, report = null) {
+    async _runModeActions(mode_cid, on_event, depth = 0, report = null, mode_switch = null) {
         // Routines AND alerts linked to this mode/event, dispatched through the
         // single shared path (same one the Watch engine uses). `depth` carries
         // the caller's cascade depth so a routine that changes mode does not reset
         // the recursion counter — the engine's MAX_DEPTH guard then bounds
         // routine→mode→routine loops.
+        //
+        // ★ `mode_switch` ({ from, to }, a null end = no mode) is BOTH ends of
+        // the switch, handed to both passes. It is what an If's "Switching from
+        // / to" test reads: inside the switch the active mode is only ever the
+        // end the routine already knows — the old one during deselect, the new
+        // one during select. It rides the context, so a Run Routine step
+        // inherits it, and a Set Mode step starts its own switch with its own.
         await this.app.Routine?.runActions(mode_cid, on_event,
-            { origin: ORIGIN.MODE, run_by: 'mode', depth, ...(report ? { report } : {}) });
+            { origin: ORIGIN.MODE, run_by: 'mode', depth, mode_switch, ...(report ? { report } : {}) });
     }
 
     // ========================================================================

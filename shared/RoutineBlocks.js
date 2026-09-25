@@ -141,6 +141,8 @@ export function decidingIndexes(answers, match, result) {
 export const TEST_KIND = Object.freeze({
     ATTRIBUTE: 'attribute',   // a sensor reading
     MODE:      'mode',        // the active mode
+    MODE_FROM: 'mode_from',   // the mode the running switch is leaving
+    MODE_TO:   'mode_to',     // the mode the running switch is entering
     SUBSYSTEM: 'subsystem',   // a server subsystem's state
     ONLINE:    'online',      // a service reachable or not
 });
@@ -191,6 +193,15 @@ export function invalidConditionReason(condition) {
         case TEST_KIND.MODE:
             if (!condition.target_cid?.startsWith(`${ENTITY.MODE}.`)) return 'A mode test must name a mode';
             return _IS_OR_NOT.has(op) ? null : 'A mode test is "is" or "is not"';
+
+        // No target is "no mode": a switch can come from none, and a Clear goes
+        // to none.
+        case TEST_KIND.MODE_FROM:
+        case TEST_KIND.MODE_TO:
+            if (condition.target_cid != null && !condition.target_cid.startsWith(`${ENTITY.MODE}.`)) {
+                return 'A mode switch test must name a mode or no mode';
+            }
+            return _IS_OR_NOT.has(op) ? null : 'A mode switch test is "is" or "is not"';
 
         case TEST_KIND.SUBSYSTEM:
             if (!isSubsystemKey(condition.subsystem_key)) return 'A system test must name a subsystem';

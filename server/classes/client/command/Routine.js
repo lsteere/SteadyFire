@@ -76,6 +76,37 @@ async function _invokersOfRoutine(app, routine_cid) {
 }
 
 /**
+ * Whether a mode switch can run this routine — a mode runs it on select or
+ * deselect, or runs a routine that reaches it through Run Routine steps (the
+ * called routine inherits the switch). It decides whether the If editor offers
+ * "Switching from / to": for any other routine those tests could never answer.
+ *
+ * Walks UP the callers, each routine once, so a Run Routine loop ends.
+ */
+async function _runByModeSwitch(app, routine_cid) {
+    const seen = new Set([routine_cid]);
+    let frontier = [routine_cid];
+    while (frontier.length) {
+        const marks = frontier.map(() => '?').join(', ');
+        const moded = await app.Database.get(
+            `SELECT 1 AS hit FROM action a
+             JOIN mode m ON m.mode_cid = a.owner_cid
+             WHERE a.action_cid IN (${marks})`,
+            frontier
+        );
+        if (moded) return true;
+        const callers = await app.Database.all(
+            `SELECT DISTINCT routine_cid FROM routine_action
+             WHERE action_type = 'run_routine' AND target_routine_cid IN (${marks})`,
+            frontier
+        );
+        frontier = callers.map(row => row.routine_cid).filter(cid => !seen.has(cid));
+        for (const cid of frontier) seen.add(cid);
+    }
+    return false;
+}
+
+/**
  * Refuse an operation on a SYSTEM routine — one carrying a system_key.
  *
  * ★ THE REFERENCE IS A STRING IN CODE, NOT A CID IN A COLUMN, which is exactly
@@ -603,7 +634,10 @@ export function routineHandlers(app) {
         // all three, and only the watch half is authored there.
         [COMMANDS.ROUTINE_GET_INVOKERS]: async (params, user) => {
             requireParams(params, ['routine_cid']);
-            return await _invokersOfRoutine(app, params.routine_cid);
+            return {
+                ...await _invokersOfRoutine(app, params.routine_cid),
+                run_by_mode_switch: await _runByModeSwitch(app, params.routine_cid),
+            };
         },
 
         // Returns a unified flat list of commands and writable attributes for an endpoint.
