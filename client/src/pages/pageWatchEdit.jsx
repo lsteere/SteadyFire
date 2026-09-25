@@ -43,7 +43,8 @@ import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/S
 import { parseId, baseCid, splitAttrSuffix } from '../../../shared/cid.js';
 import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine,
          quickCommandRows } from '../utils/behavior.js';
-import { qualifyLabel, serviceRows } from '../utils/labels.js';
+import { qualifyLabel, serviceRows, comparisonWords } from '../utils/labels.js';
+import { COMPARISONS, isRangeOperator, comparisonText } from '../../../shared/Severity.js';
 import { nodeCidOf, newKey } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
@@ -95,31 +96,6 @@ function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows,
         routines: linkedSig(routines),
         do:       (scheduleDoRows || []).map(scheduleDoRowSig),
     });
-}
-
-// Numeric comparison operators shown in the operator bottom sheet.
-const OPERATORS = [
-    { value: 'eq',      labelKey: 'watchedit.op_eq' },
-    { value: 'gt',      labelKey: 'watchedit.op_gt' },
-    { value: 'gte',     labelKey: 'watchedit.op_gte' },
-    { value: 'lt',      labelKey: 'watchedit.op_lt' },
-    { value: 'lte',     labelKey: 'watchedit.op_lte' },
-    { value: 'between', labelKey: 'watchedit.op_between' },
-    { value: 'outside', labelKey: 'watchedit.op_outside' },
-];
-const NEEDS_HI = new Set(['between', 'outside']);
-
-function numericDisplayValue(op, lo, hi) {
-    switch (op) {
-        case 'eq':      return `= ${lo}`;
-        case 'gt':      return `> ${lo}`;
-        case 'gte':     return `≥ ${lo}`;
-        case 'lt':      return `< ${lo}`;
-        case 'lte':     return `≤ ${lo}`;
-        case 'between': return `between ${lo} and ${hi}`;
-        case 'outside': return `outside ${lo}–${hi}`;
-        default:        return `${op} ${lo}`;
-    }
 }
 
 export default function WatchEditPage({
@@ -631,7 +607,7 @@ export default function WatchEditPage({
 
     function onOperatorChange(op) {
         setPickerOperator(op);
-        if (!NEEDS_HI.has(op)) setPickerNumericValueHi('');
+        if (!isRangeOperator(op)) setPickerNumericValueHi('');
     }
 
     // ── Source CRUD ───────────────────────────────────────────────────────────
@@ -732,8 +708,10 @@ export default function WatchEditPage({
                 target_cid, target_type: sourceType,
                 internal_value:      pickerNumericValue,
                 comparison_operator: pickerOperator,
-                threshold_value:     NEEDS_HI.has(pickerOperator) ? pickerNumericValueHi : null,
-                display_value:       numericDisplayValue(pickerOperator, pickerNumericValue, pickerNumericValueHi),
+                threshold_value:     isRangeOperator(pickerOperator) ? pickerNumericValueHi : null,
+                // The same words the server projects (resolveSourceDisplayValue),
+                // so the row reads the same before and after a reload.
+                display_value:       comparisonText(pickerOperator, pickerNumericValue, pickerNumericValueHi, comparisonWords(t)),
                 ...holdFieldsFromForm(),
             };
         }
@@ -990,15 +968,20 @@ export default function WatchEditPage({
         const category = activeAttrs.find(a => a.attribute_cid === pickerAttrCid)?.value_category ?? selectedAttrCategory;
         if (category === 'numeric') {
             if (!pickerOperator || !pickerNumericValue.trim()) return false;
-            if (NEEDS_HI.has(pickerOperator) && !pickerNumericValueHi.trim()) return false;
+            if (isRangeOperator(pickerOperator) && !pickerNumericValueHi.trim()) return false;
             return true;
         }
         return !!pickerValue;
     })();
 
-    // The chosen value's display text ("Open", "> 72") — baked into the
-    // fire-timing option labels and their picklist.
+    // The chosen value's display text ("Open", "is above 72") — baked into the
+    // fire-timing option labels and their picklist. A comparison is already a
+    // phrase ("it is above 72"), so it takes its own sentences: "changes to
+    // is above 72" is what dropping it into the value's sentence would say.
     const fireValueText = pickerAttrCid ? (buildSourceFromForm().display_value ?? pickerValue ?? '') : '';
+    const fireIsComparison = (sourceType === 'group' ? selectedGroupAttrCategory : selectedAttrCategory) === 'numeric';
+    const fireText = (fire_mode) =>
+        t(`watchedit.fire_${fire_mode}${fireIsComparison ? '_cond' : ''}`, { value: fireValueText });
 
     // ── Enable / disable ──────────────────────────────────────────────────────
     // Writes through immediately (same command the card slide/menu uses) rather
@@ -1148,15 +1131,14 @@ export default function WatchEditPage({
     // ── Source form renderer ─────────────────────────────────────────────────
     function renderSourceForm() {
         const isNewSource = sourceForm?.mode === 'add';
-        const needsHi     = NEEDS_HI.has(pickerOperator);
-        const opEntry     = OPERATORS.find(o => o.value === pickerOperator);
-        const opLabel     = opEntry ? t(opEntry.labelKey) : t('watchedit.select_condition');
+        const needsHi     = isRangeOperator(pickerOperator);
+        const opLabel     = pickerOperator ? comparisonWords(t)(pickerOperator) : t('watchedit.select_condition');
 
         // The fire-timing picker only appears once a value is chosen (so the
         // option text "…changes to {value}" is complete).
         const activeCat = sourceType === 'group' ? selectedGroupAttrCategory : selectedAttrCategory;
         const condValueChosen = activeCat === 'numeric'
-            ? (!!pickerNumericValue && (!NEEDS_HI.has(pickerOperator) || !!pickerNumericValueHi))
+            ? (!!pickerNumericValue && (!isRangeOperator(pickerOperator) || !!pickerNumericValueHi))
             : !!pickerValue;
 
         return (
@@ -1321,14 +1303,14 @@ export default function WatchEditPage({
                     <div className="field">
                         <label className="dim">{t('watchedit.when_happens')}</label>
                         <button className="sheet-trigger" onClick={() => setFireModeSheetOpen(true)}>
-                            <span>{pickerFireMode === 'hold'
-                                ? t('watchedit.fire_hold',   { value: fireValueText })
-                                : t('watchedit.fire_change', { value: fireValueText })}</span>
+                            <span>{fireText(pickerFireMode === 'hold' ? 'hold' : 'change')}</span>
                             <span className="sheet-trigger-arrow">▾</span>
                         </button>
                         {pickerFireMode === 'hold' && (
                             <>
-                                <label className="font-sm dim">{t('watchedit.stays_true_for', { value: fireValueText })}</label>
+                                <label className="font-sm dim">{fireIsComparison
+                                    ? t('watchedit.stays_cond_for')
+                                    : t('watchedit.stays_true_for', { value: fireValueText })}</label>
                                 <DurationPicker value={pickerHoldDuration} onChange={setPickerHoldDuration} />
                                 <div className="field">
                                     <label className="font-sm dim">{t('watchedit.repeat_every')}</label>
@@ -1680,12 +1662,13 @@ export default function WatchEditPage({
                 options={sourceType === 'group' ? groupValueOptions : valueOptions} value={pickerValue}
                 onSelect={v => { if (sourceType === 'group') { setPickerValue(v); setValueSheetOpen(false); } else onValueChange(v); }}
                 onClose={() => setValueSheetOpen(false)} />
-            <BottomSheet open={operatorSheetOpen} title={t('watchedit.condition')} options={OPERATORS} value={pickerOperator}
+            <BottomSheet open={operatorSheetOpen} title={t('watchedit.condition')}
+                options={COMPARISONS.map(({ op }) => ({ value: op, label: comparisonWords(t)(op) }))} value={pickerOperator}
                 onSelect={v => { onOperatorChange(v); setOperatorSheetOpen(false); }} onClose={() => setOperatorSheetOpen(false)} />
             <BottomSheet open={fireModeSheetOpen} title={t('watchedit.when_happens')}
                 options={[
-                    { value: 'change', label: t('watchedit.fire_change', { value: fireValueText }) },
-                    { value: 'hold',   label: t('watchedit.fire_hold',   { value: fireValueText }) },
+                    { value: 'change', label: fireText('change') },
+                    { value: 'hold',   label: fireText('hold') },
                 ]}
                 value={pickerFireMode}
                 onSelect={v => { setPickerFireMode(v); setFireModeSheetOpen(false); }}

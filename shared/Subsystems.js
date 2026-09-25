@@ -13,28 +13,30 @@
 export const SUBSYSTEMS = Object.freeze([
     // ⚠ THIS ORDER IS THE ORDER ON SCREEN — the Monitor renders what arrives,
     // unsorted, so moving a row here moves an icon. The two radios lead.
-    { key: 'network',       label: 'Network',   alerting: true,  group: 'host'     },
-    { key: 'bluetooth',     label: 'Bluetooth', alerting: false, group: 'host'     },
-    { key: 'database',      label: 'Database',  alerting: false, group: 'host'     },
-    { key: 'matter',        label: 'Matter',    alerting: true,  group: 'protocol' },
+    { key: 'network',       label: 'Network',   i18n: 'serverconfig.sub_network',      alerting: true,  group: 'host'     },
+    { key: 'bluetooth',     label: 'Bluetooth', i18n: null,                            alerting: false, group: 'host'     },
+    { key: 'database',      label: 'Database',  i18n: 'serverconfig.sub_database',     alerting: false, group: 'host'     },
+    { key: 'matter',        label: 'Matter',    i18n: null,                            alerting: true,  group: 'protocol' },
     // Thread is a protocol, and this is the border router that carries it.
     // It sits with Matter because that is what it serves, and because the
     // detail behind it is delegated to Matter.js.
-    { key: 'border_router', label: 'Thread',    alerting: true,  group: 'protocol' },
-    { key: 'yolink',        label: 'YoLink',    alerting: true,  group: 'protocol' },
-    { key: 'local_audio',   label: 'Speakers',  alerting: true,  group: 'host'     },
+    { key: 'border_router', label: 'Thread',    i18n: 'serverconfig.sub_thread',       alerting: true,  group: 'protocol' },
+    { key: 'yolink',        label: 'YoLink',    i18n: null,                            alerting: true,  group: 'protocol' },
+    { key: 'local_audio',   label: 'Speakers',  i18n: 'serverconfig.sub_local_audio',  alerting: true,  group: 'host'     },
     // ★ STATUS-ONLY, and not because nobody cares. An alerting subsystem
     // needs a system routine pair to speak through, and the one channel that
     // cannot announce a speech outage is speech. Whether TTS is set up is a
     // standing fact a person reads when they go looking — which is what the
     // Monitor is — not news that has to interrupt them.
-    { key: 'tts',           label: 'Voice',     alerting: false, group: 'host'     },
-    { key: 'email',         label: 'Email',     alerting: false, group: 'host'     },
+    { key: 'tts',           label: 'Voice',     i18n: 'serverconfig.sub_tts',          alerting: false, group: 'host'     },
+    { key: 'email',         label: 'Email',     i18n: 'serverconfig.sub_email',        alerting: false, group: 'host'     },
 ]);
 
 // ⚠ `label` IS THE SERVER'S ENGLISH NAME, for sentences the server writes (a
-// routine's {if_value}: "Voice is down"). The client names subsystems through
-// i18n (labels.js subsystemName → serverconfig.sub_*); keep the two agreeing.
+// routine's {if_value}: "Voice is down"). `i18n` is the key the CLIENT names it
+// by (labels.js subsystemName); null for a proper noun, which is never
+// translated and so reads `label` on both sides. The English en.json value must
+// equal `label` — test/sharedLabels.test.js holds the two copies together.
 
 /** Every state HealthMonitor.getStatus() can report for a subsystem. */
 export const SUBSYSTEM_STATES = Object.freeze(['up', 'degraded', 'down', 'not_configured']);

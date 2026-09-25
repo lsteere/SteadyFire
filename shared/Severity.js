@@ -431,9 +431,49 @@ export function situationsForRecord(record, targets, nodesOf) {
  * Treat the set below as the authority and validate on the way in; the schema
  * is a backstop on one table, not on both.
  */
-export const COMPARISON_OPERATORS = new Set([
-    'eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'outside',
+export const COMPARISONS = Object.freeze([
+    // ★ ONE TABLE FOR EVERY EDITOR THAT ASKS FOR A COMPARISON — a watch's
+    // When, a routine's If and a safety interlock. The watch editor kept its
+    // own list and drifted: no "is not", and "> Greater than" where the other
+    // two said "is above". The ORDER is the order a picker offers them.
+    //
+    // `words` is the English the SERVER writes (a watch's derived name and the
+    // text of its source row); `i18n` is the key the app says it through. The
+    // English en.json value must equal `words` — test/sharedLabels.test.js
+    // holds the two copies together.
+    { op: 'lt',      words: 'is below',    i18n: 'interlock.op_lt'      },
+    { op: 'lte',     words: 'is at most',  i18n: 'interlock.op_lte'     },
+    { op: 'gt',      words: 'is above',    i18n: 'interlock.op_gt'      },
+    { op: 'gte',     words: 'is at least', i18n: 'interlock.op_gte'     },
+    { op: 'eq',      words: 'is',          i18n: 'interlock.op_eq'      },
+    { op: 'ne',      words: 'is not',      i18n: 'interlock.op_ne'      },
+    { op: 'between', words: 'is between',  i18n: 'interlock.op_between' },
+    { op: 'outside', words: 'is outside',  i18n: 'interlock.op_outside' },
 ]);
+
+export const COMPARISON_OPERATORS = new Set(COMPARISONS.map(C_ => C_.op));
+
+/** Does this operator compare against a range — a lower AND an upper value? */
+export function isRangeOperator(op) {
+    return op === 'between' || op === 'outside';
+}
+
+/**
+ * A comparison as words: "is above 20", "is between 18–22".
+ *
+ * @param {string}   op
+ * @param {*}        lo
+ * @param {*}        [hi]    - the upper end, for a range operator
+ * @param {Function} [wordsOf] - op → its words; the app passes its i18n here,
+ *                               the server leaves the English
+ * @returns {string}
+ */
+export function comparisonText(op, lo, hi, wordsOf = null) {
+    const words = wordsOf
+        ? wordsOf(op)
+        : (COMPARISONS.find(C_ => C_.op === op)?.words ?? op);
+    return isRangeOperator(op) ? `${words} ${lo}–${hi}` : `${words} ${lo}`;
+}
 
 /**
  * Compare one value against a rule's condition.

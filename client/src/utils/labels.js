@@ -25,6 +25,8 @@ import { formatPascalCase } from '../../../shared/Shared.js';
 import { isContainer } from './helpers.js';
 import { stripAutoName, productIdentity, qualifyLabel } from '../../../shared/Utils.js';
 import { parseId } from '../../../shared/cid.js';
+import { SUBSYSTEMS } from '../../../shared/Subsystems.js';
+import { COMPARISONS } from '../../../shared/Severity.js';
 
 /**
  * Base display label for a service (endpoint) — the type/name half only.
@@ -294,16 +296,23 @@ export function serviceRows(devices, { label, imageKey, include = () => true } =
  * @returns {string}
  */
 export function subsystemName(key, t) {
-    switch (key) {
-        case 'network':       return t('serverconfig.sub_network');
-        case 'database':      return t('serverconfig.sub_database');
-        case 'bluetooth':     return 'Bluetooth';
-        case 'matter':        return 'Matter';
-        case 'border_router': return t('serverconfig.sub_thread');
-        case 'yolink':        return 'YoLink';
-        case 'local_audio':   return t('serverconfig.sub_local_audio');
-        case 'tts':           return t('serverconfig.sub_tts');
-        case 'email':         return t('serverconfig.sub_email');
-        default:              return key;
-    }
+    const S_ = SUBSYSTEMS.find(s => s.key === key);
+    if (!S_) return key;
+    return S_.i18n ? t(S_.i18n) : S_.label;
+}
+
+/**
+ * A comparison operator in the app's words — "is above", "is not". The one
+ * table is shared/Severity.js COMPARISONS; every editor that asks for a
+ * comparison says it through here, so a watch and an If cannot word one
+ * operator two ways. Pass as comparisonText's `wordsOf`.
+ *
+ * @param {Function} t
+ * @returns {(op: string) => string}
+ */
+export function comparisonWords(t) {
+    return op => {
+        const C_ = COMPARISONS.find(c => c.op === op);
+        return C_ ? t(C_.i18n) : op;
+    };
 }

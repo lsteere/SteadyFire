@@ -687,7 +687,9 @@ export class Routine {
                     .map(reading => {
                         if ('value' in reading) {
                             return { answer: matchesCondition(condition, reading.value),
-                                     cid: reading.cid, shown: String(reading.value) };
+                                     cid: reading.cid,
+                                     shown: this.app.ValueResolver?.displayAt(reading.cid, reading.value)
+                                         ?? String(reading.value) };
                         }
                         Unknown_.push({ cid: reading.cid, reason: reading.unknown });
                         return { answer: null, cid: reading.cid };

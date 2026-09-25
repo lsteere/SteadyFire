@@ -28,7 +28,7 @@
 // skips the whole block, abort stops the routine.
 // ============================================================================
 
-import { COMPARISON_OPERATORS } from './Severity.js';
+import { COMPARISON_OPERATORS, isRangeOperator } from './Severity.js';
 import { SUBSYSTEM_STATES, isSubsystemKey } from './Subsystems.js';
 import { ENTITY, isGroupCid, isProtocolCid } from './cid.js';
 
@@ -147,7 +147,6 @@ export const TEST_KIND = Object.freeze({
     ONLINE:    'online',      // a service reachable or not
 });
 
-const _NEEDS_UPPER = new Set(['between', 'outside']);
 const _IS_OR_NOT   = new Set(['eq', 'ne']);
 
 /**
@@ -176,7 +175,7 @@ export function invalidConditionReason(condition) {
             if (condition.internal_value == null || condition.internal_value === '') {
                 return 'A device test must say what value it checks for';
             }
-            if (_NEEDS_UPPER.has(op) && (condition.threshold_value == null || condition.threshold_value === '')) {
+            if (isRangeOperator(op) && (condition.threshold_value == null || condition.threshold_value === '')) {
                 return 'A range needs both ends';
             }
             return null;

@@ -35,18 +35,15 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
-import { COMPARISON_OPERATORS } from '../../../shared/Severity.js';
+import { COMPARISONS, isRangeOperator } from '../../../shared/Severity.js';
 import { isGroupCid, baseCid, parseId } from '../../../shared/cid.js';
 import BottomSheet from './bottomSheet.jsx';
 import { useT }    from '../context/I18nContext.jsx';
+import { comparisonWords } from '../utils/labels.js';
 
 const STEP = { NONE: 0, DEVICE: 1, ATTR: 2, VALUE: 3, OPERATOR: 4, NUMBER: 5, MEMBERS: 6 };
 
-// Offered for a numeric reading, in the order a picklist reads best. Sourced
-// from the shared set so this cannot drift from what the server accepts.
-const NUMERIC_OPS = ['lt', 'lte', 'gt', 'gte', 'eq', 'ne', 'between', 'outside']
-    .filter(op => COMPARISON_OPERATORS.has(op));
-const NEEDS_UPPER = new Set(['between', 'outside']);
+// A numeric reading offers every comparison, in the shared table's order.
 
 /**
  * @param {object}   props
@@ -122,7 +119,7 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
         .map(a => ({ value: a.internal_value, label: a.display_name || a.internal_value }));
 
     const numberReady = draft.internal_value != null && draft.internal_value !== ''
-        && (!NEEDS_UPPER.has(draft.comparison_operator)
+        && (!isRangeOperator(draft.comparison_operator)
             || (draft.threshold_value != null && draft.threshold_value !== ''));
 
     return (
@@ -159,7 +156,7 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
 
             <BottomSheet
                 open={step === STEP.OPERATOR} title={titles.value}
-                options={NUMERIC_OPS.map(op => ({ value: op, label: t(`interlock.op_${op}`) }))}
+                options={COMPARISONS.map(({ op }) => ({ value: op, label: comparisonWords(t)(op) }))}
                 value={sameReading ? Was_.comparison_operator : undefined}
                 onSelect={op => {
                     const keep = sameReading && op === Was_.comparison_operator;
@@ -178,7 +175,7 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
                            placeholder={t('interlock.value_placeholder')}
                            value={draft.internal_value ?? ''}
                            onChange={e => setDraft(d => ({ ...d, internal_value: e.target.value }))} />
-                    {NEEDS_UPPER.has(draft.comparison_operator) && (
+                    {isRangeOperator(draft.comparison_operator) && (
                         <input className="input" type="number" inputMode="decimal"
                                placeholder={t('interlock.value_placeholder_upper')}
                                value={draft.threshold_value ?? ''}
@@ -188,7 +185,7 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
                             disabled={!numberReady}
                             onClick={() => finish({
                                 ...draft,
-                                threshold_value: NEEDS_UPPER.has(draft.comparison_operator) ? draft.threshold_value : null,
+                                threshold_value: isRangeOperator(draft.comparison_operator) ? draft.threshold_value : null,
                             })}>
                         {t('common.save')}
                     </button>

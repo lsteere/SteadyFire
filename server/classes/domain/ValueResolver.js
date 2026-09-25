@@ -456,6 +456,22 @@ export class ValueResolver {
         return this._format(Attribute_, value);
     }
 
+    /**
+     * A reading at an attribute cid, as a sentence should print it — displayOf
+     * for a numeric reading, the value as stored for anything else. For the
+     * tokens that quote a live reading into a message: {source_value} and
+     * {if_value} printed "21.666666666" until they came through here.
+     *
+     * @param {string} attribute_cid
+     * @param {*}      value
+     * @returns {string|null} null only when the value is
+     */
+    displayAt(attribute_cid, value) {
+        if (value == null) return null;
+        const { protocol, cluster_id, attribute_id } = parseId(attribute_cid ?? '');
+        return this.displayOf(protocol, cluster_id, attribute_id, value) ?? String(value);
+    }
+
     // ========================================================================
     // COMPLEX
     // ========================================================================

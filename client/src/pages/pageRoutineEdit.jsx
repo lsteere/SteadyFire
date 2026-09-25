@@ -29,7 +29,8 @@ import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.
 import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY,
          askableCommandsOn, askableClusters } from '../utils/behavior.js';
 import { commandLabel, paramValueLabel, argApplies, isArgShown, argName, argToDisplay, argUnit, COMPOSED_ARG_INPUT_TYPES } from '../utils/args.js';
-import { deviceNameFromCid, qualifyLabel, serviceRows, subsystemName } from '../utils/labels.js';
+import { deviceNameFromCid, qualifyLabel, serviceRows, subsystemName, comparisonWords } from '../utils/labels.js';
+import { comparisonText } from '../../../shared/Severity.js';
 import { newKey, canRunInParallel } from '../utils/helpers.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -109,7 +110,7 @@ function insideBlock(actions) {
  * "Mode is Away", "Voice is Up".
  */
 function conditionSentence(c, { groups, modes, labelFor, devices }, t) {
-    const op = t(`interlock.op_${c.comparison_operator ?? 'eq'}`);
+    const op = comparisonWords(t)(c.comparison_operator ?? 'eq');
     const who = () => {
         const base = (c.target_cid || '').split(':')[0];
         if (isGroupCid(base)) return (groups || []).find(g => g.cluster_group_cid === base)?.name ?? base;
@@ -120,10 +121,9 @@ function conditionSentence(c, { groups, modes, labelFor, devices }, t) {
 
     switch (c.test_kind) {
         case TEST_KIND.ATTRIBUTE: {
-            const value = c.threshold_value != null && c.threshold_value !== ''
-                ? `${c.internal_value}–${c.threshold_value}` : c.internal_value;
             const reading = c.attribute_name ? ` ${formatPascalCase(c.attribute_name)}` : '';
-            return `${who()}${reading} ${op} ${value}${members}`;
+            const said = comparisonText(c.comparison_operator ?? 'eq', c.internal_value, c.threshold_value, comparisonWords(t));
+            return `${who()}${reading} ${said}${members}`;
         }
         case TEST_KIND.ONLINE:
             return `${who()} ${t(c.internal_value === 'offline' ? 'condition.is_offline' : 'condition.is_online')}${members}`;
@@ -861,8 +861,10 @@ export default function RoutineEditPage({
         setPlayArgSchema(null);
     }
 
-    function openAddActionForm() {
-        setActionForm({ mode: 'add', index: null, draft: blankDraft(), dirty: false });
+    // `insert_at` places the new step before that row — the + on an If or Else
+    // row passes the end of its branch. Omitted, the step goes at the end.
+    function openAddActionForm(insert_at = null) {
+        setActionForm({ mode: 'add', index: null, insert_at, draft: blankDraft(), dirty: false });
         setPickerNodeCid(''); setPickerEpCid(''); setPickerGroupCid('');
     }
 
@@ -1526,7 +1528,9 @@ export default function RoutineEditPage({
         if (draft.action_type === BLOCK.IF) {
             newActions = placeIfBlock(action, draft, mode, index);
         } else if (mode === 'add') {
-            newActions = [...editActions, { ...action, _key: nextActionKey() }];
+            const at = actionForm.insert_at ?? editActions.length;
+            newActions = [...editActions.slice(0, at), { ...action, _key: nextActionKey() }, ...editActions.slice(at)]
+                .map((a, i) => ({ ...a, execution_order: i + 1 }));
         } else {
             newActions = editActions.map((a, i) => i === index ? { ...action, _key: a._key } : a);
         }
@@ -2195,9 +2199,8 @@ export default function RoutineEditPage({
         // answer it could give would be a guess.
         if (draft.action_type === BLOCK.IF) canSave = isDirty && (draft.conditions || []).length > 0;
 
-        // A step between an If and its End may quote the If ({if_value}…); a
-        // new step lands at the end of the list, outside any block.
-        const inIfBlock = mode === 'edit' && !!indented[actionForm.index];
+        // A step between an If and its End may quote the If ({if_value}…).
+        const inIfBlock = formInBlock;
 
         return (
             <TokenScopeContext.Provider value={{ inIfBlock }}>
@@ -2246,7 +2249,7 @@ export default function RoutineEditPage({
                     one line is marked or five. */}
                 {draft.action_type && canRunInParallel(draft, devices) && (
                     <>
-                        <label className="drawer-item drawer-item--spread">
+                        <label className="row between pointer">
                             <span className="dim">{t('routineedit.dont_wait')}</span>
                             <span className="toggle-switch">
                                 <input type="checkbox" checked={!!draft.is_parallel}
@@ -2254,9 +2257,7 @@ export default function RoutineEditPage({
                                 <span className="toggle-slider" />
                             </span>
                         </label>
-                        <div className="drawer-item"><span className="dim font-sm">
-                            {t('routineedit.dont_wait_hint')}
-                        </span></div>
+                        <div className="dim font-sm pl-md">{t('routineedit.dont_wait_hint')}</div>
                     </>
                 )}
 
@@ -2291,6 +2292,12 @@ export default function RoutineEditPage({
     // list cannot run — why, in the same words the server refuses a save with.
     const indented      = insideBlock(editActions);
     const blockJumps    = blockStructure(editActions).jumps;
+    // The open form's step sits inside an If block — an existing one, or a new
+    // one added from an If or Else row's +. Such a step may quote the If, and
+    // may not be an If itself (one level only).
+    const formInBlock   = !!actionForm && (actionForm.mode === 'edit'
+        ? !!indented[actionForm.index]
+        : actionForm.insert_at != null);
     const blocksProblem = invalidBlocksReason(editActions);
 
     // ── Dirty tracking + unsaved-changes guard ────────────────────────────────
@@ -2401,7 +2408,7 @@ export default function RoutineEditPage({
                                 <div className="name font-lg dim">
                                     {t('common.actions')}
                                     {!actionForm && (
-                                        <button className="btn btn-icon btn-icon--small" onClick={openAddActionForm} title={t('routineedit.add_action')}><AddIcon /></button>
+                                        <button className="btn btn-icon btn-icon--small" onClick={() => openAddActionForm()} title={t('routineedit.add_action')}><AddIcon /></button>
                                     )}
                                 </div>
                             </div>
@@ -2431,6 +2438,11 @@ export default function RoutineEditPage({
 
                                     return (
                                         <div key={action._key ?? index}>
+                                            {actionForm?.mode === 'add' && actionForm.insert_at === index && (
+                                                <div className="drawer--inline open pl-md">
+                                                    <div className="drawer-body">{renderActionForm()}</div>
+                                                </div>
+                                            )}
                                             <div data-action-row={index} style={getActionRowStyle(index)}
                                                  className={indented[index] ? 'pl-md' : ''}>
                                                 {/* --compact: the list's own gap already separates
@@ -2453,6 +2465,17 @@ export default function RoutineEditPage({
                                                             {action.execution_order}: {(ACTION_TYPE_LABEL_KEYS[action.action_type] ? t(ACTION_TYPE_LABEL_KEYS[action.action_type]) : action.action_type).toUpperCase()}
                                                         </span>
                                                         <div className="row-actions">
+                                                            {/* + adds a step at the end of this branch —
+                                                                just above the Else or the End. */}
+                                                            {!actionForm && (action.action_type === BLOCK.IF || action.action_type === BLOCK.ELSE) && (
+                                                                <button className="btn btn-icon btn-icon--small" title={t('routineedit.add_in_block')}
+                                                                        onClick={() => {
+                                                                            const Jump = blockJumps.get(index);
+                                                                            openAddActionForm(action.action_type === BLOCK.IF ? (Jump?.else_at ?? Jump?.end_at) : Jump?.end_at);
+                                                                        }}>
+                                                                    <AddIcon />
+                                                                </button>
+                                                            )}
                                                             {editActions.length > 1 && !actionForm && <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')} onPointerDown={e => onActionDragDown(e, index)} onPointerMove={onActionDragMove} onPointerUp={onActionDragUp} onPointerCancel={onActionDragCancel}><DragIcon /></span>}
                                                         </div>
                                                     </div>
@@ -2484,7 +2507,7 @@ export default function RoutineEditPage({
                                     );
                                 })}
 
-                                {actionForm?.mode === 'add' && (
+                                {actionForm?.mode === 'add' && actionForm.insert_at == null && (
                                     <div className="drawer--inline open">
                                         <div className="drawer-body">{renderActionForm()}</div>
                                     </div>
@@ -2657,7 +2680,9 @@ export default function RoutineEditPage({
             <BottomSheet
                 open={actionTypeSheetOpen}
                 title={t('routineedit.action_type')}
-                options={ACTION_TYPE_OPTIONS.map(v => ({ value: v, label: t(ACTION_TYPE_LABEL_KEYS[v]) }))}
+                options={ACTION_TYPE_OPTIONS
+                    .filter(v => !(formInBlock && v === BLOCK.IF))
+                    .map(v => ({ value: v, label: t(ACTION_TYPE_LABEL_KEYS[v]) }))}
                 value={actionForm?.draft?.action_type || ''}
                 onSelect={v => onTypeChange(v)}
                 onClose={() => setActionTypeSheetOpen(false)}
@@ -2895,8 +2920,8 @@ export default function RoutineEditPage({
                 open={testSheet === 'mode_op'}
                 title={t(`routineedit.test_${testDraft.test_kind ?? TEST_KIND.MODE}`)}
                 options={testDraft.test_kind === TEST_KIND.MODE ? [
-                    { value: 'eq', label: t('interlock.op_eq') },
-                    { value: 'ne', label: t('interlock.op_ne') },
+                    { value: 'eq', label: comparisonWords(t)('eq') },
+                    { value: 'ne', label: comparisonWords(t)('ne') },
                 ] : ['eq', 'ne'].map(op => ({
                     value: op,
                     label: modeSwitchSentence(testDraft.test_kind, op, testDraft.target_cid, modes, t),
@@ -2920,8 +2945,8 @@ export default function RoutineEditPage({
                 open={testSheet === 'subsystem_op'}
                 title={t('routineedit.test_subsystem')}
                 options={[
-                    { value: 'eq', label: t('interlock.op_eq') },
-                    { value: 'ne', label: t('interlock.op_ne') },
+                    { value: 'eq', label: comparisonWords(t)('eq') },
+                    { value: 'ne', label: comparisonWords(t)('ne') },
                 ]}
                 value={wasTest.comparison_operator}
                 onSelect={v => { setTestDraft(d => ({ ...d, comparison_operator: v })); setTestSheet('subsystem_state'); }}

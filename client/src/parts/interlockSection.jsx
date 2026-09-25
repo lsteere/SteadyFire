@@ -39,7 +39,7 @@
 import { useState, useEffect } from 'react';
 import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { invalidInterlockReason } from '../../../shared/Interlock.js';
-import { compareLabels, serviceRows } from '../utils/labels.js';
+import { compareLabels, serviceRows, comparisonWords } from '../utils/labels.js';
 import BottomSheet  from './bottomSheet.jsx';
 import ConditionSheets from './conditionSheets.jsx';
 import SwipeRow     from './swipeRow.jsx';
@@ -158,7 +158,7 @@ export default function InterlockSection({ service, devices, send, active }) {
     function sentence(rule) {
         const action = formatPascalCase(rule.command_name ?? '');
         const target = fromCid(rule.target_cid)?.qualified ?? rule.target_cid;
-        const cmp    = t(`interlock.op_${rule.comparison_operator}`);
+        const cmp    = comparisonWords(t)(rule.comparison_operator);
         const value  = rule.threshold_value != null
             ? `${rule.internal_value}–${rule.threshold_value}`
             : rule.internal_value;

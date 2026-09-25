@@ -14,7 +14,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { ERRORS, CAP, LOG_EVENT, formatPascalCase } from '../../../../shared/Shared.js';
 import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid } from '../../../../shared/cid.js';
-import { LEVEL, levelOfResponse } from '../../../../shared/Severity.js';
+import { LEVEL, levelOfResponse, comparisonText } from '../../../../shared/Severity.js';
 import { markedAction } from '../../../../shared/RoutineParam.js';
 import { parseJsonObject, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { SLUG } from '../../../../shared/Brand.js';
@@ -1491,6 +1491,18 @@ export async function resolveSourceDisplayValue(app, source) {
         return null;
     }
     if (!source.target_cid || source.internal_value == null) return source.internal_value;
+
+    // ★ A COMPARISON READS AS ONE: "is above 20". This returned the bare
+    // number, so "Temperature > 20" came back from a reload — and went into the
+    // watch's derived name — as "Temperature → 20", with its operator gone.
+    // Only a condition just added in the editor, still carrying the client's
+    // own text, said what it compared. Same words as the editor (the shared
+    // COMPARISONS table), so the row reads the same before and after.
+    const op = source.comparison_operator ?? 'eq';
+    if (op !== 'eq' || _isNumericSource(app, source)) {
+        return comparisonText(op, source.internal_value, source.threshold_value);
+    }
+
     const { protocol, cluster_id, attribute_id, endpoint_cid } = parseId(source.target_cid);
     const endpoint_type_id = app.DeviceService.getEndpoint(endpoint_cid)?.endpoint_type_id ?? 0;
     const cadRow = await app.Database.get(
@@ -1502,6 +1514,22 @@ export async function resolveSourceDisplayValue(app, source) {
         [protocol, cluster_id, attribute_id, source.internal_value, endpoint_type_id]
     );
     return cadRow?.internal_value ?? source.internal_value;
+}
+
+/**
+ * Does a device source compare a NUMERIC reading? From the loaded dictionary;
+ * a group answers for the cluster its members share.
+ */
+function _isNumericSource(app, source) {
+    const { cid, attribute_id } = splitAttrSuffix(source.target_cid);
+    const at = isGroupCid(cid)
+        ? (app.Group?.getGroup(cid)?.members?.[0] ?? null)
+        : source.target_cid;
+    if (!at) return false;
+    const parsed = parseId(at);
+    const attr_id = isGroupCid(cid) ? attribute_id : parsed.attribute_id;
+    return app.Dictionaries?.ATTRIBUTE_DICT?.[parsed.protocol]?.[parsed.cluster_id]?.[attr_id]
+        ?.value_category === 'numeric';
 }
 
 /**

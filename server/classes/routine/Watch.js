@@ -238,7 +238,8 @@ export class Watch {
             // attribute in the cid — null says that, where String(undefined)
             // would have put the word "undefined" into every alert template.
             source_attribute_id: attribute_id == null ? null : String(attribute_id),
-            source_value:        new_value,
+            // Printed, not raw: this reaches a person only as text.
+            source_value:        this.app.ValueResolver?.displayAt(attribute_cid, new_value) ?? new_value,
             source_device_name,
             source_group_cid,
             source_group_name,
