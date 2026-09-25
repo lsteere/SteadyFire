@@ -913,20 +913,23 @@ export default function ServiceDetailPage({
                     {/* Identify needs the device on the air, so offline the button
                         renders disabled rather than silently doing nothing. The row
                         itself stays tappable — reassigning a location is a local
-                        record change and works offline. */}
+                        record change and works offline.
+                        The pin is AMBER only when tapping it will locate the device;
+                        a device with no Identify, or one that is offline, gets a
+                        muted pin. The colour rides a tone because a tone on the glyph
+                        beats the disabled button's own dimming. */}
                     {hasIdentify ? (
                         <button
                             className="btn btn-icon"
                             disabled={!online}
                             title={identifying ? t('detail.identifying', { secs: identifySecs }) : t('detail.identify')}
-                            style={{ color: identifying ? 'var(--accent)' : undefined }}
                             onPointerDown={e => e.stopPropagation()}
                             onClick={e => { e.stopPropagation(); handleIdentify(); }}
                         >
-                            <LocationIcon />
+                            <LocationIcon tone={identifying ? 'accent' : online ? 'accent-amber' : 'muted'} />
                         </button>
                     ) : (
-                        <LocationIcon className="btn btn-icon" />
+                        <LocationIcon className="btn btn-icon" tone="muted" />
                     )}
                     <div className="row grow gap-lg">
                         <span className="font-lg dim">{locPath || t('detail.not_assigned')}</span>
