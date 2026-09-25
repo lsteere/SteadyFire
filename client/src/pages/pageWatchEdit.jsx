@@ -18,11 +18,15 @@
 // Owns: name, source condition(s) with per-source fire mode + hold, the Do grid,
 // mode modifier, Allow gating modifier, and what each When runs.
 //
-// ★ EVERY WHEN OWNS ITS RUN (migration 3009). A watch is a set of When → Run
-// pairs — a fob's eight presses, a switch's On and Off — each source carrying
-// its own `run`. A watch whose Whens must ALL be true has no single When that
-// fired, so it shows ONE Run and stores it on every source; that is why the
-// ALL choice is only offered while every When runs the same thing.
+// ★ ANY / ALL / EACH, chosen by the tabs at the top of the When section, is
+// the watch's KIND and decides the layout (source_logic 'or' / 'and' / 'each'):
+//   ANY, ALL — the original watch: conditions, then ONE Run below them.
+//   EACH     — When → Run pairs (a fob's eight presses, a switch's On and Off):
+//              every When has its own Run nested under it, and "Choose
+//              several…" adds a batch of them.
+// Storage is the same for all three (migration 3009): every source carries its
+// own `run`, and ANY/ALL keep their one Run as identical copies on each. Mixing
+// the two — some Whens sharing, some not — is deliberately not offered.
 //
 // HEADS UP: in Do mode this page IS the "New/Edit Schedule" screen — a Schedule
 // of the Do kind is a watch, so it is edited here. pageScheduleAllowEdit.jsx is the
@@ -115,15 +119,16 @@ function copyRun(run) {
     return (run || []).map(it => ({ ...it, _key: newKey('al') }));
 }
 
-// The Whens run different things — the one state in which ALL cannot be
-// offered, because an all-of watch has only one Run to give them. A When that
-// runs nothing yet does not disagree with anybody.
-function runsDisagree(sources) {
-    const sigs = new Set((sources || [])
-        .map(s => JSON.stringify(linkedSig(s.run)))
-        .filter(sig => sig !== '[]'));
-    return sigs.size > 1;
+// The pairs of an EACH watch run different things — the one state in which it
+// cannot become ANY or ALL, which have one Run to give every When. STRICT: a
+// When that runs nothing differs from one that runs something, or leaving EACH
+// would hand the empty one a Run nobody chose for it.
+function runsDiffer(sources) {
+    return new Set((sources || []).map(s => JSON.stringify(linkedSig(s.run)))).size > 1;
 }
+
+// The tabs, in the order they read.
+const SOURCE_LOGIC_TABS = ['or', 'and', 'each'];
 
 // Key for one condition the "Choose several" sheet offers, and for the same
 // condition already on the watch — so the sheet can leave out what is there.
@@ -249,12 +254,11 @@ export default function WatchEditPage({
     const [closingSourceIndex,     setClosingSourceIndex]     = useState(null);
     const [pendingSourceDeleteIdx, setPendingSourceDeleteIdx] = useState(null);
 
-    const [sourceLogic,          setSourceLogic]          = useState(watch.source_logic ?? 'or');
-    const [sourceLogicSheetOpen, setSourceLogicSheetOpen] = useState(false);
+    const [sourceLogic, setSourceLogic] = useState(watch.source_logic ?? 'or');
 
-    // ALL: one Run, shown once below the Whens and held identically on every
-    // source. ANY: each When shows and edits its own.
-    const sharedRun = sourceLogic === 'and';
+    // ANY / ALL: one Run, shown once below the Whens and held identically on
+    // every source. EACH: every When shows and edits its own.
+    const sharedRun = sourceLogic !== 'each';
 
     // ── Editor mode (inferred from context — no in-editor type toggle) ────────
     // 'condition' = watch a device changing (change/hold sources); 'do' =
@@ -775,41 +779,45 @@ export default function WatchEditPage({
         };
     }
 
-    // The Run a When starts with: under ALL it joins the one Run the others
-    // share; under ANY a new When starts empty.
+    // The Run a new When starts with: under ANY/ALL it joins the one Run the
+    // others share (the sixth leak sensor runs the alarm like the other five);
+    // under EACH it starts empty — the point is that it gets its own.
     const newSourceRun = (list) => (sharedRun ? copyRun(list[0]?.run) : []);
 
+    // The form edits a Run under EACH, and for the FIRST When of an ANY/ALL
+    // watch — there is no shared Run below the list until a When exists to
+    // hold it.
+    const formOwnsRun = !sharedRun || (sourceForm?.mode === 'add' && editSources.length === 0);
+
     // Apply the open source form's built source to a source list (add or edit).
-    // Under ALL the form has no Run of its own — the shared one is edited below
-    // the Whens — so an edited source keeps its run and an added one joins it.
+    // Under ANY/ALL the form has no Run of its own — the shared one is edited
+    // below the Whens — so an edited source keeps its run and an added one
+    // joins it.
     function applySourceForm(list) {
         const built = buildSourceFromForm();
         if (sourceForm.mode === 'edit') {
             // Preserve the source's held/enabled state across an edit — `built`
             // deliberately omits `enabled`, so the existing flag on `s` survives.
             return list.map((s, i) => i === sourceForm.index
-                ? { ...s, ...built, ...(sharedRun ? {} : { run: pickerRun }) } : s);
+                ? { ...s, ...built, ...(formOwnsRun ? { run: pickerRun } : {}) } : s);
         }
         return [...list, { ...built, enabled: 1, _key: nextSourceKey(),
-                           run: sharedRun ? newSourceRun(list) : pickerRun }];
+                           run: formOwnsRun ? pickerRun : newSourceRun(list) }];
     }
 
-    // The one Run of an ALL watch, written onto every source.
+    // The one Run of an ANY/ALL watch, written onto every source.
     function setSharedRunList(run) {
         setEditSources(prev => prev.map((s, i) => ({ ...s, run: i === 0 ? run : copyRun(run) })));
     }
 
-    // ANY → ALL hands every When the one Run they agree on (the sheet does not
-    // offer ALL while they disagree). ALL → ANY needs nothing: each When already
-    // holds a copy, and from here each can change its own.
+    // Into EACH is free: every When already holds a copy of the shared Run,
+    // and from here each can change its own. Out of EACH only while every pair
+    // runs the same thing — the tabs are disabled otherwise, and say why.
+    const leaveEachLocked = sourceLogic === 'each' && runsDiffer(editSources);
     function chooseSourceLogic(logic) {
-        if (logic === 'and') {
-            if (runsDisagree(editSources)) return;
-            const common = editSources.find(s => s.run?.length)?.run ?? [];
-            setEditSources(prev => prev.map(s => ({ ...s, run: copyRun(common) })));
-        }
+        if (logic === sourceLogic || sourceForm) return;
+        if (logic !== 'each' && leaveEachLocked) return;
         setSourceLogic(logic);
-        setSourceLogicSheetOpen(false);
     }
 
     function saveSourceForm() {
@@ -1342,7 +1350,7 @@ export default function WatchEditPage({
                 {/* Several Whens at once from what this service can report —
                     a fob's presses, a switch's On and Off. Only while ADDING:
                     an edit is about one When. */}
-                {isNewSource && bulkOptions.length > 0 && (
+                {!sharedRun && isNewSource && bulkOptions.length > 0 && (
                     <button className="btn font-md text-accent mb-sm" onClick={openBulkSheet}>
                         {t('watchedit.choose_several')}</button>
                 )}
@@ -1509,9 +1517,10 @@ export default function WatchEditPage({
                     </div>
                 )}
 
-                {/* This When's own Run. Under ALL there is one Run for every
-                    When, edited once below the list instead. */}
-                {!sharedRun && (
+                {/* This When's own Run. Under ANY/ALL there is one Run for
+                    every When, edited once below the list instead — except for
+                    the first When, which has to bring it. */}
+                {formOwnsRun && (
                     <RoutineList
                         routines={routines}
                         linked={pickerRun}
@@ -1622,14 +1631,25 @@ export default function WatchEditPage({
                     {/* ── When: condition source list (device-driven watch) ── */}
                     {!isScheduleDo && (
                     <div className="separator-line">
+                        {/* The watch's kind, first — it decides the layout
+                            below. Locked while a When is open in its form, and
+                            out of EACH while the pairs run different things. */}
+                        <div className="tab-bar" role="tablist">
+                            {SOURCE_LOGIC_TABS.map(logic => (
+                                <button key={logic} role="tab" aria-selected={sourceLogic === logic}
+                                    className={`tab ${sourceLogic === logic ? 'tab-active' : ''}`}
+                                    disabled={!!sourceForm || (logic !== 'each' && leaveEachLocked)}
+                                    onClick={() => chooseSourceLogic(logic)}>
+                                    {t(`watchedit.logic_${logic}`)}
+                                </button>
+                            ))}
+                        </div>
+                        <p className="font-sm dim mt-xs">
+                            {t(leaveEachLocked ? 'watchedit.logic_each_locked' : `watchedit.logic_${sourceLogic}_hint`)}
+                        </p>
                         <div className="section-header">
                             <div className="name font-lg dim">
-                                {editSources.length >= 2 && !sourceForm ? (
-                                    <button onClick={() => setSourceLogicSheetOpen(true)}
-                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit', display: 'flex', alignItems: 'center', gap: 'var(--space-xs)' }}>
-                                        {t('watchedit.when')} <span className="fw-bold text-accent">{sourceLogic === 'or' ? t('watchedit.any') : t('watchedit.all')}</span> {t('watchedit.are_true')} <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>
-                                    </button>
-                                ) : (<>{t('watchedit.when')}</>)}
+                                {t('watchedit.when')}
                                 {!sourceForm && (
                                     <span className="row-actions ml-sm">
                                         <button className="btn btn-icon btn-icon--small" onClick={openAddSourceForm} title={t('watchedit.add_condition')}><AddIcon/></button>
@@ -1890,17 +1910,6 @@ export default function WatchEditPage({
                 ]} multiSelect
                 values={pendingModeCids} onSelect={handlePickMode}
                 onClose={commitModeSheet} onCancel={() => setModeSheetOpen(false)} />
-            {/* ALL is withheld while the Whens run different things — an
-                all-of watch has one Run, and choosing which to keep is not
-                the sheet's call. The reason stands where the option would. */}
-            <BottomSheet open={sourceLogicSheetOpen} title={t('watchedit.logic_sheet_title')}
-                options={[
-                    { value: 'or',  label: <span>{t('watchedit.when')} <span className="fw-bold text-accent">{t('watchedit.any')}</span> {t('watchedit.are_true')}</span> },
-                    sourceLogic !== 'and' && runsDisagree(editSources)
-                        ? { header: true, label: t('watchedit.all_needs_one_run') }
-                        : { value: 'and', label: <span>{t('watchedit.when')} <span className="fw-bold text-accent">{t('watchedit.all')}</span> {t('watchedit.are_true')}</span> },
-                ]}
-                value={sourceLogic} onSelect={chooseSourceLogic} onClose={() => setSourceLogicSheetOpen(false)} />
             <BottomSheet open={bulkSheetOpen} title={t('watchedit.choose_several_title')}
                 options={bulkOptions} multiSelect values={pendingBulk}
                 onSelect={v => setPendingBulk(prev => prev.includes(v) ? prev.filter(x => x !== v) : [...prev, v])}

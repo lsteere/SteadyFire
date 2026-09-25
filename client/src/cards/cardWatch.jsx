@@ -129,9 +129,14 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
         >
             {!isNew && (
                 <div className="font-sm dim">
+                    {/* An EACH watch is a list of When → Run pairs, so it is
+                        counted in pairs — its source and routine counts would
+                        read like a condition watch's and hide the difference. */}
                     {isSchedule
                         ? `(${t('watch.routine_count', { count: autoCount })})`
-                        : `(${t('watch.source_count', { count: srcCount })}) (${t('watch.routine_count', { count: autoCount })})`}
+                        : watch.source_logic === 'each'
+                            ? `(${t('watch.when_count', { count: srcCount })})`
+                            : `(${t('watch.source_count', { count: srcCount })}) (${t('watch.routine_count', { count: autoCount })})`}
                 </div>
             )}
             <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />

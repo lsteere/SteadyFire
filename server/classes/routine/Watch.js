@@ -126,7 +126,9 @@ export class Watch {
         //                    for hold_duration_seconds (Timer drives the countdown).
         //                    Each hold source runs its own countdown independently.
         //   change sources — fire the instant a rising edge passes the watch's
-        //                    source_logic (AND/OR applies among change sources only).
+        //                    source_logic (ANY/ALL/EACH applies among change
+        //                    sources only). Under EACH every source that rose
+        //                    fires, each running its own Run.
         //   schedule sources — never matched by a device attribute change; they
         //                    fire through ScheduleDoEngine → fireScheduleSource().
         const changedHoldSources = sources.filter(s =>
@@ -135,10 +137,10 @@ export class Watch {
             await this._handleHoldSource(watch, source, attribute_cid, old_value, new_value);
         }
 
-        const changeSources = sources.filter(s => s.fire_mode === 'change');
-        const firingSource  = this._evaluateSources(watch, changeSources, attribute_cid, old_value, new_value);
+        const changeSources  = sources.filter(s => s.fire_mode === 'change');
+        const firingSources  = this._evaluateSources(watch, changeSources, attribute_cid, old_value, new_value);
 
-        if (!firingSource) {
+        if (firingSources.length === 0) {
             // No change source fired now (a hold edge may still have been handled
             // above). Stay quiet unless there were change sources to consider.
             if (changeSources.length > 0) {
@@ -150,25 +152,30 @@ export class Watch {
 
         if (!await this._modifiersPass(watch, 'Watch', 'skipping')) return false;
 
-        const watch_event_id = this._recordWatchFire(watch, {
-            parent_event_id: attribute_event_id,
-            source:          user_initiated ? 'user' : 'system',
-            target_cid:      attribute_cid,
-            new_value:       String(new_value),
-            metadata:        user_initiated_at ? { user_initiated_at } : {},
-        });
+        // One audit row and one run per source that fired: always exactly one
+        // under ANY/ALL, and under EACH every When this change made true — each
+        // is its own pair, so two thresholds crossed by one reading run two Runs.
+        for (const firingSource of firingSources) {
+            const watch_event_id = this._recordWatchFire(watch, {
+                parent_event_id: attribute_event_id,
+                source:          user_initiated ? 'user' : 'system',
+                target_cid:      attribute_cid,
+                new_value:       String(new_value),
+                metadata:        user_initiated_at ? { user_initiated_at } : {},
+            });
 
-        // The firing source's group_cid (if any) is recorded in context for
-        // downstream alert template resolution.
-        const source_group_cid = this._sourceGroupCid(firingSource);
+            // The firing source's group_cid (if any) is recorded in context for
+            // downstream alert template resolution.
+            const source_group_cid = this._sourceGroupCid(firingSource);
 
-        const context = {
-            ...await this._buildContext(watch, attribute_cid, new_value, user_initiated, user_initiated_at, source_group_cid),
-            parent_event_id: watch_event_id,
-        };
+            const context = {
+                ...await this._buildContext(watch, attribute_cid, new_value, user_initiated, user_initiated_at, source_group_cid),
+                parent_event_id: watch_event_id,
+            };
 
-        await this._fireActions(watch, firingSource.source_cid, context,
-            count => `Watch "${watch.name}" fired ${count} action(s)`, detachActions);
+            await this._fireActions(watch, firingSource.source_cid, context,
+                count => `Watch "${watch.name}" fired ${count} action(s)`, detachActions);
+        }
         return true;
     }
 
@@ -373,42 +380,47 @@ export class Watch {
     }
 
     /**
-     * Evaluate a watch's CHANGE sources for the given attribute change, using OR
-     * or AND logic as specified by source_logic, and return the source that
-     * fired (its own run-list is what runs), or null.
+     * Evaluate a watch's CHANGE sources for the given attribute change, using
+     * the watch's source_logic, and return the sources that fired (each one's
+     * own run-list is what runs) — empty when none did.
      *
-     * OR logic  — fires if any change source whose target matches attribute_cid
-     *             has a rising edge (condition became true this change).
+     * ANY  ('or')   — the first matching change source with a rising edge
+     *                 (condition became true this change). One Run, so one fire.
      *
-     * AND logic — fires if a matching change source has a rising edge AND every
-     *             other change source is currently satisfied in memory.
+     * ALL  ('and')  — as ANY, but only when every other change source is
+     *                 currently satisfied in memory.
+     *
+     * EACH ('each') — EVERY matching source with a rising edge: each When is
+     *                 its own pair with its own Run.
      *
      * @param {object}   watch        - Watch row with source_logic field
      * @param {object[]} sources        - the watch's CHANGE-mode sources
      * @param {string}   attribute_cid  - The attribute that just changed
      * @param {*}        old_value      - Previous attribute value
      * @param {*}        new_value      - Current attribute value
-     * @returns {object|null} the firing source, or null if none fired
+     * @returns {object[]} the firing sources
      */
     _evaluateSources(watch, sources, attribute_cid, old_value, new_value) {
         const logic = watch.source_logic ?? 'or';
 
         const changedSources = sources.filter(s => this._sourceMatchesAttribute(s, attribute_cid));
 
-        const firingSource = changedSources.find(s => this._isRisingEdge(s, old_value, new_value));
+        const rising = changedSources.filter(s => this._isRisingEdge(s, old_value, new_value));
 
-        if (!firingSource) return null;
+        if (rising.length === 0) return [];
 
-        if (logic === 'or') return firingSource;
+        if (logic === 'each') return rising;
+
+        if (logic === 'or') return [rising[0]];
 
         if (logic === 'and') {
             const otherSources = sources.filter(s => !changedSources.includes(s));
             const allMet = otherSources.every(s => this._isSatisfiedNow(s));
-            return allMet ? firingSource : null;
+            return allMet ? [rising[0]] : [];
         }
 
         log(this.app, 'WARN', 'Watch', `Unknown source_logic "${logic}" on watch "${watch.name}" — treating as or`);
-        return firingSource;
+        return [rising[0]];
     }
 
     /**
@@ -780,12 +792,19 @@ export class Watch {
         // fire-and-forget by ProtocolAdapter (`safe(...)`, never awaited), so
         // nothing upstream is being held while these run, and the driving case
         // wants the mode actually SET before this returns.
+        // ★ ONE WATCH, ONE RUN — unless it is an EACH watch. Two event Whens on
+        // one ANY watch can both match a payload (Button1 in one, "any button"
+        // in another), and each used to fire the watch's single Run again.
+        // Under EACH they are separate pairs, so every match fires its own.
         let fired = false;
+        const firedWatches = new Set();
         for (const { watch, source, conditions } of candidates) {
+            if (watch.source_logic !== 'each' && firedWatches.has(watch.watch_cid)) continue;
             try {
                 if (await this._fireEventSource(watch, source, conditions, cluster_cid,
                                                 fields, event_name, cluster_event_log_id)) {
                     fired = true;
+                    firedWatches.add(watch.watch_cid);
                 }
             } catch (err) {
                 log(this.app, 'ERROR', 'Watch',
@@ -804,7 +823,7 @@ export class Watch {
      */
     async _findCandidateEventWatches(target_cid) {
         const rows = await this.app.Database.all(
-            `SELECT t.watch_cid, t.name,
+            `SELECT t.watch_cid, t.name, t.source_logic,
                     ts.source_cid AS src_source_cid
                FROM watch t
                JOIN watch_source ts ON ts.watch_cid = t.watch_cid
@@ -835,7 +854,7 @@ export class Watch {
         }
 
         return rows.map(row => ({
-            watch:      { watch_cid: row.watch_cid, name: row.name },
+            watch:      { watch_cid: row.watch_cid, name: row.name, source_logic: row.source_logic ?? 'or' },
             source:     { source_cid: row.src_source_cid, target_cid, target_type: 'event' },
             conditions: bySource.get(row.src_source_cid) ?? [],
         }));

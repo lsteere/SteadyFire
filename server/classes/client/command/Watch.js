@@ -365,6 +365,18 @@ export function watchHandlers(app) {
     // (a PWA the service worker has not refreshed yet); taking its sources and
     // dropping its list would save the watch with NOTHING to run, silently. So
     // it is refused, and a reload fixes it.
+    // How a watch's Whens relate: ANY ('or') or ALL ('and') of them fire one
+    // Run; EACH ('each') makes every When its own pair with its own Run. The
+    // engine reads an unknown value as ANY, so one is refused here rather than
+    // stored and quietly reinterpreted.
+    const SOURCE_LOGICS = ['or', 'and', 'each'];
+    function checkSourceLogic(params) {
+        if (params.source_logic !== undefined && !SOURCE_LOGICS.includes(params.source_logic)) {
+            throw new CommandError(ERRORS.INVALID_REQUEST,
+                `Unknown source_logic: ${params.source_logic}`);
+        }
+    }
+
     function refuseWatchLevelRun(params) {
         if (params.actions !== undefined || params.routine_cids !== undefined) {
             throw new CommandError(ERRORS.INVALID_REQUEST,
@@ -543,6 +555,7 @@ export function watchHandlers(app) {
             // server derives it (shared/Utils.js AUTO_NAME_PREFIX).
 
             refuseWatchLevelRun(params);
+            checkSourceLogic(params);
 
             const now         = new Date().toISOString();
             const watch_cid = buildCid(ENTITY.WATCH);
@@ -596,6 +609,7 @@ export function watchHandlers(app) {
         [COMMANDS.WATCH_UPDATE]: async (params, user) => {
             requireParams(params, ['watch_cid']);
             refuseWatchLevelRun(params);
+            checkSourceLogic(params);
 
             const { watch_cid } = params;
 
