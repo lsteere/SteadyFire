@@ -66,6 +66,7 @@ import AutoNameFields      from '../parts/autoNameFields.jsx';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import DisabledBanner  from '../parts/disabledBanner.jsx';
 import ReasonLine     from '../parts/reasonLine.jsx';
+import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
 import RoutineList from '../parts/routineList.jsx';
 import RunPreview  from '../parts/runPreview.jsx';
@@ -1633,16 +1634,27 @@ export default function WatchEditPage({
                     <div className="separator-line">
                         {/* The watch's kind, first — it decides the layout
                             below. Locked while a When is open in its form, and
-                            out of EACH while the pairs run different things. */}
-                        <div className="tab-bar" role="tablist">
-                            {SOURCE_LOGIC_TABS.map(logic => (
-                                <button key={logic} role="tab" aria-selected={sourceLogic === logic}
-                                    className={`tab ${sourceLogic === logic ? 'tab-active' : ''}`}
-                                    disabled={!!sourceForm || (logic !== 'each' && leaveEachLocked)}
-                                    onClick={() => chooseSourceLogic(logic)}>
-                                    {t(`watchedit.logic_${logic}`)}
-                                </button>
-                            ))}
+                            out of EACH while the pairs run different things.
+                            The ⓘ sits beside the tabs it explains. */}
+                        <div className="row">
+                            <div className="tab-bar" role="tablist">
+                                {SOURCE_LOGIC_TABS.map(logic => (
+                                    <button key={logic} role="tab" aria-selected={sourceLogic === logic}
+                                        className={`tab ${sourceLogic === logic ? 'tab-active' : ''}`}
+                                        disabled={!!sourceForm || (logic !== 'each' && leaveEachLocked)}
+                                        onClick={() => chooseSourceLogic(logic)}>
+                                        {t(`watchedit.logic_${logic}`)}
+                                    </button>
+                                ))}
+                            </div>
+                            <HelpButton title={t('help.watch_logic.title')}>
+                                <HelpBody lead={t('help.watch_logic.lead')}>
+                                    {SOURCE_LOGIC_TABS.map(logic => (
+                                        <HelpItem key={logic} term={t(`watchedit.logic_${logic}`)}
+                                            desc={t(`help.watch_logic.${logic}`)} />
+                                    ))}
+                                </HelpBody>
+                            </HelpButton>
                         </div>
                         <p className="font-sm dim mt-xs">
                             {t(leaveEachLocked ? 'watchedit.logic_each_locked' : `watchedit.logic_${sourceLogic}_hint`)}
