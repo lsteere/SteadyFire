@@ -110,12 +110,12 @@ export function watchHandlers(app) {
         })));
     }
 
-    // Attach per-source run-lists (the Do-grid per-row Run) to an already
-    // projected `watch.sources`. Actions owned by a source_cid override the
-    // watch default at fire time. Loaded in one query and split per source; a
-    // source with no own rows gets `run: []`. Shared by WATCH_GET (single
-    // detail) and WATCH_GET_ALL (so the device "Control this" reverse lens can
-    // see Do-schedule routines list-wide).
+    // Attach each source's run-list to an already projected `watch.sources`.
+    // ★ A SOURCE IS THE ONLY OWNER OF A RUN (3009): every When carries its own
+    // Run, the way every Do row always has — there is no watch-level list to
+    // fall back to. Loaded in one query and split per source; a source with no
+    // rows gets `run: []`. Shared by WATCH_GET and WATCH_GET_ALL (so the device
+    // "Control this" reverse lens sees every routine list-wide).
     async function attachSourceRuns(watch) {
         const sourceCids = (watch.sources || []).map(s => s.source_cid);
         if (sourceCids.length === 0) return;
@@ -149,10 +149,9 @@ export function watchHandlers(app) {
     // fire times. Shared by CREATE and UPDATE; only acts on params that are
     // present, except schedule rows which are always cleared for non-schedule
     // types (a type switch must not leave stale fire times).
-    // Insert an owner's linked actions in list order. Routines AND alerts share
-    // the unified `action` table; the cid prefix carries the kind, so one INSERT
-    // covers both. on_event is '' for watches (the only owner that bulk-writes
-    // here today). `actions` is an array of { id, enabled, params } in user order.
+    // Insert a source's run-list in list order. on_event is '' for watch
+    // sources (the only owner that bulk-writes here today). `actions` is an
+    // array of { id, enabled, params } in user order.
     async function insertOwnerActions(tx, owner_cid, actions, on_event = '') {
         // (owner_cid, action_cid, on_event) is unique — an owner never runs the
         // same action twice, so dedupe by id (keeping first order) rather than let
@@ -190,9 +189,10 @@ export function watchHandlers(app) {
     //   'schedule_do' — a clock edge: an inline moment (target_type='moment',
     //                   time_spec=<TimeSpec JSON>). An Allow schedule is a gating
     //                   modifier, never a fire source.
-    // A source may carry its own run-list (`actions`) — the Do grid per-row
-    // Run — stored in `action` with owner_cid = source_cid (overrides the watch
-    // default at fire time). Shared by CREATE and UPDATE.
+    // Each source carries its own run-list (`actions`) — stored in `action` with
+    // owner_cid = source_cid, the one place a watch's Run lives. A watch whose
+    // Whens must ALL be true has one Run, sent on every source. Shared by CREATE
+    // and UPDATE.
     //
     // `positions` (source → evaluation_order) is for a caller inserting only
     // PART of the saved list — UPDATE keeps some event rows in place — so the
@@ -243,7 +243,7 @@ export function watchHandlers(app) {
                 ]
             );
 
-            // Per-source run override (Do-grid per-row Run).
+            // This When's Run.
             if (s.actions?.length) await insertOwnerActions(tx, source_cid, s.actions);
 
             // An EVENT source's conditions. ★ THE GROUPING IS THE LOGIC, the
@@ -331,27 +331,45 @@ export function watchHandlers(app) {
         };
     }
 
-    // The routines a watch runs, one query and three views of it.
+    // The routines a watch runs, one query and two views of it.
     //
     // routine_runs carries each LINK — including its answer to a parameterized
     // routine, which is what makes this watch's "Cool To" a different behavior
     // from the next watch's. routine_cids is the identity view every
-    // reachability check reads. Both are derived here so they cannot disagree,
-    // and the rows themselves are returned for the detail projection, which
-    // shows them as a list.
+    // reachability check reads. Both are derived here so they cannot disagree.
+    //
+    // Read across the SOURCES, which own every run row (3009), and de-duplicated:
+    // an all-of watch holds its one Run once per source, and a fob watch may run
+    // the same routine from two buttons — each is one thing the watch runs.
     async function attachRoutineLinks(watch) {
         const rows = await app.Database.all(
-            `SELECT a.owner_cid AS watch_cid, a.action_cid AS routine_cid,
-                    r.name, a.execution_order, a.enabled, a.params
+            `SELECT a.action_cid AS routine_cid, a.params
              FROM action a
-             JOIN routine r ON r.routine_cid = a.action_cid
-             WHERE a.owner_cid = ?
-             ORDER BY a.execution_order`,
+             JOIN watch_source s ON s.source_cid = a.owner_cid
+             JOIN routine r      ON r.routine_cid = a.action_cid
+             WHERE s.watch_cid = ?
+             ORDER BY s.evaluation_order, a.execution_order`,
             [watch.watch_cid]
         );
-        watch.routine_runs = rows.map(r => ({ routine_cid: r.routine_cid, params: r.params }));
-        watch.routine_cids = rows.map(r => r.routine_cid);
-        return rows;
+        const links = new Map();
+        for (const r of rows) {
+            const key = `${r.routine_cid}\u0000${r.params ?? ''}`;
+            if (!links.has(key)) links.set(key, { routine_cid: r.routine_cid, params: r.params });
+        }
+        watch.routine_runs = [...links.values()];
+        watch.routine_cids = [...new Set(rows.map(r => r.routine_cid))];
+    }
+
+    // ★ A WATCH-LEVEL RUN LIST NO LONGER EXISTS (3009) — each source carries
+    // its own. A caller still sending one is a client from before that change
+    // (a PWA the service worker has not refreshed yet); taking its sources and
+    // dropping its list would save the watch with NOTHING to run, silently. So
+    // it is refused, and a reload fixes it.
+    function refuseWatchLevelRun(params) {
+        if (params.actions !== undefined || params.routine_cids !== undefined) {
+            throw new CommandError(ERRORS.INVALID_REQUEST,
+                'This app is out of date — reload it and save again.');
+        }
     }
 
     // Named, because `duplicate` below is create fed by get — the two handlers
@@ -378,23 +396,21 @@ export function watchHandlers(app) {
             return { watches };
         },
 
-        // Returns a single watch with full detail: routines and mode_modifier.
+        // Returns a single watch with full detail: sources (each with its Run)
+        // and mode_modifier.
         [COMMANDS.WATCH_GET]: async (params, user) => {
             requireParams(params, ['watch_cid']);
 
+            // The same count columns as the list: the editor hands this object
+            // back to App on save, and shared/Broken.js grades a watch from them.
             const watch = await app.Database.get(
-                `SELECT * FROM watch WHERE watch_cid = ?`,
+                `SELECT t.*, ${WATCH_ROUTINE_COUNTS_SQL} FROM watch t WHERE t.watch_cid = ?`,
                 [params.watch_cid]
             );
             if (!watch) throw new CommandError(ERRORS.WATCH_NOT_FOUND, `Watch not found: ${params.watch_cid}`);
 
             await enrichWatch(watch);
-
-            // The one field the detail adds: the linked routines as ROWS, which
-            // the editor renders as a list. The list projection derives its
-            // routine_count in SQL and needs no rows, so this stays here rather
-            // than becoming payload every card would carry and none would read.
-            watch.routines = await attachRoutineLinks(watch);
+            await attachRoutineLinks(watch);
 
             return { watch };
         },
@@ -526,6 +542,8 @@ export function watchHandlers(app) {
             // No required name: an absent, blank or marked name means the
             // server derives it (shared/Utils.js AUTO_NAME_PREFIX).
 
+            refuseWatchLevelRun(params);
+
             const now         = new Date().toISOString();
             const watch_cid = buildCid(ENTITY.WATCH);
 
@@ -554,12 +572,6 @@ export function watchHandlers(app) {
 
                     await writeWatchMods(tx, watch_cid, 'mode',           params.mode_cids,           now);
                     await writeWatchMods(tx, watch_cid, 'schedule_allow', params.schedule_allow_cids, now);
-
-                    // Linked actions — routines AND alerts in one ordered list.
-                    // Falls back to routine_cids for older callers.
-                    const actions = params.actions
-                        ?? (params.routine_cids ?? []).map(id => ({ id }));
-                    await insertOwnerActions(tx, watch_cid, actions);
                 });
             } catch (err) {
                 if (err.code === '23505') {
@@ -571,7 +583,7 @@ export function watchHandlers(app) {
             // Arm the first occurrence of any schedule sources (no-op otherwise).
             await app.ScheduleDoEngine?.rearm(watch_cid);
 
-            // Now the sources and run-list exist, so an auto field can describe
+            // Now the sources and their Runs exist, so an auto field can describe
             // them. The derived text comes back so the client shows what was
             // stored rather than guessing at it.
             const text = await app.AutoName.refresh(ENTITY.WATCH, watch_cid);
@@ -579,10 +591,11 @@ export function watchHandlers(app) {
             return { watch_cid, ...text };
         },
 
-        // Update name, enabled, mode modifier, linked routines, and sources.
+        // Update name, enabled, mode modifier, and sources (each with its Run).
         // If sources is provided, existing sources are replaced entirely.
         [COMMANDS.WATCH_UPDATE]: async (params, user) => {
             requireParams(params, ['watch_cid']);
+            refuseWatchLevelRun(params);
 
             const { watch_cid } = params;
 
@@ -617,13 +630,6 @@ export function watchHandlers(app) {
                 // writer's own rule now, stated once for both sibling tables.
                 await writeWatchMods(tx, watch_cid, 'mode',           params.mode_cids);
                 await writeWatchMods(tx, watch_cid, 'schedule_allow', params.schedule_allow_cids);
-
-                if (params.actions !== undefined || params.routine_cids !== undefined) {
-                    await tx.run(`DELETE FROM action WHERE owner_cid = ?`, [watch_cid]);
-                    const actions = params.actions
-                        ?? (params.routine_cids ?? []).map(id => ({ id }));
-                    await insertOwnerActions(tx, watch_cid, actions);
-                }
 
                 if (params.sources !== undefined) {
                     // ★★ AN EVENT SOURCE IS REPLACED ONLY BY A CALLER THAT CAN
@@ -701,9 +707,17 @@ export function watchHandlers(app) {
                     let   extra     = sent.length;
                     for (const r of keptRows) {
                         const i     = places.findIndex(s => s.target_cid === r.target_cid);
-                        const order = i >= 0 ? positions.get(places.splice(i, 1)[0]) : ++extra;
+                        const entry = i >= 0 ? places.splice(i, 1)[0] : null;
+                        const order = entry ? positions.get(entry) : ++extra;
                         await tx.run(`UPDATE watch_source SET evaluation_order = ? WHERE source_cid = ?`,
                                      [order, r.source_cid]);
+                        // Its conditions are kept, but its Run is still the
+                        // caller's to set — the row keeps its cid, so replace
+                        // the run rows in place.
+                        if (Array.isArray(entry?.actions)) {
+                            await tx.run(`DELETE FROM action WHERE owner_cid = ?`, [r.source_cid]);
+                            await insertOwnerActions(tx, r.source_cid, entry.actions);
+                        }
                     }
                     await insertSources(tx, watch_cid, replaceable, new Date().toISOString(), positions);
                 }
@@ -737,10 +751,11 @@ export function watchHandlers(app) {
                     `SELECT DISTINCT r.routine_cid, r.name
                      FROM routine r
                      JOIN action a ON a.action_cid = r.routine_cid
-                     WHERE (a.owner_cid = ?
-                            OR a.owner_cid IN (SELECT source_cid FROM watch_source WHERE watch_cid = ?))
-                       AND (SELECT COUNT(*) FROM action a2
-                            WHERE a2.action_cid = r.routine_cid) = 1`,
+                     WHERE a.owner_cid IN (SELECT source_cid FROM watch_source WHERE watch_cid = ?)
+                       AND NOT EXISTS (SELECT 1 FROM action a2
+                                        WHERE a2.action_cid = r.routine_cid
+                                          AND a2.owner_cid NOT IN (SELECT source_cid FROM watch_source
+                                                                    WHERE watch_cid = ?))`,
                     [watch_cid, watch_cid]
                 );
 
@@ -759,7 +774,7 @@ export function watchHandlers(app) {
                 );
                 if (!existing) throw new CommandError(ERRORS.WATCH_NOT_FOUND, `Watch not found: ${watch_cid}`);
 
-                // Per-source run rows (owner_cid = source_cid) and per-source
+                // Each source's run rows (owner_cid = source_cid) and per-source
                 // field conditions before the sources they hang off.
                 await tx.run(
                     `DELETE FROM action WHERE owner_cid IN
@@ -773,7 +788,6 @@ export function watchHandlers(app) {
                 );
                 await tx.run(`DELETE FROM watch_source   WHERE watch_cid = ?`, [watch_cid]);
                 await tx.run(`DELETE FROM watch_mod      WHERE watch_cid = ?`, [watch_cid]);
-                await tx.run(`DELETE FROM action           WHERE owner_cid = ?`,   [watch_cid]);
                 await tx.run(`DELETE FROM watch          WHERE watch_cid = ?`, [watch_cid]);
             });
 
@@ -834,16 +848,14 @@ export function watchHandlers(app) {
                 { watch_cid: params.watch_cid }, user);
 
             // Each source carries every field insertSources reads; only its own
-            // run list is named differently on the way in.
+            // run list is named differently on the way in. ⚠ `params` and
+            // `enabled` travel WITH each link: dropping them made a copied
+            // thermostat schedule forget its 72 and its 73, and switched a held
+            // Run back on.
             const sources = (watch.sources ?? []).map(s => ({
                 ...s,
-                actions: (s.run ?? []).map(r => ({ kind: r.kind, id: r.action_cid })),
+                actions: (s.run ?? []).map(r => ({ id: r.action_cid, enabled: r.enabled, params: r.params })),
             }));
-
-            // The watch-default run list, in its stated order.
-            const actions = [...(watch.routines ?? [])]
-                .sort((a, b) => (a.execution_order ?? 0) - (b.execution_order ?? 0))
-                .map(r => ({ kind: 'routine', id: r.routine_cid }));
 
             const { watch_cid } = await handlers[COMMANDS.WATCH_CREATE]({
                 name:         params.name,
@@ -854,7 +866,6 @@ export function watchHandlers(app) {
                 schedule_allow_cids: (watch.schedule_allow_modifier ?? [])
                     .map(a => ({ cid: a.schedule_allow_cid, enabled: a.enabled })),
                 sources,
-                actions,
             }, user);
 
             // Answered in the shape the LIST speaks, so the caller appends the

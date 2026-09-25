@@ -466,9 +466,19 @@ export class AutoName {
         // ── Name ──────────────────────────────────────────────────────────
         // A condition watch names itself after the condition that fires it; a
         // Do schedule has no single condition to name, so it says what it is.
-        const name = isScheduleDo
-            ? 'Schedule'
-            : (sources[0] ? await this._sourceSummary(sources[0]) : null);
+        // Several Whens on ONE device — a fob's buttons, a switch's On and Off —
+        // have no single condition either, but they do have one device, and
+        // that is what the watch is about.
+        let name = null;
+        if (isScheduleDo) {
+            name = 'Schedule';
+        } else if (sources.length > 1) {
+            const targets = new Set();
+            for (const s of sources) targets.add(await this._targetLabel(s.target_cid));
+            name = targets.size === 1 ? [...targets][0] : await this._sourceSummary(sources[0]);
+        } else if (sources[0]) {
+            name = await this._sourceSummary(sources[0]);
+        }
 
         // ── Description ───────────────────────────────────────────────────
         const parts = [];
@@ -488,12 +498,17 @@ export class AutoName {
             parts.push(`in ${names.join('/')} mode`);
         }
 
-        // A Do schedule's runs are per-row, so only a condition watch has a single
-        // shared run list worth naming here.
+        // What a condition watch runs, across all its Whens — each source owns
+        // its own Run (3009), and a routine two Whens share is named once. A Do
+        // schedule's rows are named by the grid, not here.
         if (!isScheduleDo) {
             const runs = await this.App.Database.all(
-                `SELECT action_cid FROM action
-                 WHERE owner_cid = ? ORDER BY execution_order`, [watch_cid]
+                `SELECT a.action_cid
+                   FROM action a
+                   JOIN watch_source s ON s.source_cid = a.owner_cid
+                  WHERE s.watch_cid = ?
+                  GROUP BY a.action_cid
+                  ORDER BY MIN(s.evaluation_order), MIN(a.execution_order)`, [watch_cid]
             );
             const names = [];
             for (const run of runs) names.push(`"${await this._runName(run.action_cid)}"`);

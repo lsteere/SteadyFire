@@ -11,8 +11,8 @@
 //
 // Each row is one time-frame, with the routines/alerts it runs nested beneath
 // it: it fires on a clock moment (fixed time / sunrise / sunset ± offset,
-// optionally limited to certain days) and runs its OWN routine/alert list (the
-// per-source run that overrides the watch default). The thermostat driver: the
+// optionally limited to certain days) and runs its OWN routine/alert list (every
+// When owns its Run). The thermostat driver: the
 // row reads "6:00 · every day" with "↳ Morning (68°)" under it, because that
 // routine sets the setpoint.
 //
@@ -29,15 +29,15 @@
 // (one per row, scoped by a unique dragKey).
 // ============================================================================
 
-import { useState, useMemo } from 'react';
+import { useState } from 'react';
 import { TimeSpecField, DayChips } from './timeSpec.jsx';
 import { specLabel, specValid, DAY_LABELS, HOLIDAY_RULES, holidayRuleLabel } from './timeSpec.js';
 import RoutineList from './routineList.jsx';
-import { linkedName } from './routineLink.js';
+import RunPreview from './runPreview.jsx';
 import { newScheduleDoRow, sortScheduleDoRows, maskToDays } from './scheduleDoRow.js';
 import SwipeRow  from './swipeRow.jsx';
 import BottomSheet    from './bottomSheet.jsx';
-import { AddIcon, ActionIcon, CornerDownRightIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { AddIcon } from '../utils/Icons.jsx';
 import { useUser }    from '../context/UserContext.js';
 import { useT }       from '../context/I18nContext.jsx';
 import { enabledFlag, isEnabled } from '../../../shared/Utils.js';
@@ -63,10 +63,6 @@ export default function ScheduleDoGrid({
 }) {
     const { t } = useT();
     const { settings } = useUser();
-    // Routine lookup for the collapsed rows' names — a linked routine's value
-    // lives on the LINK, but whether it asks for one lives on the routine.
-    const routineByCid = useMemo(
-        () => new Map((routines || []).map(r => [r.routine_cid, r])), [routines]);
     const [expandedKey,    setExpandedKey]    = useState(null);
     const [ruleSheetFor,   setRuleSheetFor]   = useState(null);  // row key whose holiday-rule sheet is open
     const [specialSheetFor, setSpecialSheetFor] = useState(null); // row key whose special-date sheet is open
@@ -149,46 +145,14 @@ export default function ScheduleDoGrid({
                                 </span>
                             </div>
 
-                            {/* What this time-frame runs, nested BENEATH it with the
-                                ↳ connector the Behaviors "Controls" lens uses, so the
-                                run reads as a consequence of the time rather than as
-                                a second thing on the same line. Inside the row, so the
+                            {/* What this time-frame runs. Inside the row, so the
                                 divider falls below the whole cluster and the routines
                                 read as tied to the time above them. Hidden while the
-                                row is open — the drawer's Run list is the editable
-                                copy, and both at once would list each routine twice. */}
-                            {!open && (row.run?.length
-                                ? row.run.map((a, i) => {
-                                    // The name opens the routine it names, since the
-                                    // time-frame it hangs under is already open in front of
-                                    // the user. Without an opener it falls back to expanding
-                                    // the row.
-                                    const openIt  = onOpenItem
-                                        ? () => onOpenItem(a)
-                                        : () => setExpandedKey(row._key);
-                                    return (
-                                        <div key={a._key ?? `${row._key}-run-${i}`}
-                                            className="row-inline pl-md pointer" onClick={openIt}>
-                                            <CornerDownRightIcon size={ICON_SIZE_SM} className="shrink-0" />
-                                            <ActionIcon size={ICON_SIZE_SM} className="shrink-0" />
-                                            {/* A parked run is dimmed here: the collapsed row is the only
-                                                place it shows while the drawer is shut, and listing it at
-                                                full strength would read as something that still fires.
-                                                Named through the run list's own rule, so a time-frame
-                                                reads "Cool To ?=73" — the whole reason five time-frames
-                                                can share one routine — and not five identical "?"s. */}
-                                            <span className={`font-md grow ellipsis${!isEnabled(a.enabled) ? ' dim' : ''}`}>
-                                                {linkedName(a, routineByCid.get(a.routine_cid), t, settings)}</span>
-                                        </div>
-                                    );
-                                })
-                                : (
-                                    <div className="row-inline pl-md pointer"
-                                        onClick={() => setExpandedKey(row._key)}>
-                                        <CornerDownRightIcon size={ICON_SIZE_SM} className="shrink-0" />
-                                        <span className="font-md dim">{t('scheddo.no_run')}</span>
-                                    </div>
-                                ))}
+                                row is open — the drawer's Run list is the editable copy. */}
+                            {!open && (
+                                <RunPreview run={row.run} routines={routines} onOpenItem={onOpenItem}
+                                    onExpand={() => setExpandedKey(row._key)} emptyLabel={t('scheddo.no_run')} />
+                            )}
                         </SwipeRow>
 
                         <div className={`drawer--inline${open ? ' open' : ''}`}>
@@ -246,7 +210,7 @@ export default function ScheduleDoGrid({
                                             )}
                                         </div>
 
-                                        {/* This row's own Run (per-source override of the watch default).
+                                        {/* This row's own Run — every When owns its Run.
                                             `holdable` because these are `action` rows exactly like the
                                             Watch editor's Run list, so one entry can be parked without
                                             parking the whole time-frame. */}

@@ -113,8 +113,10 @@ export function linkedRoutineRuns(owner) {
     return links.filter(l => l.routine_cid).map(l => routineRun(l.routine_cid, l.params));
 }
 
-// Everything a watch runs: its watch-default routines plus any per-source run
-// routines (the Do-grid per-row Run). De-duped by routine AND value — one Do
+// Everything a watch runs: every When's own Run (a source is the only owner of
+// a Run — migration 3009), read from the sources when the payload carries them
+// and from the server's de-duplicated routine_runs when it does not (the
+// inventory's list). De-duped by routine AND value — one Do
 // schedule running "Cool To" at 67 in the morning and at 72 at noon runs it
 // twice, and collapsing those to one would name a value half the schedule does
 // not use.

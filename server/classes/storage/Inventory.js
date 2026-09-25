@@ -331,15 +331,18 @@ async function _broken(App) {
 
     // The routines a watch runs directly — the rule walks these so a watch
     // surfaces the breakage of what it runs (it isn't flagged itself when only a
-    // routine it executes is impaired). Matches WATCH_GET_ALL's routine_cids.
+    // routine it executes is impaired). Matches WATCH_GET_ALL's routine_cids:
+    // read through the SOURCES, which own every run row (3009). Keyed by the
+    // watch alone this never saw a Do schedule's per-row routines at all.
     const runRows = await App.Database.all(
-        `SELECT a.owner_cid, a.action_cid
+        `SELECT DISTINCT s.watch_cid, a.action_cid
            FROM action a
-           JOIN routine r ON r.routine_cid = a.action_cid`);
-    const runsByOwner = new Map();
+           JOIN watch_source s ON s.source_cid = a.owner_cid
+           JOIN routine r      ON r.routine_cid = a.action_cid`);
+    const runsByWatch = new Map();
     for (const row of runRows) {
-        if (!runsByOwner.has(row.owner_cid)) runsByOwner.set(row.owner_cid, []);
-        runsByOwner.get(row.owner_cid).push(row.action_cid);
+        if (!runsByWatch.has(row.watch_cid)) runsByWatch.set(row.watch_cid, []);
+        runsByWatch.get(row.watch_cid).push(row.action_cid);
     }
 
     // Which watches name a sun event with no home location to resolve it
@@ -349,7 +352,7 @@ async function _broken(App) {
 
     for (const watch of watches) {
         watch.needs_home_location = needLocation.has(watch.watch_cid) ? 1 : 0;
-        watch.routine_cids     = runsByOwner.get(watch.watch_cid) ?? [];
+        watch.routine_cids     = runsByWatch.get(watch.watch_cid) ?? [];
         // `target_cids` is what a record's INHERITED response is read from — every
         // device it touches, working or not — so it must be supplied even when
         // nothing is wrong. Without it a watch that merely does nothing has no

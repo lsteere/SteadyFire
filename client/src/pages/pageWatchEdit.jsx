@@ -16,7 +16,13 @@
 // changing, with per-source change/hold; 'do' = run on a schedule, shown as
 // a Time→Run grid); on edit it is derived from the saved sources' fire_mode.
 // Owns: name, source condition(s) with per-source fire mode + hold, the Do grid,
-// mode modifier, Allow gating modifier, and linked routines.
+// mode modifier, Allow gating modifier, and what each When runs.
+//
+// ★ EVERY WHEN OWNS ITS RUN (migration 3009). A watch is a set of When → Run
+// pairs — a fob's eight presses, a switch's On and Off — each source carrying
+// its own `run`. A watch whose Whens must ALL be true has no single When that
+// fired, so it shows ONE Run and stores it on every source; that is why the
+// ALL choice is only offered while every When runs the same thing.
 //
 // HEADS UP: in Do mode this page IS the "New/Edit Schedule" screen — a Schedule
 // of the Do kind is a watch, so it is edited here. pageScheduleAllowEdit.jsx is the
@@ -58,6 +64,7 @@ import DisabledBanner  from '../parts/disabledBanner.jsx';
 import ReasonLine     from '../parts/reasonLine.jsx';
 import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
 import RoutineList from '../parts/routineList.jsx';
+import RunPreview  from '../parts/runPreview.jsx';
 import { actionsFromLinked, linkedFromAction, linkedSig } from '../parts/routineLink.js';
 import SwipeRow       from '../parts/swipeRow.jsx';
 import DurationPicker      from '../parts/durationPicker.jsx';
@@ -79,9 +86,9 @@ const ADD_MODE = '__add_mode__';
 // `modes` and `scheds` take the modifier ROWS, not their cids: parking a
 // modifier changes no membership, so a cid-only signature would call that edit
 // "no change" and the dirty guard would let the user walk away from it without
-// a prompt. Every other switch in this signature (sources, routines) is folded
-// in for the same reason.
-function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows, scheduleAllows, routines, scheduleDoRows }) {
+// a prompt. Every other switch in this signature (sources and their runs) is
+// folded in for the same reason.
+function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows, scheduleAllows, scheduleDoRows }) {
     return JSON.stringify({
         name:     (name || '').trim(),
         desc:     (description || '').trim(),
@@ -89,13 +96,49 @@ function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows,
         sources:  (sources || []).map(s => [s.target_cid, s.internal_value, s.comparison_operator ?? 'eq', s.threshold_value ?? null,
                                              (s.fields ?? []).map(f => [f.field_id, [...(f.values ?? [])].sort()]),
                                              s.fire_mode ?? 'change', s.hold_duration_seconds ?? null, s.recurring_interval_minutes ?? null, s.max_repeats ?? null,
-                                             enabledFlag(s.enabled)]),
+                                             enabledFlag(s.enabled), linkedSig(s.run)]),
         logic:    sourceLogic,
         modes:    (modeRows || []).map(m => [m.cid, enabledFlag(m.enabled)]).sort((a, b) => a[0] < b[0] ? -1 : 1),
         scheds:   (scheduleAllows || []).map(a => [a.cid, enabledFlag(a.enabled)]).sort((a, b) => a[0] < b[0] ? -1 : 1),
-        routines: linkedSig(routines),
         do:       (scheduleDoRows || []).map(scheduleDoRowSig),
     });
+}
+
+// A source as the editor holds it: its Run in the run list's own link shape.
+function sourceFromServer(s) {
+    return { ...s, run: (s.run || []).map(a => linkedFromAction(a)), _key: newKey('sk') };
+}
+
+// A Run handed to another source. Fresh keys, so two sources never share a
+// link object and RoutineList can key both.
+function copyRun(run) {
+    return (run || []).map(it => ({ ...it, _key: newKey('al') }));
+}
+
+// The Whens run different things — the one state in which ALL cannot be
+// offered, because an all-of watch has only one Run to give them. A When that
+// runs nothing yet does not disagree with anybody.
+function runsDisagree(sources) {
+    const sigs = new Set((sources || [])
+        .map(s => JSON.stringify(linkedSig(s.run)))
+        .filter(sig => sig !== '[]'));
+    return sigs.size > 1;
+}
+
+// Key for one condition the "Choose several" sheet offers, and for the same
+// condition already on the watch — so the sheet can leave out what is there.
+const bulkAttrKey  = (target_cid, value) => `a:${target_cid}|${value}`;
+const bulkEventKey = (event_cid, value)  => `e:${event_cid}|${value ?? ''}`;
+function existingBulkKey(s) {
+    if (s.target_type === 'event') {
+        const fields = s.fields ?? [];
+        if (fields.length === 0) return bulkEventKey(s.target_cid, null);
+        if (fields.length === 1 && (fields[0].values ?? []).length === 1)
+            return bulkEventKey(s.target_cid, fields[0].values[0]);
+        return null;
+    }
+    if ((s.comparison_operator ?? 'eq') !== 'eq') return null;
+    return bulkAttrKey(s.target_cid, s.internal_value);
 }
 
 export default function WatchEditPage({
@@ -197,9 +240,10 @@ export default function WatchEditPage({
     const nextSourceKey = () => newKey('sk');
 
     // The source list is device-only (change/hold); a schedule source is surfaced
-    // through the "Fires on" picker, so it's filtered out here.
+    // through the "Fires on" picker, so it's filtered out here. Each carries its
+    // own `run`.
     const [editSources, setEditSources] = useState(
-        () => (watch.sources || []).filter(s => s.fire_mode !== 'schedule_do').slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }))
+        () => (watch.sources || []).filter(s => s.fire_mode !== 'schedule_do').slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(sourceFromServer)
     );
     const [sourceForm,             setSourceForm]             = useState(null);
     const [closingSourceIndex,     setClosingSourceIndex]     = useState(null);
@@ -207,6 +251,10 @@ export default function WatchEditPage({
 
     const [sourceLogic,          setSourceLogic]          = useState(watch.source_logic ?? 'or');
     const [sourceLogicSheetOpen, setSourceLogicSheetOpen] = useState(false);
+
+    // ALL: one Run, shown once below the Whens and held identically on every
+    // source. ANY: each When shows and edits its own.
+    const sharedRun = sourceLogic === 'and';
 
     // ── Editor mode (inferred from context — no in-editor type toggle) ────────
     // 'condition' = watch a device changing (change/hold sources); 'do' =
@@ -221,7 +269,7 @@ export default function WatchEditPage({
 
     // Do rows (one per schedule source). Seeded from the summary for the
     // pre-load view; the full-detail load effect re-seeds with per-row runs.
-    const [scheduleDoRows, setScheduleDoRows] = useState(() => scheduleDoRowsFromSources(watch.sources, []));
+    const [scheduleDoRows, setScheduleDoRows] = useState(() => scheduleDoRowsFromSources(watch.sources));
     const [holidayNames, setHolidayNames] = useState([]);   // for the Do schedule special-date picker
 
     // Run picklist scoping: when a Do schedule is authored against a device service
@@ -298,6 +346,8 @@ export default function WatchEditPage({
     const [pickerHoldDuration, setPickerHoldDuration] = useState(0);
     const [pickerHoldInterval, setPickerHoldInterval] = useState('');
     const [pickerHoldMax,      setPickerHoldMax]      = useState('');
+    // The open form's Run — this When's own, while each When has one.
+    const [pickerRun,          setPickerRun]          = useState([]);
 
     // ── Picker state ─────────────────────────────────────────────────────────
     const [pickerNodeCid,        setPickerNodeCid]        = useState('');
@@ -335,7 +385,6 @@ export default function WatchEditPage({
     const [selectedScheduleAllows, setSelectedScheduleAllows] = useState(
         () => (watch.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: enabledFlag(a.enabled) }))
     );
-    const [editRoutines, setEditRoutines] = useState([]);
 
     // Armed while the user is off creating a new mode in its editor; baseline is
     // the newest mode id at arm time so only a real creation auto-selects.
@@ -358,6 +407,10 @@ export default function WatchEditPage({
     const [operatorSheetOpen, setOperatorSheetOpen] = useState(false);
     const [modeSheetOpen,     setModeSheetOpen]     = useState(false);
     const [fireModeSheetOpen, setFireModeSheetOpen] = useState(false);
+    // "Choose several": the buffered picks in the open sheet, committed on
+    // Done (one new When each) and discarded on Cancel.
+    const [bulkSheetOpen, setBulkSheetOpen] = useState(false);
+    const [pendingBulk,   setPendingBulk]   = useState([]);
 
     // ── Dirty tracking ────────────────────────────────────────────────────────
     // loadedSig is the baseline captured after the initial load; `loaded` gates
@@ -385,29 +438,24 @@ export default function WatchEditPage({
                 try {
                     const result = await send(COMMANDS.WATCH_GET, { watch_cid: watch.watch_cid });
                     const full = result.watch;
-                    // The linked routines, as one ordered action list.
-                    // Through RoutineList's own converter, not a mapping of its
-                    // own: hand-copying the fields here is what dropped `params`
-                    // and made a saved routine value read "?" on reopen.
-                    const acts = [
-                        ...(full.routines || []).map(r => linkedFromAction(r)),
-                    ].sort((x, y) => (x.execution_order ?? 0) - (y.execution_order ?? 0));
                     // The source list holds DEVICE sources (change/hold) each
-                    // carrying its own fire_mode + hold params; schedule sources
-                    // become Do-grid rows instead. editorMode was fixed at
-                    // init (inferred from these same sources).
+                    // carrying its own fire_mode + hold params and its own Run
+                    // (through RoutineList's converter — hand-copying the fields
+                    // is what once dropped `params` and made a saved routine
+                    // value read "?" on reopen); schedule sources become Do-grid
+                    // rows instead. editorMode was fixed at init (inferred from
+                    // these same sources).
                     const deviceSrcs = (full.sources || []).filter(s => s.fire_mode !== 'schedule_do');
-                    const sortedSources = deviceSrcs.slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(s => ({ ...s, _key: nextSourceKey() }));
+                    const sortedSources = deviceSrcs.slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0)).map(sourceFromServer);
                     const modeRows     = (full.mode_modifier || []).map(m => ({ cid: m.mode_cid, enabled: enabledFlag(m.enabled) }));
                     const scheduleAllows = (full.schedule_allow_modifier || []).map(a => ({ cid: a.schedule_allow_cid, enabled: enabledFlag(a.enabled) }));
-                    const rows         = scheduleDoRowsFromSources(full.sources, acts);
+                    const rows         = scheduleDoRowsFromSources(full.sources);
 
                     setNameValue(full.name || '');
                     setDescriptionValue(full.description ?? AUTO_NAME_PREFIX);
                     setEnabled(isEnabled(full.enabled));
                     setSelectedModes(modeRows);
                     setSelectedScheduleAllows(scheduleAllows);
-                    setEditRoutines(acts);
                     setEditSources(sortedSources);
                     setScheduleDoRows(rows);
                     setSourceLogic(full.source_logic ?? 'or');
@@ -416,7 +464,7 @@ export default function WatchEditPage({
                         name: full.name || '', description: full.description ?? AUTO_NAME_PREFIX,
                         mode: editorMode, sources: sortedSources,
                         sourceLogic: full.source_logic ?? 'or',
-                        modes: modeRows, scheduleAllows, routines: acts, scheduleDoRows: rows,
+                        modes: modeRows, scheduleAllows, scheduleDoRows: rows,
                     });
 
                     // "Add to existing": jump straight into the add-source form,
@@ -429,7 +477,7 @@ export default function WatchEditPage({
                 // New watch — baseline is the empty initial state.
                 loadedSig.current = sigOf({
                     name: '', description: AUTO_NAME_PREFIX, mode: editorMode, sources: [], sourceLogic,
-                    modes: [], scheduleAllows: [], routines: [], scheduleDoRows: [],
+                    modes: [], scheduleAllows: [], scheduleDoRows: [],
                 });
                 if (!isScheduleDo && sourceLocked && (watch.sources || []).length === 0) {
                     // New condition watch on a device page — open the source form
@@ -548,6 +596,7 @@ export default function WatchEditPage({
         setPickerHoldDuration(0);
         setPickerHoldInterval('');
         setPickerHoldMax('');
+        setPickerRun([]);
     }
 
     // Seed the picker to the locked device/group (device page).
@@ -632,6 +681,7 @@ export default function WatchEditPage({
         setPickerHoldDuration(source.hold_duration_seconds ?? 0);
         setPickerHoldInterval(source.recurring_interval_minutes != null ? String(source.recurring_interval_minutes) : '');
         setPickerHoldMax(source.max_repeats != null ? String(source.max_repeats) : '');
+        setPickerRun(source.run ?? []);
 
         if (source.target_type === 'group') {
             const group_cid = baseCid(source.target_cid);
@@ -725,15 +775,41 @@ export default function WatchEditPage({
         };
     }
 
+    // The Run a When starts with: under ALL it joins the one Run the others
+    // share; under ANY a new When starts empty.
+    const newSourceRun = (list) => (sharedRun ? copyRun(list[0]?.run) : []);
+
     // Apply the open source form's built source to a source list (add or edit).
+    // Under ALL the form has no Run of its own — the shared one is edited below
+    // the Whens — so an edited source keeps its run and an added one joins it.
     function applySourceForm(list) {
         const built = buildSourceFromForm();
         if (sourceForm.mode === 'edit') {
             // Preserve the source's held/enabled state across an edit — `built`
             // deliberately omits `enabled`, so the existing flag on `s` survives.
-            return list.map((s, i) => i === sourceForm.index ? { ...s, ...built } : s);
+            return list.map((s, i) => i === sourceForm.index
+                ? { ...s, ...built, ...(sharedRun ? {} : { run: pickerRun }) } : s);
         }
-        return [...list, { ...built, enabled: 1, _key: nextSourceKey() }];
+        return [...list, { ...built, enabled: 1, _key: nextSourceKey(),
+                           run: sharedRun ? newSourceRun(list) : pickerRun }];
+    }
+
+    // The one Run of an ALL watch, written onto every source.
+    function setSharedRunList(run) {
+        setEditSources(prev => prev.map((s, i) => ({ ...s, run: i === 0 ? run : copyRun(run) })));
+    }
+
+    // ANY → ALL hands every When the one Run they agree on (the sheet does not
+    // offer ALL while they disagree). ALL → ANY needs nothing: each When already
+    // holds a copy, and from here each can change its own.
+    function chooseSourceLogic(logic) {
+        if (logic === 'and') {
+            if (runsDisagree(editSources)) return;
+            const common = editSources.find(s => s.run?.length)?.run ?? [];
+            setEditSources(prev => prev.map(s => ({ ...s, run: copyRun(common) })));
+        }
+        setSourceLogic(logic);
+        setSourceLogicSheetOpen(false);
     }
 
     function saveSourceForm() {
@@ -828,7 +904,14 @@ export default function WatchEditPage({
     // ── Summary / option builders ─────────────────────────────────────────────
     function sourceSummary(source) {
         if (!source.target_cid) return '?';
-        const value = source.display_value ?? source.internal_value ?? '?';
+        // An event's conditions are part of WHICH When this is: a fob watch has
+        // four "Initial Press" rows, told apart only by their button. Values in
+        // one field are alternatives (", "); separate fields are ANDed (" · ").
+        const fieldText = (source.fields ?? [])
+            .map(f => (f.values ?? []).map(v => formatPascalCase(v)).join(', '))
+            .filter(Boolean).join(' · ');
+        const shown = source.display_value ?? source.internal_value ?? '?';
+        const value = fieldText ? `${shown} · ${fieldText}` : shown;
         if (source.target_type === 'group') {
             const group_cid = baseCid(source.target_cid);
             const group     = groups.find(g => g.cluster_group_cid === group_cid);
@@ -882,6 +965,8 @@ export default function WatchEditPage({
             recurring_interval_minutes: source.recurring_interval_minutes ?? null,
             max_repeats:                source.max_repeats ?? null,
             enabled:                    1,
+            // Each member runs what the group did.
+            run:                        copyRun(source.run),
         }));
         setEditSources(editSources.flatMap((s, i) => i === index ? individuals : [s]));
         setSourceForm(null);
@@ -939,6 +1024,92 @@ export default function WatchEditPage({
         .filter(a => a.attribute_cid === pickerAttrCid)
         .map(a => ({ value: a.internal_value, label: a.display_name || a.internal_value }));
     const selectedGroupAttrCategory = groupAttrs.find(a => a.attribute_cid === pickerAttrCid)?.value_category ?? 'discrete';
+
+    // ── Choose several ───────────────────────────────────────────────────────
+    // Every condition the chosen service (or group) can be watched for that
+    // needs nothing more than a pick: each value of a discrete attribute, and
+    // each value of an event that has ONE field (a fob's Initial Press × button),
+    // or the event itself when it has none. Each tick becomes its own When, so a
+    // fob's eight presses or a switch's On and Off are one sheet instead of
+    // eight trips through the form. Numeric attributes need a threshold and an
+    // event with several fields would need every combination, so those stay in
+    // the form. What the watch already has is left out.
+    const bulkOptions = (() => {
+        if (sourceForm?.mode !== 'add') return [];
+        const have  = new Set(editSources.map(existingBulkKey).filter(Boolean));
+        const out   = [];   // { header } | { value, label, make }
+        const attrs = sourceType === 'group' ? groupAttrs : endpointAttrs;
+        const byAttr = new Map();
+        for (const a of attrs) {
+            if ((a.value_category ?? 'discrete') !== 'discrete' || a.internal_value == null) continue;
+            if (!byAttr.has(a.attribute_cid)) byAttr.set(a.attribute_cid, []);
+            byAttr.get(a.attribute_cid).push(a);
+        }
+        for (const [attribute_cid, rows] of byAttr) {
+            const picks = rows.filter(a => !have.has(bulkAttrKey(attribute_cid, a.internal_value)));
+            if (picks.length === 0) continue;
+            const first = rows[0];
+            out.push({ header: true, label: first.cluster_name
+                ? `${formatPascalCase(first.cluster_name)} — ${formatPascalCase(first.attribute_name)}`
+                : formatPascalCase(first.attribute_name) });
+            for (const a of picks) {
+                out.push({
+                    value: bulkAttrKey(attribute_cid, a.internal_value),
+                    label: a.display_name || a.internal_value,
+                    make:  () => ({
+                        target_cid: attribute_cid, target_type: sourceType,
+                        internal_value: a.internal_value, comparison_operator: 'eq', threshold_value: null,
+                        display_value: a.display_name || a.internal_value,
+                    }),
+                });
+            }
+        }
+        for (const e of (sourceType === 'group' ? [] : endpointEvents)) {
+            if (e.fields.length > 1) continue;
+            const field  = e.fields[0] ?? null;
+            const values = field ? field.values : [null];
+            const picks  = values.filter(v => !have.has(bulkEventKey(e.event_cid, v)));
+            if (picks.length === 0) continue;
+            const eventLabel = `${formatPascalCase(e.cluster_name)} — ${formatPascalCase(e.event_name)}`;
+            if (field) out.push({ header: true, label: eventLabel });
+            for (const v of picks) {
+                out.push({
+                    value: bulkEventKey(e.event_cid, v),
+                    label: v == null ? eventLabel : formatPascalCase(v),
+                    make:  () => ({
+                        target_cid: e.event_cid, target_type: 'event',
+                        internal_value: e.event_name, comparison_operator: 'eq', threshold_value: null,
+                        display_value: formatPascalCase(e.event_name),
+                        fields: v == null ? [] : [{ field_id: field.field_id, values: [v] }],
+                    }),
+                });
+            }
+        }
+        return out;
+    })();
+
+    function openBulkSheet() {
+        setPendingBulk([]);
+        setBulkSheetOpen(true);
+    }
+
+    // Done: one new When per tick, in the sheet's order, each firing the
+    // moment it happens. Under ANY each starts with nothing to run — the point
+    // is that each gets its own; under ALL each joins the shared Run.
+    function commitBulkSheet() {
+        const picked = bulkOptions.filter(o => !o.header && pendingBulk.includes(o.value));
+        setBulkSheetOpen(false);
+        if (picked.length === 0) return;
+        setEditSources(prev => [...prev, ...picked.map(o => ({
+            ...o.make(),
+            fire_mode: 'change', hold_duration_seconds: null,
+            recurring_interval_minutes: null, max_repeats: null,
+            enabled: 1, _key: nextSourceKey(), run: newSourceRun(prev),
+        }))]);
+        setSourceForm(null);
+        setClosingSourceIndex(null);
+        resetPickers();
+    }
 
     // ── Drag reorder ─────────────────────────────────────────────────────────
     const { onPointerDown: onSourceDragDown, onPointerMove: onSourceDragMove, onPointerUp: onSourceDragUp, onPointerCancel: onSourceDragCancel, getRowStyle: getSourceRowStyle } = useDragReorder(
@@ -1015,17 +1186,18 @@ export default function WatchEditPage({
             resetPickers();
         }
 
-        let sources, actions;
+        let sources;
 
         if (isScheduleDo) {
             // The grid owns what a complete row is; the page owns the wording.
             const problem = scheduleDoRowsError(scheduleDoRows);
             if (problem) { setSaveError(t(problem)); return; }
             sources = scheduleDoRowsToSources(scheduleDoRows);
-            // Do runs are per-row, so the watch-level run list is cleared.
-            actions = [];
         } else {
-            // Condition watch — device sources, each with its own fire_mode/hold.
+            // Condition watch — device sources, each with its own fire_mode/hold
+            // and its own Run. Under ALL every source carries the first one's,
+            // so the stored copies cannot drift apart whatever path edited them.
+            const shared = sharedRun ? (workingSources[0]?.run ?? []) : null;
             sources = workingSources.map(s => ({
                 target_cid:                 s.target_cid,
                 target_type:                s.target_type ?? 'cluster',
@@ -1042,8 +1214,8 @@ export default function WatchEditPage({
                 recurring_interval_minutes: s.fire_mode === 'hold' ? (s.recurring_interval_minutes ?? null) : null,
                 max_repeats:                s.fire_mode === 'hold' ? (s.max_repeats ?? null) : null,
                 enabled:                    enabledFlag(s.enabled),
+                actions:                    actionsFromLinked(shared ?? s.run),
             }));
-            actions = actionsFromLinked(editRoutines);
         }
 
         // Name and description go up exactly as shown. A blank field, or one
@@ -1066,7 +1238,6 @@ export default function WatchEditPage({
                     source_logic: sourceLogic,
                     mode_cids:    selectedModes,
                     schedule_allow_cids: selectedScheduleAllows,
-                    actions,
                     sources,
                 });
             } else {
@@ -1075,7 +1246,6 @@ export default function WatchEditPage({
                     source_logic: sourceLogic,
                     mode_cids:    selectedModes,
                     schedule_allow_cids: selectedScheduleAllows,
-                    actions,
                     sources,
                 });
                 cid = result.watch_cid;
@@ -1109,7 +1279,7 @@ export default function WatchEditPage({
     const currentSig = sigOf({
         name: nameValue, description: descriptionValue, mode: editorMode, sources: editSources, sourceLogic,
         modes: selectedModes, scheduleAllows: selectedScheduleAllows,
-        routines: editRoutines, scheduleDoRows,
+        scheduleDoRows,
     });
     // Also dirty when a source form is open with committable content — on the
     // device page a new watch auto-opens a seeded form that saveEditor commits,
@@ -1168,6 +1338,14 @@ export default function WatchEditPage({
                         <span className="sheet-trigger-arrow">▾</span>
                     </button>
                 </div>
+
+                {/* Several Whens at once from what this service can report —
+                    a fob's presses, a switch's On and Off. Only while ADDING:
+                    an edit is about one When. */}
+                {isNewSource && bulkOptions.length > 0 && (
+                    <button className="btn font-md text-accent mb-sm" onClick={openBulkSheet}>
+                        {t('watchedit.choose_several')}</button>
+                )}
 
                 {sourceType === 'group' && (
                     <>
@@ -1331,6 +1509,27 @@ export default function WatchEditPage({
                     </div>
                 )}
 
+                {/* This When's own Run. Under ALL there is one Run for every
+                    When, edited once below the list instead. */}
+                {!sharedRun && (
+                    <RoutineList
+                        routines={routines}
+                        linked={pickerRun}
+                        label={t('watchedit.run_label')}
+                        holdable
+                        dragKey="source-form-run"
+                        onChange={setPickerRun}
+                        onOpenItem={onOpenItem}
+                        active={active}
+                        onCreateRoutine={onCreateRoutine}
+                        newRoutineId={newRoutineId}
+                        onConsumeNewRoutine={onConsumeNewRoutine}
+                        quickActions={quickActions}
+                        onQuickAction={ensureQuickRoutine}
+                        send={send}
+                    />
+                )}
+
                 <div className="row-actions form-actions">
                     {sourceForm?.mode === 'edit' && editSources[sourceForm.index]?.target_type === 'group' && (
                         <button className="btn font-md text-accent mr-auto"
@@ -1485,6 +1684,16 @@ export default function WatchEditPage({
                                                     <span className="font-sm text-attention">{t('common.broken_missing', { refs: source.target_cid })}</span>
                                                 </div>
                                             )}
+                                            {/* What this When runs, beneath it — the same
+                                                nesting as a Do time-frame. Hidden while its
+                                                drawer is open (the form holds the editable
+                                                copy) and under ALL, where the one Run sits
+                                                below the list. */}
+                                            {!sharedRun && !showForm && (
+                                                <RunPreview run={source.run} routines={routines} onOpenItem={onOpenItem}
+                                                    emptyLabel={t('watchedit.no_run')}
+                                                    onExpand={() => { if (!sourceForm) { setClosingSourceIndex(null); openEditSourceForm(index); } }} />
+                                            )}
                                         </SwipeRow>
                                     </div>
                                     <div className={`drawer--inline${drawerOpen ? ' open' : ''}`}
@@ -1508,15 +1717,16 @@ export default function WatchEditPage({
                     {/* Hold is now a per-source refinement inside the condition
                         form; there is no watch-level hold section. */}
 
-                    {/* ── Run: the linked routines, one ordered list. Hidden
-                        in Do mode — each Do row carries its own run. ── */}
-                    {!isScheduleDo && (
+                    {/* ── Run, under ALL: one list for the whole set of Whens,
+                        stored on every source. Under ANY each When holds its
+                        own (in its row), and a Do row carries its own too. ── */}
+                    {!isScheduleDo && sharedRun && editSources.length > 0 && (
                         <RoutineList
                             routines={routines}
-                            linked={editRoutines}
+                            linked={editSources[0].run}
                             label={t('watchedit.run_label')}
                             holdable
-                            onChange={setEditRoutines}
+                            onChange={setSharedRunList}
                             onOpenItem={onOpenItem}
                             active={active}
                             onCreateRoutine={onCreateRoutine}
@@ -1680,12 +1890,21 @@ export default function WatchEditPage({
                 ]} multiSelect
                 values={pendingModeCids} onSelect={handlePickMode}
                 onClose={commitModeSheet} onCancel={() => setModeSheetOpen(false)} />
+            {/* ALL is withheld while the Whens run different things — an
+                all-of watch has one Run, and choosing which to keep is not
+                the sheet's call. The reason stands where the option would. */}
             <BottomSheet open={sourceLogicSheetOpen} title={t('watchedit.logic_sheet_title')}
                 options={[
                     { value: 'or',  label: <span>{t('watchedit.when')} <span className="fw-bold text-accent">{t('watchedit.any')}</span> {t('watchedit.are_true')}</span> },
-                    { value: 'and', label: <span>{t('watchedit.when')} <span className="fw-bold text-accent">{t('watchedit.all')}</span> {t('watchedit.are_true')}</span> },
+                    sourceLogic !== 'and' && runsDisagree(editSources)
+                        ? { header: true, label: t('watchedit.all_needs_one_run') }
+                        : { value: 'and', label: <span>{t('watchedit.when')} <span className="fw-bold text-accent">{t('watchedit.all')}</span> {t('watchedit.are_true')}</span> },
                 ]}
-                value={sourceLogic} onSelect={v => { setSourceLogic(v); setSourceLogicSheetOpen(false); }} onClose={() => setSourceLogicSheetOpen(false)} />
+                value={sourceLogic} onSelect={chooseSourceLogic} onClose={() => setSourceLogicSheetOpen(false)} />
+            <BottomSheet open={bulkSheetOpen} title={t('watchedit.choose_several_title')}
+                options={bulkOptions} multiSelect values={pendingBulk}
+                onSelect={v => setPendingBulk(prev => prev.includes(v) ? prev.filter(x => x !== v) : [...prev, v])}
+                onClose={commitBulkSheet} onCancel={() => setBulkSheetOpen(false)} />
 
         </Page>
     );

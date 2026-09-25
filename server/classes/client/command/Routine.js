@@ -30,9 +30,8 @@ import path from 'path';
  *
  * ⚠ THE JOIN IS WHAT SAYS WHAT KIND OF OWNER A ROW IS — never a cid prefix
  * test. A watch and a mode both own rows in the unified `action` table keyed on
- * owner_cid; a watch's may be owned by one of its SOURCES instead (schedule-fire
- * watches hang their runs off the source so each moment can run something
- * different), which is what the watch_source hop resolves. Owners of a kind
+ * owner_cid; a watch's are owned by its SOURCES (each When carries its own Run,
+ * 3009), which is what the watch_source hop resolves. Owners of a kind
  * neither query claims simply don't join, and a prefix that drifts from what the
  * data actually holds can't silently drop rows.
  *
@@ -47,8 +46,8 @@ async function _invokersOfRoutine(app, routine_cid) {
     const watches = await app.Database.all(
         `SELECT DISTINCT w.watch_cid, w.name
          FROM action a
-         LEFT JOIN watch_source ws ON ws.source_cid = a.owner_cid
-         JOIN watch w ON w.watch_cid = COALESCE(ws.watch_cid, a.owner_cid)
+         JOIN watch_source ws ON ws.source_cid = a.owner_cid
+         JOIN watch w ON w.watch_cid = ws.watch_cid
          WHERE a.action_cid = ?`,
         [routine_cid]
     );

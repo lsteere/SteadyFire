@@ -1011,7 +1011,7 @@ export class Routine {
     /**
      * Run all linked actions for an owner, in the single execution_order the
      * user arranged them. The one dispatch path for both the Watch engine
-     * (owner_cid 'Wtch.…', on_event '') and Mode select/deselect (owner_cid
+     * (owner_cid 'Wsrc.…' — the source that fired, on_event '') and Mode select/deselect (owner_cid
      * 'Mode.…', on_event 'select'/'deselect').
      *
      * Every row is a 'Rout.…' and runs through executeRoutine, each with its own
@@ -1022,7 +1022,7 @@ export class Routine {
      * belongs to the reference rather than the routine precisely because the
      * next time-frame down wants the same routine run with a different one.
      *
-     * @param {string} owner_cid    'Wtch.…' or 'Mode.…'
+     * @param {string} owner_cid    'Wsrc.…' or 'Mode.…'
      * @param {string} [on_event]   '' for watches; 'select'/'deselect' for modes
      * @param {object} [context]    execution context passed to each action
      * @returns {Promise<number>}   number of actions dispatched

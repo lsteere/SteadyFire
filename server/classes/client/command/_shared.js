@@ -802,18 +802,16 @@ export async function discardsIfDeleted(app, cid, prefix = false) {
 /**
  * HOW MANY ROUTINES A WATCH RUNS — as SQL, correlated to `watch t`.
  *
- * ★★ THE JOIN IS NOT OBVIOUS AND IT WAS WRITTEN TWICE. A run-list row's owner
- * is EITHER the watch itself (the watch default) OR one of its sources (a
- * per-source override, which is how a Do grid gives each row its own Run), so
- * counting only `owner_cid = watch_cid` undercounts every watch whose sources
- * carry their own lists. Both WATCH_GET_ALL and the System Monitor inventory
- * needed the number, and the inventory's copy carried a comment saying it
- * "mirrors WATCH_GET_ALL's" — a comment asking a person to keep two queries
- * equal, which is the thing this constant replaces.
+ * ★★ A WATCH'S RUN LISTS ARE OWNED BY ITS SOURCES, never by the watch (3009):
+ * each When carries its own Run, and a watch whose Whens must ALL be true
+ * carries one Run written onto every source. So the count is DISTINCT routines
+ * across the sources — counting rows would call an all-of watch with three
+ * Whens and one Run "3 routines". Both WATCH_GET_ALL and the System Monitor
+ * inventory read this, which is why it is one constant.
  *
- * `enabled_routine_count` is the same rows narrowed to the ones dispatch will
- * actually run (a.enabled = 1). Zero here while routine_count is not zero is
- * the "fires but runs nothing" case both readers flag.
+ * `enabled_routine_count` is the same routines narrowed to the ones dispatch
+ * will actually run (a.enabled = 1). Zero here while routine_count is not zero
+ * is the "fires but runs nothing" case both readers flag.
  *
  * ⚠ Requires the watch table to be aliased `t`.
  */
@@ -867,15 +865,13 @@ export async function replaceMods(tx, { table, owner_column, owner_cid, modifier
 }
 
 export const WATCH_ROUTINE_COUNTS_SQL = `
-    (SELECT COUNT(*) FROM action a
-      WHERE a.owner_cid = t.watch_cid
-         OR a.owner_cid IN (SELECT source_cid FROM watch_source
+    (SELECT COUNT(DISTINCT a.action_cid) FROM action a
+      WHERE a.owner_cid IN (SELECT source_cid FROM watch_source
                              WHERE watch_cid = t.watch_cid)) AS routine_count,
-    (SELECT COUNT(*) FROM action a
+    (SELECT COUNT(DISTINCT a.action_cid) FROM action a
       WHERE a.enabled = 1
-        AND (a.owner_cid = t.watch_cid
-         OR a.owner_cid IN (SELECT source_cid FROM watch_source
-                             WHERE watch_cid = t.watch_cid))) AS enabled_routine_count`;
+        AND a.owner_cid IN (SELECT source_cid FROM watch_source
+                             WHERE watch_cid = t.watch_cid)) AS enabled_routine_count`;
 
 /**
  * WHAT A SUBJECT'S TIMELINE IS MADE OF.

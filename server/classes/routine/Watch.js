@@ -375,7 +375,7 @@ export class Watch {
     /**
      * Evaluate a watch's CHANGE sources for the given attribute change, using OR
      * or AND logic as specified by source_logic, and return the source that
-     * fired (so its own run-list can override the watch default), or null.
+     * fired (its own run-list is what runs), or null.
      *
      * OR logic  — fires if any change source whose target matches attribute_cid
      *             has a rising edge (condition became true this change).
@@ -674,7 +674,7 @@ export class Watch {
     // fire. Modifiers are evaluated at fire time, so the mode / Allow-schedule
     // modifiers gate which occurrences actually run — one code path with
     // change/hold sources. A Do source carries its own run-list (the Do-grid
-    // per-row Run), which overrides the watch default.
+    // per-row Run), like every source.
 
     /**
      * Fire a Do source (ScheduleDoEngine's onFire callback).
@@ -1220,15 +1220,12 @@ export class Watch {
     // ========================================================================
 
     /**
-     * Run the actions — routines AND alerts — for the source that fired, in the
-     * single order the user arranged them. Per-source runs override the watch
-     * default: if the firing source owns action rows (owner_cid = source_cid),
-     * those run; otherwise the watch-level default (owner_cid = watch_cid).
-     * Actions are stored with on_event '' in the unified `action` table; dispatch
-     * lives on Routine.runActions so watches and modes share one execution path.
+     * Run the routines for the source that fired, in the single order the user
+     * arranged them — the rows it owns (owner_cid = source_cid). Actions are
+     * stored with on_event '' in the unified `action` table; dispatch lives on
+     * Routine.runActions so watches and modes share one execution path.
      *
-     * @param {string} source_cid    the firing source (null for legacy callers)
-     * @param {string} watch_cid   the owning watch (the default run-list)
+     * @param {string} source_cid    the firing source
      * @param {object} context       execution context passed to each action
      * @returns {Promise<number>} number of actions run
      */
@@ -1304,20 +1301,21 @@ export class Watch {
      */
     async _fireActions(watch, source_cid, context, describe, detach = false) {
         if (detach) {
-            this._runActions(source_cid, watch.watch_cid, context)
+            this._runActions(source_cid, context)
                 .then(count => log(this.app, 'INFO', 'Watch', describe(count)))
                 .catch(err => log(this.app, 'ERROR', 'Watch',
                     `Watch "${watch.name}" actions failed: ${err?.message ?? err}`));
             return;
         }
-        const count = await this._runActions(source_cid, watch.watch_cid, context);
+        const count = await this._runActions(source_cid, context);
         log(this.app, 'INFO', 'Watch', describe(count));
     }
 
-    async _runActions(source_cid, watch_cid, context) {
-        const own = source_cid && await this.app.Database.get(
-            `SELECT 1 AS present FROM action WHERE owner_cid = ? LIMIT 1`, [source_cid]);
-        const owner_cid = own ? source_cid : watch_cid;
-        return await this.app.Routine.runActions(owner_cid, '', context);
+    // ★ THE SOURCE THAT FIRED OWNS THE RUN (3009). There is no watch-level list
+    // to fall back to: each When carries its own Run, and a watch whose Whens
+    // must all be true carries its one Run on every source — so whichever
+    // source completed the set runs the same list.
+    async _runActions(source_cid, context) {
+        return await this.app.Routine.runActions(source_cid, '', context);
     }
 }

@@ -107,16 +107,13 @@ function _specOnly(spec) {
     return rest;
 }
 
-// Build rows from a watch's schedule sources. A source's own per-source run
-// (s.run) wins; a migrated single-source watch with no per-source run folds the
-// watch-default run into its one row.
-export function scheduleDoRowsFromSources(sources, watchDefaultRun) {
+// Build rows from a watch's schedule sources, each with its own Run (s.run) —
+// a source is the only owner of a Run (migration 3009).
+export function scheduleDoRowsFromSources(sources) {
     const sched = (sources || []).filter(s => s.fire_mode === 'schedule_do')
         .slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0));
     return sched.map(s => {
         const spec = _parseSpec(s.time_spec);
-        // Each row's payload carries its own kind, so none is passed here.
-        const own  = (s.run && s.run.length) ? s.run.map(a => linkedFromAction(a)) : null;
         return {
             _key:         rowKey(),
             spec:         _specOnly(spec),
@@ -125,7 +122,7 @@ export function scheduleDoRowsFromSources(sources, watchDefaultRun) {
             special_date: spec?.special_date?.name
                 ? { name: spec.special_date.name, offset_days: spec.special_date.offset_days ?? 0 }
                 : null,
-            run:          own ?? (sched.length === 1 ? (watchDefaultRun || []) : []),
+            run:          (s.run || []).map(a => linkedFromAction(a)),
             enabled:      enabledFlag(s.enabled),
         };
     });
@@ -156,7 +153,7 @@ export function scheduleDoRowsToSources(rows) {
             },
             evaluation_order: i + 1,
             enabled:          enabledFlag(r.enabled),
-            actions:          actionsFromLinked(r.run),   // per-row run (override)
+            actions:          actionsFromLinked(r.run),   // this row's own Run
         };
     });
 }
