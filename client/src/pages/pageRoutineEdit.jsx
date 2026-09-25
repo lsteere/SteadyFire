@@ -41,6 +41,7 @@ import ScheduleAllowPicker from '../parts/scheduleAllowPicker.jsx';
 import MessageInput   from '../parts/messageInput.jsx';
 import BottomSheet from '../parts/bottomSheet.jsx';
 import ConditionSheets from '../parts/conditionSheets.jsx';
+import { TokenScopeContext } from '../context/TokenScopeContext.js';
 import { BLOCK, isBlockMarker, blockStructure, invalidBlocksReason, TEST_KIND } from '../../../shared/RoutineBlocks.js';
 import { SUBSYSTEMS, SUBSYSTEM_STATES } from '../../../shared/Subsystems.js';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
@@ -89,23 +90,19 @@ const ACTION_TYPE_OPTIONS = [
 ];
 
 /**
- * How deep in If blocks each step sits — the indent the list draws. An If,
- * its Else and its End sit at the block's own depth; the steps between them
- * one deeper.
+ * Which steps sit inside an If block — the ones the list indents. The If, Else
+ * and End rows themselves stay at the left edge. Blocks do not nest (see
+ * shared/RoutineBlocks.js), so there is only ever one level.
  */
-function blockDepths(actions) {
-    let depth = 0;
+function insideBlock(actions) {
+    let inside = false;
     return (actions || []).map(a => {
-        if (a.action_type === BLOCK.IF)   return depth++;
-        if (a.action_type === BLOCK.END)  return Math.max(0, --depth);
-        if (a.action_type === BLOCK.ELSE) return Math.max(0, depth - 1);
-        return depth;
+        if (a.action_type === BLOCK.IF)  { inside = true;  return false; }
+        if (a.action_type === BLOCK.END) { inside = false; return false; }
+        if (a.action_type === BLOCK.ELSE) return false;
+        return inside;
     });
 }
-
-// The indent per depth, from the spacing scale. Capped: past three levels the
-// row would run out of width before it ran out of meaning.
-const DEPTH_INDENT = ['', 'pl-md', 'pl-xl', 'pl-xl'];
 
 /**
  * One If test as a sentence: "Front Door — Contact State is Closed",
@@ -2158,7 +2155,12 @@ export default function RoutineEditPage({
         // answer it could give would be a guess.
         if (draft.action_type === BLOCK.IF) canSave = isDirty && (draft.conditions || []).length > 0;
 
+        // A step between an If and its End may quote the If ({if_value}…); a
+        // new step lands at the end of the list, outside any block.
+        const inIfBlock = mode === 'edit' && !!indented[actionForm.index];
+
         return (
+            <TokenScopeContext.Provider value={{ inIfBlock }}>
             <div className="editor-form">
                 {/* The form shows only the controls the chosen type needs, so
                     what is on screen never adds up to the whole vocabulary —
@@ -2240,13 +2242,14 @@ export default function RoutineEditPage({
                     <button className="btn btn-icon" title={t('common.save')} onClick={saveActionForm} disabled={!canSave}><SaveIcon /></button>
                 </div>
             </div>
+            </TokenScopeContext.Provider>
         );
     }
 
     // ── Blocks ────────────────────────────────────────────────────────────────
-    // How deep each step sits, where each If and Else jumps, and — when the
+    // Which steps are indented, where each If and Else jumps, and — when the
     // list cannot run — why, in the same words the server refuses a save with.
-    const depths        = blockDepths(editActions);
+    const indented      = insideBlock(editActions);
     const blockJumps    = blockStructure(editActions).jumps;
     const blocksProblem = invalidBlocksReason(editActions);
 
@@ -2389,7 +2392,7 @@ export default function RoutineEditPage({
                                     return (
                                         <div key={action._key ?? index}>
                                             <div data-action-row={index} style={getActionRowStyle(index)}
-                                                 className={DEPTH_INDENT[Math.min(depths[index] ?? 0, DEPTH_INDENT.length - 1)]}>
+                                                 className={indented[index] ? 'pl-md' : ''}>
                                                 {/* --compact: the list's own gap already separates
                                                     steps, and the full row padding on top of it left
                                                     a lake between them. */}

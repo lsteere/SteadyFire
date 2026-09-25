@@ -27,17 +27,18 @@
 // a token splices it in at the caret (or at the end if the caret is unknown).
 // ============================================================================
 
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect, useContext } from 'react';
 import { TokenIcon }         from '../utils/Icons.jsx';
 import BottomSheet           from './bottomSheet.jsx';
 import { TEMPLATE_TOKENS }   from '../../../shared/Shared.js';
 import { useT }              from '../context/I18nContext.jsx';
+import { TokenScopeContext } from '../context/TokenScopeContext.js';
 
-// Build the option list once — BottomSheet expects { value, label }.
-const TOKEN_OPTIONS = TEMPLATE_TOKENS.map(t => ({
-    value: t.token,
-    label: `${t.label} — ${t.description}`,
-}));
+// Built once per scope — BottomSheet expects { value, label }. The If tokens
+// are offered only where they resolve: on a step inside an If block.
+const _option = t => ({ value: t.token, label: `${t.label} — ${t.description}` });
+const TOKEN_OPTIONS       = TEMPLATE_TOKENS.filter(t => !t.in_if_block).map(_option);
+const TOKEN_OPTIONS_IN_IF   = TEMPLATE_TOKENS.map(_option);
 
 // contentEditable text helpers. The editable holds ONLY the typed text — the
 // token button lives outside it, so no non-editable node ever sits in the
@@ -59,6 +60,7 @@ export default function MessageInput({ value = '', onChange, placeholder, rows =
     const editRef    = useRef(null);
     const caretRef   = useRef(null);   // last caret position inside the editable
     const [sheetOpen, setSheetOpen] = useState(false);
+    const { inIfBlock } = useContext(TokenScopeContext);
 
     // contentEditable is uncontrolled: the browser owns the typed text nodes so
     // the text can flow around the floated button. Only sync DOM ← props when
@@ -142,7 +144,7 @@ export default function MessageInput({ value = '', onChange, placeholder, rows =
             <BottomSheet
                 open={sheetOpen}
                 title={t('msginput.insert_token')}
-                options={TOKEN_OPTIONS}
+                options={inIfBlock ? TOKEN_OPTIONS_IN_IF : TOKEN_OPTIONS}
                 onSelect={handleInsertToken}
                 onClose={() => setSheetOpen(false)}
             />

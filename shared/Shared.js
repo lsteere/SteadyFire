@@ -760,6 +760,15 @@ export const TEMPLATE_TOKENS = [
     { token: '{source_value}',       label: 'Watch Value', description: 'The value that fired the watch (e.g. On, Off)' },
     { token: '{started_at}',             label: 'Time',          description: 'Timestamp when the watch fired' },
     { token: '{duration}',               label: 'Hold Duration', description: 'How long the condition was held, for hold watches (e.g. 30m)' },
+    // ★ THE If's OWN TOKENS, and `in_if_block` is why they are marked: they
+    // resolve only between an If and its End, so the picker offers them only on
+    // a step there (TokenScopeContext). Named after the step, with the same
+    // endings as the source_ tokens above — NOT when_: When is the watch's word,
+    // and {source_…} also fills the offline and system notices. What they hold
+    // is what DECIDED the If (Routine._ifTokens), in both the Then and the Else.
+    { token: '{if_name}',  label: 'If: Names',  description: 'What decided the If (e.g. Back Door, Garage Door)', in_if_block: true },
+    { token: '{if_value}', label: 'If: Values', description: 'What each one read (e.g. Back Door is Open)',       in_if_block: true },
+    { token: '{if_count}', label: 'If: Count',  description: 'How many decided the If',                           in_if_block: true },
 ];
 
 // ========================================================================

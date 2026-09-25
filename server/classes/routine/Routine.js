@@ -34,9 +34,10 @@
 // ============================================================================
 
 import { log, buildCid, isEnabled, cidName, scrubCids } from '../../../shared/Utils.js';
-import { ENTITY, isGroupCid, TARGET, baseCid, nodeCidOf } from '../../../shared/cid.js';
+import { ENTITY, isGroupCid, TARGET, baseCid, nodeCidOf, parseId } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL, matchesCondition, resolveResponse, inheritResponse } from '../../../shared/Severity.js';
-import { BLOCK, blockStructure, combineAnswers } from '../../../shared/RoutineBlocks.js';
+import { BLOCK, blockStructure, combineAnswers, decidingIndexes } from '../../../shared/RoutineBlocks.js';
+import { subsystemLabel } from '../../../shared/Subsystems.js';
 import { ORIGIN, COMMAND_STATUS, isStepFailure, EVENT_TYPE, LOG_EVENT } from '../../../shared/Shared.js';
 import { bindMark, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
@@ -60,6 +61,19 @@ const MAX_DEPTH = 10;
 export function newRunReport({ watched = false } = {}) {
     return { problems: [], watched };
 }
+
+// A subsystem's state in a sentence ("Voice is down").
+const _STATE_WORDS = Object.freeze({
+    up:             'up',
+    degraded:       'degraded',
+    down:           'down',
+    not_configured: 'not set up',
+});
+
+// The tokens an answered If puts on the context for its block, cleared at its
+// End and at the start of every routine so a called routine never quotes its
+// caller's check.
+const _IF_TOKENS = Object.freeze({ if_name: undefined, if_value: undefined, if_count: undefined });
 
 // How an unreadable test reads in a sentence, by readConditionValue's reason.
 const _UNKNOWN_WORDS = Object.freeze({
@@ -224,6 +238,9 @@ export class Routine {
             context = {
                 ...context,
                 event_type: routine.system_key ? EVENT_TYPE.SYSTEM : EVENT_TYPE.ROUTINE,
+                // A routine called from inside an If block does not inherit
+                // its caller's {if_…} — it has no If of its own saying them.
+                ..._IF_TOKENS,
             };
 
             const actions = await this.app.Database.all(
@@ -320,7 +337,10 @@ export class Routine {
                 // Answered before every skip check below: a marker has no target
                 // to be offline, and a HELD If holds its whole block — both
                 // branches — rather than being stepped over like one line.
-                if (action.action_type === BLOCK.END) continue;
+                if (action.action_type === BLOCK.END) {
+                    Object.assign(context, _IF_TOKENS);
+                    continue;
+                }
                 if (action.action_type === BLOCK.ELSE) {
                     index = jumps.get(index).end_at;
                     continue;
@@ -331,7 +351,9 @@ export class Routine {
                         index = Jump.end_at;
                         continue;
                     }
-                    const answer = await this._decideIf(action, context);
+                    const { answer, tokens } = await this._decideIf(action, context);
+                    // Both branches quote the If — see _decideIf.
+                    if (tokens) Object.assign(context, tokens);
                     if (answer === true) continue;
                     if (answer === false) {
                         index = Jump.else_at ?? Jump.end_at;
@@ -531,22 +553,31 @@ export class Routine {
     // ========================================================================
 
     /**
-     * Answer an If step: true, false, or null when it cannot tell.
+     * Answer an If step: true, false, or null when it cannot tell — and, when it
+     * can, the {if_name} / {if_value} / {if_count} tokens for the steps in its
+     * block.
      *
      * ★ Unknown is reported where it is DECIDED, here, because only here are
      * the unreadable devices known by name. With someone looking it goes into
      * the run report; with nobody looking it is a notice at the unreadable
      * device's own importance (Notification.fireConditionUnknown).
      *
+     * ★ THE TOKENS NAME WHAT DECIDED THE ANSWER, not every test. "Any window
+     * open" that passed names the open windows; "all doors closed" that failed
+     * names the open doors (decidingIndexes). Both branches get them — an Else
+     * is exactly where "these doors are open" is wanted — and they describe the
+     * If's own check in both, since that is the question "otherwise" answers.
+     *
      * ★ A dry run evaluates for real. Reading a sensor sends nothing, and the
      * branch a routine WOULD take is the most useful thing a dry run can say.
      *
      * @param {object} action  - the If row, with `conditions` attached
      * @param {object} context
-     * @returns {Promise<boolean|null>}
+     * @returns {Promise<{answer: boolean|null, tokens: object|null}>}
      */
     async _decideIf(action, context) {
         const Unknown_ = [];   // { cid, reason } — what could not be read, and why
+        const Tests_   = [];   // one _testCondition result per test
         let answer;
 
         if (action.is_dangling) {
@@ -555,18 +586,17 @@ export class Routine {
             answer = null;
             Unknown_.push({ cid: action.dangling_cid, reason: 'deleted' });
         } else {
-            const Answers_ = [];
             for (const condition of action.conditions || []) {
-                Answers_.push(await this._testCondition(condition, Unknown_));
+                Tests_.push(await this._testCondition(condition, Unknown_));
             }
-            answer = combineAnswers(Answers_, action.condition_match);
+            answer = combineAnswers(Tests_.map(T_ => T_.answer), action.condition_match);
         }
 
         const said = answer === null ? 'could not tell' : answer ? 'yes' : 'no';
         log(this.app, 'INFO', 'Routine',
             `${context.dry_run ? '[DRY RUN] ' : ''}"${context.routine_name}" If at step ` +
             `${action.step}: ${said}`);
-        if (answer !== null) return answer;
+        if (answer !== null) return { answer, tokens: await this._ifTokens(action, Tests_, answer) };
 
         // Only the reads that could have changed the answer are named — by
         // construction, since a known answer returned above.
@@ -595,32 +625,72 @@ export class Routine {
             }).catch(error => log(this.app, 'ERROR', 'Routine',
                 `Could not announce an If that could not check: ${error.message}`));
         }
-        return null;
+        return { answer: null, tokens: null };
     }
 
     /**
-     * One test of an If: true, false or null. Unknown reads are pushed onto
-     * `Unknown_` so the caller can name them.
+     * The tokens an answered If hands the steps in its block.
+     *
+     * Two levels of "what decided it": the tests that settled the If under its
+     * All/Any, and within each, the group members that settled the test under
+     * its every/any. Names and sentences are resolved here, once, so every step
+     * in the block quotes the same words.
+     */
+    async _ifTokens(action, Tests_, answer) {
+        const Picked_ = [];
+        const tests = decidingIndexes(Tests_.map(T_ => T_.answer), action.condition_match, answer);
+        for (const t of tests) {
+            const Test_ = Tests_[t];
+            const members = decidingIndexes(Test_.Members_.map(M_ => M_.answer), Test_.member_match, Test_.answer);
+            for (const m of members) Picked_.push(Test_.Members_[m]);
+        }
+
+        const names  = [];
+        const values = [];
+        for (const M_ of Picked_) {
+            const name = M_.name ?? await this._nameOf(parseId(M_.cid ?? '').endpoint_cid ?? M_.cid);
+            names.push(name);
+            values.push(`${name} is ${M_.shown}`);
+        }
+        return {
+            if_name:  [...new Set(names)].join(', '),
+            if_value: [...new Set(values)].join(', '),
+            if_count: Picked_.length,
+        };
+    }
+
+    /**
+     * One test of an If: its answer (true, false or null), and the member
+     * readings behind it — one for a single service, the mode or a subsystem;
+     * one per member for a group. Unknown reads are pushed onto `Unknown_` so
+     * the caller can name them.
      *
      * @param {object}   condition - routine_condition row
      * @param {object[]} Unknown_
-     * @returns {Promise<boolean|null>}
+     * @returns {Promise<{answer: boolean|null, member_match: string,
+     *                    Members_: Array<{answer, cid?, name?, shown?}>}>}
      */
     async _testCondition(condition, Unknown_) {
-        const negate = condition.comparison_operator === 'ne';
+        const negate       = condition.comparison_operator === 'ne';
+        const member_match = condition.member_match ?? 'every';
+        const one = (Member_) => ({ answer: Member_.answer, member_match, Members_: [Member_] });
 
         switch (condition.test_kind) {
             case 'attribute': {
                 // The fail-closed reader every predicate uses: offline, out of
                 // service and never reported are unknown, never a stale value.
-                const Answers_ = this.app.DeviceService
+                const Members_ = this.app.DeviceService
                     .readConditionValues(condition.target_cid, condition.target_type)
                     .map(reading => {
-                        if ('value' in reading) return matchesCondition(condition, reading.value);
+                        if ('value' in reading) {
+                            return { answer: matchesCondition(condition, reading.value),
+                                     cid: reading.cid, shown: String(reading.value) };
+                        }
                         Unknown_.push({ cid: reading.cid, reason: reading.unknown });
-                        return null;
+                        return { answer: null, cid: reading.cid };
                     });
-                return combineAnswers(Answers_, condition.member_match ?? 'every');
+                return { answer: combineAnswers(Members_.map(M_ => M_.answer), member_match),
+                         member_match, Members_ };
             }
 
             case 'online': {
@@ -629,16 +699,22 @@ export class Routine {
                 const members = isGroupCid(condition.target_cid)
                     ? (this.app.Group?.getGroup(condition.target_cid)?.members ?? [])
                     : [condition.target_cid];
-                const Answers_ = members.map(cid =>
-                    this.app.DeviceService.isTargetAvailable(cid) === want_online);
-                const answer = combineAnswers(Answers_, condition.member_match ?? 'every');
-                return answer === null ? null : answer !== negate;
+                const Members_ = members.map(cid => {
+                    const online = this.app.DeviceService.isTargetAvailable(cid);
+                    return { answer: online === want_online, cid, shown: online ? 'online' : 'offline' };
+                });
+                return { answer: combineAnswers(Members_.map(M_ => M_.answer), member_match),
+                         member_match, Members_ };
             }
 
             case 'mode': {
                 // The server always knows its own mode, so this is never unknown.
                 const active = await this.app.Mode?.getActiveMode();
-                return (active?.mode_cid === condition.target_cid) !== negate;
+                return one({
+                    answer: (active?.mode_cid === condition.target_cid) !== negate,
+                    name:   'Mode',
+                    shown:  active?.name ?? 'not set',
+                });
             }
 
             case 'subsystem': {
@@ -647,15 +723,19 @@ export class Routine {
                     .find(row => row.key === condition.subsystem_key);
                 if (!Row_) {
                     Unknown_.push({ cid: null, name: condition.subsystem_key, reason: 'no_subsystem' });
-                    return null;
+                    return one({ answer: null, name: condition.subsystem_key });
                 }
-                return (Row_.state === condition.internal_value) !== negate;
+                return one({
+                    answer: (Row_.state === condition.internal_value) !== negate,
+                    name:   subsystemLabel(condition.subsystem_key),
+                    shown:  _STATE_WORDS[Row_.state] ?? Row_.state,
+                });
             }
 
             default:
                 log(this.app, 'WARN', 'Routine',
                     `Unknown If test kind "${condition.test_kind}" — treating as could not tell`);
-                return null;
+                return { answer: null, member_match, Members_: [] };
         }
     }
 

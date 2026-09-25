@@ -10,9 +10,16 @@
 // which reports one on its card.
 //
 // ★ THE BLOCKS ARE MARKER ROWS IN THE ONE FLAT LIST, not nested storage. A
-// step's position is its execution_order, and an If is matched to its Else and
-// End by nesting depth — so ifs nest, and drag order, the primary key and
-// replace-on-save all stay what they were.
+// step's position is its execution_order, and an If is matched to the Else and
+// End that follow it — so drag order, the primary key and replace-on-save all
+// stay what they were.
+//
+// ★★ ONE LEVEL, NO NESTING, NO ELSE IF (user decision, 2026-09-24). An If
+// inside another If's block is refused: an indent inside an indent was judged
+// harder to read than it is worth, and a second level of logic already has a
+// clearer home — a Run Routine step in the branch, calling a routine with an If
+// of its own. Else If was weighed as the flat alternative and deferred until a
+// need for it shows up. Loosening either is a change to this function first.
 //
 // ★★ AN If ANSWERS true, false OR UNKNOWN (null), and unknown is never quietly
 // turned into false. With an Else, false runs the other branch, and "all
@@ -44,11 +51,14 @@ export function isBlockMarker(action) {
  * @param {object[]} actions - routine_action rows in execution order
  * @returns {{problem: string|null, jumps: Map<number, {else_at?: number, end_at: number}>}}
  *   `jumps` is keyed by the INDEX of an If or Else row. `problem` is one of
- *   'unclosed_if' | 'stray_else' | 'stray_end' | 'double_else' | 'empty_if'.
+ *   'unclosed_if' | 'nested_if' | 'stray_else' | 'stray_end' | 'double_else' |
+ *   'empty_if'.
  */
 export function blockStructure(actions) {
     const jumps = new Map();
-    const open  = [];   // stack of { if_at, else_at }
+    // Still a stack, so a stray End or Else is found the same way it always
+    // was — it simply never grows past one: a second If refuses the list.
+    const open  = [];   // { if_at, else_at }
 
     for (let i = 0; i < (actions || []).length; i++) {
         const type = actions[i]?.action_type;
@@ -58,6 +68,7 @@ export function blockStructure(actions) {
             if (Array.isArray(actions[i].conditions) && actions[i].conditions.length === 0) {
                 return { problem: 'empty_if', jumps };
             }
+            if (open.length > 0) return { problem: 'nested_if', jumps };
             open.push({ if_at: i });
         } else if (type === BLOCK.ELSE) {
             const top = open.at(-1);
@@ -101,6 +112,29 @@ export function combineAnswers(answers, match) {
     if (answers.some(a => a === true)) return true;
     if (answers.some(a => a === null)) return null;
     return false;
+}
+
+/**
+ * Which of `answers` DECIDED a combined result — the ones a message inside the
+ * block should name.
+ *
+ * ★ The same logic as combineAnswers, read backwards. "Any window open" that
+ * came out TRUE was decided by the open windows, not by every window; "all
+ * doors closed" that came out FALSE was decided by the open doors. Otherwise
+ * every answer counted — all of them passed, or none did.
+ *
+ * @param {Array<boolean|null>} answers
+ * @param {'all'|'any'|'every'} match
+ * @param {boolean} result - the combined answer (never null: an unknown If
+ *   runs neither branch, so nothing inside it needs naming)
+ * @returns {number[]} indexes into `answers`
+ */
+export function decidingIndexes(answers, match, result) {
+    const any = match === 'any';
+    const all = answers.map((_, i) => i);
+    if (result === true  && any)  return all.filter(i => answers[i] === true);
+    if (result === false && !any) return all.filter(i => answers[i] === false);
+    return all;
 }
 
 /** The kinds of test an If can make. */
@@ -174,6 +208,7 @@ export function invalidConditionReason(condition) {
 // refusal and the editor's warning.
 const _BLOCK_PROBLEM_WORDS = Object.freeze({
     unclosed_if: 'An If has no End',
+    nested_if:   'An If cannot sit inside another If',
     stray_else:  'An Else is not inside an If',
     stray_end:   'An End has no If',
     double_else: 'An If has two Elses',
