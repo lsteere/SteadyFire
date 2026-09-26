@@ -287,7 +287,7 @@ export default function RoutineList({
                     data-placeholder={`${dragAttr}-${index}`}
                     {...{ [`data-${dragAttr}`]: index }}
                     style={{ ...getRowStyle(index), ...(missing ? { background: 'var(--attention-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
-                    <SwipeRow className="item-row" onDelete={() => removeItem(item)}
+                    <SwipeRow className="item-row" onDelete={() => removeItem(item)} undoLabel="common.removing"
                         onDisable={holdable && isEnabled(item.enabled) ? () => setItemEnabled(index, false) : undefined}
                         onEnable={holdable && !isEnabled(item.enabled) ? () => setItemEnabled(index, true)  : undefined}
                         open={holdable && !isEnabled(item.enabled)}>

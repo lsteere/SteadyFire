@@ -1471,7 +1471,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                                the right edge. */
                             <SwipeRow key={device.id ?? idx} className="drawer-item drawer-item--stack"
                                 style={{ gap: 'var(--space-xs)', alignItems: 'stretch' }}
-                                onDelete={() => removeAudioDevice(idx)}>
+                                onDelete={() => removeAudioDevice(idx)}
+                                undoLabel="common.removing">
 
                                 {/* .row centres its children on each other — the one
                                     rule this line needs, and it already exists. */}

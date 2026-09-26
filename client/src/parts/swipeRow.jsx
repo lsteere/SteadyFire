@@ -48,6 +48,10 @@ const CONTENT_PAD = 10;
 export default function SwipeRow({
     onDelete,
     undo       = true,               // false: onDelete confirms or explains — see above
+    // The countdown's word. A row that only takes something OUT of a list —
+    // a member from its group, a routine from a watch's Run — passes
+    // 'common.removing', because the thing itself survives.
+    undoLabel  = 'common.deleting',
     onDisable  = null,
     onEnable   = null,
     // A right-slide that CANNOT disable, but must say why rather than refuse to
@@ -144,7 +148,7 @@ export default function SwipeRow({
                 <div className={styles.disableBg} style={{ width: GUTTER }}><PauseIcon /></div>
             )}
             {swipe.pending === 'left' && (
-                <UndoBar label={t('common.deleting')} background="var(--danger)"
+                <UndoBar label={t(undoLabel)} background="var(--danger)"
                     durationMs={swipe.undoMs} onCancel={swipe.cancel} />
             )}
             {/* Right reveal — swipe-to-delete trash gutter (sliding left). */}

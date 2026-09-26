@@ -518,7 +518,7 @@ export default function ContainerDetailPage({
                                 style={memberDrag.getRowStyle(i)}
                             >
                                 {i > 0 && <div className="drawer-divider" />}
-                                <SwipeRow onDelete={() => handleRemoveMember(memberIdOf(svc))}>
+                                <SwipeRow onDelete={() => handleRemoveMember(memberIdOf(svc))} undoLabel="common.removing">
                                     {card}
                                 </SwipeRow>
                             </div>

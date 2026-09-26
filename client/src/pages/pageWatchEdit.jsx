@@ -1850,6 +1850,7 @@ export default function WatchEditPage({
                                 <div key={cid}>
                                     <SwipeRow className="item-row item-row--compact"
                                         onDelete={() => toggleMode(cid)}
+                                        undoLabel="common.removing"
                                         onDisable={modeOn !== 0 ? () => setModeEnabled(cid, false) : undefined}
                                         onEnable={modeOn === 0 ? () => setModeEnabled(cid, true)  : undefined}
                                         open={modeOn === 0}>

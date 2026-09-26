@@ -174,6 +174,7 @@ export default function ScheduleAllowPicker({
                     <div key={cid}>
                         <SwipeRow className="item-row item-row--compact"
                             onDelete={() => emit(rows.filter(r => r.cid !== cid))}
+                            undoLabel="common.removing"
                             onDisable={parkable && rowOn !== 0 ? () => setRowEnabled(cid, false) : undefined}
                             onEnable={parkable && rowOn === 0 ? () => setRowEnabled(cid, true)  : undefined}
                             open={parkable && rowOn === 0}>

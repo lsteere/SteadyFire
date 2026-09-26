@@ -391,6 +391,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                                 // container), so it waits out the cancel window;
                                 // a device's service row only ever explains.
                                 undo={isMemberContainer}
+                                undoLabel="common.removing"
                                 onDisable={rowSwipe?.onDisable}
                                 onEnable={rowSwipe?.onEnable}
                                 onBlockedEnable={rowSwipe?.onBlockedEnable}
