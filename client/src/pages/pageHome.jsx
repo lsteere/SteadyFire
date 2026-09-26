@@ -27,6 +27,7 @@ import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
 import ModeBar from '../parts/modeBar.jsx';
 import TileBar from '../parts/tileBar.jsx';
 import SubsystemStatusStrip from '../parts/subsystemStatusStrip.jsx';
+import { useSystemStatus } from '../hooks/useSystemStatus.js';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
 import FirmwareCard from '../parts/firmwareCard.jsx';
 import Gate    from '../parts/gate.jsx';
@@ -544,39 +545,14 @@ export default function HomePage({
     // the home badge reading nominal. The strip receives the rows as a prop, so
     // there is still only one poll.
     //
-    // ⚠ That last sentence holds only once this poll has ANSWERED. The strip
-    // skips its own poll when the `subsystems` prop is non-null, so a Home that
-    // has never fetched hands it null and the strip starts polling for itself —
-    // reachable, because the nav stack is restored from storage and can come up
-    // with Home already covered. Hence `open` below carries `active` too: a
-    // covered strip is shut, not merely unsupplied.
-    const [subsystems, setSubsystems] = useState(null);
-    // The inventory counts ride the SAME response — kept here and handed down
-    // for exactly the reason the subsystem rows are, so this page still makes
-    // one poll rather than two.
-    const [inventory,  setInventory]  = useState(null);
-    const [firmware,   setFirmware]   = useState(null);
     // Gated on `active` as well as `connected`: nothing reads this while Home is
     // covered (the rollup renders on Home alone), and re-activating re-runs the
-    // effect, so the cost is one immediate fetch on return instead of a poll that
-    // never sleeps. The strip below is gated with it for a second reason.
-    useEffect(() => {
-        if (!connected || !active) return;
-        let alive = true;
-        const fetchStatus = () => {
-            send(COMMANDS.SYSTEM_STATUS)
-                .then(res => {
-                    if (!alive) return;
-                    setSubsystems(res.subsystems || []);
-                    setInventory(res.inventory || null);
-                    setFirmware(res.firmware || null);
-                })
-                .catch(() => { /* keep last-known on a transient failure */ });
-        };
-        fetchStatus();
-        const id = setInterval(fetchStatus, 12000);
-        return () => { alive = false; clearInterval(id); };
-    }, [connected, active, send]);
+    // poll, so the cost is one immediate fetch on return instead of a poll that
+    // never sleeps.
+    const systemStatus = useSystemStatus(send, connected && active);
+    const subsystems   = systemStatus ? (systemStatus.subsystems || []) : null;
+    const inventory    = systemStatus?.inventory || null;
+    const firmware     = systemStatus?.firmware  || null;
 
     const healthStrip = monitorMode === MONITOR_ON_HOME.NEVER ? null : (
         <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>

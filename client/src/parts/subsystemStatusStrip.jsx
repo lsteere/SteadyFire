@@ -55,8 +55,8 @@
 //
 // Data source: SYSTEM_STATUS → { subsystems: [{ key, state }] }, computed by the
 // server-side HealthMonitor (single source of truth — the same debounce that
-// fires offline alerts). We poll while the page is open; states change on a
-// ~30s server cadence, so a light client poll is plenty live.
+// fires offline alerts). The host page polls it (hooks/useSystemStatus.js)
+// while open; states change on a ~30s server cadence, so 12s is plenty live.
 //
 // Deep links: a subsystem is tappable exactly when utils/subsystemRoutes.js has
 // somewhere for it to go, and tapping calls onOpenSubsystem(key). The strip only
@@ -67,7 +67,7 @@
 // nothing. See that file.
 //
 // Props:
-//   open            — whether the parent page is visible (gates polling)
+//   open            — whether the parent page is visible
 //   mode            — MONITOR_ON_HOME.*, the user's "System Monitor on Home"
 //                     setting. Only WHEN_NEEDED does anything: each card then
 //                     renders only if it is surfacing something, and the whole
@@ -78,15 +78,13 @@
 //                     the note above the flags.
 //   send            — WebSocket send function
 //   onOpenSubsystem — (key) => void; omit to render the icons inert
-//   subsystems      — optional pre-fetched rows. Home already polls SYSTEM_STATUS
-//                     to fold infrastructure into its severity rollup (a dead
-//                     border router must not leave the home badge reading
-//                     nominal), so it hands the result down rather than making
-//                     this component poll for the same thing a second time.
-//                     Omitted elsewhere (Server Config), where we self-poll.
+//   subsystems      — rows from the host page's useSystemStatus poll (null
+//                     until it answers). The strip never polls: Home needs the
+//                     same response for its severity rollup and Server Config
+//                     for the System card, so the page owns the one ticker.
 //   inventory       — { offline: {count}, broken: {count}, disabled: {count} }
-//                     from the same response, handed down for the same reason.
-//                     Omitted where we self-poll.
+//                     from the same response.
+//   firmware        — the same response's firmware block.
 //   onOpenCid       — (cid) => void; the app's navigateToCid. Every inventory row
 //                     links to its record's OWNER page (a switched-off routine
 //                     step opens the routine), so no sub-row needs its own page.
@@ -99,7 +97,7 @@
 //                     repair it. Those go to the named Server Config card
 //                     instead, via NavContext (see openFix below).
 
-import { useState, useEffect, useRef, Fragment } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { SITUATIONS, severityOf, levelOfResponse } from '../../../shared/Severity.js';
 import { isBleGap } from '../../../shared/CommissionReadiness.js';
@@ -119,8 +117,6 @@ import {
 } from '../utils/Icons.jsx';
 import SectionHeader from './sectionHeader.jsx';
 import CollapseCard  from './collapseCard.jsx';
-
-const POLL_MS = 12000;
 
 // Disableable.LEVEL.RECORD, on the wire. Not imported: that registry is server
 // code, and the level is already a plain string in the payload the client reads.
@@ -173,9 +169,8 @@ function SubsystemIcon({ subKey, detail }) {
 }
 
 export default function SubsystemStatusStrip({
-    open, send, onOpenSubsystem, subsystems: provided = null,
-    inventory: providedInventory = null, onOpenCid = null,
-    firmware: providedFirmware = null,
+    open, send, onOpenSubsystem, subsystems = null,
+    inventory = null, onOpenCid = null, firmware = null,
     mode = MONITOR_ON_HOME.ALWAYS,
 }) {
     const { t } = useT();
@@ -189,12 +184,6 @@ export default function SubsystemStatusStrip({
     // shipped — never stamped server-side — so an offline device reads the same
     // level in this list as on its own card.
     const { forDevice: severityOfDevice } = useSeverity();
-    const [fetched, setFetched] = useState(null); // null = not loaded yet
-    const [fetchedInv, setFetchedInv] = useState(null);
-    const [fetchedFw,  setFetchedFw]  = useState(null);
-    const subsystems = provided ?? fetched;
-    const inventory  = providedInventory ?? fetchedInv;
-    const firmware   = providedFirmware  ?? fetchedFw;
 
     // The inventory is ONE expander over three sections, so there is one open
     // flag and one payload rather than a request per group — opening the line
@@ -202,31 +191,6 @@ export default function SubsystemStatusStrip({
     // shape the single call replaced.
     const [expanded, setExpanded] = useState(false);
     const [detail,   setDetail]   = useState(null);   // null = not fetched yet
-
-    // Alive flag so a late poll response after unmount/close can't setState.
-    const aliveRef = useRef(false);
-
-    useEffect(() => {
-        if (!open || provided) return;   // caller supplied the rows — don't double-poll
-        aliveRef.current = true;
-
-        const fetchStatus = () => {
-            send(COMMANDS.SYSTEM_STATUS)
-                .then(res => {
-                    if (!aliveRef.current) return;
-                    setFetched(res.subsystems || []);
-                    // Counts ride the same response the pips do — one poll, two
-                    // readings of system health.
-                    setFetchedInv(res.inventory || null);
-                    setFetchedFw(res.firmware || null);
-                })
-                .catch(() => { /* keep last-known states on a transient failure */ });
-        };
-
-        fetchStatus();
-        const id = setInterval(fetchStatus, POLL_MS);
-        return () => { aliveRef.current = false; clearInterval(id); };
-    }, [open, send, provided]);
 
     // Collapse when the strip closes, so re-opening the page doesn't show a list
     // fetched from a state the system has since left.

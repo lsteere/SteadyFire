@@ -10,6 +10,15 @@
 // same reading is spelled identically wherever it appears.
 // ============================================================================
 
+// A byte count as a person reads one: GB from 1 GB up, MB below. Binary units
+// under the decimal names, as `df -h` and `free -h` print them, so the System
+// card agrees with a shell.
+export function formatBytes(bytes) {
+    const GB = 2 ** 30;
+    const [n, unit] = bytes >= GB ? [bytes / GB, 'GB'] : [bytes / 2 ** 20, 'MB'];
+    return `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${unit}`;
+}
+
 export function formatValue(value) {
     if (value === null || value === undefined) return '';
     if (typeof value === 'object') return JSON.stringify(value);

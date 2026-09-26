@@ -29,6 +29,8 @@ import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { DeleteIcon }          from '../utils/Icons.jsx';
 import { subsystemRoute }      from '../utils/subsystemRoutes.js';
 import SubsystemStatusStrip    from '../parts/subsystemStatusStrip.jsx';
+import { useSystemStatus }     from '../hooks/useSystemStatus.js';
+import { formatBytes }         from '../utils/display.js';
 import { appliedAdapter, isAdapterDirty, isAdapterActive } from '../parts/bluetoothAdapter.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }                from '../context/I18nContext.jsx';
@@ -260,6 +262,25 @@ function advancedFromConfig(c) {
 
 // ---- Main component ---------------------------------------------------------
 
+// One RAM or disk row on the System card. The percentage is used over
+// used + available — for RAM that is used over total; for disk it is `df`'s Use%,
+// which leaves out the blocks only root may write.
+function ResourceLine({ figures, lineKey }) {
+    const { t } = useT();
+    const { total, used, available } = figures;
+    const percent = Math.round(100 * used / ((used + available) || 1));
+    return (
+        <div>
+            <div className="font-md">
+                {t(lineKey, { used: formatBytes(used), total: formatBytes(total), percent })}
+            </div>
+            <div className="font-md">
+                {t('matter.available_line', { available: formatBytes(available) })}
+            </div>
+        </div>
+    );
+}
+
 export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenSeverityColors, onOpenDeviceCatalog, onOpenSubsystem, onOpenCid, focus = null, navGuardRef, active }) {
     const { user } = useUser();
     const { t } = useT();
@@ -290,6 +311,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [loadError, setLoadError] = useState(null);
     const [configRef, setConfigRef] = useState(null);
     const [envFlags,  setEnvFlags]  = useState({ email_password_is_set: false, db_password_is_set: false, debug_forced_by_env: false });
+    // The System Monitor's tick. The strip renders most of it; the System card
+    // reads `host` (RAM and disk) from the same answer, so both update together.
+    const systemStatus = useSystemStatus(send, open && active);
     const [sysInfo,   setSysInfo]   = useState({ appVersion: null, latestVersion: null, updateAvailable: false, schemaVersion: null, sourceRepo: null });
 
     // Draft state — one object per section
@@ -1050,17 +1074,32 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     <div className="card">
                         <div className="drawer-section-title font-lg dim">{t('matter.system_section')}</div>
                         <div className="drawer-item drawer-item--stack">
-                            <span className="font-md row wrap">
-                                {t('matter.version_line', { app: sysInfo.appVersion, schema: sysInfo.schemaVersion })}
-                                {sysInfo.updateAvailable && <UpdateBadge version={sysInfo.latestVersion} />}
-                            </span>
+                            {/* Each pair is one block, so the stack's gap falls
+                                BETWEEN groups rather than inside one. */}
+                            <div>
+                                <div className="font-md row wrap">
+                                    {t('matter.version_line', { app: sysInfo.appVersion })}
+                                    {sysInfo.updateAvailable && <UpdateBadge version={sysInfo.latestVersion} />}
+                                </div>
+                                <div className="font-md">
+                                    {t('matter.schema_line', { schema: sysInfo.schemaVersion })}
+                                </div>
+                            </div>
                             {sysInfo.updateAvailable && (
                                 <span className="font-md dim">
                                     {t('matter.app_update_hint')}
                                 </span>
                             )}
-                            {/* AGPL s13: remote users must be offered the source. */}
-                            <span className="font-md dim">
+                            {/* Blank until the first tick answers. */}
+                            {systemStatus?.host && (<>
+                                <ResourceLine figures={systemStatus.host.memory} lineKey="matter.ram_line" />
+                                {systemStatus.host.disk
+                                    ? <ResourceLine figures={systemStatus.host.disk} lineKey="matter.disk_line" />
+                                    : <span className="font-md dim">{t('matter.disk_unreadable')}</span>}
+                            </>)}
+                            {/* AGPL s13: remote users must be offered the source.
+                                mt-md on top of the stack's gap is one blank line. */}
+                            <span className="font-md dim mt-md">
                                 {t('matter.license_line')}{' '}
                                 <a
                                     href={`https://github.com/${sysInfo.sourceRepo}`}
@@ -1127,6 +1166,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 <SubsystemStatusStrip
                     open={open && active}
                     send={send}
+                    subsystems={systemStatus ? (systemStatus.subsystems || []) : null}
+                    inventory={systemStatus?.inventory || null}
+                    firmware={systemStatus?.firmware || null}
                     onOpenSubsystem={handleOpenSubsystem}
                     onOpenCid={onOpenCid}
                 />

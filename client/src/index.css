@@ -2862,6 +2862,10 @@ header h1 {
    header dropped into a card would arrive with the same double gap and nothing
    to say so. */
 .card > .section-header { margin-bottom: 0; }
+/* Same double gap for a plain title HEADING a card (System, and the Matter and
+   YoLink config cards). :first-child keeps it to the heading: the Advanced
+   card's mid-card sub-titles sit under a divider and keep their spacing. */
+.card > .drawer-section-title:first-child { margin-bottom: 0; }
 
 /* ── Form field (label + input stacked) ── */
 .field { display: flex; flex-direction: column; gap: var(--space-xs); }
