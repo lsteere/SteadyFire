@@ -100,7 +100,7 @@ export default function BehaviorsSection({ device, send, active, watches = [], r
 
     // On a scoped service page (ep_filter set) only that one service's behaviors
     // are relevant; otherwise list all of the device's services. A group has no
-    // services of its own to count, and nothing points at one this way.
+    // services of its own to count; it is asked about as itself.
     const services = isGroup ? [] : (device?.services || [])
         .filter(svc => svc.endpoint_type_name)
         .filter(svc => !ep_filter || svc.endpoint_cid === ep_filter);
@@ -110,7 +110,16 @@ export default function BehaviorsSection({ device, send, active, watches = [], r
     // so coming back here has to show it. The stale answer is kept while the
     // pane is away rather than blanked, so the counts don't flicker to nothing
     // on the way back.
-    const epKey = services.map(s => s.endpoint_cid).join('\u0000');
+    //
+    // ★ The groups those services belong to are asked about too: a routine's If
+    // can test a group, and that checks every member. subjectBehaviorCounts
+    // folds a member group's rows into each member it covers.
+    const epCids   = services.map(s => s.endpoint_cid);
+    const askCids  = isGroup ? [device?.device_cid].filter(Boolean) : [...epCids,
+        ...(groups || [])
+            .filter(g => (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.'))))
+            .map(g => g.cluster_group_cid)];
+    const epKey = askCids.join('\u0000');
     useEffect(() => {
         if (!epKey || !send || active === false) return;
         let cancelled = false;
@@ -123,7 +132,7 @@ export default function BehaviorsSection({ device, send, active, watches = [], r
     // A GROUP is itself the atomic subject — one launcher straight into the
     // group's two lenses (the same pageServiceBehaviors, group-shaped).
     if (isGroup) {
-        const counts = subjectBehaviorCounts({ cluster_group_cid: device?.device_cid }, { watches, routines, groups, modes });
+        const counts = subjectBehaviorCounts({ cluster_group_cid: device?.device_cid }, { watches, routines, groups, modes, used_by: usedBy });
         return (
             <div className="card">
                 <div className="row pointer"

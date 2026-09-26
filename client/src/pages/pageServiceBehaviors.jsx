@@ -109,7 +109,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { parseId, baseCid, isAttrSuffixOf } from '../../../shared/cid.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
-import { watchFireMode, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, groupBySharedParents, expandRuns, pruneRunsToActing, reachableRoutineCids } from '../utils/behavior.js';
+import { watchFireMode, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, routineChecksSubject, groupBySharedParents, expandRuns, pruneRunsToActing, reachableRoutineCids } from '../utils/behavior.js';
 import { paramValueLabel } from '../utils/args.js';
 import { pickLevelAttr } from '../utils/attributes.js';
 import { deviceFromCid, compareLabels } from '../utils/labels.js';
@@ -205,18 +205,29 @@ export default function ServiceBehaviorsPage({
         return () => { cancelled = true; };
     }, [open, endpoint_cid, groupCid]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // Groups this service belongs to (for inherited source watches and If
+    // checks). N/A for a group.
+    const memberGroups = isGroup ? [] : (groups || []).filter(g =>
+        (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.'))));
+
     // Fetched on every activation rather than once on open: assigning an
     // override indicator or a safety interlock happens on the OTHER service's
-    // page, so coming back here after doing that must show the new row. It is
-    // endpoint-scoped — a group is not a thing anything points at this way.
+    // page, so coming back here after doing that must show the new row.
+    //
+    // ★ A GROUP IS ASKED ABOUT TOO. A routine's If can test a group, which is
+    // the group's own page's business — and every member's, since it reads each
+    // of them. A service asks about its groups in the same call, and each row's
+    // target_cid says which one it matched (usedByRow names the group).
+    const usedByKey = (isGroup ? [groupCid] : [endpoint_cid, ...memberGroups.map(g => g.cluster_group_cid)])
+        .filter(Boolean).join('\u0000');
     useEffect(() => {
-        if (!open || active === false || !endpoint_cid) return;
+        if (!open || active === false || !usedByKey) return;
         let cancelled = false;
-        send(COMMANDS.DEVICE_GET_USED_BY, { endpoint_cid })
+        send(COMMANDS.DEVICE_GET_USED_BY, { endpoint_cid: usedByKey.split('\u0000') })
             .then(res => { if (!cancelled) setUsedBy(res.used_by || []); })
             .catch(() => { if (!cancelled) setUsedBy([]); });
         return () => { cancelled = true; };
-    }, [open, active, endpoint_cid]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [open, active, usedByKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const routineMap = new Map((routines || []).map(r => [r.routine_cid, r]));
     const routineHitsSubject = (r) => isGroup
@@ -256,10 +267,6 @@ export default function ServiceBehaviorsPage({
     // The cluster ids this service offers — used to decide which groups it can join.
     const svcClusterIds = new Set((service?.primary_attrs || [])
         .map(a => (a.cluster_cid ? parseId(a.cluster_cid).cluster_id : null)).filter(x => x != null));
-
-    // Groups this service belongs to (for inherited source watches). N/A for a group.
-    const memberGroups = isGroup ? [] : (groups || []).filter(g =>
-        (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.'))));
 
     // ── "When this changes" — this subject as a SOURCE ──────────────────────
     // The watches reading this subject: direct sources first, then (service
@@ -587,8 +594,17 @@ export default function ServiceBehaviorsPage({
     // service, 'watches' rows READ it. Nothing here decides that — the registry
     // entry does, next to the column it describes, which is the only place that
     // can still be right when the relationship changes.
-    const drivenBy = usedBy.filter(u => u.lens === 'controls');
-    const readBy   = usedBy.filter(u => u.lens === 'watches');
+    //
+    // One row per (kind, owner), the direct row winning over one via a group:
+    // a routine checking both this service and a group it is in is one thing
+    // using it, which is how subjectBehaviorCounts counts it on the card.
+    const usedOnce = new Map();
+    for (const u of usedBy) {
+        const k = `${u.kind}\u0000${u.owner_cid}`;
+        if (!usedOnce.has(k) || u.target_cid === endpoint_cid) usedOnce.set(k, u);
+    }
+    const drivenBy = [...usedOnce.values()].filter(u => u.lens === 'controls');
+    const readBy   = [...usedOnce.values()].filter(u => u.lens === 'watches');
 
     // The service on the other end, resolved from the live device list. That page
     // is where the relationship is AUTHORED — the override card holds the
@@ -622,12 +638,21 @@ export default function ServiceBehaviorsPage({
         const onTap    = Routine_
             ? () => onOpenRoutineEdit?.(Routine_.routine_cid)
             : Owner ? () => onOpenServiceBehaviors?.(Owner.dev.node_cid ?? node_cid, Owner.svc) : null;
+        // Reached through a group this service belongs to — named, the way an
+        // inherited watch is.
+        const viaGroup = !isGroup && u.target_cid !== endpoint_cid
+            ? memberGroups.find(g => g.cluster_group_cid === u.target_cid)?.name : null;
+        const label    = t(`behaviors.used_${u.kind}`, { name });
+        // The registry can only see a row's own table, and an If's on/off lives
+        // on its routine and its step — so the routine answers that here.
+        const live     = u.kind === 'routine_condition' && Routine_
+            ? routineChecksSubject(Routine_, u.target_cid) : isEnabled(u.enabled);
         return (
             <div key={key} className="behavior-set">
                 {linkRow(key,
-                    t(`behaviors.used_${u.kind}`, { name }),
+                    viaGroup ? `${label} ${t('behaviors.via_group', { name: viaGroup })}` : label,
                     onTap,
-                    { icon: <Icon size={ICON_SIZE_SM} />, counted: true, disabled: !isEnabled(u.enabled) })}
+                    { icon: <Icon size={ICON_SIZE_SM} />, counted: true, disabled: !live })}
             </div>
         );
     };

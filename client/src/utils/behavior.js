@@ -14,7 +14,9 @@
 // reachability question here goes through.
 // ============================================================================
 
-import { isAttrSuffixOf } from '../../../shared/cid.js';
+import { isAttrSuffixOf, baseCid } from '../../../shared/cid.js';
+import { BLOCK } from '../../../shared/RoutineBlocks.js';
+import { isEnabled } from '../../../shared/Utils.js';
 import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
 import { PARAM_MARK, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { formatPascalCase } from '../../../shared/Shared.js';
@@ -228,6 +230,21 @@ export function routineControlsEndpoint(routine, epCids, groups) {
 export function routineControlsGroup(routine, cluster_group_cid) {
     if (!cluster_group_cid) return false;
     return (routine?.actions || []).some(a => a.target_cid === cluster_group_cid);
+}
+
+// True if ONE routine's If steps would actually READ `subject_cid` (an endpoint
+// or group cid, as a used-by row names it) — the routine is on and at least
+// one If testing the subject is not held. A held If skips its whole block
+// unread (Routine.executeRoutine), so it is a parked check, drawn dimmed like
+// a disabled watch.
+export function routineChecksSubject(routine, subject_cid) {
+    if (!routine || !isEnabled(routine.enabled) || !subject_cid) return false;
+    const hits = (cid) => {
+        const base = baseCid(cid || '');
+        return base === subject_cid || base.startsWith(subject_cid + '.');
+    };
+    return (routine.actions || []).some(a => a.action_type === BLOCK.IF && isEnabled(a.enabled)
+        && (a.conditions || []).some(c => hits(c.target_cid)));
 }
 
 // An "atomic command" routine does exactly ONE thing: fire `command` on
@@ -520,9 +537,14 @@ export function subjectBehaviorCounts(subject, { watches = [], routines = [], gr
     // is one thing using the device, not two. The server has already collapsed
     // each (kind, owner, service), so the set only ever does work in a
     // multi-service summary.
+    //
+    // ★ A group the subject belongs to is part of it here, as it is for source
+    // watches above: a routine whose If tests "all the door locks" checks every
+    // lock in it. The caller fetches those rows by passing the group cids too.
+    const usedSubject = new Set(isGroup ? [groupCid] : [...epCids, ...memberGroupCids]);
     const usedOwners = new Map();       // kind → Set(owner_cid)
     for (const u of (used_by || [])) {
-        if (!epCids.includes(u?.target_cid)) continue;
+        if (!usedSubject.has(u?.target_cid)) continue;
         if (!usedOwners.has(u.kind)) usedOwners.set(u.kind, new Set());
         usedOwners.get(u.kind).add(u.owner_cid);
     }
