@@ -45,6 +45,28 @@ export function isBlockMarker(action) {
     return _MARKERS.has(action?.action_type);
 }
 
+// ★ STOP WITH ERROR ends the routine as STOPPED — the same outcome as a step
+// set to stop on error that failed — with a sentence saying why. Its caller's
+// Run Routine step then fails, and that step's own on_error decides whether
+// the stop carries on up the chain. It has no on_error of its own: stopping IS
+// what it does. It is not a block marker (it can be held, and it sits inside a
+// block rather than shaping one), but like one it decides what runs next.
+export const STOP_WITH_ERROR = 'stop_with_error';
+
+/**
+ * Does this step decide what runs next — an If, Else, End or Stop with error?
+ * Such a step can never "not wait": there is no next line for it to run beside.
+ */
+export function steersFlow(action) {
+    return isBlockMarker(action) || action?.action_type === STOP_WITH_ERROR;
+}
+
+/** A Stop with error step's message template, or '' — never throws on a bad row. */
+export function stopMessage(action) {
+    try { return String(JSON.parse(action?.params || '{}').message ?? ''); }
+    catch { return ''; }
+}
+
 /**
  * Where each marker jumps to, or why the list cannot be run.
  *
@@ -226,14 +248,20 @@ const _BLOCK_PROBLEM_WORDS = Object.freeze({
 });
 
 /**
- * Why a routine's step list cannot be saved, or null. Structure first, then
- * each If's tests.
+ * Why a routine's step list cannot be saved, or null: each If's tests and each
+ * Stop with error's message, then the structure.
  *
  * @param {object[]} actions - the steps, If rows carrying `conditions`
  * @returns {string|null}
  */
 export function invalidBlocksReason(actions) {
     for (const action of actions || []) {
+        // A stop that cannot say why reads "stopped" in a run report and
+        // leaves the person to guess which of the house's checks said no.
+        if (action?.action_type === STOP_WITH_ERROR) {
+            if (!stopMessage(action).trim()) return 'A Stop with error step needs a message';
+            continue;
+        }
         if (action?.action_type !== BLOCK.IF) continue;
         if (!Array.isArray(action.conditions)) return _BLOCK_PROBLEM_WORDS.empty_if;
         if (action.condition_match != null && !['all', 'any'].includes(action.condition_match)) {

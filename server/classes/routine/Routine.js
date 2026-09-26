@@ -14,6 +14,7 @@
 //   - Depth-guarded recursion for run_routine actions
 //   - dry_run support (validates the full chain without sending commands)
 //   - Per-action on_error policy (continue | abort)
+//   - Stop with error, and a stopped routine failing its caller's Run Routine step
 //   - Template resolution for notification and log messages
 //   - Binding the caller's value into a parameterized routine's actions
 //
@@ -36,7 +37,7 @@
 import { log, buildCid, isEnabled, cidName, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY, isGroupCid, TARGET, baseCid, nodeCidOf, parseId } from '../../../shared/cid.js';
 import { SITUATIONS, LEVEL, matchesCondition, resolveResponse, inheritResponse } from '../../../shared/Severity.js';
-import { BLOCK, blockStructure, combineAnswers, decidingIndexes } from '../../../shared/RoutineBlocks.js';
+import { BLOCK, STOP_WITH_ERROR, steersFlow, stopMessage, blockStructure, combineAnswers, decidingIndexes } from '../../../shared/RoutineBlocks.js';
 import { subsystemLabel } from '../../../shared/Subsystems.js';
 import { ORIGIN, COMMAND_STATUS, isStepFailure, EVENT_TYPE, LOG_EVENT } from '../../../shared/Shared.js';
 import { bindMark, referenceValue, runKey } from '../../../shared/RoutineParam.js';
@@ -363,8 +364,7 @@ export class Routine {
                     // Could not tell. The If's own on_error says what that
                     // means: carry on past the whole block, or stop here.
                     if (action.on_error === 'abort') {
-                        aborted_order = action.execution_order;
-                        this._reportStep(context, action,
+                        aborted_order = this._stopHere(context, action,
                             'stopped the routine here (it is set to stop when it cannot check)');
                         break;
                     }
@@ -378,6 +378,19 @@ export class Routine {
                 if (!isEnabled(action.enabled)) {
                     actionsSkipped++;
                     continue;
+                }
+                // ── Stop with error ───────────────────────────────────────────
+                // Answered here rather than dispatched: it ends the loop, which
+                // no handler can do. A dry run stops too — nothing is sent, and
+                // where the routine WOULD stop is what a dry run is for.
+                if (action.action_type === STOP_WITH_ERROR) {
+                    const said = await this.app.Notification._renderText(stopMessage(action), context)
+                        || 'no reason given';
+                    log(this.app, 'WARN', 'Routine',
+                        `${context.dry_run ? '[DRY RUN] ' : ''}"${routine.name}" stopped with error ` +
+                        `at action [order ${action.execution_order}]: ${said}`);
+                    aborted_order = this._stopHere(context, action, `stopped the routine — ${said}`);
+                    break;
                 }
                 // Two different reasons to skip, kept apart because they need
                 // different words: one is permanent and the user must fix it,
@@ -458,6 +471,10 @@ export class Routine {
                         actionsRun++;
                     }
                 } catch (error) {
+                    // ★ ONE LINE PER STEP, even when it also stops the routine —
+                    // "failed" and "stopped here" as two lines made a three-deep
+                    // chain of Run Routine steps read six lines for one stop.
+                    let said;
                     if (this._isExpectedOfflineSkip(error)) {
                         // Offline carries no severity at this device's importance,
                         // so the target being unreachable is normal rather than a
@@ -465,8 +482,7 @@ export class Routine {
                         log(this.app, 'WARN', 'Routine',
                             `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
                             `skipped in "${routine.name}" — target offline (no severity at its importance)`);
-                        this._reportStep(context, action,
-                            `skipped — ${await this._nameOf(action.target_cid)} is offline`);
+                        said = `skipped — ${await this._nameOf(action.target_cid)} is offline`;
                     } else {
                         // Offline-caused failures are announced at the device
                         // layer by fireOffline (severity-gated); this line is
@@ -474,8 +490,7 @@ export class Routine {
                         log(this.app, 'ERROR', 'Routine',
                             `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
                             `failed in ${routine_cid}: ${error.message}`);
-                        this._reportStep(context, action,
-                            `failed — ${await scrubCids(this.app, error.message)}`);
+                        said = `failed — ${await scrubCids(this.app, error.message)}`;
                     }
                     actionsSkipped++;
 
@@ -489,12 +504,12 @@ export class Routine {
                         // its promise both leaks the rejection and loses the
                         // failure from the routine's own report. Abort stops
                         // starting NEW work; it cannot un-start what is running.
-                        aborted_order = action.execution_order;
-                        this._reportStep(context, action,
-                            'stopped the routine here (it is set to stop on error)');
+                        aborted_order = this._stopHere(context, action,
+                            `${said} — set to stop on error, so this routine stopped too`);
                         break;
                     }
                     // on_error = 'continue' (default): log and move to the next action
+                    this._reportStep(context, action, said);
                 }
             }
 
@@ -798,6 +813,21 @@ export class Routine {
     }
 
     /**
+     * Stop the running routine at this step: say why in the report, and mark
+     * the run STOPPED so a Run Routine step that called it fails (see
+     * _executeRunRoutine). Every way a routine stops itself comes through here —
+     * a step set to stop on error that failed, an If set to stop that could not
+     * check, and Stop with error — so all three reach the caller alike.
+     *
+     * @returns {number} the step's execution_order, for the completion log
+     */
+    _stopHere(context, action, text) {
+        if (context.outcome) context.outcome.stopped = true;
+        this._reportStep(context, action, text);
+        return action.execution_order;
+    }
+
+    /**
      * Add one sentence to the run report. Identical sentences are kept once —
      * a 30-second repeat of a blink with one bulb offline would otherwise say
      * the same thing a few hundred times.
@@ -982,6 +1012,7 @@ export class Routine {
     _runsInParallel(action) {
         if (!action?.is_parallel) return false;
         if (action.action_type === 'delay') return false;
+        if (steersFlow(action)) return false;
 
         // The client half of this is canRunInParallel, and it now has a third
         // exclusion to mirror: a Tell Someone step whose channels include a
@@ -1600,6 +1631,18 @@ export class Routine {
      * bind pass has already run over THIS action, so a run_routine row whose
      * params read {"value":"?"} arrives here holding the outer routine's value,
      * and one holding a literal passes that literal down.
+     *
+     * ★★ A CALLED ROUTINE THAT STOPPED ITSELF FAILS THIS STEP, so this step's
+     * own on_error decides whether the caller stops too — and, if it does, the
+     * caller is stopped in turn and ITS caller's Run Routine step fails. That is
+     * the whole propagation: no flag travels up, each level decides. Before
+     * this, executeRoutine swallowed every step failure and returned normally,
+     * so "stop on error" on a Run Routine step never fired.
+     *
+     * ★ ONLY A STOP COUNTS — a failed step set to continue is its author saying
+     * that failure is fine, and a routine that did not run at all (disabled,
+     * outside its Allow schedule, already running) did not fail. The WHY was
+     * already reported once, where it happened; this adds only who stopped.
      */
     async _executeRunRoutine(action, context) {
         const target_cid = action.target_routine_cid;
@@ -1624,6 +1667,9 @@ export class Routine {
             depth:           context.depth + 1,
             event_id:        buildCid(ENTITY.EVENT),
             parent_event_id: context.event_id,
+            // Fresh per call, and shared by reference with the called run —
+            // _stopHere marks it. Never inherited: a grandchild gets its own.
+            outcome:         { stopped: false },
         };
         const value = referenceValue(action.params);
 
@@ -1635,10 +1681,18 @@ export class Routine {
                     `[DRY RUN] Would repeat ${target_cid} for ${repeat_ms}ms`);
             }
             await this.executeRoutine(target_cid, nested_context, value);
+            await this._throwIfStopped(target_cid, nested_context);
             return;
         }
 
         await this._repeatRoutine(target_cid, nested_context, value, repeat_ms);
+    }
+
+    /** Fail the Run Routine step whose called routine stopped itself. */
+    async _throwIfStopped(routine_cid, nested_context) {
+        if (nested_context.outcome.stopped) {
+            throw new Error(`"${await this._nameOf(routine_cid)}" stopped`);
+        }
     }
 
     /**
@@ -1668,14 +1722,16 @@ export class Routine {
             const started = Date.now();
             passes++;
 
-            // A throw propagates: the repeat stops, and the run_routine step's
+            // A pass that STOPPED ends the repeat, and the run_routine step's
             // own on_error decides whether the CALLING routine carries on. A
-            // body that has started failing will not be fixed by running it
-            // another fifty times.
+            // body that has started stopping will not be fixed by running it
+            // another fifty times. (A step that failed and was set to continue
+            // is not a stop, and the repeat runs on.)
             await this.executeRoutine(routine_cid, {
                 ...nested_context,
                 event_id: buildCid(ENTITY.EVENT),
             }, value);
+            await this._throwIfStopped(routine_cid, nested_context);
 
             const remaining = MIN_REPEAT_PASS_MS - (Date.now() - started);
             if (remaining > 0) {

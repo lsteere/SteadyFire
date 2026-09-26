@@ -33,7 +33,7 @@
 // - Protocol specifics — every device label goes through cidName()
 // ============================================================================
 
-import { BLOCK, isBlockMarker } from '../../../shared/RoutineBlocks.js';
+import { BLOCK, STOP_WITH_ERROR, isBlockMarker } from '../../../shared/RoutineBlocks.js';
 import { COMMANDS, DAYS }               from '../../../shared/Shared.js';
 import { ENTITY, parseId, baseCid } from '../../../shared/cid.js';
 import { log, cidName, endpointIdentity, productIdentity, isAutoName, markAutoName, stripAutoName, parseJsonObject, AUTO_NAME_PREFIX, isEnabled } from '../../../shared/Utils.js';
@@ -697,6 +697,9 @@ export class AutoName {
             case BLOCK.IF:   return 'If';
             case BLOCK.ELSE: return 'Else';
             case BLOCK.END:  return 'End';
+            // The message is the step's reason, not its identity — same rule
+            // as Tell Someone's sentence.
+            case STOP_WITH_ERROR: return 'Stop with error';
             default:
                 return action.action_type ?? 'Unknown action';
         }

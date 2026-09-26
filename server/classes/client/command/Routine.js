@@ -8,7 +8,7 @@ import { parseId, buildId, ENTITY, isGroupCid as isGroupCidOf, baseCid, splitAtt
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { cidExists } from '../../storage/CidReferences.js';
 import { newRunReport, attachConditions } from '../../routine/Routine.js';
-import { BLOCK, isBlockMarker, invalidBlocksReason } from '../../../../shared/RoutineBlocks.js';
+import { BLOCK, isBlockMarker, steersFlow, invalidBlocksReason } from '../../../../shared/RoutineBlocks.js';
 import { AutoName } from '../../managers/AutoName.js';
 import path from 'path';
 
@@ -234,8 +234,9 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
          // Only an If can be held — holding it holds its block. An Else or End
          // on its own has nothing to hold.
          (marker && a.action_type !== BLOCK.IF) ? 1 : enabledFlag(a.enabled),
-         // A marker cannot "not wait": it decides which steps run next.
-         (!marker && a.is_parallel) ? 1 : 0,
+         // A marker or a Stop with error cannot "not wait": it decides which
+         // steps run next.
+         (!steersFlow(a) && a.is_parallel) ? 1 : 0,
          dangling.is_dangling, dangling.dangling_cid,
          a.action_type === BLOCK.IF ? (a.condition_match === 'any' ? 'any' : 'all') : null]
     );

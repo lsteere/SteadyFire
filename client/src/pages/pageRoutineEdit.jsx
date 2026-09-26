@@ -43,7 +43,7 @@ import MessageInput   from '../parts/messageInput.jsx';
 import BottomSheet from '../parts/bottomSheet.jsx';
 import ConditionSheets from '../parts/conditionSheets.jsx';
 import { TokenScopeContext } from '../context/TokenScopeContext.js';
-import { BLOCK, isBlockMarker, blockStructure, invalidBlocksReason, TEST_KIND } from '../../../shared/RoutineBlocks.js';
+import { BLOCK, STOP_WITH_ERROR, stopMessage, isBlockMarker, blockStructure, invalidBlocksReason, TEST_KIND } from '../../../shared/RoutineBlocks.js';
 import { SUBSYSTEMS, SUBSYSTEM_STATES } from '../../../shared/Subsystems.js';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import DisabledBanner  from '../parts/disabledBanner.jsx';
@@ -83,11 +83,12 @@ const ACTION_TYPE_LABEL_KEYS = {
     [BLOCK.IF]:        'routineedit.type_if',
     [BLOCK.ELSE]:      'routineedit.type_else',
     [BLOCK.END]:       'routineedit.type_end',
+    [STOP_WITH_ERROR]: 'routineedit.type_stop_with_error',
 };
 
 // Types shown in the action type picker. "Send a Message" was retired — App
 const ACTION_TYPE_OPTIONS = [
-    'command', 'delay', 'run_routine', 'notify', 'set_mode', BLOCK.IF,
+    'command', 'delay', 'run_routine', 'notify', 'set_mode', BLOCK.IF, STOP_WITH_ERROR,
 ];
 
 /**
@@ -333,6 +334,10 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
         }
         case BLOCK.ELSE: return t('routineedit.summary_else');
         case BLOCK.END:  return '';
+        // Unlike Tell Someone's, this message IS the step — the reason the
+        // routine stops is what a reader of the list needs to see.
+        case STOP_WITH_ERROR:
+            return t('routineedit.summary_stop_with_error', { message: stopMessage(action) || '?' });
         default: return action.action_type ?? t('routineedit.unknown_action');
     }
 }
@@ -889,6 +894,7 @@ export default function RoutineEditPage({
         };
         const p = tryParse(a.params);
 
+        if (a.action_type === STOP_WITH_ERROR) draft.message = stopMessage(a);
         if (a.action_type === BLOCK.IF) {
             draft.conditions      = (a.conditions || []).map(c => ({ ...c }));
             draft.condition_match = a.condition_match === 'any' ? 'any' : 'all';
@@ -1503,6 +1509,12 @@ export default function RoutineEditPage({
                 action.condition_match = draft.condition_match === 'any' ? 'any' : 'all';
                 action.is_parallel     = 0;
                 break;
+            case STOP_WITH_ERROR:
+                // Stopping IS what it does, so it keeps no "if this fails".
+                action.params      = JSON.stringify({ message: draft.message || '' });
+                action.on_error    = 'continue';
+                action.is_parallel = 0;
+                break;
             case 'set_mode':
                 // "Clear active mode" sentinel forks to the clear_mode action type
                 // (no target); any real mode is the action's target_cid, the same
@@ -1893,6 +1905,18 @@ export default function RoutineEditPage({
         switch (draft.action_type) {
             case BLOCK.IF:
                 return renderIfFields(draft);
+            case STOP_WITH_ERROR:
+                return (
+                    <div className="field">
+                        <label className="dim">{t('routineedit.message')}</label>
+                        <MessageInput
+                            value={draft.message || ''}
+                            onChange={v => updateDraft('message', v)}
+                            placeholder={t('routineedit.stop_message_placeholder')}
+                        />
+                        <div className="dim font-sm">{t('routineedit.stop_with_error_hint')}</div>
+                    </div>
+                );
             case 'command':
             case 'write_attribute':
                 return renderActionPicker();
@@ -2198,6 +2222,8 @@ export default function RoutineEditPage({
         // An If with nothing to test would have to answer something — and every
         // answer it could give would be a guess.
         if (draft.action_type === BLOCK.IF) canSave = isDirty && (draft.conditions || []).length > 0;
+        // The same rule the server refuses a save with (invalidBlocksReason).
+        if (draft.action_type === STOP_WITH_ERROR) canSave = isDirty && !!(draft.message || '').trim();
 
         // A step between an If and its End may quote the If ({if_value}…).
         const inIfBlock = formInBlock;
@@ -2266,7 +2292,8 @@ export default function RoutineEditPage({
                     nothing left to stop — the executor records it as a failure
                     instead. Offering a setting that quietly means something else
                     is how a debugging session gets spent a year from now. */}
-                {draft.action_type && draft.action_type !== 'delay' && !draft.is_parallel && (
+                {draft.action_type && draft.action_type !== 'delay' && draft.action_type !== STOP_WITH_ERROR
+                    && !draft.is_parallel && (
                     <div className="field">
                         <label className="dim">{t(draft.action_type === BLOCK.IF ? 'routineedit.if_unknown' : 'routineedit.if_fails')}</label>
                         <button className="sheet-trigger" onClick={() => setOnErrorSheetOpen(true)}>
