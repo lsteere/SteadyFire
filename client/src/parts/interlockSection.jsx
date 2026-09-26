@@ -48,6 +48,7 @@ import { deviceOrGroupOption, byDeviceName } from './deviceComponents.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useUser }  from '../context/UserContext.js';
+import { useFeature } from '../hooks/useFeature.js';
 
 // Which part of the add-a-rule walk is open. GUARD is this card's own
 // question (what to block); CONDITION hands over to the shared ConditionSheets
@@ -68,6 +69,10 @@ export default function InterlockSection({ service, devices, send, active }) {
     const [error,   setError]   = useState(null);
 
     const canConfigure = canRun(user, COMMANDS.INTERLOCK_SET);
+    // ADDING one is the feature switch's to offer; a rule that exists is still
+    // shown, edited and deleted with canConfigure alone (see FEATURES).
+    const offered      = useFeature('interlocks');
+    const canAdd       = canConfigure && offered;
 
     // ---- Load ---------------------------------------------------------------
     async function refresh() {
@@ -169,7 +174,7 @@ export default function InterlockSection({ service, devices, send, active }) {
     // Nothing to show and no right to add one. A person who cannot configure
     // interlocks still SEES any that exist — a rule that silently refuses their
     // taps is the one thing they most need explained.
-    if (!canConfigure && rules.length === 0) return null;
+    if (!canAdd && rules.length === 0) return null;
 
     return (
         <>
@@ -192,7 +197,7 @@ export default function InterlockSection({ service, devices, send, active }) {
                 the chevrons take on those rows; space-between pins it there. */}
             <div className="drawer-item drawer-item--spread">
                 <span className="dim">{t('behaviors.interlocks')}</span>
-                {canConfigure && (
+                {canAdd && (
                     <button className="btn btn-icon btn-icon--small" title={t('behaviors.add_interlock')}
                             onClick={() => { setError(null); setDraft({}); setStep(STEP.GUARD); }}>
                         <AddIcon />

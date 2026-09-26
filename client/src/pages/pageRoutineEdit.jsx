@@ -60,6 +60,7 @@ import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgAppli
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useUser }   from '../context/UserContext.js';
+import { useFeature } from '../hooks/useFeature.js';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 
@@ -90,6 +91,15 @@ const ACTION_TYPE_LABEL_KEYS = {
 const ACTION_TYPE_OPTIONS = [
     'command', 'delay', 'run_routine', 'notify', 'set_mode', BLOCK.IF, STOP_WITH_ERROR,
 ];
+
+// The Server Config > Features switch that offers each advanced type. Stop with
+// Error rides with Run Another Routine: failing a caller only means something
+// when a routine has one.
+const FEATURE_OF_TYPE = {
+    run_routine:       'run_routine',
+    [STOP_WITH_ERROR]: 'run_routine',
+    [BLOCK.IF]:        'routine_conditions',
+};
 
 /**
  * Which steps sit inside an If block — the ones the list indents. The If, Else
@@ -366,6 +376,11 @@ export default function RoutineEditPage({
     const { t } = useT();
     const { fromCid, service: labelService } = useLabel();
     const { user, settings } = useUser();
+    const offers = {
+        run_routine:        useFeature('run_routine'),
+        routine_conditions: useFeature('routine_conditions'),
+        routine_parameters: useFeature('routine_parameters'),
+    };
     const severity = useSeverity();
     const isNew = !auto?.routine_cid;
 
@@ -2243,12 +2258,12 @@ export default function RoutineEditPage({
                         <HelpBody lead={t('help.action.lead')}>
                             <HelpItem term={t('routineedit.action_type')}      desc={<>
                                 <div>{t('help.action.type')}</div>
-                                <div className="mt-sm">{t('help.action.type_if')}</div>
+                                {offers.routine_conditions && <div className="mt-sm">{t('help.action.type_if')}</div>}
                             </>} />
                             <HelpItem term={t('common.device_or_group')}       desc={t('help.action.target')} />
                             <HelpItem term={t('routineedit.action_singular')}  desc={t('help.action.action')} />
                             <HelpItem term={t('help.action.settings_term')}    desc={t('help.action.settings')} />
-                            <HelpItem term={PARAM_MARK}                        desc={t('help.action.ask')} />
+                            {offers.routine_parameters && <HelpItem term={PARAM_MARK} desc={t('help.action.ask')} />}
                             <HelpItem term={t('help.action.red_term')}         desc={t('help.action.red')} />
                             <HelpItem term={t('routineedit.if_fails')}         desc={t('help.action.on_error')} />
                         </HelpBody>
@@ -2709,6 +2724,10 @@ export default function RoutineEditPage({
                 title={t('routineedit.action_type')}
                 options={ACTION_TYPE_OPTIONS
                     .filter(v => !(formInBlock && v === BLOCK.IF))
+                    // A step already of this type keeps it on offer, or the
+                    // sheet would open with no row for the step being edited.
+                    .filter(v => !FEATURE_OF_TYPE[v] || offers[FEATURE_OF_TYPE[v]]
+                        || v === actionForm?.draft?.action_type)
                     .map(v => ({ value: v, label: t(ACTION_TYPE_LABEL_KEYS[v]) }))}
                 value={actionForm?.draft?.action_type || ''}
                 onSelect={v => onTypeChange(v)}

@@ -14,7 +14,7 @@
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useRef, useEffect, useId } from 'react';
-import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, FEATURES, featureOn } from '../../../shared/Shared.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from '../parts/page.jsx';
@@ -132,6 +132,11 @@ function FieldInfo({ labelKey, descKey, className = 'dim font-sm' }) {
             </HelpButton>
         </span>
     );
+}
+
+// Every feature switch as a boolean — absent reads ON (see FEATURES).
+function featuresFromConfig(c) {
+    return Object.fromEntries(FEATURES.map(k => [k, featureOn(c?.features, k)]));
 }
 
 // A label + switch row. The association is EXPLICIT (htmlFor/id) and has to
@@ -301,6 +306,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     // Advanced card: session, user-override, watch mode, health, telemetry,
     // maintenance, notification tuning — one flat draft, one save.
     const [advancedDraft, setAdvancedDraft] = useState(null);
+    const [featuresDraft, setFeaturesDraft] = useState(null);
 
     // Saving + error state per section
     const [dbSaving,      setDbSaving]      = useState(false);
@@ -315,6 +321,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     // badge the ports card has.
     const [locationRestarting, setLocationRestarting] = useState(false);
     const [advancedSaving, setAdvancedSaving] = useState(false);
+    const [featuresSaving, setFeaturesSaving] = useState(false);
 
     const [dbError,      setDbError]      = useState('');
     const [emailError,   setEmailError]   = useState('');
@@ -324,6 +331,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [inviteError,  setInviteError]  = useState('');
     const [locationError, setLocationError] = useState('');
     const [advancedError, setAdvancedError] = useState('');
+    const [featuresError, setFeaturesError] = useState('');
     const [locating,      setLocating]      = useState(false);  // browser geolocation in progress
     const [citySearch,    setCitySearch]    = useState('');     // free-text place query
     const [cityResults,   setCityResults]   = useState(null);   // null = not searched; [] = no matches
@@ -490,6 +498,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 });
                 setPublicUrl(result.public_url_effective ?? '');
                 setAdvancedDraft(advancedFromConfig(c));
+                setFeaturesDraft(featuresFromConfig(c));
                 setLocationDraft({
                     latitude:  c.location?.latitude  != null ? String(c.location.latitude)  : '',
                     longitude: c.location?.longitude != null ? String(c.location.longitude) : '',
@@ -546,6 +555,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const advancedDirty = configRef !== null && advancedDraft !== null
         && JSON.stringify(advancedDraft) !== JSON.stringify(advancedFromConfig(configRef));
 
+    const featuresDirty = configRef !== null && featuresDraft !== null
+        && JSON.stringify(featuresDraft) !== JSON.stringify(featuresFromConfig(configRef));
     const locationDirty = configRef !== null && (
         (locationDraft.latitude  ?? '') !== (configRef.location?.latitude  != null ? String(configRef.location.latitude)  : '') ||
         (locationDraft.longitude ?? '') !== (configRef.location?.longitude != null ? String(configRef.location.longitude) : '') ||
@@ -564,7 +575,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
     const anyDirty = dbDirty || emailDirty || ttsDirty || audioDirty
         || networkDirty || inviteDirty
-        || locationDirty || advancedDirty;
+        || locationDirty || advancedDirty || featuresDirty;
     // Unsaved-changes guard. Gated on `active`, not just `open`: the Matter/
     // YoLink sub-pages push on top, and this page must release the shared guard
     // while they're up — the hook takes `active` for exactly that.
@@ -872,6 +883,15 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
             setNetworkRestarting(true);
         } catch (e) { setNetworkError(e.message || t('common.save_failed')); }
         finally { setNetworkSaving(false); }
+    }
+
+    async function saveFeatures() {
+        setFeaturesSaving(true); setFeaturesError('');
+        try {
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { features: featuresDraft } });
+            setConfigRef(prev => ({ ...prev, features: { ...featuresDraft } }));
+        } catch (e) { setFeaturesError(e.message || t('common.save_failed')); }
+        finally { setFeaturesSaving(false); }
     }
 
     async function saveInvite() {
@@ -1903,6 +1923,27 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <SaveRow dirty={inviteDirty} saving={inviteSaving} onSave={saveInvite} />
                     </div>
                 </CollapseCard>
+
+                {/* ── Features ─────────────────────────────────────────────── */}
+                {/* The advanced editor features, off on a fresh install so a new
+                    user is not offered them. A switch hides the OFFER only —
+                    anything already built with it still shows and still runs. */}
+                {featuresDraft && (
+                <CollapseCard title={t('serverconfig.features')} persistKey="serverconfig.features">
+                    <div className="drawer-item font-md dim">
+                        {t('serverconfig.features_hint')}
+                    </div>
+                    {FEATURES.map(k => (
+                        <ToggleRow key={k} labelKey={`serverconfig.feature_${k}`} descKey={`serverconfig.help_feature_${k}`}
+                            checked={featuresDraft[k]}
+                            onChange={e => setFeaturesDraft(p => ({ ...p, [k]: e.target.checked }))} />
+                    ))}
+                    <div className="py-md px-lg">
+                        <SectionError msg={featuresError} />
+                        <SaveRow dirty={featuresDirty} saving={featuresSaving} onSave={saveFeatures} />
+                    </div>
+                </CollapseCard>
+                )}
 
                 {/* ── Advanced ─────────────────────────────────────────────── */}
                 {advancedDraft && (

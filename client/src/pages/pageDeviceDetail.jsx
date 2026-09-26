@@ -10,6 +10,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import { useUser }                     from '../context/UserContext.js';
+import { useFeature }                  from '../hooks/useFeature.js';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import { useSubscribeClusterState }    from '../context/ClusterStateContext.js';
 import { useSeverity }                 from '../context/SeverityContext.jsx';
@@ -161,6 +162,8 @@ export default function ServiceDetailPage({
     showToast,
 }) {
     const { user, settings } = useUser();
+    const offersOverride  = useFeature('user_override');
+    const offersInterlock = useFeature('interlocks');
     const { t } = useT();
     const { forDevice } = useSeverity();
 
@@ -1488,9 +1491,9 @@ export default function ServiceDetailPage({
                             help={
                                 <HelpButton title={t('help.settings.title')}>
                                     <HelpBody lead={t('help.settings.lead')}>
-                                        <HelpItem term={t('detail.user_override')}       desc={t('help.settings.override')} />
-                                        <HelpItem term={t('detail.hold_indicator')}     desc={t('help.settings.indicator')} />
-                                        <HelpItem term={t('behaviors.interlocks')}      desc={t('help.interlock.lead')} />
+                                        {offersOverride && <HelpItem term={t('detail.user_override')}       desc={t('help.settings.override')} />}
+                                        {offersOverride && <HelpItem term={t('detail.hold_indicator')}     desc={t('help.settings.indicator')} />}
+                                        {offersInterlock && <HelpItem term={t('behaviors.interlocks')}      desc={t('help.interlock.lead')} />}
                                         <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
                                         <HelpItem term={t('detail.when_offline')}       desc={t('help.settings.offline')} />
                                         <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />

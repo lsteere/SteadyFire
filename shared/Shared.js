@@ -314,6 +314,26 @@ export const DISCLAIMER_VERSION = '1';
 // offline, and a missing value must not read as "delete instantly".
 export const SWIPE_CANCEL_SECONDS_DEFAULT = 3;
 
+// The advanced editor features a house can switch off (config.features, Server
+// Config > Features), so a new user is not offered what they do not need yet.
+// ★ A switch hides the OFFER only. A record already using the feature still
+// shows it, still runs it, and can still edit or delete it — hiding it would
+// silently change what the house does (an interlock is fail-closed safety).
+// Client-only: the server accepts and runs everything regardless.
+// Order is the Features card's order: routine, then watch, then service.
+export const FEATURES = [
+    'run_routine', 'routine_conditions', 'routine_parameters',
+    'watch_each',
+    'user_override', 'interlocks',
+];
+
+// ⚠ ABSENT reads as ON: an install that predates the switch already uses these,
+// and must not wake up with them hidden. A fresh install's config.example.json
+// writes them all false.
+export function featureOn(features, key) {
+    return features?.[key] !== false;
+}
+
 // ========================================================================
 // EVENTS (Server → all Clients)
 // ========================================================================

@@ -81,6 +81,7 @@ import { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError
          scheduleDoRowSig } from '../parts/scheduleDoRow.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }            from '../context/I18nContext.jsx';
+import { useFeature }      from '../hooks/useFeature.js';
 import { useLabel }        from '../context/LabelContext.jsx';
 import { useSeverity }     from '../context/SeverityContext.jsx';
 
@@ -257,6 +258,12 @@ export default function WatchEditPage({
     const [closingSourceIndex,     setClosingSourceIndex]     = useState(null);
 
     const [sourceLogic, setSourceLogic] = useState(watch.source_logic ?? 'or');
+    // The Each tab is the Watch: Each switch's to offer — unless this watch was
+    // saved as Each, which keeps it (see FEATURES). The SAVED kind, not the
+    // current tab, so stepping off Each can still step back.
+    const [savedLogic,  setSavedLogic]  = useState(watch.source_logic ?? 'or');
+    const offersEach = useFeature('watch_each') || savedLogic === 'each';
+    const logicTabs  = SOURCE_LOGIC_TABS.filter(logic => logic !== 'each' || offersEach);
 
     // ANY / ALL: one Run, shown once below the Whens and held identically on
     // every source. EACH: every When shows and edits its own.
@@ -468,6 +475,7 @@ export default function WatchEditPage({
                     setEditSources(sortedSources);
                     setScheduleDoRows(rows);
                     setSourceLogic(full.source_logic ?? 'or');
+                    setSavedLogic(full.source_logic ?? 'or');
 
                     loadedSig.current = sigOf({
                         name: full.name || '', description: full.description ?? AUTO_NAME_PREFIX,
@@ -1691,7 +1699,7 @@ export default function WatchEditPage({
                             The ⓘ sits beside the tabs it explains. */}
                         <div className="row">
                             <div className="tab-bar" role="tablist">
-                                {SOURCE_LOGIC_TABS.map(logic => (
+                                {logicTabs.map(logic => (
                                     <button key={logic} role="tab" aria-selected={sourceLogic === logic}
                                         className={`tab ${sourceLogic === logic ? 'tab-active' : ''}`}
                                         disabled={!!sourceForm || (logic !== 'each' && leaveEachLocked) || (logic === 'each' && eachBlocked)}
@@ -1702,7 +1710,7 @@ export default function WatchEditPage({
                             </div>
                             <HelpButton title={t('help.watch_logic.title')}>
                                 <HelpBody lead={t('help.watch_logic.lead')}>
-                                    {SOURCE_LOGIC_TABS.map(logic => (
+                                    {logicTabs.map(logic => (
                                         <HelpItem key={logic} term={t(`watchedit.logic_${logic}`)}
                                             desc={t(`help.watch_logic.${logic}`)} />
                                     ))}
@@ -1712,7 +1720,7 @@ export default function WatchEditPage({
                         <p className="font-sm dim mt-xs">
                             {t(leaveEachLocked ? 'watchedit.logic_each_locked' : `watchedit.logic_${sourceLogic}_hint`)}
                         </p>
-                        {eachBlocked && <p className="font-sm dim">{t('watchedit.logic_each_blocked')}</p>}
+                        {eachBlocked && offersEach && <p className="font-sm dim">{t('watchedit.logic_each_blocked')}</p>}
                         <div className="section-header">
                             <div className="name font-lg dim">
                                 {t('watchedit.when')}

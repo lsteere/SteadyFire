@@ -23,6 +23,7 @@
 
 import { useT }      from '../context/I18nContext.jsx';
 import { PARAM_MARK } from '../../../shared/RoutineParam.js';
+import { useFeature } from '../hooks/useFeature.js';
 
 /**
  * It owns the WHOLE field, not just the mark, because the mark governs the
@@ -49,13 +50,17 @@ import { PARAM_MARK } from '../../../shared/RoutineParam.js';
  */
 export default function AskMark({ label, under, asking, disabled = false, offered = true, onToggle, children }) {
     const { t } = useT();
+    // ★ Every "?" in the app is offered here, so this is the one place the
+    // Routine Parameters switch is read. A mark already set stays on offer, or
+    // it could not be taken off again.
+    const featureOffered = useFeature('routine_parameters');
 
     const title = label ? <label className="dim">{label}</label> : null;
 
     // Not askable: the field is still a titled field, it just has no mark in
     // front of it. The title has to be printed here either way — the input no
     // longer carries one.
-    if (!offered) return <div className="field mb-xs">{title}{children}{under}</div>;
+    if (!offered || (!featureOffered && !asking)) return <div className="field mb-xs">{title}{children}{under}</div>;
 
     // The sentence the checkbox used to carry stays as the accessible name: a
     // bare "?" button is meaningless to a screen reader, and the tooltip is

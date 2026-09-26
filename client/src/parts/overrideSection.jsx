@@ -58,6 +58,7 @@ import { ForwardIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useUser }  from '../context/UserContext.js';
+import { useFeature } from '../hooks/useFeature.js';
 
 // User-override presets carried on user_override_seconds. null = use global
 // default, 0 = off, -1 = toggle (indefinite latch), > 0 = timer window seconds.
@@ -191,12 +192,18 @@ export default function OverrideSection({ service, device_cid, devices, send, ti
     // enforcement is server-side either way.
     const typeAllows = service?.is_overridable !== false;
 
+    // The feature switch hides the setting only where nothing uses it: a service
+    // with its own mode or indicator, or one the house default already holds,
+    // keeps its rows (see FEATURES).
+    const offered = useFeature('user_override')
+        || overrideSecs !== null || !!service?.override_engages_hold || !!indicatorCid;
+
     if (!onOffCid) return null;
     // ★ AN ENGAGED HOLD ALWAYS SHOWS, whatever the type or the permission says.
     // These rows carry the Release that ends it, and a hold you cannot see is a
     // hold you cannot clear. Migration 2032 releases any latch stranded by the
     // flag flip, so this is the belt to that migration's braces.
-    if (!isHeld && (!canConfigure || !typeAllows)) return null;
+    if (!isHeld && (!canConfigure || !typeAllows || !offered)) return null;
 
     return (
         <>
@@ -230,7 +237,7 @@ export default function OverrideSection({ service, device_cid, devices, send, ti
             </div>
         )}
 
-        {canConfigure && (
+        {canConfigure && offered && (
             <>
             {isHeld && <div className="drawer-divider" />}
             {/* What a manual change does. The row is NAMED for the setting —

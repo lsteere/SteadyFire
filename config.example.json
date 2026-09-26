@@ -44,6 +44,15 @@
     "user_override_default_seconds": 0,
     "swipe_cancel_seconds": 3,
 
+    "features": {
+        "run_routine":        false,
+        "routine_conditions": false,
+        "routine_parameters": false,
+        "watch_each":         false,
+        "user_override":      false,
+        "interlocks":         false
+    },
+
     "location": {
         "latitude": null,
         "longitude": null,
