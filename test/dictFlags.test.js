@@ -18,8 +18,8 @@
 // reseeded as one. That would have started attributing routine-driven changes
 // to a person, corrupting the override machinery and the event history.
 //
-// Every boolean flag column in the two dict tables must have an entry in
-// command/Catalog.js `_ATTR_FLAG_MEANING` / `_CMD_FLAG_MEANING` stating the
+// Every boolean flag column in the three dict tables must have an entry in
+// command/Catalog.js `_ATTR_` / `_CMD_` / `_EVENT_FLAG_MEANING` stating the
 // question it answers — the one place a flag's meaning is written down. A new
 // flag cannot be added meaning-less.
 // ============================================================================
@@ -30,7 +30,7 @@ import fs     from 'node:fs';
 import path   from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { _ATTR_FLAG_MEANING, _CMD_FLAG_MEANING }
+import { _ATTR_FLAG_MEANING, _CMD_FLAG_MEANING, _EVENT_FLAG_MEANING }
     from '../server/classes/client/command/Catalog.js';
 
 const ROOT       = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -39,6 +39,12 @@ const MIGRATIONS = path.join(ROOT, 'server', 'data', 'migrations');
 const TABLES = {
     attribute_dict:      _ATTR_FLAG_MEANING,
     cluster_command_dict: _CMD_FLAG_MEANING,
+    cluster_event_dict:   _EVENT_FLAG_MEANING,
+};
+const REGISTRY = {
+    attribute_dict:       '_ATTR_FLAG_MEANING',
+    cluster_command_dict: '_CMD_FLAG_MEANING',
+    cluster_event_dict:   '_EVENT_FLAG_MEANING',
 };
 
 // ── schema ──────────────────────────────────────────────────────────────────
@@ -79,7 +85,7 @@ for (const [table, meaning] of Object.entries(TABLES)) {
 
         for (const col of columns) {
             assert.ok(meaning[col],
-                `${table}.${col} has no entry in ${table === 'attribute_dict' ? '_ATTR' : '_CMD'}_FLAG_MEANING.\n` +
+                `${table}.${col} has no entry in ${REGISTRY[table]}.\n` +
                 `A flag column must state the question it answers. See the header of Catalog.js —\n` +
                 `and before reusing an existing flag instead: would you ever want a row where the\n` +
                 `old answer and the new answer differ? If yes, it is a different field.`);
@@ -89,7 +95,7 @@ for (const [table, meaning] of Object.entries(TABLES)) {
 
         for (const col of Object.keys(meaning)) {
             assert.ok(columns.has(col),
-                `${table === 'attribute_dict' ? '_ATTR' : '_CMD'}_FLAG_MEANING names "${col}", ` +
+                `${REGISTRY[table]} names "${col}", ` +
                 `which is not a flag column of ${table} — renamed or dropped?`);
         }
     });

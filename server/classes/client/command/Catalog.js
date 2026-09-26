@@ -9,7 +9,7 @@ import { log } from '../../../../shared/Utils.js';
 // CATALOG HANDLERS — Device Catalog editor (dev tools)
 // ============================================================================
 // catalog.get returns the editable slices of the runtime dictionary tables
-// (endpoint_type_dict + attribute_dict + cluster_command_dict) plus the
+// (endpoint_type_dict + attribute_dict + cluster_command_dict + cluster_event_dict) plus the
 // structure the client needs to present them device-type-first (which clusters
 // a type carries, cluster names, and how many types share each cluster — the
 // attribute-edit blast radius).
@@ -36,7 +36,8 @@ import { log } from '../../../../shared/Utils.js';
 // ============================================================================
 // DICT FLAG MEANINGS — ★★ THE ONE PLACE A FLAG COLUMN'S MEANING IS WRITTEN
 // ============================================================================
-// Every boolean column on attribute_dict and cluster_command_dict, with THE
+// Every boolean column on attribute_dict, cluster_command_dict and
+// cluster_event_dict, with THE
 // QUESTION IT ANSWERS. dictFlags.test.js asserts this covers the schema, so a new flag column cannot be added without stating its meaning.
 //
 // ★ WHY THIS EXISTS. The schema is an immutable migration stream, so a column
@@ -173,14 +174,40 @@ const _CMD_FLAG_MEANING = Object.freeze({
     },
 });
 
+const _EVENT_FLAG_MEANING = Object.freeze({
+    suppress_watch: {
+        editable: true,
+        means:    'Do NOT offer this cluster EVENT as a WATCH SOURCE (migration '
+                + '3010). The same question the attribute column answers, asked '
+                + 'of the other thing a device reports — so a bridged device\'s '
+                + 'BridgedDeviceBasicInformation StartUp/Leave stop being offered.',
+    },
+    log_changes: {
+        editable: true,
+        means:    'Write each occurrence of this event to the event_log audit '
+                + 'trail (migration 2054). Same meaning as the attribute column.',
+    },
+    is_optional: {
+        editable: false,
+        means:    'PROTOCOL FACT: the spec makes this event optional for the '
+                + 'cluster, so a device that never sends it is not at fault.',
+    },
+    is_provisional: {
+        editable: false,
+        means:    'PROTOCOL FACT: the spec marks this event provisional — not '
+                + 'ratified.',
+    },
+});
+
 // The flag columns this editor owns, derived from the registry above so the
 // meanings and the editable set can never drift apart.
 const _editable = (meaning) => Object.keys(meaning).filter(f => meaning[f].editable);
 
 const _ATTR_FLAGS = _editable(_ATTR_FLAG_MEANING);
 const _CMD_FLAGS  = _editable(_CMD_FLAG_MEANING);
+const _EVENT_FLAGS = _editable(_EVENT_FLAG_MEANING);
 
-export { _ATTR_FLAG_MEANING, _CMD_FLAG_MEANING };
+export { _ATTR_FLAG_MEANING, _CMD_FLAG_MEANING, _EVENT_FLAG_MEANING };
 
 // service_image is a bare image-name token (resolved to <name>-hot/cold.svg on
 // the client). Guard against anything that isn't a plain token, or null/'' to clear.
@@ -246,6 +273,10 @@ export function catalogHandlers(app) {
                FROM cluster_command_dict
               WHERE direction = 'client' AND is_provisional = 0
               ORDER BY protocol, cluster_id, command_id`);
+        const events = await app.Database.all(
+            `SELECT protocol, cluster_id, event_id, name,
+                    ${_EVENT_FLAGS.join(', ')}
+               FROM cluster_event_dict ORDER BY protocol, cluster_id, event_id`);
         const cluster_names = await app.Database.all(
             `SELECT protocol, cluster_id, name, is_common
                FROM cluster_dict ORDER BY protocol, cluster_id`);
@@ -257,7 +288,7 @@ export function catalogHandlers(app) {
         // Polarity comes from the in-memory dicts, not a query — the merge of
         // generic and override rows only exists there.
         const hot_states = endpoint_types.map(hotStateOf).filter(Boolean);
-        return { endpoint_types, type_clusters, attributes, commands, cluster_names,
+        return { endpoint_types, type_clusters, attributes, commands, events, cluster_names,
                  cluster_type_counts, hot_states };
     }
 
@@ -272,16 +303,18 @@ export function catalogHandlers(app) {
             const { endpoint_types, attributes } = params;
             const hot_states = params.hot_states ?? [];
             const commands   = params.commands ?? [];
+            const events     = params.events ?? [];
             const fail  = (msg) => { throw new CommandError(ERRORS.INVALID_REQUEST, msg); };
             const b01   = (v) => (v ? 1 : 0);
 
-            if (![endpoint_types, attributes, hot_states, commands].every(Array.isArray)) {
-                fail('endpoint_types, attributes, hot_states and commands must be arrays');
+            if (![endpoint_types, attributes, hot_states, commands, events].every(Array.isArray)) {
+                fail('endpoint_types, attributes, hot_states, commands and events must be arrays');
             }
 
             const ETD  = app.Dictionaries?.ENDPOINT_TYPE_DICT ?? {};
             const ATTR = app.Dictionaries?.ATTRIBUTE_DICT ?? {};
             const CMD  = app.Dictionaries?.CLUSTER_COMMAND_DICT ?? {};
+            const EVT  = app.Dictionaries?.CLUSTER_EVENT_DICT ?? {};
 
             // ── Shape / existence validation (against the in-memory dicts) ────
             for (const et of endpoint_types) {
@@ -316,6 +349,11 @@ export function catalogHandlers(app) {
             for (const c of commands) {
                 if (!CMD?.[c?.protocol]?.[c?.cluster_id]?.[c?.command_id]) {
                     fail(`Unknown command ${c?.protocol}/${c?.cluster_id}/${c?.command_id}`);
+                }
+            }
+            for (const e of events) {
+                if (!EVT?.[e?.protocol]?.[e?.cluster_id]?.[e?.event_id]) {
+                    fail(`Unknown event ${e?.protocol}/${e?.cluster_id}/${e?.event_id}`);
                 }
             }
             // Polarity: the target must be a real type (never endpoint_type_id 0
@@ -377,6 +415,14 @@ export function catalogHandlers(app) {
                             AND direction = 'client'`,
                         [..._CMD_FLAGS.map(f => b01(c[f])),
                          c.protocol, c.cluster_id, c.command_id]);
+                }
+                for (const e of events) {
+                    const set = _EVENT_FLAGS.map(f => `${f} = ?`).join(', ');
+                    await tx.run(
+                        `UPDATE cluster_event_dict SET ${set}
+                          WHERE protocol = ? AND cluster_id = ? AND event_id = ?`,
+                        [..._EVENT_FLAGS.map(f => b01(e[f])),
+                         e.protocol, e.cluster_id, e.event_id]);
                 }
                 // ── Hot polarity — rewrite this type's override rows ──────────
                 // Replace rather than UPDATE: the type may have no override rows
@@ -446,6 +492,12 @@ export function catalogHandlers(app) {
                 await app.Dictionaries.loadDictionary('cluster_command_dict',
                     ['protocol', 'cluster_id', 'command_id']);
             }
+            // The watch picker and Event.js's log_changes check both read
+            // CLUSTER_EVENT_DICT per call, so the reload is the whole change.
+            if (events.length) {
+                await app.Dictionaries.loadDictionary('cluster_event_dict',
+                    ['protocol', 'cluster_id', 'event_id']);
+            }
             // Its own loader — the generic/override split and the merge cache
             // are built there, not by the generic loadDictionary path.
             if (hot_states.length) {
@@ -459,7 +511,8 @@ export function catalogHandlers(app) {
             log(app, 'INFO', 'Catalog',
                 `Device catalog updated by ${user.email || user.user_id}`,
                 { endpoint_types: endpoint_types.length, attributes: attributes.length,
-                  commands: commands.length, hot_states: hot_states.length });
+                  commands: commands.length, events: events.length,
+                  hot_states: hot_states.length });
 
             return await readCatalog();
         },

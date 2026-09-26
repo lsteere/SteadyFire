@@ -655,7 +655,9 @@ export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
 
         for (const event_id of Object.keys(catalog).sort((a, b) => a - b)) {
             const Event_ = catalog[event_id];
-            if (!Event_?.name) continue;
+            // Filters what may be ADDED only. A watch already aimed at a
+            // suppressed event still resolves its name (resolveSourceDisplayValue).
+            if (!Event_?.name || Event_.suppress_watch) continue;
 
             const fields = Object.keys(fieldDict[event_id] ?? {})
                 .sort((a, b) => a - b)

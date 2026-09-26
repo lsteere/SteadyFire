@@ -1297,6 +1297,7 @@
   "devicecatalog.identity_attribute_id": "Identity / image attribute",
   "devicecatalog.attributes": "Attributes & Commands",
   "devicecatalog.commands": "Commands",
+  "devicecatalog.events": "Events",
   "devicecatalog.common_clusters": "Common Clusters",
   "devicecatalog.common_clusters_hint": "Clusters shared by many device types. Flags edited here apply everywhere the cluster is used.",
   "devicecatalog.see_common_clusters": "Shared attributes for this type are edited in the Common Clusters card at the top.",
