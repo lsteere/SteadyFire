@@ -22,8 +22,10 @@
 // the watch's KIND and decides the layout (source_logic 'or' / 'and' / 'each'):
 //   ANY, ALL — the original watch: conditions, then ONE Run below them.
 //   EACH     — When → Run pairs (a fob's eight presses, a switch's On and Off):
-//              every When has its own Run nested under it, and "Choose
-//              several…" adds a batch of them.
+//              every When has its own Run nested under it. Adding one is a
+//              device pick that opens the multi-select straight away (one
+//              When per tick, each given its Run afterwards). Anything the
+//              sheet can't list (a threshold, a hold) is set by editing a When.
 // Storage is the same for all three (migration 3009): every source carries its
 // own `run`, and ANY/ALL keep their one Run as identical copies on each. Mixing
 // the two — some Whens sharing, some not — is deliberately not offered.
@@ -50,7 +52,7 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
-import { parseId, baseCid, splitAttrSuffix } from '../../../shared/cid.js';
+import { parseId, baseCid, splitAttrSuffix, subjectCidOf, subjectsOf } from '../../../shared/cid.js';
 import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine,
          quickCommandRows } from '../utils/behavior.js';
 import { qualifyLabel, serviceRows, comparisonWords } from '../utils/labels.js';
@@ -253,7 +255,6 @@ export default function WatchEditPage({
     );
     const [sourceForm,             setSourceForm]             = useState(null);
     const [closingSourceIndex,     setClosingSourceIndex]     = useState(null);
-    const [pendingSourceDeleteIdx, setPendingSourceDeleteIdx] = useState(null);
 
     const [sourceLogic, setSourceLogic] = useState(watch.source_logic ?? 'or');
 
@@ -416,6 +417,9 @@ export default function WatchEditPage({
     // Done (one new When each) and discarded on Cancel.
     const [bulkSheetOpen, setBulkSheetOpen] = useState(false);
     const [pendingBulk,   setPendingBulk]   = useState([]);
+    // Armed by a device pick while adding under EACH; the sheet opens once that
+    // device's attributes have loaded (see the effect beside bulkOptions).
+    const [bulkAutoOpen,  setBulkAutoOpen]  = useState(false);
 
     // ── Dirty tracking ────────────────────────────────────────────────────────
     // loadedSig is the baseline captured after the initial load; `loaded` gates
@@ -673,7 +677,18 @@ export default function WatchEditPage({
         // conditions start blank so a watch can span multiple devices. The
         // "add to existing" entry (forceSeed) seeds the preset device even though
         // the watch already has sources — that's the whole point of the gesture.
-        if (sourceLocked && (forceSeed || editSources.length === 0)) await seedPresetSource();
+        // EACH with its device already chosen: that device, not the preset —
+        // and straight to its values when it has only one service to pick.
+        const subject = sharedRun ? null : [...subjectsOf(editSources)][0];
+        if (subject) {
+            const only = sourceOptions.filter(o => subjectCidOf(o.value) === subject);
+            if (only.length === 1) { setBulkAutoOpen(true); await onSourceChange(only[0].value); }
+            return;
+        }
+        if (sourceLocked && (forceSeed || editSources.length === 0)) {
+            if (!sharedRun) setBulkAutoOpen(true);
+            await seedPresetSource();
+        }
     }
 
     async function openEditSourceForm(index) {
@@ -830,6 +845,7 @@ export default function WatchEditPage({
     }
 
     function cancelSourceForm() {
+        setBulkAutoOpen(false);
         if (sourceForm?.mode === 'edit') {
             setClosingSourceIndex(sourceForm.index);
         } else {
@@ -838,9 +854,11 @@ export default function WatchEditPage({
         resetPickers();
     }
 
-    function deleteSource(index) {
-        setEditSources(editSources.filter((_, i) => i !== index));
-        setPendingSourceDeleteIdx(null);
+    // Swipe-delete, under the same UndoBar as the mode and Allow rows. By KEY
+    // and against the latest list: the commit fires from a timer after the
+    // cancel window, when indexes (and this render's list) may be stale.
+    function deleteSource(key) {
+        setEditSources(prev => prev.filter(s => s._key !== key));
     }
 
     // Hold (disable) / resume (enable) a condition — buffered like every other
@@ -1001,8 +1019,24 @@ export default function WatchEditPage({
         ...watchServices,
     ].sort(byDeviceName).map(deviceOrGroupOption);
 
+    // ★ EACH is ONE device (shared/cid.js subjectsOf; the server refuses the
+    // rest). The OTHER Whens fix it — the one open in the form doesn't count,
+    // so a lone When can still move. The picker then offers only that device's
+    // services, and nothing at all when there is only one.
+    const lockedSubject = (() => {
+        if (sharedRun || !sourceForm) return null;
+        const others = editSources.filter((_, i) => !(sourceForm.mode === 'edit' && i === sourceForm.index));
+        return [...subjectsOf(others)][0] ?? null;
+    })();
+    const pickerOptions = lockedSubject
+        ? sourceOptions.filter(o => subjectCidOf(o.value) === lockedSubject) : sourceOptions;
+    const subjectFixed  = !!lockedSubject && pickerOptions.length <= 1;
+    // Into EACH only while the Whens are about one device.
+    const eachBlocked   = sourceLogic !== 'each' && subjectsOf(editSources).size > 1;
+
     async function onSourceChange(value) {
         if (!value) return;
+        if (!sharedRun && sourceForm?.mode === 'add') setBulkAutoOpen(true);
         const group = (groups || []).find(g => g.cluster_group_cid === value);
         if (group) {
             setPickerNodeCid('');
@@ -1101,6 +1135,22 @@ export default function WatchEditPage({
         setPendingBulk([]);
         setBulkSheetOpen(true);
     }
+
+    // ★ Adding under EACH, the form is ONLY the device picker: the pick opens
+    // the sheet above, and each ticked When gets its Run on its own row. A
+    // threshold or a hold is set by editing a When afterwards. The single form
+    // (attribute, value, hold, Run) comes back only when the device offers
+    // nothing the sheet can list (numeric-only) — otherwise a dead end.
+    const pickedSubject  = sourceType === 'group' ? !!pickerGroupCid : !!pickerEpCid;
+    const subjectLoading = sourceType === 'group' ? groupAttrsLoading : attrsLoading;
+    const bulkOnlyForm   = !sharedRun && sourceForm?.mode === 'add'
+        && !(pickedSubject && !subjectLoading && bulkOptions.length === 0);
+
+    useEffect(() => {
+        if (!bulkAutoOpen || !pickedSubject || subjectLoading) return;
+        setBulkAutoOpen(false);
+        if (bulkOptions.length > 0) openBulkSheet();
+    }, [bulkAutoOpen, pickedSubject, subjectLoading, bulkOptions.length]);
 
     // Done: one new When per tick, in the sheet's order, each firing the
     // moment it happens. Under ANY each starts with nothing to run — the point
@@ -1329,7 +1379,7 @@ export default function WatchEditPage({
                     can mix conditions across devices. */}
                 <div className="field">
                     <label className="dim">{t('common.device_or_group')}</label>
-                    <button className="sheet-trigger" onClick={() => setDeviceSheetOpen(true)}>
+                    <button className="sheet-trigger" disabled={subjectFixed} onClick={() => setDeviceSheetOpen(true)}>
                         {sourceType === 'group'
                             ? <ServiceOptionLabel image_key={groupImageByCid.get(pickerGroupCid)} isGroup
                                 label={groups.find(g => g.cluster_group_cid === pickerGroupCid)?.name ?? pickerGroupCid} />
@@ -1344,7 +1394,7 @@ export default function WatchEditPage({
                                         label={pickerEpCid ? fromCid(pickerEpCid, { fullPath: true }).qualified : pickerNodeCid} />;
                                 })()
                                 : <span className="sheet-trigger-placeholder">{t('common.select_device_group')}</span>}
-                        <span className="sheet-trigger-arrow">▾</span>
+                        {!subjectFixed && <span className="sheet-trigger-arrow">▾</span>}
                     </button>
                 </div>
 
@@ -1356,7 +1406,7 @@ export default function WatchEditPage({
                         {t('watchedit.choose_several')}</button>
                 )}
 
-                {sourceType === 'group' && (
+                {!bulkOnlyForm && sourceType === 'group' && (
                     <>
                         {groupAttrsLoading && <span className="status-loading">{t('common.loading')}</span>}
 
@@ -1412,7 +1462,7 @@ export default function WatchEditPage({
                     </>
                 )}
 
-                {sourceType === 'cluster' && pickerNodeCid && (
+                {!bulkOnlyForm && sourceType === 'cluster' && pickerNodeCid && (
                     <>
                     {attrsLoading && <span className="status-loading">{t('watchedit.loading_attrs')}</span>}
 
@@ -1486,7 +1536,7 @@ export default function WatchEditPage({
 
                 {/* Per-source fire mode: fires the moment it changes, or after it
                     has stayed this way for a duration (hold). */}
-                {pickerAttrCid && !selectedEvent && condValueChosen && (
+                {!bulkOnlyForm && pickerAttrCid && !selectedEvent && condValueChosen && (
                     <div className="field">
                         <label className="dim">{t('watchedit.when_happens')}</label>
                         <button className="sheet-trigger" onClick={() => setFireModeSheetOpen(true)}>
@@ -1520,8 +1570,9 @@ export default function WatchEditPage({
 
                 {/* This When's own Run. Under ANY/ALL there is one Run for
                     every When, edited once below the list instead — except for
-                    the first When, which has to bring it. */}
-                {formOwnsRun && (
+                    the first When, which has to bring it. Never before a device
+                    is picked: there is nothing yet for it to answer. */}
+                {formOwnsRun && pickedSubject && !bulkOnlyForm && (
                     <RoutineList
                         routines={routines}
                         linked={pickerRun}
@@ -1546,7 +1597,9 @@ export default function WatchEditPage({
                             onClick={() => detachSource(sourceForm.index)}>{t('watchedit.detach_group')}</button>
                     )}
                     <button className="btn btn-icon" title={t('common.cancel')} onClick={cancelSourceForm}><CancelIcon /></button>
-                    <button className="btn btn-icon" title={t('common.save')} onClick={saveSourceForm} disabled={!canSaveSource}><SaveIcon /></button>
+                    {!bulkOnlyForm && (
+                        <button className="btn btn-icon" title={t('common.save')} onClick={saveSourceForm} disabled={!canSaveSource}><SaveIcon /></button>
+                    )}
                 </div>
             </div>
         );
@@ -1641,7 +1694,7 @@ export default function WatchEditPage({
                                 {SOURCE_LOGIC_TABS.map(logic => (
                                     <button key={logic} role="tab" aria-selected={sourceLogic === logic}
                                         className={`tab ${sourceLogic === logic ? 'tab-active' : ''}`}
-                                        disabled={!!sourceForm || (logic !== 'each' && leaveEachLocked)}
+                                        disabled={!!sourceForm || (logic !== 'each' && leaveEachLocked) || (logic === 'each' && eachBlocked)}
                                         onClick={() => chooseSourceLogic(logic)}>
                                         {t(`watchedit.logic_${logic}`)}
                                     </button>
@@ -1659,6 +1712,7 @@ export default function WatchEditPage({
                         <p className="font-sm dim mt-xs">
                             {t(leaveEachLocked ? 'watchedit.logic_each_locked' : `watchedit.logic_${sourceLogic}_hint`)}
                         </p>
+                        {eachBlocked && <p className="font-sm dim">{t('watchedit.logic_each_blocked')}</p>}
                         <div className="section-header">
                             <div className="name font-lg dim">
                                 {t('watchedit.when')}
@@ -1690,8 +1744,7 @@ export default function WatchEditPage({
                                     <div data-source-row={index} style={{ ...getSourceRowStyle(index), ...(srcBroken ? { background: 'var(--attention-wash)', borderRadius: 'var(--radius-sm)' } : {}) }}>
                                         <SwipeRow className="item-row"
                                             disabled={!!sourceForm}
-                                            onDelete={() => setPendingSourceDeleteIdx(index)}
-                                            undo={false}
+                                            onDelete={() => deleteSource(source._key)}
                                             onDisable={isEnabled(source.enabled) ? () => setSourceEnabled(index, false) : undefined}
                                             onEnable={!isEnabled(source.enabled) ? () => setSourceEnabled(index, true)  : undefined}
                                             open={!isEnabled(source.enabled)}>
@@ -1861,25 +1914,8 @@ export default function WatchEditPage({
             {/* Discard unsaved changes */}
             {dirtyModal}
 
-            {/* Source delete confirmation */}
-            {pendingSourceDeleteIdx != null && (() => {
-                const source = editSources[pendingSourceDeleteIdx];
-                return (
-                    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setPendingSourceDeleteIdx(null)}>
-                        <div className="modal">
-                            <h2 className="font-xl">{t('watchedit.delete_source_title')}</h2>
-                            <p className="mb-lg">{t('watchedit.delete_source_body', { summary: sourceSummary(source) })}</p>
-                            <div className="modal-buttons">
-                                <button className="btn btn-secondary" onClick={() => setPendingSourceDeleteIdx(null)}>{t('common.cancel')}</button>
-                                <button className="btn btn-primary" onClick={() => deleteSource(pendingSourceDeleteIdx)}>{t('common.delete')}</button>
-                            </div>
-                        </div>
-                    </div>
-                );
-            })()}
-
             {/* Bottom sheets */}
-            <BottomSheet open={deviceSheetOpen} title={t('watchedit.sheet_device')} options={sourceOptions}
+            <BottomSheet open={deviceSheetOpen} title={t('watchedit.sheet_device')} options={pickerOptions}
                 value={sourceType === 'group' ? pickerGroupCid : pickerEpCid}
                 onSelect={v => onSourceChange(v)} onClose={() => setDeviceSheetOpen(false)} searchable />
             <BottomSheet open={attrSheetOpen} title={t('watchedit.sheet_attr')}

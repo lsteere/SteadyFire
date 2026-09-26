@@ -281,3 +281,30 @@ export function nodeCidOf(cid) {
     if (!cid || !isProtocolCid(cid)) return null;
     return parseId(cid).node_cid ?? null;
 }
+
+/**
+ * What a watch source is ABOUT: its group (suffix stripped) or, for a protocol
+ * target, its NODE — the user's "device", not the service, because a Matter
+ * multi-button remote puts each button on its own endpoint. Null for anything
+ * else (a schedule source).
+ *
+ * @param {string} cid - a watch source's target_cid
+ * @returns {string|null}
+ */
+export function subjectCidOf(cid) {
+    if (!cid) return null;
+    const bare = baseCid(cid);
+    return isGroupCid(bare) ? bare : nodeCidOf(cid);
+}
+
+/**
+ * The distinct subjects a list of watch sources spans. ★ An EACH watch spans
+ * exactly one — one watch handling every value of one device. The editor and
+ * the server's save refusal both read this, so they cannot disagree.
+ *
+ * @param {Array<{target_cid: string}>} sources
+ * @returns {Set<string>}
+ */
+export function subjectsOf(sources) {
+    return new Set((sources ?? []).map(s => subjectCidOf(s.target_cid)).filter(Boolean));
+}

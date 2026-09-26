@@ -7,7 +7,7 @@ import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, 
          WATCH_ROUTINE_COUNTS_SQL,
 } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { parseId, buildId, ENTITY } from '../../../../shared/cid.js';
+import { parseId, buildId, ENTITY, subjectsOf } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { deriveWatchDangling } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
@@ -377,6 +377,19 @@ export function watchHandlers(app) {
         }
     }
 
+    // ★ EACH is one device's values, each with its own Run — never several
+    // devices. Checked on what the transaction STORED, so a create, a sources
+    // replace and a logic-only switch are all one test; throwing rolls it back.
+    async function refuseEachAcrossDevices(tx, watch_cid) {
+        const watch = await tx.get(`SELECT source_logic FROM watch WHERE watch_cid = ?`, [watch_cid]);
+        if (watch?.source_logic !== 'each') return;
+        const rows = await tx.all(`SELECT target_cid FROM watch_source WHERE watch_cid = ?`, [watch_cid]);
+        if (subjectsOf(rows).size > 1) {
+            throw new CommandError(ERRORS.INVALID_REQUEST,
+                'An Each watch watches one device — these Whens use several.');
+        }
+    }
+
     function refuseWatchLevelRun(params) {
         if (params.actions !== undefined || params.routine_cids !== undefined) {
             throw new CommandError(ERRORS.INVALID_REQUEST,
@@ -585,6 +598,7 @@ export function watchHandlers(app) {
 
                     await writeWatchMods(tx, watch_cid, 'mode',           params.mode_cids,           now);
                     await writeWatchMods(tx, watch_cid, 'schedule_allow', params.schedule_allow_cids, now);
+                    await refuseEachAcrossDevices(tx, watch_cid);
                 });
             } catch (err) {
                 if (err.code === '23505') {
@@ -736,6 +750,7 @@ export function watchHandlers(app) {
                     await insertSources(tx, watch_cid, replaceable, new Date().toISOString(), positions);
                 }
 
+                await refuseEachAcrossDevices(tx, watch_cid);
             });
 
             // Clear any in-progress hold countdowns — config/sources/enabled may
