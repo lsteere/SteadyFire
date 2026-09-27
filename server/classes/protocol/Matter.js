@@ -43,6 +43,7 @@ import { promises as fsp }        from 'fs';
 import path                       from 'path';
 import { ProtocolAdapter }        from './ProtocolAdapter.js';
 import { log }                     from '../../../shared/Utils.js';
+import { COMMISSION_TIMEOUT_MS, ERRORS } from '../../../shared/Shared.js';
 import { buildId, parseId }        from '../../../shared/cid.js';
 import { listAdapters, adapterPresent } from '../Bluetooth.js';
 import { unitProperty, parseEnvironmentFiles, parseMainPid } from '../Systemd.js';
@@ -84,9 +85,15 @@ export class Matter extends ProtocolAdapter {
     // the UI has already called it a failure — which is how a user learns to
     // retry something that was working, and each retry fights the last.
     //
-    // 5 minutes comfortably covers the slowest observed pairing while still
-    // bounding a genuinely hung request.
-    static COMMISSION_TIMEOUT_MS = 300000;
+    // So we wait for matterjs-server's reply rather than guess (an ULTRALOQ
+    // Bolt, a sleepy Thread lock, took ~6.5 minutes on 2026-09-27). The cap
+    // exists because that reply is not guaranteed: matter.js's commissionNode
+    // awaits the new node's `initialized` event, and a node that cannot be
+    // reached after the handshake cycles Reconnecting / WaitingForDeviceDiscovery
+    // with no final failure — so the reply can simply never come. That is how
+    // 2026-09-19's lock sat stored-but-unread until a reboot restarted the
+    // middleware. See shared COMMISSION_TIMEOUT_MS.
+    static COMMISSION_TIMEOUT_MS = COMMISSION_TIMEOUT_MS;
     // Firmware lookups leave the house. Every other command here is a local
     // round-trip to matterjs-server on this Pi, but a firmware check resolves
     // against the Distributed Compliance Ledger over the internet, so it is
@@ -252,11 +259,15 @@ export class Matter extends ProtocolAdapter {
         // Raw matterjs-server node objects never leave this class.
         this._SYNC_CACHE = new Map();  // node_id (number) -> Raw_Node
 
-        // Set while a commissionWithCode() round-trip is in flight. discovery
-        // scans short-circuit on it: a commissionable browse must not run across
-        // an active PASE handshake (harmless over mDNS today, but the guard is
-        // the real safeguard once BLE discovery shares the one radio).
-        this._commissioning = 0;
+        // Commissions in flight, keyed by what identifies the device being paired
+        // (its setup code, or discriminator + PIN) -> the promise every caller for
+        // that device shares. See _commissionOnce. Discovery scans short-circuit
+        // while it is non-empty: a commissionable browse must not run across an
+        // active PASE handshake (harmless over mDNS today, but the guard is the
+        // real safeguard once BLE discovery shares the one radio). A single 0/1
+        // flag used to do this, and the first of two overlapping attempts to
+        // finish cleared it while the other was still pairing.
+        this._COMMISSIONS = new Map();
 
         // Lazy per-run cache of get_vendor_names ({ vendorId: name }). Vendor ids
         // are static, so this is fetched at most once and reused for every scan.
@@ -338,6 +349,16 @@ export class Matter extends ProtocolAdapter {
             this._Ws.on('close', () => {
                 log(this.app, 'WARN', 'Matter.connect', 'Disconnected');
                 this._connected = 0;
+                // A reply can only come over this socket, so nothing still
+                // waiting on it will ever be answered. Only disconnect() used to
+                // settle these; an unexpected drop (the middleware crashing or
+                // restarting) left each to its own timeout — for a commission,
+                // up to COMMISSION_TIMEOUT_MS of waiting on a pairing the restart
+                // had already ended.
+                for (const request of this._pendingRequests.values()) {
+                    request.reject(new Error('Lost the connection to matterjs-server'));
+                }
+                this._pendingRequests.clear();
                 this._scheduleReconnect('connection closed');
             });
         });
@@ -605,7 +626,9 @@ export class Matter extends ProtocolAdapter {
         const promise = new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 this._pendingRequests.delete(messageId);
-                reject(new Error(`Request timeout: ${command}`));
+                const error = new Error(`Request timeout: ${command}`);
+                error.code  = 'REQUEST_TIMEOUT';
+                reject(error);
             }, timeout_ms);
 
             this._pendingRequests.set(messageId, {
@@ -3014,14 +3037,50 @@ export class Matter extends ProtocolAdapter {
     }
 
     async commissionWithCode(setup_code) {
-        log(this.app, 'INFO', 'Matter.commissionWithCode', `Commissioning with code: ${setup_code}`);
-        this._commissioning = 1;
-        try {
-            return await this.sendCommand('commission_with_code', { code: setup_code },
-                { timeout_ms: this.constructor.COMMISSION_TIMEOUT_MS });
-        } finally {
-            this._commissioning = 0;
+        return this._commissionOnce(`code:${setup_code}`, 'Matter.commissionWithCode',
+            `Commissioning with code: ${setup_code}`,
+            () => this.sendCommand('commission_with_code', { code: setup_code },
+                { timeout_ms: this.constructor.COMMISSION_TIMEOUT_MS }));
+    }
+
+    /**
+     * Run one commission per device, however many times it is asked for.
+     *
+     * ★ A SECOND REQUEST JOINS THE FIRST. A phone that reconnects mid-pairing
+     * loses the reply to its request, and a person who sees nothing happen taps
+     * again — on 2026-09-27 four overlapping commissions for one lock were sent
+     * to matterjs-server, each pairing the same device while the others did.
+     * Joining hands every caller the one answer instead.
+     *
+     * ★ matterjs-server's REPLY IS THE ANSWER, and it is waited for. The only
+     * limit is COMMISSION_TIMEOUT_MS, a safety cap for the one way it can fail to
+     * reply at all (see there); reaching it is COMMISSION_UNFINISHED, not a
+     * pairing that was refused.
+     *
+     * @param {string}   key    identifies the device being paired
+     * @param {string}   where  log function name
+     * @param {string}   what   log message for a NEW attempt
+     * @param {Function} run    () => Promise — the actual middleware request
+     * @returns {Promise<object>} the middleware's result
+     */
+    _commissionOnce(key, where, what, run) {
+        const running = this._COMMISSIONS.get(key);
+        if (running) {
+            log(this.app, 'INFO', where, 'Already pairing this device — joining the attempt in progress');
+            return running;
         }
+        log(this.app, 'INFO', where, what);
+        const attempt = run()
+            .catch((error) => {
+                if (error?.code !== 'REQUEST_TIMEOUT') throw error;
+                const unfinished = new Error(
+                    `Pairing did not finish within ${COMMISSION_TIMEOUT_MS / 60000} minutes`);
+                unfinished.code = ERRORS.COMMISSION_UNFINISHED;
+                throw unfinished;
+            })
+            .finally(() => this._COMMISSIONS.delete(key));
+        this._COMMISSIONS.set(key, attempt);
+        return attempt;
     }
 
     /**
@@ -3041,23 +3100,19 @@ export class Matter extends ProtocolAdapter {
      */
     async commissionDiscovered(protocol_ref, { passcode }) {
         const long_discriminator = protocol_ref?.long_discriminator;
-        log(this.app, 'INFO', 'Matter.commissionDiscovered',
-            `Commissioning discovered device (D=${long_discriminator ?? '?'})`);
-        this._commissioning = 1;
-        try {
-            // filter_type 2 = long discriminator (matterjs-server
-            // #handleCommissionOnNetwork). If we somehow lack the discriminator,
-            // omit the filter so the middleware falls back to "any commissionable".
-            const args = { setup_pin_code: passcode };
-            if (Number.isInteger(long_discriminator)) {
-                args.filter_type = 2;
-                args.filter      = long_discriminator;
-            }
-            return await this.sendCommand('commission_on_network', args,
-                { timeout_ms: this.constructor.COMMISSION_TIMEOUT_MS });
-        } finally {
-            this._commissioning = 0;
+        // filter_type 2 = long discriminator (matterjs-server
+        // #handleCommissionOnNetwork). If we somehow lack the discriminator,
+        // omit the filter so the middleware falls back to "any commissionable".
+        const args = { setup_pin_code: passcode };
+        if (Number.isInteger(long_discriminator)) {
+            args.filter_type = 2;
+            args.filter      = long_discriminator;
         }
+        return this._commissionOnce(`disc:${long_discriminator ?? '?'}:${passcode}`,
+            'Matter.commissionDiscovered',
+            `Commissioning discovered device (D=${long_discriminator ?? '?'})`,
+            () => this.sendCommand('commission_on_network', args,
+                { timeout_ms: this.constructor.COMMISSION_TIMEOUT_MS }));
     }
 
     // ========================================================================
@@ -3081,7 +3136,7 @@ export class Matter extends ProtocolAdapter {
      * @returns {Promise<object[]>}
      */
     async discoverCommissionable() {
-        if (!this.isConnected() || this._commissioning) return [];
+        if (!this.isConnected() || this._COMMISSIONS.size > 0) return [];
 
         let Raw_List;
         try {

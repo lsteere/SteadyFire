@@ -321,6 +321,14 @@ export const SWIPE_CANCEL_SECONDS_DEFAULT = 3;
 // config.state_verification_hold_seconds overrides it (Server Config > Advanced).
 export const STATE_VERIFY_HOLD_SECONDS_DEFAULT = 8;
 
+// The safety cap on a pairing. The protocol's own reply is the answer and is
+// waited for — a sleepy Thread lock took ~6.5 min — so this bounds only the case
+// where no reply ever comes (a node paired but never reachable), which then
+// ends as ERRORS.COMMISSION_UNFINISHED rather than hanging. Shared so the client
+// waits LONGER than the server: a client that gives up first reports a failure
+// the server never made — which is what its old blanket 60s timeout did.
+export const COMMISSION_TIMEOUT_MS = 15 * 60_000;
+
 // The advanced editor features a house can switch off (config.features, Server
 // Config > Features), so a new user is not offered what they do not need yet.
 // ★ A switch hides the OFFER only. A record already using the feature still
@@ -736,6 +744,9 @@ export const ERRORS = {
     MATTER_NOT_ENABLED:     'MATTER_NOT_ENABLED',
     MATTER_NOT_CONNECTED:   'MATTER_NOT_CONNECTED',
     COMMISSION_FAILED:      'COMMISSION_FAILED',
+    // Ran past COMMISSION_TIMEOUT_MS without an answer — not refused, and the
+    // device may still turn up (see COMMISSION_TIMEOUT_MS).
+    COMMISSION_UNFINISHED:  'COMMISSION_UNFINISHED',
 
     // Mode / Watch
     MODE_NOT_FOUND:         'MODE_NOT_FOUND',

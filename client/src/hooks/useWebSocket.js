@@ -49,6 +49,16 @@ const FAST_RECONNECT_MS   = 250;   // first reconnect attempts
 const SLOW_RECONNECT_MS   = 1000;  // backoff after repeated failures
 const HEARTBEAT_MS        = 10_000;// active liveness probe while OPEN + tab visible
 const CONNECT_TIMEOUT_MS  = 4000;  // give up on a stalled connect attempt
+const REQUEST_TIMEOUT_MS  = 60_000;// default wait for a command's reply
+
+// A failure THIS SIDE decided — the reply never came, or the socket dropped —
+// as opposed to one the server answered with. The code is what lets a caller
+// tell "I don't know" from "it failed": the command may well have succeeded.
+function clientError(message, code) {
+    const error = new Error(message);
+    error.code  = code;
+    return error;
+}
 
 // If the page was hidden for longer than this, the server's heartbeat has
 // almost certainly killed the socket — skip the probe and just reconnect.
@@ -73,29 +83,31 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
     useEffect(() => { cbRef.current = { onConnected, onDisconnected, onEvent, onStatus, onRefusal }; });
 
     // Dispatch a single request on an open socket. Caller must guarantee OPEN.
-    function dispatch(command, params, resolve, reject) {
+    function dispatch(command, params, resolve, reject, timeout_ms) {
         const id    = String(++msgIdRef.current);
         const timer = setTimeout(() => {
             pendingRef.current.delete(id);
-            reject(new Error('Request timed out'));
-        }, 60_000);
+            reject(clientError('Request timed out', 'CLIENT_TIMEOUT'));
+        }, timeout_ms);
         pendingRef.current.set(id, { resolve, reject, timer });
         wsRef.current.send(JSON.stringify({ id, command, params, token: tokenRef.current }));
     }
 
     // send — public API returned to the caller. If the socket isn't open yet
     // (or is mid-reconnect), the request is queued and flushed on the next open.
-    const send = useCallback((command, params = {}) => {
+    // `timeout_ms` is for the rare command the server itself takes minutes over
+    // (commissioning); everything else keeps the default.
+    const send = useCallback((command, params = {}, { timeout_ms = REQUEST_TIMEOUT_MS } = {}) => {
         return new Promise((resolve, reject) => {
             if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-                dispatch(command, params, resolve, reject);
+                dispatch(command, params, resolve, reject, timeout_ms);
             } else {
-                const entry = { command, params, resolve, reject, timer: null };
+                const entry = { command, params, resolve, reject, timer: null, timeout_ms };
                 entry.timer = setTimeout(() => {
                     const i = queueRef.current.indexOf(entry);
                     if (i >= 0) queueRef.current.splice(i, 1);
-                    reject(new Error('Request timed out'));
-                }, 60_000);
+                    reject(clientError('Request timed out', 'CLIENT_TIMEOUT'));
+                }, timeout_ms);
                 queueRef.current.push(entry);
             }
         });
@@ -165,7 +177,7 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
                 queueRef.current = [];
                 for (const q of queued) {
                     clearTimeout(q.timer);
-                    dispatch(q.command, q.params, q.resolve, q.reject);
+                    dispatch(q.command, q.params, q.resolve, q.reject, q.timeout_ms);
                 }
                 cbRef.current.onConnected?.();
             };
@@ -177,7 +189,7 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
                 // Reject all in-flight requests
                 for (const [, p] of pendingRef.current) {
                     clearTimeout(p.timer);
-                    p.reject(new Error('Connection closed'));
+                    p.reject(clientError('Connection closed', 'CONNECTION_CLOSED'));
                 }
                 pendingRef.current.clear();
                 clearTimeout(probeTimer); probeTimer = null;
@@ -261,7 +273,7 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
             const entry = {
                 resolve: () => { clearTimeout(probeTimer); probeTimer = null; },
                 reject:  () => { clearTimeout(probeTimer); probeTimer = null; },
-                timer:   setTimeout(() => pendingRef.current.delete(id), 60_000),
+                timer:   setTimeout(() => pendingRef.current.delete(id), REQUEST_TIMEOUT_MS),
             };
             pendingRef.current.set(id, entry);
 

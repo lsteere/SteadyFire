@@ -263,7 +263,10 @@ export class ProtocolAdapter {
      *
      * @param {object} protocol_ref  opaque, adapter-defined
      * @param {object} opts          { passcode, ... }
-     * @returns {Promise<object>} commissioning result ({ node_id, ... })
+     * @returns {Promise<object>} commissioning result ({ node_id, ... }). Throws
+     *   ERRORS.COMMISSION_UNFINISHED (not COMMISSION_FAILED) when the pairing ran
+     *   past COMMISSION_TIMEOUT_MS without an answer — it may still arrive later
+     *   as an ordinary node_added.
      */
     async commissionDiscovered(protocol_ref, opts) {
         throw new Error(`${this.constructor.name}.commissionDiscovered() not implemented`);

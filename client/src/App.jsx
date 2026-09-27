@@ -19,7 +19,7 @@
 
 import { useState, useCallback, useEffect, useRef, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
-import { COMMANDS, EVENTS, canRun, DISCLAIMER_VERSION } from '../../shared/Shared.js';
+import { COMMANDS, EVENTS, canRun, DISCLAIMER_VERSION, COMMISSION_TIMEOUT_MS } from '../../shared/Shared.js';
 import { LOST_AS, labelled } from './utils/remapLabels.js';
 import { parseId, ENTITY }  from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
@@ -1229,17 +1229,21 @@ export default function App() {
 
     // ---- Commission --------------------------------------------------------
 
-    async function handleCommission(setupCode) {
-        await send(COMMANDS.MATTER_COMMISSION, { setupCode });
-        // Device list will refresh via the device.added server event
+    // Pairing can take minutes, so the reply is awaited past the server's own
+    // commission cap — a client that gave up first would report a failure
+    // nobody made. The device list refreshes on the server's node event either
+    // way.
+    const COMMISSION_WAIT = { timeout_ms: COMMISSION_TIMEOUT_MS + 30_000 };
+
+    function handleCommission(setupCode) {
+        return send(COMMANDS.MATTER_COMMISSION, { setupCode }, COMMISSION_WAIT);
     }
 
     // Phase 1b: pair a specific discovered device by id. The server resolves the
     // targeting (long discriminator) from its stored protocol_ref — the client
     // only supplies the id and the 8-digit setup PIN.
-    async function handleCommissionTarget(discovery_id, setup_pin_code) {
-        await send(COMMANDS.DISCOVERY_COMMISSION, { discovery_id, setup_pin_code });
-        // Device list will refresh via the device.added server event
+    function handleCommissionTarget(discovery_id, setup_pin_code) {
+        return send(COMMANDS.DISCOVERY_COMMISSION, { discovery_id, setup_pin_code }, COMMISSION_WAIT);
     }
 
     // Open the Group Editor for a brand-new group. Creation is DEFERRED: nothing
@@ -1432,6 +1436,7 @@ export default function App() {
                         onCommission={handleCommission}
                         onCommissionTarget={handleCommissionTarget}
                         target={d.target ?? null}
+                        devices={devices}
                     />
                 );
 

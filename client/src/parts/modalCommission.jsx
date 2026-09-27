@@ -10,6 +10,14 @@
 // no longer collected here — the device surfaces in the home page's "Newly
 // Commissioned Devices" section, where the user configures it at their leisure.
 //
+// ★ SUCCESS IS THE DEVICE ARRIVING, not only the request answering. A slow
+// pairing (a sleepy Thread lock took ~6.5 min) can outlive this phone's hold on
+// the reply — a reconnect loses it — yet the node still arrives, by the server's
+// own node event, into `devices`. So while an attempt is out, or its reply was
+// lost, a new unconfigured device appearing in `devices` IS the success. Before
+// this, the lock was on Home while this sheet said "Failed", and each retry
+// started a pairing that fought the one still running.
+//
 // Camera strategy:
 //   • Enumerates rear-facing cameras on open, scores them to prefer main lens.
 //   • Restores the previously-selected camera via localStorage.
@@ -18,13 +26,14 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import jsQR from 'jsqr';
-import { extractSetupCode } from '../utils/helpers.js';
+import { extractSetupCode, isContainer } from '../utils/helpers.js';
 import { loadString, saveString } from '../utils/localPrefs.js';
 
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useTouchScrollContain } from '../hooks/useTouchScrollContain.js';
 import styles from './modalCommission.module.css';
 import { useT } from '../context/I18nContext.jsx';
+import { ERRORS } from '../../../shared/Shared.js';
 
 // ---------------------------------------------------------------------------
 // Camera helpers
@@ -69,8 +78,17 @@ const CAMERA_AVAILABLE =
     window.isSecureContext &&
     !!navigator.mediaDevices?.getUserMedia;
 
-export default function Commission({ open, onClose, onCommission, onCommissionTarget, target = null }) {
-    const { t } = useT();
+// The client's own "I don't know" failures (useWebSocket's clientError): the
+// reply never came or the socket dropped, so the pairing may well be running.
+const OUTCOME_UNKNOWN = new Set(['CLIENT_TIMEOUT', 'CONNECTION_CLOSED']);
+
+// Devices awaiting setup — the set a newly paired one joins.
+const newDeviceCids = (devices) => (devices || [])
+    .filter(d => d.is_new && !isContainer(d))
+    .map(d => d.device_cid);
+
+export default function Commission({ open, onClose, onCommission, onCommissionTarget, target = null, devices = [] }) {
+    const { t, tError } = useT();
     const overlayRef = useRef(null);
     useBodyScrollLock(open);
     // Don't let a drag on the modal reach the viewport behind it.
@@ -102,6 +120,12 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     // and location happen later from the home page's "Newly Commissioned
     // Devices" section, not here.
     const [commissioned, setCommissioned] = useState(false);
+    // The reply was lost but the pairing may not be over — waiting on the
+    // device itself. A second Commission is not offered: it would only join the
+    // one the server is still running.
+    const [stillPairing, setStillPairing] = useState(false);
+    // Unconfigured devices when the attempt started; a cid outside it is ours.
+    const knownRef = useRef(null);
 
     const videoRef    = useRef(null);
     const canvasRef   = useRef(null);
@@ -255,8 +279,30 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
 
     // ---- Commission --------------------------------------------------------
 
+    // Stay open on a success confirmation; the user presses Done to close. The
+    // device then appears in the home page's "Newly Commissioned Devices"
+    // section for naming and location.
+    function succeed() {
+        knownRef.current = null;
+        setStatusMsg(t('commission.success'));
+        setStatusType('success');
+        stopScanner();
+        setStillPairing(false);
+        setCommissioned(true);
+        setBusy(false);
+    }
+
+    function waitForDevice() {
+        setStatusMsg(t('commission.still_pairing'));
+        setStatusType('');
+        stopScanner();
+        setStillPairing(true);
+        setBusy(false);
+    }
+
     async function handleCommission() {
         if (!canCommit) return;
+        knownRef.current = new Set(newDeviceCids(devices));
         setBusy(true);
         setStatusMsg(t('commission.in_progress'));
         setStatusType('');
@@ -264,25 +310,29 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
             // Targeted PIN path hands the discovery id + PIN to the server, which
             // resolves the long discriminator; every other path commissions by the
             // scanned/typed code as before.
-            if (activeTab === 'pin') {
-                await onCommissionTarget(target.discovery_id, Number(pinCode));
-            } else {
-                await onCommission(pendingCode);
-            }
-            setStatusMsg(t('commission.success'));
-            setStatusType('success');
-            stopScanner();
-            setCommissioned(true);
-            setBusy(false);
-            // Stay open on a success confirmation; the user presses Done to close.
-            // The device then appears in the home page's "Newly Commissioned
-            // Devices" section for naming and location.
+            if (activeTab === 'pin') await onCommissionTarget(target.discovery_id, Number(pinCode));
+            else                     await onCommission(pendingCode);
+            if (!knownRef.current) return;   // the device already arrived
+            succeed();
         } catch (err) {
-            setStatusMsg(t('commission.failed', { error: err.message }));
+            if (!knownRef.current) return;
+            if (OUTCOME_UNKNOWN.has(err?.code)) { waitForDevice(); return; }
+            knownRef.current = null;
+            // Unfinished is not refused — its own words say what to check.
+            setStatusMsg(err?.code === ERRORS.COMMISSION_UNFINISHED
+                ? tError(err)
+                : t('commission.failed', { error: err.message }));
             setStatusType('error');
             setBusy(false);
         }
     }
+
+    // The device arriving is the answer, whatever the request is doing.
+    useEffect(() => {
+        const known = knownRef.current;
+        if (!known || commissioned) return;
+        if (newDeviceCids(devices).some(cid => !known.has(cid))) succeed();
+    }, [devices]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ---- Open / close lifecycle --------------------------------------------
 
@@ -293,7 +343,9 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         if (deviceId) saveString('preferred_camera_id', deviceId);
         camerasRef.current = [];
         camIndexRef.current = 0;
+        knownRef.current = null;
         setCommissioned(false);
+        setStillPairing(false);
         onClose();
     }
 
@@ -309,6 +361,8 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         setPinCode('');
         setBusy(false);
         setCommissioned(false);
+        setStillPairing(false);
+        knownRef.current = null;
         // Small delay to allow the video element to mount. Only autostart the
         // camera when the scanner is the landing tab (not in targeted PIN mode).
         const t = defaultTab === 'scan' ? setTimeout(startScanner, 50) : null;
@@ -320,6 +374,8 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
 
     if (!open) return null;
 
+    // The code-entry UI, hidden once there is nothing left to enter.
+    const entering     = !commissioned && !stillPairing;
     const confirmLabel = busy ? t('commission.commissioning') : t('commission.commission');
 
     return (
@@ -336,7 +392,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
 
                 {/* Tab bar — hidden when only one entry path applies (e.g. no
                     camera, or a PIN-only targeted add). */}
-                {!commissioned && tabList.length > 1 && (
+                {entering && tabList.length > 1 && (
                     <div className={styles.tabBar} role="tablist">
                         {tabList.map(tab => (
                             <button
@@ -355,7 +411,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                 )}
 
                 {/* Scan tab */}
-                {!commissioned && activeTab === 'scan' && (
+                {entering && activeTab === 'scan' && (
                     <div className={`${styles.tabPanel} ${styles.active}`}>
                         <div className={styles.videoContainer}>
                             <video ref={videoRef} autoPlay playsInline muted />
@@ -382,7 +438,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                 )}
 
                 {/* Manual tab */}
-                {!commissioned && activeTab === 'manual' && (
+                {entering && activeTab === 'manual' && (
                     <div className={`${styles.tabPanel} ${styles.active}`}>
                         <input
                             type="text"
@@ -404,7 +460,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
 
                 {/* PIN tab (targeted add) — 8-digit setup PIN only; the server
                     targets the exact device by its advertised discriminator. */}
-                {!commissioned && activeTab === 'pin' && (
+                {entering && activeTab === 'pin' && (
                     <div className={`${styles.tabPanel} ${styles.active}`}>
                         <input
                             type="text"
@@ -439,11 +495,12 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                             <button
                                 className="btn btn-secondary"
                                 onClick={handleClose}
-                                disabled={busy}
                             >
-                                {t('common.cancel')}
+                                {/* Never disabled: closing does not stop a pairing
+                                    — the device still lands on Home. */}
+                                {busy || stillPairing ? t('common.close') : t('common.cancel')}
                             </button>
-                            {canCommit && (
+                            {canCommit && !stillPairing && (
                                 <button
                                     className="btn btn-primary"
                                     onClick={handleCommission}
