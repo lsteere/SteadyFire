@@ -313,6 +313,51 @@ export function parseAplayOutputs(stdout) {
 }
 
 /**
+ * The card an ALSA device string lives on, as amixer's `-c` wants it.
+ *
+ * Accepts the `hw:N,M` identity parseAplayOutputs builds, its `plughw:` form,
+ * and the name form (`hw:CARD=Device,DEV=0`). Anything else — `default`, a
+ * PCM defined in asound.conf — names no card we can see, so it answers null
+ * and the caller leaves that output's mixer alone.
+ *
+ * @param {string|null} alsa_device
+ * @returns {string|null}
+ */
+export function cardOfDevice(alsa_device) {
+    const m = String(alsa_device ?? '').match(/^(?:plug)?hw:(?:CARD=)?([^,]+)/);
+    return m ? m[1] : null;
+}
+
+/**
+ * Which of a card's mixer controls set how loud its OUTPUT is, parsed out of
+ * `amixer -c N scontents`.
+ *
+ * ★ NOT EVERY PLAYBACK VOLUME IS THE OUTPUT. A USB speaker with a microphone
+ * reports 'Mic' with a playback volume too — that is the mic looped back into
+ * the speaker, and raising it is feedback, not loudness. A control that also
+ * has a capture side, or is named for an input, is an input's monitor level
+ * and is skipped.
+ *
+ * @param {string} stdout - raw `amixer -c N scontents` output
+ * @returns {string[]} simple control names
+ */
+export function outputLevelControls(stdout) {
+    const controls = [];
+    let name = null;
+    for (const line of String(stdout ?? '').split('\n')) {
+        const head = line.match(/^Simple mixer control '(.+)',\d+$/);
+        if (head) { name = head[1]; continue; }
+        const caps = line.match(/^\s+Capabilities:\s+(.*)$/);
+        if (!caps || name === null) continue;
+        const set = new Set(caps[1].split(/\s+/));
+        const is_input = set.has('cvolume') || /\b(mic|line|capture|input)\b/i.test(name);
+        if (set.has('pvolume') && !is_input) controls.push(name);
+        name = null;
+    }
+    return controls;
+}
+
+/**
  * The pad a newly added output starts with, in ms.
  *
  * ★ A NEW SPEAKER STARTS PADDED, NOT BARE. Zero is what every scanned device

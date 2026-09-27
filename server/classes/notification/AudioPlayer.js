@@ -31,16 +31,18 @@
 // shared/Audio.js, because server/ is outside what the test suite can load.
 // ============================================================================
 
-import { spawn, exec } from 'child_process';
+import { spawn, exec, execFile } from 'child_process';
 import { promisify }   from 'util';
 import fs              from 'fs';
 import path            from 'path';
 import { log }         from '../../../shared/Utils.js';
 import { LEVEL }       from '../../../shared/Severity.js';
-import { playPlan, loopCount, preempts, parseAplayOutputs, leadInSpec, leadInSample } from '../../../shared/Audio.js';
+import { playPlan, loopCount, preempts, parseAplayOutputs, leadInSpec, leadInSample,
+         cardOfDevice, outputLevelControls } from '../../../shared/Audio.js';
 import { unitProperty } from '../Systemd.js';
 
-const execAsync = promisify(exec);
+const execAsync     = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 // How long to wait for the speech service to return one utterance.
 const _SYNTH_TIMEOUT_MS = 20000;
@@ -62,6 +64,12 @@ const _SPEECH_PROBE_MS   = 1500;
 // so the OLDEST waiting job is dropped rather than the newest: what a house
 // wants from a saturated annunciator is the most recent news.
 const _MAX_QUEUE = 32;
+
+// More output-level controls than this and the card is a mixing interface
+// (a Scarlett reports 150+ routing crosspoints), not a speaker. A USB speaker
+// has one, a headset two, a DAC HAT three.
+const _MAX_LEVEL_CONTROLS = 4;
+const _MIXER_TIMEOUT_MS   = 2000;
 
 // aplay exits non-zero on a real failure. A process we killed ourselves exits
 // with a null code and a signal instead — that is a successful stop, not an
@@ -98,6 +106,10 @@ export class AudioPlayer {
         // Written only by probeSpeech; read on the hot path by speechInstalled,
         // so an announcement never pays for a round-trip.
         this._speech = undefined;
+
+        // alsa_device strings whose hardware level could not be set, already
+        // logged. Every play retries, so this keeps a fault to one line.
+        this._LEVEL_REPORTED = new Set();
     }
 
     // ========================================================================
@@ -414,7 +426,7 @@ export class AudioPlayer {
             : Plan_.count;
         const deadline = Plan_.mode === 'until' ? Date.now() + Plan_.duration_ms : null;
         const pcm      = Wav_.bitDepth === 16 ? this._applyGain(Wav_.pcm, Job_.volume) : Wav_.pcm;
-        const Stream_  = this._spawnAplay(Wav_, Job_.alsa_device, Job_.start_silence_ms);
+        const Stream_  = await this._spawnAplay(Wav_, Job_.alsa_device, Job_.start_silence_ms);
         Queued_.Proc_  = Stream_.Proc_;
 
         try {
@@ -445,7 +457,9 @@ export class AudioPlayer {
      * is what makes "play until a deadline" cost one clip of memory rather than
      * the whole duration.
      */
-    _spawnAplay(Wav_, alsa_device, start_silence_ms = 0) {
+    async _spawnAplay(Wav_, alsa_device, start_silence_ms = 0) {
+        await this._fullHardwareLevel(alsa_device);
+
         // Gain is the CALLER's job — it applies it once to the clip and then
         // writes that clip as many times as the plan says. Doing it here would
         // re-gain the same PCM on every loop of a siren, so a ten-minute alarm
@@ -643,7 +657,7 @@ export class AudioPlayer {
      * goes through untouched rather than being corrupted by an Int16 view.
      */
     async _playWav(Wav_, volume, alsa_device, start_silence_ms, Queued_) {
-        const Stream_ = this._spawnAplay(Wav_, alsa_device, start_silence_ms);
+        const Stream_ = await this._spawnAplay(Wav_, alsa_device, start_silence_ms);
         if (Queued_) Queued_.Proc_ = Stream_.Proc_;
         await Stream_.write(Wav_.bitDepth === 16 ? this._applyGain(Wav_.pcm, volume) : Wav_.pcm);
         Stream_.end();
@@ -736,6 +750,53 @@ export class AudioPlayer {
             samples[i] = Math.round(Math.max(-32768, Math.min(32767, samples[i] * gain)));
         }
         return buf;
+    }
+
+    /**
+     * Put an output's hardware level at 0 dB, so `volume` is its only knob.
+     *
+     * ★★ TWO KNOBS, AND USERS ONLY EVER SAW ONE. _applyGain can only turn a
+     * clip DOWN from wherever the card's own mixer sits, and that mixer is
+     * whatever the Pi last stored for the card — or the driver's default for a
+     * card it has never seen. A USB speaker moved between Pis came up at
+     * -23 dB on the new one, so "volume 100" played 15 dB quieter there, and
+     * nothing in the app could say why.
+     *
+     * Run before EVERY play rather than at boot or when a speaker is added:
+     * a speaker re-plugged while running comes back at the Pi's stored level,
+     * and one amixer call per play is cheap next to the sound itself.
+     *
+     * 0 dB, not 100%: amixer clamps 0dB to the control's top when that top is
+     * below it, and a card whose top is a BOOST (+6 dB) is not driven into
+     * clipping. Mute switches are left alone — this owns loudness, not whether
+     * someone silenced the card on purpose.
+     *
+     * ⚠ NEVER FAILS THE PLAY. An unset level is a quieter sound, not no sound.
+     */
+    async _fullHardwareLevel(alsa_device) {
+        const card = cardOfDevice(alsa_device);
+        if (card === null) return;   // system default / asound.conf PCM — no card we can see
+        const report = (why) => {
+            if (this._LEVEL_REPORTED.has(alsa_device)) return;
+            this._LEVEL_REPORTED.add(alsa_device);
+            log(this.App, 'WARN', 'AudioPlayer',
+                `Hardware volume of ${alsa_device} left as it is: ${why}`);
+        };
+        try {
+            const { stdout } = await execFileAsync('amixer', ['-c', card, 'scontents'],
+                { timeout: _MIXER_TIMEOUT_MS });
+            const controls = outputLevelControls(stdout);
+            if (controls.length > _MAX_LEVEL_CONTROLS) {
+                report(`it has ${controls.length} output level controls, which is a mixing interface, not a speaker`);
+                return;
+            }
+            for (const name of controls) {
+                await execFileAsync('amixer', ['-q', '-c', card, 'sset', name, '0dB'],
+                    { timeout: _MIXER_TIMEOUT_MS });
+            }
+        } catch (err) {
+            report(err.message.split('\n')[0]);
+        }
     }
 
     // Upgrade hw:N,M → plughw:N,M so ALSA's plug layer handles format/rate
