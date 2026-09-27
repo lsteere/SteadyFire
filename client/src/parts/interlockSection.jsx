@@ -56,6 +56,11 @@ import { useFeature } from '../hooks/useFeature.js';
 // step asks.
 const STEP = { NONE: 0, GUARD: 1, CONDITION: 2 };
 
+// What a guard option is keyed by — the same triple the server keys a rule on
+// (kind, cluster, operation). One spelling, so a saved rule finds the option it
+// was made from and the sheet can mark it when the rule is edited.
+const guardKey = (kind, cluster_cid, operation) => `${kind}|${cluster_cid}|${operation}`;
+
 export default function InterlockSection({ service, devices, send, active }) {
     const { t }        = useT();
     const { user }     = useUser();
@@ -67,6 +72,9 @@ export default function InterlockSection({ service, devices, send, active }) {
     const [step,    setStep]    = useState(STEP.NONE);
     const [draft,   setDraft]   = useState(null);
     const [error,   setError]   = useState(null);
+    // The saved rule being changed, or null while adding one. Editing is the
+    // same walk as adding, with this rule's choices marked on every sheet.
+    const [editing, setEditing] = useState(null);
 
     const canConfigure = canRun(user, COMMANDS.INTERLOCK_SET);
     // ADDING one is the feature switch's to offer; a rule that exists is still
@@ -107,14 +115,27 @@ export default function InterlockSection({ service, devices, send, active }) {
         setError(null);
         try {
             await send(COMMANDS.INTERLOCK_SET, rule);
-            setStep(STEP.NONE); setDraft(null);
+            setStep(STEP.NONE); setDraft(null); setEditing(null);
             await refresh();
         } catch (e) {
             // Closed on failure too: the reason renders on the rows, and an
             // error painted behind an open sheet is an error nobody reads.
-            setStep(STEP.NONE);
+            setStep(STEP.NONE); setEditing(null);
             setError(e?.message ?? String(e));
         }
+    }
+
+    function cancel() { setStep(STEP.NONE); setDraft(null); setEditing(null); }
+
+    // ★ The draft starts from the rule's own cid, so the save UPDATES that row
+    // (saveInterlock upserts on it) rather than adding a second rule beside it.
+    // `enabled` is carried for the same reason: an edit must not quietly switch
+    // a rule back on just because the draft never mentioned it.
+    function openEdit(rule) {
+        setError(null);
+        setEditing(rule);
+        setDraft({ interlock_cid: rule.interlock_cid, enabled: rule.enabled, evaluation_order: rule.evaluation_order });
+        setStep(STEP.GUARD);
     }
 
     async function remove(interlock_cid) {
@@ -135,7 +156,7 @@ export default function InterlockSection({ service, devices, send, active }) {
     // identity — two clusters on one service can offer the same command name.
     const guardOptions = actions
         .map(a => ({
-            value: `${a.kind}|${a.cluster_cid}|${a.kind === 'attribute' ? a.attribute_id : a.action_name}`,
+            value: guardKey(a.kind, a.cluster_cid, a.kind === 'attribute' ? a.attribute_id : a.action_name),
             label: a.cluster_name
                 ? `${formatPascalCase(a.action_name)} (${formatPascalCase(a.cluster_name)})`
                 : formatPascalCase(a.action_name),
@@ -199,7 +220,7 @@ export default function InterlockSection({ service, devices, send, active }) {
                 <span className="dim">{t('behaviors.interlocks')}</span>
                 {canAdd && (
                     <button className="btn btn-icon btn-icon--small" title={t('behaviors.add_interlock')}
-                            onClick={() => { setError(null); setDraft({}); setStep(STEP.GUARD); }}>
+                            onClick={() => { setError(null); setEditing(null); setDraft({}); setStep(STEP.GUARD); }}>
                         <AddIcon />
                     </button>
                 )}
@@ -212,7 +233,9 @@ export default function InterlockSection({ service, devices, send, active }) {
                     <SwipeRow key={rule.interlock_cid} className="item-row item-row--compact"
                               onDelete={canConfigure ? () => remove(rule.interlock_cid) : undefined}>
                         <div className="item-header">
-                            <span className="font-md">{sentence(rule)}</span>
+                            {canConfigure
+                                ? <span className="font-md flex-1 pointer" onClick={() => openEdit(rule)}>{sentence(rule)}</span>
+                                : <span className="font-md">{sentence(rule)}</span>}
                         </div>
                     </SwipeRow>
                 ))}
@@ -241,19 +264,24 @@ export default function InterlockSection({ service, devices, send, active }) {
             <BottomSheet
                 open={step === STEP.GUARD} title={t('interlock.pick_guard')}
                 options={guardOptions} searchable
+                value={editing
+                    ? guardKey(editing.guard_kind ?? 'command', editing.cluster_cid,
+                               editing.guard_kind === 'attribute' ? editing.attribute_id : editing.command_name)
+                    : undefined}
                 onSelect={v => {
                     const picked = guardOptions.find(o => o.value === v)?.guarded;
                     if (!picked) return;
-                    setDraft({
+                    setDraft(d => ({
+                        ...d,
                         cluster_cid:  picked.cluster_cid,
                         guard_kind:   picked.kind,
                         command_name: picked.action_name,
                         attribute_id: picked.kind === 'attribute' ? picked.attribute_id : null,
-                    });
+                    }));
                     setStep(STEP.CONDITION);
                 }}
                 onClose={() => {}}
-                onCancel={() => setStep(STEP.NONE)} />
+                onCancel={cancel} />
 
             {/* 2 — whose state decides, which reading, and what it must be:
                 the shared condition walk. A rule reads one service, never a
@@ -267,6 +295,7 @@ export default function InterlockSection({ service, devices, send, active }) {
                     attr:   t('interlock.pick_attr'),
                     value:  t('interlock.pick_value'),
                 }}
+                initial={editing}
                 onDone={condition => save({
                     ...draft,
                     target_cid:          condition.target_cid,
@@ -274,7 +303,7 @@ export default function InterlockSection({ service, devices, send, active }) {
                     internal_value:      condition.internal_value,
                     threshold_value:     condition.threshold_value,
                 })}
-                onCancel={() => setStep(STEP.NONE)} />
+                onCancel={cancel} />
 
         </>
     );
