@@ -263,6 +263,19 @@ export default function ServiceBehaviorsPage({
     // would otherwise be unable to explain. A path routine touches nothing here,
     // so it stays muted (see routineChildren).
     const subjectRunsOf = (runs) => pruneRunsToActing(reachOf(runs), r => r.acts);
+    // An owner's links as CHAINS — each routine it names directly, followed by
+    // everything that routine runs. The chain, not each routine in it, is what
+    // the lenses group on: grouping the rows one by one cut a chain wherever two
+    // owners' paths joined (Away → "Mode - Away" → "Button up the house" and
+    // Sleep → "Mode - Sleep" → the same routine listed the shared tail as a block
+    // of its own, under neither caller). Each chain is walked on its own, so a
+    // routine two of one owner's chains both run is listed under each, and a
+    // row's key carries its chain's head so those two rows stay two React keys.
+    // `pruned` keeps only the branches that end at this subject (Controls).
+    const chainsOf = (runs, pruned) => (runs || []).map(root => {
+        const rows = pruned ? subjectRunsOf([root]) : reachOf([root]);
+        return { key: root.key, rows: rows.map(r => ({ ...r, key: `${root.key}>${r.key}` })) };
+    }).filter(c => c.rows.length > 0);
 
     // The cluster ids this service offers — used to decide which groups it can join.
     const svcClusterIds = new Set((service?.primary_attrs || [])
@@ -297,12 +310,15 @@ export default function ServiceBehaviorsPage({
     // Child keys stay prefixed 'r-' — the prefix separated two id spaces when a
     // watch could run alerts as well as routines, and is now just the key shape
     // groupBySharedParents already sorts by.
-    const runByKey  = new Map();   // child key → { routine }
-    const srcByCid  = new Map(whenSources.map(s => [s.watch.watch_cid, s]));
+    // Everything the watch sets off, the whole cascade — not just the routine it
+    // names. Nothing is pruned here: this lens shows what firing does, whether or
+    // not each step touches the subject that fired it.
+    const chainByKey = new Map();   // child key → the chain's rows
+    const srcByCid   = new Map(whenSources.map(s => [s.watch.watch_cid, s]));
     const whenEntries = whenSources.map(({ watch: tg }) => {
         const keys = [];
-        for (const r of subjectRoutinesAll(tg)) {
-            const k = `r-${r.key}`;         runByKey.set(k, { routine: r }); keys.push(k);
+        for (const c of chainsOf(watchRoutineRuns(tg), false)) {
+            const k = `r-${c.key}`;         chainByKey.set(k, c.rows); keys.push(k);
         }
         return [tg.watch_cid, keys];
     });
@@ -313,15 +329,9 @@ export default function ServiceBehaviorsPage({
     const whenBlocks = groupBySharedParents(whenEntries).map(b => ({
         key:      b.key,
         sources:  b.parents.map(c => srcByCid.get(c)),
-        routines: b.children.map(k => runByKey.get(k).routine).filter(Boolean),
+        routines: b.children.flatMap(k => chainByKey.get(k)),
     })).sort((a, b) => whenOrder.get(a.sources[0].watch.watch_cid)
                      - whenOrder.get(b.sources[0].watch.watch_cid));
-    // Everything the watch sets off, the whole cascade — not just the routine it
-    // names. Nothing is pruned here: this lens shows what firing does, whether or
-    // not each step touches the subject that fired it.
-    function subjectRoutinesAll(tg) {
-        return reachOf(watchRoutineRuns(tg));
-    }
     // Fan-out tier 2 (decision #6): existing condition watches this service is
     // NOT already part of — "add to existing" grows their inline source set.
     const addExistingCandidates = watches.filter(tg =>
@@ -347,17 +357,19 @@ export default function ServiceBehaviorsPage({
     // the leading marker would sort every auto-named object ahead of the rest.
     const byName = (a, b) => compareLabels(a.name, b.name);
     const invokerByKey = new Map();   // invoker key → { kind, record?, schedule? }
-    const runByKeyCtl  = new Map();   // run key → the routine as that link runs it
+    const chainByKeyCtl = new Map();  // chain head's run key → the chain's rows
     const controlEntries = [];
+    // A chain is a function of its head alone (routine + value), so the first
+    // writer and any later one hold the same rows.
+    const addChains = (key, chains) => {
+        for (const c of chains) if (!chainByKeyCtl.has(c.key)) chainByKeyCtl.set(c.key, c.rows);
+        controlEntries.push([key, chains.map(c => c.key)]);
+    };
     const addInvoker = (key, inv, runs) => {
-        const rs = subjectRunsOf(runs);
-        if (rs.length === 0) return;
+        const chains = chainsOf(runs, true);
+        if (chains.length === 0) return;
         invokerByKey.set(key, inv);
-        // First writer wins: one routine two invokers reach at different depths
-        // is still ONE row (the child key is what groups the block), so it keeps
-        // the depth it was first seen at rather than flickering to the last.
-        for (const r of rs) if (!runByKeyCtl.has(r.key)) runByKeyCtl.set(r.key, r);
-        controlEntries.push([key, rs.map(r => r.key)]);
+        addChains(key, chains);
     };
     for (const tg of watches)
         addInvoker(`w-${tg.watch_cid}`,
@@ -369,7 +381,7 @@ export default function ServiceBehaviorsPage({
     // which is the row saying the value is asked for at the moment you tap Run.
     // Matched against the routines any invoker reaches (identity, not value): a
     // routine one schedule runs at 67 is not ALSO a by-hand routine.
-    const invokedCids = new Set([...runByKeyCtl.values()].map(r => r.routine_cid));
+    const invokedCids = new Set([...chainByKeyCtl.values()].flat().map(r => r.routine_cid));
     const byHand = (routines || [])
         .filter(r => routineHitsSubject(r) && !invokedCids.has(r.routine_cid));
     // ...and of those, one that ANOTHER by-hand routine runs is not itself run by
@@ -377,15 +389,12 @@ export default function ServiceBehaviorsPage({
     // a chain. Only the roots head the block; the walk supplies the rest.
     const runByHand = new Set(byHand.flatMap(r =>
         reachableRoutineCids([r.routine_cid], routineMap).filter(c => c !== r.routine_cid)));
-    const manualRuns = subjectRunsOf(linkedRoutineRuns({
+    const manualChains = chainsOf(linkedRoutineRuns({
         routine_cids: byHand.filter(r => !runByHand.has(r.routine_cid)).map(r => r.routine_cid),
-    })).map(view => {
-        if (!runByKeyCtl.has(view.key)) runByKeyCtl.set(view.key, view);
-        return view.key;
-    });
-    if (manualRuns.length > 0) {
+    }), true);
+    if (manualChains.length > 0) {
         invokerByKey.set('manual', { kind: 'manual' });
-        controlEntries.push(['manual', manualRuns]);
+        addChains('manual', manualChains);
     }
 
     const controlBlocks = groupBySharedParents(controlEntries).map(b => ({
@@ -394,10 +403,10 @@ export default function ServiceBehaviorsPage({
         // always the single 'manual' invoker — never sorted against a record.
         invokers: b.parents.map(k => invokerByKey.get(k))
             .sort((x, y) => byName(x.record, y.record)),
-        // NOT sorted by name: these rows are a chain, so groupBySharedParents'
-        // first-seen order — which is the depth-first order they were expanded
-        // in — is what keeps each routine directly above the ones it runs.
-        routines: b.children.map(k => runByKeyCtl.get(k)),
+        // NOT sorted by name: each chain's rows are in the depth-first order they
+        // were expanded in, which is what keeps each routine directly above the
+        // ones it runs, and the chains follow in first-seen order.
+        routines: b.children.flatMap(k => chainByKeyCtl.get(k)),
     }));
     // Invoked blocks first (alphabetical by their leading invoker), manual last.
     const isManual = (b) => b.invokers[0].kind === 'manual';
