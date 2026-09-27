@@ -92,13 +92,43 @@ node server/tools/diff-migration.mjs --check --db server/data/auto.db --backup $
   Read it, commit it on its own, restart the server (it is a no-op on the live
   box, which already has the values), and repeat the check until it is clean.
 
-`diff-migration` covers the catalog tables only. `docs/schema-consolidation.md`
-Step 2c compares the system tables too, and needs judgement rather than a blind
-capture — worth running before a release that has touched authz or system
-routines.
+`diff-migration` covers the catalog tables only — Step 2c covers the rest.
 
 It is **not** part of `make-release.sh`, deliberately: that packages a committed
 ref, and a migration generated mid-build would not be in it.
+
+---
+
+## Step 2c — Check the system tables against a fresh install
+
+Authz, retention policy, modes and the system routines ship as seed rows too,
+and none of them are catalog tables, so Step 2 never looks at them. Same
+`fresh.db`:
+
+```bash
+node server/tools/diff-system.mjs --fresh $S/fresh.db
+```
+
+Every table a fresh install seeds outside the catalog is checked, in both
+directions:
+
+- **`FAIL`** — stop and fix before tagging:
+  - a difference in a product-owned table (`authz_*`, `retention_policy`) — a
+    product change never written down. Capture it:
+    `node server/tools/new-migration.mjs capture-<what> --generic`, write the
+    statements, commit it on its own.
+  - a **system routine** (or one of its steps) on the live box that no migration
+    ships, or one a migration ships that the live box lacks.
+  - a seeded table the tool does not know — classify it in `_TABLES` in the
+    tool first.
+- **`REVIEW`** — a changed value in a row the system seeds and you edit (a
+  system routine's channels, volume or wording; a mode). Usually your own
+  preference, which every other install should not inherit. Capture only what
+  you decide should be the default everywhere. Never capture a real device cid
+  (e.g. `annunciator_cid: "Local.host…"`) — installs ship `@speaker`.
+
+Your own routines, auto-derived descriptions (leading `·`) and `created_at`-style
+stamps are skipped by rule and never appear.
 
 ---
 
@@ -388,6 +418,7 @@ assets**. Force-pushing looks like it finished the job. It did not.
 ```bash
 git switch main && git status && npm test           # 1
 node server/tools/diff-migration.mjs --check ...    # 2  build fresh.db first
+node server/tools/diff-system.mjs --fresh $S/fresh.db  # 2c no FAIL lines
 git -C ~/matterjs-server describe --tags --exact-match  # 2b pin == running tag
 (cd server && npm version --no-git-tag-version X)   # 4
 (cd client && npm version --no-git-tag-version X)

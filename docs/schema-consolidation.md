@@ -103,56 +103,17 @@ node server/tools/diff-migration.mjs --check \
 
 ### 2c. Check the system tables too
 
-`diff-migration` only covers the product catalog. These tables also ship rows,
-and they need eyeballing because *you* also write to some of them:
-
-`alert_`, `alert_action`, `authz_command`, `authz_role`, `authz_role_grant`,
-`mode`, `retention_policy`, `user_account`
+`diff-migration` only covers the product catalog. Authz, retention policy, modes
+and the system routines ship seed rows too — check them with the same tool the
+release runbook uses (`docs/release-process.md` Step 2c says how to read it):
 
 ```bash
-node -e "
-const {DatabaseSync}=require('node:sqlite');
-const live=new DatabaseSync('server/data/auto.db',{readOnly:true});
-const ship=new DatabaseSync('/tmp/consolidate/fresh.db',{readOnly:true});
-for(const t of ['alert_','alert_action','authz_command','authz_role','authz_role_grant','mode','retention_policy','user_account']){
-  const pk=live.prepare('PRAGMA table_info('+JSON.stringify(t)+')').all().filter(c=>c.pk).map(c=>c.name);
-  const key=r=>pk.map(c=>r[c]).join('|');
-  const L=new Map(live.prepare('SELECT * FROM '+JSON.stringify(t)).all().map(r=>[key(r),r]));
-  const S=new Map(ship.prepare('SELECT * FROM '+JSON.stringify(t)).all().map(r=>[key(r),r]));
-  const d=[...S.keys()].filter(k=>L.has(k)&&JSON.stringify(L.get(k))!==JSON.stringify(S.get(k)));
-  if(!d.length){console.log(t.padEnd(17),'clean');continue;}
-  console.log(t.padEnd(17),d.length+' differ:');
-  for(const k of d){const a=S.get(k),b=L.get(k);
-    console.log('   ',k,'→',Object.keys(a).filter(c=>String(a[c])!==String(b[c]))
-      .map(c=>c+': '+JSON.stringify(a[c])+' -> '+JSON.stringify(b[c])).join(', '));}
-}"
+node server/tools/diff-system.mjs --fresh /tmp/consolidate/fresh.db
 ```
 
-**Judgement call, and it is yours:**
-
-- `authz_*` and `retention_policy` are wholly product-owned. Any difference is a
-  product change that never got written down → **capture it** in a migration.
-- `alert_`, `mode`, `user_account` are shared — the system seeds some rows, you
-  edit and add others. A difference here might be *your personal preference*, not
-  a product change. **Ask yourself whether every future install should get it.**
-  If yes, write a migration; if no, leave it alone.
-- Differences in `created_at` / `last_seen_at` are **normal and expected** — those
-  stamp themselves at install time. Ignore them.
-
-**Known intentional divergences** — these will show up every time. They are
-*not* drift, and capturing them would be wrong:
-
-| Table | Difference | Why it's intentional |
-|---|---|---|
-| `alert_` | `Critical Device Offline` and `Border Router Unreachable` are urgent + emergency in the seed, normal + non-emergency on the live box | Decided 2026-08-02: new installs should get the loud defaults; the live box is one person's preference. `INSERT OR IGNORE` means the live box keeps its own. |
-| any | `created_at`, `last_seen_at` differ | They stamp at install by design. |
-
-Anything you decide to keep gets its own migration:
-
-```bash
-node server/tools/new-migration.mjs capture-curated-authz --generic
-# edit the file, write the UPDATE statements, save
-```
+No `FAIL` lines before you go on. `REVIEW` lines are yours to judge: a changed
+value in a system routine or mode is usually one person's preference, not a
+product change.
 
 ---
 
