@@ -22,7 +22,7 @@
 //   - Sync traversal (that's SyncService)
 // ============================================================================
 
-import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT } from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT, STATE_VERIFY_HOLD_SECONDS_DEFAULT } from '../../../shared/Shared.js';
 import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
 import { log, buildCid, markReported, cidName, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { ENTITY, parseId, nodeCidOf, splitAttrSuffix, buildId } from '../../../shared/cid.js';
@@ -1715,6 +1715,15 @@ export class DeviceService {
         return this.STATE_VERIFICATION[endpoint_cid] === true;
     }
 
+    /** How long a verified service must hold its commanded value before the
+     *  command counts as confirmed (config.state_verification_hold_seconds, read
+     *  at call time so a save applies to the next command). 0 = the first
+     *  matching report confirms it. See Event.awaitStateVerification. */
+    stateVerifyHoldSeconds() {
+        const secs = Number(this.app.config?.state_verification_hold_seconds);
+        return Number.isFinite(secs) && secs >= 0 ? secs : STATE_VERIFY_HOLD_SECONDS_DEFAULT;
+    }
+
     // ── Out of service, per service (migration 2009) ─────────────────────────
     // The node-level twin lives on the indexed Node as `enabled`. These are two
     // INDEPENDENT flags: a device being out of service does not write 0 to its
@@ -2358,8 +2367,10 @@ export class DeviceService {
         const { endpoint_cid } = parseId(cluster_cid);
         const verify = this.isStateVerified(endpoint_cid)
                     && expected && expected.expected_value != null;
+        const holdSeconds  = verify ? this.stateVerifyHoldSeconds() : 0;
         const verification = verify
-            ? this.app.Event.awaitStateVerification(cluster_cid, expected.attribute_id, expected.expected_value, VERIFY_TIMEOUT_MS)
+            ? this.app.Event.awaitStateVerification(cluster_cid, expected.attribute_id, expected.expected_value,
+                                                    VERIFY_TIMEOUT_MS, holdSeconds * 1000)
             : null;
 
         try {
@@ -2406,9 +2417,14 @@ export class DeviceService {
         // in-flight guard is already released, so a slow echo doesn't block the
         // cluster.
         if (verify) {
-            const confirmed = await verification;
-            if (!confirmed) {
-                throw new Error(`Command "${command_name}" was accepted but ${cluster_cid} did not confirm the expected state within ${VERIFY_TIMEOUT_MS / 1000}s`);
+            const { result, value: reverted_to } = await verification;
+            if (result !== 'verified') {
+                // Read by a person (the app's error, a routine's run report), so
+                // it names the service — a name can never be a cid.
+                const who = await cidName(this.app, endpoint_cid);
+                throw new Error(result === 'reverted'
+                    ? `${who} reported ${expected.expected_value}, then went back to ${reverted_to} within ${holdSeconds}s`
+                    : `Command "${command_name}" was accepted but ${who} did not confirm the expected state within ${VERIFY_TIMEOUT_MS / 1000}s`);
             }
             return { status: COMMAND_STATUS.VERIFIED };
         }

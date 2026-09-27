@@ -14,7 +14,7 @@
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useRef, useEffect, useId } from 'react';
-import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, FEATURES, featureOn } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, FEATURES, featureOn } from '../../../shared/Shared.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from '../parts/page.jsx';
@@ -244,6 +244,7 @@ function advancedFromConfig(c) {
         session_token_expiry_days:  String(c?.session?.token_expiry_days ?? 90),
         user_override_minutes:      String(Math.round((c?.user_override_default_seconds ?? 0) / 60)),
         swipe_cancel_seconds:       String(c?.swipe_cancel_seconds ?? SWIPE_CANCEL_SECONDS_DEFAULT),
+        verify_hold_seconds:        String(c?.state_verification_hold_seconds ?? STATE_VERIFY_HOLD_SECONDS_DEFAULT),
         watch_parallel:             (c?.watches?.execution_mode ?? 'parallel') === 'parallel',
         health_poll_seconds:        String(c?.health?.poll_seconds        ?? 30),
         health_fail_threshold:      String(c?.health?.fail_threshold      ?? 2),
@@ -847,6 +848,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 // Floor at 1: 0 would be a swipe that deletes with no way back.
                 swipe_cancel_seconds:
                     Math.max(1, parseInt(d.swipe_cancel_seconds, 10) || SWIPE_CANCEL_SECONDS_DEFAULT),
+                // 0 is allowed: the first matching report confirms the command.
+                state_verification_hold_seconds: (() => {
+                    const n = parseInt(d.verify_hold_seconds, 10);
+                    return Number.isFinite(n) && n >= 0 ? n : STATE_VERIFY_HOLD_SECONDS_DEFAULT;
+                })(),
                 watches: {
                     execution_mode: d.watch_parallel ? 'parallel' : 'serial',
                 },
@@ -883,6 +889,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 session:                       { ...prev.session, ...patch.session },
                 user_override_default_seconds: patch.user_override_default_seconds,
                 swipe_cancel_seconds:          patch.swipe_cancel_seconds,
+                state_verification_hold_seconds: patch.state_verification_hold_seconds,
                 watches:                       { ...prev.watches, ...patch.watches },
                 health:                        { ...prev.health, ...patch.health },
                 telemetry:                     { ...prev.telemetry, ...patch.telemetry },
@@ -2012,6 +2019,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <FieldInfo labelKey="serverconfig.swipe_cancel" descKey="serverconfig.help_swipe_cancel" />
                         <input type="number" min={1} value={advancedDraft.swipe_cancel_seconds}
                             onChange={e => setAdvancedDraft(p => ({ ...p, swipe_cancel_seconds: e.target.value }))} />
+                    </div>
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.verify_hold" descKey="serverconfig.help_verify_hold" />
+                        <input type="number" min={0} value={advancedDraft.verify_hold_seconds}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, verify_hold_seconds: e.target.value }))} />
                     </div>
                     <ToggleRow labelKey="serverconfig.watch_parallel" descKey="serverconfig.help_watch_parallel"
                         checked={!!advancedDraft.watch_parallel}

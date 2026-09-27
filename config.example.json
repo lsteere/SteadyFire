@@ -43,6 +43,7 @@
 
     "user_override_default_seconds": 0,
     "swipe_cancel_seconds": 3,
+    "state_verification_hold_seconds": 8,
 
     "features": {
         "run_routine":        false,

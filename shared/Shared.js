@@ -314,6 +314,13 @@ export const DISCLAIMER_VERSION = '1';
 // offline, and a missing value must not read as "delete instantly".
 export const SWIPE_CANCEL_SECONDS_DEFAULT = 3;
 
+// How long a service with state verification on must HOLD its commanded value
+// before the command counts as confirmed; moving off it inside the window fails
+// the command. A lock can report Locked before the bolt moves and reverse when
+// it jams (an ULTRALOQ Bolt reversed ~3.4s after its first report).
+// config.state_verification_hold_seconds overrides it (Server Config > Advanced).
+export const STATE_VERIFY_HOLD_SECONDS_DEFAULT = 8;
+
 // The advanced editor features a house can switch off (config.features, Server
 // Config > Features), so a new user is not offered what they do not need yet.
 // ★ A switch hides the OFFER only. A record already using the feature still

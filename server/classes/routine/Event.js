@@ -228,37 +228,50 @@ export class Event {
 
     /**
      * Wait for the state-change echo confirming a verified command reached its
-     * commanded value. Registered by DeviceService.processClusterCommand BEFORE
-     * the send. Resolves true when a matching value commits (see
-     * _processEndpointAttributeChange), or false when the timeout lapses. Value-
-     * matched (unlike the value-agnostic origin stamp), because verification's
-     * whole job is to prove the specific commanded value landed.
+     * commanded value — and STAYED there. Registered by
+     * DeviceService.processClusterCommand BEFORE the send. Value-matched (unlike
+     * the value-agnostic origin stamp), because verification's whole job is to
+     * prove the specific commanded value landed.
      *
-     * A second waiter on the same attribute supersedes the first (resolved false),
-     * so a rapid re-command can't leave the older promise dangling to its timeout.
+     * ★ REACHING THE VALUE IS NOT PROOF. An ULTRALOQ Bolt reports Locked 16ms
+     * after LockDoor — before the bolt can have moved — and, when the bolt jams,
+     * reverses to Unlocked ~3.4s later without sending any jam event. Settling on
+     * the first match called that jam verified. So a match only starts the HOLD:
+     * the value must stay put for `holdMs`, and moving off it inside the hold is
+     * a failure. A holdMs of 0 settles on the first match.
+     *
+     * A second waiter on the same attribute supersedes the first, so a rapid
+     * re-command can't leave the older promise dangling to its timeout.
      *
      * @param {string} cluster_cid
      * @param {number} attribute_id
      * @param {string} expected_value  - the strict expected value (String domain)
-     * @param {number} timeoutMs
-     * @returns {Promise<boolean>} true = confirmed, false = timed out / superseded
+     * @param {number} timeoutMs       - how long the value has to first arrive
+     * @param {number} holdMs          - how long it must then stay
+     * @returns {Promise<{result: 'verified'|'timeout'|'reverted'|'cancelled', value?: string}>}
+     *          `value` is what a reverted attribute moved to
      */
-    awaitStateVerification(cluster_cid, attribute_id, expected_value, timeoutMs) {
+    awaitStateVerification(cluster_cid, attribute_id, expected_value, timeoutMs, holdMs = 0) {
         const key = `${cluster_cid}.${attribute_id}`;
-        this.clearVerifyWaiter(cluster_cid, attribute_id);  // supersede any prior waiter (resolves it false)
+        this.clearVerifyWaiter(cluster_cid, attribute_id);  // supersede any prior waiter
 
         return new Promise((resolve) => {
             // settle owns all teardown (timer + map entry), so every path that
-            // ends this waiter — match, timeout, supersede, send failure — goes
-            // through the same cleanup and resolves the promise exactly once.
-            const settle = (confirmed) => {
-                clearTimeout(timer);
-                if (this._verifyWaiters.get(key)?.resolve === settle) this._verifyWaiters.delete(key);
-                resolve(confirmed);
+            // ends this waiter — hold served, timeout, reversal, supersede, send
+            // failure — goes through the same cleanup and resolves exactly once.
+            const settle = (outcome) => {
+                clearTimeout(waiter.timer);
+                if (this._verifyWaiters.get(key) === waiter) this._verifyWaiters.delete(key);
+                resolve(outcome);
             };
-            const timer = setTimeout(() => settle(false), timeoutMs);
-            if (timer.unref) timer.unref();   // a pending verification must not keep the process alive
-            this._verifyWaiters.set(key, { expected_value: String(expected_value), resolve: settle, timer });
+            const arm = (ms, outcome) => {
+                clearTimeout(waiter.timer);
+                waiter.timer = setTimeout(() => settle(outcome), ms);
+                if (waiter.timer.unref) waiter.timer.unref();   // must not keep the process alive
+            };
+            const waiter = { expected_value: String(expected_value), matched: false, holdMs, settle, arm, timer: null };
+            this._verifyWaiters.set(key, waiter);
+            arm(timeoutMs, { result: 'timeout' });
         });
     }
 
@@ -267,18 +280,29 @@ export class Event {
      * supersedes it or the send that armed it failed.
      */
     clearVerifyWaiter(cluster_cid, attribute_id) {
-        this._verifyWaiters.get(`${cluster_cid}.${attribute_id}`)?.resolve(false);
+        this._verifyWaiters.get(`${cluster_cid}.${attribute_id}`)?.settle({ result: 'cancelled' });
     }
 
     /**
-     * Confirm a pending verification waiter if the just-committed value matches
-     * what it expects. Called from _processEndpointAttributeChange after the new
-     * value is committed to state, so the check reads the value the device
-     * actually reported.
+     * Advance a pending verification waiter on a just-committed value. Called
+     * from _processEndpointAttributeChange after the new value is committed to
+     * state, so the check reads the value the device actually reported.
+     *
+     * Before the match, other values are ignored — a device may pass through
+     * a state on its way. After it, any other value ends the hold as a failure.
      */
     _resolveVerification(cluster_cid, attribute_id, new_value) {
         const waiter = this._verifyWaiters.get(`${cluster_cid}.${attribute_id}`);
-        if (waiter && String(new_value) === waiter.expected_value) waiter.resolve(true);
+        if (!waiter) return;
+        const matches = String(new_value) === waiter.expected_value;
+        if (!waiter.matched) {
+            if (!matches) return;
+            waiter.matched = true;
+            if (waiter.holdMs > 0) waiter.arm(waiter.holdMs, { result: 'verified' });
+            else waiter.settle({ result: 'verified' });
+        } else if (!matches) {
+            waiter.settle({ result: 'reverted', value: String(new_value) });
+        }
     }
 
     // ========================================================================

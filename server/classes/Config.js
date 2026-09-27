@@ -655,7 +655,8 @@ export class Config {
 
         // piper_model, session,
         // notification_defaults.repeat_suppress_seconds,
-        // event_log.coalesce_window_ms — read at call time, no reinit needed.
+        // event_log.coalesce_window_ms, state_verification_hold_seconds — read at
+        // call time, no reinit needed.
 
         if (reloaded.length > 0) {
             log(this.App, 'INFO', 'Config', `Reloaded live settings: ${reloaded.join(', ')}`);
