@@ -194,7 +194,8 @@ export class SocketHub {
             const data = await this.app.Commands.handle(
                 command, params || {},
                 message.token,
-                (text) => this._send(ws, buildProgress(id, text))
+                (text) => this._send(ws, buildProgress(id, text)),
+                { isOpen: () => ws.readyState === ws.OPEN }
             );
             this._send(ws, buildSuccess(id, data ?? {}));
         } catch (error) {

@@ -163,9 +163,12 @@ export class Commands {
      * @param {object}   params
      * @param {string}   [token]       Session token from the inbound message
      * @param {Function} [onProgress]  Called with a message string for mid-command updates
+     * @param {{isOpen: () => boolean}} [connection]  The asker's socket, so a
+     *        handler whose answer can outlive it can tell nobody will read the
+     *        reply (RunReport.replyLost). Absent for a caller with no socket.
      * @returns {Promise<object>}
      */
-    async handle(command, params, token, onProgress) {
+    async handle(command, params, token, onProgress, connection) {
         const handler = this.handlers[command];
 
         if (!handler) {
@@ -205,7 +208,7 @@ export class Commands {
             validateParams(manifest.params, params);
         }
 
-        const result = await handler(params, user, token, onProgress);
+        const result = await handler(params, user, token, onProgress, connection);
 
         // Deleting a group, kit, routine, curve or mode leaves every row that
         // pointed at it aimed at nothing. Awaited before the name hook below so

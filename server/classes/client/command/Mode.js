@@ -4,7 +4,7 @@
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, ERRORS, ORIGIN } from '../../../../shared/Shared.js';
 import { enabledFlag } from '../../../../shared/Utils.js';
-import { newRunReport } from '../../routine/Routine.js';
+import { newRunReport, replyLost } from '../../routine/RunReport.js';
 
 // ============================================================================
 // MODE HANDLERS — mode management
@@ -37,18 +37,25 @@ export function modeHandlers(app) {
             };
         },
 
-        [COMMANDS.MODE_SET]: async (params, user) => {
+        [COMMANDS.MODE_SET]: async (params, user, _token, _onProgress, connection) => {
             requireParams(params, ['mode_cid']);
             // The report rides back so the person who switched hears, on the
-            // spot, what the mode's routines could not do.
+            // spot, what the mode's routines could not do — or, if the answer
+            // can no longer reach them, by notice.
+            const started_at = Date.now();
             const report = newRunReport({ watched: true });
             await app.Mode?.setActiveMode(params.mode_cid, { origin: ORIGIN.UI, report });
+            await app.Notification?.closeRunReport(report, {
+                source_cid: params.mode_cid, undelivered: replyLost(connection, started_at) });
             return { mode_cid: params.mode_cid, run_report: report };
         },
 
-        [COMMANDS.MODE_CLEAR]: async (_params, _user) => {
+        [COMMANDS.MODE_CLEAR]: async (_params, _user, _token, _onProgress, connection) => {
+            const started_at = Date.now();
             const report = newRunReport({ watched: true });
             await app.Mode?.clearActiveMode({ origin: ORIGIN.UI, report });
+            await app.Notification?.closeRunReport(report, {
+                source_cid: null, undelivered: replyLost(connection, started_at) });
             return { run_report: report };
         },
 

@@ -36,13 +36,15 @@ import path                  from 'path';
 import nodemailer            from 'nodemailer';
 import { AudioPlayer }       from './AudioPlayer.js';
 import { isSoundFile, soundLabel, soundLoops } from '../../../shared/Audio.js';
-import { log, buildCid, scrubCids, nameList } from '../../../shared/Utils.js';
-import { ENTITY } from '../../../shared/cid.js';
+import { log, buildCid, scrubCids, nameList, cidName } from '../../../shared/Utils.js';
+import { ENTITY, baseCid, isGroupCid, nodeCidOf } from '../../../shared/cid.js';
 import { EVENTS, EVENT_TYPE, DEFAULT_EVENT_TYPE } from '../../../shared/Shared.js';
-import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY, ONLINE_ALERT_KEY, CONDITION_UNKNOWN_ALERT_KEY } from '../../../shared/Severity.js';
+import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY, ONLINE_ALERT_KEY, RUN_FAILED_ALERT_KEY,
+         resolveResponse, inheritResponse } from '../../../shared/Severity.js';
 import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
 import { readAudience }       from '../../../shared/Notify.js';
 import { NAME as BRAND }      from '../../../shared/Brand.js';
+import { newRunReport, addProblem } from '../routine/RunReport.js';
 
 // The priority ladder that used to live here — { low, normal, high, urgent } —
 // is gone with migration 2030. It existed only to turn two words back into
@@ -100,6 +102,9 @@ export class Notification {
 
         // Repeat-suppression: dedup key → last-fired ms. See isRepeatSuppressed.
         this._recentNotices = new Map();
+
+        // Run problems already announced: key → last seen ms. See closeRunReport.
+        this._runProblemsSeen = new Map();
 
         // Offline/online bundling: system routine key → { Members, timer }.
         // See fireOffline.
@@ -761,59 +766,142 @@ export class Notification {
     }
 
     /**
-     * Fire the notice for a SAFETY INTERLOCK REFUSAL — the house was told to do
-     * something it is not in a state to allow, and refused.
+     * Close a run report: the moment a run that did not do everything it was
+     * asked is either handed back to the person who started it, or announced as
+     * one `run.failed` notice.
      *
-     * ★ IT EXISTS BECAUSE THE REFUSAL WAS OTHERWISE SILENT. The guard worked
-     * from the day it shipped and nobody was told: the app threw the status away
-     * and a blocked routine step produced one line in the developer's journal.
-     * A safety rule that declines without saying so is indistinguishable from
-     * broken hardware — which is the exact confusion the rule exists to prevent.
+     * ★★ ONE RUN, ONE NOTICE. A failed step, a verification that failed or could
+     * not confirm, a safety interlock refusing, a device offline or deleted, an
+     * If that could not check, a stop with error, a routine missing or disabled —
+     * everything a run could not do arrives here as a report entry
+     * (RunReport.addProblem) and leaves as a single notice. Two jammed doors in
+     * "lock all" are one event, not two alerts in two formats.
      *
-     * ⚠ THE CALLER DECIDES WHETHER TO CALL, and it calls only when nobody is
-     * looking. A refusal the user provoked from the app is answered in the app;
-     * this is for the one a routine, watch, schedule or mode provoked with no
-     * one there. See DeviceService.interlockRefusal for that split.
+     * ★ HOW LOUD IS THE LOUDEST DEVICE INVOLVED — its own response, the same two
+     * editable tiers as a device going offline. An entry with no device (a stop
+     * with error, a deleted target, a missing routine) is at the default. A
+     * safety interlock refusal is NEVER QUIETER THAN NOTIFY: the rule is the
+     * user's own statement that this matters.
      *
-     * Repeat suppression is what makes this safe to call from a command path: a
-     * watch retrying every thirty seconds against an open door produces one
-     * notice per window, because fireSystem stamps event_type 'system' and
-     * notify() keys the gate on the resolved sentence.
+     * Silent when:
+     *   · someone watched the run and the answer reached them (the toast says it)
+     *   · it was a dry run, which sent nothing
+     *   · the run WAS a notice (fireSystem's run_by 'system') — the notice routines
+     *     failing to deliver report through fireFault, and a failure notice about
+     *     a failure notice is a loop
      *
-     * @param {object} context template tokens ({message}, {source_device_name})
+     * ★ A LATE CONFIRMATION WITHDRAWS "COULD NOT CONFIRM". If the state a
+     * verification gave up on has arrived by the time the run closes, the entry
+     * is dropped — for the toast too. Passive: nothing is read from the device.
+     *
+     * ★ REPEATS. A cause that PERSISTS (offline, deleted, interlock refusing,
+     * unreadable) is quiet for as long as it keeps recurring and speaks again
+     * once it has been absent for the repeat window — so a watch retrying every
+     * thirty seconds against an open door says it once, while a routine that
+     * fails the same way every night says it every night. A one-off failure (a
+     * jam, a rejected command) keeps the plain window from its last notice.
+     *
+     * @param {object}      report
+     * @param {object}      [meta]
+     * @param {string|null} [meta.source_cid]  what started the run — named in the notice
+     * @param {object}      [meta.context]     the run's context
+     * @param {boolean}     [meta.undelivered] a watched run whose answer reached nobody
      */
-    async fireInterlock(context = {}) {
-        const route = this._route([SITUATIONS.INTERLOCK_BLOCKED]);
-        if (!route) return;
+    async closeRunReport(report, { source_cid = null, context = {}, undelivered = false } = {}) {
+        if (!report?.problems) return;
+        report.problems = report.problems.filter(P_ => !this._confirmedSince(P_));
 
-        await this.fireSystem(SITUATIONS.INTERLOCK_BLOCKED, {
-            ...context,
-        });
+        if (context?.dry_run || context?.run_by === 'system') return;
+        if (report.watched && !undelivered) return;
+
+        const Due_ = report.problems.filter(P_ => P_.notify && !this._runProblemSuppressed(P_));
+        if (Due_.length === 0) return;
+
+        const response = inheritResponse(Due_.map(P_ => this._problemResponse(P_)));
+        if (!this._route([SITUATIONS.RUN_FAILED], response)) return;
+        const key = RUN_FAILED_ALERT_KEY[response] ?? RUN_FAILED_ALERT_KEY[RESPONSE.NOTIFY];
+
+        const names = [];
+        for (const cid of new Set(Due_.flatMap(P_ => P_.cids))) {
+            names.push(await cidName(this.App, baseCid(cid)));
+        }
+
+        // Not awaited: the run's caller should not wait on a mail server.
+        this.fireSystem(key, {
+            message:            Due_.map(P_ => P_.text).join('; '),
+            source_device_name: nameList([...new Set(names)]),
+            routine_name:       source_cid ? await cidName(this.App, source_cid) : null,
+        }).catch(error => log(this.App, 'ERROR', 'Notification',
+            `Could not announce a run that failed: ${error.message}`));
     }
 
     /**
-     * Fire the notice for a routine's If step that COULD NOT TELL — a device it
-     * tests is offline, out of service or never reported, so the routine could
-     * not decide what to do.
+     * Announce, on its own, a safety interlock refusing a command that no run
+     * and no person asked for — a curve, a hold indicator, anything added later.
+     * Everything else a refusal reaches is a run, and says it in that run's
+     * report. See DeviceService.interlockRefusal.
      *
-     * ★ HOW LOUD IS THE UNREADABLE DEVICE'S OWN RESPONSE, not a setting on the
-     * If: Ignore and Just show it stay silent, Notify me and Wake me each fire
-     * their own editable system routine — the same two tiers, and the same
-     * _route gate, as a device going offline.
-     *
-     * ⚠ THE CALLER DECIDES WHETHER TO CALL, and it calls only when nobody is
-     * looking — a person who pressed Run or switched the mode reads it in the
-     * run report instead. Same split as fireInterlock.
-     *
-     * @param {string} response the unreadable device's RESPONSE (node.importance)
-     * @param {object} context  template tokens ({message}, {source_device_name})
+     * @param {string} cid      - the refused service
+     * @param {string} message  - the refusal, naming devices, never cids
      */
-    async fireConditionUnknown(response, context = {}) {
-        const route = this._route([SITUATIONS.CONDITION_UNKNOWN], response);
-        if (!route) return;
+    async reportInterlock(cid, message) {
+        const report = newRunReport();
+        addProblem(report, { text: message, key: cid, cids: [cid],
+                             interlock: true, cause: `INTERLOCK:${cid}` });
+        await this.closeRunReport(report);
+    }
 
-        const key = CONDITION_UNKNOWN_ALERT_KEY[response] ?? CONDITION_UNKNOWN_ALERT_KEY[RESPONSE.NOTIFY];
-        await this.fireSystem(key, { ...context });
+    /** Has the state a verification could not confirm arrived since? */
+    _confirmedSince(Problem_) {
+        if (!Problem_.confirm?.length) return false;
+        return Problem_.confirm.every(C_ =>
+            String(this.App.DeviceService?.readConditionValue(C_.cid).value) === C_.expected);
+    }
+
+    /** How loud one problem is: its loudest device, interlocks never below Notify. */
+    _problemResponse(Problem_) {
+        const responses = [];
+        for (const cid of Problem_.cids) {
+            const Cids_ = isGroupCid(baseCid(cid))
+                ? (this.App.Group?.getGroup(baseCid(cid))?.members ?? [])
+                : [cid];
+            for (const member of Cids_) {
+                const node = this.App.DeviceService?.getNode(nodeCidOf(member) ?? '');
+                if (node) responses.push(resolveResponse(node));
+            }
+        }
+        if (Problem_.interlock) responses.push(RESPONSE.NOTIFY);
+        return inheritResponse(responses);
+    }
+
+    /** The repeat rule for run problems — see closeRunReport. Records the sighting. */
+    _runProblemSuppressed(Problem_) {
+        const window_ms = (this.App.config?.notification_defaults?.repeat_suppress_seconds ?? 300) * 1000;
+        if (window_ms <= 0) return false;
+
+        const now = Date.now();
+        let suppressed;
+        if (Problem_.cause) {
+            const key  = `standing|${Problem_.key}|${Problem_.cause}`;
+            const last = this._runProblemsSeen.get(key);
+            this._runProblemsSeen.set(key, now);    // every sighting extends the quiet
+            suppressed = last !== undefined && now - last < window_ms;
+        } else {
+            const key  = `once|${Problem_.key}|${Problem_.text}`;
+            const last = this._runProblemsSeen.get(key);
+            suppressed = last !== undefined && now - last < window_ms;
+            if (!suppressed) this._runProblemsSeen.set(key, now);
+        }
+
+        if (this._runProblemsSeen.size > 500) {
+            for (const [k, t] of this._runProblemsSeen) {
+                if (now - t >= window_ms) this._runProblemsSeen.delete(k);
+            }
+        }
+        if (suppressed) {
+            log(this.App, 'INFO', 'Notification', `Suppressed repeat of run problem: ${Problem_.text}`);
+        }
+        return suppressed;
     }
 
     /**

@@ -7,7 +7,8 @@ import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY, isGroupCid as isGroupCidOf, baseCid, splitAttrSuffix } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { cidExists } from '../../storage/CidReferences.js';
-import { newRunReport, attachConditions } from '../../routine/Routine.js';
+import { attachConditions } from '../../routine/Routine.js';
+import { newRunReport, replyLost } from '../../routine/RunReport.js';
 import { BLOCK, isBlockMarker, steersFlow, invalidBlocksReason } from '../../../../shared/RoutineBlocks.js';
 import { AutoName } from '../../managers/AutoName.js';
 import path from 'path';
@@ -1120,19 +1121,24 @@ export function routineHandlers(app) {
         // Execution
         // ----------------------------------------------------------------
 
-        [COMMANDS.ROUTINE_RUN]: async (params, user) => {
+        [COMMANDS.ROUTINE_RUN]: async (params, user, _token, _onProgress, connection) => {
             requireParams(params, ['routine_cid']);
             await _requireParamValue(app, params);
 
             // ★ The report is the answer. This said 'complete' whatever
             // happened — skipped for an offline device, failed, stopped.
-            // `watched`: the person who pressed Run reads this, so an If that
-            // cannot check tells them here rather than by notice.
+            // `watched`: the person who pressed Run reads this, so a problem
+            // tells them here rather than by notice — unless the run outlived
+            // their wait for it, or the phone that asked (replyLost).
+            const started_at = Date.now();
             const context = {
                 ...app.Routine._buildDefaultContext(params.routine_cid),
                 report: newRunReport({ watched: true }),
             };
             const run_report = await app.Routine.executeRoutine(params.routine_cid, context, params.value);
+            await app.Notification?.closeRunReport(run_report, {
+                source_cid: params.routine_cid, context,
+                undelivered: replyLost(connection, started_at) });
 
             return { routine_cid: params.routine_cid, status: 'complete', run_report };
         },

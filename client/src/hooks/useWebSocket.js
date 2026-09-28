@@ -27,7 +27,7 @@
 
 import { useEffect, useRef, useCallback } from 'react';
 import CONFIG from '../config.js';
-import { refusalMessage } from '../../../shared/Shared.js';
+import { refusalMessage, REQUEST_TIMEOUT_MS } from '../../../shared/Shared.js';
 import { loadString, saveString, removeKey } from '../utils/localPrefs.js';
 
 // The session token. This hook is its only reader and writer — App asks
@@ -49,7 +49,8 @@ const FAST_RECONNECT_MS   = 250;   // first reconnect attempts
 const SLOW_RECONNECT_MS   = 1000;  // backoff after repeated failures
 const HEARTBEAT_MS        = 10_000;// active liveness probe while OPEN + tab visible
 const CONNECT_TIMEOUT_MS  = 4000;  // give up on a stalled connect attempt
-const REQUEST_TIMEOUT_MS  = 60_000;// default wait for a command's reply
+// The default wait for a command's reply, REQUEST_TIMEOUT_MS, is shared with the
+// server — see shared/Shared.js.
 
 // A failure THIS SIDE decided — the reply never came, or the socket dropped —
 // as opposed to one the server answered with. The code is what lets a caller

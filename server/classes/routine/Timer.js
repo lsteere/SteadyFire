@@ -42,8 +42,10 @@
 //   - How routines execute (that's Routine)
 // ============================================================================
 
-import { log, buildCid }              from '../../../shared/Utils.js';
-import { ENTITY } from '../../../shared/cid.js';
+import { log, buildCid, cidName, scrubCids } from '../../../shared/Utils.js';
+import { ENTITY, baseCid } from '../../../shared/cid.js';
+import { newRunReport, addProblem, failureFields, throwIfStepFailed,
+         settleGroupResults } from './RunReport.js';
 import { EVENTS, formatDurationHMS } from '../../../shared/Shared.js';
 
 /**
@@ -699,12 +701,25 @@ export class Timer {
             : `Firing timer ${timer_cid}: ${timer.action} → ${timer.target_cid}`);
 
         if (!isOverride) {
+            // ★ A TIMER IS A RUN OF ONE STEP, with nobody watching when it fires,
+            // so it reports the way any such run does: the report closes into a
+            // `run.failed` notice (Notification.closeRunReport). This used to be a
+            // log line, so "turn the heater off in 30 minutes" could fail silently.
+            const report = newRunReport();
             try {
-                await this._sendCommand(timer.target_cid, timer.target_type, timer.action);
+                await this._sendCommand(timer.target_cid, timer.target_type, timer.action, report);
             } catch (error) {
                 log(this.app, 'ERROR', 'Timer',
                     `Timer ${timer_cid} fire failed: ${error.message}`);
+                const why = await scrubCids(this.app, error.message);
+                addProblem(report, {
+                    ...failureFields(error, timer.target_cid),
+                    text: `The timer to turn ${await cidName(this.app, baseCid(timer.target_cid))} ` +
+                          `${timer.action}: ${error.code === 'UNCONFIRMED' ? why : `failed — ${why}`}`,
+                    key:  timer_cid,
+                });
             }
+            await this.app.Notification?.closeRunReport(report);
         } else {
             // Window elapsed — DeviceService clears the hold indicator (if any).
             await this.app.DeviceService.onOverrideWindowEnded(timer.target_cid);
@@ -733,29 +748,36 @@ export class Timer {
      * @param {string} target_cid
      * @param {string} target_type  'cluster' | 'group'
      * @param {string} action       'on' | 'off'
+     * @param {object} report       the fire's run report — see _fireTimer
      */
-    async _sendCommand(target_cid, target_type, action) {
+    async _sendCommand(target_cid, target_type, action, report) {
         // Capitalize to match protocol command dictionary names ('On', 'Off')
         const command = action.charAt(0).toUpperCase() + action.slice(1);
 
         if (target_type === 'group') {
-            await this._sendCommandToGroup(target_cid, command);
+            await this._sendCommandToGroup(target_cid, command, report);
             return;
         }
 
-        await this.app.DeviceService.processClusterCommand(
-            target_cid, command, null, 'timer', null
+        // The report rides the context so a refusing interlock leaves the saying
+        // to this run (DeviceService.interlockRefusal).
+        const result = await this.app.DeviceService.processClusterCommand(
+            target_cid, command, null, 'timer', { report }
         );
+        throwIfStepFailed(result, `Command "${command}"`, target_cid);
     }
 
     /**
-     * Fan-out a command to all members of a group in parallel.
-     * Logs individual member failures and throws if any failed.
+     * Fan-out a command to all members of a group in parallel, settled by the
+     * same rule the routine engine uses (RunReport.settleGroupResults) — which
+     * is what makes a member an interlock refused count as a failure here too,
+     * and names each failed member and why.
      *
      * @param {string} group_cid
      * @param {string} command
+     * @param {object} report
      */
-    async _sendCommandToGroup(group_cid, command) {
+    async _sendCommandToGroup(group_cid, command, report) {
         const group = this.app.Group.getGroup(group_cid);
 
         if (!group) {
@@ -765,33 +787,24 @@ export class Timer {
         if (group.members.length === 0) {
             log(this.app, 'WARN', 'Timer',
                 `Group "${group.name}" has no members — skipping command "${command}"`);
+            addProblem(report, {
+                text:  `The timer for group "${group.name}" did nothing — the group has no members`,
+                key:   group_cid,
+                cause: `empty:${group_cid}`,
+            });
             return;
         }
 
+        const what = `Command "${command}"`;
         const results = await Promise.allSettled(
-            group.members.map(cluster_cid =>
-                this.app.DeviceService.processClusterCommand(
-                    cluster_cid, command, null, 'timer', null
-                )
-            )
+            group.members.map(async cluster_cid => {
+                const result = await this.app.DeviceService.processClusterCommand(
+                    cluster_cid, command, null, 'timer', { report });
+                throwIfStepFailed(result, what, cluster_cid);
+                return result;
+            })
         );
-
-        let failCount = 0;
-        for (let i = 0; i < results.length; i++) {
-            if (results[i].status === 'rejected') {
-                failCount++;
-                log(this.app, 'WARN', 'Timer',
-                    `Command "${command}" failed on group member ${group.members[i]}: ` +
-                    `${results[i].reason?.message ?? results[i].reason}`);
-            }
-        }
-
-        if (failCount > 0) {
-            throw new Error(
-                `Command "${command}" failed on ${failCount}/${group.members.length} ` +
-                `member(s) of group "${group.name}"`
-            );
-        }
+        await settleGroupResults(this.app, results, group, what, 'Timer');
     }
 
     // ========================================================================

@@ -122,18 +122,18 @@ export const ONLINE_ALERT_KEY = Object.freeze({
 });
 
 /**
- * response -> the system routine a routine's UNREADABLE If step fires, when
- * nobody started the routine from the app.
+ * response -> the system routine a run that did not do everything it was asked
+ * fires, when nobody started it from the app (Notification.closeRunReport).
  *
- * ★ The response is the unreadable DEVICE's, not a setting on the If. How much
- * a door sensor matters is already said once, on the door sensor — a lock-up
- * routine that cannot see a Wake-me door is as loud as that door, and one that
- * cannot see a Just-show-it lamp sensor says nothing out loud. Same shape and
- * the same two tiers as OFFLINE_ALERT_KEY, for the same reason.
+ * ★ The response is the loudest DEVICE's involved, not a setting on the routine.
+ * How much a lock matters is already said once, on the lock — a lock-up routine
+ * that could not lock a Wake-me door is as loud as that door, and one that could
+ * not dim a Just-show-it lamp says nothing out loud. Same shape and the same two
+ * tiers as OFFLINE_ALERT_KEY, for the same reason.
  */
-export const CONDITION_UNKNOWN_ALERT_KEY = Object.freeze({
-    [RESPONSE.NOTIFY]: 'condition.unknown',
-    [RESPONSE.WAKE]:   'condition.unknown.critical',
+export const RUN_FAILED_ALERT_KEY = Object.freeze({
+    [RESPONSE.NOTIFY]: 'run.failed',
+    [RESPONSE.WAKE]:   'run.failed.critical',
 });
 
 /** response -> level. The whole translation layer, deliberately trivial. */
@@ -203,11 +203,6 @@ const _DISPLAY_LEVEL = Object.freeze({
     // Loud or quiet is now said once, where it is visible: in the alert.
     'subsystem.down':           LEVEL.SERIOUS,
     'system.fault':             LEVEL.SERIOUS,
-    // A constant for the same reason as the two above: the "Safety Interlock
-    // Blocked" routine carries the on/off switch, the channels and the audience,
-    // and a second knob here could only contradict it. The interlock ITSELF is
-    // the user's setting — a house with no rules never sees this.
-    'interlock.blocked':        LEVEL.SERIOUS,
 });
 
 // ── Situations ──────────────────────────────────────────────────────────────
@@ -259,24 +254,19 @@ export const SITUATIONS = Object.freeze({
     // together is what made every ERROR line email the admins.
     SYSTEM_FAULT:             'system.fault',
 
-    // A safety interlock refused a command (migration 2044). It belongs in this
-    // vocabulary and not on a watch for the same reason the rest do: there is no
-    // device event to watch — the event is the house DECLINING to act, which
-    // only the command layer can see.
+    // A run did not do everything it was asked (migration 3012): a step failed
+    // or could not be confirmed, a safety interlock refused, a device it needed
+    // was offline or deleted, an If could not check, it stopped with an error, a
+    // routine it needed was missing or disabled. It replaced `interlock.blocked`
+    // and `condition.unknown`, which were two of these outcomes with notices of
+    // their own. Like them it is the house being UNABLE to act, which only the
+    // engine can see, and it is raised only when nobody is looking: a person who
+    // pressed Run or switched the mode reads it in the run report.
     //
-    // ⚠ RAISED ONLY WHEN NOBODY IS LOOKING. A refusal the user provoked from
-    // the app answers in the app (a toast), so this situation exists for the
-    // refusal that would otherwise be silent: a routine, a watch, a schedule or
-    // a mode asking for something the house cannot allow. See
-    // DeviceService.interlockRefusal.
-    INTERLOCK_BLOCKED:        'interlock.blocked',
-
-    // A routine's If step could not read a device it tests — offline, out of
-    // service or never reported — so the routine could not decide what to do.
-    // Like the interlock, the event is the house being UNABLE to act, which
-    // only the engine can see, and it is raised only when nobody is looking: a
-    // person who pressed Run or switched the mode reads it in the run report.
-    CONDITION_UNKNOWN:        'condition.unknown',
+    // ★ AN OUTCOME, NOT A CONDITION. Offline, subsystem down and system fault
+    // start, last and end, with a "restored" to follow; this is the answer to
+    // one run, and nothing restores it.
+    RUN_FAILED:               'run.failed',
 });
 
 /**
@@ -323,7 +313,8 @@ export const CONFIGURABLE_SITUATIONS = new Set([
                                        // from, so this one lands on the default
     SITUATIONS.TARGET_UNAVAILABLE,     // inherits the dark device's response
     SITUATIONS.RECORD_NOT_CONFIGURED,  // nothing broke it — also the default
-    SITUATIONS.CONDITION_UNKNOWN,      // from the unreadable device's OWN response
+    SITUATIONS.RUN_FAILED,             // from the loudest device involved — see
+                                       // Notification.closeRunReport
 ]);
 
 // ── Situation detection ─────────────────────────────────────────────────────

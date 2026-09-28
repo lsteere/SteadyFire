@@ -1956,12 +1956,15 @@ export class DeviceService {
      * by construction; doing it at the two call sites would be the same decision
      * written twice, and the copy that drifts is the one guarding the door.
      *
-     * ⚠ THE SPLIT IS "IS ANYONE LOOKING", not "was it important". A refusal the
-     * user provoked from the app is answered IN the app — the status object
-     * below is what the card toasts — so mailing them as well would be the house
-     * telling someone what they are already reading. Everything else (routine,
-     * watch, schedule, mode, curve, timer) refused with nobody there, and that
-     * is what Notification.fireInterlock exists for.
+     * Three ways a refusal reaches somebody, decided here and nowhere else:
+     *   · a tap in the app — the status object below is what the card toasts
+     *   · part of a RUN (the context carries its report) — the refused step
+     *     fails, and the run's report says it: to the person who pressed Run, or
+     *     in the run's one `run.failed` notice. Announcing it here as well was
+     *     how pressing Run got both a toast and a notice for one refusal.
+     *   · anything else — a curve, a hold indicator, whatever is added later — is
+     *     announced on its own (Notification.reportInterlock). Deciding it HERE
+     *     is what covers a caller nobody has written yet.
      *
      * ORIGIN.UI is exactly the set with a live caller waiting on the answer,
      * which is why the test is on the origin rather than on a list of the things
@@ -1971,9 +1974,10 @@ export class DeviceService {
      * @param {string} guard_kind   - 'command' | 'attribute'
      * @param {string} op           - the command's name, or the attribute's id
      * @param {string} initiated_by - ORIGIN.*, who asked for this
+     * @param {object} [context]    - the caller's; a run's carries its report
      * @returns {Promise<{status: string, message: string}|null>} null when permitted
      */
-    async interlockRefusal(cluster_cid, guard_kind, op, initiated_by = ORIGIN.ROUTINE) {
+    async interlockRefusal(cluster_cid, guard_kind, op, initiated_by = ORIGIN.ROUTINE, context = null) {
         const rules = this.INTERLOCKS?.[interlockKey(cluster_cid, guard_kind, op)];
         if (!rules?.length) return null;
 
@@ -1984,12 +1988,12 @@ export class DeviceService {
         const message = `${await this._interlockOpLabel(cluster_cid, guard_kind, op)} on ` +
                         `${guarded} was refused — ${await this._interlockReason(verdict.target_cid)}`;
 
-        if (initiated_by !== ORIGIN.UI) {
+        if (initiated_by !== ORIGIN.UI && !context?.report) {
             // ⚠ NOT AWAITED, DELIBERATELY. The refusal is the answer to a command
             // in flight, and a notice can reach a mail server or a routine
             // carrying a delay — neither of which the door should wait on to be
             // told it stayed locked.
-            this.app.Notification?.fireInterlock({ message, source_device_name: guarded })
+            this.app.Notification?.reportInterlock(cluster_cid, message)
                 .catch(error => log(this.app, 'ERROR', 'DeviceService.interlockRefusal',
                     `Could not announce a blocked command: ${error.message}`));
         }
@@ -2282,7 +2286,7 @@ export class DeviceService {
         // override guard and for the same reason: resolveCommand can retarget a
         // command to a sibling cluster, which would slip past a rule keyed on
         // the original. Rules are keyed pre-swap, so this must ask pre-swap.
-        const refusal = await this.interlockRefusal(cluster_cid, 'command', command_name, initiated_by);
+        const refusal = await this.interlockRefusal(cluster_cid, 'command', command_name, initiated_by, context);
         if (refusal) {
             log(this.app, 'INFO', 'DeviceService.processClusterCommand',
                 `Command "${command_name}" on ${cluster_cid} — ${refusal.message}`);
@@ -2422,9 +2426,20 @@ export class DeviceService {
                 // Read by a person (the app's error, a routine's run report), so
                 // it names the service — a name can never be a cid.
                 const who = await cidName(this.app, endpoint_cid);
-                throw new Error(result === 'reverted'
-                    ? `${who} reported ${expected.expected_value}, then went back to ${reverted_to} within ${holdSeconds}s`
-                    : `Command "${command_name}" was accepted but ${who} did not confirm the expected state within ${VERIFY_TIMEOUT_MS / 1000}s`);
+                if (result === 'reverted') {
+                    throw new Error(`${who} reported ${expected.expected_value}, then went back to ${reverted_to} within ${holdSeconds}s`);
+                }
+                // ★ SILENCE IS NOT A FAILURE. A reversal is the device saying so
+                // twice; a timeout is only us not hearing back — a slow report, a
+                // sleepy device, a cloud round-trip. So it says COULD NOT CONFIRM,
+                // and carries what would confirm it: a run report drops the entry
+                // if the state has arrived by the time the run closes.
+                const error = new Error(`could not confirm ${who} reached ${expected.expected_value} — no report within ${VERIFY_TIMEOUT_MS / 1000}s`);
+                error.code    = 'UNCONFIRMED';
+                error.cid     = cluster_cid;
+                error.confirm = { cid: buildId(cluster_cid, expected.attribute_id),
+                                  expected: String(expected.expected_value) };
+                throw error;
             }
             return { status: COMMAND_STATUS.VERIFIED };
         }
@@ -2629,7 +2644,7 @@ export class DeviceService {
         // "the door is open" is a more useful answer than "that device is
         // unreachable" when the rule would have refused either way.
         const writeRefusal = await this.interlockRefusal(
-            cluster_cid, 'attribute', String(attribute_id), initiated_by);
+            cluster_cid, 'attribute', String(attribute_id), initiated_by, context);
         if (writeRefusal) {
             log(this.app, 'INFO', 'DeviceService.writeClusterAttribute',
                 `Write of attribute ${attribute_id} on ${cluster_cid} — ${writeRefusal.message}`);

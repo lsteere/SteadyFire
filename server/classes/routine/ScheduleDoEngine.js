@@ -34,10 +34,11 @@
 // (a watch's sources are deleted+reinserted with fresh source_cids on update).
 // ============================================================================
 
-import { log }    from '../../../shared/Utils.js';
+import { log, scrubCids } from '../../../shared/Utils.js';
 import { EVENTS } from '../../../shared/Shared.js';
 import { parseSpec } from '../../../shared/TimeSpec.js';
 import { startOfDay, addDays, clockLabel, LOOKAHEAD_DAYS } from '../../../shared/Day.js';
+import { newRunReport, addProblem } from './RunReport.js';
 
 export class ScheduleDoEngine {
     constructor(app) {
@@ -268,6 +269,15 @@ export class ScheduleDoEngine {
         } catch (error) {
             log(this.app, 'ERROR', 'ScheduleEngine',
                 `Schedule source ${source_cid} fire failed: ${error.message}`);
+            // The routines it would have run never started, so no run of theirs
+            // can say so: this is a run of its own, reported like one.
+            const report = newRunReport();
+            addProblem(report, {
+                text: `"${row.name}" did not run at its scheduled time — ` +
+                      `${await scrubCids(this.app, error.message)}`,
+                key:  source_cid,
+            });
+            await this.app.Notification?.closeRunReport(report, { source_cid: row.watch_cid });
         }
         await this._armSource(watch, row);
     }

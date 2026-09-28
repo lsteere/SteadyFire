@@ -620,6 +620,12 @@ export function isStepFailure(status) {
     return !_STEP_NON_FAILURES.has(status);
 }
 
+// How long the app waits for a command's reply before giving up on it. Shared
+// because the server needs it too: a hand-started run that outlives this wait
+// has nobody left to read its report, so the server reports it by notice
+// instead (RunReport.replyLost).
+export const REQUEST_TIMEOUT_MS = 60_000;
+
 // Every value the vocabulary above defines. Its only job is to answer "is this
 // object a command outcome at all" — see refusalMessage.
 const _COMMAND_STATUSES = new Set(Object.values(COMMAND_STATUS));
