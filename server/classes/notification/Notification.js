@@ -1197,6 +1197,12 @@ export class Notification {
             return;
         }
 
+        // ⚠ ONE TIMEOUT FOR EVERY STAGE, AND NOT NODEMAILER'S. Its defaults are 2
+        // minutes to connect and 10 of silence, and a Tell Someone step waits on
+        // the send — so a stalled mail server held a routine for up to twelve
+        // minutes a recipient, answering "already running" to its alarm the
+        // whole time. The app notification never waits on email; the step does.
+        const timeout_ms = (Number(cfg.timeout_seconds) > 0 ? Number(cfg.timeout_seconds) : 30) * 1000;
         this._emailTransporter = nodemailer.createTransport({
             host:   cfg.host,
             port:   cfg.port   ?? 587,
@@ -1205,6 +1211,9 @@ export class Notification {
                 user: cfg.user,
                 pass: password,
             },
+            connectionTimeout: timeout_ms,
+            greetingTimeout:   timeout_ms,
+            socketTimeout:     timeout_ms,
         });
 
         log(this.App, 'INFO', 'Notification', `Email transporter ready (${cfg.host}:${cfg.port ?? 587})`);

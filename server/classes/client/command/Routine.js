@@ -617,6 +617,9 @@ export function routineHandlers(app) {
                 [params.routine_cid]
             )).map(row => ({ schedule_allow_cid: row.ref_cid, enabled: enabledFlag(row.enabled) }));
 
+            // In flight right now, and what it is doing — the page's Stop.
+            routine.running = await app.Routine.runningOf(params.routine_cid);
+
             return { routine };
         },
 
@@ -1141,6 +1144,16 @@ export function routineHandlers(app) {
                 undelivered: replyLost(connection, started_at) });
 
             return { routine_cid: params.routine_cid, status: 'complete', run_report };
+        },
+
+        // Stop a run that is still going — the chain it is part of, and any
+        // mode switch that chain is making. The answer to a run stuck on a step
+        // that will never finish, which otherwise holds the routine "already
+        // running" until the server restarts. See Routine.stopRoutine.
+        [COMMANDS.ROUTINE_STOP]: async (params, user) => {
+            requireParams(params, ['routine_cid']);
+            const stopped = app.Routine.stopRoutine(params.routine_cid, user?.email ?? user?.user_id ?? null);
+            return { routine_cid: params.routine_cid, stopped };
         },
 
         [COMMANDS.ROUTINE_TOGGLE]: async (params, user) => {

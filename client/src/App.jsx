@@ -34,7 +34,7 @@ import { useT } from './context/I18nContext.jsx';
 import { clearEmail } from './utils/userIdentity.js';
 import { retryChunk } from './utils/chunkRecovery.js';
 import { subsystemRoute } from './utils/subsystemRoutes.js';
-import { runProblems } from './utils/runReport.js';
+import { runProblems, stopOffer } from './utils/runReport.js';
 import LoginPage          from './pages/pageLogin.jsx';
 import SetPasswordPage    from './pages/pageSetPassword.jsx';
 import DisclaimerPage     from './pages/pageDisclaimer.jsx';
@@ -514,18 +514,21 @@ export default function App() {
     const [toastMsg,     setToastMsg]     = useState('');
     const [toastVisible, setToastVisible] = useState(false);
     const [toastSticky,  setToastSticky]  = useState(false);
+    const [toastAction,  setToastAction]  = useState(null);
     const toastTimerRef = useRef(null);
 
     const hideToast = useCallback(() => {
         clearTimeout(toastTimerRef.current);
         setToastVisible(false);
         setToastSticky(false);
+        setToastAction(null);
     }, []);
 
-    function showToast(msg, { sticky = false } = {}) {
+    function showToast(msg, { sticky = false, action = null } = {}) {
         setToastMsg(msg);
         setToastVisible(true);
         setToastSticky(sticky);
+        setToastAction(action);
         clearTimeout(toastTimerRef.current);
         if (!sticky) toastTimerRef.current = setTimeout(() => setToastVisible(false), 4500);
     }
@@ -1137,13 +1140,16 @@ export default function App() {
         const problems = runProblems(result);
         if (problems) {
             const name = modes.find(m => m.mode_cid === mode_cid)?.name ?? '';
-            showToast(t('modebar.set_problems', { name, problems }), { sticky: true });
+            showToast(t('modebar.set_problems', { name, problems }),
+                      { sticky: true, action: stopOffer(result, { send, t, showToast }) });
         }
     }
 
     async function handleModeDeactivate() {
-        const problems = runProblems(await send(COMMANDS.MODE_CLEAR).catch(() => null));
-        if (problems) showToast(t('modebar.clear_problems', { problems }), { sticky: true });
+        const result   = await send(COMMANDS.MODE_CLEAR).catch(() => null);
+        const problems = runProblems(result);
+        if (problems) showToast(t('modebar.clear_problems', { problems }),
+                                { sticky: true, action: stopOffer(result, { send, t, showToast }) });
     }
 
     // ---- Location actions --------------------------------------------------
@@ -1888,7 +1894,7 @@ export default function App() {
                     belongs on at all. */}
                 <NavBar currentPage={pageStack[pageStack.length - 1]?.page} />
 
-                <Toast message={toastMsg} visible={toastVisible} sticky={toastSticky} onDismiss={hideToast} />
+                <Toast message={toastMsg} visible={toastVisible} sticky={toastSticky} action={toastAction} onDismiss={hideToast} />
 
                 <QuickCaptureFab send={send} connected={connected} />
 

@@ -58,6 +58,7 @@ import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgAppli
          notifyProblem, normalizeAudience, soundArg, playArgsOf, AUDIENCE_EVERYONE,
          AUDIENCE_ROLE_PREFIX, AUDIENCE_USER_PREFIX } from '../../../shared/Notify.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
+import { stopRun }   from '../utils/runReport.js';
 import { useT }      from '../context/I18nContext.jsx';
 import { useUser }   from '../context/UserContext.js';
 import { useFeature } from '../hooks/useFeature.js';
@@ -442,6 +443,9 @@ export default function RoutineEditPage({
 
     // ── Editor state ─────────────────────────────────────────────────────────
     const [editAuto,    setEditAuto]    = useState(isNew ? auto : null);
+    // In flight when the page opened (routine.get's `running`): { doing } — the
+    // strip with Stop, for a run stuck on a step that will never finish.
+    const [runningNow,  setRunningNow]  = useState(null);
     const [editActions, setEditActions] = useState([]);
 
     // Enabled is held locally, not read off the `auto` prop at save time: the
@@ -572,6 +576,12 @@ export default function RoutineEditPage({
         if (!result) return;
         setEnabled(isEnabled(result.enabled));
         onSaved?.({ ...auto, enabled: result.enabled });
+    }
+
+    // Ends the run the strip above names — the chain it is part of, and any
+    // mode switch it was making (routine.stop).
+    async function stopRunning() {
+        if (await stopRun(auto.routine_cid, { send, t, showToast })) setRunningNow(null);
     }
 
     // ── Open / close editor ───────────────────────────────────────────────────
@@ -718,6 +728,7 @@ export default function RoutineEditPage({
             if (cancelled) return;
             const sorted = (full.actions || []).slice().sort((a, b) => a.execution_order - b.execution_order).map(a => ({ ...a, _key: nextActionKey() }));
             setEditAuto(full);
+            setRunningNow(full.running ?? null);
             setNameValue(full.name || '');
             setDescValue(full.description ?? AUTO_NAME_PREFIX);
             setEnabled(isEnabled(full.enabled));
@@ -2406,6 +2417,20 @@ export default function RoutineEditPage({
                         this record come out right here even when the card shows
                         the sentence alone. */}
                     <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
+
+                    {/* Running right now, and what it is doing. A run started by
+                        a watch or a schedule that is skipped raises no toast, so
+                        without this strip a stuck run could only be cleared by
+                        restarting the server. Same Stop as the skip toast's. */}
+                    {runningNow && (
+                        <div className="disabled-banner">
+                            <RunIcon />
+                            <span className="grow">{t('routineedit.running', { doing: runningNow.doing })}</span>
+                            <button className="btn btn-danger shrink-0" onClick={stopRunning}>
+                                {t('routines.stop_run')}
+                            </button>
+                        </div>
+                    )}
 
                     {/* Name + description, with the Auto toggle that hands each
                         field to the server or takes it back. Shared with the

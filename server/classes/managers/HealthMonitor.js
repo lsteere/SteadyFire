@@ -225,6 +225,11 @@ export class HealthMonitor {
         for (const { key, alerting } of HealthMonitor.SUBSYSTEMS) {
             await this._evaluate(key, await this._probe(key), alerting);
         }
+
+        // Not a subsystem, but the same kind of question on the same clock: is
+        // anything in the house stuck? Synchronous — it never waits on the
+        // notice it raises. See Routine.reportStuckRuns.
+        this.App.Routine?.reportStuckRuns();
     }
 
     // Reachability probe for one subsystem.

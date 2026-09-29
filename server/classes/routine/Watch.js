@@ -584,9 +584,9 @@ export class Watch {
 
     /**
      * Fire a hold source once its countdown has elapsed (the Timer onFire callback).
-     * Evaluates modifiers at fire time, runs the source's run-list, then re-arms if
-     * the source is recurring, the condition still holds, and the repeat cap is
-     * not yet reached.
+     * Re-arms first if the source is recurring, the condition still holds, and
+     * the repeat cap is not yet reached; then evaluates modifiers at fire time
+     * and runs the source's run-list.
      *
      * @param {object} watch             - candidate watch
      * @param {object} source              - the hold source (with hold fields)
@@ -597,9 +597,16 @@ export class Watch {
         const attribute_id         = this._holdAttributeId(source);
         const member_attribute_cid = `${member_cluster_cid}.${attribute_id}`;
 
+        // ★★ RE-ARMED BEFORE THE ROUTINES RUN, NOT AFTER. The fire below waits
+        // for them, so a routine that never finished ended the reminders for
+        // good — "garage still open" went quiet with the garage still open. A
+        // routine that clears the condition itself still ends the episode: its
+        // falling edge cancels the re-armed hold like any other.
+        this._rearmHeldSource(watch, source, member_cluster_cid, fire_count);
+
         // Modifiers gate whether routines run this cycle (evaluated at fire
-        // time). A blocked cycle still falls through to the re-arm below — the
-        // episode is not over just because this occurrence did not run.
+        // time). A blocked cycle has already re-armed above — the episode is
+        // not over just because this occurrence did not run.
         if (await this._modifiersPass(watch, 'Hold source on', 'skipping routines this cycle')) {
             const source_group_cid = this._sourceGroupCid(source);
 
@@ -623,10 +630,14 @@ export class Watch {
             await this._fireActions(watch, source.source_cid, context, count =>
                 `Hold source on "${watch.name}" fired ${count} action(s) for ${member_cluster_cid}`);
         }
+    }
 
-        // Re-arm: recurring interval set, condition still holds, cap not reached.
-        // max_repeats is the TOTAL fires allowed per episode (counting this one);
-        // null = unlimited.
+    /**
+     * Arm the next reminder of a recurring hold source: recurring interval set,
+     * condition still holds, cap not reached. max_repeats is the TOTAL fires
+     * allowed per episode (counting this one); null = unlimited.
+     */
+    _rearmHeldSource(watch, source, member_cluster_cid, fire_count) {
         const next_count   = fire_count + 1;
         const cap_reached  = source.max_repeats != null && next_count >= source.max_repeats;
 

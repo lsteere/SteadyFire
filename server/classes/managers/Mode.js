@@ -90,6 +90,7 @@ export class Mode {
             if (outgoing) {
                 await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report, mode_switch);
             }
+            if (report?.stopped) return this._switchStopped(mode, outgoing);
 
             // Deactivate all modes (mutually exclusive)
             await this.app.Database.run(`UPDATE mode SET is_active = 0`);
@@ -101,6 +102,7 @@ export class Mode {
 
             // Run select routines for the newly activated mode.
             await this._runModeActions(mode_cid, 'select', depth, report, mode_switch);
+            if (report?.stopped) return this._switchStopped(mode, outgoing);
 
             // ★ RECORDED HERE, WHERE THE SWITCH IS REAL. A mode is not changed
             // until its routines have run, so a row written any earlier would
@@ -147,6 +149,11 @@ export class Mode {
         if (outgoing) {
             await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report,
                 { from: outgoing.mode_cid, to: null });
+            // Stopped by hand: the mode is not cleared — see _switchStopped.
+            if (report?.stopped) {
+                log(this.app, 'WARN', 'Mode', `Clearing ${outgoing.name} was stopped — mode unchanged`);
+                return;
+            }
         }
 
         await this.app.Database.run(`UPDATE mode SET is_active = 0`);
@@ -173,6 +180,27 @@ export class Mode {
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
+
+    /**
+     * A switch whose routines were stopped by hand (Routine.stopRoutine) does
+     * not happen: the mode has not changed until its routines finish, and these
+     * never did. The is_active flip between the two passes is put back, and the
+     * "working" state retired, since no MODE_CHANGED is coming to retire it.
+     * Clients were never told the mode changed, so there is nothing to undo there.
+     *
+     * @returns {null} no mode was activated
+     */
+    async _switchStopped(mode, outgoing) {
+        await this.app.Database.run(`UPDATE mode SET is_active = 0`);
+        if (outgoing) {
+            await this.app.Database.run(
+                `UPDATE mode SET is_active = 1 WHERE mode_cid = ?`, [outgoing.mode_cid]);
+        }
+        this.app.broadcastEvent(EVENTS.MODE_CHANGING, { mode: null });
+        log(this.app, 'WARN', 'Mode',
+            `Switch to ${mode.name} was stopped — mode stays ${outgoing?.name ?? 'none'}`);
+        return null;
+    }
 
     async _runModeActions(mode_cid, on_event, depth = 0, report = null, mode_switch = null) {
         // Routines AND alerts linked to this mode/event, dispatched through the

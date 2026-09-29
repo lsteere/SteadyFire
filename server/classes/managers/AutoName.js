@@ -575,13 +575,13 @@ export class AutoName {
         // of routines is scanned by what each one acts on. The description spells
         // out every step in order, so it leads with the verb instead.
         const summaries = [];
-        for (const action of actions) summaries.push(await this._actionSummary(action, false));
+        for (const action of actions) summaries.push(await this.actionSummary(action, false));
 
         // Named after the first step that DOES something: "If" leads a routine
         // that checks before it acts, and says nothing about what it acts on.
         const first = actions.find(a => !isBlockMarker(a)) ?? actions[0];
         return {
-            name:        await this._actionSummary(first, true),
+            name:        await this.actionSummary(first, true),
             description: summaries.join(' → '),
         };
     }
@@ -594,7 +594,7 @@ export class AutoName {
      * it — the name leads with the device ("Lamp — On"), and the description is
      * the side with room to spell a step's settings out.
      */
-    async _actionSummary(action, forName) {
+    async actionSummary(action, forName) {
         const compose = async (verb, detail) => {
             const suffix = detail ? ` (${detail})` : '';
             const label  = await this._targetLabel(action.target_cid);

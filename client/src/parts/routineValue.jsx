@@ -28,7 +28,7 @@ import ArgInput                from './argInput.jsx';
 import ModalConfirm            from './modalConfirm.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 import { createRequestCache }  from '../utils/requestCache.js';
-import { runProblems }         from '../utils/runReport.js';
+import { runProblems, stopOffer } from '../utils/runReport.js';
 
 // In-flight requests, keyed by routine_cid. A thermostat schedule has one row
 // per time-frame all running the same two routines, so without this, opening it
@@ -91,12 +91,19 @@ export function useRoutineRun(send, routines, showToast) {
             const problems = runProblems(result);
             if (problems) {
                 showToast?.(t(dryRun ? 'routines.dry_problems' : 'routines.run_problems', { problems }),
-                            { sticky: true });
+                            { sticky: true, action: stopOffer(result, { send, t, showToast }) });
             } else {
                 showToast?.(dryRun ? t('routines.dry_started') : t('routines.started'));
             }
         } catch (err) {
-            showToast?.(t('common.error', { error: err.message }));
+            // ★ OUTLASTING THE WAIT IS NOT A FAILURE. A routine with a Wait in it
+            // runs past the app's 60s reply window as a matter of course, and
+            // "Request timed out" read as an error about a run that was fine.
+            // The server knows the reply went unread and reports any problem by
+            // notice instead (RunReport.replyLost).
+            showToast?.(err.code === 'CLIENT_TIMEOUT'
+                ? t('routines.still_running')
+                : t('common.error', { error: err.message }));
         } finally {
             setRunning(prev => { const next = new Set(prev); next.delete(routine_cid); return next; });
         }

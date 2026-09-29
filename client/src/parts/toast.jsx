@@ -9,12 +9,15 @@
 // routine carrying a delay action holds its "Running…" for as long as it runs.
 // A sticky toast is therefore the only one that can outlive its own reason,
 // which is why it is also the only one that takes a tap to dismiss.
+//
+// `action` ({ label, onPress }) puts one button under the message — Stop, for a
+// run skipped because another is stuck. Its tap is its own, not a dismiss.
 // ============================================================================
 
 import { useT } from '../context/I18nContext.jsx';
 import styles from './toast.module.css';
 
-export default function Toast({ message, visible, sticky = false, onDismiss }) {
+export default function Toast({ message, visible, sticky = false, action = null, onDismiss }) {
     const { t } = useT();
 
     return (
@@ -23,6 +26,12 @@ export default function Toast({ message, visible, sticky = false, onDismiss }) {
             onClick={sticky ? onDismiss : undefined}
         >
             {message}
+            {action && (
+                <button type="button" className={`btn btn-danger ${styles.action}`}
+                        onClick={e => { e.stopPropagation(); action.onPress(); }}>
+                    {action.label}
+                </button>
+            )}
             {sticky && <span className={styles.dismiss}>{t('toast.dismiss')}</span>}
         </div>
     );

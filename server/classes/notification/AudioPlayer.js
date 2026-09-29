@@ -71,6 +71,11 @@ const _MAX_QUEUE = 32;
 const _MAX_LEVEL_CONTROLS = 4;
 const _MIXER_TIMEOUT_MS   = 2000;
 
+// How far past a sound's own length aplay may run before it is killed as stuck,
+// and how long a SIGTERM gets before SIGKILL. See _spawnAplay.
+const _APLAY_GRACE_MS = 15000;
+const _APLAY_KILL_MS  = 2000;
+
 // aplay exits non-zero on a real failure. A process we killed ourselves exits
 // with a null code and a signal instead — that is a successful stop, not an
 // error, and must never surface as one.
@@ -321,7 +326,12 @@ export class AudioPlayer {
 
         const Playing_     = Output_.Playing_;
         const was_sounding = !!Playing_;
-        for (const Queued_ of Output_.queue) Queued_.cancelled = true;
+        // ⚠ RESOLVED HERE, because nothing else ever will: the drain loop only
+        // resolves a job it shifts off the queue, and this empties the queue
+        // under it. A caller parked on `done` — a routine's Play step queued
+        // behind a siren that Silence stopped — waited forever, and its routine
+        // answered "already running" to every run after it until a restart.
+        for (const Queued_ of Output_.queue) { Queued_.cancelled = true; Queued_.resolve(); }
         Output_.queue.length = 0;
         if (Playing_) {
             this._cancel(Playing_);
@@ -426,7 +436,7 @@ export class AudioPlayer {
             : Plan_.count;
         const deadline = Plan_.mode === 'until' ? Date.now() + Plan_.duration_ms : null;
         const pcm      = Wav_.bitDepth === 16 ? this._applyGain(Wav_.pcm, Job_.volume) : Wav_.pcm;
-        const Stream_  = await this._spawnAplay(Wav_, Job_.alsa_device, Job_.start_silence_ms);
+        const Stream_  = await this._spawnAplay(Wav_, Job_.alsa_device, Job_.start_silence_ms, plays);
         Queued_.Proc_  = Stream_.Proc_;
 
         try {
@@ -457,7 +467,7 @@ export class AudioPlayer {
      * is what makes "play until a deadline" cost one clip of memory rather than
      * the whole duration.
      */
-    async _spawnAplay(Wav_, alsa_device, start_silence_ms = 0) {
+    async _spawnAplay(Wav_, alsa_device, start_silence_ms = 0, plays = 1) {
         await this._fullHardwareLevel(alsa_device);
 
         // Gain is the CALLER's job — it applies it once to the clip and then
@@ -482,12 +492,34 @@ export class AudioPlayer {
             bit_depth:   Wav_.bitDepth,
         }, start_silence_ms);
 
+        // ★★ A TIME LIMIT, BECAUSE NOTHING ELSE BOUNDS THIS PROCESS. A wedged
+        // sound device leaves aplay running forever: `close` never fires, the
+        // writer's drain never arrives, and the output's whole queue — every
+        // later sound, and every routine step waiting on one — waits with it.
+        // The sound's length is known, so anything well past it is stuck, not
+        // slow. Killed, it is REPORTED as a failure (never as a clean stop), so
+        // the speaker raises its fault instead of the house going quiet.
+        const limit_ms = plays * this._clipMs(Wav_) + start_silence_ms + _APLAY_GRACE_MS;
+        let timed_out = false;
+        const Watchdog_ = setTimeout(() => {
+            timed_out = true;
+            log(this.App, 'WARN', 'AudioPlayer',
+                `aplay on ${alsa_device || 'default'} ran ${Math.round(limit_ms / 1000)}s ` +
+                `past a sound that long — killing it`);
+            Proc_.kill('SIGTERM');
+            setTimeout(() => { if (!closed) Proc_.kill('SIGKILL'); }, _APLAY_KILL_MS).unref?.();
+        }, limit_ms);
+        Watchdog_.unref?.();
+
         let closed = false;
         const done = new Promise((resolve, reject) => {
-            Proc_.on('error', err => { closed = true; reject(err); });
+            Proc_.on('error', err => { closed = true; clearTimeout(Watchdog_); reject(err); });
             Proc_.on('close', code => {
                 closed = true;
-                if (_isClean(code)) resolve();
+                clearTimeout(Watchdog_);
+                if (timed_out) reject(new Error(
+                    `the sound device did not finish playing within ${Math.round(limit_ms / 1000)}s`));
+                else if (_isClean(code)) resolve();
                 else reject(new Error(`aplay exited ${code}: ${stderr.trim()}`));
             });
         });

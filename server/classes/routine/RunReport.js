@@ -37,11 +37,16 @@ import { COMMAND_STATUS, isStepFailure, REQUEST_TIMEOUT_MS } from '../../../shar
  * back to a person (Run, a dry run, a mode switched from the app) set it; every
  * other run is reported by notice when it closes.
  *
+ * ★ `stopped` SAYS SOMEONE ENDED THE CHAIN BY HAND (Routine.stopRoutine). The
+ * report is the one object the whole chain shares, which is what makes it the
+ * chain's stop flag: every routine in it, and a mode switch it is making, reads
+ * it here.
+ *
  * @param {{watched?: boolean}} [options]
- * @returns {{problems: object[], watched: boolean}}
+ * @returns {{problems: object[], watched: boolean, stopped: boolean}}
  */
 export function newRunReport({ watched = false } = {}) {
-    return { problems: [], watched };
+    return { problems: [], watched, stopped: false };
 }
 
 /**

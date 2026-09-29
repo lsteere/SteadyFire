@@ -39,7 +39,7 @@ import { ENTITY, isGroupCid, TARGET, baseCid, parseId } from '../../../shared/ci
 import { matchesCondition } from '../../../shared/Severity.js';
 import { BLOCK, STOP_WITH_ERROR, steersFlow, stopMessage, blockStructure, combineAnswers, decidingIndexes } from '../../../shared/RoutineBlocks.js';
 import { subsystemLabel } from '../../../shared/Subsystems.js';
-import { ORIGIN, COMMAND_STATUS, EVENT_TYPE, LOG_EVENT } from '../../../shared/Shared.js';
+import { ORIGIN, COMMAND_STATUS, EVENT_TYPE, LOG_EVENT, formatDurationHMS } from '../../../shared/Shared.js';
 import { bindMark, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
 import { unavailableChannels } from '../../../shared/ChannelAvailability.js';
@@ -47,6 +47,17 @@ import { newRunReport, addProblem, failureFields, throwIfStepFailed, isExpectedO
          settleGroupResults } from './RunReport.js';
 
 const MAX_DEPTH = 10;
+
+// What an awaited step reads as once its chain has been stopped by hand. Never
+// a real result, so it cannot be mistaken for one.
+const _STOPPED = Symbol('stopped');
+
+// How long past what it declares a step may run before it "looks stuck", when
+// config.routines.stuck_minutes says nothing. See reportStuckRuns.
+const _STUCK_MINUTES_DEFAULT = 10;
+
+// Steps that wait on another run, which is judged on its own. See reportStuckRuns.
+const _WAITS_ON_ANOTHER_RUN = new Set(['run_routine', 'set_mode', 'clear_mode']);
 
 // A subsystem's state in a sentence ("Voice is down").
 const _STATE_WORDS = Object.freeze({
@@ -111,7 +122,17 @@ export class Routine {
         // parameterized routine run at two different values is two different
         // pieces of work — one Do schedule setting 72 at 08:00 and 73 at 11:30
         // would otherwise have one of them silently dropped.
-        this._runningRoutines = new Set();
+        //
+        // run_key -> { routine_cid, report, started_at, action }. A MAP rather
+        // than a set so a skipped run can say how long the one already going
+        // has been at it and which step it is on, and so stopRoutine can find
+        // the chain it belongs to.
+        this._runningRoutines = new Map();
+
+        // report -> { signal, resolve }, that chain's Stop. The report IS the chain:
+        // one object shared by reference down every Run Routine step, mode
+        // switch and "don't wait" line. Weak, so a finished chain is not held.
+        this._stops = new WeakMap();
     }
 
     /** Fetch a routine row by cid — used by the centralized cid name resolver. */
@@ -169,6 +190,10 @@ export class Routine {
     async _runRoutine(routine_cid, context, param_value) {
         const report = context.report;
 
+        // A stopped chain starts nothing new: the next routine in a mode pass,
+        // or a Run Routine step the Stop arrived ahead of.
+        if (report.stopped) return report;
+
         if (context.depth > MAX_DEPTH) {
             log(this.app, 'ERROR', 'Routine',
                 `Max recursion depth (${MAX_DEPTH}) exceeded - aborting at ${routine_cid}`);
@@ -178,16 +203,25 @@ export class Routine {
         }
 
         const run_key = runKey(routine_cid, param_value);
-        if (this._runningRoutines.has(run_key)) {
+        const Other_  = this._runningRoutines.get(run_key);
+        if (Other_) {
+            // ★ SAY WHAT THE OTHER RUN IS DOING. "Already running" alone reads
+            // the same for a siren two seconds in and a run hung for fifteen
+            // hours on a step that will never answer — and only the second one
+            // needs the Stop the client offers beside this sentence.
+            const doing = await this._runningSaid(Other_);
             log(this.app, 'WARN', 'Routine',
-                `${routine_cid} already running — skipping to prevent re-entrant execution`);
+                `${routine_cid} already running (${doing}) — skipping to prevent re-entrant execution`);
             // Not a failure: the run already going is doing this very work.
             await this._reportRoutine(context, routine_cid,
-                'was already running, so this run was skipped', { notify: false });
+                `was already running (${doing}), so this run was skipped`,
+                { notify: false, running_cid: routine_cid });
             return report;
         }
 
-        this._runningRoutines.add(run_key);
+        const Run_ = { routine_cid, report, started_at: Date.now(), action: null,
+                       step_started_at: null, stuck_reported: false };
+        this._runningRoutines.set(run_key, Run_);
 
         try {
             const routine = await this.app.Database.get(
@@ -340,6 +374,8 @@ export class Routine {
             // has finished and the rest of the block is passed over.
             for (let index = 0; index < actions.length; index++) {
                 const action = actions[index];
+                if (report.stopped) break;
+                this._onStep(Run_, action);
 
                 // ── If / Else / End ───────────────────────────────────────────
                 // Answered before every skip check below: a marker has no target
@@ -359,7 +395,9 @@ export class Routine {
                         index = Jump.end_at;
                         continue;
                     }
-                    const { answer, tokens } = await this._decideIf(action, context);
+                    const decided = await this._orStop(report, this._decideIf(action, context));
+                    if (decided === _STOPPED) break;
+                    const { answer, tokens } = decided;
                     // Both branches quote the If — see _decideIf.
                     if (tokens) Object.assign(context, tokens);
                     if (answer === true) continue;
@@ -477,7 +515,8 @@ export class Routine {
                 }
 
                 try {
-                    const ran = await this._executeAction(prepared, context);
+                    const ran = await this._orStop(report, this._executeAction(prepared, context));
+                    if (ran === _STOPPED) break;
                     if (ran === false) {
                         actionsSkipped++;
                     } else {
@@ -536,7 +575,11 @@ export class Routine {
             // says the routine completed. Costs nothing when nothing detached.
             const Failures_ = [];
             for (const D_ of Detached_) {
-                const R_ = await D_.settled;
+                // Waiting at the join is waiting on THIS line, so that is the
+                // step a stuck run is reported as sitting on.
+                this._onStep(Run_, D_.action);
+                const R_ = await this._orStop(report, D_.settled);
+                if (R_ === _STOPPED) break;
                 if (!R_.ok) {
                     const expected = isExpectedOfflineSkip(this.app, R_.error);
                     log(this.app, expected ? 'WARN' : 'ERROR', 'Routine',
@@ -562,6 +605,17 @@ export class Routine {
             // A block not taken is not a skip — an If that answered no did its
             // job — so "nothing succeeded" is asked only of steps that were
             // actually attempted.
+            // Stopped by hand (stopRoutine): said once per routine in the
+            // chain, at the step each one was on, so whoever is reading the
+            // report sees where it was when it was ended. Not a notice — the
+            // person who pressed Stop already knows.
+            if (report.stopped) {
+                log(this.app, 'WARN', 'Routine',
+                    `"${routine.name}" stopped by hand at step ${Run_.action?.step ?? '?'}`);
+                if (Run_.action) this._reportStep(context, Run_.action, 'stopped here by hand', { notify: false });
+                return report;
+            }
+
             const allSkipped = actionsSkipped > 0 && actionsRun === 0;
             const prefix = context.dry_run ? '[DRY RUN] ' : '';
             const suffix = actionsSkipped > 0 ? ` (${actionsSkipped} skipped)` : '';
@@ -578,6 +632,175 @@ export class Routine {
         } finally {
             this._runningRoutines.delete(run_key);
         }
+    }
+
+    // ========================================================================
+    // STOP
+    // ========================================================================
+
+    /**
+     * Stop every chain this routine is running in, by hand.
+     *
+     * ★★ THE WHOLE CHAIN, NOT THE ONE ROUTINE. A routine stuck on a step holds
+     * its caller too — "Mode Change" waits on "Mode - Home", which waits on the
+     * speaker — so releasing only the routine named would leave its caller
+     * answering "already running" instead.
+     *
+     * ★★ IT ENDS THE RUN, IT DOES NOT JUST FORGET IT. Every awaited step races
+     * the chain's Stop (_orStop), so a step that will never answer is abandoned
+     * and the chain unwinds through its own `finally` blocks, releasing each
+     * run it held. Forgetting the run alone would let the hung step answer
+     * later and carry on with the rest of the routine beside a fresh run of it.
+     * What a step already sent is not undone.
+     *
+     * A mode switch the chain was making does not complete (Mode reads
+     * report.stopped) — the mode has not changed until its routines finish.
+     *
+     * @param {string} routine_cid
+     * @param {string} [stopped_by] - who, for the report and the log
+     * @returns {number} how many chains were stopped (0: it was not running)
+     */
+    stopRoutine(routine_cid, stopped_by = null) {
+        const Reports_ = new Set();
+        for (const Run_ of this._runningRoutines.values()) {
+            if (Run_.routine_cid === routine_cid) Reports_.add(Run_.report);
+        }
+        for (const report of Reports_) {
+            if (report.stopped) continue;
+            report.stopped = true;
+            this._stops.get(report)?.resolve(_STOPPED);
+        }
+        if (Reports_.size > 0) {
+            log(this.app, 'WARN', 'Routine',
+                `${routine_cid} stopped by hand${stopped_by ? ` (${stopped_by})` : ''} — ` +
+                `${Reports_.size} run chain(s) ended`);
+        }
+        return Reports_.size;
+    }
+
+    /**
+     * Is this routine running, and since when? For the routine's page, which
+     * offers the same Stop as the skip sentence. The earliest run wins — it is
+     * the one most likely to be stuck.
+     *
+     * @returns {Promise<{started_at: string, doing: string}|null>}
+     */
+    async runningOf(routine_cid) {
+        let Oldest_ = null;
+        for (const Run_ of this._runningRoutines.values()) {
+            if (Run_.routine_cid !== routine_cid) continue;
+            if (!Oldest_ || Run_.started_at < Oldest_.started_at) Oldest_ = Run_;
+        }
+        if (!Oldest_) return null;
+        return {
+            started_at: new Date(Oldest_.started_at).toISOString(),
+            doing:      await this._runningSaid(Oldest_),
+        };
+    }
+
+    /**
+     * Wait on a step, unless its chain is stopped first — then answer _STOPPED.
+     *
+     * ⚠ The abandoned promise is given a handler, because it may still reject
+     * after nothing is waiting on it — an unhandled rejection would take the
+     * process down.
+     */
+    _orStop(report, promise) {
+        promise.catch(() => {});
+        if (report.stopped) return Promise.resolve(_STOPPED);
+        return Promise.race([promise, this._stopSignal(report).signal]);
+    }
+
+    /** The chain's one Stop signal, made on first need; every waiter races it. */
+    _stopSignal(report) {
+        let Signal_ = this._stops.get(report);
+        if (!Signal_) {
+            Signal_ = {};
+            Signal_.signal = new Promise(resolve => { Signal_.resolve = resolve; });
+            this._stops.set(report, Signal_);
+        }
+        return Signal_;
+    }
+
+    /** "started 15h 2m ago, on step 6 (Tell Someone)", for the skip sentence. */
+    async _runningSaid(Run_) {
+        const since = `started ${formatDurationHMS((Date.now() - Run_.started_at) / 1000)} ago`;
+        return Run_.action ? `${since}, on ${await this._stepSaid(Run_.action)}` : since;
+    }
+
+    /** "step 6 (Tell Someone)": a step by number and in words. */
+    async _stepSaid(action) {
+        const what = await this.app.AutoName?.actionSummary(action, true).catch(() => null);
+        return `step ${action.step}${what ? ` (${what})` : ''}`;
+    }
+
+    /** The run has moved on to this step — what the stuck check measures from. */
+    _onStep(Run_, action) {
+        Run_.action          = action;
+        Run_.step_started_at = Date.now();
+    }
+
+    // ========================================================================
+    // STUCK RUNS
+    // ========================================================================
+
+    /**
+     * Tell the admins about runs that look stuck. Asked by the health poll.
+     *
+     * ★★ JUDGED BY THE STEP, NOT THE RUN. Twenty minutes of Waits is a healthy
+     * routine; twenty minutes on one lock command is not. A step is stuck when
+     * it has been going longer than what it declares for itself (a Wait's delay,
+     * a Play's Duration) plus `config.routines.stuck_minutes` (default 10).
+     * Everything else a step does is already bounded by timeouts far shorter
+     * than that, so a step past it is not slow.
+     *
+     * ★ A STEP WAITING ON ANOTHER RUN IS NOT JUDGED — Run Routine, Change Mode,
+     * Clear Mode. The run it waits on has its own entry and is judged itself, so
+     * a chain stuck at its bottom is reported once, by the routine actually on
+     * the stuck step, rather than once per level above it.
+     *
+     * ★ ONCE PER RUN. It says so, and the Stop is on the routine's page; saying
+     * it again every poll would train the reader to ignore it. It never stops
+     * anything itself — that would be the timeout that hides the next cause.
+     */
+    reportStuckRuns() {
+        const minutes = Number(this.app.config?.routines?.stuck_minutes);
+        const floor_ms = (minutes > 0 ? minutes : _STUCK_MINUTES_DEFAULT) * 60_000;
+        const now = Date.now();
+
+        for (const Run_ of this._runningRoutines.values()) {
+            if (Run_.stuck_reported || !Run_.action || Run_.report.stopped) continue;
+            if (_WAITS_ON_ANOTHER_RUN.has(Run_.action.action_type)) continue;
+            const on_step_ms = now - Run_.step_started_at;
+            if (on_step_ms <= floor_ms + this._stepAllowanceMs(Run_.action)) continue;
+
+            Run_.stuck_reported = true;
+            // ⚠ NOT AWAITED. The notice is a routine run like any other, and the
+            // health poll that asks this must never wait on one.
+            this._announceStuck(Run_, on_step_ms).catch(err =>
+                log(this.app, 'ERROR', 'Routine', `Stuck-run notice failed: ${err.message}`));
+        }
+    }
+
+    async _announceStuck(Run_, on_step_ms) {
+        const name = await this._nameOf(Run_.routine_cid);
+        const step = await this._stepSaid(Run_.action);
+        const message = `"${name}" looks stuck — on ${step} for ` +
+                        `${formatDurationHMS(on_step_ms / 1000)}. Open the routine to stop it.`;
+        log(this.app, 'WARN', 'Routine', message);
+        await this.app.Notification?.fireSystem('run.stuck', { message });
+    }
+
+    /** How long a step declares it will take, beyond which the floor starts. */
+    _stepAllowanceMs(action) {
+        if (action.action_type === 'delay') return Number(action.delay_ms) || 0;
+        if (action.action_type === 'command' && action.command === 'Play') {
+            let seconds = 0;
+            // Unreadable params (or an unbound "?") declare nothing; the floor stands.
+            try { seconds = Number(this._parseParams(action, 'command').Duration); } catch { /* none */ }
+            return seconds > 0 ? seconds * 1000 : 0;
+        }
+        return 0;
     }
 
     // ========================================================================

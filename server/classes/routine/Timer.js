@@ -700,32 +700,39 @@ export class Timer {
             ? `User override ${timer_cid} expired on ${timer.target_cid} — releasing suppression`
             : `Firing timer ${timer_cid}: ${timer.action} → ${timer.target_cid}`);
 
-        if (!isOverride) {
-            // ★ A TIMER IS A RUN OF ONE STEP, with nobody watching when it fires,
-            // so it reports the way any such run does: the report closes into a
-            // `run.failed` notice (Notification.closeRunReport). This used to be a
-            // log line, so "turn the heater off in 30 minutes" could fail silently.
-            const report = newRunReport();
-            try {
-                await this._sendCommand(timer.target_cid, timer.target_type, timer.action, report);
-            } catch (error) {
-                log(this.app, 'ERROR', 'Timer',
-                    `Timer ${timer_cid} fire failed: ${error.message}`);
-                const why = await scrubCids(this.app, error.message);
-                addProblem(report, {
-                    ...failureFields(error, timer.target_cid),
-                    text: `The timer to turn ${await cidName(this.app, baseCid(timer.target_cid))} ` +
-                          `${timer.action}: ${error.code === 'UNCONFIRMED' ? why : `failed — ${why}`}`,
-                    key:  timer_cid,
-                });
+        // ⚠ REMOVED IN A finally, SO A THROW CANNOT STRAND IT. The tick marked
+        // this entry _firing and will never touch it again, so an entry left
+        // behind by a throw stayed forever — and for an override that is not
+        // cosmetic: getActiveOverride reads the map without looking at fire_at,
+        // so routines stayed locked out of the device until a restart.
+        try {
+            if (!isOverride) {
+                // ★ A TIMER IS A RUN OF ONE STEP, with nobody watching when it fires,
+                // so it reports the way any such run does: the report closes into a
+                // `run.failed` notice (Notification.closeRunReport). This used to be a
+                // log line, so "turn the heater off in 30 minutes" could fail silently.
+                const report = newRunReport();
+                try {
+                    await this._sendCommand(timer.target_cid, timer.target_type, timer.action, report);
+                } catch (error) {
+                    log(this.app, 'ERROR', 'Timer',
+                        `Timer ${timer_cid} fire failed: ${error.message}`);
+                    const why = await scrubCids(this.app, error.message);
+                    addProblem(report, {
+                        ...failureFields(error, timer.target_cid),
+                        text: `The timer to turn ${await cidName(this.app, baseCid(timer.target_cid))} ` +
+                              `${timer.action}: ${error.code === 'UNCONFIRMED' ? why : `failed — ${why}`}`,
+                        key:  timer_cid,
+                    });
+                }
+                await this.app.Notification?.closeRunReport(report);
+            } else {
+                // Window elapsed — DeviceService clears the hold indicator (if any).
+                await this.app.DeviceService.onOverrideWindowEnded(timer.target_cid);
             }
-            await this.app.Notification?.closeRunReport(report);
-        } else {
-            // Window elapsed — DeviceService clears the hold indicator (if any).
-            await this.app.DeviceService.onOverrideWindowEnded(timer.target_cid);
+        } finally {
+            delete this.TIMER_MAP[timer_cid];
         }
-
-        delete this.TIMER_MAP[timer_cid];
 
         await this.app.Database.run(
             `UPDATE timer SET status = 'fired', fired_at = ? WHERE timer_cid = ?`,

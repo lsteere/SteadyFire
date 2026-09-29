@@ -41,3 +41,9 @@
     color: var(--toast-fg);
     opacity: 0.75;
 }
+
+/* One button under the message (Stop), on a line of its own. */
+.action {
+    display: block;
+    margin: var(--space-sm) auto 0;
+}

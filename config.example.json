@@ -33,7 +33,8 @@
         "port":   587,
         "secure": false,
         "user":   "you@proton.me",
-        "from":   "SteadyFire <you@proton.me>"
+        "from":   "SteadyFire <you@proton.me>",
+        "timeout_seconds": 30
     },
 
     "piper_model":       "/opt/steadyfire/voices/en_US-ljspeech-medium.onnx",
@@ -64,6 +65,10 @@
         "public_url": "",
         "invite_expiry_days": 7,
         "reset_expiry_hours": 24
+    },
+
+    "routines": {
+        "stuck_minutes": 10
     },
 
     "health": {

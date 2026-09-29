@@ -243,8 +243,8 @@ export class ScheduleDoEngine {
 
     /**
      * Countdown callback: reload the source (it may have been disabled/deleted),
-     * run it through the evaluator, then re-arm for the next edge — also on
-     * failure, so one bad fire doesn't silence it.
+     * arm the next edge, then run it through the evaluator — armed first so
+     * neither a failed fire nor one that never finishes can silence it.
      */
     async _fire(source_cid, label) {
         const row = await this.app.Database.get(
@@ -264,6 +264,17 @@ export class ScheduleDoEngine {
         }
 
         const watch = { watch_cid: row.watch_cid, name: row.name };
+
+        // ★★ ARMED BEFORE IT RUNS, NOT AFTER. The fire below waits for the
+        // routines to finish, so arming after it meant a routine that never
+        // finished switched this schedule off for good — silently, until a
+        // restart, and still off after the stuck run was cleared. Armed first,
+        // a stuck run costs only the fires that land while it is stuck (each
+        // skipped as "already running"); the first one after it clears runs.
+        // Safe to arm now: the countdown fires at or after its edge, and the
+        // next edge is computed strictly after `now`.
+        await this._armSource(watch, row);
+
         try {
             await this.app.Watch.fireScheduleSource(watch, row, label);
         } catch (error) {
@@ -279,6 +290,5 @@ export class ScheduleDoEngine {
             });
             await this.app.Notification?.closeRunReport(report, { source_cid: row.watch_cid });
         }
-        await this._armSource(watch, row);
     }
 }

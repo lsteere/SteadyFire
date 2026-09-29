@@ -201,6 +201,7 @@ export const COMMANDS = {
     ROUTINE_DELETE:          'routine.delete',
     ROUTINE_RUN:                  'routine.run',
     ROUTINE_DRY_RUN:              'routine.dryRun',
+    ROUTINE_STOP:                 'routine.stop',
     ROUTINE_TOGGLE:               'routine.toggle',
     ROUTINE_GET_ENDPOINT_ACTIONS: 'routine.getEndpointActions',
 
