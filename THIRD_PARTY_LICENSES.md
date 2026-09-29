@@ -28,9 +28,8 @@ authored in Inkscape for this project.
 
 **Protocol lettermarks** — `matter-logo.svg`, `thread-logo.svg` and
 `yolink-logo.svg` in [`client/images/icons/system/`](client/images/icons/system/).
-Original generic "M" / "T" / "Y" line-art placeholders drawn in the house style.
-They sit in the icon directory but are **not** Lucide glyphs, and they are
-deliberately **not** the official Matter, Thread or YoLink logos 
+Original generic "Ma" / "Th" / "Yo" line-art placeholders drawn in the house style.
+They sit in the icon directory but are **not** Lucide glyphs, and they are **not** the official Matter, Thread or YoLink logos 
 
 **Sounds** — the `.wav` files in [`server/sounds/`](server/sounds/). Original
 synthesized audio, generated programmatically by additive synthesis; they
@@ -55,6 +54,19 @@ maintained fork carries `gpl` in its name, and it was equally true of the older
 
 **This project does not redistribute it.** `deploy/setup-tts.sh` installs it from PyPI on the operator's machine at the operator's direction, and only if they ask
 for text-to-speech at all. SteadyFire invokes it over a loopback HTTP socket as a separate program — no linking, no combined work.
+
+## matterjs-server (Matter middleware) — Apache-2.0, not distributed
+
+Matter devices are reached through [matterjs-server](https://github.com/matter-js/matterjs-server),
+which is **Apache-2.0**. It is installed by default; `--no-matter` skips it.
+
+**This project does not redistribute it.** `deploy/install.sh` clones it from
+upstream on the operator's machine at the version this release was tested
+against (`matterjsServer` in `server/package.json`), then runs `npm install` and
+builds it there. Its own license and notices arrive with that checkout, and its
+npm dependencies are resolved by its own lockfile. SteadyFire talks to it over a
+local WebSocket as a separate program under its own systemd service — no
+linking, no combined work.
 
 ## React, React DOM & Scheduler
 
