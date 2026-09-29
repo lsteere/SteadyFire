@@ -69,6 +69,7 @@ import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import DisabledBanner  from '../parts/disabledBanner.jsx';
 import ReasonLine     from '../parts/reasonLine.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
+import ModalConfirm   from '../parts/modalConfirm.jsx';
 import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
 import RoutineList from '../parts/routineList.jsx';
 import RunPreview  from '../parts/runPreview.jsx';
@@ -977,16 +978,28 @@ export default function WatchEditPage({
             image_key: svc?.image_key ?? null }).icon;
     }
 
+    // The group behind a group source, and its members as they stand NOW — the
+    // confirm names exactly these, and detachSource copies exactly these.
+    function detachTarget(index) {
+        const source = editSources[index];
+        if (!source || source.target_type !== 'group') return null;
+        const { cid: group_cid, attribute_id } = splitAttrSuffix(source.target_cid);
+        const group = groups.find(g => g.cluster_group_cid === group_cid);
+        return { source, group, attr_id: attribute_id ?? '', members: group?.members ?? [] };
+    }
+
+    // Confirmed first: saved, the watch stops following the group, so a service
+    // added to it later is silently left out. Cancel still reverts the draft.
+    const [detachIndex, setDetachIndex] = useState(null);
+    const detachPending = detachIndex == null ? null : detachTarget(detachIndex);
+
     // Expand a group source into one individual cluster source per member,
     // carrying the same condition. A COPY that breaks the link — the Group itself
     // is left intact for other users.
     function detachSource(index) {
-        const source = editSources[index];
-        if (!source || source.target_type !== 'group') return;
-        const { cid: group_cid, attribute_id } = splitAttrSuffix(source.target_cid);
-        const attr_id = attribute_id ?? '';
-        const members = groups.find(g => g.cluster_group_cid === group_cid)?.members ?? [];
-        if (members.length === 0) return;
+        const target = detachTarget(index);
+        if (!target || target.members.length === 0) return;
+        const { source, attr_id, members } = target;
         const individuals = members.map(cluster_cid => ({
             _key:                       nextSourceKey(),
             target_type:                'cluster',
@@ -1601,8 +1614,17 @@ export default function WatchEditPage({
 
                 <div className="row-actions form-actions">
                     {sourceForm?.mode === 'edit' && editSources[sourceForm.index]?.target_type === 'group' && (
-                        <button className="btn font-md text-accent mr-auto"
-                            onClick={() => detachSource(sourceForm.index)}>{t('watchedit.detach_group')}</button>
+                        <div className="row mr-auto">
+                            <button className="btn font-md text-accent"
+                                onClick={() => setDetachIndex(sourceForm.index)}>{t('watchedit.detach_group')}</button>
+                            <HelpButton title={t('watchedit.detach_group')}>
+                                <HelpBody lead={t('watchedit.detach_help_lead')}>
+                                    <HelpItem term={t('watchedit.detach_help_when_term')} desc={t('watchedit.detach_help_when')} />
+                                    <HelpItem term={t('watchedit.detach_help_group_term')} desc={t('watchedit.detach_help_group')} />
+                                    <HelpItem term={t('watchedit.detach_help_later_term')} desc={t('watchedit.detach_help_later')} />
+                                </HelpBody>
+                            </HelpButton>
+                        </div>
                     )}
                     <button className="btn btn-icon" title={t('common.cancel')} onClick={cancelSourceForm}><CancelIcon /></button>
                     {!bulkOnlyForm && (
@@ -1631,6 +1653,29 @@ export default function WatchEditPage({
                     {saving ? '…' : <SaveIcon />}
                 </button>
             }>
+            <ModalConfirm
+                open={!!detachPending}
+                danger={false}
+                title={t('watchedit.detach_group')}
+                confirmLabel={t('watchedit.detach_confirm')}
+                body={detachPending && (
+                    <>
+                        <p>{t('watchedit.detach_confirm_body', {
+                            group: detachPending.group?.name ?? '?',
+                            count: detachPending.members.length,
+                        })}</p>
+                        <ul>
+                            {detachPending.members.map(cluster_cid => {
+                                const { label, location } = fromCid(cluster_cid);
+                                return <li key={cluster_cid}>{qualifyLabel(label, location)}</li>;
+                            })}
+                        </ul>
+                        <p className="dim">{t('watchedit.detach_confirm_later')}</p>
+                    </>
+                )}
+                onConfirm={() => { detachSource(detachIndex); setDetachIndex(null); }}
+                onCancel={() => setDetachIndex(null)}
+            />
             <main className="card-grid">
                 <div className="editor-content">
 
