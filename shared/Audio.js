@@ -175,17 +175,16 @@ export function playLevel(urgency) {
  * What a Play request actually produces on an output: an alert sound, spoken
  * words, or both — the sound first, then the words.
  *
- * ★ A SOUND AND A MESSAGE ARE INDEPENDENT, and the case that forces this is a
- * message with NO sound: every alert the system ships today is spoken text with
- * no sound at all ("Network restored", "Border router unreachable"). If a
- * message implied a sound, delegating those alerts to an annunciator would put a
- * siren in front of each one — turning routine status speech into something that
- * wakes a house. So a message alone SPEAKS, and nothing else.
+ * ★ ONLY AN EMPTY SOUND IS SILENCE. An ABSENT sound is the default sound, with
+ * or without a message — the Sound picker shows the default for an untouched
+ * field, so reading absent as "no sound" played nothing under a picker that
+ * said "Chime". '' (Local.SOUND_NONE) is what an unticked Sound toggle sends,
+ * and it is the one way to ask for words alone.
  *
- * The other direction is the older rule and unchanged: a request with neither
- * still makes a noise. `On` is Play with everything defaulted, and defaulting to
- * silence would make the power button do nothing. WHICH sound that is belongs to
- * the output (it owns the directory); this only answers whether there is one.
+ * A request with neither still makes a noise, even with an empty sound: `On` is
+ * Play with everything defaulted, and a Play that neither plays nor speaks would
+ * do nothing. WHICH sound belongs to the output (it owns the directory); this
+ * only answers whether there is one.
  *
  * ⚠ THE LEVEL IS NOT A THING THE USER TYPES ANY MORE. Naming a file said nothing
  * about how urgent the occasion was — the same klaxon is a smoke alarm at 3am
@@ -204,7 +203,7 @@ export function playLevel(urgency) {
  */
 export function playParts({ sound = null, message = null, level = null } = {}) {
     const has_message = message != null && String(message).trim() !== '';
-    const has_sound   = sound   != null && String(sound).trim()   !== '';
+    const has_sound   = sound == null || String(sound).trim() !== '';
     return {
         sound:  has_sound || !has_message,
         speech: has_message,

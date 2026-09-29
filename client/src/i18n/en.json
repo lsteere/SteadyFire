@@ -683,6 +683,7 @@
   "routineedit.routine": "Routine",
   "routineedit.select": "— Select —",
   "routineedit.use_default": "Use default",
+  "routineedit.parked_default": "{label} (default)",
   "routineedit.loading_actions": "Loading actions…",
   "routineedit.select_action": "— Select Action —",
   "routineedit.duration_seconds": "Duration (seconds)",

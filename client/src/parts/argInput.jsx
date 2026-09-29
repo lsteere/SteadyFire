@@ -237,7 +237,9 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
             // same reason. A Play whose Sound is left alone sounds the server's
             // default, so "Select…" would say nothing happens when something
             // does. ⚠ PARKING IS NOT CHOOSING: this is styled as a placeholder
-            // and the value stays unset, so the adapter's own default governs.
+            // and the value stays unset, so the adapter's own default governs —
+            // and it says "(default)", or anyone reading the step would take the
+            // parked name for one somebody chose.
             const Parked_ = arg.default != null && !selected
                 ? arg.options.find(o => String(o.value) === String(arg.default))
                 : null;
@@ -247,7 +249,9 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
                         {selected
                             ? <span>{optionLabel(selected)}</span>
                             : <span className="sheet-trigger-placeholder">
-                                  {Parked_ ? optionLabel(Parked_) : t('routineedit.select')}
+                                  {Parked_
+                                      ? t('routineedit.parked_default', { label: optionLabel(Parked_) })
+                                      : t('routineedit.select')}
                               </span>}
                         <span className="sheet-trigger-arrow">▾</span>
                     </button>

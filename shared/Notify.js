@@ -89,9 +89,13 @@ export function needsAudience(channels) {
  *
  * '' is `Local.SOUND_NONE` — the empty answer playParts already reads as "no
  * sound". Stated there, spelled here, never redefined.
+ *
+ * ⚠ TICKED BUT NEVER PICKED STAYS ABSENT, never ''. The picker shows the default
+ * for an untouched Sound, so absent must mean the default; coercing it to ''
+ * played no sound under a picker reading "Chime".
  */
 export function soundArg(channels, picked_sound) {
-    return _has(channels, 'sound') ? (picked_sound ?? '') : '';
+    return _has(channels, 'sound') ? picked_sound : '';
 }
 
 /**

@@ -50,7 +50,7 @@ export class Local extends ProtocolAdapter {
     static FABRIC_ID = 'host';
     static NODE_ID   = 'server';
 
-    // The Sound picklist's "no sound at all" entry. The EMPTY STRING rather than
+    // "No sound at all" — what an unticked Sound toggle sends. The EMPTY STRING rather than
     // a word, so it needs no special case anywhere downstream: playParts already
     // reads an empty sound as "no sound", `_resolveSound` never sees it, and a
     // stored '' round-trips through JSON params like any other value. A sentinel
@@ -653,27 +653,11 @@ export class Local extends ProtocolAdapter {
 
     getArgOptions(cluster_id, arg_name) {
         if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID || arg_name !== 'Sound') return null;
-        return [
-            // ★ "None" IS AN ANSWER, AND LEAVING THE FIELD ALONE IS NOT THE SAME
-            // ONE. An untouched Sound means "whatever the server would play" and
-            // the picker says so by parking on chime — so a user who wanted words
-            // and no chime had no way to say it, only a way to say nothing and
-            // hope. This is the way to say it.
-            //
-            // The BEHAVIOUR needed no change: playParts has always read an empty
-            // sound beside a message as speech-only. What was missing was a
-            // spelling for the empty one.
-            //
-            // ⚠ NONE WITH NO MESSAGE STILL SOUNDS. `sound: has_sound ||
-            // !has_message` — a Play that neither plays nor speaks is a command
-            // that does nothing, and silently doing nothing is the one outcome an
-            // annunciator must never have. Asking for silence and getting the
-            // default chime is recoverable; asking for an alarm and getting
-            // silence is not.
-            { value: Local.SOUND_NONE, label: 'None (message only)' },
-            ...[...this.app.Notification.SOUNDS.values()]
-                .map(Sound_ => ({ value: Sound_.sound_id, label: Sound_.name })),
-        ];
+        // ⚠ NO "None" ENTRY. Whether a step makes a sound is the Sound TOGGLE's
+        // question; a None here contradicted a ticked toggle, and was what an
+        // untouched picker silently turned into. Unticking is the only "no sound".
+        return [...this.app.Notification.SOUNDS.values()]
+            .map(Sound_ => ({ value: Sound_.sound_id, label: Sound_.name }));
     }
 
     /**
