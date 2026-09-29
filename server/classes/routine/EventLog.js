@@ -19,6 +19,21 @@
 // row once the value stops moving (a quiet window). recordAnchor() overrides
 // that when a mid-burst value tripped a Watch and must stay auditable.
 //
+// REPEAT LOOPS: a Repeat block in a routine logs TWO rows — started and
+// finished — rather than a routine, command and change row per pass. Every
+// entry written from inside a loop carries its `loop_event_id` and is dropped
+// here, the one place every write passes through, so no caller decides it. The
+// exception is a device's change caused by the loop, and the loop's own two
+// rows belong to the ROUTINE, which no device timeline shows. So each attribute
+// the loop changes gets ONE row on its own timeline when the loop ends —
+// before → after, under the finished row, which its line quotes ("repeated 5
+// times"). Written even when it ended where it began: "a loop ran on this
+// light" is worth a line, and nothing else says it. Nothing is written while
+// the loop runs (user decision, 2026-09-28: a start row beside the finish row
+// read as two runs; the routine's Running banner says it is running).
+// Only a change our own command claimed carries the id; one nobody claimed — a
+// hand on the switch mid-blink — is logged like any other.
+//
 // THE CAUSAL CHAIN: parent_event_id links each row to the one that caused it,
 // so a light turning on carries its whole story — motion reported → watch fired
 // → routine ran → command sent → this change. Every row in that chain is
@@ -30,7 +45,7 @@
 
 import { log, buildCid, stripAutoName } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
-import { ORIGIN, isOrigin, RETIRED_ORIGINS, LOG_EVENT } from '../../../shared/Shared.js';
+import { ORIGIN, isOrigin, RETIRED_ORIGINS, LOG_EVENT, REPEAT_LINK } from '../../../shared/Shared.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
 
 // Fallback settle window (ms) when config omits event_log.coalesce_window_ms.
@@ -63,6 +78,10 @@ export class EventLog {
         // Per-target burst buffer for transition coalescing.
         // target_cid -> { candidate, lastValue, timer }
         this._bursts = new Map();
+        // Repeat loops being logged, and the changes each is holding.
+        // loop_event_id -> { finished_event_id, targets: Map<target_cid, {firstEntry, candidate}>,
+        //                    closing: boolean, timer }
+        this._loops = new Map();
     }
 
     // ========================================================================
@@ -86,8 +105,36 @@ export class EventLog {
      * @param {object|null}  entry.metadata        - stored as JSON string
      */
     record(entry) {
+        // Written from inside a Repeat: the loop's own two rows stand for it.
+        if (entry.loop_event_id) return;
         const timestamp = new Date().toISOString();
         setImmediate(() => this._write(entry, timestamp));
+    }
+
+    /**
+     * A Repeat started: hold the changes it causes until closeLoop.
+     *
+     * @param {string} loop_event_id     - the loop's started row
+     * @param {string} finished_event_id - its finished row, the parent of the
+     *   settled rows (minted up front so they can be parented before it exists)
+     */
+    openLoop(loop_event_id, finished_event_id) {
+        this._loops.set(loop_event_id, {
+            finished_event_id, targets: new Map(), closing: false, timer: null,
+        });
+    }
+
+    /**
+     * A Repeat ended: write each attribute it changed once, before → after,
+     * after the settle window — a device reports a change after the command,
+     * so the value at the moment the loop ends may not have landed yet. Every
+     * late echo re-arms the window, the same way a burst settles.
+     */
+    closeLoop(loop_event_id) {
+        const Loop_ = this._loops.get(loop_event_id);
+        if (!Loop_) return;
+        Loop_.closing = true;
+        this._armLoopSettle(loop_event_id, Loop_);
     }
 
     /**
@@ -100,6 +147,10 @@ export class EventLog {
      *   write now); false if it was HELD in a burst and is not yet an anchor.
      */
     recordAudit(entry, coalesce) {
+        if (entry.loop_event_id) {
+            this._holdForLoop(entry);
+            return false;
+        }
         if (!coalesce) {
             this.record(entry);
             return true;
@@ -245,6 +296,7 @@ export class EventLog {
      */
     flushAll() {
         for (const target of [...this._bursts.keys()]) this._flushBurst(target);
+        for (const loop_event_id of [...this._loops.keys()]) this._flushLoop(loop_event_id);
     }
 
     // ========================================================================
@@ -255,7 +307,8 @@ export class EventLog {
      * The actor an ancestor row stands for, or null when it is plumbing.
      *
      * Only two kinds of row name an ACTOR: a watch row (who noticed) and a
-     * routine row (who acted). A command row is HOW the actor reached the
+     * routine row (who acted). A Repeat's finished row is not an actor but
+     * says HOW the routine acted — ten times, not once — so it is a link too. A command row is HOW the actor reached the
      * device and an attribute_change is the reading that started it — neither
      * is a someone, so neither earns an icon.
      *
@@ -283,6 +336,13 @@ export class EventLog {
                 origin: ORIGIN.ROUTINE,
                 name:   name && routineDisplayName(name, meta.param_value !== undefined, meta.param_value),
             };
+        }
+        // A Repeat, by its finished row: how many passes, over how long. The
+        // started row adds nothing the finished one does not already say.
+        if (row.event_type === LOG_EVENT.LOOP) {
+            if (meta.phase !== 'finished') return null;
+            return { origin: REPEAT_LINK, name: null,
+                     passes: meta.passes ?? null, elapsed_ms: meta.elapsed_ms ?? null };
         }
         return null;
     }
@@ -439,6 +499,48 @@ export class EventLog {
             // firstEntry's id would collide if that first echo was already
             // written as a Watch anchor.
             this.record({ ...slot.firstEntry, event_id: buildCid(ENTITY.EVENT), new_value: candidate.new_value });
+        }
+    }
+
+    // Hold a loop-caused change as its target's latest value. The FIRST one
+    // keeps the value before the loop touched it.
+    _holdForLoop(entry) {
+        const Loop_ = this._loops.get(entry.loop_event_id);
+        if (!Loop_) {
+            // A report that outlived its loop's settle window. Still a real
+            // change — written as an ordinary row rather than lost.
+            this.record({ ...entry, loop_event_id: undefined });
+            return;
+        }
+        const Slot_ = Loop_.targets.get(entry.target_cid);
+        if (Slot_) Slot_.candidate = entry;
+        else Loop_.targets.set(entry.target_cid, { firstEntry: entry, candidate: entry });
+        if (Loop_.closing) this._armLoopSettle(entry.loop_event_id, Loop_);
+    }
+
+    _armLoopSettle(loop_event_id, Loop_) {
+        if (Loop_.timer) clearTimeout(Loop_.timer);
+        Loop_.timer = setTimeout(() => this._flushLoop(loop_event_id), this._coalesceWindowMs());
+        Loop_.timer.unref?.();
+    }
+
+    // Write each held target's finish row and forget the loop. Written even
+    // when it ended where it started — see the header: unlike a dimmer settling
+    // back after an Off, a loop that ran is news. The timeline shows just the
+    // value when before and after agree.
+    _flushLoop(loop_event_id) {
+        const Loop_ = this._loops.get(loop_event_id);
+        if (!Loop_) return;
+        if (Loop_.timer) clearTimeout(Loop_.timer);
+        this._loops.delete(loop_event_id);
+        for (const { firstEntry, candidate } of Loop_.targets.values()) {
+            this.record({
+                ...firstEntry,
+                loop_event_id:   undefined,
+                event_id:        buildCid(ENTITY.EVENT),
+                parent_event_id: Loop_.finished_event_id,
+                new_value:       candidate.new_value,
+            });
         }
     }
 

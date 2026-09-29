@@ -82,7 +82,8 @@ export class Event {
         // don't pile up), and self-expiring (a never-arriving echo just lets the
         // stamp lapse — nothing fails). It never gates command success.
         // Key:   `${cluster_cid}.${attribute_id}`
-        // Value: { origin: string, source: string, command_event_id: string|null, timer: Timeout }
+        // Value: { origin: string, source: string, command_event_id: string|null,
+        //         loop_event_id: string|null, timer: Timeout }
         this._originStamps = new Map();
         // Per-attribute FIFO chains. Attribute reports arrive fire-and-forget from
         // the adapter, so two rapid changes to the same attribute (e.g. a hold
@@ -110,7 +111,7 @@ export class Event {
         // claimed — one command can cause several collateral changes — it only
         // expires, and fast (COLLATERAL_ORIGIN_WINDOW_MS).
         // Key:   endpoint_cid
-        // Value: { origin: string, command_event_id: string|null, timer: Timeout }
+        // Value: { origin: string, command_event_id: string|null, loop_event_id: string|null, timer: Timeout }
         this._commandMarks = new Map();
     }
 
@@ -128,9 +129,15 @@ export class Event {
      * @param {number} attribute_id    - Attribute ID
      * @param {string} origin          - initiated_by actor (ui/timer/watch/routine/mode/curve…)
      * @param {string} source          - command mechanism ('routine' | 'client' | …)
-     * @param {string} [commandEventId]- event_id of the command log row (audit chain)
+     * @param {object} [Stamp_]
+     * @param {string} [Stamp_.command_event_id] - the command log row (audit chain)
+     * @param {string} [Stamp_.loop_event_id]    - the Repeat the command was sent
+     *   from, whose settled row the echo is folded into (see EventLog)
+     * @param {number} [Stamp_.transition_ms]    - how long the command's fade runs
      */
-    stampOrigin(cluster_cid, attribute_id, origin, source, commandEventId = null) {
+    stampOrigin(cluster_cid, attribute_id, origin, source, Stamp_ = {}) {
+        const commandEventId = Stamp_.command_event_id ?? null;
+        const loopEventId    = Stamp_.loop_event_id ?? null;
         const key      = `${cluster_cid}.${attribute_id}`;
         const existing = this._originStamps.get(key);
         if (existing) clearTimeout(existing.timer);
@@ -138,8 +145,9 @@ export class Event {
         const timer = setTimeout(() => this._originStamps.delete(key), ORIGIN_STAMP_TTL_MS);
         if (timer.unref) timer.unref();   // a pending stamp must not keep the process alive
 
-        this._originStamps.set(key, { origin, source, command_event_id: commandEventId, timer });
-        this._markCommandedEndpoint(cluster_cid, origin, commandEventId);
+        this._originStamps.set(key, { origin, source, command_event_id: commandEventId,
+                                      loop_event_id: loopEventId, timer });
+        this._markCommandedEndpoint(cluster_cid, origin, commandEventId, loopEventId, Stamp_.transition_ms);
     }
 
     /**
@@ -147,15 +155,24 @@ export class Event {
      * but never declared can still be credited to it. Re-arms on every stamp; the
      * newest command owns the window.
      */
-    _markCommandedEndpoint(cluster_cid, origin, commandEventId) {
+    _markCommandedEndpoint(cluster_cid, origin, commandEventId, loopEventId = null, transitionMs = 0) {
         const { endpoint_cid } = parseId(cluster_cid);
         const existing = this._commandMarks.get(endpoint_cid);
         if (existing) clearTimeout(existing.timer);
 
-        const timer = setTimeout(() => this._commandMarks.delete(endpoint_cid), COLLATERAL_ORIGIN_WINDOW_MS);
+        // ★ A FADE IS OURS FOR AS LONG AS IT RUNS. The stamp is claimed by the
+        // first report, so the rest of a ramp is credited by this mark alone —
+        // and a flat window shorter than the fade let its tail fall through to
+        // the user_interactive guess: a routine's 5-second fade logged as a
+        // person at the dimmer, and reached watches as if it were one. The
+        // command says how long it runs; the window is that plus the usual
+        // margin.
+        const fade_ms = Number(transitionMs) > 0 ? Number(transitionMs) : 0;
+        const timer = setTimeout(() => this._commandMarks.delete(endpoint_cid), fade_ms + COLLATERAL_ORIGIN_WINDOW_MS);
         if (timer.unref) timer.unref();   // a pending mark must not keep the process alive
 
-        this._commandMarks.set(endpoint_cid, { origin, command_event_id: commandEventId, timer });
+        this._commandMarks.set(endpoint_cid, { origin, command_event_id: commandEventId,
+                                               loop_event_id: loopEventId, timer });
     }
 
     /**
@@ -193,11 +210,11 @@ export class Event {
      *
      * @param {Array<{cluster_cid, attribute_id, initiated_by}>} effects
      * @param {string} source
-     * @param {string} [commandEventId]
+     * @param {object} [Stamp_] - see stampOrigin
      */
-    stampEffects(effects, source, commandEventId = null) {
+    stampEffects(effects, source, Stamp_ = {}) {
         for (const e of effects) {
-            this.stampOrigin(e.cluster_cid, e.attribute_id, e.initiated_by, source, commandEventId);
+            this.stampOrigin(e.cluster_cid, e.attribute_id, e.initiated_by, source, Stamp_);
         }
     }
 
@@ -484,6 +501,9 @@ export class Event {
         // silence watches would quietly stop a level watch from ever firing, so
         // collateral is relabeled and nothing more.
         const command_event_id = stamp?.command_event_id ?? mark?.command_event_id ?? null;
+        // A change a Repeat's command caused — its own attribute or a ramp it
+        // set off — is logged once, as the loop's settled row (EventLog).
+        const loop_event_id    = stamp?.loop_event_id ?? mark?.loop_event_id ?? null;
         const stamp_source     = stamp?.source ?? null;
         if (stamp) this.clearStamp(cluster_cid, attribute_id);
 
@@ -553,6 +573,7 @@ export class Event {
             new_value:       String(new_value),
             initiated_by,
             metadata:        user_initiated_at ? { user_initiated_at } : null,
+            loop_event_id,
         };
 
         // A discrete audited change is logged now. Telemetry stays out of

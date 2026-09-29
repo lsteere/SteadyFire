@@ -261,6 +261,7 @@ function _d(key) {
 // ── Action / UI icons ─────────────────────────────────────────────────────────
 export const MenuIcon             = (props) => <Glyph d={_d('EllipsisVertical')} {...props} />;
 export const ForwardIcon          = (props) => <Glyph d={_d('ArrowRight')} {...props} />;
+export const RepeatIcon           = (props) => <Glyph d={_d('Repeat')} {...props} />;
 export const BackIcon             = (props) => <Glyph d={_d('ArrowLeft')} {...props} />;
 export const AddIcon              = (props) => <Glyph d={_d('CirclePlus')} {...props} />;
 // NAMED FOR WHAT THEY DO, not for their shape: these step a VALUE up or down —

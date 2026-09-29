@@ -33,7 +33,7 @@
 // - Protocol specifics — every device label goes through cidName()
 // ============================================================================
 
-import { BLOCK, STOP_WITH_ERROR, isBlockMarker } from '../../../shared/RoutineBlocks.js';
+import { BLOCK, STOP_WITH_ERROR, isBlockMarker, repeatSpec } from '../../../shared/RoutineBlocks.js';
 import { COMMANDS, DAYS }               from '../../../shared/Shared.js';
 import { ENTITY, parseId, baseCid } from '../../../shared/cid.js';
 import { log, cidName, endpointIdentity, productIdentity, isAutoName, markAutoName, stripAutoName, parseJsonObject, AUTO_NAME_PREFIX, isEnabled } from '../../../shared/Utils.js';
@@ -641,14 +641,7 @@ export class AutoName {
                 // name as it stands.
                 const value = referenceValue(action.params);
                 const name  = await this._routineName(action.target_routine_cid);
-                const line  = `Run routine: ${routineDisplayName(name, value !== undefined, value)}`;
-                // A repeated step is a different step, and the duration is the
-                // whole of what makes it one — "Run routine: Blink" and "…for 30
-                // seconds" are not the same instruction to a reader.
-                const secs = (Number(action.repeat_ms) || 0) / 1000;
-                return secs > 0
-                    ? `${line} for ${secs} second${secs === 1 ? '' : 's'}`
-                    : line;
+                return `Run routine: ${routineDisplayName(name, value !== undefined, value)}`;
             }
             // ⚠ THE NAME IS THE STEP AND DELIBERATELY NOT ITS AUDIENCE. A name
             // wants the step's identity, not its settings — same shape as
@@ -697,6 +690,16 @@ export class AutoName {
             case BLOCK.IF:   return 'If';
             case BLOCK.ELSE: return 'Else';
             case BLOCK.END:  return 'End';
+            // How many is the whole of what makes one Repeat differ from
+            // another — "Repeat" alone would name every loop the same.
+            case BLOCK.REPEAT: {
+                const Spec_ = repeatSpec(action);
+                if (!Spec_) return 'Repeat';
+                return Spec_.times != null
+                    ? `Repeat ${Spec_.times} time${Spec_.times === 1 ? '' : 's'}`
+                    : `Repeat for ${Spec_.seconds} second${Spec_.seconds === 1 ? '' : 's'}`;
+            }
+            case BLOCK.END_REPEAT: return 'End Repeat';
             // The message is the step's reason, not its identity — same rule
             // as Tell Someone's sentence.
             case STOP_WITH_ERROR: return 'Stop with error';

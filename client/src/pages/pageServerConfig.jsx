@@ -14,7 +14,8 @@
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useRef, useEffect, useId } from 'react';
-import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, FEATURES, featureOn } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, STUCK_MINUTES_DEFAULT, FEATURES, featureOn } from '../../../shared/Shared.js';
+import { repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from '../parts/page.jsx';
@@ -256,6 +257,9 @@ function advancedFromConfig(c) {
         maintenance_run_on_start:   c?.maintenance?.run_on_start ?? true,
         notif_repeat_suppress_seconds:
             String(c?.notification_defaults?.repeat_suppress_seconds ?? 300),
+        routines_stuck_minutes:     String(c?.routines?.stuck_minutes ?? STUCK_MINUTES_DEFAULT),
+        max_repeat_times:           String(repeatLimits(c?.routines).times),
+        max_repeat_seconds:         String(repeatLimits(c?.routines).seconds),
         discovery_enabled:          c?.discovery?.enabled !== false,   // default ON
         discovery_poll_seconds:     String(c?.discovery?.poll_seconds ?? 60),
     };
@@ -876,6 +880,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     repeat_suppress_seconds:
                         Math.max(0, parseInt(d.notif_repeat_suppress_seconds, 10) || 0),
                 },
+                // Floor at 1: a limit of 0 would be a Repeat that cannot be saved.
+                routines: {
+                    stuck_minutes:      Math.max(1, parseInt(d.routines_stuck_minutes, 10) || STUCK_MINUTES_DEFAULT),
+                    max_repeat_times:   Math.max(1, parseInt(d.max_repeat_times, 10)   || repeatLimits(null).times),
+                    max_repeat_seconds: Math.max(1, parseInt(d.max_repeat_seconds, 10) || repeatLimits(null).seconds),
+                },
                 discovery: {
                     enabled:      !!d.discovery_enabled,
                     // Floor at 10s: the mDNS browse is a ~3s one-shot, so polling
@@ -896,6 +906,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 logging:                       { ...prev.logging, ...patch.logging },
                 maintenance:                   { ...prev.maintenance, ...patch.maintenance },
                 notification_defaults:         { ...prev.notification_defaults, ...patch.notification_defaults },
+                routines:                      { ...prev.routines, ...patch.routines },
                 discovery:                     { ...prev.discovery, ...patch.discovery },
             }));
         } catch (e) { setAdvancedError(e.message || t('common.save_failed')); }
@@ -2096,6 +2107,25 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <FieldInfo labelKey="serverconfig.adv_notif_suppress" descKey="serverconfig.help_notif_suppress" />
                         <input type="number" min={0} value={advancedDraft.notif_repeat_suppress_seconds}
                             onChange={e => setAdvancedDraft(p => ({ ...p, notif_repeat_suppress_seconds: e.target.value }))} />
+                    </div>
+
+                    {/* Routines */}
+                    <div className="drawer-divider" />
+                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_routines')}</div>
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.adv_stuck_minutes" descKey="serverconfig.help_stuck_minutes" />
+                        <input type="number" min={1} value={advancedDraft.routines_stuck_minutes}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, routines_stuck_minutes: e.target.value }))} />
+                    </div>
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.adv_max_repeat_times" descKey="serverconfig.help_max_repeat_times" />
+                        <input type="number" min={1} value={advancedDraft.max_repeat_times}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, max_repeat_times: e.target.value }))} />
+                    </div>
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.adv_max_repeat_seconds" descKey="serverconfig.help_max_repeat_seconds" />
+                        <input type="number" min={1} value={advancedDraft.max_repeat_seconds}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, max_repeat_seconds: e.target.value }))} />
                     </div>
 
                     {/* Device discovery */}

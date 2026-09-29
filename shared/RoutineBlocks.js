@@ -4,22 +4,29 @@
 // ============================================================================
 // RoutineBlocks.js
 // ============================================================================
-// If / Else / End in a routine's step list — the structure, and how an If's
-// tests add up. Shared because three places must agree about both: the engine
-// that runs a routine, the save that refuses a malformed one, and Broken.js,
-// which reports one on its card.
+// If / Else / End and Repeat / End Repeat in a routine's step list — the
+// structure, how an If's tests add up, and what a Repeat may ask for. Shared
+// because three places must agree about all of it: the engine that runs a
+// routine, the save that refuses a malformed one, and Broken.js, which reports
+// one on its card.
 //
 // ★ THE BLOCKS ARE MARKER ROWS IN THE ONE FLAT LIST, not nested storage. A
 // step's position is its execution_order, and an If is matched to the Else and
 // End that follow it — so drag order, the primary key and replace-on-save all
 // stay what they were.
 //
-// ★★ ONE LEVEL, NO NESTING, NO ELSE IF (user decision, 2026-09-24). An If
-// inside another If's block is refused: an indent inside an indent was judged
-// harder to read than it is worth, and a second level of logic already has a
-// clearer home — a Run Routine step in the branch, calling a routine with an If
-// of its own. Else If was weighed as the flat alternative and deferred until a
-// need for it shows up. Loosening either is a change to this function first.
+// ★★ ONE LEVEL, NO NESTING, NO ELSE IF (user decision, 2026-09-24). A block
+// inside another block — If in If, If in Repeat, Repeat in If — is refused: an
+// indent inside an indent was judged harder to read than it is worth, and a
+// second level already has a clearer home — a Run Routine step in the block,
+// calling a routine with a block of its own. Else If was weighed as the flat
+// alternative and deferred until a need for it shows up. Loosening any of it is
+// a change to blockStructure first.
+//
+// ★★ A REPEAT'S LIMITS ARE THE SERVER'S (config.routines.max_repeat_*), and a
+// routine saved under a higher limit that was later lowered still RUNS — capped
+// at the current limit, and reported by Broken.js until it is edited. Refusing
+// to run it would let lowering a setting silently switch off a siren loop.
 //
 // ★★ AN If ANSWERS true, false OR UNKNOWN (null), and unknown is never quietly
 // turned into false. With an Else, false runs the other branch, and "all
@@ -31,18 +38,87 @@
 import { COMPARISON_OPERATORS, isRangeOperator } from './Severity.js';
 import { SUBSYSTEM_STATES, isSubsystemKey } from './Subsystems.js';
 import { ENTITY, isGroupCid, isProtocolCid } from './cid.js';
+import { isEnabled } from './Utils.js';
 
 export const BLOCK = Object.freeze({
-    IF:   'if',
-    ELSE: 'else',
-    END:  'end_if',
+    IF:         'if',
+    ELSE:       'else',
+    END:        'end_if',
+    // Its own End, never a shared one, so an End in the wrong place can be
+    // named rather than matched to whichever block happens to be open.
+    REPEAT:     'repeat',
+    END_REPEAT: 'end_repeat',
 });
 
 const _MARKERS = new Set(Object.values(BLOCK));
 
-/** Is this action row an If, Else or End marker rather than a step that does something? */
+/** Is this action row a block marker rather than a step that does something? */
 export function isBlockMarker(action) {
     return _MARKERS.has(action?.action_type);
+}
+
+/**
+ * Does this row OPEN a block — an If or a Repeat? These are the markers that
+ * can be held (holding one holds its whole block) and that carry settings.
+ */
+export function opensBlock(action) {
+    return action?.action_type === BLOCK.IF || action?.action_type === BLOCK.REPEAT;
+}
+
+// ── Repeat ────────────────────────────────────────────────────────────────────
+
+// The limits when config.routines says nothing (user decision, 2026-09-28).
+export const REPEAT_LIMITS_DEFAULT = Object.freeze({ times: 100, seconds: 300 });
+
+/**
+ * The Repeat limits in force, from config.routines. ONE reader for the engine,
+ * the save, the projections and siteSettings — a limit read two ways is a
+ * routine the editor accepts and the engine caps.
+ *
+ * @param {object} [routinesConfig] - config.routines
+ * @returns {{times: number, seconds: number}}
+ */
+export function repeatLimits(routinesConfig) {
+    const pick = (value, fallback) => {
+        const n = Number(value);
+        return Number.isInteger(n) && n >= 1 ? n : fallback;
+    };
+    return {
+        times:   pick(routinesConfig?.max_repeat_times,   REPEAT_LIMITS_DEFAULT.times),
+        seconds: pick(routinesConfig?.max_repeat_seconds, REPEAT_LIMITS_DEFAULT.seconds),
+    };
+}
+
+/**
+ * What a Repeat row asks for: `{ times }` or `{ seconds }`, or null when its
+ * params say neither (or both) — never throws on a bad row.
+ *
+ * ★ TIMES COUNTS PASSES, NOT REPEATS. "Repeat 3 times" runs the steps three
+ * times in all — unlike a Play's Repeat, which counts extra plays (Audio.js).
+ */
+export function repeatSpec(action) {
+    let Params_;
+    try { Params_ = JSON.parse(action?.params || '{}') ?? {}; }
+    catch { return null; }
+    const times   = Params_.times   == null ? null : Number(Params_.times);
+    const seconds = Params_.seconds == null ? null : Number(Params_.seconds);
+    if ((times == null) === (seconds == null)) return null;
+    const value = times ?? seconds;
+    if (!Number.isInteger(value) || value < 1) return null;
+    return times != null ? { times } : { seconds };
+}
+
+/** Is this Repeat set above the limits in force? A bad row is not "over". */
+export function repeatOverLimit(action, limits) {
+    const Spec_ = repeatSpec(action);
+    if (!Spec_) return false;
+    return Spec_.times != null ? Spec_.times > limits.times : Spec_.seconds > limits.seconds;
+}
+
+/** Does any enabled Repeat in this step list ask for more than the limits allow? */
+export function repeatsOverLimit(actions, limits) {
+    return (actions || []).some(a => a?.action_type === BLOCK.REPEAT
+        && isEnabled(a.enabled) && repeatOverLimit(a, limits));
 }
 
 // ★ STOP WITH ERROR ends the routine as STOPPED — the same outcome as a step
@@ -71,16 +147,16 @@ export function stopMessage(action) {
  * Where each marker jumps to, or why the list cannot be run.
  *
  * @param {object[]} actions - routine_action rows in execution order
- * @returns {{problem: string|null, jumps: Map<number, {else_at?: number, end_at: number}>}}
- *   `jumps` is keyed by the INDEX of an If or Else row. `problem` is one of
- *   'unclosed_if' | 'nested_if' | 'stray_else' | 'stray_end' | 'double_else' |
- *   'empty_if'.
+ * @returns {{problem: string|null, jumps: Map<number, {else_at?: number, end_at?: number, repeat_at?: number}>}}
+ *   `jumps` is keyed by the INDEX of an If, Else or Repeat row (→ end_at) and
+ *   of an End Repeat row (→ repeat_at). `problem` is one of 'unclosed_if' |
+ *   'nested_block' | 'stray_else' | 'stray_end' | 'double_else' | 'empty_if' |
+ *   'unclosed_repeat' | 'stray_end_repeat' | 'empty_repeat'.
  */
 export function blockStructure(actions) {
     const jumps = new Map();
-    // Still a stack, so a stray End or Else is found the same way it always
-    // was — it simply never grows past one: a second If refuses the list.
-    const open  = [];   // { if_at, else_at }
+    // At most ONE block is ever open: a second opener refuses the list.
+    let open = null;   // { kind: 'if'|'repeat', at, else_at }
 
     for (let i = 0; i < (actions || []).length; i++) {
         const type = actions[i]?.action_type;
@@ -90,21 +166,30 @@ export function blockStructure(actions) {
             if (Array.isArray(actions[i].conditions) && actions[i].conditions.length === 0) {
                 return { problem: 'empty_if', jumps };
             }
-            if (open.length > 0) return { problem: 'nested_if', jumps };
-            open.push({ if_at: i });
+            if (open) return { problem: 'nested_block', jumps };
+            open = { kind: BLOCK.IF, at: i };
+        } else if (type === BLOCK.REPEAT) {
+            if (open) return { problem: 'nested_block', jumps };
+            open = { kind: BLOCK.REPEAT, at: i };
         } else if (type === BLOCK.ELSE) {
-            const top = open.at(-1);
-            if (!top) return { problem: 'stray_else', jumps };
-            if (top.else_at !== undefined) return { problem: 'double_else', jumps };
-            top.else_at = i;
+            if (open?.kind !== BLOCK.IF) return { problem: 'stray_else', jumps };
+            if (open.else_at !== undefined) return { problem: 'double_else', jumps };
+            open.else_at = i;
         } else if (type === BLOCK.END) {
-            const top = open.pop();
-            if (!top) return { problem: 'stray_end', jumps };
-            jumps.set(top.if_at, { else_at: top.else_at, end_at: i });
-            if (top.else_at !== undefined) jumps.set(top.else_at, { end_at: i });
+            if (open?.kind !== BLOCK.IF) return { problem: 'stray_end', jumps };
+            jumps.set(open.at, { else_at: open.else_at, end_at: i });
+            if (open.else_at !== undefined) jumps.set(open.else_at, { end_at: i });
+            open = null;
+        } else if (type === BLOCK.END_REPEAT) {
+            if (open?.kind !== BLOCK.REPEAT) return { problem: 'stray_end_repeat', jumps };
+            // A loop with nothing inside it would only spin the clock.
+            if (i === open.at + 1) return { problem: 'empty_repeat', jumps };
+            jumps.set(open.at, { end_at: i });
+            jumps.set(i, { repeat_at: open.at });
+            open = null;
         }
     }
-    if (open.length > 0) return { problem: 'unclosed_if', jumps };
+    if (open) return { problem: open.kind === BLOCK.IF ? 'unclosed_if' : 'unclosed_repeat', jumps };
     return { problem: null, jumps };
 }
 
@@ -239,23 +324,48 @@ export function invalidConditionReason(condition) {
 // The sentence for each blockStructure problem — one wording for the save's
 // refusal and the editor's warning.
 const _BLOCK_PROBLEM_WORDS = Object.freeze({
-    unclosed_if: 'An If has no End',
-    nested_if:   'An If cannot sit inside another If',
-    stray_else:  'An Else is not inside an If',
-    stray_end:   'An End has no If',
-    double_else: 'An If has two Elses',
-    empty_if:    'An If has nothing to check',
+    unclosed_if:      'An If has no End',
+    nested_block:     'An If or Repeat cannot sit inside another If or Repeat',
+    stray_else:       'An Else is not inside an If',
+    stray_end:        'An End has no If',
+    double_else:      'An If has two Elses',
+    empty_if:         'An If has nothing to check',
+    unclosed_repeat:  'A Repeat has no End Repeat',
+    stray_end_repeat: 'An End Repeat has no Repeat',
+    empty_repeat:     'A Repeat has no steps inside it',
 });
 
 /**
- * Why a routine's step list cannot be saved, or null: each If's tests and each
- * Stop with error's message, then the structure.
+ * Why one Repeat cannot be saved under these limits, as a sentence — or null.
+ * Asked by the editor before the round trip and by the save that refuses it.
+ */
+export function invalidRepeatReason(action, limits) {
+    const Spec_ = repeatSpec(action);
+    if (!Spec_) return 'A Repeat needs a number of times or of seconds (a whole number, 1 or more)';
+    if (Spec_.times != null && Spec_.times > limits.times) {
+        return `A Repeat can run at most ${limits.times} times`;
+    }
+    if (Spec_.seconds != null && Spec_.seconds > limits.seconds) {
+        return `A Repeat can run for at most ${limits.seconds} seconds`;
+    }
+    return null;
+}
+
+/**
+ * Why a routine's step list cannot be saved, or null: each If's tests, each
+ * Repeat's count, and each Stop with error's message, then the structure.
  *
  * @param {object[]} actions - the steps, If rows carrying `conditions`
+ * @param {{times: number, seconds: number}} limits - from repeatLimits
  * @returns {string|null}
  */
-export function invalidBlocksReason(actions) {
+export function invalidBlocksReason(actions, limits) {
     for (const action of actions || []) {
+        if (action?.action_type === BLOCK.REPEAT) {
+            const why = invalidRepeatReason(action, limits);
+            if (why) return why;
+            continue;
+        }
         // A stop that cannot say why reads "stopped" in a run report and
         // leaves the person to guess which of the house's checks said no.
         if (action?.action_type === STOP_WITH_ERROR) {

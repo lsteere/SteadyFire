@@ -2360,7 +2360,13 @@ export class DeviceService {
         // Stamp the affected attributes BEFORE the send so an echo that races back
         // can't beat the stamp and be misread as a user action. A failed send clears
         // the stamps so they can't mislabel an unrelated later report.
-        this.app.Event.stampEffects(effects, source, event_id);
+        // The fade length keeps the whole ramp credited to this command (Event
+        // ._markCommandedEndpoint), not just its first report.
+        this.app.Event.stampEffects(effects, source, {
+            command_event_id: event_id,
+            loop_event_id:    context?.loop_event_id ?? null,
+            transition_ms:    params.transition_ms,
+        });
 
         // Opt-in state verification ("Layer 3"): for a service the user has flagged
         // (a lock, above all), the ack alone isn't proof the device reached the
@@ -2395,6 +2401,7 @@ export class DeviceService {
         this.app.EventLog.record({
             event_id,
             parent_event_id: context?.event_id ?? null,
+            loop_event_id:   context?.loop_event_id ?? null,
             event_type:      LOG_EVENT.COMMAND,
             source,
             initiated_by,
@@ -2676,7 +2683,10 @@ export class DeviceService {
         // write (and not misread as a physical user action). A failed write clears
         // the stamp. Success is the write-ack below — attribute writes never need a
         // subscription echo to be considered done (some, e.g. StartUpOnOff, send none).
-        this.app.Event.stampOrigin(cluster_cid, attribute_id, initiated_by, source, event_id);
+        this.app.Event.stampOrigin(cluster_cid, attribute_id, initiated_by, source, {
+            command_event_id: event_id,
+            loop_event_id:    context?.loop_event_id ?? null,
+        });
 
         // The one point the system's unit becomes the protocol's. Everything
         // above this line — the already-in-state comparison, the origin stamp,
@@ -2697,6 +2707,7 @@ export class DeviceService {
         this.app.EventLog.record({
             event_id,
             parent_event_id: context?.event_id ?? null,
+            loop_event_id:   context?.loop_event_id ?? null,
             event_type:      LOG_EVENT.COMMAND,
             source,
             initiated_by,

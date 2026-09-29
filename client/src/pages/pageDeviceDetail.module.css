@@ -88,8 +88,8 @@
 
 .eventRow {
     display: flex;
-    align-items: flex-start;
-    gap: var(--space-sm);
+    flex-direction: column;
+    gap: var(--space-xs);
     /* No horizontal padding: the enclosing card already insets its content, so
        rows align with the "View Events" header instead of being double-inset. */
     padding: var(--space-sm) 0;
@@ -97,26 +97,11 @@
     font-size: var(--font-size-md);
 }
 
-/* Multi-service subject (group / kit): the row becomes two lines — the
-   timestamp and the service name on top, the event itself beneath. The name
-   only rides along when the list combines several services, so a single-service
-   log keeps the original one-line row. */
-.eventRowStacked {
-    flex-direction: column;
-    gap: var(--space-xs);
-}
-
+/* Line one: the timestamp, the service when the list combines several, and the
+   cause chain pushed to the right edge. Line two is .eventAttr, the event. */
 .eventHead {
     display: flex;
-    align-items: baseline;
-    gap: var(--space-sm);
-    width: 100%;
-    min-width: 0;
-}
-
-.eventBody {
-    display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--space-sm);
     width: 100%;
     min-width: 0;
@@ -137,35 +122,18 @@
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
 }
-/* A single-service row runs the time INLINE as the text's first words, so its
-   spacing comes from here rather than from a flex gap. */
-.eventAttr .eventTime {
-    margin-right: var(--space-sm);
-}
 
 .eventAttr {
     color: var(--text);
-    flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
-    /* ★ ONE LINE MUST BE TALLER THAN THE ICONS (18px). At the inherited
-       `normal` a line is ~16px, so the icon float reached into line two and the
-       wrap only ran full width from line THREE — i.e. almost never. 1.4 gives
-       ~19px, so the chain sits inside line one and line two gets the row. */
-    line-height: 1.4;
 }
 
-/* ★ FLOATED, NOT A RIGID COLUMN. The chain can run to five glyphs, and as an
-   unshrinkable flex sibling it took that width out of the text on EVERY row —
-   so a long line wrapped inside whatever was left instead of using the row.
-   Floating lets the text wrap around the corner and then run full width beneath
-   it, which is exactly what .card-flow-actions does on a card. */
+/* The cause chain, at the far end of line one. Never shrinks: the service name
+   beside it is the part that wraps. */
 .eventSource {
-    float: right;
-    margin-left: var(--space-sm);
-    /* ⚠ NO margin-bottom. It made the float taller than a line, which is
-       exactly what kept line two beside the icons; .eventAttr's line-height
-       supplies the clearance instead. */
+    margin-left: auto;
+    flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     /* No gap: the arrows ARE the spacing. A glyph and the arrow after it read as

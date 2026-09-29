@@ -49,6 +49,7 @@
     "features": {
         "run_routine":        false,
         "routine_conditions": false,
+        "routine_repeat":     false,
         "routine_parameters": false,
         "watch_each":         false,
         "user_override":      false,
@@ -68,7 +69,9 @@
     },
 
     "routines": {
-        "stuck_minutes": 10
+        "stuck_minutes": 10,
+        "max_repeat_times": 100,
+        "max_repeat_seconds": 300
     },
 
     "health": {

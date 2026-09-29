@@ -304,13 +304,14 @@ export function recordSituations(record, devices, routines) {
         const actionCount = record.action_count ?? (record.actions || []).length;
         if (actionCount === 0) return _doesNothing('cardroutine.broken_no_action', response);
 
-        // An If with no End, an Else outside any If, or an If with nothing to
-        // test. The engine refuses to run such a list at all — guessing where a
+        // An If with no End, an Else outside any If, an If with nothing to
+        // test, or a Repeat with nothing inside it. The engine refuses to run such a list at all — guessing where a
         // block ends is guessing which steps a security routine skips — so it
         // does nothing, and says why. Same rule the save refuses with.
         if (record.actions) {
             const { problem } = blockStructure(record.actions);
             if (problem === 'empty_if') return _doesNothing('cardroutine.broken_empty_if', response);
+            if (problem === 'empty_repeat') return _doesNothing('cardroutine.broken_empty_repeat', response);
             if (problem) return _doesNothing('cardroutine.broken_blocks', response);
         }
 
@@ -344,6 +345,13 @@ export function recordSituations(record, devices, routines) {
         // the routine never runs at all; this means it runs and one step of it
         // says nothing.
         if (record.notify_gap) return _doesNothing(`broken.no_${record.notify_gap}`, response);
+
+        // A Repeat set higher than the server's limit, lowered since it was
+        // saved. It still runs — capped — so it sits below every reason the
+        // routine does not run at all. Server-decided, like notify_gap: the
+        // limit is a server setting, not a fact about the record.
+        if (record.repeat_over_limit === 1 || record.repeat_over_limit === true)
+            return _doesNothing('cardroutine.repeat_over_limit', response);
     } else if (record.curve_cid) {
         // A curve is neither a watch nor a routine: it has no sources, nothing
         // to run, and no targets of its own — it is a shape that something else

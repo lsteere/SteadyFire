@@ -43,7 +43,8 @@ import MessageInput   from '../parts/messageInput.jsx';
 import BottomSheet from '../parts/bottomSheet.jsx';
 import ConditionSheets from '../parts/conditionSheets.jsx';
 import { TokenScopeContext } from '../context/TokenScopeContext.js';
-import { BLOCK, STOP_WITH_ERROR, stopMessage, isBlockMarker, blockStructure, invalidBlocksReason, TEST_KIND } from '../../../shared/RoutineBlocks.js';
+import { BLOCK, STOP_WITH_ERROR, stopMessage, isBlockMarker, opensBlock, blockStructure, invalidBlocksReason, TEST_KIND,
+         repeatSpec, invalidRepeatReason, repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { SUBSYSTEMS, SUBSYSTEM_STATES } from '../../../shared/Subsystems.js';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import DisabledBanner  from '../parts/disabledBanner.jsx';
@@ -85,12 +86,15 @@ const ACTION_TYPE_LABEL_KEYS = {
     [BLOCK.IF]:        'routineedit.type_if',
     [BLOCK.ELSE]:      'routineedit.type_else',
     [BLOCK.END]:       'routineedit.type_end',
+    // Same rule: a Repeat brings its End Repeat with it.
+    [BLOCK.REPEAT]:     'routineedit.type_repeat',
+    [BLOCK.END_REPEAT]: 'routineedit.type_end_repeat',
     [STOP_WITH_ERROR]: 'routineedit.type_stop_with_error',
 };
 
 // Types shown in the action type picker. "Send a Message" was retired — App
 const ACTION_TYPE_OPTIONS = [
-    'command', 'delay', 'run_routine', 'notify', 'set_mode', BLOCK.IF, STOP_WITH_ERROR,
+    'command', 'delay', 'run_routine', 'notify', 'set_mode', BLOCK.IF, BLOCK.REPEAT, STOP_WITH_ERROR,
 ];
 
 // The Server Config > Features switch that offers each advanced type. Stop with
@@ -100,19 +104,21 @@ const FEATURE_OF_TYPE = {
     run_routine:       'run_routine',
     [STOP_WITH_ERROR]: 'run_routine',
     [BLOCK.IF]:        'routine_conditions',
+    [BLOCK.REPEAT]:    'routine_repeat',
 };
 
 /**
- * Which steps sit inside an If block — the ones the list indents. The If, Else
- * and End rows themselves stay at the left edge. Blocks do not nest (see
+ * Which block each step sits inside — BLOCK.IF, BLOCK.REPEAT or null — so the
+ * list can indent it and the form knows what it may quote. The marker rows
+ * themselves stay at the left edge. Blocks do not nest (see
  * shared/RoutineBlocks.js), so there is only ever one level.
  */
 function insideBlock(actions) {
-    let inside = false;
+    let inside = null;
     return (actions || []).map(a => {
-        if (a.action_type === BLOCK.IF)  { inside = true;  return false; }
-        if (a.action_type === BLOCK.END) { inside = false; return false; }
-        if (a.action_type === BLOCK.ELSE) return false;
+        if (opensBlock(a)) { inside = a.action_type; return null; }
+        if (a.action_type === BLOCK.END || a.action_type === BLOCK.END_REPEAT) { inside = null; return null; }
+        if (a.action_type === BLOCK.ELSE) return null;
         return inside;
     });
 }
@@ -298,10 +304,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
                 ? routineDisplayName(target.name, !!target.is_parameterized,
                                      paramValueLabel(referenceValue(action.params), t, settings, target.param_type, target.param_options))
                 : (action.target_routine_cid ?? '?');
-            const secs = (action.repeat_ms ?? 0) / 1000;
-            return secs > 0
-                ? t('routineedit.summary_run_repeat', { name, count: secs })
-                : t('routineedit.summary_run', { name });
+            return t('routineedit.summary_run', { name });
         }
         case 'notify': {
             // The MESSAGE is deliberately absent from this line. It is the
@@ -345,6 +348,14 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
         }
         case BLOCK.ELSE: return t('routineedit.summary_else');
         case BLOCK.END:  return '';
+        case BLOCK.REPEAT: {
+            const Spec_ = repeatSpec(action);
+            if (!Spec_) return '?';
+            return Spec_.times != null
+                ? t('routineedit.summary_repeat_times', { count: Spec_.times })
+                : t('routineedit.summary_repeat_seconds', { count: Spec_.seconds });
+        }
+        case BLOCK.END_REPEAT: return '';
         // Unlike Tell Someone's, this message IS the step — the reason the
         // routine stops is what a reader of the list needs to see.
         case STOP_WITH_ERROR:
@@ -380,6 +391,7 @@ export default function RoutineEditPage({
     const offers = {
         run_routine:        useFeature('run_routine'),
         routine_conditions: useFeature('routine_conditions'),
+        routine_repeat:     useFeature('routine_repeat'),
         routine_parameters: useFeature('routine_parameters'),
     };
     const severity = useSeverity();
@@ -490,6 +502,7 @@ export default function RoutineEditPage({
     const [attrValueSheetOpen,   setAttrValueSheetOpen]   = useState(false);
     const [routineSheetOpen,     setRoutineSheetOpen]     = useState(false);
     const [onErrorSheetOpen,         setOnErrorSheetOpen]         = useState(false);
+    const [repeatBySheetOpen,        setRepeatBySheetOpen]        = useState(false);
     const [modeSheetOpen,            setModeSheetOpen]            = useState(false);
     // The If form's test walk: which sheet is up, and the test being built.
     // Device readings hand over to the shared ConditionSheets ('attribute').
@@ -601,7 +614,6 @@ export default function RoutineEditPage({
             command:              a.command              ?? null,
             params:               a.params               ?? null,
             delay_ms:             a.delay_ms             ?? null,
-            repeat_ms:            a.repeat_ms            ?? null,
             target_routine_cid:   a.target_routine_cid   ?? null,
             on_error:             a.on_error             ?? 'continue',
             enabled:              enabledFlag(a.enabled),
@@ -661,7 +673,7 @@ export default function RoutineEditPage({
     function actionsSig(list) {
         return JSON.stringify((list || []).map(a => [
             a.action_type, a.target_cid ?? null, a.command ?? null, a.params ?? null,
-            a.delay_ms ?? null, a.repeat_ms ?? null, a.target_routine_cid ?? null, a.on_error ?? 'continue',
+            a.delay_ms ?? null, a.target_routine_cid ?? null, a.on_error ?? 'continue',
             enabledFlag(a.enabled), a.is_parallel ? 1 : 0,
             a.action_type === BLOCK.IF ? (a.condition_match ?? 'all') : null,
             a.action_type === BLOCK.IF ? (a.conditions || []).map(testFields) : null,
@@ -824,8 +836,9 @@ export default function RoutineEditPage({
         // become ordinary steps. An Else can only be deleted once its branch is
         // empty (the row offers nothing otherwise), so nothing moves silently
         // from "otherwise" to "always".
+        // A Repeat goes with its End Repeat the same way.
         const gone = new Set([index]);
-        if (editActions[index]?.action_type === BLOCK.IF) {
+        if (opensBlock(editActions[index])) {
             const Jump = blockStructure(editActions).jumps.get(index);
             if (Jump?.else_at !== undefined) gone.add(Jump.else_at);
             if (Jump) gone.add(Jump.end_at);
@@ -862,7 +875,6 @@ export default function RoutineEditPage({
             attr_value_options:    [],    // value_options from selected attribute entry
             params:                '',
             delay_secs:            '0',
-            repeat_secs:          '',    // run_routine only: blank = run it once
             target_routine_cid:   '',
             run_params:           null,   // answer to a called routine's "?"
             mode_cid:             '',    // set_mode target; CLEAR_MODE sentinel = clear_mode
@@ -876,6 +888,9 @@ export default function RoutineEditPage({
             conditions:           [],    // the tests, in order
             condition_match:      'all', // 'all' | 'any'
             has_else:             false, // the block carries an Else
+            // ── Repeat ──
+            repeat_by:            'times', // 'times' | 'seconds'
+            repeat_count:         '',      // how many of them
             // Play args (Sound, Volume, Repeat, Duration) are NOT declared here:
             // they arrive from the annunciator's own schema and ride on the draft
             // under their PascalCase names, which is what keeps each a leaf.
@@ -910,7 +925,6 @@ export default function RoutineEditPage({
             command_id:            '',
             params:                a.params || '',
             delay_secs:            String((a.delay_ms ?? 0) / 1000),
-            repeat_secs:           a.repeat_ms ? String(a.repeat_ms / 1000) : '',
             target_routine_cid:    a.target_routine_cid || '',
             // A run_routine row's params ARE its answer to the callee — the same
             // column, read as a reference rather than as command arguments.
@@ -921,6 +935,11 @@ export default function RoutineEditPage({
         const p = tryParse(a.params);
 
         if (a.action_type === STOP_WITH_ERROR) draft.message = stopMessage(a);
+        if (a.action_type === BLOCK.REPEAT) {
+            const Spec_ = repeatSpec(a);
+            draft.repeat_by    = Spec_?.seconds != null ? 'seconds' : 'times';
+            draft.repeat_count = String(Spec_?.times ?? Spec_?.seconds ?? '');
+        }
         if (a.action_type === BLOCK.IF) {
             draft.conditions      = (a.conditions || []).map(c => ({ ...c }));
             draft.condition_match = a.condition_match === 'any' ? 'any' : 'all';
@@ -1438,7 +1457,6 @@ export default function RoutineEditPage({
             command:               null,
             params:                null,
             delay_ms:              null,
-            repeat_ms:             null,
             target_routine_cid:    null,
             is_dangling:           0,
         };
@@ -1499,9 +1517,6 @@ export default function RoutineEditPage({
             case 'run_routine':
                 action.target_routine_cid = draft.target_routine_cid || null;
                 action.params             = draft.run_params || null;
-                // Blank and 0 both mean "once" — the column is nullable so the
-                // ordinary Run Routine row stores nothing at all.
-                action.repeat_ms          = Math.round(Number(draft.repeat_secs || 0) * 1000) || null;
                 break;
             case 'notify': {
                 // Only the fields that are actually applied get stored. An
@@ -1535,6 +1550,12 @@ export default function RoutineEditPage({
                 action.condition_match = draft.condition_match === 'any' ? 'any' : 'all';
                 action.is_parallel     = 0;
                 break;
+            case BLOCK.REPEAT:
+                action.params      = repeatParams(draft);
+                // Nothing in a Repeat itself can fail.
+                action.on_error    = 'continue';
+                action.is_parallel = 0;
+                break;
             case STOP_WITH_ERROR:
                 // Stopping IS what it does, so it keeps no "if this fails".
                 action.params      = JSON.stringify({ message: draft.message || '' });
@@ -1565,16 +1586,27 @@ export default function RoutineEditPage({
         let newActions;
         if (draft.action_type === BLOCK.IF) {
             newActions = placeIfBlock(action, draft, mode, index);
+        } else if (draft.action_type === BLOCK.REPEAT && mode === 'add') {
+            newActions = [...editActions, { ...action, enabled: 1, _key: nextActionKey() }, marker(BLOCK.END_REPEAT)]
+                .map((a, i) => ({ ...a, execution_order: i + 1 }));
         } else if (mode === 'add') {
             const at = actionForm.insert_at ?? editActions.length;
             newActions = [...editActions.slice(0, at), { ...action, _key: nextActionKey() }, ...editActions.slice(at)]
                 .map((a, i) => ({ ...a, execution_order: i + 1 }));
         } else {
-            newActions = editActions.map((a, i) => i === index ? { ...action, _key: a._key } : a);
+            // A held Repeat stays held when its count is edited, like a held If.
+            newActions = editActions.map((a, i) => i === index
+                ? { ...action, ...(opensBlock(a) ? { enabled: a.enabled } : {}), _key: a._key } : a);
         }
         setEditActions(newActions);
         setActionForm(null);
         return newActions;
+    }
+
+    // A Repeat row's params from the form — the shape repeatSpec reads.
+    function repeatParams(draft) {
+        const n = Number(draft.repeat_count);
+        return JSON.stringify(draft.repeat_by === 'seconds' ? { seconds: n } : { times: n });
     }
 
     // An If never stands alone. Added, it arrives with its End (and an Else
@@ -1931,6 +1963,27 @@ export default function RoutineEditPage({
         switch (draft.action_type) {
             case BLOCK.IF:
                 return renderIfFields(draft);
+            case BLOCK.REPEAT: {
+                const limit = draft.repeat_by === 'seconds' ? repeatLimitsNow.seconds : repeatLimitsNow.times;
+                return (
+                    <>
+                        <div className="field">
+                            <label className="dim">{t('routineedit.repeat_by')}</label>
+                            <button className="sheet-trigger" onClick={() => setRepeatBySheetOpen(true)}>
+                                <span>{t(draft.repeat_by === 'seconds' ? 'routineedit.repeat_by_seconds' : 'routineedit.repeat_by_times')}</span>
+                                <span className="sheet-trigger-arrow">▾</span>
+                            </button>
+                        </div>
+                        <div className="field">
+                            <label className="dim">{t(draft.repeat_by === 'seconds' ? 'routineedit.repeat_seconds' : 'routineedit.repeat_times')}</label>
+                            <input type="number" min="1" max={limit} step="1" value={draft.repeat_count}
+                                   onChange={e => updateDraft('repeat_count', e.target.value)} />
+                            <div className="dim font-sm">{t(draft.repeat_by === 'seconds' ? 'routineedit.repeat_seconds_hint' : 'routineedit.repeat_times_hint', { limit })}</div>
+                        </div>
+                        {repeatProblem && draft.repeat_count !== '' && <div className="dim font-sm">{repeatProblem}</div>}
+                    </>
+                );
+            }
             case STOP_WITH_ERROR:
                 return (
                     <div className="field">
@@ -1981,18 +2034,6 @@ export default function RoutineEditPage({
                                 onChange={v => updateDraft('run_params', referenceParams(v))}
                             />
                         )}
-                        {/* The loop. Blank or 0 runs the routine once, which is
-                            every Run Routine step ever written before this
-                            field existed. A duration re-runs it until the time
-                            is spent — the pass in flight when the clock runs
-                            out always finishes, so the light is never left
-                            mid-blink. */}
-                        <div className="field">
-                            <label className="dim">{t('routineedit.repeat_seconds')}</label>
-                            <input type="number" min="0" step="1" value={draft.repeat_secs}
-                                   placeholder={t('routineedit.repeat_once')}
-                                   onChange={e => updateDraft('repeat_secs', e.target.value)} />
-                        </div>
                         <p className={styles.formNote}>{t('routineedit.recursion_note')}</p>
                     </>
                 );
@@ -2250,9 +2291,10 @@ export default function RoutineEditPage({
         if (draft.action_type === BLOCK.IF) canSave = isDirty && (draft.conditions || []).length > 0;
         // The same rule the server refuses a save with (invalidBlocksReason).
         if (draft.action_type === STOP_WITH_ERROR) canSave = isDirty && !!(draft.message || '').trim();
+        if (draft.action_type === BLOCK.REPEAT) canSave = isDirty && repeatProblem === null;
 
         // A step between an If and its End may quote the If ({if_value}…).
-        const inIfBlock = formInBlock;
+        const inIfBlock = formInBlock === BLOCK.IF;
 
         return (
             <TokenScopeContext.Provider value={{ inIfBlock }}>
@@ -2270,6 +2312,7 @@ export default function RoutineEditPage({
                             <HelpItem term={t('routineedit.action_type')}      desc={<>
                                 <div>{t('help.action.type')}</div>
                                 {offers.routine_conditions && <div className="mt-sm">{t('help.action.type_if')}</div>}
+                                {offers.routine_repeat && <div className="mt-sm">{t('help.action.type_repeat')}</div>}
                             </>} />
                             <HelpItem term={t('common.device_or_group')}       desc={t('help.action.target')} />
                             <HelpItem term={t('routineedit.action_singular')}  desc={t('help.action.action')} />
@@ -2310,6 +2353,11 @@ export default function RoutineEditPage({
                             </span>
                         </label>
                         <div className="dim font-sm pl-md">{t('routineedit.dont_wait_hint')}</div>
+                        {/* A fade is what this step waits for — the engine holds
+                            the next step until it ends (Routine._whenFaded). */}
+                        {Number(argValues?.transition_ms) > 0 && (
+                            <div className="dim font-sm pl-md">{t('routineedit.fade_waits_hint')}</div>
+                        )}
                     </>
                 )}
 
@@ -2319,7 +2367,7 @@ export default function RoutineEditPage({
                     instead. Offering a setting that quietly means something else
                     is how a debugging session gets spent a year from now. */}
                 {draft.action_type && draft.action_type !== 'delay' && draft.action_type !== STOP_WITH_ERROR
-                    && !draft.is_parallel && (
+                    && draft.action_type !== BLOCK.REPEAT && !draft.is_parallel && (
                     <div className="field">
                         <label className="dim">{t(draft.action_type === BLOCK.IF ? 'routineedit.if_unknown' : 'routineedit.if_fails')}</label>
                         <button className="sheet-trigger" onClick={() => setOnErrorSheetOpen(true)}>
@@ -2345,13 +2393,30 @@ export default function RoutineEditPage({
     // list cannot run — why, in the same words the server refuses a save with.
     const indented      = insideBlock(editActions);
     const blockJumps    = blockStructure(editActions).jumps;
-    // The open form's step sits inside an If block — an existing one, or a new
-    // one added from an If or Else row's +. Such a step may quote the If, and
-    // may not be an If itself (one level only).
-    const formInBlock   = !!actionForm && (actionForm.mode === 'edit'
-        ? !!indented[actionForm.index]
-        : actionForm.insert_at != null);
-    const blocksProblem = invalidBlocksReason(editActions);
+    // The block a step inserted at `at` lands in: the nearest opener above it,
+    // unless its End comes first.
+    function blockOpenBefore(at) {
+        for (let i = at - 1; i >= 0; i--) {
+            const a = editActions[i];
+            if (opensBlock(a)) return a.action_type;
+            if (a.action_type === BLOCK.END || a.action_type === BLOCK.END_REPEAT) return null;
+        }
+        return null;
+    }
+    // Which block the open form's step sits inside (BLOCK.IF, BLOCK.REPEAT or
+    // null) — an existing step, or a new one added from a block row's +. Such a
+    // step may not open a block itself (one level only), and only one inside an
+    // If may quote it.
+    const formInBlock   = !actionForm ? null
+        : actionForm.mode === 'edit' ? indented[actionForm.index]
+        : actionForm.insert_at != null ? blockOpenBefore(actionForm.insert_at)
+        : null;
+    // The server's limits, as every client receives them — see siteSettings.
+    const repeatLimitsNow = settings?.repeat_limits ?? repeatLimits(null);
+    const blocksProblem = invalidBlocksReason(editActions, repeatLimitsNow);
+    const repeatProblem = actionForm?.draft?.action_type === BLOCK.REPEAT
+        ? invalidRepeatReason({ params: repeatParams(actionForm.draft) }, repeatLimitsNow)
+        : null;
 
     // ── Dirty tracking + unsaved-changes guard ────────────────────────────────
 
@@ -2497,10 +2562,11 @@ export default function RoutineEditPage({
                                     // An Else or End is structure, not a step:
                                     // no form, no hold. An End goes with its If;
                                     // an Else may go once nothing sits under it.
-                                    const isShape    = action.action_type === BLOCK.ELSE || action.action_type === BLOCK.END;
+                                    const isShape    = action.action_type === BLOCK.ELSE || action.action_type === BLOCK.END
+                                                     || action.action_type === BLOCK.END_REPEAT;
                                     const elseEmpty  = action.action_type === BLOCK.ELSE
                                         && blockJumps.get(index)?.end_at === index + 1;
-                                    const canDelete  = action.action_type === BLOCK.END ? false
+                                    const canDelete  = (action.action_type === BLOCK.END || action.action_type === BLOCK.END_REPEAT) ? false
                                                      : action.action_type === BLOCK.ELSE ? elseEmpty : true;
 
                                     return (
@@ -2534,7 +2600,7 @@ export default function RoutineEditPage({
                                                         <div className="row-actions">
                                                             {/* + adds a step at the end of this branch —
                                                                 just above the Else or the End. */}
-                                                            {!actionForm && (action.action_type === BLOCK.IF || action.action_type === BLOCK.ELSE) && (
+                                                            {!actionForm && (opensBlock(action) || action.action_type === BLOCK.ELSE) && (
                                                                 <button className="btn btn-icon btn-icon--small" title={t('routineedit.add_in_block')}
                                                                         onClick={() => {
                                                                             const Jump = blockJumps.get(index);
@@ -2550,6 +2616,7 @@ export default function RoutineEditPage({
                                                         {action.is_dangling
                                                             ? <span className={styles.broken}>{t('common.broken_missing', { refs: action.dangling_cid || t('common.unknown_ref') })}</span>
                                                             : action.action_type !== BLOCK.END && action.action_type !== BLOCK.ELSE
+                                                                && action.action_type !== BLOCK.END_REPEAT
                                                                 && <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid, audienceOptions, settings }, t)}</span>
                                                         }
                                                         {action.on_error === 'abort' && !action.is_parallel && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
@@ -2748,7 +2815,7 @@ export default function RoutineEditPage({
                 open={actionTypeSheetOpen}
                 title={t('routineedit.action_type')}
                 options={ACTION_TYPE_OPTIONS
-                    .filter(v => !(formInBlock && v === BLOCK.IF))
+                    .filter(v => !(formInBlock && opensBlock({ action_type: v })))
                     // A step already of this type keeps it on offer, or the
                     // sheet would open with no row for the step being edited.
                     .filter(v => !FEATURE_OF_TYPE[v] || offers[FEATURE_OF_TYPE[v]]
@@ -2888,6 +2955,17 @@ export default function RoutineEditPage({
                 value={actionForm?.draft?.on_error || 'continue'}
                 onSelect={v => updateDraft('on_error', v)}
                 onClose={() => setOnErrorSheetOpen(false)}
+            />
+            <BottomSheet
+                open={repeatBySheetOpen}
+                title={t('routineedit.repeat_by')}
+                options={[
+                    { value: 'times',   label: t('routineedit.repeat_by_times') },
+                    { value: 'seconds', label: t('routineedit.repeat_by_seconds') },
+                ]}
+                value={actionForm?.draft?.repeat_by || 'times'}
+                onSelect={v => updateDraft('repeat_by', v)}
+                onClose={() => setRepeatBySheetOpen(false)}
             />
             {/* ── If: the test walks ─────────────────────────────────────
                 Every sheet in a chain dismisses through onCancel — see

@@ -19,6 +19,7 @@ import { fileURLToPath } from 'url';
 
 import { log, setDebug } from '../../shared/Utils.js';
 import { EVENTS, SWIPE_CANCEL_SECONDS_DEFAULT, FEATURES, featureOn } from '../../shared/Shared.js';
+import { repeatLimits } from '../../shared/RoutineBlocks.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -242,6 +243,9 @@ export function siteSettings(config) {
         timezone:             currentTimezone(),
         swipe_cancel_seconds: Number.isFinite(secs) && secs > 0 ? secs : SWIPE_CANCEL_SECONDS_DEFAULT,
         features:             Object.fromEntries(FEATURES.map(k => [k, featureOn(config?.features, k)])),
+        // Every routine author's editor checks a Repeat against these before
+        // saving, and authors need not be admins.
+        repeat_limits:        repeatLimits(config?.routines),
     };
 }
 
@@ -646,7 +650,8 @@ export class Config {
         // Read by every client, so a save has to reach the ones already
         // connected — otherwise it lands on each phone only at its next
         // reconnect. The timezone needs no broadcast here: changing it restarts.
-        const siteKeys = ['swipe_cancel_seconds', 'features']
+        // `routines` carries the Repeat limits every editor checks against.
+        const siteKeys = ['swipe_cancel_seconds', 'features', 'routines']
             .filter(k => Object.prototype.hasOwnProperty.call(patch, k));
         if (siteKeys.length > 0) {
             this.App.broadcastEvent(EVENTS.SITE_SETTINGS_CHANGED, siteSettings(this.App.config));

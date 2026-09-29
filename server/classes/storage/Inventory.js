@@ -61,6 +61,7 @@ import { cidName, isEnabled } from '../../../shared/Utils.js';
 import { nodeCidOf } from '../../../shared/cid.js';
 import { LEVEL, SITUATIONS, levelOfResponse } from '../../../shared/Severity.js';
 import { recordSituations } from '../../../shared/Broken.js';
+import { repeatLimits, repeatsOverLimit } from '../../../shared/RoutineBlocks.js';
 import { unavailableCids, buildUnavailableContext, WATCH_ROUTINE_COUNTS_SQL, notifyGap } from '../client/command/_shared.js';
 import { listDisabled, classifyWatches, FUNCTION } from './Disableable.js';
 
@@ -301,6 +302,7 @@ async function _broken(App) {
         routine.needs_home_location = needRoutineLocation.has(routine.routine_cid) ? 1 : 0;
         // The same computer the routine's own card uses — see notifyGap.
         routine.notify_gap = notifyGap(App, routine.actions);
+        routine.repeat_over_limit = repeatsOverLimit(routine.actions, repeatLimits(App.config?.routines)) ? 1 : 0;
     }
     const routineByCid = new Map(routines.map(r => [r.routine_cid, r]));
 

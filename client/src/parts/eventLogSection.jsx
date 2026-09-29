@@ -34,13 +34,13 @@
 // reports, and an empty card teaches the user their app is broken.
 
 import { useState, useEffect, Fragment } from 'react';
-import { COMMANDS, formatPascalCase, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
+import { COMMANDS, formatPascalCase, ORIGIN, LOG_EVENT, REPEAT_LINK } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { formatAttributeValue } from '../utils/display.js';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import { PowerIcon, ForwardIcon, ChevyRightIcon, LogsIcon, UserActionIcon, ButtonIcon, TimerIcon, WatchIcon, ScheduleDoIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, HandIcon, EnabledIcon, IssueIcon, FingerprintIcon, KeypadIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { PowerIcon, ForwardIcon, ChevyRightIcon, LogsIcon, UserActionIcon, ButtonIcon, TimerIcon, WatchIcon, ScheduleDoIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, RepeatIcon, HandIcon, EnabledIcon, IssueIcon, FingerprintIcon, KeypadIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from '../pages/pageDeviceDetail.module.css';
 
 // How the door was opened, as a glyph. The server sends a neutral method token
@@ -110,13 +110,31 @@ const ORIGIN_META = {
     [ORIGIN.SCHEDULE_DO]:  { Icon: ScheduleDoIcon, labelKey: 'detail.origin_schedule_do' },
     [ORIGIN.MODE]:         { Icon: ModeIcon,       labelKey: 'detail.origin_mode' },
     [ORIGIN.DEVICE]:       { Icon: null,           labelKey: 'detail.origin_device' },
+    // Not an origin — a Repeat's pass count, beside the routine it belongs to.
+    [REPEAT_LINK]:         { Icon: RepeatIcon,     labelKey: 'detail.origin_repeat' },
 };
+
+// One link's tooltip. A Repeat says how many times and how long, which is the
+// whole of what it adds; every other link names its actor.
+function linkLabel(meta, link, t) {
+    if (link.origin === REPEAT_LINK) {
+        const secs = (link.elapsed_ms ?? 0) / 1000;
+        return t(meta.labelKey, { count: link.passes ?? '?', seconds: secs < 10 ? secs.toFixed(1) : Math.round(secs) });
+    }
+    return link.name ? `${t(meta.labelKey)}: ${link.name}` : t(meta.labelKey);
+}
 
 // An origin with no entry above. Carries the raw value in its tooltip so the
 // spelling that drifted is readable straight off the timeline.
 const UNKNOWN_ORIGIN_META = { Icon: IssueIcon, labelKey: 'detail.origin_unknown' };
 
-function EventOrigin({ cause, effect, effect_more = 0, initiated_by, is_level, method, t }) {
+/**
+ * A row's cause chain as links — { Icon, tone?, label } — oldest first, then
+ * what the row set off. ONE builder for both readings of it: the icons on line
+ * one, and the words a tap opens beneath the row (a phone cannot hover, so the
+ * icons' title is out of reach there).
+ */
+function chainLinks({ cause, effect, initiated_by, is_level, method, t }) {
     // A row with no resolved chain still has its own origin to show.
     const chain = cause?.length ? cause : [{ origin: initiated_by ?? ORIGIN.DEVICE, name: null }];
 
@@ -136,7 +154,7 @@ function EventOrigin({ cause, effect, effect_more = 0, initiated_by, is_level, m
         if (!meta.Icon) return null;                  // device — deliberately silent
         return {
             Icon:  meta.Icon,
-            label: link.name ? `${t(meta.labelKey)}: ${link.name}` : t(meta.labelKey),
+            label: linkLabel(meta, link, t),
         };
     };
 
@@ -158,8 +176,7 @@ function EventOrigin({ cause, effect, effect_more = 0, initiated_by, is_level, m
         // an auto-derived watch name is itself "Sensor (Kitchen) → Motion", so
         // an arrow between links would be indistinguishable from one inside a
         // name.
-        const label = link.name ? `${t(meta.labelKey)}: ${link.name}` : t(meta.labelKey);
-        links.push({ Icon, label });
+        links.push({ Icon, label: linkLabel(meta, link, t) });
     });
 
     // HOW outranks WHO at the head of the chain: "a person" is what the origin
@@ -184,7 +201,11 @@ function EventOrigin({ cause, effect, effect_more = 0, initiated_by, is_level, m
     // arrow rather than instead of it, so it read as clutter. The chain is one
     // story, left to right.
     links.push(...after);
+    return links;
+}
 
+/** The chain as icons, with its words as the hover title. */
+function EventOrigin({ links, effect_more = 0 }) {
     if (links.length === 0) return <span className={styles.eventSource} />;
 
     return (
@@ -218,51 +239,38 @@ function groupEventsByDate(events, t) {
 }
 
 // ---- EventRow ---------------------------------------------------------------
-// The row frame, so the two row kinds (attribute change, override hold) can
-// never lay themselves out differently.
+// The row frame, so the row kinds (attribute change, override hold, mode
+// switch) can never lay themselves out differently.
 //
-// With no service to name, the timestamp is the first words of the text rather
-// than a column beside it, so a wrapped line runs back to the left edge under
-// the time instead of leaving that strip empty down the whole row. With one,
-// the service name sits beside the timestamp and the body drops beneath,
-// because the body is the variable-width part: attribute, old → new value and
-// the cause chain together leave no room for a name on a phone, and text
-// running off the right edge is the failure this layout exists to avoid.
-
-// ★ THE ICONS FLOAT, AND THEY COME FIRST. The chain is a rigid block of up to
-// five glyphs; as a flex sibling that could not shrink, it took its width out of
-// the text's column on every row, and a long line then wrapped inside whatever
-// was left. Floated, the text wraps AROUND the corner and then runs full width
-// beneath it — the same thing .card-flow-actions does on a card, for the same
-// reason. A float only affects the content that FOLLOWS it, so `icons` is
-// rendered before the time and `children`, and .eventAttr clears it so the row
-// is always at least as tall as the chain.
-function EventRow({ timeStr, service, icons, children }) {
-    if (!service) {
-        return (
-            <div className={styles.eventRow}>
-                <span className={`${styles.eventAttr} clearfix`}>
-                    {icons}
-                    <span className={styles.eventTime}>{timeStr}</span>
-                    {children}
-                </span>
-            </div>
-        );
-    }
+// ★ TWO LINES, ALWAYS (user decision, 2026-09-28): the timestamp — and the
+// service, when the list combines several — with the cause chain on line one,
+// the event itself on line two. The event is the variable-width part and now
+// has the whole row to wrap in, so nothing has to flow around the icons.
+//
+// `details` is the cause chain in words, one link per line. A row that has
+// one opens it beneath the event on a tap — there is no hover on a phone —
+// and closes it on the next. A row with nothing to say does not respond.
+function EventRow({ timeStr, service, icons, details = null, children }) {
+    const [open, setOpen] = useState(false);
     return (
-        <div className={`${styles.eventRow} ${styles.eventRowStacked}`}>
+        <div className={`${styles.eventRow}${details ? ' pointer' : ''}`}
+             onClick={details ? () => setOpen(o => !o) : undefined}>
             <div className={styles.eventHead}>
                 <span className={styles.eventTime}>{timeStr}</span>
-                <span className={styles.eventService}>{service}</span>
+                {service && <span className={styles.eventService}>{service}</span>}
+                {icons}
             </div>
-            <div className={styles.eventBody}>
-                <span className={`${styles.eventAttr} clearfix`}>
-                    {icons}
-                    {children}
-                </span>
-            </div>
+            <div className={styles.eventAttr}>{children}</div>
+            {open && details.map((line, i) => (
+                <div key={i} className={styles.eventService}>{line}</div>
+            ))}
         </div>
     );
+}
+
+/** The chain's words for a tapped row, one per link, or null when there is nothing to open. */
+function chainWords(links) {
+    return links.length ? links.map(l => l.label) : null;
 }
 
 // ── The list ─────────────────────────────────────────────────────────────────
@@ -385,14 +393,16 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange }
                                             // mode with nothing replacing it is recorded against
                                             // the mode that ended, so it reads "Away → No mode".
                                             if (ev.event_type === LOG_EVENT.MODE_CHANGE) {
+                                                const links = chainLinks({ cause: ev.cause, effect: ev.effect,
+                                                                           initiated_by: ev.initiated_by, t });
                                                 const from = ev.old_value != null ? String(ev.old_value) : null;
                                                 const to   = ev.new_value != null ? String(ev.new_value) : t('detail.mode_cleared');
                                                 return (
                                                     <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}
                                                         icons={
-                                                            <EventOrigin cause={ev.cause} effect={ev.effect} effect_more={ev.effect_more}
-                                                                         initiated_by={ev.initiated_by} t={t} />
-                                                        }>
+                                                            <EventOrigin links={links} effect_more={ev.effect_more} />
+                                                        }
+                                                        details={chainWords(links)}>
                                                         {from && <span className="dim">{from} → </span>}
                                                         <span className={styles.eventValue}>{to}</span>
                                                     </EventRow>
@@ -411,13 +421,16 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange }
                                             const dispOld  = rawOld == null ? null
                                                 : (ev.attr_type ? (formatAttributeValue(ev.old_value, ev.attr_type, settings) ?? rawOld) : rawOld);
                                             const showRange = dispOld != null && dispVal != null && dispOld !== dispVal;
+                                            const repeatLink = (ev.cause ?? []).find(l => l.origin === REPEAT_LINK) ?? null;
+                                            const links = chainLinks({ cause: ev.cause, effect: ev.effect,
+                                                                       initiated_by: ev.initiated_by, is_level: ev.attr_name === 'CurrentLevel',
+                                                                       method: ev.event_method, t });
                                             return (
                                                 <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}
                                                     icons={
-                                                        <EventOrigin cause={ev.cause} effect={ev.effect} effect_more={ev.effect_more}
-                                                                     initiated_by={ev.initiated_by} is_level={ev.attr_name === 'CurrentLevel'}
-                                                                     method={ev.event_method} t={t} />
-                                                    }>
+                                                        <EventOrigin links={links} effect_more={ev.effect_more} />
+                                                    }
+                                                    details={chainWords(links)}>
                                                     {formatPascalCase(attrName)}
                                                     {dispVal != null && (
                                                         <>{' : '}
@@ -431,6 +444,9 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange }
                                                         Unlocked : Larry" instead of two rows saying the
                                                         door opened twice. */}
                                                     {ev.actor && <>{' : '}{ev.actor}</>}
+                                                    {/* A Repeat's one line per device says it was one,
+                                                        or it reads as an ordinary change. */}
+                                                    {repeatLink && <span className="dim">{' — '}{linkLabel(ORIGIN_META[REPEAT_LINK], repeatLink, t)}</span>}
                                                 </EventRow>
                                             );
                                         })}

@@ -9,7 +9,7 @@ import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../
 import { cidExists } from '../../storage/CidReferences.js';
 import { attachConditions } from '../../routine/Routine.js';
 import { newRunReport, replyLost } from '../../routine/RunReport.js';
-import { BLOCK, isBlockMarker, steersFlow, invalidBlocksReason } from '../../../../shared/RoutineBlocks.js';
+import { BLOCK, isBlockMarker, opensBlock, steersFlow, invalidBlocksReason, repeatLimits, repeatsOverLimit } from '../../../../shared/RoutineBlocks.js';
 import { AutoName } from '../../managers/AutoName.js';
 import path from 'path';
 
@@ -224,17 +224,17 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
     await tx.run(
         `INSERT INTO routine_action
              (routine_cid, execution_order, action_type, target_cid,
-              command, params, delay_ms, repeat_ms,
+              command, params, delay_ms,
               target_routine_cid, on_error, enabled,
               is_parallel, is_dangling, dangling_cid, condition_match)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [routine_cid, order, a.action_type,
          a.target_cid ?? null, a.command ?? null, a.params ?? null,
-         a.delay_ms ?? null, a.repeat_ms ?? null,
+         a.delay_ms ?? null,
          a.target_routine_cid ?? null, a.on_error ?? 'continue',
-         // Only an If can be held — holding it holds its block. An Else or End
-         // on its own has nothing to hold.
-         (marker && a.action_type !== BLOCK.IF) ? 1 : enabledFlag(a.enabled),
+         // Only an If or a Repeat can be held — holding one holds its block.
+         // An Else or End on its own has nothing to hold.
+         (marker && !opensBlock(a)) ? 1 : enabledFlag(a.enabled),
          // A marker or a Stop with error cannot "not wait": it decides which
          // steps run next.
          (!steersFlow(a) && a.is_parallel) ? 1 : 0,
@@ -276,9 +276,9 @@ async function _insertConditions(tx, routine_cid, order, conditions) {
  * Refuse a step list the engine would refuse to run. Asked before any write,
  * so a malformed list never reaches the table.
  */
-function _requireValidBlocks(actions) {
+function _requireValidBlocks(app, actions) {
     if (actions === undefined) return;
-    const why = invalidBlocksReason(actions);
+    const why = invalidBlocksReason(actions, repeatLimits(app.config?.routines));
     if (why) throw new CommandError(ERRORS.INVALID_REQUEST, why);
 }
 
@@ -539,6 +539,9 @@ export function routineHandlers(app) {
         // the SAME function the Monitor's inventory uses, which is the whole
         // point of the note at the top of this block.
         routine.notify_gap = notifyGap(app, routine.actions);
+        // A Repeat saved under a limit since lowered. It runs, capped — see
+        // shared/RoutineBlocks.js — and Broken.js reports it until edited.
+        routine.repeat_over_limit = repeatsOverLimit(routine.actions, repeatLimits(app.config?.routines)) ? 1 : 0;
 
         // Enough for a picker to show the "?" and know it must ask. The
         // descriptor behind it costs dictionary lookups per routine and is
@@ -931,7 +934,7 @@ export function routineHandlers(app) {
             // No required name: an absent, blank or marked name means the
             // server derives it (shared/Utils.js AUTO_NAME_PREFIX).
 
-            _requireValidBlocks(params.actions);
+            _requireValidBlocks(app, params.actions);
 
             const routine_cid = buildCid(ENTITY.ROUTINE);
             const now         = new Date().toISOString();
@@ -1003,7 +1006,7 @@ export function routineHandlers(app) {
                 await _refuseSystemRoutine(app, params.routine_cid, 'given an Allow schedule');
             }
 
-            _requireValidBlocks(params.actions);
+            _requireValidBlocks(app, params.actions);
 
             await app.Database.transaction(async (tx) => {
                 // A field the caller left out keeps whatever it has — including

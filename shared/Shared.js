@@ -315,6 +315,11 @@ export const DISCLAIMER_VERSION = '1';
 // offline, and a missing value must not read as "delete instantly".
 export const SWIPE_CANCEL_SECONDS_DEFAULT = 3;
 
+// How long past what it declares a routine step may run before it "looks
+// stuck", when config.routines.stuck_minutes says nothing (Routine.reportStuckRuns).
+// Shared so Server Admin > Advanced shows the same fallback the engine uses.
+export const STUCK_MINUTES_DEFAULT = 10;
+
 // How long a service with state verification on must HOLD its commanded value
 // before the command counts as confirmed; moving off it inside the window fails
 // the command. A lock can report Locked before the bolt moves and reverse when
@@ -338,7 +343,7 @@ export const COMMISSION_TIMEOUT_MS = 15 * 60_000;
 // Client-only: the server accepts and runs everything regardless.
 // Order is the Features card's order: routine, then watch, then service.
 export const FEATURES = [
-    'run_routine', 'routine_conditions', 'routine_parameters',
+    'run_routine', 'routine_conditions', 'routine_repeat', 'routine_parameters',
     'watch_each',
     'user_override', 'interlocks',
 ];
@@ -515,7 +520,18 @@ export const LOG_EVENT = Object.freeze({
     COMMAND:          'command',
     ROUTINE:          'routine',
     WATCH:            'watch',
+    // A Repeat block: one row when it starts and one when it ends, standing in
+    // for every routine, command and change row its passes would have written.
+    // metadata.phase says which ('started' | 'finished').
+    LOOP:             'loop',
 });
+
+// The link a Repeat's finished row adds to a cause or effect chain (EventLog
+// ._actorOf), drawn beside the routine that ran it: "repeated 10 times (31 s)".
+// ⚠ NOT AN ORIGIN, and must not be added to ORIGIN: nothing is ever
+// initiated_by a loop — the routine acted, a number of times — and ORIGIN is
+// the set of values that column may hold.
+export const REPEAT_LINK = 'repeat';
 
 export const ORIGIN = Object.freeze({
     DEVICE:       'device',        // autonomous device report — nobody asked

@@ -12,6 +12,7 @@
 //   - Dispatching each action type to its handler
 //   - Context threading through the full action chain
 //   - Depth-guarded recursion for run_routine actions
+//   - Repeat blocks (a count or a duration, capped by config.routines)
 //   - dry_run support (validates the full chain without sending commands)
 //   - Per-action on_error policy (continue | abort)
 //   - Stop with error, and a stopped routine failing its caller's Run Routine step
@@ -37,9 +38,10 @@
 import { log, buildCid, isEnabled, cidName, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY, isGroupCid, TARGET, baseCid, parseId } from '../../../shared/cid.js';
 import { matchesCondition } from '../../../shared/Severity.js';
-import { BLOCK, STOP_WITH_ERROR, steersFlow, stopMessage, blockStructure, combineAnswers, decidingIndexes } from '../../../shared/RoutineBlocks.js';
+import { BLOCK, STOP_WITH_ERROR, steersFlow, stopMessage, blockStructure, combineAnswers, decidingIndexes,
+         repeatSpec, repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { subsystemLabel } from '../../../shared/Subsystems.js';
-import { ORIGIN, COMMAND_STATUS, EVENT_TYPE, LOG_EVENT, formatDurationHMS } from '../../../shared/Shared.js';
+import { ORIGIN, COMMAND_STATUS, EVENT_TYPE, LOG_EVENT, STUCK_MINUTES_DEFAULT, formatDurationHMS } from '../../../shared/Shared.js';
 import { bindMark, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
 import { unavailableChannels } from '../../../shared/ChannelAvailability.js';
@@ -52,9 +54,6 @@ const MAX_DEPTH = 10;
 // a real result, so it cannot be mistaken for one.
 const _STOPPED = Symbol('stopped');
 
-// How long past what it declares a step may run before it "looks stuck", when
-// config.routines.stuck_minutes says nothing. See reportStuckRuns.
-const _STUCK_MINUTES_DEFAULT = 10;
 
 // Steps that wait on another run, which is judged on its own. See reportStuckRuns.
 const _WAITS_ON_ANOTHER_RUN = new Set(['run_routine', 'set_mode', 'clear_mode']);
@@ -108,8 +107,10 @@ export async function attachConditions(db, routine_cid, actions) {
     return actions;
 }
 
-// Shortest a single pass of a repeated routine may occupy. See _repeatRoutine —
-// this is a spin floor, not a pacing choice, and a real body never reaches it.
+// Shortest a single pass of a Repeat may occupy. A spin floor, not a pacing
+// choice: a body whose steps all fail fast (every target deleted) returns in
+// about a millisecond, and without it a 300-second loop would run it hundreds of
+// thousands of times, each one logging. A real body's own Waits exceed it.
 const MIN_REPEAT_PASS_MS = 50;
 
 export class Routine {
@@ -222,6 +223,9 @@ export class Routine {
         const Run_ = { routine_cid, report, started_at: Date.now(), action: null,
                        step_started_at: null, stuck_reported: false };
         this._runningRoutines.set(run_key, Run_);
+        // The Repeat in progress, if any. Blocks do not nest, so there is at
+        // most one; outside the try so the finally can still close it.
+        let Loop_ = null;
 
         try {
             const routine = await this.app.Database.get(
@@ -298,11 +302,13 @@ export class Routine {
             const { problem: block_problem, jumps } = blockStructure(actions);
             if (block_problem) {
                 log(this.app, 'ERROR', 'Routine',
-                    `"${routine.name}" has an If/Else/End out of place (${block_problem}) — not running`);
+                    `"${routine.name}" has a block step out of place (${block_problem}) — not running`);
                 this._report(context, { key: routine_cid, cause: 'malformed',
                     text: block_problem === 'empty_if'
                         ? `"${routine.name}" has an If step with nothing to check, so it did not run`
-                        : `"${routine.name}" has an If, Else or End step out of place, so it did not run` });
+                        : block_problem === 'empty_repeat'
+                            ? `"${routine.name}" has a Repeat with no steps inside it, so it did not run`
+                            : `"${routine.name}" has an If, Else, Repeat or End step out of place, so it did not run` });
                 return report;
             }
 
@@ -313,6 +319,8 @@ export class Routine {
             this.app.EventLog.record({
                 event_id:        context.event_id,
                 parent_event_id: context.parent_event_id,
+                // Called from inside a Repeat: the loop's two rows stand for it.
+                loop_event_id:   context.loop_event_id ?? null,
                 event_type:      LOG_EVENT.ROUTINE,
                 source:          context.run_by === 'manual' ? 'user' : 'routine',
                 initiated_by:    context.origin ?? ORIGIN.ROUTINE,
@@ -363,6 +371,8 @@ export class Routine {
             // order and type so a failure can be NAMED at the join — "something
             // failed" is not an answer when three lines launched at once.
             const Detached_ = [];
+            // Named at the join — see _joinDetached.
+            const Failures_ = [];
             let aborted_order = null;
             // Stamped up front rather than as the loop reaches each row, because
             // a block jump passes over rows the loop never visits and a step's
@@ -383,6 +393,39 @@ export class Routine {
                 // branches — rather than being stepped over like one line.
                 if (action.action_type === BLOCK.END) {
                     Object.assign(context, _IF_TOKENS);
+                    continue;
+                }
+
+                // ── Repeat / End Repeat ───────────────────────────────────────
+                // A HELD Repeat holds its whole block, like a held If: the steps
+                // inside do not run even once.
+                if (action.action_type === BLOCK.REPEAT) {
+                    if (!isEnabled(action.enabled)) {
+                        index = jumps.get(index).end_at;
+                        continue;
+                    }
+                    Loop_ = this._startLoop(action, index, context, routine);
+                    continue;
+                }
+                if (action.action_type === BLOCK.END_REPEAT) {
+                    // ★ A PASS IS NOT FINISHED UNTIL ITS "DON'T WAIT" LINES ARE.
+                    // Joined only at the routine's end, a hundred passes would
+                    // launch a hundred overlapping copies of the same line.
+                    const Tally_ = await this._joinDetached(Detached_, Run_, context, routine_cid);
+                    actionsRun += Tally_.run;
+                    actionsSkipped += Tally_.skipped;
+                    // Once per failing line, not once per pass.
+                    for (const f of Tally_.failures) if (!Failures_.includes(f)) Failures_.push(f);
+                    if (report.stopped) break;
+                    if (await this._loopAgain(Loop_, context, report)) {
+                        // The for-loop's ++ lands on the first step inside.
+                        index = Loop_.at;
+                        continue;
+                    }
+                    // Stopped during the pass floor: closed below as stopped.
+                    if (report.stopped) break;
+                    this._endLoop(Loop_, context, routine, 'done');
+                    Loop_ = null;
                     continue;
                 }
                 if (action.action_type === BLOCK.ELSE) {
@@ -573,33 +616,18 @@ export class Routine {
             // the parallel work has answered, a nested run_routine returns with
             // orphans still going, and a failure surfaces after the line that
             // says the routine completed. Costs nothing when nothing detached.
-            const Failures_ = [];
-            for (const D_ of Detached_) {
-                // Waiting at the join is waiting on THIS line, so that is the
-                // step a stuck run is reported as sitting on.
-                this._onStep(Run_, D_.action);
-                const R_ = await this._orStop(report, D_.settled);
-                if (R_ === _STOPPED) break;
-                if (!R_.ok) {
-                    const expected = isExpectedOfflineSkip(this.app, R_.error);
-                    log(this.app, expected ? 'WARN' : 'ERROR', 'Routine',
-                        `Action [order ${D_.order}, type "${D_.type}", don't wait] ` +
-                        `${expected ? 'skipped' : 'failed'} in ${routine_cid}: ${R_.error.message}`);
-                    this._reportStep(context, D_.action, expected
-                        ? `skipped — ${await this._nameOf(D_.action.target_cid)} is offline`
-                        : await this._failedSaid(R_.error),
-                        failureFields(R_.error, D_.target_cid));
-                    actionsSkipped++;
-                    // ⚠ on_error='abort' on a parallel line is recorded, never
-                    // obeyed — every other line has already run. The editor does
-                    // not offer the combination; this is what happens if a stale
-                    // client or a direct write produces one anyway.
-                    if (!expected) Failures_.push(`[${D_.order}] ${D_.type}: ${R_.error.message}`);
-                } else if (R_.ran === false) {
-                    actionsSkipped++;
-                } else {
-                    actionsRun++;
-                }
+            const Tally_ = await this._joinDetached(Detached_, Run_, context, routine_cid);
+            actionsRun += Tally_.run;
+            actionsSkipped += Tally_.skipped;
+            for (const f of Tally_.failures) if (!Failures_.includes(f)) Failures_.push(f);
+
+            // A loop still open here was left mid-pass: stopped by hand, by a
+            // step set to stop on error, or by a Stop with error. Closed after
+            // the join, so its last "don't wait" lines are inside it.
+            if (Loop_) {
+                this._endLoop(Loop_, context, routine,
+                    report.stopped ? 'stopped_by_hand' : aborted_order !== null ? 'stopped' : 'ended');
+                Loop_ = null;
             }
 
             // A block not taken is not a skip — an If that answered no did its
@@ -630,8 +658,168 @@ export class Routine {
 
             return report;
         } finally {
+            // Thrown past the loop — Finished is still written.
+            if (Loop_) this._endLoop(Loop_, context, null, 'ended');
             this._runningRoutines.delete(run_key);
         }
+    }
+
+    /**
+     * Wait for the "don't wait" lines launched so far and empty the list —
+     * at a routine's end, and at every End Repeat.
+     *
+     * @returns {Promise<{run: number, skipped: number, failures: string[]}>}
+     */
+    async _joinDetached(Detached_, Run_, context, routine_cid) {
+        const Tally_ = { run: 0, skipped: 0, failures: [] };
+        for (const D_ of Detached_) {
+            // Waiting at the join is waiting on THIS line, so that is the
+            // step a stuck run is reported as sitting on.
+            this._onStep(Run_, D_.action);
+            const R_ = await this._orStop(context.report, D_.settled);
+            if (R_ === _STOPPED) break;
+            if (!R_.ok) {
+                const expected = isExpectedOfflineSkip(this.app, R_.error);
+                log(this.app, expected ? 'WARN' : 'ERROR', 'Routine',
+                    `Action [order ${D_.order}, type "${D_.type}", don't wait] ` +
+                    `${expected ? 'skipped' : 'failed'} in ${routine_cid}: ${R_.error.message}`);
+                this._reportStep(context, D_.action, expected
+                    ? `skipped — ${await this._nameOf(D_.action.target_cid)} is offline`
+                    : await this._failedSaid(R_.error),
+                    failureFields(R_.error, D_.target_cid));
+                Tally_.skipped++;
+                // ⚠ on_error='abort' on a parallel line is recorded, never
+                // obeyed — every other line has already run. The editor does
+                // not offer the combination; this is what happens if a stale
+                // client or a direct write produces one anyway.
+                if (!expected) Tally_.failures.push(`[${D_.order}] ${D_.type}: ${R_.error.message}`);
+            } else if (R_.ran === false) {
+                Tally_.skipped++;
+            } else {
+                Tally_.run++;
+            }
+        }
+        Detached_.length = 0;
+        return Tally_;
+    }
+
+    // ========================================================================
+    // REPEAT
+    // ========================================================================
+
+    /**
+     * A Repeat step was reached: start the loop, and its log.
+     *
+     * ★★ THE OUTERMOST LOOP OWNS THE LOG. A routine called from inside
+     * another routine's Repeat inherits that loop's id on its context, so its
+     * own Repeat writes no rows — the outer loop's two already cover it.
+     *
+     * ★ A LIMIT LOWERED SINCE THE SAVE CAPS THE LOOP; it does not stop it.
+     * Broken.js reports the routine until it is edited.
+     */
+    _startLoop(action, at, context, routine) {
+        // A row the save would refuse reads as one pass — the loop it was
+        // meant to be cannot be guessed, and zero would skip steps silently.
+        const Spec_   = repeatSpec(action) ?? { times: 1 };
+        const Limits_ = repeatLimits(this.app.config?.routines);
+        const times   = Spec_.times   != null ? Math.min(Spec_.times,   Limits_.times)   : null;
+        const seconds = Spec_.seconds != null ? Math.min(Spec_.seconds, Limits_.seconds) : null;
+        const Loop_ = {
+            at, times, seconds,
+            capped:          (times ?? seconds) !== (Spec_.times ?? Spec_.seconds),
+            passes:          1,
+            started_at:      Date.now(),
+            pass_started_at: Date.now(),
+            step:            action.step,
+            owns_log:        !context.loop_event_id,
+            loop_event_id:   null,
+            finished_event_id: null,
+            closed:          false,
+        };
+        const said = times != null ? `${times} time(s)` : `${seconds}s`;
+        log(this.app, Loop_.capped ? 'WARN' : 'INFO', 'Routine',
+            `${context.dry_run ? '[DRY RUN] ' : ''}"${routine.name}" repeating ${said} from step ${action.step}` +
+            (Loop_.capped ? ` — capped from ${Spec_.times ?? Spec_.seconds} by the server's Repeat limit` : ''));
+
+        if (Loop_.owns_log) {
+            Loop_.loop_event_id     = buildCid(ENTITY.EVENT);
+            Loop_.finished_event_id = buildCid(ENTITY.EVENT);
+            this.app.EventLog.record({
+                event_id:        Loop_.loop_event_id,
+                parent_event_id: context.event_id,
+                event_type:      LOG_EVENT.LOOP,
+                source:          context.run_by === 'manual' ? 'user' : 'routine',
+                initiated_by:    context.origin ?? ORIGIN.ROUTINE,
+                target_cid:      context.routine_cid,
+                metadata:        { phase: 'started', routine_name: routine.name, step: action.step,
+                                   times, seconds, capped: Loop_.capped, dry_run: !!context.dry_run },
+            });
+            this.app.EventLog.openLoop(Loop_.loop_event_id, Loop_.finished_event_id);
+            context.loop_event_id = Loop_.loop_event_id;
+        }
+        return Loop_;
+    }
+
+    /**
+     * Should the loop go round again? Holds each pass to MIN_REPEAT_PASS_MS
+     * first, and counts the pass it is about to start.
+     *
+     * ★ A DURATION IS CHECKED BETWEEN PASSES, NEVER INSIDE ONE. A step that has
+     * been sent cannot be unsent, and cutting a pass off between "go red" and
+     * "go blue" would leave the light on whichever half the clock landed in. So
+     * "for 30 seconds" means "for at least 30", overshooting by up to one pass.
+     *
+     * A dry run goes through once: it sends nothing, and would only spin the
+     * clock.
+     */
+    async _loopAgain(Loop_, context, report) {
+        if (context.dry_run) return false;
+        const more = Loop_.times != null
+            ? Loop_.passes < Loop_.times
+            : Date.now() - Loop_.started_at < Loop_.seconds * 1000;
+        if (!more) return false;
+
+        const remaining = MIN_REPEAT_PASS_MS - (Date.now() - Loop_.pass_started_at);
+        if (remaining > 0) {
+            const waited = await this._orStop(report, new Promise(resolve => setTimeout(resolve, remaining)));
+            if (waited === _STOPPED) return false;
+        }
+        Loop_.passes++;
+        Loop_.pass_started_at = Date.now();
+        return true;
+    }
+
+    /**
+     * The loop ended — write its Finished row and release the changes it held.
+     * Called exactly once, however it ended.
+     *
+     * @param {'done'|'stopped_by_hand'|'stopped'|'ended'} outcome
+     */
+    _endLoop(Loop_, context, routine, outcome) {
+        if (Loop_.closed) return;
+        Loop_.closed = true;
+        const elapsed_ms = Date.now() - Loop_.started_at;
+        const stopped_by = outcome === 'stopped_by_hand' ? (context.report?.stopped_by ?? null) : null;
+
+        log(this.app, outcome === 'done' ? 'INFO' : 'WARN', 'Routine',
+            `${context.dry_run ? '[DRY RUN] ' : ''}Repeat at step ${Loop_.step} ${outcome === 'done' ? 'finished' : outcome} — ` +
+            `${Loop_.passes} pass(es) over ${elapsed_ms}ms`);
+
+        if (!Loop_.owns_log) return;
+        context.loop_event_id = undefined;
+        this.app.EventLog.record({
+            event_id:        Loop_.finished_event_id,
+            parent_event_id: Loop_.loop_event_id,
+            event_type:      LOG_EVENT.LOOP,
+            source:          context.run_by === 'manual' ? 'user' : 'routine',
+            initiated_by:    context.origin ?? ORIGIN.ROUTINE,
+            target_cid:      context.routine_cid,
+            metadata:        { phase: 'finished', routine_name: routine?.name ?? context.routine_name,
+                               step: Loop_.step, passes: Loop_.passes, elapsed_ms,
+                               times: Loop_.times, seconds: Loop_.seconds, capped: Loop_.capped,
+                               outcome, stopped_by, dry_run: !!context.dry_run },
+        });
+        this.app.EventLog.closeLoop(Loop_.loop_event_id);
     }
 
     // ========================================================================
@@ -668,6 +856,8 @@ export class Routine {
         for (const report of Reports_) {
             if (report.stopped) continue;
             report.stopped = true;
+            // A Repeat's Finished row names who ended it.
+            report.stopped_by = stopped_by;
             this._stops.get(report)?.resolve(_STOPPED);
         }
         if (Reports_.size > 0) {
@@ -765,7 +955,7 @@ export class Routine {
      */
     reportStuckRuns() {
         const minutes = Number(this.app.config?.routines?.stuck_minutes);
-        const floor_ms = (minutes > 0 ? minutes : _STUCK_MINUTES_DEFAULT) * 60_000;
+        const floor_ms = (minutes > 0 ? minutes : STUCK_MINUTES_DEFAULT) * 60_000;
         const now = Date.now();
 
         for (const Run_ of this._runningRoutines.values()) {
@@ -799,6 +989,13 @@ export class Routine {
             // Unreadable params (or an unbound "?") declare nothing; the floor stands.
             try { seconds = Number(this._parseParams(action, 'command').Duration); } catch { /* none */ }
             return seconds > 0 ? seconds * 1000 : 0;
+        }
+        // A fade the step waits for (see _whenFaded) — a 15-minute sunrise is
+        // not a stuck step.
+        if (action.action_type === 'command') {
+            let fade_ms = 0;
+            try { fade_ms = Number(this._parseParams(action, 'command').transition_ms); } catch { /* none */ }
+            return fade_ms > 0 ? fade_ms : 0;
         }
         return 0;
     }
@@ -1107,7 +1304,7 @@ export class Routine {
      * opposite of what an unconfigured routine wants.
      *
      * ★ THE WINDOW IS READ ONCE, AT THE START. A window closing mid-run stops
-     * nothing: routine steps are not interruptible (the same rule _repeatRoutine
+     * nothing: routine steps are not interruptible (the same rule _loopAgain
      * states for its deadline), and cutting a body off between "go red" and "go
      * blue" leaves the light on whichever half the clock landed in. "Turn it off
      * at 9pm" is a Do schedule, a different tool.
@@ -1589,6 +1786,30 @@ export class Routine {
         // that cannot sound, which is why this is not gated on the command
         // name. See DeviceService.whenSilent.
         await this.app.DeviceService.whenSilent(action.target_cid);
+        await this._whenFaded(cmdResult, value);
+    }
+
+    /**
+     * ★ A STEP THAT FADES IS NOT DONE UNTIL THE FADE IS. Sending only starts
+     * it, so "fade down over 5 s, fade up over 5 s" sent the second command a
+     * tenth of a second into the first and the two cancelled out. Same rule as
+     * whenSilent, for light instead of sound. "Don't wait" is the way to run a
+     * fade beside the next step.
+     *
+     * ⚠ ONLY THE FADE THE STEP ASKED FOR — its own transition_ms. The level
+     * curve turns a plain On into a 5-second fade on the way out
+     * (DeviceService._applyLevelCurve); waiting for that would slow every On
+     * in every routine aimed at a light with a curve, a fade nobody wrote.
+     *
+     * Nothing to wait for when nothing was sent (already in state, refused).
+     * The step's own await is raced against Stop, so a long fade never holds
+     * a stopped chain.
+     */
+    async _whenFaded(result, value) {
+        const ms = Number(value?.transition_ms);
+        if (!(ms > 0)) return;
+        if (result?.status !== COMMAND_STATUS.SENT && result?.status !== COMMAND_STATUS.VERIFIED) return;
+        await new Promise(resolve => setTimeout(resolve, ms));
     }
 
 
@@ -1622,6 +1843,8 @@ export class Routine {
             // annunciators must end the step with the LAST of them still
             // finishing; an attribute write has nothing to finish sounding.
             await this.app.DeviceService.whenSilent(cluster_cid);
+            // Members fade together, so the step ends with one fade, not N.
+            await this._whenFaded(result, value);
             return result;
         });
     }
@@ -1797,16 +2020,10 @@ export class Routine {
             throw new Error(`run_routine action is missing target_routine_cid`);
         }
 
-        const repeat_ms = Number(action.repeat_ms) || 0;
-
         log(this.app, 'INFO', 'Routine',
             `${context.dry_run ? '[DRY RUN] ' : ''}` +
-            `Invoking nested routine ${target_cid} at depth ${context.depth + 1}` +
-            (repeat_ms > 0 ? `, repeating for ${repeat_ms}ms` : ''));
+            `Invoking nested routine ${target_cid} at depth ${context.depth + 1}`);
 
-        // A repeat runs the SAME routine again and again, so the nested context
-        // is built once and each pass gets its own event id off it — the runs
-        // are separate pieces of history, not one long one.
         const nested_context = {
             ...context,
             routine_cid:     target_cid,
@@ -1818,21 +2035,8 @@ export class Routine {
             // _stopHere marks it. Never inherited: a grandchild gets its own.
             outcome:         { stopped: false },
         };
-        const value = referenceValue(action.params);
-
-        // No duration, or a dry run (which sends nothing and would only spin
-        // the clock): one pass, exactly as it always was.
-        if (repeat_ms <= 0 || context.dry_run) {
-            if (repeat_ms > 0) {
-                log(this.app, 'INFO', 'Routine',
-                    `[DRY RUN] Would repeat ${target_cid} for ${repeat_ms}ms`);
-            }
-            await this.executeRoutine(target_cid, nested_context, value);
-            await this._throwIfStopped(target_cid, nested_context);
-            return;
-        }
-
-        await this._repeatRoutine(target_cid, nested_context, value, repeat_ms);
+        await this.executeRoutine(target_cid, nested_context, referenceValue(action.params));
+        await this._throwIfStopped(target_cid, nested_context);
     }
 
     /** Fail the Run Routine step whose called routine stopped itself. */
@@ -1843,55 +2047,6 @@ export class Routine {
             error.code = 'CALLEE_STOPPED';
             throw error;
         }
-    }
-
-    /**
-     * Run a routine over and over until its duration is spent.
-     *
-     * ★ THE DEADLINE IS CHECKED BETWEEN PASSES, NEVER INSIDE ONE. A routine's
-     * steps are not interruptible — a command that has been sent cannot be
-     * unsent, and cutting a body off between "go red" and "go blue" would leave
-     * the light on whichever half the clock landed in. So a pass that starts
-     * before the deadline always FINISHES, and the loop can overshoot by up to
-     * one body length. "For 30 seconds" therefore means "for at least 30
-     * seconds", which for a blink is the reading anyone wants.
-     *
-     * ⚠ THE FLOOR IS WHAT KEEPS A BODY WITH NO DELAY IN IT FROM SPINNING. A
-     * routine whose steps all fail fast — every target dangling, or a body
-     * someone saved empty — returns in about a millisecond, and without a floor
-     * a 30-second repeat would run it tens of thousands of times, each one
-     * logging. Holding each pass to MIN_REPEAT_PASS_MS bounds that at the same
-     * rate a human-authored blink runs anyway, and costs a correctly written
-     * body nothing: its own delays already exceed the floor.
-     */
-    async _repeatRoutine(routine_cid, nested_context, value, repeat_ms) {
-        const deadline = Date.now() + repeat_ms;
-        let passes = 0;
-
-        while (Date.now() < deadline) {
-            const started = Date.now();
-            passes++;
-
-            // A pass that STOPPED ends the repeat, and the run_routine step's
-            // own on_error decides whether the CALLING routine carries on. A
-            // body that has started stopping will not be fixed by running it
-            // another fifty times. (A step that failed and was set to continue
-            // is not a stop, and the repeat runs on.)
-            await this.executeRoutine(routine_cid, {
-                ...nested_context,
-                event_id: buildCid(ENTITY.EVENT),
-            }, value);
-            await this._throwIfStopped(routine_cid, nested_context);
-
-            const remaining = MIN_REPEAT_PASS_MS - (Date.now() - started);
-            if (remaining > 0) {
-                await new Promise(resolve => setTimeout(resolve, remaining));
-            }
-        }
-
-        log(this.app, 'INFO', 'Routine',
-            `Repeat of ${routine_cid} finished — ${passes} pass(es) over ` +
-            `${Date.now() - (deadline - repeat_ms)}ms (asked for ${repeat_ms}ms)`);
     }
 
     /**
