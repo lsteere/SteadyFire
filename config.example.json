@@ -108,6 +108,15 @@
         "initial_delay_seconds": 60
     },
 
+    "retention_days": {
+        "system_log": 14,
+        "event_log": 90,
+        "notification_log": 90,
+        "telemetry": 14,
+        "telemetry_rollup": 730,
+        "timer": 30
+    },
+
     "notification_defaults": {
         "repeat_suppress_seconds": 300
     }

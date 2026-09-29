@@ -46,7 +46,8 @@ export class TelemetryLog {
      * Load the set of target_cids that have ever recorded a reading.
      *
      * Both tables, because they cover different windows: raw telemetry is
-     * pruned at 14 days and the hourly rollup kept ~2 years (retention_policy),
+     * pruned at 14 days and the hourly rollup kept ~2 years by default
+     * (config.retention_days),
      * so their union is the full evidence horizon. A sensor that reported once
      * and went quiet keeps its chart for as long as any trace of it survives —
      * silence is only ever inferred from a total absence of history.

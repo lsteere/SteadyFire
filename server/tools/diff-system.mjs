@@ -50,7 +50,6 @@ const _TABLES = {
     authz_command:    { kind: 'PRODUCT' },
     authz_role:       { kind: 'PRODUCT' },
     authz_role_grant: { kind: 'PRODUCT' },
-    retention_policy: { kind: 'PRODUCT' },
     mode:             { kind: 'SHARED', fresh_keys_only: true },   // the user adds modes of their own
     routine:          { kind: 'SHARED',
                         sql: 'SELECT * FROM routine WHERE system_key IS NOT NULL',

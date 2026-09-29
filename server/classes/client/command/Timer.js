@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, requireParams } from './_shared.js';
-import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
+import { COMMANDS, ERRORS, retentionDays } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
 import { log } from '../../../../shared/Utils.js';
 
@@ -130,23 +130,38 @@ export function timerHandlers(app) {
             // identifier injection despite the dynamic resolution.
             //
             // Source selection:
-            //   hour  (ranges ≤ 14 days) → raw `telemetry`, aggregated on the fly.
-            //         Raw is retained 14 days (retention_policy), so it fully
-            //         covers every hour-granularity window. Reading it directly
-            //         means every point — including closed hours and the
-            //         in-progress hour — is visible immediately, with NO
-            //         dependency on the hourly rollup (which only lands every few
-            //         hours via the maintenance sweep, and is empty on a
+            //   hour → raw `telemetry`, aggregated on the fly, for every hour raw
+            //         still holds in full. Reading it directly means every point —
+            //         including the in-progress hour — is visible immediately,
+            //         with NO dependency on the hourly rollup (which only lands
+            //         every few hours via the maintenance sweep, and is empty on a
             //         freshly-started server). This is what makes recent charts
             //         populate at all.
+            //         ★ Raw keeps only config.retention_days.telemetry days, which
+            //         the house can set below the 14-day span that picks 'hour'.
+            //         Hours older than that come from the rollup instead — every
+            //         one was rolled before it was pruned, so the chart has no
+            //         hole. The split is the first WHOLE hour raw still holds.
             //   coarser (> 14 days) → the hourly `telemetry_rollup`, re-aggregated
             //         up (min/max/avg/count are composable, so the cascade is
-            //         exact). Raw is pruned at 14 days, so the rollup is the only
-            //         long-term source here.
+            //         exact). The rollup is the only long-term source here.
             let series;
             if (granularity === 'hour') {
+                const rawDays  = retentionDays(app.config?.retention_days).telemetry;
+                const rawSince = new Date(Date.now() - rawDays * 86_400_000);
+                rawSince.setUTCMinutes(60, 0, 0);   // up to the next whole hour
+                const split = rawSince.toISOString();
+
+                const older = from >= split ? [] : await app.Database.all(
+                    `SELECT bucket, min_value, max_value, avg_value, sample_count
+                     FROM telemetry_rollup
+                     WHERE target_cid = ? AND granularity = 'hour'
+                       AND bucket >= ? AND bucket < ? AND bucket <= ?
+                     ORDER BY 1`,
+                    [target_cid, from, split, to]
+                );
                 const hourBucket = app.Database.bucketExpr('hour', 'recorded_at');
-                series = await app.Database.all(
+                const recent = await app.Database.all(
                     `SELECT ${hourBucket} AS bucket,
                             min(value) AS min_value,
                             max(value) AS max_value,
@@ -156,8 +171,9 @@ export function timerHandlers(app) {
                      WHERE target_cid = ? AND recorded_at >= ? AND recorded_at <= ?
                      GROUP BY 1
                      ORDER BY 1`,
-                    [target_cid, from, to]
+                    [target_cid, from > split ? from : split, to]
                 );
+                series = [...older, ...recent];
             } else {
                 const bucketExpr = app.Database.bucketExpr(granularity, 'bucket');
                 series = await app.Database.all(

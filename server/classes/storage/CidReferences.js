@@ -596,7 +596,7 @@ export const CID_REFERENCES = Object.freeze([
 
     // ---- history: never touched ------------------------------------------
     // Scrubbing a cid out of the log would rewrite what happened. Age these out
-    // through retention_policy (Maintenance), not referential integrity.
+    // through retention (Maintenance), not referential integrity.
     // History is what HAPPENED, never what is wired — and the Event Log card
     // already shows it on the service's own page.
     { table: 'event_log',        column: 'target_cid', policy: 'keep', used_by: false, note: 'history' },

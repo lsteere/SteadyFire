@@ -320,6 +320,29 @@ export const SWIPE_CANCEL_SECONDS_DEFAULT = 3;
 // Shared so Server Admin > Advanced shows the same fallback the engine uses.
 export const STUCK_MINUTES_DEFAULT = 10;
 
+// How many days each log table keeps, when config.retention_days says nothing
+// (Server Config > Data Retention). Keyed by table — the Maintenance sweep owns
+// which column dates each one. Shared so the card shows the fallback the sweep
+// uses.
+export const RETENTION_DAYS_DEFAULT = Object.freeze({
+    system_log:       14,
+    event_log:        90,
+    notification_log: 90,
+    telemetry:        14,
+    telemetry_rollup: 730,
+    timer:            30,
+});
+
+// The days in force for every log table. Anything that is not a whole number
+// of at least 1 falls back to the default — 0 would empty a table on the next
+// sweep.
+export function retentionDays(retentionConfig) {
+    return Object.fromEntries(Object.entries(RETENTION_DAYS_DEFAULT).map(([table, fallback]) => {
+        const n = Number(retentionConfig?.[table]);
+        return [table, Number.isInteger(n) && n >= 1 ? n : fallback];
+    }));
+}
+
 // How long a service with state verification on must HOLD its commanded value
 // before the command counts as confirmed; moving off it inside the window fails
 // the command. A lock can report Locked before the bolt moves and reverse when

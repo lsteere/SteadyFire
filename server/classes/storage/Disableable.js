@@ -44,8 +44,6 @@
 // does. That is why this registry needs no "does it count?" flag.
 //
 // Deliberately absent, and none of it an oversight:
-//   retention_policy.is_active
-//       server config rows with no UI. Nobody switched them off.
 //   notification_pref.is_active
 //       a per-user setting on one screen the user owns. A checkbox you unticked
 //       on your own notification grid is not one you forget — and being

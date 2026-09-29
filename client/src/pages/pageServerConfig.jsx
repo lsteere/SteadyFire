@@ -14,7 +14,7 @@
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useRef, useEffect, useId } from 'react';
-import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, STUCK_MINUTES_DEFAULT, FEATURES, featureOn } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
 import { repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
@@ -237,9 +237,9 @@ function modelDisplayName(filePath) {
     return filename.replace(/\.onnx$/, '').replace(/[_-]/g, ' ').trim();
 }
 
-// Flatten the four "advanced" tuning groups into one editable draft. Numeric
+// Flatten the "advanced" tuning groups into one editable draft. Numeric
 // fields are strings for the <input type=number> controls; booleans stay
-// boolean. Mirrors config.health / telemetry / maintenance / notification_defaults.
+// boolean. Mirrors config.health / telemetry / notification_defaults and the rest.
 function advancedFromConfig(c) {
     return {
         session_token_expiry_days:  String(c?.session?.token_expiry_days ?? 90),
@@ -253,8 +253,6 @@ function advancedFromConfig(c) {
         telemetry_enabled:          c?.telemetry?.enabled === true,
         telemetry_poll_seconds:     String(c?.telemetry?.poll_seconds     ?? 900),
         debug_logging:              c?.logging?.debug === true,
-        maintenance_interval_hours: String(c?.maintenance?.interval_hours ?? 6),
-        maintenance_run_on_start:   c?.maintenance?.run_on_start ?? true,
         notif_repeat_suppress_seconds:
             String(c?.notification_defaults?.repeat_suppress_seconds ?? 300),
         routines_stuck_minutes:     String(c?.routines?.stuck_minutes ?? STUCK_MINUTES_DEFAULT),
@@ -262,6 +260,18 @@ function advancedFromConfig(c) {
         max_repeat_seconds:         String(repeatLimits(c?.routines).seconds),
         discovery_enabled:          c?.discovery?.enabled !== false,   // default ON
         discovery_poll_seconds:     String(c?.discovery?.poll_seconds ?? 60),
+    };
+}
+
+// The Data Retention card's draft: days per log table (config.retention_days)
+// plus the sweep that applies them (config.maintenance). Strings for the number
+// inputs, as above.
+function retentionFromConfig(c) {
+    return {
+        days: Object.fromEntries(Object.entries(retentionDays(c?.retention_days))
+            .map(([table, n]) => [table, String(n)])),
+        interval_hours: String(c?.maintenance?.interval_hours ?? 6),
+        run_on_start:   c?.maintenance?.run_on_start ?? true,
     };
 }
 
@@ -333,8 +343,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [publicUrl,    setPublicUrl]    = useState('');     // auto-detected LAN URL, read-only
     const [locationDraft, setLocationDraft] = useState({ latitude: '', longitude: '', timezone: '' });
     // Advanced card: session, user-override, watch mode, health, telemetry,
-    // maintenance, notification tuning — one flat draft, one save.
+    // notification tuning — one flat draft, one save.
     const [advancedDraft, setAdvancedDraft] = useState(null);
+    const [retentionDraft, setRetentionDraft] = useState(null);
     const [featuresDraft, setFeaturesDraft] = useState(null);
 
     // Saving + error state per section
@@ -350,6 +361,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     // badge the ports card has.
     const [locationRestarting, setLocationRestarting] = useState(false);
     const [advancedSaving, setAdvancedSaving] = useState(false);
+    const [retentionSaving, setRetentionSaving] = useState(false);
     const [featuresSaving, setFeaturesSaving] = useState(false);
 
     const [dbError,      setDbError]      = useState('');
@@ -361,6 +373,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [locationError, setLocationError] = useState('');
     const [advancedError, setAdvancedError] = useState('');
     const [featuresError, setFeaturesError] = useState('');
+    const [retentionError, setRetentionError] = useState('');
     const [locating,      setLocating]      = useState(false);  // browser geolocation in progress
     const [citySearch,    setCitySearch]    = useState('');     // free-text place query
     const [cityResults,   setCityResults]   = useState(null);   // null = not searched; [] = no matches
@@ -527,6 +540,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 });
                 setPublicUrl(result.public_url_effective ?? '');
                 setAdvancedDraft(advancedFromConfig(c));
+                setRetentionDraft(retentionFromConfig(c));
                 setFeaturesDraft(featuresFromConfig(c));
                 setLocationDraft({
                     latitude:  c.location?.latitude  != null ? String(c.location.latitude)  : '',
@@ -586,6 +600,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
     const featuresDirty = configRef !== null && featuresDraft !== null
         && JSON.stringify(featuresDraft) !== JSON.stringify(featuresFromConfig(configRef));
+
+    const retentionDirty = configRef !== null && retentionDraft !== null
+        && JSON.stringify(retentionDraft) !== JSON.stringify(retentionFromConfig(configRef));
     const locationDirty = configRef !== null && (
         (locationDraft.latitude  ?? '') !== (configRef.location?.latitude  != null ? String(configRef.location.latitude)  : '') ||
         (locationDraft.longitude ?? '') !== (configRef.location?.longitude != null ? String(configRef.location.longitude) : '') ||
@@ -604,7 +621,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
     const anyDirty = dbDirty || emailDirty || ttsDirty || audioDirty
         || networkDirty || inviteDirty
-        || locationDirty || advancedDirty || featuresDirty;
+        || locationDirty || advancedDirty || featuresDirty || retentionDirty;
     // Unsaved-changes guard. Gated on `active`, not just `open`: the Matter/
     // YoLink sub-pages push on top, and this page must release the shared guard
     // while they're up — the hook takes `active` for exactly that.
@@ -872,10 +889,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 logging: {
                     debug: !!d.debug_logging,
                 },
-                maintenance: {
-                    interval_hours: Math.max(1, parseInt(d.maintenance_interval_hours, 10) || 6),
-                    run_on_start:   !!d.maintenance_run_on_start,
-                },
                 notification_defaults: {
                     repeat_suppress_seconds:
                         Math.max(0, parseInt(d.notif_repeat_suppress_seconds, 10) || 0),
@@ -904,13 +917,39 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 health:                        { ...prev.health, ...patch.health },
                 telemetry:                     { ...prev.telemetry, ...patch.telemetry },
                 logging:                       { ...prev.logging, ...patch.logging },
-                maintenance:                   { ...prev.maintenance, ...patch.maintenance },
                 notification_defaults:         { ...prev.notification_defaults, ...patch.notification_defaults },
                 routines:                      { ...prev.routines, ...patch.routines },
                 discovery:                     { ...prev.discovery, ...patch.discovery },
             }));
         } catch (e) { setAdvancedError(e.message || t('common.save_failed')); }
         finally { setAdvancedSaving(false); }
+    }
+
+    async function saveRetention() {
+        setRetentionSaving(true); setRetentionError('');
+        try {
+            const d = retentionDraft;
+            const patch = {
+                // A blank or 0 falls back to the default rather than emptying
+                // the table at the next sweep — retentionDays is the same rule
+                // the sweep reads with.
+                retention_days: retentionDays(Object.fromEntries(
+                    Object.entries(d.days).map(([table, v]) => [table, parseInt(v, 10)]))),
+                maintenance: {
+                    interval_hours: Math.max(1, parseInt(d.interval_hours, 10) || 6),
+                    run_on_start:   !!d.run_on_start,
+                },
+            };
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch });
+            setConfigRef(prev => ({
+                ...prev,
+                retention_days: patch.retention_days,
+                maintenance:    { ...prev.maintenance, ...patch.maintenance },
+            }));
+            // Re-seed so a blank field shows the default it was saved as.
+            setRetentionDraft(retentionFromConfig({ ...configRef, ...patch }));
+        } catch (e) { setRetentionError(e.message || t('common.save_failed')); }
+        finally { setRetentionSaving(false); }
     }
 
     async function saveNetwork() {
@@ -1984,6 +2023,38 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     </div>
                 </CollapseCard>
 
+                {/* ── Data Retention ───────────────────────────────────────── */}
+                {/* How long each history is kept, beside the sweep that deletes
+                    what is older — one card, because the days mean nothing
+                    without the sweep that applies them. */}
+                {retentionDraft && (
+                <CollapseCard title={t('serverconfig.retention')} persistKey="serverconfig.retention">
+                    <div className="drawer-item font-md dim">
+                        {t('serverconfig.retention_hint')}
+                    </div>
+                    {Object.keys(RETENTION_DAYS_DEFAULT).map(table => (
+                        <div key={table} className="drawer-item drawer-item--stack">
+                            <FieldInfo labelKey={`serverconfig.retention_${table}`} descKey={`serverconfig.help_retention_${table}`} />
+                            <input type="number" min={1} value={retentionDraft.days[table]}
+                                onChange={e => setRetentionDraft(p => ({ ...p, days: { ...p.days, [table]: e.target.value } }))} />
+                        </div>
+                    ))}
+                    <div className="drawer-divider" />
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.retention_sweep_interval" descKey="serverconfig.help_retention_sweep_interval" />
+                        <input type="number" min={1} value={retentionDraft.interval_hours}
+                            onChange={e => setRetentionDraft(p => ({ ...p, interval_hours: e.target.value }))} />
+                    </div>
+                    <ToggleRow labelKey="serverconfig.retention_run_on_start" descKey="serverconfig.help_retention_run_on_start"
+                        checked={!!retentionDraft.run_on_start}
+                        onChange={e => setRetentionDraft(p => ({ ...p, run_on_start: e.target.checked }))} />
+                    <div className="py-md px-lg">
+                        <SectionError msg={retentionError} />
+                        <SaveRow dirty={retentionDirty} saving={retentionSaving} onSave={saveRetention} />
+                    </div>
+                </CollapseCard>
+                )}
+
                 {/* ── Features ─────────────────────────────────────────────── */}
                 {/* The advanced editor features, off on a fresh install so a new
                     user is not offered them. A switch hides the OFFER only —
@@ -2091,14 +2162,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     {envFlags.debug_forced_by_env && (
                         <div className="drawer-item font-md dim">{t('serverconfig.debug_forced_hint')}</div>
                     )}
-                    <div className="drawer-item drawer-item--stack">
-                        <FieldInfo labelKey="serverconfig.adv_maintenance_interval" descKey="serverconfig.help_maintenance_interval" />
-                        <input type="number" min={1} value={advancedDraft.maintenance_interval_hours}
-                            onChange={e => setAdvancedDraft(p => ({ ...p, maintenance_interval_hours: e.target.value }))} />
-                    </div>
-                    <ToggleRow labelKey="serverconfig.adv_maintenance_run_on_start" descKey="serverconfig.help_maintenance_run_on_start"
-                        checked={!!advancedDraft.maintenance_run_on_start}
-                        onChange={e => setAdvancedDraft(p => ({ ...p, maintenance_run_on_start: e.target.checked }))} />
 
                     {/* Notifications */}
                     <div className="drawer-divider" />
