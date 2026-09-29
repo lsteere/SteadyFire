@@ -335,6 +335,8 @@ export class EventLog {
             return {
                 origin: ORIGIN.ROUTINE,
                 name:   name && routineDisplayName(name, meta.param_value !== undefined, meta.param_value),
+                // Who pressed Run (or switched the mode that ran it).
+                by:     meta.by?.name ?? null,
             };
         }
         // A Repeat, by its finished row: how many passes, over how long. The
@@ -345,6 +347,14 @@ export class EventLog {
                      passes: meta.passes ?? null, elapsed_ms: meta.elapsed_ms ?? null };
         }
         return null;
+    }
+
+    /** The person a row records (metadata.by — see actingPerson), or null. */
+    static _byOf(row) {
+        try {
+            const meta = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
+            return meta?.by?.name ? meta.by : null;
+        } catch { return null; }
     }
 
     /**
@@ -393,14 +403,21 @@ export class EventLog {
     }
 
     // Build one row's chain from the ancestors already fetched.
+    //
+    // ★ IT ALSO SETS row.person: the nearest person on the way up — the row's
+    // own `by`, or the first ancestor's (the command someone pressed, the
+    // routine they ran, the mode they switched). The walk that finds the
+    // actors is the walk that finds them.
     _causeChain(row, ancestors) {
         const chain = [];
         let headOrigin = null;      // initiated_by of the OLDEST actor in the chain
         let cur = row;
+        let by  = EventLog._byOf(row);
 
         for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth++) {
             const parent = cur.parent_event_id ? ancestors.get(cur.parent_event_id) : null;
             if (!parent) break;
+            by ??= EventLog._byOf(parent);
             const actor = EventLog._actorOf(parent);
             if (actor) {
                 chain.unshift(actor);                 // ancestors are older — cause first
@@ -408,6 +425,7 @@ export class EventLog {
             }
             cur = parent;
         }
+        row.person = by?.name ?? null;
 
         // Where the row's own origin belongs depends on whether it stands
         // BEHIND the chain or ON TOP of it, and the rows say which:
@@ -422,11 +440,13 @@ export class EventLog {
         //            brightness on the command the routine had already issued.
         //            It acted LAST, so it reads last.
         const origin = row.initiated_by ?? ORIGIN.DEVICE;
+        // The app link names the person who used it.
+        const own = { origin, name: origin === ORIGIN.UI ? (by?.name ?? null) : null };
         if (chain.length === 0) {
-            chain.push({ origin, name: null });
+            chain.push(own);
         } else if (chain[0].origin !== origin) {
-            if (headOrigin === origin) chain.unshift({ origin, name: null });
-            else                       chain.push({ origin, name: null });
+            if (headOrigin === origin) chain.unshift(own);
+            else                       chain.push(own);
         }
         return chain;
     }

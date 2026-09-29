@@ -66,13 +66,16 @@ export class Mode {
      * @param {string} [context.origin=ORIGIN.UI] - What caused the switch.
      * @param {string} [context.parent_event_id] - The event this switch answers,
      *   so the recorded row joins that chain instead of starting a new one.
+     * @param {object} [context.by] - The person who switched from the app
+     *   ({ user_id, name } — see actingPerson). Named on the mode row and
+     *   handed to the mode's routines, so what they do names them too.
      * @param {object} [context.report] - A run report (Routine's newRunReport)
      *   the mode's routines write their problems into, so the person who
      *   switched hears what did not happen. The mode still changes: refusing
      *   Away over one unlocked door would leave every other part of Away undone.
      * @returns {object|null} The activated mode
      */
-    async setActiveMode(mode_cid, { depth = 0, origin = ORIGIN.UI, parent_event_id = null, report = null } = {}) {
+    async setActiveMode(mode_cid, { depth = 0, origin = ORIGIN.UI, parent_event_id = null, report = null, by = null } = {}) {
         const mode = await this.getModeById(mode_cid);
         if (!mode) throw new Error(`Mode not found: ${mode_cid}`);
 
@@ -88,7 +91,7 @@ export class Mode {
             const outgoing = await this.getActiveMode();
             const mode_switch = { from: outgoing?.mode_cid ?? null, to: mode_cid };
             if (outgoing) {
-                await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report, mode_switch);
+                await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report, mode_switch, by);
             }
             if (report?.stopped) return this._switchStopped(mode, outgoing);
 
@@ -101,7 +104,7 @@ export class Mode {
             );
 
             // Run select routines for the newly activated mode.
-            await this._runModeActions(mode_cid, 'select', depth, report, mode_switch);
+            await this._runModeActions(mode_cid, 'select', depth, report, mode_switch, by);
             if (report?.stopped) return this._switchStopped(mode, outgoing);
 
             // ★ RECORDED HERE, WHERE THE SWITCH IS REAL. A mode is not changed
@@ -124,6 +127,7 @@ export class Mode {
                 old_value:    outgoing?.name ?? null,
                 new_value:    mode.name,
                 initiated_by: origin,
+                metadata:     by ? { by } : null,
             });
         } catch (err) {
             // Nothing is going to arrive to retire the "working" state, so retire
@@ -144,11 +148,11 @@ export class Mode {
      *
      * @param {object} [context] - See setActiveMode.
      */
-    async clearActiveMode({ depth = 0, origin = ORIGIN.UI, parent_event_id = null, report = null } = {}) {
+    async clearActiveMode({ depth = 0, origin = ORIGIN.UI, parent_event_id = null, report = null, by = null } = {}) {
         const outgoing = await this.getActiveMode();
         if (outgoing) {
             await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report,
-                { from: outgoing.mode_cid, to: null });
+                { from: outgoing.mode_cid, to: null }, by);
             // Stopped by hand: the mode is not cleared — see _switchStopped.
             if (report?.stopped) {
                 log(this.app, 'WARN', 'Mode', `Clearing ${outgoing.name} was stopped — mode unchanged`);
@@ -171,6 +175,7 @@ export class Mode {
                 old_value:    outgoing.name,
                 new_value:    null,
                 initiated_by: origin,
+                metadata:     by ? { by } : null,
             });
         }
 
@@ -202,7 +207,7 @@ export class Mode {
         return null;
     }
 
-    async _runModeActions(mode_cid, on_event, depth = 0, report = null, mode_switch = null) {
+    async _runModeActions(mode_cid, on_event, depth = 0, report = null, mode_switch = null, by = null) {
         // Routines AND alerts linked to this mode/event, dispatched through the
         // single shared path (same one the Watch engine uses). `depth` carries
         // the caller's cascade depth so a routine that changes mode does not reset
@@ -216,7 +221,8 @@ export class Mode {
         // one during select. It rides the context, so a Run Routine step
         // inherits it, and a Set Mode step starts its own switch with its own.
         await this.app.Routine?.runActions(mode_cid, on_event,
-            { origin: ORIGIN.MODE, run_by: 'mode', depth, mode_switch, ...(report ? { report } : {}) });
+            { origin: ORIGIN.MODE, run_by: 'mode', depth, mode_switch, ...(report ? { report } : {}),
+              ...(by ? { by } : {}) });
     }
 
     // ========================================================================

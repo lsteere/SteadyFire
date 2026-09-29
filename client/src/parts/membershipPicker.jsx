@@ -21,6 +21,9 @@
 //     server which groups this service may join (`loadEligibility`, called on
 //     every open; the caller decides what "already loaded" means). A kit takes
 //     anything and passes none.
+//   • whether a new one may be made here. `create` absent (the Features card
+//     switched the kind off) drops the "＋ New …" row; joining and leaving the
+//     ones that exist is untouched.
 //   • what happens after a write. The group commands need their list refetched
 //     (`refresh`); the kit commands broadcast DEVICE_LIST_CHANGED, which App
 //     already answers, so the kit passes none and nothing here waits.
@@ -191,7 +194,7 @@ export default function MembershipPicker({
                 title={strings.addTitle}
                 multiSelect
                 options={[
-                    ...newItemOption(NEW_ITEM, newNoun),
+                    ...newItemOption(NEW_ITEM, newNoun, !!create),
                     ...options.map(o => ({ value: keyOf(o), label: nameOf(o), icon })),
                 ]}
                 values={working}

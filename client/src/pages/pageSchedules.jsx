@@ -34,6 +34,7 @@ import CardWatch    from '../cards/cardWatch.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import { useDeleteConfirm, WatchImpacts, ImpactList } from '../parts/editorFooter.jsx';
 import { useT }     from '../context/I18nContext.jsx';
+import { useFeature } from '../hooks/useFeature.js';
 import { watchFireMode } from '../utils/behavior.js';
 import { SCHEDULE_ICONS, ICON_SIZE_SM } from '../utils/Icons.jsx';
 
@@ -62,7 +63,12 @@ export default function ScheduleManagerPage({
     const [listError,   setListError]   = useState(null);
 
     // The active role. Also what "+" creates and what the ⓘ opens against.
-    const [tab, setTab] = useState('do');
+    const [pickedTab, setTab] = useState('do');
+    // Time-curves switched off on the Features card: no New, and no tab once
+    // there are none left to reach (see FEATURES).
+    const curvesOffered = useFeature('curves');
+    const shownTabs = _TABS.filter(kind => kind !== 'curve' || curvesOffered || curves.length > 0);
+    const tab       = shownTabs.includes(pickedTab) ? pickedTab : 'do';
 
 
     // A deep link from the System Monitor's Broken inventory names a curve this
@@ -239,14 +245,14 @@ export default function ScheduleManagerPage({
             open={open}
             title={t('nav.schedules')}
             onClose={onClose}
-            onAdd={() => addNew(tab)}
+            onAdd={tab === 'curve' && !curvesOffered ? undefined : () => addNew(tab)}
             actions={
                 // The three roles are genuinely easy to confuse, and the tab
                 // names alone can't say why they differ. This is that sentence,
                 // in the mechanism the app already uses for it.
                 <HelpButton title={t('help.schedules.title')}>
                     <HelpBody lead={t('help.schedules.lead')}>
-                        {_TABS.map(kind => (
+                        {shownTabs.map(kind => (
                             <HelpItem
                                 key={kind}
                                 term={t(`schedules.${kind}_header`)}
@@ -258,7 +264,7 @@ export default function ScheduleManagerPage({
             }
         >
             <div className="tab-bar" role="tablist">
-                {_TABS.map(kind => {
+                {shownTabs.map(kind => {
                     const Icon = SCHEDULE_ICONS[kind];
                     return (
                         <button key={kind} role="tab" aria-selected={tab === kind}

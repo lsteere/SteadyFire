@@ -29,6 +29,7 @@ import { SortIcon, KIND_ICONS, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useFilterFlash } from '../hooks/useFilterFlash.js';
 import FilterButton from '../parts/filterButton.jsx';
 import { useT } from '../context/I18nContext.jsx';
+import { useFeature } from '../hooks/useFeature.js';
 // Reuse the event-card tab styling (Devices ⇄ Groups toggle).
 
 function deviceTypeName(device) {
@@ -429,13 +430,10 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     if (!open) return null;
     const { settings, updateSetting } = useUser();
     const { t } = useT();
+    // The Features card's Groups / Kits switches (see FEATURES).
+    const offers = { devices: true, groups: useFeature('groups'), kits: useFeature('kits') };
     // Devices and Groups live on separate tabs of this page.
-    const [view,              setView]              = useState('devices');
-
-    // The Add (+) button is tab-aware: the active tab already expresses what the
-    // user wants to create, so we skip the picklist and invoke the matching
-    // handler directly (Devices → commission, Groups → new group, Kits → new kit).
-    const addAction = view === 'groups' ? onNewGroup : view === 'kits' ? onNewKit : onAddDevice;
+    const [pickedView,        setView]              = useState('devices');
 
     // ── Card slides (delete / disable) + the delete confirm they open ──────────
     const { swipeFor, confirmModal } = useDeviceSwipe({ send, showToast });
@@ -451,11 +449,26 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
         kits:    fullList.filter(d =>  d.is_kit),
     };
 
+    // A switched-off kind keeps its tab while any exist — they stay reachable —
+    // and loses it only when it would be an empty tab with no New.
+    const shownTabs = _TABS.filter(k => offers[k] || listFor[k].length > 0);
+    const view      = shownTabs.includes(pickedView) ? pickedView : 'devices';
+
+    // The Add (+) button is tab-aware: the active tab already expresses what the
+    // user wants to create, so we skip the picklist and invoke the matching
+    // handler directly (Devices → commission, Groups → new group, Kits → new kit).
+    // A switched-off kind offers no New.
+    const addAction = view === 'groups' ? (offers.groups ? onNewGroup : undefined)
+                    : view === 'kits'   ? (offers.kits   ? onNewKit   : undefined)
+                    : onAddDevice;
+
     // Tab bar — shown on every render branch (mirrors the event-card tabs).
     function renderTabs() {
+        // One tab is not a choice.
+        if (shownTabs.length < 2) return null;
         return (
             <div className="tab-bar" role="tablist">
-                {_TABS.map(k => {
+                {shownTabs.map(k => {
                     const Icon = _TAB_ICONS[k];
                     return (
                         <button

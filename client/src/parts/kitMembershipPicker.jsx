@@ -40,15 +40,19 @@
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useT } from '../context/I18nContext.jsx';
 import MembershipPicker from './membershipPicker.jsx';
+import { useFeature } from '../hooks/useFeature.js';
 import { KitIcon } from '../utils/Icons.jsx';
 
 export default function KitMembershipPicker({ endpoint_cid, devices, send, onOpenKit }) {
     const { t } = useT();
+    const canCreate = useFeature('kits');
 
     if (!endpoint_cid) return null;
 
     // Kits are the synthetic devices in the shared list — no second source.
     const allKits = (devices || []).filter(d => d.is_kit);
+    // Switched off with none to join: the card would be empty and offer nothing.
+    if (!canCreate && allKits.length === 0) return null;
     const mine    = allKits.filter(k =>
         (k.services || []).some(s => s.endpoint_cid === endpoint_cid));
 
@@ -73,10 +77,10 @@ export default function KitMembershipPicker({ endpoint_cid, devices, send, onOpe
             onOpenRow={onOpenKit}
             add={k => send(COMMANDS.KIT_ADD_MEMBER,    { kit_cid: k.device_cid, endpoint_cid })}
             remove={k => send(COMMANDS.KIT_REMOVE_MEMBER, { kit_cid: k.device_cid, endpoint_cid })}
-            create={async (name) => {
+            create={canCreate ? async (name) => {
                 const { kit } = await send(COMMANDS.KIT_CREATE, { name });
                 await send(COMMANDS.KIT_ADD_MEMBER, { kit_cid: kit.kit_cid, endpoint_cid });
-            }}
+            } : undefined}
         />
     );
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { requireParams, argSchemaFor } from './_shared.js';
+import { requireParams, argSchemaFor, actingPerson } from './_shared.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
 
 // ============================================================================
@@ -33,7 +33,7 @@ export function endpointHandlers(app) {
             const command = params.command;
             const value   = params.value ?? null;
             const result  = await app.DeviceService.processClusterCommand(
-                params.cluster_cid, command, value, 'client');
+                params.cluster_cid, command, value, 'client', { by: actingPerson(user) });
             return { cluster_cid: params.cluster_cid, command, ...result };
         },
 
@@ -43,7 +43,7 @@ export function endpointHandlers(app) {
             // Resolves on the adapter ack; the state change is delivered separately
             // through the normal attribute-change broadcast.
             const result = await app.DeviceService.writeClusterAttribute(
-                cluster_cid, attribute_id, value, 'client'
+                cluster_cid, attribute_id, value, 'client', { by: actingPerson(user) }
             );
             return { cluster_cid, attribute_id, ...result };
         },

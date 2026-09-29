@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams } from './_shared.js';
+import { CommandError, requireParams, actingPerson } from './_shared.js';
 import { COMMANDS, ERRORS, ORIGIN } from '../../../../shared/Shared.js';
 import { enabledFlag } from '../../../../shared/Utils.js';
 import { newRunReport, replyLost } from '../../routine/RunReport.js';
@@ -44,16 +44,16 @@ export function modeHandlers(app) {
             // can no longer reach them, by notice.
             const started_at = Date.now();
             const report = newRunReport({ watched: true });
-            await app.Mode?.setActiveMode(params.mode_cid, { origin: ORIGIN.UI, report });
+            await app.Mode?.setActiveMode(params.mode_cid, { origin: ORIGIN.UI, report, by: actingPerson(user) });
             await app.Notification?.closeRunReport(report, {
                 source_cid: params.mode_cid, undelivered: replyLost(connection, started_at) });
             return { mode_cid: params.mode_cid, run_report: report };
         },
 
-        [COMMANDS.MODE_CLEAR]: async (_params, _user, _token, _onProgress, connection) => {
+        [COMMANDS.MODE_CLEAR]: async (_params, user, _token, _onProgress, connection) => {
             const started_at = Date.now();
             const report = newRunReport({ watched: true });
-            await app.Mode?.clearActiveMode({ origin: ORIGIN.UI, report });
+            await app.Mode?.clearActiveMode({ origin: ORIGIN.UI, report, by: actingPerson(user) });
             await app.Notification?.closeRunReport(report, {
                 source_cid: null, undelivered: replyLost(connection, started_at) });
             return { run_report: report };

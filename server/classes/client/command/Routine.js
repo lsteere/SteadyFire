@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, notifyGap } from './_shared.js';
+import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, notifyGap, actingPerson } from './_shared.js';
 import { hasParam, markedAction } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY, isGroupCid as isGroupCidOf, baseCid, splitAttrSuffix } from '../../../../shared/cid.js';
@@ -1140,6 +1140,7 @@ export function routineHandlers(app) {
             const context = {
                 ...app.Routine._buildDefaultContext(params.routine_cid),
                 report: newRunReport({ watched: true }),
+                by:     actingPerson(user),
             };
             const run_report = await app.Routine.executeRoutine(params.routine_cid, context, params.value);
             await app.Notification?.closeRunReport(run_report, {
@@ -1155,7 +1156,7 @@ export function routineHandlers(app) {
         // running" until the server restarts. See Routine.stopRoutine.
         [COMMANDS.ROUTINE_STOP]: async (params, user) => {
             requireParams(params, ['routine_cid']);
-            const stopped = app.Routine.stopRoutine(params.routine_cid, user?.email ?? user?.user_id ?? null);
+            const stopped = app.Routine.stopRoutine(params.routine_cid, actingPerson(user)?.name ?? null);
             return { routine_cid: params.routine_cid, stopped };
         },
 

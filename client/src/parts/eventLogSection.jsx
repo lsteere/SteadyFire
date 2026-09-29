@@ -121,7 +121,9 @@ function linkLabel(meta, link, t) {
         const secs = (link.elapsed_ms ?? 0) / 1000;
         return t(meta.labelKey, { count: link.passes ?? '?', seconds: secs < 10 ? secs.toFixed(1) : Math.round(secs) });
     }
-    return link.name ? `${t(meta.labelKey)}: ${link.name}` : t(meta.labelKey);
+    const named = link.name ? `${t(meta.labelKey)}: ${link.name}` : t(meta.labelKey);
+    // A routine a person ran by hand, or through a mode they switched.
+    return link.by ? `${named} (${t('detail.run_by', { name: link.by })})` : named;
 }
 
 // An origin with no entry above. Carries the raw value in its tooltip so the
@@ -405,6 +407,7 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange }
                                                         details={chainWords(links)}>
                                                         {from && <span className="dim">{from} → </span>}
                                                         <span className={styles.eventValue}>{to}</span>
+                                                        {ev.person && <>{' : '}{ev.person}</>}
                                                     </EventRow>
                                                 );
                                             }
@@ -443,7 +446,9 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange }
                                                         explains, so one row reads "Lock State : Locked →
                                                         Unlocked : Larry" instead of two rows saying the
                                                         door opened twice. */}
-                                                    {ev.actor && <>{' : '}{ev.actor}</>}
+                                                    {/* …or the person who did it from the app (Run,
+                                                        a control, a mode) — the same slot, one "who". */}
+                                                    {(ev.actor ?? ev.person) && <>{' : '}{ev.actor ?? ev.person}</>}
                                                     {/* A Repeat's one line per device says it was one,
                                                         or it reads as an ordinary change. */}
                                                     {repeatLink && <span className="dim">{' — '}{linkLabel(ORIGIN_META[REPEAT_LINK], repeatLink, t)}</span>}

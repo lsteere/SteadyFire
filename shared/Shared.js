@@ -341,11 +341,18 @@ export const COMMISSION_TIMEOUT_MS = 15 * 60_000;
 // shows it, still runs it, and can still edit or delete it — hiding it would
 // silently change what the house does (an interlock is fail-closed safety).
 // Client-only: the server accepts and runs everything regardless.
-// Order is the Features card's order: routine, then watch, then service.
+// Order is the Features card's order (user-set, 2026-09-28): service, then
+// schedules, then routine, then watch.
+//
+// ★ A SWITCH REMOVES THE WAY TO ADD, NEVER THE WAY TO REACH (user decision,
+// 2026-09-28). Off, groups / kits / curves cannot be CREATED; every one that
+// already exists stays listed, editable and pickable everywhere. A surface
+// that would then be empty (a tab with nothing in it and no New) is hidden.
 export const FEATURES = [
+    'groups', 'kits', 'user_override', 'interlocks',
+    'curves',
     'run_routine', 'routine_conditions', 'routine_repeat', 'routine_parameters',
     'watch_each',
-    'user_override', 'interlocks',
 ];
 
 // ⚠ ABSENT reads as ON: an install that predates the switch already uses these,

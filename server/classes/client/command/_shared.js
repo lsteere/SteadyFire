@@ -55,6 +55,23 @@ export function requireParams(params, fields) {
     }
 }
 
+/**
+ * The person behind a command, as the event log records them: who pressed it
+ * in the app. Rides the context as `by`, so every row the act causes — the
+ * command, the routine it ran, the mode it switched — can name them.
+ *
+ * ★ THE NAME AS IT STOOD. Stored rather than looked up at read time, the same
+ * way a watch's or routine's name is: an audit line reports the name that was
+ * used, and a since-renamed or deleted account still says who it was.
+ *
+ * @param {object} [user] - the authenticated user_account row
+ * @returns {{user_id: string, name: string}|null}
+ */
+export function actingPerson(user) {
+    if (!user?.user_id) return null;
+    return { user_id: user.user_id, name: user.display_name || user.email || user.user_id };
+}
+
 // Minimum length for any password the user sets. Single source of truth so the
 // invite/bootstrap claim path and the self-service change path share one policy.
 export const MIN_PASSWORD_LENGTH = 8;

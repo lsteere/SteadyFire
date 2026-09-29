@@ -330,6 +330,9 @@ export class Routine {
                     depth:        context.depth,
                     dry_run:      context.dry_run,
                     ...(param_value !== undefined ? { param_value } : {}),
+                    // Who pressed Run, or switched the mode that ran it — see
+                    // actingPerson. Inherited down the chain with the context.
+                    ...(context.by ? { by: context.by } : {}),
                 },
             });
 
@@ -2083,6 +2086,8 @@ export class Routine {
             origin:          context.origin ?? ORIGIN.ROUTINE,
             parent_event_id: context.event_id,
             report:          context.report,
+            // A Run by a person reaches the mode's routines too.
+            by:              context.by ?? null,
         });
     }
 
@@ -2107,6 +2112,8 @@ export class Routine {
             origin:          context.origin ?? ORIGIN.ROUTINE,
             parent_event_id: context.event_id,
             report:          context.report,
+            // A Run by a person reaches the mode's routines too.
+            by:              context.by ?? null,
         });
     }
 

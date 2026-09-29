@@ -121,6 +121,7 @@ import { AddIcon, EyeIcon, ScheduleDoIcon, ModeIcon, ActionIcon, RunIcon, PauseI
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useUser }   from '../context/UserContext.js';
+import { useFeature } from '../hooks/useFeature.js';
 import { isEnabled } from '../../../shared/Utils.js';
 
 // Sentinel for the "＋ New schedule…" row in the add-to-schedule picker.
@@ -138,6 +139,9 @@ export default function ServiceBehaviorsPage({
     onAddCurve, onEditCurve, newCurveId, onConsumeNewCurve,
 }) {
     const { t } = useT();
+    // Time-curves off on the Features card: existing curves stay pickable,
+    // no new one is offered (see FEATURES).
+    const curvesOffered = useFeature('curves');
     const { user, settings } = useUser();
     const { service: labelService, device: labelDevice, fromCid } = useLabel();
 
@@ -706,7 +710,7 @@ export default function ServiceBehaviorsPage({
                                 active={active}
                                 open={curveSheetOpen}
                                 onClose={() => setCurveSheetOpen(false)}
-                                onCreateCurve={onAddCurve}
+                                onCreateCurve={curvesOffered ? onAddCurve : undefined}
                                 newCurveId={newCurveId}
                                 onConsumeNewCurve={onConsumeNewCurve}
                                 renderRow={curve => (

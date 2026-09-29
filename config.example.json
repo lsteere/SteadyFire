@@ -53,7 +53,10 @@
         "routine_parameters": false,
         "watch_each":         false,
         "user_override":      false,
-        "interlocks":         false
+        "interlocks":         false,
+        "groups":             false,
+        "kits":               false,
+        "curves":             false
     },
 
     "location": {

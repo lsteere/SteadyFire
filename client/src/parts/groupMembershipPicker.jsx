@@ -34,13 +34,17 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { useT } from '../context/I18nContext.jsx';
 import MembershipPicker from './membershipPicker.jsx';
+import { useFeature } from '../hooks/useFeature.js';
 import { GroupIcon } from '../utils/Icons.jsx';
 
 export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid, groups, send, onGroupsChange, onOpenGroup }) {
     const { t } = useT();
     const [myClusterIds, setMyClusterIds] = useState(null);  // Set<string> | null (not yet loaded)
+    const canCreate = useFeature('groups');
 
     if (!endpoint_cid) return null;
+    // Switched off with none to join: the card would be empty and offer nothing.
+    if (!canCreate && (groups || []).length === 0) return null;
 
     const prefix       = endpoint_cid + '.';
     const clusterIdOf  = (g) => (g.members?.[0] ? parseId(g.members[0]).cluster_id : null) ?? null;
@@ -109,7 +113,7 @@ export default function GroupMembershipPicker({ endpoint_cid, primaryClusterCid,
             onOpenRow={onOpenGroup}
             add={g => send(COMMANDS.GROUP_ADD_MEMBER,    { cluster_group_cid: g.cluster_group_cid, cluster_cid: memberCidFor(g) })}
             remove={g => send(COMMANDS.GROUP_REMOVE_MEMBER, { cluster_group_cid: g.cluster_group_cid, cluster_cid: memberCidFor(g) })}
-            create={create}
+            create={canCreate ? create : undefined}
             loadEligibility={loadEligibility}
             refresh={refresh}
         />

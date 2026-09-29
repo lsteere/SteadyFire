@@ -2413,6 +2413,8 @@ export class DeviceService {
             metadata:        {
                 command_name,
                 params: Adapter.redactParams?.(cluster_cid, command_name, value) ?? value,
+                // The person, when one pressed it in the app (actingPerson).
+                ...(context?.by ? { by: context.by } : {}),
             },
         });
 
@@ -2713,7 +2715,7 @@ export class DeviceService {
             initiated_by,
             target_cid:      `${cluster_cid}.${attribute_id}`,
             new_value:       target,
-            metadata:        { action: 'write_attribute' },
+            metadata:        { action: 'write_attribute', ...(context?.by ? { by: context.by } : {}) },
         });
 
         return { status: COMMAND_STATUS.SENT };
