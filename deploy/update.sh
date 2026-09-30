@@ -91,6 +91,16 @@ if [ "$(id -u)" -eq 0 ]; then
     chown -R "$OWNER":"$(id -gn "$OWNER")" "$RELEASE_DIR"
 fi
 
+# Can this release's migrations reach the installed database? Asked BEFORE
+# anything is stopped: the server refuses the same jump at boot, but by then the
+# old server is down and `current` flipped, leaving the house off until a hand
+# rollback. Refused here, the running release is untouched. Same rule as the
+# boot (Migrator.upgradeRefusal) — see deploy/SchemaCheck.js.
+if ! "$(command -v node)" --no-warnings "$RELEASE_DIR/deploy/SchemaCheck.js"; then
+    if [ "$VERSION" != "$CURRENT" ]; then rm -rf "$RELEASE_DIR"; fi
+    fail "Update to $VERSION refused — nothing was changed; $BRAND ${CURRENT:-} is still running."
+fi
+
 # Deliver this release's systemd unit and sudoers rule before the restart, so
 # deployment-level fixes land on existing installs and not just new ones. The
 # service user comes from the unit rather than SUDO_USER — the person running

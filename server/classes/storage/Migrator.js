@@ -139,6 +139,61 @@ export function resolveMigrationFiles(dir, dialect, onSkip = null) {
     return files;
 }
 
+/**
+ * resolveMigrationFiles() with each file read: its SQL, checksum and the
+ * version it consolidates through ("-- @supersedes N"), or null. [] when the
+ * directory does not exist.
+ */
+export function readMigrations(dir, dialect, onSkip = null) {
+    if (!fs.existsSync(dir)) return [];
+
+    return resolveMigrationFiles(dir, dialect, onSkip).map(({ version, name, file }) => {
+        const sql        = fs.readFileSync(path.join(dir, file), 'utf8');
+        const supersedes = SUPERSEDES_RE.exec(sql);
+        return {
+            version,
+            name,
+            file,
+            sql,
+            checksum:   crypto.createHash('sha256').update(sql).digest('hex'),
+            supersedes: supersedes ? parseInt(supersedes[1], 10) : null,
+        };
+    });
+}
+
+/**
+ * Why this migration set cannot be brought onto a database whose ledger holds
+ * `appliedVersions` — or null when it can. Two refusals, both explained at
+ * _planPending: a downgrade (the database is past everything shipped), and a
+ * consolidation the database has not reached the far side of.
+ *
+ * ★ Exported for deploy/SchemaCheck.js, which asks it BEFORE update.sh stops
+ * the running server — at boot, the answer arrives with the house already down.
+ * One function, so the pre-check cannot pass a database the boot then refuses.
+ */
+export function upgradeRefusal(files, appliedVersions) {
+    if (appliedVersions.length === 0) return null;   // fresh install, or adopted at boot
+
+    const applied      = new Set(appliedVersions);
+    const maxApplied   = Math.max(...appliedVersions);
+    const maxAvailable = files.length ? files[files.length - 1].version : 0;
+    if (maxApplied > maxAvailable) {
+        return `Database schema is at v${formatSchemaVersion(maxApplied)} but this build only ships migrations ` +
+               `up to v${formatSchemaVersion(maxAvailable)}. ` +
+               `The server is older than the database (a downgrade) — update the server to continue.`;
+    }
+
+    for (const m of files) {
+        if (applied.has(m.version) || m.supersedes === null || maxApplied >= m.supersedes) continue;
+        return `Cannot upgrade directly: v${formatSchemaVersion(m.version)} (${m.file}) consolidates the ` +
+               `migration stream through v${formatSchemaVersion(m.supersedes)}, but this database is only at ` +
+               `v${formatSchemaVersion(maxApplied)}. The migrations between the two no longer ship in this ` +
+               `release. Install the final release of schema epoch ${formatSchemaVersion(m.supersedes).split('.')[0]} ` +
+               `first, let it migrate to v${formatSchemaVersion(m.supersedes)}, then upgrade to this one.`;
+    }
+    return null;
+}
+
 export class Migrator {
     constructor(app, db, options = {}) {
         this.app = app;
@@ -242,14 +297,10 @@ export class Migrator {
         // than this one ships, its schema head exceeds our highest migration.
         // Running would risk operating against a schema this code doesn't know, so
         // fail fast rather than corrupt data.
-        const maxApplied   = applied.size ? Math.max(...applied.keys()) : 0;
-        const maxAvailable = files.length ? files[files.length - 1].version : 0;
-        if (maxApplied > maxAvailable) {
-            throw new Error(
-                `Database schema is at v${formatSchemaVersion(maxApplied)} but this build only ships migrations ` +
-                `up to v${formatSchemaVersion(maxAvailable)}. ` +
-                `The server is older than the database (a downgrade) — update the server to continue.`);
-        }
+        // The same rule deploy/SchemaCheck.js asks before update.sh stops anything.
+        const refusal = upgradeRefusal(files, [...applied.keys()]);
+        if (refusal) throw new Error(refusal);
+        const maxApplied = applied.size ? Math.max(...applied.keys()) : 0;
 
         const pending = files.filter(m => !applied.has(m.version));
         if (pending.length === 0) {
@@ -303,17 +354,9 @@ export class Migrator {
      * to prove it reached v N is the whole difference.
      */
     _planPending(pending, applied, maxApplied) {
+        // The REFUSE case never reaches here — upgradeRefusal() threw first.
         return pending.map((m) => {
             if (m.supersedes === null || applied.size === 0) return { m, run: true };
-
-            if (maxApplied < m.supersedes) {
-                throw new Error(
-                    `Cannot upgrade directly: v${formatSchemaVersion(m.version)} (${m.file}) consolidates the ` +
-                    `migration stream through v${formatSchemaVersion(m.supersedes)}, but this database is only at ` +
-                    `v${formatSchemaVersion(maxApplied)}. The migrations between the two no longer ship in this ` +
-                    `release. Install the final release of schema epoch ${formatSchemaVersion(m.supersedes).split('.')[0]} ` +
-                    `first, let it migrate to v${formatSchemaVersion(m.supersedes)}, then upgrade to this one.`);
-            }
             return { m, run: false };
         });
     }
@@ -330,25 +373,9 @@ export class Migrator {
     // Group files by version, resolve one file per version for this dialect.
 
     _discoverMigrations() {
-        if (!fs.existsSync(this.dir)) return [];
-
-        const resolved = [];
-        for (const { version, name, file: fname } of resolveMigrationFiles(this.dir, this.db.dialect,
+        return readMigrations(this.dir, this.db.dialect,
             (v, n, d) => log(this.app, 'DEBUG', 'Migrator',
-                `Skipping v${v} (${n}) — no ${d} or generic variant`))) {
-            const sql        = fs.readFileSync(path.join(this.dir, fname), 'utf8');
-            const checksum   = crypto.createHash('sha256').update(sql).digest('hex');
-            const supersedes = SUPERSEDES_RE.exec(sql);
-            resolved.push({
-                version,
-                name,
-                file:       fname,
-                sql,
-                checksum,
-                supersedes: supersedes ? parseInt(supersedes[1], 10) : null,
-            });
-        }
-        return resolved;
+                `Skipping v${v} (${n}) — no ${d} or generic variant`));
     }
 
     // ========================================================================
