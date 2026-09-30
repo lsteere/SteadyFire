@@ -67,6 +67,7 @@ import { ClientConnector }   from './classes/client/ClientConnector.js';
 import { PwaServer }        from './classes/client/PwaServer.js';
 import { Commands }          from './classes/client/Commands.js';
 import { Session }           from './classes/client/Session.js';
+import { SetupCode }         from './classes/client/SetupCode.js';
 // Database adapter is selected at runtime from config.db.type — see
 // initializeDatabase(). Do not import a concrete adapter statically here.
 import { Dictionaries }      from './classes/storage/Dictionaries.js';
@@ -317,6 +318,7 @@ class AutoServer {
         this.Favorites       = null;
         this.Notification    = null;
         this.Session         = null;
+        this.SetupCode       = null;
         this.Config          = null;
         this.Host            = null;
         this.Health          = null;
@@ -413,6 +415,10 @@ class AutoServer {
             // Initialize session manager — prunes expired tokens at startup.
             this.Session = new Session(this);
             await this.Session.initialize();
+
+            // First-run only: the code that must accompany the first sign-in.
+            this.SetupCode = new SetupCode(this);
+            await this.SetupCode.initialize();
 
             // Runtime accessor for config.json / .env — no initialize() needed.
             this.Config = new Config(this);

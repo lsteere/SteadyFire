@@ -86,7 +86,7 @@ export class SocketHub {
         this._Wss  = Wss;
         this._Http = Http;
 
-        Wss.on('connection', (ws) => this._accept(ws));
+        Wss.on('connection', (ws, req) => this._accept(ws, req));
 
         this._heartbeatInterval = setInterval(() => this._heartbeat(), HEARTBEAT_MS);
         // Never the reason a shutting-down server lingers.
@@ -119,9 +119,11 @@ export class SocketHub {
     // CONNECTIONS
     // ========================================================================
 
-    _accept(ws) {
+    _accept(ws, req) {
         ws.clientId = `${this.label}-${++this._clientIdCounter}-${Date.now()}`;
         ws.isAlive  = true;
+        // Where the socket came from — the login throttle's per-machine key.
+        ws.address  = req?.socket?.remoteAddress ?? null;
 
         this._clients.add(ws);
         log(this.app, 'INFO', this.label, `Connected: ${ws.clientId}`);
@@ -195,7 +197,7 @@ export class SocketHub {
                 command, params || {},
                 message.token,
                 (text) => this._send(ws, buildProgress(id, text)),
-                { isOpen: () => ws.readyState === ws.OPEN }
+                { isOpen: () => ws.readyState === ws.OPEN, address: ws.address }
             );
             this._send(ws, buildSuccess(id, data ?? {}));
         } catch (error) {

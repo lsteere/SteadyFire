@@ -810,6 +810,10 @@ export const ERRORS = {
     CONFLICT:               'CONFLICT',
     INVALID_OPERATION:      'INVALID_OPERATION',
     FORBIDDEN: 'forbidden',
+    // Sign-in refused for a while after repeated failures (LoginThrottle).
+    LOGIN_THROTTLED:        'LOGIN_THROTTLED',
+    // First sign-in on a new install without the right setup code (SetupCode).
+    SETUP_CODE_INVALID:     'SETUP_CODE_INVALID',
 };
 
 // ========================================================================

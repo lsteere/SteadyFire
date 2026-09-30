@@ -5,6 +5,8 @@ certs/
 connectedhomeip/
 config.json
 .env
+# First-run setup code (server/classes/client/SetupCode.js) — a secret while it exists.
+setup-code
 auto-server.pid
 steadyfire-server.pid
 

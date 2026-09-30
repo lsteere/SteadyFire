@@ -24,7 +24,7 @@ import { repeatLimits } from '../../shared/RoutineBlocks.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
 
-const CONFIG_PATH = path.join(__dirname, '..', '..', 'config.json');
+export const CONFIG_PATH = path.join(__dirname, '..', '..', 'config.json');
 const ENV_PATH    = path.join(__dirname, '..', '..', '.env');
 
 const RESTART_KEYS = ['port', 'pwaPort', 'matterServerUrl', 'matter', 'db', 'yolink'];
@@ -658,7 +658,7 @@ export class Config {
             reloaded.push(...siteKeys);
         }
 
-        // piper_model, session,
+        // piper_model, session, login,
         // notification_defaults.repeat_suppress_seconds,
         // event_log.coalesce_window_ms, state_verification_hold_seconds — read at
         // call time, no reinit needed.

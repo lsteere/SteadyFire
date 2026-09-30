@@ -192,6 +192,7 @@ export default function App() {
     const [site, setSite] = useState(() => readCache('site', null));
     const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
     const [setupUserId,        setSetupUserId]         = useState(null);
+    const [setupCode,          setSetupCode]           = useState('');
     const [inviteToken,        setInviteToken]         = useState(null);
     const inviteTokenRef = useRef(null);
 
@@ -1269,15 +1270,16 @@ export default function App() {
     // ---- Render ------------------------------------------------------------
 
     if (needsPasswordSetup) {
-        return <SetPasswordPage userId={setupUserId} inviteToken={inviteToken} send={send} onComplete={handlePasswordSet} />;
+        return <SetPasswordPage userId={setupUserId} setupCode={setupCode} inviteToken={inviteToken} send={send} onComplete={handlePasswordSet} />;
     }
     if (needsLogin) {
         return <LoginPage
             send={send}
             onLogin={handleLogin}
-            onNeedsPasswordSetup={(userId) => {
+            onNeedsPasswordSetup={(userId, code) => {
                 setNeedsPasswordSetup(true);
                 setSetupUserId(userId);
+                setSetupCode(code ?? '');
                 setNeedsLogin(false);
             }}
         />;

@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// LOGIN THROTTLE — failed sign-ins, counted per EMAIL and per client ADDRESS
+// ============================================================================
+// Without it, anyone who can reach the port may guess passwords as fast as
+// bcrypt answers, against an account that can unlock the doors.
+//
+// Once either key reaches `max_failures` inside `window_minutes`, that key is
+// refused for `lockout_minutes` — WITHOUT a password check, so even the right
+// password is turned away until it lapses.
+//
+// ★ Both keys, because each covers what the other cannot: the address stops one
+// machine trying many emails, the email stops many machines trying one account.
+// The price of the email key is that someone can lock the owner out for a while
+// by guessing on purpose — the right trade for a box that must not be exposed.
+// ★ An unknown email counts exactly like a known one, or the lockout itself
+// would tell a registered email from an unregistered one.
+// ★ Memory only: a restart clears every count.
+//
+// Settings are read at call time from `config.login`, so a save needs no reinit.
+
+export class LoginThrottle {
+    constructor(app) {
+        this.App       = app;
+        this._failures = new Map();   // key -> { count, first_at, locked_until }
+    }
+
+    // Minutes until the longest lockout among `keys` lapses; 0 when none is locked.
+    lockedMinutes(keys) {
+        const now = Date.now();
+        let until = 0;
+        for (const key of this._keys(keys)) {
+            const entry = this._failures.get(key);
+            if (entry && entry.locked_until > now) until = Math.max(until, entry.locked_until);
+        }
+        return until ? Math.ceil((until - now) / 60_000) : 0;
+    }
+
+    recordFailure(keys) {
+        const { max_failures, window_ms, lockout_ms } = this._settings();
+        const now = Date.now();
+        this._prune(now, window_ms);
+
+        for (const key of this._keys(keys)) {
+            let entry = this._failures.get(key);
+            if (!entry || now - entry.first_at > window_ms) {
+                entry = { count: 0, first_at: now, locked_until: 0 };
+                this._failures.set(key, entry);
+            }
+            entry.count += 1;
+            if (entry.count >= max_failures) entry.locked_until = now + lockout_ms;
+        }
+    }
+
+    clear(keys) {
+        for (const key of this._keys(keys)) this._failures.delete(key);
+    }
+
+    // { email, address } -> the map keys; a caller with no socket has no address.
+    _keys({ email, address }) {
+        const keys = [];
+        if (email)   keys.push(`email:${email}`);
+        if (address) keys.push(`address:${address}`);
+        return keys;
+    }
+
+    _settings() {
+        const login = this.App.config.login ?? {};
+        return {
+            max_failures: login.max_failures   ?? 5,
+            window_ms:    (login.window_minutes  ?? 15) * 60_000,
+            lockout_ms:   (login.lockout_minutes ?? 15) * 60_000,
+        };
+    }
+
+    // Drop entries that are neither counting nor locked, so the map cannot grow
+    // without bound under a stream of made-up emails.
+    _prune(now, window_ms) {
+        for (const [key, entry] of this._failures) {
+            if (entry.locked_until <= now && now - entry.first_at > window_ms) {
+                this._failures.delete(key);
+            }
+        }
+    }
+}

@@ -71,6 +71,12 @@
         "reset_expiry_hours": 24
     },
 
+    "login": {
+        "max_failures": 5,
+        "window_minutes": 15,
+        "lockout_minutes": 15
+    },
+
     "routines": {
         "stuck_minutes": 10,
         "max_repeat_times": 100,

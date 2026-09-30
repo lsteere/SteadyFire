@@ -3,6 +3,7 @@
 
 import { CommandError, requireParams, requireSelfOrAdmin, isBootstrapWindow, validateNewPassword } from './_shared.js';
 import { siteSettings } from '../../Config.js';
+import { LoginThrottle } from '../LoginThrottle.js';
 import { COMMANDS, ERRORS, EVENTS, CAP, DISCLAIMER_VERSION } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
 import { NAME as BRAND } from '../../../../shared/Brand.js';
@@ -14,6 +15,9 @@ import path from 'path';
 // (account enumeration). Paired with _burnPasswordCompare() below so the two
 // paths also match on timing.
 const _LOGIN_FAILED = 'Invalid email or password';
+
+const _SETUP_CODE_WRONG = 'That setup code is not correct. It is printed at the end of the install, ' +
+    'and saved in the file setup-code beside config.json.';
 
 // Spend the same ~bcrypt time on the unknown-email path that a real password
 // check costs, so response timing can't distinguish the two either. The decoy
@@ -53,6 +57,8 @@ async function _sendInviteEmail(app, recipient, token, kind) {
 }
 
 export function userHandlers(app) {
+    const Throttle = new LoginThrottle(app);
+
     return {
 
         // Find or create user.
@@ -257,7 +263,7 @@ export function userHandlers(app) {
             return { bootstrap: await isBootstrapWindow(app) };
         },
 
-        [COMMANDS.USER_LOGIN]: async (params) => {
+        [COMMANDS.USER_LOGIN]: async (params, _user, _token, _onProgress, connection) => {
             // `password` is intentionally NOT required here: during first-run
             // bootstrap (see below) any submitted password is ignored, so the
             // login page omits the field entirely rather than ask for one
@@ -265,11 +271,28 @@ export function userHandlers(app) {
             requireParams(params, ['email']);
 
             const email = params.email.trim().toLowerCase();
+
+            // Refused before any lookup, so a locked-out unknown email and a
+            // locked-out real one answer alike — see LoginThrottle.
+            const throttle_keys = { email, address: connection?.address };
+            const locked_minutes = Throttle.lockedMinutes(throttle_keys);
+            if (locked_minutes > 0) {
+                throw new CommandError(ERRORS.LOGIN_THROTTLED,
+                    `Too many failed sign-in attempts. Try again in ${locked_minutes} minute(s).`);
+            }
+
             let user = await app.Database.get(
                 `SELECT * FROM user_account WHERE email = ?`, [email]
             );
 
             const bootstrap = await isBootstrapWindow(app);
+
+            // The first account goes to whoever can read the box's setup code,
+            // not to whoever reaches the page first — see SetupCode.
+            if (bootstrap && !app.SetupCode.matches(params.setup_code)) {
+                Throttle.recordFailure(throttle_keys);
+                throw new CommandError(ERRORS.SETUP_CODE_INVALID, _SETUP_CODE_WRONG);
+            }
 
             if (!user) {
                 // First-run bootstrap mints the very first account from this
@@ -298,6 +321,7 @@ export function userHandlers(app) {
                 // emails have accounts.
                 requireParams(params, ['password']);
                 await _burnPasswordCompare(params.password);
+                Throttle.recordFailure(throttle_keys);
                 throw new CommandError(ERRORS.FORBIDDEN, _LOGIN_FAILED);
             }
 
@@ -317,8 +341,10 @@ export function userHandlers(app) {
             const valid = await bcrypt.compare(params.password, user.password_hash);
             if (!valid) {
                 // Same generic error as the unknown-email path above — see _LOGIN_FAILED.
+                Throttle.recordFailure(throttle_keys);
                 throw new CommandError(ERRORS.FORBIDDEN, _LOGIN_FAILED);
             }
+            Throttle.clear(throttle_keys);
 
             const token = await app.Session.createToken(user.user_id);
             return {
@@ -329,7 +355,7 @@ export function userHandlers(app) {
             };
         },
 
-        [COMMANDS.USER_SET_PASSWORD]: async (params) => {
+        [COMMANDS.USER_SET_PASSWORD]: async (params, _user, _token, _onProgress, connection) => {
             requireParams(params, ['new_password']);
             validateNewPassword(params.new_password);
 
@@ -369,6 +395,18 @@ export function userHandlers(app) {
                     throw new CommandError(ERRORS.FORBIDDEN,
                         'This account must be claimed using its emailed invite link');
                 }
+                // Checked again here, because this is the call that actually
+                // claims the account — USER_LOGIN's check alone could be skipped.
+                const throttle_keys = { address: connection?.address };
+                const locked_minutes = Throttle.lockedMinutes(throttle_keys);
+                if (locked_minutes > 0) {
+                    throw new CommandError(ERRORS.LOGIN_THROTTLED,
+                        `Too many failed sign-in attempts. Try again in ${locked_minutes} minute(s).`);
+                }
+                if (!app.SetupCode.matches(params.setup_code)) {
+                    Throttle.recordFailure(throttle_keys);
+                    throw new CommandError(ERRORS.SETUP_CODE_INVALID, _SETUP_CODE_WRONG);
+                }
             }
 
             const hash = await bcrypt.hash(params.new_password, 12);
@@ -378,6 +416,8 @@ export function userHandlers(app) {
             );
             // Single-use: consume every invite/reset token for the account.
             await app.Session.clearInviteTokens(user_id);
+            // The first password closes the bootstrap window for good.
+            if (!params.invite_token) await app.SetupCode.retire();
 
             const updated_user = await app.Database.get(
                 `SELECT * FROM user_account WHERE user_id = ?`, [user_id]

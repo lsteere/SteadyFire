@@ -163,9 +163,10 @@ export class Commands {
      * @param {object}   params
      * @param {string}   [token]       Session token from the inbound message
      * @param {Function} [onProgress]  Called with a message string for mid-command updates
-     * @param {{isOpen: () => boolean}} [connection]  The asker's socket, so a
-     *        handler whose answer can outlive it can tell nobody will read the
-     *        reply (RunReport.replyLost). Absent for a caller with no socket.
+     * @param {{isOpen: () => boolean, address: ?string}} [connection]  The
+     *        asker's socket, so a handler whose answer can outlive it can tell
+     *        nobody will read the reply (RunReport.replyLost), and where it came
+     *        from (LoginThrottle). Absent for a caller with no socket.
      * @returns {Promise<object>}
      */
     async handle(command, params, token, onProgress, connection) {

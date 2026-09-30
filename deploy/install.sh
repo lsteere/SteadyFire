@@ -159,6 +159,11 @@ say "Unpacked release $VERSION"
 # ============================================================================
 # SHARED DIRS + CONFIG BOOTSTRAP (never overwrites an existing config)
 # ============================================================================
+# Before anything creates it: no database yet means the server's first boot
+# mints a setup code, which the summary below waits for and prints.
+FRESH_DB=0
+if [ ! -f "$PREFIX/data/auto.db" ]; then FRESH_DB=1; fi
+
 mkdir -p "$PREFIX/data" "$PREFIX/logs" "$PREFIX/certs" "$PREFIX/matter_data"
 
 if [ ! -f "$PREFIX/.env" ]; then
@@ -289,7 +294,29 @@ IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 say ""
 say "$BRAND $VERSION installed at $PREFIX"
 say "Open http://${IP:-<this-machine>}:8443 in a browser."
-say "The first login creates the admin account — pick your email and password there."
+
+# The first sign-in needs the setup code the server writes on its first boot
+# (server/classes/client/SetupCode.js) — without it, the owner account would go
+# to whoever on the network opened the page first. A file already there means
+# the box is still unclaimed from an earlier run; a fresh database means the
+# server is booting now and will write one shortly. Neither: already claimed.
+SETUP_CODE_FILE="$PREFIX/setup-code"
+if [ "$FRESH_DB" -eq 1 ] && [ "$NO_SYSTEMD" -eq 0 ] && [ "$NO_START" -eq 0 ]; then
+    for _ in $(seq 1 60); do
+        [ -s "$SETUP_CODE_FILE" ] && break
+        sleep 1
+    done
+fi
+if [ -s "$SETUP_CODE_FILE" ]; then
+    say "The first login creates the admin account. It asks for this setup code:"
+    say ""
+    say "    $(cat "$SETUP_CODE_FILE")"
+    say ""
+    say "(Saved in $SETUP_CODE_FILE until the account is created — sudo cat it if you lose it.)"
+elif [ "$FRESH_DB" -eq 1 ]; then
+    say "The first login creates the admin account. It asks for a setup code, which the"
+    say "server writes to $SETUP_CODE_FILE on its first start — sudo cat it from there."
+fi
 say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u $SLUG-server -f -o cat"
 
 # Report what this install can actually DO, not just what got copied. Every

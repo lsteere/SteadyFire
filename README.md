@@ -63,7 +63,15 @@ The script checks your machine meets the requirements, downloads the latest rele
 
 **Matter is included by default.** The installer clones and sets up [matterjs-server](https://github.com/matter-js/matterjs-server) (the Matter protocol bridge) for you — you don't need to install it yourself. If you only use YoLink, install with `sudo bash install.sh --no-matter` to skip the whole Matter stack; it then shows as "not configured" rather than down. To add Matter later, re-run the installer *without* that flag, then turn Matter on under **Server Config → Matter** — the in-app toggle alone won't work if the middleware was never installed.
 
-After the install completes, open `http://<your-server-ip>:8443` in a browser. **The first login creates the admin account** — enter the email and password you want to use. Additional users are added later by invitation from the Users page.
+After the install completes, open `http://<your-server-ip>:8443` in a browser. **The first login creates the admin account** — enter your email and the **setup code** printed at the end of the install, then choose your password. The code proves you are the person who installed the server, so nobody else on your network can claim it first. Lost it? Run `sudo cat /opt/steadyfire/setup-code` on the server; the file is deleted once the account exists. Additional users are added later by invitation from the Users page.
+
+### Keep it on your home network
+
+> **⚠️ Never port-forward SteadyFire to the internet.** The app is served over plain HTTP, so anything sent to it — passwords included — crosses the network unencrypted, and it controls devices such as locks and valves. It is built to be reached only from inside your home network.
+
+To use the app away from home, connect to your home network through a VPN first — [Tailscale](https://tailscale.com) or [WireGuard](https://www.wireguard.com) are both free and simple to set up — and open the same `http://<your-server-ip>:8443` address as you would at home.
+
+After 5 failed sign-in attempts within 15 minutes, sign-in is paused for 15 minutes for that email and for that computer or phone. A server restart clears it. The limits are set in the `login` section of `config.json`.
 
 Service logs, if you need them:
 

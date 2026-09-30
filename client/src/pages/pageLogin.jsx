@@ -18,13 +18,16 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
     const { t, tError, lang, changeLang, LANGUAGES } = useT();
     const [email,        setEmail]        = useState(() => loadString('auto_email'));
     const [password,     setPassword]     = useState('');
+    const [setupCode,    setSetupCode]    = useState('');
     const [error,        setError]        = useState('');
     const [loading,      setLoading]      = useState(false);
 
     // First-run bootstrap (no account anywhere has a password yet): the very
     // first email submitted claims the owner account and is routed straight
     // to password setup, so asking for a password here would be meaningless —
-    // hide the box until we know it's actually needed. null = not known yet.
+    // hide the box until we know it's actually needed. It asks instead for the
+    // setup code the installer printed, so the owner account goes to whoever
+    // can read the server, not whoever opens the page first. null = not known yet.
     const [bootstrap, setBootstrap] = useState(null);
     useEffect(() => {
         send(COMMANDS.SYSTEM_BOOTSTRAP_STATUS)
@@ -43,12 +46,19 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
             setError(t('login.missing_password'));
             return;
         }
+        if (bootstrap && !setupCode.trim()) {
+            setError(t('login.missing_setup_code'));
+            return;
+        }
         setError('');
         setLoading(true);
         try {
-            const result = await send(COMMANDS.USER_LOGIN, { email: trimmedEmail, password });
+            const params = bootstrap
+                ? { email: trimmedEmail, setup_code: setupCode.trim() }
+                : { email: trimmedEmail, password };
+            const result = await send(COMMANDS.USER_LOGIN, params);
             if (result.needs_password_setup) {
-                onNeedsPasswordSetup(result.user_id);
+                onNeedsPasswordSetup(result.user_id, setupCode.trim());
             } else {
                 saveString('auto_email', trimmedEmail);
                 onLogin(result.user, result.token, result.ai_agent, result.site);
@@ -88,6 +98,21 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
                         autoComplete="email"
                         disabled={loading}
                     />
+                    {bootstrap && (
+                        <>
+                            <input
+                                type="text"
+                                placeholder={t('login.setup_code_placeholder')}
+                                value={setupCode}
+                                onChange={e => setSetupCode(e.target.value)}
+                                autoComplete="off"
+                                autoCapitalize="characters"
+                                spellCheck={false}
+                                disabled={loading}
+                            />
+                            <div className="font-md dim">{t('login.setup_code_hint')}</div>
+                        </>
+                    )}
                     {!bootstrap && (
                         <PasswordInput
                             placeholder={t('login.password_placeholder')}
@@ -103,7 +128,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
                     <button
                         type="submit"
                         className="btn btn-primary mt-xs"
-                        disabled={loading || !email.trim() || (!bootstrap && !password)}
+                        disabled={loading || !email.trim() || (bootstrap ? !setupCode.trim() : !password)}
                     >
                         {loading ? t('login.submitting') : t('login.submit')}
                     </button>

@@ -13,7 +13,7 @@ import { useT } from '../context/I18nContext.jsx';
 import PasswordInput from '../parts/passwordInput.jsx';
 import { NAME as BRAND } from '../../../shared/Brand.js';
 
-export default function SetPasswordPage({ userId, inviteToken, send, onComplete }) {
+export default function SetPasswordPage({ userId, setupCode, inviteToken, send, onComplete }) {
     const { t, tError } = useT();
     const [password,     setPassword]     = useState('');
     const [confirm,      setConfirm]      = useState('');
@@ -34,10 +34,11 @@ export default function SetPasswordPage({ userId, inviteToken, send, onComplete 
         setLoading(true);
         try {
             // Invite/reset link: the token identifies the account. Otherwise
-            // fall back to the user_id-based first-login flow.
+            // fall back to the user_id-based first-login flow, which the server
+            // accepts only with the setup code the login page was given.
             const params = inviteToken
                 ? { invite_token: inviteToken, new_password: password }
-                : { user_id: userId,           new_password: password };
+                : { user_id: userId, setup_code: setupCode, new_password: password };
             const result = await send(COMMANDS.USER_SET_PASSWORD, params);
             onComplete(result.user, result.token);
         } catch (err) {
