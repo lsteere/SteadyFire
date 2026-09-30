@@ -318,9 +318,23 @@ for:
 - the Migrator applying the baseline **for real** (not adopting)
 - zero `ERROR` / `FATAL`
 - an empty Bucket-2: 0 nodes, 0 routines, 0 services
+- `No account yet — first sign-in needs setup code XXXX-XXXX (also in /tmp/rf-test/setup-code)`,
+  and `sudo stat -c %a /tmp/rf-test/setup-code` prints `600`
 
-That last one is the real proof — it is the fresh-user experience, and nothing
-else exercises it.
+That empty Bucket-2 is the real proof — it is the fresh-user experience, and
+nothing else exercises it.
+
+**Then claim the box, after reading Bucket-2** (claiming creates the first
+user). Open the scratch server's PWA port in a browser; the sign-in page must
+ask for a **setup code**, not a password. Enter a wrong code first — it must be
+refused with the setup-code message — then the right one, and set a password.
+Expect `First account claimed — setup code retired` in the log and the
+`setup-code` file gone. A box nobody can claim is a release nobody can use, and
+no test covers this path.
+
+(With `--no-systemd` the installer never starts the server, so its summary
+cannot print the code — that is expected here. A real install prints it at the
+end; the next tester install is where that is seen.)
 
 ### If this release closes a schema epoch — also test the upgrade
 
@@ -425,7 +439,7 @@ git -C ~/matterjs-server describe --tags --exact-match  # 2b pin == running tag
 git commit -am "Release vX"                         # 5
 git tag -a vX -m "SteadyFire vX"                     # 6
 deploy/make-release.sh vX                           # 7
-# install the tarball to a scratch prefix           # 9  BEFORE the push
+# install the tarball to a scratch prefix           # 9  BEFORE the push; then claim it with the setup code
 git push origin main vX                             # 10
 gh release create vX ... (works on the Pi)          # 11
 ```
