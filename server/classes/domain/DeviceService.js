@@ -2361,12 +2361,17 @@ export class DeviceService {
         // can't beat the stamp and be misread as a user action. A failed send clears
         // the stamps so they can't mislabel an unrelated later report.
         // The fade length keeps the whole ramp credited to this command (Event
-        // ._markCommandedEndpoint), not just its first report.
-        this.app.Event.stampEffects(effects, source, {
+        // ._markCommand), not just its first report.
+        const Stamp_ = {
             command_event_id: event_id,
             loop_event_id:    context?.loop_event_id ?? null,
             transition_ms:    params.transition_ms,
-        });
+        };
+        this.app.Event.stampEffects(effects, source, Stamp_);
+        // A command that names no result on its own cluster (every Color Control
+        // command) has no stamp to claim its echo; the mark credits it instead.
+        const undeclared = !effects.some(e => e.cluster_cid === cluster_cid);
+        if (undeclared) this.app.Event.markUndeclaredCommand(cluster_cid, initiated_by, Stamp_);
 
         // Opt-in state verification ("Layer 3"): for a service the user has flagged
         // (a lock, above all), the ack alone isn't proof the device reached the
@@ -2387,6 +2392,7 @@ export class DeviceService {
             await Adapter.sendClusterCommand(cluster_cid, command_name, value);
         } catch (error) {
             this.app.Event.clearStampEffects(effects);
+            if (undeclared) this.app.Event.clearCommandMark(cluster_cid);
             if (verify) this.app.Event.clearVerifyWaiter(cluster_cid, expected.attribute_id);
             // This is the layer that knows WHICH DEVICE and WHICH COMMAND, so
             // this is the line worth keeping. Mark it so ClientConnector

@@ -103,15 +103,16 @@ export class Event {
         // Key:   `${cluster_cid}.${attribute_id}`
         // Value: { expected_value: string, resolve: fn, timer: Timeout }
         this._verifyWaiters = new Map();
-        // Command marks — the endpoint-wide companion to the origin stamps above.
-        // A stamp claims ONE attribute, the one the command declared; this records
-        // that we commanded the ENDPOINT at all, so an undeclared change the same
-        // command physically caused (a fade ramp on a sibling cluster) can be
-        // credited to it instead of being guessed at. Unlike a stamp it is never
-        // claimed — one command can cause several collateral changes — it only
-        // expires, and fast (COLLATERAL_ORIGIN_WINDOW_MS).
-        // Key:   endpoint_cid
-        // Value: { origin: string, command_event_id: string|null, loop_event_id: string|null, timer: Timeout }
+        // Command marks — the companion to the origin stamps above. A stamp claims
+        // ONE attribute, the one the command declared; a mark records that we
+        // commanded the CLUSTER at all, so an undeclared change the same command
+        // physically caused (a fade ramp on a sibling cluster, a colour command's
+        // ColorMode flip) can be credited to it instead of being guessed at.
+        // Unlike a stamp it is never claimed — one command can cause several
+        // collateral changes — it only expires, and fast (COLLATERAL_ORIGIN_WINDOW_MS).
+        // Key:   cluster_cid
+        // Value: { origin: string, command_event_id: string|null, loop_event_id: string|null,
+        //          undeclared: boolean, at: number, timer: Timeout }
         this._commandMarks = new Map();
     }
 
@@ -147,17 +148,30 @@ export class Event {
 
         this._originStamps.set(key, { origin, source, command_event_id: commandEventId,
                                       loop_event_id: loopEventId, timer });
-        this._markCommandedEndpoint(cluster_cid, origin, commandEventId, loopEventId, Stamp_.transition_ms);
+        this._markCommand(cluster_cid, origin, Stamp_, false);
     }
 
     /**
-     * Record that we just commanded this endpoint, so a change the command caused
-     * but never declared can still be credited to it. Re-arms on every stamp; the
-     * newest command owns the window.
+     * Mark a command that declares NO result on the cluster it was sent to —
+     * every Color Control command, a Move or a Step. With no stamp to claim its
+     * echo, that echo fell through to 'device': unchained, and never folded into
+     * the Repeat it came from, so a colour loop logged every pass.
+     *
+     * @param {string} cluster_cid - the cluster the command went on the wire to
+     * @param {string} origin
+     * @param {object} [Stamp_]    - see stampOrigin
      */
-    _markCommandedEndpoint(cluster_cid, origin, commandEventId, loopEventId = null, transitionMs = 0) {
-        const { endpoint_cid } = parseId(cluster_cid);
-        const existing = this._commandMarks.get(endpoint_cid);
+    markUndeclaredCommand(cluster_cid, origin, Stamp_ = {}) {
+        this._markCommand(cluster_cid, origin, Stamp_, true);
+    }
+
+    /**
+     * Record that we just commanded this cluster, so a change the command caused
+     * but never declared can still be credited to it. Re-arms on every command;
+     * the newest command owns the window.
+     */
+    _markCommand(cluster_cid, origin, Stamp_, undeclared) {
+        const existing = this._commandMarks.get(cluster_cid);
         if (existing) clearTimeout(existing.timer);
 
         // ★ A FADE IS OURS FOR AS LONG AS IT RUNS. The stamp is claimed by the
@@ -167,38 +181,55 @@ export class Event {
         // person at the dimmer, and reached watches as if it were one. The
         // command says how long it runs; the window is that plus the usual
         // margin.
-        const fade_ms = Number(transitionMs) > 0 ? Number(transitionMs) : 0;
-        const timer = setTimeout(() => this._commandMarks.delete(endpoint_cid), fade_ms + COLLATERAL_ORIGIN_WINDOW_MS);
+        const fade_ms = Number(Stamp_.transition_ms) > 0 ? Number(Stamp_.transition_ms) : 0;
+        const timer = setTimeout(() => this._commandMarks.delete(cluster_cid), fade_ms + COLLATERAL_ORIGIN_WINDOW_MS);
         if (timer.unref) timer.unref();   // a pending mark must not keep the process alive
 
-        this._commandMarks.set(endpoint_cid, { origin, command_event_id: commandEventId,
-                                               loop_event_id: loopEventId, timer });
+        this._commandMarks.set(cluster_cid, { origin, command_event_id: Stamp_.command_event_id ?? null,
+                                              loop_event_id: Stamp_.loop_event_id ?? null,
+                                              undeclared, at: Date.now(), timer });
     }
 
     /**
-     * Read the live command mark for an attribute's endpoint, but ONLY for an
-     * attribute that transitions — one flagged coalesce_transitions, which is the
-     * schema's word for "this value ramps through intermediate readings". That is
-     * exactly the class of change a command causes as collateral, and it excludes
-     * the discrete ones (OnOff above all) where an unstamped change really is a
-     * person and MUST stay attributed to them: physical is what arms the user
-     * override, and a mislabeled OnOff would let a routine countermand a hand on
-     * the switch. So a ramp inside the window is ours; a flip never is.
+     * Find the live command mark that explains an unstamped change, by two rules:
      *
-     * @returns {{origin, command_event_id}|null}
+     * 1. SAME CLUSTER, UNDECLARED COMMAND — any attribute. A command that named
+     *    no result on its own cluster left nothing to claim its echo, so a change
+     *    there inside the window is its doing. Only undeclared: after a command
+     *    that DID declare (Toggle), its stamp has already claimed the echo, and a
+     *    second flip is a person.
+     * 2. SAME ENDPOINT, TRANSITIONING ATTRIBUTE — one flagged
+     *    coalesce_transitions, the schema's word for "this value ramps through
+     *    intermediate readings". That is the class of change any command causes
+     *    as collateral (Off ramping CurrentLevel), and it excludes the discrete
+     *    ones (OnOff above all) where an unstamped change really is a person and
+     *    MUST stay attributed to them: physical is what arms the user override,
+     *    and a mislabeled OnOff would let a routine countermand a hand on the
+     *    switch. So a ramp inside the window is ours; a flip never is.
+     *
+     * @returns {{origin, command_event_id, loop_event_id}|null}
      */
     _collateralOrigin(cluster_cid, attrDef) {
+        const own = this._commandMarks.get(cluster_cid);
+        if (own?.undeclared) return own;
         if (attrDef?.coalesce_transitions !== 1) return null;
-        return this._commandMarks.get(parseId(cluster_cid).endpoint_cid) ?? null;
+
+        // The newest command anywhere on the endpoint owns the ramp.
+        const { endpoint_cid } = parseId(cluster_cid);
+        let newest = null;
+        for (const [markCid, mark] of this._commandMarks) {
+            if (parseId(markCid).endpoint_cid !== endpoint_cid) continue;
+            if (!newest || mark.at > newest.at) newest = mark;
+        }
+        return newest;
     }
 
-    /** Drop an endpoint's command mark — the send failed, so nothing it would explain happened. */
+    /** Drop a cluster's command mark — the send failed, so nothing it would explain happened. */
     clearCommandMark(cluster_cid) {
-        const { endpoint_cid } = parseId(cluster_cid);
-        const mark = this._commandMarks.get(endpoint_cid);
+        const mark = this._commandMarks.get(cluster_cid);
         if (mark) {
             clearTimeout(mark.timer);
-            this._commandMarks.delete(endpoint_cid);
+            this._commandMarks.delete(cluster_cid);
         }
     }
 
@@ -460,7 +491,7 @@ export class Event {
 
         // Four-way source detection, most specific claim first:
         //   'system' — echo of a command we sent (a stamp claims this report)
-        //   'system' — collateral of a command we sent (its endpoint mark explains it)
+        //   'system' — collateral of a command we sent (its command mark explains it)
         //   'user'   — physical user interaction with the device (user_interactive = 1)
         //   'device' — autonomous device change (nothing above claimed it)
         // The stamp is value-agnostic, so it works even when the echoed value can't
@@ -469,8 +500,9 @@ export class Event {
         // The collateral rung exists because 'user' is a GUESS, not a claim: it is
         // reached by elimination, so every change we cause but do not declare lands
         // there and is reported as a person. A ramp on an endpoint we commanded a
-        // moment ago has a better explanation than a person, and this rung gives it
-        // one before the guess is made.
+        // moment ago, or any change on a cluster we sent an undeclared command to,
+        // has a better explanation than a person, and this rung gives it one before
+        // the guess is made.
         const key   = `${cluster_cid}.${attribute_id}`;
         const stamp = this._originStamps.get(key);
         const mark  = stamp ? null : this._collateralOrigin(cluster_cid, attrDef);
