@@ -258,6 +258,9 @@ export class Matter extends ProtocolAdapter {
         // and getClusterList(). Cleared at the start of each sync cycle.
         // Raw matterjs-server node objects never leave this class.
         this._SYNC_CACHE = new Map();  // node_id (number) -> Raw_Node
+        // node_id (number) -> ms of the last OTA Requestor report. What
+        // getFirmware's `reported_at` answers from — see _stampFirmwareHeard.
+        this._FIRMWARE_HEARD = new Map();
 
         // Commissions in flight, keyed by what identifies the device being paired
         // (its setup code, or discriminator + PIN) -> the promise every caller for
@@ -482,6 +485,8 @@ export class Matter extends ProtocolAdapter {
                         `Dropped transient CurrentLevel=${raw_value} (0% floor) for node=${node_id} endpoint=${endpoint_id}`);
                     return null;
                 }
+
+                if (cluster_id === Matter.CLUSTER.OTA_REQUESTOR) this._stampFirmwareHeard(node_id);
 
                 log(this.app, 'DEBUG', 'Matter.normalizeMessage',
                     `event=${message.event}: node_id=${node_id}: endpoint_id=${endpoint_id}: ` +
@@ -2449,12 +2454,31 @@ export class Matter extends ProtocolAdapter {
             ? raw_progress
             : null;
 
+        const heard = this._FIRMWARE_HEARD.get(Number(node_id));
+
         return {
             version:        typeof version === 'number' ? version : null,
             version_string: version_string ?? null,
             state,
             progress,
+            reported_at:    heard ? new Date(heard).toISOString() : null,
         };
+    }
+
+    /**
+     * Note that the device just said something about its update.
+     *
+     * ★ A device that goes silent mid-download never sends a last word, so
+     * UpdateState keeps reading Downloading forever. Measured on a Thread switch
+     * that dropped off the network at 15%: the card said "Downloading" with
+     * nothing moving. The TIME of the last report is the only thing that tells
+     * a slow transfer from a dead one — Downloading reports every few seconds.
+     *
+     * Also stamped when an update is started, so a device that never answers the
+     * announcement at all goes quiet from that moment rather than never.
+     */
+    _stampFirmwareHeard(node_id) {
+        this._FIRMWARE_HEARD.set(Number(node_id), Date.now());
     }
 
     /**
@@ -2493,6 +2517,7 @@ export class Matter extends ProtocolAdapter {
             node_id:          this._wireNodeId(node_id),
             software_version: version,
         }, { timeout_ms: Matter.FIRMWARE_TIMEOUT_MS });
+        this._stampFirmwareHeard(node_id);
     }
 
     // ========================================================================

@@ -52,6 +52,14 @@ export class Firmware {
     // index. Deliberately longer than any observed boot sync.
     static FIRST_SWEEP_MS = 5 * 60 * 1000;
 
+    // How long a running update may go without a word from the device before it
+    // is called stalled. A downloading Matter device reports every few seconds,
+    // so minutes of silence is not slowness. `config.firmware.stall_minutes`.
+    static STALL_MINUTES_DEFAULT = 5;
+
+    // States in which the device is expected to keep reporting.
+    static _RUNNING = new Set(['checking', 'downloading', 'applying']);
+
     constructor(app) {
         this.App = app;
 
@@ -204,12 +212,32 @@ export class Firmware {
     }
 
     /**
+     * Has a running update gone quiet?
+     *
+     * `state` is only ever what the device last SAID, and a device that drops
+     * off mid-transfer says nothing more — so it reads Downloading forever. This
+     * is our judgment on top of that report, kept separate from `state` so the
+     * device's word is never overwritten by ours. A device that resumes simply
+     * stamps a newer `reported_at` and stops being stalled.
+     *
+     * @param {{state:string, reported_at:string|null}} Fw_ - from getFirmware()
+     * @returns {boolean}
+     */
+    isStalled(Fw_) {
+        if (!Firmware._RUNNING.has(Fw_.state) || !Fw_.reported_at) return false;
+        const minutes = Number(this.App.config?.firmware?.stall_minutes);
+        const limit_ms = (minutes > 0 ? minutes : Firmware.STALL_MINUTES_DEFAULT) * 60_000;
+        return Date.now() - new Date(Fw_.reported_at).getTime() > limit_ms;
+    }
+
+    /**
      * What SYSTEM_STATUS ships to the System Monitor and Home.
      *
      * `checked` is what separates "nothing to update" from "have not looked",
      * which a count of zero cannot say on its own.
      */
     getStatus() {
+        this._dropInstalled();
         return {
             count:      this.UPDATES.size,
             checked:    this._last_swept_at !== null,
@@ -217,6 +245,29 @@ export class Firmware {
             devices:    [...this.UPDATES.values()],
             unmanaged:  this.unmanagedProtocols(),
         };
+    }
+
+    /**
+     * Forget the offer for any device already running that version or newer.
+     *
+     * ★ The map is otherwise rebuilt only by the daily sweep, so a device updated
+     * a minute ago kept its row — and its Install button — until tomorrow. Asked
+     * of the installed version rather than of "an install finished here", so an
+     * update made from the maker's own app drops off the same way.
+     *
+     * A local read per row (getFirmware never touches the device). A device the
+     * index cannot name right now keeps its row: not knowing is not "installed".
+     */
+    _dropInstalled() {
+        for (const [node_cid, Row] of this.UPDATES) {
+            const Node      = this.App.DeviceService?.getNode(node_cid);
+            const installed = Node ? this.App[Node.protocol]?.getFirmware(Node.node_id)?.version : null;
+            if (typeof installed === 'number' && installed >= Row.available.version) {
+                this.UPDATES.delete(node_cid);
+                log(this.App, 'INFO', 'Firmware._dropInstalled',
+                    `${Row.name} is on ${Row.available.version_string ?? Row.available.version} — no longer listed`);
+            }
+        }
     }
 
     /**

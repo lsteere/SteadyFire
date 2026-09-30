@@ -83,6 +83,10 @@
         "max_repeat_seconds": 300
     },
 
+    "firmware": {
+        "stall_minutes": 5
+    },
+
     "health": {
         "poll_seconds": 30,
         "fail_threshold": 2,

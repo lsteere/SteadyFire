@@ -496,11 +496,13 @@ export function nodeHandlers(app) {
         [COMMANDS.NODE_GET_FIRMWARE]: async (params) => {
             requireParams(params, ['node_cid']);
             const { node, adapter } = firmwareAdapter(params.node_cid, false);
+            const Fw = adapter.getFirmware(node.node_id);
 
             return {
                 node_cid:  params.node_cid,
                 supported: adapter.can_update_firmware,
-                ...adapter.getFirmware(node.node_id),
+                ...Fw,
+                stalled:   app.Firmware?.isStalled(Fw) ?? false,
             };
         },
 

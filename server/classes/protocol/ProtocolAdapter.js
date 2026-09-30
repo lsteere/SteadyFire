@@ -359,12 +359,17 @@ export class ProtocolAdapter {
      * means "running but the device does not say how far", which is a different
      * thing from 0 and must not be drawn as an empty bar.
      *
+     * `reported_at` (ISO string or null) is when the device last said anything
+     * about an update, or when one was started. A device that stops responding
+     * mid-transfer never sends a final state, so `state` alone reads as running
+     * forever; App.Firmware.isStalled() judges it from this.
+     *
      * @param {number} node_id
      * @returns {{version:number|null, version_string:string|null,
-     *            state:string, progress:number|null}}
+     *            state:string, progress:number|null, reported_at:string|null}}
      */
     getFirmware(node_id) {
-        return { version: null, version_string: null, state: 'idle', progress: null };
+        return { version: null, version_string: null, state: 'idle', progress: null, reported_at: null };
     }
 
     /**

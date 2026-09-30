@@ -23,6 +23,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useUser } from '../context/UserContext.js';
+import { formatTime } from '../utils/display.js';
 import CollapseCard from './collapseCard.jsx';
 import ModalConfirm from './modalConfirm.jsx';
 import HelpButton, { HelpBody, HelpItem } from './helpBody.jsx';
@@ -36,7 +37,7 @@ const POLL_MS = 5000;
 const RUNNING = new Set(['checking', 'downloading', 'applying']);
 
 export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
-    const { user } = useUser();
+    const { user, settings } = useUser();
     const canInstall = canRun(user, COMMANDS.NODE_UPDATE_FIRMWARE);
 
     // node_cid → { state, progress } for devices we have started updating.
@@ -65,7 +66,10 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
                 send(COMMANDS.NODE_GET_FIRMWARE, { node_cid })
                     .then(res => {
                         if (!aliveRef.current) return;
-                        setLive(L => ({ ...L, [node_cid]: { state: res.state, progress: res.progress } }));
+                        setLive(L => ({ ...L, [node_cid]: {
+                            state: res.state, progress: res.progress, version: res.version,
+                            stalled: res.stalled, reported_at: res.reported_at,
+                        } }));
                     })
                     .catch(() => { /* a missed read is not a state change */ });
             }
@@ -114,7 +118,11 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
         }
     }
 
-    const Shown_    = swept ?? firmware;
+    // The sweep's reply stands only until a status poll carries that sweep
+    // too. Kept for good, it hid every later change — including a device
+    // dropping off the list once its update installed.
+    const sweptIsNewer = swept && (!firmware?.checked_at || swept.checked_at > firmware.checked_at);
+    const Shown_    = sweptIsNewer ? swept : firmware;
     const Devices_  = Shown_?.devices ?? [];
     const Unmanaged = Shown_?.unmanaged ?? [];
 
@@ -156,6 +164,9 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
                 const Live_    = live[Row_.node_cid];
                 const running  = RUNNING.has(Live_?.state);
                 const failed   = Live_?.state === 'failed';
+                // Installed, and the status poll has not dropped the row yet.
+                const installed = !running && Live_?.version != null
+                               && Live_.version >= Row_.available.version;
 
                 return (
                     <div key={Row_.node_cid} className={styles.row}>
@@ -172,7 +183,14 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
                             >
                                 {Row_.name}
                             </span>
-                            {!running && canInstall && (
+                            {installed && (
+                                <span className="font-sm shrink-0">
+                                    {t('firmware.installed', {
+                                        version: Row_.available.version_string || String(Row_.available.version),
+                                    })}
+                                </span>
+                            )}
+                            {!running && !installed && canInstall && (
                                 <button
                                     className="btn btn-secondary shrink-0"
                                     disabled={busy === Row_.node_cid}
@@ -198,7 +216,18 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
                             </a>
                         )}
 
-                        {running && (
+                        {/* ⚠ Still polled while stalled: a device that comes
+                            back resumes reporting and the row picks it up. */}
+                        {running && Live_.stalled && (
+                            <span className="text-warning font-sm">
+                                {t('firmware.state_stalled', {
+                                    when:     formatTime(Live_.reported_at, settings),
+                                    progress: Live_.progress ?? 0,
+                                })}
+                            </span>
+                        )}
+
+                        {running && !Live_.stalled && (
                             <>
                             <span className="font-sm">{t(`firmware.state_${Live_.state}`)}</span>
                             {/* A bar only when the device says how far along it
@@ -211,7 +240,12 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
                                     <div className={styles.fill} style={{ width: `${Live_.progress}%` }} />
                                 </div>
                             )}
-                            <span className="dim font-sm">{t('firmware.running_note')}</span>
+                            {/* Power matters only once it INSTALLS: until then
+                                the new image sits in a spare slot and the old
+                                firmware keeps running. */}
+                            <span className="dim font-sm">
+                                {t(Live_.state === 'applying' ? 'firmware.running_note' : 'firmware.downloading_note')}
+                            </span>
                             </>
                         )}
 
