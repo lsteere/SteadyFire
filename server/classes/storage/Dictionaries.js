@@ -12,6 +12,23 @@
 
 import { log } from '../../../shared/Utils.js';
 
+/**
+ * May this attribute be offered as a WATCH SOURCE? The one rule, read by every
+ * picker and eligibility check (the SQL picker in command/_shared.js states the
+ * same two columns).
+ *
+ * Two different questions, both of which must say yes: suppress_watch is a
+ * curation CHOICE; is_fixed is a spec FACT — the device declares the value once
+ * and it never changes, so a watch on it could never fire (migration 3018).
+ * A missing dictionary row is offered, as before.
+ *
+ * @param {object|undefined} Attr_ - an ATTRIBUTE_DICT row
+ * @returns {boolean}
+ */
+export function offeredToWatches(Attr_) {
+    return !Attr_?.suppress_watch && !Attr_?.is_fixed;
+}
+
 // Rows a dictionary must NOT put in front of the runtime, by table.
 //
 // `cluster_command_dict` holds both halves of a request/reply pair, and since
@@ -32,6 +49,29 @@ export class Dictionaries {
     // DICTIONARY LOADING
     // ========================================================================
 
+    /**
+     * Warn about any device type whose HEADLINE is a fixed attribute.
+     *
+     * The headline (primary_attribute_id) is what a card shows in place of
+     * missing artwork and what its state text reads. A fixed attribute never
+     * changes, so the card shows a constant — a generic switch showed "2", its
+     * NumberOfPositions. Logged, not refused: the catalog editor can set it and
+     * the device still works; the card is just saying nothing useful.
+     */
+    _auditFixedHeadlines() {
+        for (const [protocol, Types_] of Object.entries(this.ENDPOINT_TYPE_DICT ?? {})) {
+            for (const Type_ of Object.values(Types_)) {
+                if (Type_.primary_cluster_id == null) continue;
+                const Attr_ = this.ATTRIBUTE_DICT?.[protocol]?.[Type_.primary_cluster_id]?.[Type_.primary_attribute_id ?? 0];
+                if (Attr_?.is_fixed) {
+                    log(this.app, 'WARN', 'Dictionaries',
+                        `${protocol} ${Type_.name}: headline attribute ${Attr_.name} is fixed by spec — ` +
+                        `its card shows a value that never changes. Choose another in the Device Catalog.`);
+                }
+            }
+        }
+    }
+
     async loadAllDictionaries() {
         await this.loadDictionary('endpoint_type_dict',
             ['protocol', 'endpoint_type_id']);
@@ -41,6 +81,8 @@ export class Dictionaries {
 
         await this.loadDictionary('attribute_dict',
             ['protocol', 'cluster_id', 'attribute_id']);
+
+        this._auditFixedHeadlines();
 
         // ====================================================================
         // RUNTIME RESOLUTION DICTIONARIES

@@ -570,7 +570,8 @@ export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol
     const keep = kind === 'routine' && keep_attribute_id != null ? ' OR ad.attribute_id = ?' : '';
     const filter = kind === 'routine'
         ? `((ad.is_writable = 1 AND (ad.suppress_routine IS NULL OR ad.suppress_routine = 0))${keep})`
-        : '(ad.suppress_watch IS NULL OR ad.suppress_watch = 0)';
+        // Dictionaries.offeredToWatches, in SQL — keep the two columns together.
+        : '(ad.suppress_watch IS NULL OR ad.suppress_watch = 0) AND (ad.is_fixed IS NULL OR ad.is_fixed = 0)';
     const rows = await app.Database.all(
         `SELECT cluster_id, cluster_name, attribute_id, attribute_name, attribute_type, inbound_value, internal_value
          FROM (

@@ -144,6 +144,14 @@ const _ATTR_FLAG_MEANING = Object.freeze({
         editable: false,
         means:    'PROTOCOL FACT: the spec allows this attribute to report null.',
     },
+    is_fixed: {
+        editable: false,
+        means:    'PROTOCOL FACT: the spec marks this attribute FIXED — declared '
+                + 'once by the device and never changing while it runs (Matter '
+                + '"F" quality, migration 3018). Never a watch source '
+                + '(Dictionaries.offeredToWatches) and never a useful headline. '
+                + 'NOT suppress_watch: that is a curation choice, this is a fact.',
+    },
 });
 
 const _CMD_FLAG_MEANING = Object.freeze({

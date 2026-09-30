@@ -28,6 +28,7 @@ import { log, buildCid, customName, productIdentity, qualifyLabel, containerStat
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { EVENTS, LOG_EVENT } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
+import { offeredToWatches } from '../storage/Dictionaries.js';
 import { inheritResponse, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
 
@@ -840,8 +841,8 @@ export class Device {
     }
 
     /**
-     * Whether an endpoint exposes at least one watch-eligible attribute (one
-     * not flagged suppress_watch). Drives watch-source eligibility: it rides on
+     * Whether an endpoint exposes at least one watch-eligible attribute
+     * (offeredToWatches). Drives watch-source eligibility: it rides on
      * the service POJO, where the watch editor's source list filters by it.
      *
      * @param {Endpoint} ep
@@ -852,7 +853,7 @@ export class Device {
         return !this.App.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id)
             && this.App.DeviceService.getClustersByEndpoint(ep.endpoint_cid)
             .some(cl => cl.getAttributeIds().some(attr_id =>
-                !attrDict?.[ep.protocol]?.[cl.cluster_id]?.[attr_id]?.suppress_watch));
+                offeredToWatches(attrDict?.[ep.protocol]?.[cl.cluster_id]?.[attr_id])));
     }
 
     /**

@@ -5,6 +5,7 @@ import { CommandError, requireParams, danglingIfDeleted, discardsIfDeleted } fro
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { parseId, ENTITY } from '../../../../shared/cid.js';
 import { buildCid } from '../../../../shared/Utils.js';
+import { offeredToWatches } from '../../storage/Dictionaries.js';
 
 // ============================================================================
 // GROUP HANDLERS — cluster group management
@@ -183,7 +184,7 @@ export function groupHandlers(app) {
                 // as a candidate.
                 const dict_attrs = attrDict?.[protocol]?.[cluster_id];
                 const hasGroupableAttr = dict_attrs
-                    ? Object.values(dict_attrs).some(a => !a.suppress_watch)
+                    ? Object.values(dict_attrs).some(offeredToWatches)
                     : false;
                 if (!hasGroupableAttr) continue;
 
