@@ -52,6 +52,10 @@ import { isBackedUp }               from './Backpressure.js';
 // certainly killed the socket"), which is the other reason it is stated once.
 const HEARTBEAT_MS = 30_000;
 
+// The server doing its job, not failing at it — a caller turned away. Logged as
+// WARN so a mistyped password or setup code never reads as a server fault.
+const _REFUSALS = new Set([ERRORS.FORBIDDEN, ERRORS.LOGIN_THROTTLED, ERRORS.SETUP_CODE_INVALID]);
+
 export class SocketHub {
     /**
      * @param {object} app
@@ -205,7 +209,7 @@ export class SocketHub {
             // logged this one — repeating it here reports a single failure
             // twice, in vaguer terms. The client is still told either way.
             if (!isReported(error)) {
-                const level = error.code === ERRORS.FORBIDDEN ? 'WARN' : 'ERROR';
+                const level = _REFUSALS.has(error.code) ? 'WARN' : 'ERROR';
                 log(this.app, level, this.label, `Command error (${command})`, error);
             }
             this._send(ws, buildError(id, error.code || ERRORS.INTERNAL_ERROR, error.message));
