@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 200 200"
+   width="200"
+   height="200"
+   version="1.1"
+   id="svg7"
+   sodipodi:docname="GenericSwitch-hot.svg"
+   inkscape:version="1.4 (e7c3feb100, 2024-10-09)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview7"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="3.99"
+     inkscape:cx="180.45113"
+     inkscape:cy="99.24812"
+     inkscape:window-width="2560"
+     inkscape:window-height="1026"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg7" />
+  <defs
+     id="defs4">
+    <filter
+       id="glow"
+       x="-0.6142298"
+       y="-0.6142298"
+       width="2.2284596"
+       height="2.2284596">
+      <feGaussianBlur
+         stdDeviation="8.0676139"
+         result="b"
+         id="feGaussianBlur1" />
+      <feMerge
+         id="feMerge2">
+        <feMergeNode
+           in="b"
+           id="feMergeNode1" />
+        <feMergeNode
+           in="SourceGraphic"
+           id="feMergeNode2" />
+      </feMerge>
+    </filter>
+    <radialGradient
+       id="btnG"
+       cx="100"
+       cy="100"
+       r="52"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         offset="0%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.55"
+         id="stop2" />
+      <stop
+         offset="60%"
+         stop-color="#ef5a4a"
+         stop-opacity="0.14"
+         id="stop3" />
+      <stop
+         offset="100%"
+         stop-color="#ef5a4a"
+         stop-opacity="0"
+         id="stop4" />
+    </radialGradient>
+  </defs>
+  <!-- Puck -->
+  <circle
+     cx="100"
+     cy="100"
+     r="92"
+     fill="#b3f9ce"
+     stroke="#5dc6b2"
+     stroke-width="5"
+     id="circle4" />
+  <!-- Raised button -->
+  <!-- Press mark -->
+  <circle
+     cx="100"
+     cy="100"
+     r="18"
+     fill="none"
+     stroke="#ef5a4a"
+     filter="url(#glow)"
+     stroke-width="5.5"
+     id="circle7"
+     transform="matrix(2.3252261,0,0,2.3252261,-132.43764,-132.61753)"
+     style="mix-blend-mode:normal;fill:#ee5949;fill-opacity:1;filter:url(#glow)" />
+</svg>
