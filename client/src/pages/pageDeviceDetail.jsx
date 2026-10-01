@@ -1202,7 +1202,7 @@ export default function ServiceDetailPage({
                             <OfflineLabel since={device?.offline_since} />
                         </div>
                     )}
-                    <div className="row gap-xs">
+                    <div className="row gap-md">
                         {/* Timer — opens the timer sheet; accent + countdown when one is set.
                             A timer fires a command at the device, so offline it can't
                             do its job and the button is disabled. An already-running
