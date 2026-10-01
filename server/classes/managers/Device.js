@@ -746,9 +746,13 @@ export class Device {
      * syncNode filters it out with the same isNodeEndpointType predicate used
      * here — so its clusters never reach the client through the per-service
      * walk in buildPrimaryAttrs. On Matter that hid RSSI completely, because it
-     * sits on the root endpoint; YoLink charted fine only because it happens to
-     * carry signal on a functional endpoint. Same reading, same catalog flag,
-     * and a chart on one protocol but not the other.
+     * sits on the root endpoint.
+     *
+     * ★ The reverse holds too: YoLink carries signal on a FUNCTIONAL endpoint,
+     * so it rode in as one of the service's own charts and the device page's
+     * Wi-Fi badge had nothing behind it. The Wi-Fi diagnostics cluster is
+     * node-level wherever it sits, so it is taken from every endpoint; the
+     * client drops these cids from the service's charts so none is drawn twice.
      *
      * Only telemetry survives the filter. The rest of a root endpoint is
      * administrative — network config, ACLs, OTA — which is not a reading and
@@ -761,10 +765,12 @@ export class Device {
      */
     buildNodeTelemetryAttrs(node_cid, protocol, attrDict) {
         const Dict = this.App.Dictionaries;
-        return this.App.DeviceService.getEndpointsByNode(node_cid)
-            .filter(ep => Dict?.isNodeEndpointType(protocol, ep.endpoint_type_id))
-            .flatMap(ep => this.buildPrimaryAttrs(ep, attrDict))
-            .filter(a => a.is_telemetry);
+        const DS   = this.App.DeviceService;
+        return DS.getEndpointsByNode(node_cid).flatMap(ep => {
+            const node_level = Dict?.isNodeEndpointType(protocol, ep.endpoint_type_id);
+            return this.buildPrimaryAttrs(ep, attrDict)
+                .filter(a => a.is_telemetry && (node_level || DS.isWifiDiagCluster(protocol, a.cluster_id)));
+        });
     }
 
     /**
@@ -937,6 +943,7 @@ export class Device {
             override_engages_hold:   this.App.DeviceService.overrideEngagesHold(s.endpoint_cid, s.user_override_seconds ?? null),
             override_indicator_cid:  s.override_indicator_cid ?? null,
             override_indicator_type: s.override_indicator_type ?? 'cluster',
+            has_interlock:           this.App.DeviceService.hasInterlock(s.endpoint_cid),
             level_curve_cid,
             level_curve_name,
             // Opt-in state verification ("Layer 3"): await the state-change echo

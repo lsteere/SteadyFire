@@ -10,7 +10,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, userCan, canRun, CAP } from '../../../shared/Shared.js';
 import { useUser }                     from '../context/UserContext.js';
-import { useFeature }                  from '../hooks/useFeature.js';
 import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import { useSubscribeClusterState }    from '../context/ClusterStateContext.js';
 import { useSeverity }                 from '../context/SeverityContext.jsx';
@@ -27,14 +26,13 @@ import BottomSheet, { ADD_LOCATION, locationOptions }  from '../parts/bottomShee
 import EventLogSection                 from '../parts/eventLogSection.jsx';
 import BehaviorsSection                 from '../parts/behaviorsSection.jsx';
 import AccessCodesSection              from '../parts/accessCodesSection.jsx';
-import InterlockSection                from '../parts/interlockSection.jsx';
 import GroupMembershipPicker             from '../parts/groupMembershipPicker.jsx';
 import KitMembershipPicker               from '../parts/kitMembershipPicker.jsx';
 import ServiceImagePicker               from '../parts/serviceImagePicker.jsx';
 import { LevelSlider }               from '../parts/levelSlider.jsx';
 import ModePicker                    from '../parts/modePicker.jsx';
 import { ColorControl }              from '../parts/colorControl.jsx';
-import { TelemetrySection }            from '../parts/telemetryChart.jsx';
+import TelemetryChart, { TelemetrySection, RangeButtons } from '../parts/telemetryChart.jsx';
 import DurationPicker                  from '../parts/durationPicker.jsx';
 import styles                          from './pageDeviceDetail.module.css';
 import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton } from '../utils/Icons.jsx';
@@ -161,7 +159,6 @@ export default function ServiceDetailPage({
     showToast,
 }) {
     const { user, settings } = useUser();
-    const offersInterlock = useFeature('interlocks');
     const { t } = useT();
     const { forDevice } = useSeverity();
 
@@ -212,6 +209,9 @@ export default function ServiceDetailPage({
     const [developerOpen,      setDeveloperOpen]      = useState(false);
     // Picklist sheets inside the Device Settings card.
     const [offlineSheetOpen, setOfflineSheetOpen] = useState(false);
+    const [deviceSheetOpen,  setDeviceSheetOpen]  = useState(false);
+    const [wifiSheetOpen,    setWifiSheetOpen]    = useState(false);
+    const [wifiRangeKey,     setWifiRangeKey]     = useState('24h');
     // Service image picker state
     const [imageSheetOpen, setImageSheetOpen] = useState(false);
 
@@ -693,21 +693,17 @@ export default function ServiceDetailPage({
         type:       a.type ?? null,
     });
 
-    // Services first, then the node's own telemetry (Wi-Fi RSSI) — what the
-    // device MEASURES leads, how well it is connected follows.
-    //
-    // ⚠ NOT gated on serviceScoped, which would hide it always rather than
-    // sometimes. THIS PAGE IS THE DEVICE'S ONLY SURFACE: openDeviceOrService
-    // resolves a whole-device tap to its first service, so ep_filter is always
-    // set and serviceScoped is always true; the service tabs then switch in
-    // place rather than navigating. A device-level reading withheld from the
-    // service view is withheld from everywhere. It rides along on every tab for
-    // the same reason the wifi_rssi badge does — it describes the unit, and the
-    // unit is what you are looking at whichever of its services is selected.
-    const telemetryAttrs = [
-        ...scopedServices.flatMap(s => (s.primary_attrs || []).filter(chartable).map(toChart)),
-        ...(device?.node_telemetry_attrs || []).filter(chartable).map(toChart),
-    ];
+    // Sensor History is the selected service's own charts. The node's telemetry
+    // (Wi-Fi RSSI) describes the UNIT, not the service, so it sits above the
+    // service tabs: a tap on the Wi-Fi badge in the hero opens its chart, the
+    // reading and its history in one place.
+    // A protocol that keeps signal on a functional endpoint (YoLink) also ships
+    // it in that service's primary_attrs, so the node's cids are dropped here.
+    const nodeTelemetryAttrs = (device?.node_telemetry_attrs || []).filter(chartable).map(toChart);
+    const nodeChartCids      = new Set(nodeTelemetryAttrs.map(a => a.target_cid));
+    const telemetryAttrs = scopedServices
+        .flatMap(s => (s.primary_attrs || []).filter(chartable).map(toChart))
+        .filter(a => !nodeChartCids.has(a.target_cid));
     const onOffTimerAttr    = supportsOnOffActions(targetPrimaryAttr?.system_name) ? targetPrimaryAttr : null;
     const timerDeviceIsOn  = onOffTimerAttr?.is_active === true;
     // Default to flipping the current state, but honour an explicit user choice
@@ -819,9 +815,18 @@ export default function ServiceDetailPage({
                 are retired (migration 2081); the service star below is the only
                 one this page has. A group or kit keeps its container star, but
                 that lives on pageContainerDetail, not here. */}
+            {/* The gear holds the DEVICE's own settings. Everything below the
+                service tabs is about one service, so a node-level setting has
+                no row there — and a line of its own under Location would cost
+                a whole row for one setting. Groups have no node to configure. */}
             <Header
                 title={headerType}
                 onClose={onClose}
+                actions={device && !isGroup && canRun(user, COMMANDS.DEVICE_UPDATE) && (
+                    <button className="btn btn-icon" onClick={() => setDeviceSheetOpen(true)} title={t('detail.device_settings')}>
+                        <SettingsIcon />
+                    </button>
+                )}
             />
 
             {loading && <p className="status-loading">{t('common.loading')}</p>}
@@ -849,6 +854,7 @@ export default function ServiceDetailPage({
                             isThread={device.is_thread}
                             repeaterRole={device.repeater_role}
                             wifiRssi={device.wifi_rssi}
+                            onWifiClick={nodeTelemetryAttrs.length > 0 ? () => setWifiSheetOpen(true) : null}
                             battery={device.battery}
                             online={online}
                         />
@@ -949,8 +955,42 @@ export default function ServiceDetailPage({
                     {identifying && <span className="font-sm text-accent">{identifySecs}s</span>}
                 </div>
 
-                {/* "How important is this service?" (offline tier) now lives as the
-                    first row of the Service Settings card below. */}
+                <BottomSheet
+                    open={wifiSheetOpen}
+                    title={t('detail.signal_history')}
+                    showCancel={false}
+                    onClose={() => setWifiSheetOpen(false)}
+                >
+                    <div className="col gap-lg">
+                        <RangeButtons rangeKey={wifiRangeKey} onChange={setWifiRangeKey} />
+                        {nodeTelemetryAttrs.map(a => (
+                            <div key={a.target_cid}>
+                                <div className="font-md dim mb-xs">{a.label}</div>
+                                <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type}
+                                                rangeKey={wifiRangeKey} send={send} />
+                            </div>
+                        ))}
+                    </div>
+                </BottomSheet>
+
+                {/* Device Settings — the header gear's sheet. One row today; it
+                    is a sheet of rows rather than the offline picker itself so
+                    the next device-level setting has somewhere to go. */}
+                <BottomSheet
+                    open={deviceSheetOpen}
+                    title={t('detail.device_settings')}
+                    options={[{
+                        value: 'offline',
+                        label: (
+                            <span style={{ display: 'flex', flexDirection: 'column' }}>
+                                <span>{t('detail.when_offline')}</span>
+                                <span className="font-sm dim">{t(importanceLevel(device.importance ?? 'notify').labelKey)}</span>
+                            </span>
+                        ),
+                    }]}
+                    onSelect={v => { if (v === 'offline') setOfflineSheetOpen(true); }}
+                    onClose={() => setDeviceSheetOpen(false)}
+                />
 
                 <BottomSheet
                     open={locationSheetOpen}
@@ -1467,25 +1507,12 @@ export default function ServiceDetailPage({
                         onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
                     />
                 )}
-                {/* Service Settings — every standing rule about this service, in
-                    the order they take effect: what refuses everyone alike
-                    (interlocks), what we verify after commanding it, how we respond when it goes quiet,
-                    and what it looks like. House policy per offline tier is set in
-                    Server Config; this picks the tier. Not shown for groups (no
-                    node, so no offline tier). User Override is a card on the
-                    service's behaviors page now; its live hold stays on Active
-                    Timers above.
-
-                    ⚠ TWO GATES, AND THE CARD OPENS ON EITHER. Interlocks are
-                    authorized by INTERLOCK_SET, everything else by DEVICE_UPDATE —
-                    separate authz_command rows the server enforces separately. The
-                    card asks for either so it cannot hide interlocks from someone
-                    entitled to set them, and every row inside re-asks for its own,
-                    so none is offered on the strength of the other. */}
-                {!isGroup && (canRun(user, COMMANDS.DEVICE_UPDATE)
-                           || canRun(user, COMMANDS.INTERLOCK_SET)) && (() => {
-                    const tier        = device.importance ?? 'notify';
-                    const activeTier  = importanceLevel(tier);
+                {/* Service Settings — what we verify after commanding this service,
+                    and what it looks like. Both DEVICE_UPDATE's. The offline tier
+                    is the NODE's, so it lives under the header gear; User Override
+                    and Safety Interlocks are cards on the service's behaviors
+                    page. Not shown for groups, nor when no row applies. */}
+                {!isGroup && canRun(user, COMMANDS.DEVICE_UPDATE) && (() => {
                     // State verification is offered per service whose state is
                     // reached by a COMMAND that lands on a concrete value — a
                     // toggle (On/Off) or a state command (Lock/Unlock). Those are
@@ -1496,6 +1523,7 @@ export default function ServiceDetailPage({
                     // LockState is a DlLockState enum, not a mapped boolean — which
                     // is the one service the feature was built for.
                     const verifiableSvcs = serviceRows.filter(r => r.onOffAttr || r.stateAttr).map(r => r.svc);
+                    if (verifiableSvcs.length === 0 && !canPickServiceImage) return null;
                     return (
                         <>
                         <CollapseCard
@@ -1506,36 +1534,16 @@ export default function ServiceDetailPage({
                             help={
                                 <HelpButton title={t('help.settings.title')}>
                                     <HelpBody lead={t('help.settings.lead')}>
-                                        {offersInterlock && <HelpItem term={t('behaviors.interlocks')}      desc={t('help.interlock.lead')} />}
                                         <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
-                                        <HelpItem term={t('detail.when_offline')}       desc={t('help.settings.offline')} />
                                         <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
                                     </HelpBody>
                                 </HelpButton>
                             }
                         >
-                            {/* Safety Interlocks — an interlock refuses everyone
-                                alike, a card tap included. Own gate
-                                (INTERLOCK_SET), and it renders nothing when there
-                                is neither a rule to show nor the right to add one. */}
-                            {targetService && (
-                                <InterlockSection
-                                    service={targetService}
-                                    devices={devices}
-                                    send={send}
-                                    active={active}
-                                />
-                            )}
-
-                            {/* Everything below is DEVICE_UPDATE's — the card may
-                                have opened on INTERLOCK_SET alone. */}
-                            {canRun(user, COMMANDS.DEVICE_UPDATE) && (<>
-
                             {/* State verification — confirm a command actually
                                 changed the device's state, not just that it was
                                 accepted. Opt-in per commandable service (locks,
                                 above all). */}
-                            {verifiableSvcs.length > 0 && <div className="drawer-divider" />}
                             {verifiableSvcs.map((svc, oi) => (
                                 <div key={`verify-${svc.endpoint_cid}`}>
                                     {oi > 0 && <div className="drawer-divider" />}
@@ -1554,21 +1562,9 @@ export default function ServiceDetailPage({
                                     </label>
                                 </div>
                             ))}
-                            {verifiableSvcs.length > 0 && <div className="drawer-divider" />}
 
-                            {/* "If this device goes offline, what should happen?"
-                                Since migration 0021 the choice IS the severity
-                                level — Ignore / Just show it / Notify me / Wake me
-                                — rather than an abstract importance that a matrix
-                                then had to decode. Node-level, so this page edits
-                                the same value however it was scoped. */}
-                            <div className="drawer-item drawer-item--spread" onClick={() => setOfflineSheetOpen(true)}>
-                                <span className="dim">{t('detail.when_offline')}</span>
-                                <span className="row">
-                                    <span className="font-md">{t(activeTier.labelKey)}</span>
-                                    <ForwardIcon />
-                                </span>
-                            </div>
+                            {/* ("If this goes offline" is node-level, so it left
+                                this card for the header gear's Device Settings.) */}
 
                             {/* Service image — per-service override of the service's icon.
                                 Only shown when viewing a single service (scoped by
@@ -1576,7 +1572,7 @@ export default function ServiceDetailPage({
                                 renders — see canPickServiceImage. */}
                             {canPickServiceImage && (
                                 <>
-                                <div className="drawer-divider" />
+                                {verifiableSvcs.length > 0 && <div className="drawer-divider" />}
                                 <div
                                     className="drawer-item drawer-item--spread"
                                     onClick={() => setImageSheetOpen(true)}
@@ -1594,7 +1590,6 @@ export default function ServiceDetailPage({
                                 page: it DRIVES the service on a clock, which makes
                                 it one of the things listed there, not a rule about
                                 them.) */}
-                            </>)}
                         </CollapseCard>
 
                         <ServiceImagePicker

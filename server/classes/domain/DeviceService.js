@@ -362,6 +362,29 @@ export class DeviceService {
     _batPercentAttrId = null;
     _batChargeAttrId  = null;
 
+    _resolveWifiCluster(protocol) {
+        if (this._wifiClusterId === null) {
+            const clusterDict = this.app.Dictionaries?.CLUSTER_DICT?.[protocol] ?? {};
+            const entry = Object.values(clusterDict).find(c => c.name === 'Wi-FiNetworkDiagnostics');
+            this._wifiClusterId = entry?.cluster_id ?? -1;
+        }
+    }
+
+    /**
+     * True when cluster_id is the Wi-Fi diagnostics cluster — the cluster the
+     * device badge row reads its signal from, on whatever endpoint a protocol
+     * keeps it.
+     *
+     * @param {string} protocol
+     * @param {number} cluster_id
+     * @returns {boolean}
+     */
+    isWifiDiagCluster(protocol, cluster_id) {
+        if (!protocol) return false;
+        this._resolveWifiCluster(protocol);
+        return this._wifiClusterId !== -1 && cluster_id === this._wifiClusterId;
+    }
+
     /**
      * Return the WiFi RSSI value for a node from the in-memory cluster index.
      * Looks up WiFiNetworkDiagnostics cluster and its Rssi attribute by
@@ -374,11 +397,7 @@ export class DeviceService {
     getWifiRssi(node_cid, protocol) {
         if (!protocol) return null;
 
-        if (this._wifiClusterId === null) {
-            const clusterDict = this.app.Dictionaries?.CLUSTER_DICT?.[protocol] ?? {};
-            const entry = Object.values(clusterDict).find(c => c.name === 'Wi-FiNetworkDiagnostics');
-            this._wifiClusterId = entry?.cluster_id ?? -1;
-        }
+        this._resolveWifiCluster(protocol);
         if (this._wifiClusterId === -1) return null;
 
         if (this._wifiRssiAttrId === null) {
@@ -1827,6 +1846,20 @@ export class DeviceService {
             `${rows.length} safety interlock(s) loaded`);
     }
 
+    /**
+     * True when any rule guards this service, enabled or not — the device
+     * page's Behaviors card shows a lock for it. Read from the in-memory map,
+     * which save and delete reload before answering.
+     *
+     * @param {string} endpoint_cid
+     * @returns {boolean}
+     */
+    hasInterlock(endpoint_cid) {
+        const prefix = `${endpoint_cid}.`;
+        return Object.values(this.INTERLOCKS ?? {})
+            .some(rows => rows.some(r => r.cluster_cid?.startsWith(prefix)));
+    }
+
     /** Every rule guarding one service, for its editor. */
     async getInterlocksFor(endpoint_cid) {
         return await this.app.Database.all(
@@ -2002,6 +2035,88 @@ export class DeviceService {
         }
 
         return { status: COMMAND_STATUS.SUPPRESSED_INTERLOCK, message };
+    }
+
+    /**
+     * Every (cluster, command) a command must be checked under — the rules that
+     * guard what it will DO, not only the one that shares its name.
+     *
+     *   · the command as sent, and as resolved (YoLink and Local turn Toggle into
+     *     On/Off; a level curve turns On into MoveToLevelWithOnOff), plus any side
+     *     effect the resolution declares
+     *   · a resolved command the dictionary says INVERTS an attribute (Toggle,
+     *     where the adapter leaves it as one): the static commands on that attribute it
+     *     will act as, judged from the current reading
+     *   · MoveToLevelWithOnOff: On on the sibling on/off cluster for a level
+     *     above 0, Off for 0
+     *
+     * ★ FAIL-CLOSED, like every interlock reading: when the current state or the
+     * level cannot be told, the command is checked as EVERY outcome it could
+     * have, so any rule that might apply refuses it.
+     *
+     * @param {string} cluster_cid   - as sent
+     * @param {string} command_name  - as sent
+     * @param {*}      value         - as sent
+     * @param {object} resolved      - resolveCommand + _applyLevelCurve result
+     * @returns {Array<{cluster_cid: string, op: string}>}
+     */
+    _interlockGuards(cluster_cid, command_name, value, resolved) {
+        const guards = [];
+        const add = (cid, op) => {
+            if (!guards.some(g => g.cluster_cid === cid && g.op === op)) guards.push({ cluster_cid: cid, op });
+        };
+        add(cluster_cid, command_name);
+        add(resolved.cluster_cid, resolved.command_name);
+        for (const se of resolved.side_effects ?? []) add(se.cluster_cid, se.command_name);
+
+        // Only the RESOLVED command: an adapter that already turned Toggle into
+        // On/Off knows which it will be, and a second guess from the reading
+        // could disagree with it and refuse for nothing.
+        for (const op of this._invertedOutcomes(resolved.cluster_cid, resolved.command_name)) add(resolved.cluster_cid, op);
+        for (const Guard_ of this._levelOnOffOutcomes(cluster_cid, command_name, value)) add(Guard_.cluster_cid, Guard_.op);
+        return guards;
+    }
+
+    /**
+     * The commands an inverting command (result_type 'inverted' — Toggle) will
+     * act as: the static commands driving the same attribute to a value other
+     * than the current one. All of them when the current value is unknown.
+     */
+    _invertedOutcomes(cluster_cid, op) {
+        const { protocol, cluster_id } = parseId(cluster_cid);
+        const cmds = Object.values(this.app.Dictionaries.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {});
+        const Cmd_ = cmds.find(c => c.name === op);
+        if (Cmd_?.result_type !== 'inverted' || Cmd_.result_attribute_id == null) return [];
+
+        const statics = cmds.filter(c => c.result_type === 'static'
+                                      && c.result_attribute_id === Cmd_.result_attribute_id);
+        const reading = this.readConditionValue(buildId(cluster_cid, Cmd_.result_attribute_id));
+        if (!('value' in reading)) return statics.map(c => c.name);
+
+        const current = String(reading.value);
+        return statics
+            .filter(c => this.resolveCommandExpectedValue(cluster_cid, c.name)?.expected_value !== current)
+            .map(c => c.name);
+    }
+
+    /**
+     * The on/off outcome of a MoveToLevelWithOnOff: On for a level above 0, Off
+     * for 0, both when the level cannot be read — checked on the service's on/off
+     * cluster, where a rule on On or Off is keyed.
+     */
+    _levelOnOffOutcomes(cluster_cid, op, value) {
+        if (op !== 'MoveToLevelWithOnOff' || !this.isLevelCluster(cluster_cid)) return [];
+        const onOffCid = this.getOnOffClusterCid(parseId(cluster_cid).endpoint_cid);
+        if (!onOffCid) return [];
+
+        let raw = value;
+        if (value && typeof value === 'object') {
+            const key = Object.keys(value).find(k => k.toLowerCase() === 'level');
+            raw = key == null ? null : value[key];
+        }
+        const level = raw == null || raw === '' ? NaN : Number(raw);
+        const ops   = Number.isNaN(level) ? ['On', 'Off'] : level > 0 ? ['On'] : ['Off'];
+        return ops.map(o => ({ cluster_cid: onOffCid, op: o }));
     }
 
     /**
@@ -2275,6 +2390,22 @@ export class DeviceService {
         // up.
         const initiated_by = this._deriveInitiatedBy(source, context);
 
+        // Normalize the command up front, in two layers, so the confirmation tracks
+        // the command that actually goes on the wire (a pre-swap command would wait
+        // on an attribute the sent command never touches and always time out):
+        //   1. Adapter.resolveCommand — protocol-specific normalization only (e.g.
+        //      YoLink resolving Toggle → On/Off, which it can't perform natively).
+        //   2. _applyLevelCurve — the protocol-NEUTRAL level-curve swap (On →
+        //      MoveToLevelWithOnOff at the configured brightness). Lives here, not in
+        //      the adapter, so the curve+override policy is identical for every
+        //      protocol. Runs after the adapter layer so a resolved Toggle→On is also
+        //      curve-upgraded.
+        // Both are pure readings — nothing is sent or recorded — so resolving here,
+        // ahead of the guards, changes nothing; the interlock needs the result.
+        // Both stay on the same node, so node_cid above remains valid.
+        let resolved = Adapter.resolveCommand(cluster_cid, command_name, value, initiated_by);
+        resolved     = this._applyLevelCurve(resolved, initiated_by) ?? resolved;
+
         // Safety interlock: refuse a command the house is not in a state to
         // accept — locking a door that is not closed, opening a valve while the
         // leak sensor is wet (migration 2044).
@@ -2285,15 +2416,18 @@ export class DeviceService {
         // is not evidence that the door is shut. That difference is the entire
         // reason this could not be a fourth kind of override.
         //
-        // Checked BEFORE the adapter's command swap below, exactly like the
-        // override guard and for the same reason: resolveCommand can retarget a
-        // command to a sibling cluster, which would slip past a rule keyed on
-        // the original. Rules are keyed pre-swap, so this must ask pre-swap.
-        const refusal = await this.interlockRefusal(cluster_cid, 'command', command_name, initiated_by, context);
-        if (refusal) {
-            log(this.app, 'INFO', 'DeviceService.processClusterCommand',
-                `Command "${command_name}" on ${cluster_cid} — ${refusal.message}`);
-            return refusal;
+        // ★★ A RULE GUARDS WHAT A COMMAND DOES, NOT WHAT IT IS CALLED. A card's
+        // power button sends Toggle, so a rule on On matched by name alone let a
+        // tap open a valve the rule was written to keep shut. _interlockGuards
+        // asks under the original, the resolved command, its side effects, the
+        // command a Toggle will act as, and the On/Off a dim-with-on/off implies.
+        for (const Guard_ of this._interlockGuards(cluster_cid, command_name, value, resolved)) {
+            const refusal = await this.interlockRefusal(Guard_.cluster_cid, 'command', Guard_.op, initiated_by, context);
+            if (refusal) {
+                log(this.app, 'INFO', 'DeviceService.processClusterCommand',
+                    `Command "${command_name}" on ${cluster_cid} — ${refusal.message}`);
+                return refusal;
+            }
         }
 
         // User override: don't let routines/watches/modes fight a state the user
@@ -2305,19 +2439,7 @@ export class DeviceService {
             return { status: COMMAND_STATUS.SUPPRESSED_OVERRIDE };
         }
 
-        // Normalize the command up front, in two layers, so the confirmation tracks
-        // the command that actually goes on the wire (a pre-swap command would wait
-        // on an attribute the sent command never touches and always time out):
-        //   1. Adapter.resolveCommand — protocol-specific normalization only (e.g.
-        //      YoLink resolving Toggle → On/Off, which it can't perform natively).
-        //   2. _applyLevelCurve — the protocol-NEUTRAL level-curve swap (On →
-        //      MoveToLevelWithOnOff at the configured brightness). Lives here, not in
-        //      the adapter, so the curve+override policy is identical for every
-        //      protocol. Runs after the adapter layer so a resolved Toggle→On is also
-        //      curve-upgraded.
-        // Both stay on the same node, so node_cid above remains valid.
-        let resolved      = Adapter.resolveCommand(cluster_cid, command_name, value, initiated_by);
-        resolved          = this._applyLevelCurve(resolved, initiated_by) ?? resolved;
+        // From here on the command is the resolved one (see the top of the method).
         const sideEffects = resolved.side_effects ?? [];
         ({ cluster_cid, command_name, value } = resolved);
 

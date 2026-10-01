@@ -46,7 +46,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { subjectBehaviorCounts } from '../utils/behavior.js';
 import { serviceLabel } from '../utils/labels.js';
 import CollapseCard from './collapseCard.jsx';
-import { ChevyRightIcon, WatchIcon, ScheduleDoIcon, CurveIcon, ActionIcon, HandIcon, usedByIcon, ICON_SIZE } from '../utils/Icons.jsx';
+import { ChevyRightIcon, WatchIcon, ScheduleDoIcon, CurveIcon, ActionIcon, HandIcon, LockIcon, usedByIcon, ICON_SIZE } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 // The lens counts as icon + amber pill, each icon naming the KIND of thing
@@ -71,10 +71,14 @@ import { useT } from '../context/I18nContext.jsx';
 // setting and gates on the service being able to hold at all. No count: it is a yes/no
 // setting, not a tally. It is the same glyph as the override-indicator pill on
 // purpose — both ends of one hold — and the count is what tells them apart.
-function CountPills({ counts, held = false, t }) {
+//
+// ★ AND A BARE LOCK, NEXT, WHEN A SAFETY INTERLOCK GUARDS THIS SERVICE
+// (has_interlock). Same reasoning: a yes/no, and the same glyph as the
+// interlock_target pill a sensor shows, because it is the other end of one rule.
+function CountPills({ counts, held = false, interlocked = false, t }) {
     const { watches, schedules, curves, routines, used_by = {} } = counts || {};
     const used = Object.entries(used_by).filter(([, n]) => n > 0).sort();
-    if (!held && !watches && !schedules && !curves && !routines && used.length === 0) return null;
+    if (!held && !interlocked && !watches && !schedules && !curves && !routines && used.length === 0) return null;
     const pill = (icon, count, key) => count > 0 && (
         <span key={key} className="row-inline gap-xs" title={t(key)}>
             {icon}<span className="dim">=</span><span className="count-badge">{count}</span>
@@ -88,6 +92,11 @@ function CountPills({ counts, held = false, t }) {
             {held && (
                 <span className="row-inline" title={t('detail.user_override')}>
                     <HandIcon size={ICON_SIZE} />
+                </span>
+            )}
+            {interlocked && (
+                <span className="row-inline" title={t('behaviors.interlocks')}>
+                    <LockIcon size={ICON_SIZE} />
                 </span>
             )}
             {pill(<WatchIcon    size={ICON_SIZE} />, watches,   'behaviors.count_watches')}
@@ -175,7 +184,7 @@ export default function BehaviorsSection({ device, send, active, watches = [], r
                 <div className="row pointer"
                      onClick={() => onOpenServiceBehaviors(svc)}>
                     <span className="font-lg dim grow">{t('behaviors.section_title')}</span>
-                    <CountPills counts={svcCounts(svc)} held={svc.override_engages_hold === true} t={t} />
+                    <CountPills counts={svcCounts(svc)} held={svc.override_engages_hold === true} interlocked={svc.has_interlock === true} t={t} />
                     <ChevyRightIcon />
                 </div>
             </div>
@@ -191,7 +200,8 @@ export default function BehaviorsSection({ device, send, active, watches = [], r
         <CollapseCard
             title={t('behaviors.section_title')}
             summary={<CountPills counts={summaryCounts}
-                                 held={services.some(s => s.override_engages_hold === true)} t={t} />}
+                                 held={services.some(s => s.override_engages_hold === true)}
+                                 interlocked={services.some(s => s.has_interlock === true)} t={t} />}
             expanded={open}
             onToggle={() => setOpen(o => !o)}
         >
@@ -202,7 +212,7 @@ export default function BehaviorsSection({ device, send, active, watches = [], r
                     onClick={() => onOpenServiceBehaviors(svc)}
                 >
                     <span className="font-md grow">{serviceLabel(svc)}</span>
-                    <CountPills counts={svcCounts(svc)} held={svc.override_engages_hold === true} t={t} />
+                    <CountPills counts={svcCounts(svc)} held={svc.override_engages_hold === true} interlocked={svc.has_interlock === true} t={t} />
                     <ChevyRightIcon />
                 </button>
             ))}

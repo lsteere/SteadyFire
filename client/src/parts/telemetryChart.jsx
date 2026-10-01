@@ -198,6 +198,26 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
 
 // Device-page section: one expandable "Sensor History" card that stacks a chart
 // for each of the device's telemetry attributes.
+// The time-frame row. Shared by Sensor History and the device page's Wi-Fi
+// sheet, so a chart offers the same ranges wherever it is drawn.
+export function RangeButtons({ rangeKey, onChange }) {
+    return (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-sm)' }}
+             onClick={e => e.stopPropagation()}>
+            {RANGES.map(r => (
+                <button
+                    key={r.key}
+                    className="btn btn-secondary"
+                    style={{ fontSize: 'var(--font-size-xs)', padding: 'var(--space-xs) var(--space-sm)', opacity: rangeKey === r.key ? 1 : 0.55 }}
+                    onClick={() => onChange(r.key)}
+                >
+                    {r.label}
+                </button>
+            ))}
+        </div>
+    );
+}
+
 export function TelemetrySection({ attrs, send }) {
     const { t } = useT();
     const { fromCid } = useLabel();
@@ -222,21 +242,7 @@ export function TelemetrySection({ attrs, send }) {
                     <SensorHistoryIcon />
                     <span className="font-lg dim">{t('telemetry.sensor_history')}</span>
                 </div>
-                {open && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-sm)' }}
-                         onClick={e => e.stopPropagation()}>
-                        {RANGES.map(r => (
-                            <button
-                                key={r.key}
-                                className="btn btn-secondary"
-                                style={{ fontSize: 'var(--font-size-xs)', padding: 'var(--space-xs) var(--space-sm)', opacity: rangeKey === r.key ? 1 : 0.55 }}
-                                onClick={() => setRangeKey(r.key)}
-                            >
-                                {r.label}
-                            </button>
-                        ))}
-                    </div>
-                )}
+                {open && <RangeButtons rangeKey={rangeKey} onChange={setRangeKey} />}
             </div>
 
             {open && attrs.map(a => {

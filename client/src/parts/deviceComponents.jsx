@@ -306,7 +306,9 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
 // the favorite/actions (not inside the title), so a long title that wraps can't
 // drag the badges onto a second line away from the favorite. Renders nothing
 // when there's nothing to show.
-export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, wifiRssi = null, battery = null, online = true }) {
+// onWifiClick makes the Wi-Fi glyph a button (the device page opens its signal
+// history from it); cards leave it unset and the glyph stays a plain badge.
+export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, wifiRssi = null, battery = null, online = true, onWifiClick = null }) {
     const showWifi    = online && wifiRssi != null;
     const showBattery = online && battery != null;
     if (!protocol && !isThread && !showWifi && !showBattery) return null;
@@ -314,7 +316,9 @@ export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, 
         <span className="row-inline gap-xs shrink-0">
             {protocol && !isThread && <ProtoBadge protocol={protocol} />}
             <ThreadBadge isThread={isThread} repeaterRole={repeaterRole} />
-            {showWifi && <WifiIcon rssi={wifiRssi} protocol={protocol} />}
+            {showWifi && (onWifiClick
+                ? <button className="btn-bare" onClick={onWifiClick}><WifiIcon rssi={wifiRssi} protocol={protocol} /></button>
+                : <WifiIcon rssi={wifiRssi} protocol={protocol} />)}
             {showBattery && <BatteryIndicator percent={battery} />}
         </span>
     );

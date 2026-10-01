@@ -90,8 +90,9 @@
 // every row below the device page's service tabs must be about that one
 // service. So it is the one card here that edits rather than links. It moved to
 // the device page's settings card once (cb05966, "this page homes nothing") and
-// came back by decision; Safety Interlocks are still on that card. Settings
-// only: the live hold stays on the device page's Active Timers card.
+// came back by decision. Safety Interlocks followed it (2026-10-01), as the
+// card directly below. Settings only: the live hold stays on the device page's
+// Active Timers card.
 //
 // A lens is shown only when the subject is CAPABLE of it (decision #12): the
 // Watches lens needs watchable attributes; the Controls lens needs
@@ -117,6 +118,7 @@ import CollapseCard  from '../parts/collapseCard.jsx';
 import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
 import CurvePicker   from '../parts/curvePicker.jsx';
 import OverrideSection from '../parts/overrideSection.jsx';
+import InterlockSection from '../parts/interlockSection.jsx';
 import { AddIcon, EyeIcon, ScheduleDoIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, usedByIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
@@ -692,6 +694,18 @@ export default function ServiceBehaviorsPage({
                         device_cid={ownerDevice.device_cid}
                         devices={devices}
                         send={send}
+                    />
+                )}
+
+                {/* Safety Interlocks — the other arbiter, so it sits with
+                    Override above the lenses. It decides for itself what to show
+                    (rules exist, or INTERLOCK_SET and the feature to add one). */}
+                {!isGroup && liveService && (
+                    <InterlockSection
+                        service={liveService}
+                        devices={devices}
+                        send={send}
+                        active={active}
                     />
                 )}
 
