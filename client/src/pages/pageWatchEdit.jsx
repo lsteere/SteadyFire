@@ -55,8 +55,8 @@ import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/S
 import { parseId, baseCid, splitAttrSuffix, subjectCidOf, subjectsOf } from '../../../shared/cid.js';
 import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine,
          quickCommandRows } from '../utils/behavior.js';
-import { qualifyLabel, serviceRows, comparisonWords } from '../utils/labels.js';
-import { COMPARISONS, isRangeOperator, comparisonText } from '../../../shared/Severity.js';
+import { qualifyLabel, serviceRows, comparisonWords, eventFieldValueLabel, eventFieldValuesText } from '../utils/labels.js';
+import { isRangeOperator, comparisonText } from '../../../shared/Severity.js';
 import { nodeCidOf, newKey } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
@@ -76,6 +76,7 @@ import RunPreview  from '../parts/runPreview.jsx';
 import { actionsFromLinked, linkedFromAction, linkedSig } from '../parts/routineLink.js';
 import SwipeRow       from '../parts/swipeRow.jsx';
 import DurationPicker      from '../parts/durationPicker.jsx';
+import NumericCondition    from '../parts/numericCondition.jsx';
 import ScheduleAllowPicker      from '../parts/scheduleAllowPicker.jsx';
 import ScheduleDoGrid from '../parts/scheduleDoGrid.jsx';
 import { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError,
@@ -103,7 +104,7 @@ function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows,
         desc:     (description || '').trim(),
         mode,
         sources:  (sources || []).map(s => [s.target_cid, s.internal_value, s.comparison_operator ?? 'eq', s.threshold_value ?? null,
-                                             (s.fields ?? []).map(f => [f.field_id, [...(f.values ?? [])].sort()]),
+                                             (s.fields ?? []).map(f => [f.field_id, f.comparison_operator ?? 'eq', f.threshold_value ?? null, [...(f.values ?? [])].sort()]),
                                              s.fire_mode ?? 'change', s.hold_duration_seconds ?? null, s.recurring_interval_minutes ?? null, s.max_repeats ?? null,
                                              enabledFlag(s.enabled), linkedSig(s.run)]),
         logic:    sourceLogic,
@@ -143,7 +144,7 @@ function existingBulkKey(s) {
     if (s.target_type === 'event') {
         const fields = s.fields ?? [];
         if (fields.length === 0) return bulkEventKey(s.target_cid, null);
-        if (fields.length === 1 && (fields[0].values ?? []).length === 1)
+        if (fields.length === 1 && !fields[0].numeric && (fields[0].values ?? []).length === 1)
             return bulkEventKey(s.target_cid, fields[0].values[0]);
         return null;
     }
@@ -416,9 +417,12 @@ export default function WatchEditPage({
     // same grouping the modifiers use, so the shape IS the logic.
     const [endpointEvents,   setEndpointEvents]   = useState([]);
     const [pickerFields,     setPickerFields]     = useState({});
+    // A NUMERIC field's condition — { field_id: { op, lo, hi } } — the same
+    // comparison a numeric attribute takes (NumericCondition). One condition
+    // per field: "2 or 3 presses" is "between 2 and 3".
+    const [pickerNumFields,  setPickerNumFields]  = useState({});
     const [fieldSheetId,     setFieldSheetId]     = useState(null);
     const [valueSheetOpen,    setValueSheetOpen]    = useState(false);
-    const [operatorSheetOpen, setOperatorSheetOpen] = useState(false);
     const [modeSheetOpen,     setModeSheetOpen]     = useState(false);
     const [fireModeSheetOpen, setFireModeSheetOpen] = useState(false);
     // "Choose several": the buffered picks in the open sheet, committed on
@@ -600,6 +604,7 @@ export default function WatchEditPage({
 
     function resetPickers() {
         setPickerFields({});
+        setPickerNumFields({});
         setPickerNodeCid('');
         setPickerEpCid('');
         setPickerAttrCid('');
@@ -661,6 +666,10 @@ export default function WatchEditPage({
     function onAttrChange(attribute_cid) {
         setPickerAttrCid(attribute_cid);
         setPickerValue('');
+        // Field conditions belong to ONE event: field 0 of InitialPress is
+        // not field 0 of MultiPressComplete.
+        setPickerFields({});
+        setPickerNumFields({});
         setPickerOperator('eq');
         setPickerNumericValue('');
         setPickerNumericValueHi('');
@@ -672,9 +681,12 @@ export default function WatchEditPage({
         setSaveError(null);
     }
 
-    function onOperatorChange(op) {
+    // The attribute's comparison, from NumericCondition (which already clears
+    // the upper bound when the condition stops being a range).
+    function onNumericChange({ op, lo, hi }) {
         setPickerOperator(op);
-        if (!isRangeOperator(op)) setPickerNumericValueHi('');
+        setPickerNumericValue(lo);
+        setPickerNumericValueHi(hi);
     }
 
     // ── Source CRUD ───────────────────────────────────────────────────────────
@@ -730,7 +742,12 @@ export default function WatchEditPage({
         setPickerAttrCid(source.target_cid || '');
         setPickerValue(source.target_type === 'event' ? '' : (source.internal_value || ''));
         setPickerFields(Object.fromEntries(
-            (source.fields ?? []).map(f => [f.field_id, f.values ?? []])
+            (source.fields ?? []).filter(f => !f.numeric).map(f => [f.field_id, f.values ?? []])
+        ));
+        setPickerNumFields(Object.fromEntries(
+            (source.fields ?? []).filter(f => f.numeric).map(f => [f.field_id, {
+                op: f.comparison_operator ?? 'eq', lo: f.values?.[0] ?? '', hi: f.threshold_value ?? '',
+            }])
         ));
 
         if (endpoint_cid) await loadEndpointAttrs(endpoint_cid, true);
@@ -773,7 +790,15 @@ export default function WatchEditPage({
                 threshold_value:     null,
                 display_value:       formatPascalCase(selectedEvent.event_name),
                 fields: selectedEvent.fields
-                    .map(f => ({ field_id: f.field_id, values: pickerFields[f.field_id] ?? [] }))
+                    .map(f => {
+                        if (!f.numeric) return { field_id: f.field_id, name: f.name, choices: f.choices ?? null, values: pickerFields[f.field_id] ?? [] };
+                        const c = pickerNumFields[f.field_id];
+                        return (c?.op && String(c.lo ?? '').trim() !== '')
+                            ? { field_id: f.field_id, name: f.name, numeric: true, comparison_operator: c.op,
+                                values: [String(c.lo).trim()],
+                                threshold_value: isRangeOperator(c.op) ? String(c.hi ?? '').trim() : null }
+                            : { field_id: f.field_id, values: [] };
+                    })
                     .filter(f => f.values.length > 0),
                 fire_mode: 'change', hold_duration_seconds: null,
                 recurring_interval_minutes: null, max_repeats: null,
@@ -942,9 +967,13 @@ export default function WatchEditPage({
         if (!source.target_cid) return '?';
         // An event's conditions are part of WHICH When this is: a fob watch has
         // four "Initial Press" rows, told apart only by their button. Values in
-        // one field are alternatives (", "); separate fields are ANDed (" · ").
+        // one field are alternatives (" or "); separate fields are ANDed (" · ").
+        // A number names its field — "2" alone says nothing, where "Keypad"
+        // names itself.
         const fieldText = (source.fields ?? [])
-            .map(f => (f.values ?? []).map(v => formatPascalCase(v)).join(', '))
+            .map(f => f.numeric
+                ? `${formatPascalCase(f.name ?? '')} ${comparisonText(f.comparison_operator ?? 'eq', f.values?.[0], f.threshold_value, comparisonWords(t))}`.trim()
+                : eventFieldValuesText(f, f.values, t))
             .filter(Boolean).join(' · ');
         const shown = source.display_value ?? source.internal_value ?? '?';
         const value = fieldText ? `${shown} · ${fieldText}` : shown;
@@ -1129,8 +1158,11 @@ export default function WatchEditPage({
             }
         }
         for (const e of (sourceType === 'group' ? [] : endpointEvents)) {
-            if (e.fields.length > 1) continue;
-            const field  = e.fields[0] ?? null;
+            // Named-value fields only: a number needs a comparison, which the
+            // sheet has nowhere to ask for — it is set by editing the When.
+            const named  = e.fields.filter(f => !f.numeric);
+            if (named.length > 1) continue;
+            const field  = named[0] ?? null;
             const values = field ? field.values : [null];
             const picks  = values.filter(v => !have.has(bulkEventKey(e.event_cid, v)));
             if (picks.length === 0) continue;
@@ -1139,12 +1171,12 @@ export default function WatchEditPage({
             for (const v of picks) {
                 out.push({
                     value: bulkEventKey(e.event_cid, v),
-                    label: v == null ? eventLabel : formatPascalCase(v),
+                    label: v == null ? eventLabel : eventFieldValueLabel(field, v, t),
                     make:  () => ({
                         target_cid: e.event_cid, target_type: 'event',
                         internal_value: e.event_name, comparison_operator: 'eq', threshold_value: null,
                         display_value: formatPascalCase(e.event_name),
-                        fields: v == null ? [] : [{ field_id: field.field_id, values: [v] }],
+                        fields: v == null ? [] : [{ field_id: field.field_id, name: field.name, choices: field.choices ?? null, values: [v] }],
                     }),
                 });
             }
@@ -1212,7 +1244,11 @@ export default function WatchEditPage({
 
     const canSaveSource = (() => {
         if (!pickerAttrCid) return false;
-        if (selectedEvent) return true;
+        if (selectedEvent) {
+            // A number condition begun (a condition chosen) must be finished.
+            return Object.values(pickerNumFields).every(c => !c?.op
+                || (String(c.lo ?? '').trim() !== '' && (!isRangeOperator(c.op) || String(c.hi ?? '').trim() !== '')));
+        }
         // A hold source needs a real duration.
         if (pickerFireMode === 'hold' && !(Math.floor(pickerHoldDuration) >= 1)) return false;
         const activeAttrs = sourceType === 'group' ? groupAttrs : endpointAttrs;
@@ -1381,8 +1417,6 @@ export default function WatchEditPage({
     // ── Source form renderer ─────────────────────────────────────────────────
     function renderSourceForm() {
         const isNewSource = sourceForm?.mode === 'add';
-        const needsHi     = isRangeOperator(pickerOperator);
-        const opLabel     = pickerOperator ? comparisonWords(t)(pickerOperator) : t('watchedit.select_condition');
 
         // The fire-timing picker only appears once a value is chosen (so the
         // option text "…changes to {value}" is complete).
@@ -1456,29 +1490,8 @@ export default function WatchEditPage({
                         )}
 
                         {pickerAttrCid && selectedGroupAttrCategory === 'numeric' && (
-                            <>
-                                <div className="field">
-                                    <label className="dim">{t('watchedit.condition')}</label>
-                                    <button className="sheet-trigger" onClick={() => setOperatorSheetOpen(true)}>
-                                        <span className={pickerOperator ? undefined : 'sheet-trigger-placeholder'}>{opLabel}</span>
-                                        <span className="sheet-trigger-arrow">▾</span>
-                                    </button>
-                                </div>
-                                {pickerOperator && (
-                                    <div className="field">
-                                        <label className="dim">{needsHi ? t('watchedit.from') : t('common.value')}</label>
-                                        <input type="number" className="name-edit" value={pickerNumericValue}
-                                            onChange={e => setPickerNumericValue(e.target.value)} placeholder={t('watchedit.enter_value')} />
-                                    </div>
-                                )}
-                                {pickerOperator && needsHi && (
-                                    <div className="field">
-                                        <label className="dim">{t('watchedit.to')}</label>
-                                        <input type="number" className="name-edit" value={pickerNumericValueHi}
-                                            onChange={e => setPickerNumericValueHi(e.target.value)} placeholder={t('watchedit.enter_upper')} />
-                                    </div>
-                                )}
-                            </>
+                            <NumericCondition op={pickerOperator} lo={pickerNumericValue} hi={pickerNumericValueHi}
+                                onChange={onNumericChange} />
                         )}
                     </>
                 )}
@@ -1503,12 +1516,25 @@ export default function WatchEditPage({
                         chosen within a row are alternatives (any of these), and
                         the rows are ANDed — "Unlock, by keypad or fingerprint".
                         A field left empty asks nothing of that field. */}
-                    {selectedEvent && selectedEvent.fields.map(f => (
+                    {/* What to know before choosing this event — the adapter
+                        says (watchEventNote); worded here. */}
+                    {selectedEvent?.note?.every_press && (
+                        <span className="font-sm dim">
+                            {t('watchedit.hint_every_press', { event: formatPascalCase(selectedEvent.note.use_event) })}
+                        </span>
+                    )}
+                    {selectedEvent && selectedEvent.fields.map(f => f.numeric ? (
+                        <NumericCondition key={f.field_id} label={formatPascalCase(f.name)}
+                            op={pickerNumFields[f.field_id]?.op ?? ''}
+                            lo={pickerNumFields[f.field_id]?.lo ?? ''}
+                            hi={pickerNumFields[f.field_id]?.hi ?? ''}
+                            onChange={c => setPickerNumFields(prev => ({ ...prev, [f.field_id]: c }))} />
+                    ) : (
                         <div className="field" key={f.field_id}>
                             <label className="dim">{formatPascalCase(f.name)}</label>
                             <button className="sheet-trigger" onClick={() => setFieldSheetId(f.field_id)}>
                                 {(pickerFields[f.field_id] ?? []).length > 0
-                                    ? <span>{(pickerFields[f.field_id] ?? []).map(v => formatPascalCase(v)).join(', ')}</span>
+                                    ? <span>{eventFieldValuesText(f, pickerFields[f.field_id], t)}</span>
                                     : <span className="sheet-trigger-placeholder">{t('watchedit.any_value')}</span>}
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
@@ -1528,29 +1554,8 @@ export default function WatchEditPage({
                     )}
 
                     {pickerAttrCid && !selectedEvent && selectedAttrCategory === 'numeric' && (
-                        <>
-                            <div className="field">
-                                <label className="dim">{t('watchedit.condition')}</label>
-                                <button className="sheet-trigger" onClick={() => setOperatorSheetOpen(true)}>
-                                    <span className={pickerOperator ? undefined : 'sheet-trigger-placeholder'}>{opLabel}</span>
-                                    <span className="sheet-trigger-arrow">▾</span>
-                                </button>
-                            </div>
-                            {pickerOperator && (
-                                <div className="field">
-                                    <label className="dim">{needsHi ? t('watchedit.from') : t('common.value')}</label>
-                                    <input type="number" className="name-edit" value={pickerNumericValue}
-                                        onChange={e => setPickerNumericValue(e.target.value)} placeholder={t('watchedit.enter_value')} />
-                                </div>
-                            )}
-                            {pickerOperator && needsHi && (
-                                <div className="field">
-                                    <label className="dim">{t('watchedit.to')}</label>
-                                    <input type="number" className="name-edit" value={pickerNumericValueHi}
-                                        onChange={e => setPickerNumericValueHi(e.target.value)} placeholder={t('watchedit.enter_upper')} />
-                                </div>
-                            )}
-                        </>
+                        <NumericCondition op={pickerOperator} lo={pickerNumericValue} hi={pickerNumericValueHi}
+                            onChange={onNumericChange} />
                     )}
                     </>
                 )}
@@ -1980,9 +1985,14 @@ export default function WatchEditPage({
                 field are an OR-set; dismissing keeps what was ticked, so there
                 is nothing to commit separately. */}
             <BottomSheet open={fieldSheetId !== null}
-                title={formatPascalCase(selectedEvent?.fields.find(f => f.field_id === fieldSheetId)?.name ?? '')}
-                options={(selectedEvent?.fields.find(f => f.field_id === fieldSheetId)?.values ?? [])
-                            .map(v => ({ value: v, label: formatPascalCase(v) }))}
+                // Several picks are alternatives — the title says so.
+                title={t('watchedit.field_any_of', {
+                    field: formatPascalCase(selectedEvent?.fields.find(f => f.field_id === fieldSheetId)?.name ?? ''),
+                })}
+                options={(() => {
+                    const F_ = selectedEvent?.fields.find(f => f.field_id === fieldSheetId);
+                    return (F_?.values ?? []).map(v => ({ value: v, label: eventFieldValueLabel(F_, v, t) }));
+                })()}
                 multiSelect values={pickerFields[fieldSheetId] ?? []}
                 onSelect={v => setPickerFields(prev => {
                     const cur  = prev[fieldSheetId] ?? [];
@@ -1994,9 +2004,6 @@ export default function WatchEditPage({
                 options={sourceType === 'group' ? groupValueOptions : valueOptions} value={pickerValue}
                 onSelect={v => { if (sourceType === 'group') { setPickerValue(v); setValueSheetOpen(false); } else onValueChange(v); }}
                 onClose={() => setValueSheetOpen(false)} />
-            <BottomSheet open={operatorSheetOpen} title={t('watchedit.condition')}
-                options={COMPARISONS.map(({ op }) => ({ value: op, label: comparisonWords(t)(op) }))} value={pickerOperator}
-                onSelect={v => { onOperatorChange(v); setOperatorSheetOpen(false); }} onClose={() => setOperatorSheetOpen(false)} />
             <BottomSheet open={fireModeSheetOpen} title={t('watchedit.when_happens')}
                 options={[
                     { value: 'change', label: fireText('change') },

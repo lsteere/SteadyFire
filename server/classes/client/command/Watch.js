@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _buildWatchAttrs,
+import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _buildWatchAttrs, watchEventField,
          unavailableCids, buildUnavailableContext, resolveSourceDisplayValue, _buildWatchEvents,
          replaceMods,
          WATCH_ROUTINE_COUNTS_SQL,
 } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { parseId, buildId, ENTITY, subjectsOf } from '../../../../shared/cid.js';
+import { parseId, buildId, ENTITY, subjectsOf, splitAttrSuffix } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { deriveWatchDangling } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
@@ -81,21 +81,38 @@ export function watchHandlers(app) {
         if (eventCids.length > 0) {
             const ph   = eventCids.map(() => '?').join(', ');
             const rows = await app.Database.all(
-                `SELECT source_cid, field_id, comparison_operator, internal_value
+                `SELECT source_cid, field_id, comparison_operator, internal_value, threshold_value
                    FROM watch_source_field
                   WHERE source_cid IN (${ph})
                   ORDER BY field_id`,
                 eventCids
             );
+            // Each condition carries its field as the editor offers it —
+            // name, kind, the device's own choices — through the same
+            // watchEventField the event list uses, so a stored "2" reads back as
+            // "2 presses" and a number names the field it compares.
+            const eventCidOf = new Map(sourceRows.map(s => [s.source_cid, s.target_cid]));
+            const describe = (source_cid, field_id) => {
+                const { cid, attribute_id: event_id } = splitAttrSuffix(eventCidOf.get(source_cid) ?? '');
+                return watchEventField(app, cid, event_id, field_id);
+            };
             for (const r of rows) {
                 const byField = fieldsBySource.get(r.source_cid)
                     ?? fieldsBySource.set(r.source_cid, new Map()).get(r.source_cid);
-                const entry = byField.get(r.field_id)
-                    ?? byField.set(r.field_id, {
-                           field_id: r.field_id,
-                           comparison_operator: r.comparison_operator,
-                           values: [],
-                       }).get(r.field_id);
+                let entry = byField.get(r.field_id);
+                if (!entry) {
+                    const Field_ = describe(r.source_cid, r.field_id);
+                    entry = {
+                        field_id:            r.field_id,
+                        comparison_operator: r.comparison_operator,
+                        threshold_value:     r.threshold_value ?? null,
+                        name:                Field_?.name ?? null,
+                        numeric:             Field_?.numeric ?? false,
+                        choices:             Field_?.choices ?? null,
+                        values:              [],
+                    };
+                    byField.set(r.field_id, entry);
+                }
                 entry.values.push(r.internal_value);
             }
         }
@@ -258,9 +275,9 @@ export function watchHandlers(app) {
                 for (const value of (f.values ?? [])) {
                     await tx.run(
                         `INSERT INTO watch_source_field
-                             (source_cid, field_id, comparison_operator, internal_value, created_at)
-                         VALUES (?, ?, ?, ?, ?)`,
-                        [source_cid, f.field_id, f.comparison_operator ?? 'eq', value, now]
+                             (source_cid, field_id, comparison_operator, internal_value, threshold_value, created_at)
+                         VALUES (?, ?, ?, ?, ?, ?)`,
+                        [source_cid, f.field_id, f.comparison_operator ?? 'eq', value, f.threshold_value ?? null, now]
                     );
                 }
             }

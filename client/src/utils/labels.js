@@ -316,3 +316,36 @@ export function comparisonWords(t) {
         return C_ ? t(C_.i18n) : op;
     };
 }
+
+/**
+ * How one value of a device event's field reads, in the app's words.
+ *
+ * A field whose device says exactly what it can send (a button's press count)
+ * carries `choices` in a protocol-neutral vocabulary — { presses },
+ * { more_than_presses }, { position } — worded here, so "0" reads as "More
+ * than 2 presses" and never as a bare zero. Any other value is a catalog name
+ * and is prettied as one.
+ *
+ * @param {object}   field - an event field ({ choices?, ... })
+ * @param {string}   value
+ * @param {Function} t
+ * @returns {string}
+ */
+export function eventFieldValueLabel(field, value, t) {
+    const C_ = (field?.choices ?? []).find(c => c.value === String(value));
+    if (C_?.presses != null)           return t('watchedit.choice_presses', { count: C_.presses });
+    if (C_?.more_than_presses != null) return t('watchedit.choice_presses_more', { count: C_.more_than_presses });
+    if (C_?.position != null)          return t('watchedit.choice_position', { position: C_.position });
+    return formatPascalCase(String(value ?? ''));
+}
+
+/**
+ * The values chosen for one event field, as words: "Keypad or Fingerprint",
+ * "1 press or 2 presses". Values in one field are ALTERNATIVES — the event
+ * matches if it carries any of them — and "or" says so where a comma did not.
+ *
+ * @returns {string}
+ */
+export function eventFieldValuesText(field, values, t) {
+    return (values ?? []).map(v => eventFieldValueLabel(field, v, t)).join(t('watchedit.values_or_join'));
+}

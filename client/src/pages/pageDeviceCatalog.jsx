@@ -39,6 +39,7 @@ import { useT }           from '../context/I18nContext.jsx';
 const _ATTR_FLAGS = [
     'suppress_watch', 'suppress_routine', 'log_changes',
     'user_interactive', 'earns_control', 'is_telemetry', 'display_in_ui',
+    'hide_by_default',
 ];
 
 // The editable cluster_command_dict flags. Same label as the attribute flag of
@@ -50,7 +51,7 @@ const _CMD_FLAGS = ['suppress_routine'];
 // The editable cluster_event_dict flags. Same labels as the attribute flags of
 // the same names: the watch picker offers EVENTS from their own list, so
 // suppressing a cluster's attributes leaves its events on offer.
-const _EVT_FLAGS = ['suppress_watch', 'log_changes'];
+const _EVT_FLAGS = ['suppress_watch', 'log_changes', 'hide_by_default'];
 
 // The editable endpoint_type_dict boolean flags, in display order (label and
 // hint via i18n as `devicecatalog.<flag>` / `devicecatalog.<flag>_hint`).

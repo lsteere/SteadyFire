@@ -225,6 +225,22 @@ export class Dictionaries {
      * @returns {Array<{item_id: number, name: string}>} empty when the type is
      *          unknown, or is not an enum
      */
+    /**
+     * Is this a PLAIN NUMBER a person can compare against as-is — a count, an
+     * index, a position? Base integer types and percent only.
+     *
+     * ⚠ Scaled types (temperature, energy_mwh, amperage_ma, elapsed_s …) are
+     * NOT: their stored number is not the one a person would type, so offering
+     * a comparison on them would match nothing sensible. They wait for a
+     * conversion-aware control.
+     *
+     * @param {string} type - a catalog type name (int8u, INT64U, percent, …)
+     * @returns {boolean}
+     */
+    isPlainNumberType(type) {
+        return /^int(8|16|24|32|40|48|56|64)[us]$/i.test(type ?? '') || type === 'percent';
+    }
+
     getEnumValues(protocol, cluster_id, type) {
         if (!this.isEnumType(protocol, cluster_id, type)) return [];
 

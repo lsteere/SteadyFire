@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, eventSubjectWhere } from './_shared.js';
+import { CommandError, requireParams, eventSubjectWhere, tidyEventWhere } from './_shared.js';
 // Beside buildServicePojo, which is the shape these columns exist to feed.
 import { SERVICE_POJO_COLUMNS } from '../../managers/Device.js';
 import { referencesTo } from '../../storage/CidReferences.js';
-import { COMMANDS, ERRORS, EVENTS, LOG_EVENT } from '../../../../shared/Shared.js';
+import { COMMANDS, ERRORS, EVENTS, LOG_EVENT, formatPascalCase } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
 import { log, parseJsonObject, isEnabled, enabledFlag } from '../../../../shared/Utils.js';
 import { RESPONSE } from '../../../../shared/Severity.js';
@@ -557,6 +557,11 @@ export function deviceHandlers(app) {
         // union, so a multi-service device, a container and a mode all ask the
         // same question and get one chronology back. Which rows belong to which
         // kind of subject is EVENT_SUBJECT's answer, not this handler's.
+        //
+        // TIDY BY DEFAULT: rows flagged hide_by_default (diagnostics counters,
+        // echo events, a switch's by-products) are left out unless `show_all`
+        // is true — the viewer's "Show all data". Paging and the count both
+        // apply the same filter, so the two views page independently.
         [COMMANDS.EVENTS_GET]: async (params, user) => {
             requireParams(params, ['cids']);
 
@@ -568,7 +573,10 @@ export function deviceHandlers(app) {
                 throw new CommandError(ERRORS.MISSING_PARAMS, 'cids must be a non-empty array');
             }
 
-            const { where: whereClause, params: whereParams } = eventSubjectWhere(cids);
+            const subject = eventSubjectWhere(cids);
+            const tidy    = params.show_all ? { where: '1 = 1', params: [] } : tidyEventWhere(app);
+            const whereClause = `${subject.where} AND ${tidy.where}`;
+            const whereParams = [...subject.params, ...tidy.params];
 
             const [events, countRow] = await Promise.all([
                 app.Database.all(
@@ -651,10 +659,19 @@ export function deviceHandlers(app) {
                     const { protocol } = parseId(ev.target_cid ?? '');
                     const described = app[protocol]?.describeClusterEvent?.(
                         ev.target_cid, ev.new_value, meta.fields ?? []);
+                    // Nothing protocol-specific to say → say what the device
+                    // SENT, field by field, named. A button's MultiPressComplete
+                    // otherwise showed as a bare name, its press count unseen —
+                    // and reading the log is how a new device is learned, the
+                    // field names included, before a watch is written on them.
+                    const fieldsText = described ? null : (meta.fields ?? [])
+                        .filter(f => (f.display ?? f.value) != null)
+                        .map(f => `${formatPascalCase(f.name)} ${f.display ?? f.value}`)
+                        .join(', ') || null;
                     return {
                         ...ev,
                         attr_name:     described?.label ?? ev.new_value,
-                        display_value: described?.actor ?? null,
+                        display_value: described?.actor ?? fieldsText,
                         event_method:  described?.method ?? null,
                         annotates:     described?.annotates ?? null,
                     };

@@ -119,6 +119,18 @@ const _ATTR_FLAG_MEANING = Object.freeze({
                 + 'than as audit rows. Governs capture only — whether a chart is '
                 + 'SHOWN is the derived facet in managers/Device.js.',
     },
+    hide_by_default: {
+        editable: true,
+        means:    'Leave a change of this attribute out of the Event Viewer\'s '
+                + 'TIDY view; "Show all data" brings it back (migration 3019). '
+                + 'Read by EVENTS_GET and nothing else — the change is still '
+                + 'RECORDED (that is log_changes) and still watchable. '
+                + '★ THE TEST: hide only what nobody would choose as a watch '
+                + 'source, because the tidy view already shows the same fact '
+                + 'another way (counters, plumbing, a by-product). The tidy log '
+                + 'is how a new device is LEARNED — press it, read what appears, '
+                + 'watch that — so a distinct trigger must never be hidden (3020).',
+    },
     display_in_ui: {
         editable: true,
         means:    'Show this attribute as a descriptor badge when it earned no '
@@ -193,7 +205,16 @@ const _EVENT_FLAG_MEANING = Object.freeze({
     log_changes: {
         editable: true,
         means:    'Write each occurrence of this event to the event_log audit '
-                + 'trail (migration 2054). Same meaning as the attribute column.',
+                + 'trail (migration 2054). Same meaning as the attribute column. '
+                + 'ON for every event since 3019, so every event-fired watch has '
+                + 'a cause row to link its chain from.',
+    },
+    hide_by_default: {
+        editable: true,
+        means:    'Leave this event out of the Event Viewer\'s TIDY view (3019). '
+                + 'Same meaning and same test as the attribute column: mostly '
+                + 'ECHO events, which only repeat an attribute already shown. '
+                + 'Never a button\'s presses — each is its own trigger (3020).',
     },
     is_optional: {
         editable: false,

@@ -749,6 +749,45 @@ export class ProtocolAdapter {
     }
 
     /**
+     * The exact values THIS DEVICE can send in one field of one event, when
+     * they are a short known list rather than any number — for the watch
+     * editor to offer as choices instead of a comparison.
+     *
+     * The adapter answers because the list comes from the device's own fixed
+     * attributes, which only the protocol can connect to the field: a button's
+     * press count runs 1…MultiPressMax, and 0 means "more than that". A range
+     * comparison on such a field reads sensibly and matches wrongly ("above 1"
+     * misses the 0), so exact choices are the only honest control.
+     *
+     * Each choice is { value, presses } | { value, more_than_presses } |
+     * { value, position } — a protocol-neutral vocabulary the client words.
+     * `value` is what the payload carries, compared exactly. A list of ONE is
+     * a field with nothing to choose, and the editor leaves it out.
+     *
+     * @param {string} cluster_cid
+     * @param {number} event_id
+     * @param {string} field_name - catalog name of the field
+     * @returns {object[]|null} null → treat the field generically
+     */
+    eventFieldChoices(cluster_cid, event_id, field_name) {
+        return null;
+    }
+
+    /**
+     * Something a person choosing this event as a watch source needs to know,
+     * or null. `{ every_press: true, use_event }`: the event fires on EVERY
+     * press, including each press of a multi-press, and `use_event` is the one
+     * that tells them apart.
+     *
+     * @param {string} cluster_cid
+     * @param {number} event_id
+     * @returns {{every_press: boolean, use_event: string}|null}
+     */
+    watchEventNote(cluster_cid, event_id) {
+        return null;
+    }
+
+    /**
      * Names for the credentials a service holds, keyed by slot.
      *
      * Cached: a timeline showing who opened the door must not cost a device

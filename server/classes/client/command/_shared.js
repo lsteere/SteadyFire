@@ -649,18 +649,58 @@ export function _buildWatchAttrs(rows, cidFor) {
  * device never sends is therefore offerable — it simply never fires. Compare
  * project_declared_vs_reported: this is the "declared" side, knowingly.
  *
- * ★ Only fields with a NAMED VOCABULARY carry conditions. A field typed by an
- * enum resolves to names the payload also resolves to, so a stored condition
- * matches what arrives; a bare number (a lock's UserIndex) has no such list and
- * would need a different control, so it is offered as a field with no values
- * rather than pretended into a picklist.
+ * ★ Two kinds of field carry conditions. A field typed by an ENUM resolves to
+ * names the payload also resolves to, so it offers those names (`values`) and a
+ * stored condition matches what arrives. A PLAIN NUMBER — a button's
+ * TotalNumberOfPressesCounted, a switch's NewPosition, a lock's UserIndex — is
+ * offered with `numeric: true` and no values, and the editor gives it the same
+ * comparison control a numeric attribute has (is / above / between …, matched
+ * by Severity.matchesCondition). Structs, lists and SCALED numbers
+ * (temperature, energy) are not offered: see Dictionaries.isPlainNumberType.
  *
  * @param {AutoServer} app
  * @param {string}     endpoint_cid
  * @param {string}     protocol
  * @param {object[]}   epClusters   - live Cluster objects on this endpoint
- * @returns {object[]} [{ event_cid, cluster_id, cluster_name, event_name, fields: [{field_id, name, values}] }]
+ * @returns {object[]} [{ event_cid, cluster_id, cluster_name, event_name, fields: [{field_id, name, values, numeric}] }]
  */
+/**
+ * One field of a device event, as a watch condition offers and describes it.
+ * The ONE answer to "how is this field chosen", read by the editor's event list
+ * and by a loaded watch's conditions, so the two cannot describe a stored
+ * condition differently.
+ *
+ * Three kinds, in order of precedence:
+ *   · choices — the DEVICE says exactly which values it can send (a button's
+ *               press count, from its MultiPressMax): exact picks, each worded
+ *               by the client. ProtocolAdapter.eventFieldChoices.
+ *   · values  — an ENUM field: its catalog names.
+ *   · numeric — a PLAIN NUMBER (Dictionaries.isPlainNumberType): a comparison.
+ * Anything else has empty values and numeric false — offered to nothing.
+ *
+ * Only the field's name and type are ours; the choices are the protocol's.
+ *
+ * @returns {{field_id, name, values: string[], numeric: boolean, choices: object[]|null}|null}
+ */
+export function watchEventField(app, cluster_cid, event_id, field_id) {
+    const { protocol, cluster_id } = parseId(cluster_cid);
+    const Dict   = app.Dictionaries;
+    const Field_ = Dict?.CLUSTER_EVENT_FIELD_DICT?.[protocol]?.[cluster_id]?.[event_id]?.[field_id];
+    if (!Field_) return null;
+
+    const base = { field_id: Number(field_id), name: Field_.name };
+    const choices = app[protocol]?.eventFieldChoices?.(cluster_cid, Number(event_id), Field_.name) ?? null;
+    if (choices) return { ...base, values: choices.map(c => c.value), numeric: false, choices };
+
+    // Enum-only, and Dictionaries.getEnumValues enforces that: a struct field
+    // (a lock's Credentials) would otherwise offer its MEMBER names as values.
+    // The RAW catalog name is the value — it is what the adapter resolves an
+    // arriving payload to; prettying is the client's business.
+    const values  = Dict.getEnumValues(protocol, cluster_id, Field_.type).map(v => v.name);
+    const numeric = values.length === 0 && Dict.isPlainNumberType(Field_.type);
+    return { ...base, values, numeric, choices: null };
+}
+
 export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
     const Dict = app.Dictionaries;
     const events = [];
@@ -677,35 +717,22 @@ export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
             // suppressed event still resolves its name (resolveSourceDisplayValue).
             if (!Event_?.name || Event_.suppress_watch) continue;
 
+            const cluster_cid = buildId(endpoint_cid, cluster_id);
             const fields = Object.keys(fieldDict[event_id] ?? {})
                 .sort((a, b) => a - b)
-                .map(field_id => {
-                    const Field_ = fieldDict[event_id][field_id];
-                    // Enum-only, and Dictionaries.getEnumValues enforces that:
-                    // a struct field (a lock's Credentials) would otherwise
-                    // offer "CredentialType, CredentialIndex" — its MEMBER
-                    // names — as if they were values to match, and the adapter
-                    // resolves only scalars to names, so such a condition could
-                    // never match anything.
-                    return {
-                        field_id: Number(field_id),
-                        name:     Field_.name,
-                        // The RAW catalog name is the value: it is what the
-                        // adapter resolves an arriving payload to, and a
-                        // prettied copy would stop matching. Prettying is the
-                        // client's business, on the way to the screen.
-                        values:   Dict.getEnumValues(protocol, cluster_id, Field_.type)
-                                      .map(v => v.name),
-                    };
-                })
-                .filter(f => f.values.length > 0);
+                .map(field_id => watchEventField(app, cluster_cid, event_id, field_id))
+                // A device-supplied list of ONE is a field with nothing to
+                // choose (a plain button's only pressed position): left out.
+                .filter(f => f && (f.choices ? f.choices.length > 1 : (f.values.length > 0 || f.numeric)));
 
             events.push({
-                event_cid:    eventTargetCid(buildId(endpoint_cid, cluster_id), Number(event_id)),
+                event_cid:    eventTargetCid(cluster_cid, Number(event_id)),
                 cluster_id,
                 cluster_name,
                 event_name:   Event_.name,
                 fields,
+                // What to know before choosing it — ProtocolAdapter.watchEventNote.
+                note:         app[protocol]?.watchEventNote?.(cluster_cid, Number(event_id)) ?? null,
             });
         }
     }
@@ -939,6 +966,52 @@ const EVENT_SUBJECT = Object.freeze({
  * @param {string[]} cids - subject cids (endpoint cids, entity cids)
  * @returns {{where: string, params: string[]}} `where` is '0 = 1' when nothing matched
  */
+/**
+ * The Event Viewer's TIDY view: rows whose attribute or event is flagged
+ * hide_by_default are left out. Built from the in-memory dictionaries at read
+ * time, so it applies to rows already in the log and follows Device Catalog
+ * edits at once.
+ *
+ * ★ A HIDDEN ROW THAT CAUSED SOMETHING STAYS. A watch fired by a hidden event
+ * (a StateChange, an InitialPress) links its chain to that row, and a chain
+ * pointing at an invisible row reads as broken.
+ *
+ * Attribute rows are keyed by the cid's cluster.attribute suffix; event rows by
+ * cluster suffix plus the event NAME, which is what new_value holds.
+ *
+ * @returns {{where: string, params: Array}}
+ */
+export function tidyEventWhere(app) {
+    const hidden = [];
+    const params = [];
+
+    for (const [protocol, Clusters_] of Object.entries(app.Dictionaries?.ATTRIBUTE_DICT ?? {})) {
+        for (const [cluster_id, Attrs_] of Object.entries(Clusters_)) {
+            for (const [attribute_id, Attr_] of Object.entries(Attrs_)) {
+                if (!Attr_?.hide_by_default) continue;
+                hidden.push('(event_type = ? AND target_cid LIKE ?)');
+                params.push(LOG_EVENT.ATTRIBUTE_CHANGE, `${protocol}.%.${cluster_id}.${attribute_id}`);
+            }
+        }
+    }
+    for (const [protocol, Clusters_] of Object.entries(app.Dictionaries?.CLUSTER_EVENT_DICT ?? {})) {
+        for (const [cluster_id, Events_] of Object.entries(Clusters_)) {
+            for (const Event_ of Object.values(Events_)) {
+                if (!Event_?.hide_by_default) continue;
+                hidden.push('(event_type = ? AND target_cid LIKE ? AND new_value = ?)');
+                params.push(LOG_EVENT.CLUSTER_EVENT, `${protocol}.%.${cluster_id}`, Event_.name);
+            }
+        }
+    }
+
+    if (hidden.length === 0) return { where: '1 = 1', params: [] };
+    return {
+        where: `(NOT (${hidden.join(' OR ')}) OR EXISTS ` +
+               `(SELECT 1 FROM event_log caused WHERE caused.parent_event_id = event_log.event_id))`,
+        params,
+    };
+}
+
 export function eventSubjectWhere(cids) {
     const clauses = [];
     const params  = [];

@@ -123,6 +123,7 @@ export class Matter extends ProtocolAdapter {
         GENERAL_DIAGNOSTICS: 51,  // NetworkInterfaces — carries the radio's hardware address
         DOOR_LOCK:       257,  // DoorLock — the only cluster carrying user credentials
         OTA_REQUESTOR:    42,  // OtaSoftwareUpdateRequestor — firmware update progress
+        SWITCH:           59,  // Switch — buttons: presses arrive as events
     };
 
     // ── Well-known Matter spec attribute IDs, namespaced by cluster ──────────
@@ -163,9 +164,24 @@ export class Matter extends ProtocolAdapter {
             MAX_PIN_LENGTH: 23,  // uint8 — longest PIN this lock will accept
             MIN_PIN_LENGTH: 24,  // uint8 — shortest PIN this lock will accept
         },
+        SWITCH: {
+            NUMBER_OF_POSITIONS: 0,  // uint8, fixed — 2 for a plain button
+            MULTI_PRESS_MAX:     2,  // uint8, fixed — most presses one multi-press counts
+        },
         UNIVERSAL: {
             CLUSTER_REVISION: 65533,  // present on every cluster
         },
+    };
+
+    // Switch cluster events and FeatureMap bits the watch editor reads.
+    static SWITCH_EVENT = {
+        INITIAL_PRESS:  1,
+        SHORT_RELEASE:  3,
+    };
+    static SWITCH_FEATURE = {
+        LATCHING:    1 << 0,  // LS  — stays where it is put
+        MOMENTARY:   1 << 1,  // MS  — springs back to position 0
+        MULTI_PRESS: 1 << 4,  // MSM — counts presses into MultiPressComplete
     };
 
     // Commands that must BOTH be accepted before a service is treated as holding
@@ -1492,6 +1508,64 @@ export class Matter extends ProtocolAdapter {
         }
 
         return null;
+    }
+
+    /**
+     * Exact choices for a Switch event field, from the button's own fixed
+     * attributes (ProtocolAdapter.eventFieldChoices).
+     *
+     * ★ THE PRESS COUNT. TotalNumberOfPressesCounted runs 1…MultiPressMax, and
+     * the spec sends 0 for MORE presses than that — so "above 1" would miss
+     * three presses on a button that counts to two. Offered as exact choices,
+     * with the 0 named for what it means. The ongoing count starts at 2: the
+     * first press is not "ongoing".
+     *
+     * THE POSITION. NewPosition / PreviousPosition run over NumberOfPositions,
+     * from 1 on a momentary switch (0 is at rest, never pressed) and from 0 on a
+     * latching one. A plain button has one pressed position, so this answers a
+     * list of one and the editor leaves the field out.
+     */
+    eventFieldChoices(cluster_cid, event_id, field_name) {
+        if (Number(parseId(cluster_cid).cluster_id) !== Matter.CLUSTER.SWITCH) return null;
+        const Cluster = this.app.DeviceService?.getCluster(cluster_cid);
+        if (!Cluster) return null;
+        const A = Matter.ATTRIBUTE.SWITCH;
+
+        if (field_name === 'TotalNumberOfPressesCounted' || field_name === 'CurrentNumberOfPressesCounted') {
+            const max = Number(Cluster.getAttribute(A.MULTI_PRESS_MAX));
+            if (!(max >= 2)) return null;
+            const out = [];
+            for (let n = field_name === 'CurrentNumberOfPressesCounted' ? 2 : 1; n <= max; n++) {
+                out.push({ value: String(n), presses: n });
+            }
+            if (field_name === 'TotalNumberOfPressesCounted') out.push({ value: '0', more_than_presses: max });
+            return out;
+        }
+
+        if (field_name === 'NewPosition' || field_name === 'PreviousPosition') {
+            const positions = Number(Cluster.getAttribute(A.NUMBER_OF_POSITIONS));
+            if (!(positions >= 2)) return null;
+            const features  = Number(Cluster.getFeatureMap() ?? 0);
+            const momentary = (features & Matter.SWITCH_FEATURE.MOMENTARY) && !(features & Matter.SWITCH_FEATURE.LATCHING);
+            const out = [];
+            for (let p = momentary ? 1 : 0; p < positions; p++) out.push({ value: String(p), position: p });
+            return out;
+        }
+        return null;
+    }
+
+    /**
+     * InitialPress and ShortRelease fire on every press — both presses of a
+     * double included — on a button that counts multi-presses. Only
+     * MultiPressComplete knows single from double (ProtocolAdapter.watchEventNote).
+     */
+    watchEventNote(cluster_cid, event_id) {
+        if (Number(parseId(cluster_cid).cluster_id) !== Matter.CLUSTER.SWITCH) return null;
+        if (event_id !== Matter.SWITCH_EVENT.INITIAL_PRESS && event_id !== Matter.SWITCH_EVENT.SHORT_RELEASE) return null;
+        const features = Number(this.app.DeviceService?.getCluster(cluster_cid)?.getFeatureMap() ?? 0);
+        return (features & Matter.SWITCH_FEATURE.MULTI_PRESS)
+            ? { every_press: true, use_event: 'MultiPressComplete' }
+            : null;
     }
 
     /**

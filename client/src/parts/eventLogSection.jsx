@@ -284,7 +284,11 @@ function chainWords(links) {
 // Owns its own fetching: mounting IS the request, which is what makes it drop
 // into a sheet (opened deliberately) as easily as into a card (expanded on
 // demand). `reloadKey` re-fetches the first page — that is the card's Refresh.
-export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange }) {
+// `showAll` is the viewer's "Show all data": false asks for the tidy view,
+// which leaves out rows the catalog flags hide_by_default (EVENTS_GET).
+// `emptyText` replaces the plain "no events" line — the card uses it to say
+// that the tidy view is empty but the log is not.
+export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange, showAll = false, emptyText }) {
     const { settings } = useUser();
     const { fromCid } = useLabel();
     const { t } = useT();
@@ -310,7 +314,7 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange }
     const [loading, setLoading] = useState(false);
     const [loaded,  setLoaded]  = useState(false);
 
-    useEffect(() => { fetchPage(0, true); }, [subjectKey, reloadKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { fetchPage(0, true); }, [subjectKey, reloadKey, showAll]);   // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => { onLoadingChange?.(loading); }, [loading]);         // eslint-disable-line react-hooks/exhaustive-deps
 
     async function fetchPage(offset, replace) {
@@ -318,7 +322,7 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange }
         if (cids.length === 0) { setEvents([]); setTotal(0); setOffset(0); setLoaded(true); return; }
         setLoading(true);
         try {
-            const result = await send(COMMANDS.EVENTS_GET, { cids, limit: 30, offset });
+            const result = await send(COMMANDS.EVENTS_GET, { cids, limit: 30, offset, show_all: showAll });
             setTotal(result.total || 0);
             setOffset(result.next_offset ?? (offset + (result.events?.length || 0)));
             if (replace) {
@@ -344,7 +348,7 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange }
     return (
         <div className="mt-sm">
                         {eventGroups.length === 0 ? (
-                            <div className={styles.emptyEvents}>{t('detail.no_events')}</div>
+                            <div className={styles.emptyEvents}>{emptyText ?? t('detail.no_events')}</div>
                         ) : (
                             <>
                                 {eventGroups.map(([dateLabel, dateEvents]) => (
@@ -484,18 +488,26 @@ export default function EventLogSection({ send, resetKey, cids = [] }) {
     // null = not yet probed. The card renders nothing until the answer is known,
     // so a subject with no events never flashes a card that then disappears.
     const [hasAny,    setHasAny]    = useState(null);
+    // "Show all data". Off every time the card opens, so the default is always
+    // the tidy view — remembered, it would greet a later visit with a noisy log
+    // and no memory of why.
+    const [showAll,   setShowAll]   = useState(false);
 
     // Subject changed → collapse back to the on-demand button and re-probe.
-    useEffect(() => { setExpanded(false); setHasAny(null); }, [resetKey]);
+    useEffect(() => { setExpanded(false); setHasAny(null); setShowAll(false); }, [resetKey]);
 
     // Emptiness probe. Deliberately the SAME command the list uses, with
     // limit 1 — the handler returns the full count alongside, so one cheap
     // round trip answers "is there anything here" without a second query that
     // could drift from the first.
+    //
+    // ⚠ ASKED WITH show_all. A subject whose rows are all hidden by default
+    // would otherwise probe empty and hide the card — and the "Show all data"
+    // switch with it, leaving no way to reach its log.
     useEffect(() => {
         let cancelled = false;
         if (cids.length === 0) { setHasAny(false); return; }
-        send(COMMANDS.EVENTS_GET, { cids, limit: 1, offset: 0 })
+        send(COMMANDS.EVENTS_GET, { cids, limit: 1, offset: 0, show_all: true })
             .then(r => { if (!cancelled) setHasAny((r?.total ?? 0) > 0); })
             // A failed probe must not hide a log that may well have content —
             // show the card and let the expand report the real error.
@@ -537,8 +549,16 @@ export default function EventLogSection({ send, resetKey, cids = [] }) {
 
                 {/* Event list — directly on the card when expanded. */}
                 {expanded && (
+                    <>
+                    <label className="checkbox-row font-sm mt-sm">
+                        <input type="checkbox" checked={showAll}
+                               onChange={e => setShowAll(e.target.checked)} />
+                        {t('detail.events_show_all')}
+                    </label>
                     <EventLogList send={send} cids={cids} reloadKey={reloadKey}
-                                  onLoadingChange={setLoading} />
+                                  onLoadingChange={setLoading} showAll={showAll}
+                                  emptyText={showAll ? undefined : t('detail.no_events_tidy')} />
+                    </>
                 )}
             </div>
         </div>
