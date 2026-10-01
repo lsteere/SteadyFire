@@ -841,18 +841,19 @@ export default function RoutineEditPage({
         // be stale — a pending empty Else whose If goes first must not take
         // whatever step slid into its old position.
         // An If goes with its Else and End, and the steps inside STAY — they
-        // become ordinary steps. An Else can only be deleted once its branch is
-        // empty (the row offers nothing otherwise), so nothing moves silently
-        // from "otherwise" to "always".
+        // become ordinary steps. An Else goes with its WHOLE branch: the line
+        // alone would move "otherwise" steps into the If's branch, silently.
         // A Repeat goes with its End Repeat the same way.
         setEditActions(prev => {
             const index = prev.findIndex(a => a._key === key);
             if (index < 0) return prev;
             const gone = new Set([index]);
+            const Jump = blockStructure(prev).jumps.get(index);
             if (opensBlock(prev[index])) {
-                const Jump = blockStructure(prev).jumps.get(index);
                 if (Jump?.else_at !== undefined) gone.add(Jump.else_at);
                 if (Jump) gone.add(Jump.end_at);
+            } else if (prev[index].action_type === BLOCK.ELSE && Jump) {
+                for (let i = index + 1; i < Jump.end_at; i++) gone.add(i);
             }
             return prev.filter((_, i) => !gone.has(i))
                 .map((a, i) => ({ ...a, execution_order: i + 1 }));

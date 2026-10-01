@@ -12,15 +12,15 @@
 //     Held, the whole block rests open — If, both branches, Else and End —
 //     because that is what a held If does when the routine runs.
 //   • An Else slides on its own. Held, it and its branch rest open, and an If
-//     that answers false runs nothing. It deletes only while its branch is
-//     empty: deleting a full one would move its steps into the If's branch.
+//     that answers false runs nothing. Deleted, it takes its branch with it —
+//     the Else line alone would move those steps into the If's branch.
 //   • A row resting open only because its header is held has no meaning of its
 //     own, so sliding it acts on that header. A step held on its own keeps its
 //     own flag underneath, and stays held when the block resumes.
 //
 // The rows a header carries move with it while it is slid (see useSlideGroups):
 // sliding right, everything it would hold that rests as it does; sliding left
-// or counting down, the marker lines a delete would take.
+// or counting down, every line a delete would take.
 // ============================================================================
 
 import { BLOCK, blockStructure } from '../../../shared/RoutineBlocks.js';
@@ -56,6 +56,7 @@ export function blockSlides(actions) {
             Row.holdBy.push(at);
             if (inElse) Row.holdBy.push(elseAt);
             if (isMarker) Row.deleteBy.push(at);
+            if (inElse) Row.deleteBy.push(elseAt);
 
             if (held)                     Row.target = at;
             else if (r === end)           Row.target = at;
@@ -64,15 +65,12 @@ export function blockSlides(actions) {
             if (r === end) Row.open = held;
             else           Row.open = Row.open || held || (elseHeld && inElse);
         }
-        if (elseAt !== undefined) rows[elseAt].deleteBy.push(elseAt);
     }
 
-    // A left slide deletes what the row acts on. An Else only while empty.
+    // A left slide deletes what the row acts on.
     for (const Row of rows) {
-        const T = actions[Row.target];
-        Row.canDelete = T.action_type === BLOCK.ELSE
-            ? jumps.get(Row.target)?.end_at === Row.target + 1
-            : T.action_type !== BLOCK.END && T.action_type !== BLOCK.END_REPEAT;
+        const type = actions[Row.target].action_type;
+        Row.canDelete = type !== BLOCK.END && type !== BLOCK.END_REPEAT;
     }
     return rows;
 }
