@@ -243,7 +243,6 @@ function modelDisplayName(filePath) {
 function advancedFromConfig(c) {
     return {
         session_token_expiry_days:  String(c?.session?.token_expiry_days ?? 90),
-        user_override_minutes:      String(Math.round((c?.user_override_default_seconds ?? 0) / 60)),
         swipe_cancel_seconds:       String(c?.swipe_cancel_seconds ?? SWIPE_CANCEL_SECONDS_DEFAULT),
         verify_hold_seconds:        String(c?.state_verification_hold_seconds ?? STATE_VERIFY_HOLD_SECONDS_DEFAULT),
         watch_parallel:             (c?.watches?.execution_mode ?? 'parallel') === 'parallel',
@@ -864,8 +863,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 session: {
                     token_expiry_days: Math.max(1, parseInt(d.session_token_expiry_days, 10) || 90),
                 },
-                user_override_default_seconds:
-                    Math.max(0, parseInt(d.user_override_minutes, 10) || 0) * 60,
                 // Floor at 1: 0 would be a swipe that deletes with no way back.
                 swipe_cancel_seconds:
                     Math.max(1, parseInt(d.swipe_cancel_seconds, 10) || SWIPE_CANCEL_SECONDS_DEFAULT),
@@ -910,7 +907,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
             setConfigRef(prev => ({
                 ...prev,
                 session:                       { ...prev.session, ...patch.session },
-                user_override_default_seconds: patch.user_override_default_seconds,
                 swipe_cancel_seconds:          patch.swipe_cancel_seconds,
                 state_verification_hold_seconds: patch.state_verification_hold_seconds,
                 watches:                       { ...prev.watches, ...patch.watches },
@@ -2091,11 +2087,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <FieldInfo labelKey="serverconfig.token_expiry" descKey="serverconfig.help_token_expiry" />
                         <input type="number" min={1} value={advancedDraft.session_token_expiry_days}
                             onChange={e => setAdvancedDraft(p => ({ ...p, session_token_expiry_days: e.target.value }))} />
-                    </div>
-                    <div className="drawer-item drawer-item--stack">
-                        <FieldInfo labelKey="serverconfig.override_default" descKey="serverconfig.help_override_default" />
-                        <input type="number" min={0} value={advancedDraft.user_override_minutes}
-                            onChange={e => setAdvancedDraft(p => ({ ...p, user_override_minutes: e.target.value }))} />
                     </div>
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.swipe_cancel" descKey="serverconfig.help_swipe_cancel" />

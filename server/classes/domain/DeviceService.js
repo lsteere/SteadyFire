@@ -1181,8 +1181,9 @@ export class DeviceService {
     }
 
     /**
-     * Resolve a service's effective override setting (seconds), applying the
-     * global default when the per-service value is NULL.
+     * Resolve a service's override setting (seconds). NULL — never set — is Off:
+     * there is no house-wide default, so a service holds only when someone
+     * chose that for it.
      *   0 → off · OVERRIDE_TOGGLE → toggle latch · > 0 → timer window seconds
      *
      * @param {string} cluster_cid
@@ -1194,35 +1195,30 @@ export class DeviceService {
             `SELECT user_override_seconds FROM service_settings WHERE endpoint_cid = ?`,
             [endpoint_cid]
         );
-        return row?.user_override_seconds ?? this._defaultOverrideSeconds();
-    }
-
-    /** Global override default (seconds), applied when a service has no per-service
-     *  value (the "Use default" selection). Single source for the fallback so the
-     *  runtime resolver and the display predicate can never disagree. */
-    _defaultOverrideSeconds() {
-        return this.app.config?.user_override_default_seconds ?? 0;
-    }
-
-    /** Public accessor for the global override default (seconds), so the service
-     *  POJO can project it and the client's "Use default (…)" label can name the
-     *  resolved value without re-deriving the fallback. */
-    defaultOverrideSeconds() {
-        return this._defaultOverrideSeconds();
+        return row?.user_override_seconds ?? 0;
     }
 
     /**
-     * Does a per-service override value engage a hold — i.e. is it indicator-worthy?
-     * Resolves "Use default" (null) against the global default, matching
-     * _resolveOverrideSeconds. Every non-Off mode engages a hold (the toggle latch
-     * and every timed window); only 0/Off does not. The client gates the hold-
-     * indicator row on this so "Use default" tracks the actual default.
+     * Would a manual change to this service engage a hold? True only when all
+     * three hold: it is an on/off service, its TYPE is overridable, and its mode
+     * is anything but Off (NULL, never set, is Off — as in _resolveOverrideSeconds).
      *
+     * ★ THE SERVICE, NOT JUST THE VALUE. This used to look at the mode alone, so
+     * with the (since removed) house-wide default on it answered true for a
+     * speaker or a sensor that can never hold. Its only consumer then was a row inside a card that had
+     * already gated on type, so nothing showed it; once the device page drew a
+     * hold icon from it, the loose answer would have put the icon on everything.
+     * Same two gates handleUserOnOffChange arms behind, so the projection and the
+     * runtime cannot disagree.
+     *
+     * @param {string}      endpoint_cid
      * @param {number|null} user_override_seconds  the raw per-service setting
      * @returns {boolean}
      */
-    overrideEngagesHold(user_override_seconds) {
-        return (user_override_seconds ?? this._defaultOverrideSeconds()) !== 0;
+    overrideEngagesHold(endpoint_cid, user_override_seconds) {
+        if (!this.getOnOffClusterCid(endpoint_cid)) return false;
+        if (!this.isOverridableService(endpoint_cid)) return false;
+        return (user_override_seconds ?? 0) !== 0;
     }
 
     /**
@@ -1322,6 +1318,13 @@ export class DeviceService {
             if (state !== held.held_state) await this.releaseHold(cluster_cid, 'user');
             return;
         }
+
+        // A type that cannot be overridden never arms. Suppression already
+        // refuses it (_isSuppressedByOverride), so a hold armed here would sit
+        // on Active Timers and light its indicator while suppressing nothing.
+        // Below the release above on purpose: a latch stranded by a type flip
+        // must still let go when the user flips it back.
+        if (!this.isOverridableService(cluster_cid)) return;
 
         // Nothing autonomous can fight the user on this service — no routine,
         // group, or watch targets it — so there is nothing to suppress. Skip

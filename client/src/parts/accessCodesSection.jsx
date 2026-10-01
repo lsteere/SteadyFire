@@ -167,7 +167,9 @@ export default function AccessCodesSection({ cluster_cid, send }) {
         ? t('accesscodes.summary',  { used: codes.length, capacity })
         : t('accesscodes.capacity', { capacity });
 
-    return (<>
+    // Its own spacing, so an unsupported service leaves no gap: the page used to
+    // wrap this in a mt-md div that stayed behind when the section returned null.
+    return (<div className="w-full mt-md">
         <CollapseCard
             title={t('accesscodes.title')}
             summary={summary}
@@ -300,5 +302,5 @@ export default function AccessCodesSection({ cluster_cid, send }) {
             onConfirm={async () => { await removeCode(pending); setPending(null); }}
             onCancel={() => setPending(null)}
         />
-    </>);
+    </div>);
 }

@@ -396,7 +396,7 @@ export function deviceHandlers(app) {
             }
             // user_override_seconds is a per-service (service_settings) setting:
             // how routine/watch/mode control of that on/off service is suppressed
-            // after the user sets it by hand. NULL = use global default, 0 = disabled,
+            // after the user sets it by hand. NULL (never set) and 0 = off,
             // -1 = toggle (indefinite latch), > 0 = timer window length. Requires endpoint_cid.
             if (params.user_override_seconds !== undefined) {
                 const endpoint_cid = requireEndpoint(params, 'user_override_seconds');
@@ -410,8 +410,8 @@ export function deviceHandlers(app) {
                     user_override_seconds: secs,
                     // Ride the resolved projection along (same value buildServicePojo
                     // computes) so the client can gate the hold-indicator row on the
-                    // new mode immediately, without re-deriving the global default.
-                    override_engages_hold: app.DeviceService.overrideEngagesHold(secs),
+                    // new mode immediately, without re-deriving the type gates.
+                    override_engages_hold: app.DeviceService.overrideEngagesHold(endpoint_cid, secs),
                 });
             }
             // override_indicator_cid is the on/off service (or group) switched on

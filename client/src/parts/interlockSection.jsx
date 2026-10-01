@@ -8,10 +8,9 @@
 // the rules that REFUSE. Never lock a door that is not closed; never open the
 // valve while the leak sensor is wet.
 //
-// ★ ROWS, NOT A CARD, and it sits directly under the User Override rows — see
-// [[overrideSection]] for why both left the behaviors lens. They stay adjacent
-// because both are arbiters rather than participants, but they are not the same
-// kind of thing and the card must not suggest they are:
+// ★ ROWS, NOT A CARD. User Override used to sit directly above these; it is a
+// card on the service's behaviors page now (see [[overrideSection]]). Both are
+// arbiters rather than participants, but they are not the same kind of thing:
 //
 //   • an override says DON'T FIGHT THE USER — it suppresses watches, routines
 //     and modes, and deliberately exempts the person standing there.

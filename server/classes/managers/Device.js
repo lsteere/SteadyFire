@@ -929,13 +929,12 @@ export class Device {
 
         const override = {
             user_override_seconds:   s.user_override_seconds ?? null,
-            // Resolved server-side (null → global default) so the client can gate the
-            // hold-indicator row without re-deriving the default: true for the toggle
-            // latch and every timed window, false only for Off.
-            override_engages_hold:   this.App.DeviceService.overrideEngagesHold(s.user_override_seconds ?? null),
-            // The resolved global default (seconds), so the client can name it in
-            // the "Use default (…)" row/option without knowing server config.
-            override_default_seconds: this.App.DeviceService.defaultOverrideSeconds(),
+            // Resolved server-side (null is Off, and gated on the service being
+            // on/off and of an overridable type) so the client can draw the hold
+            // icon and gate the hold-indicator row without re-deriving any of it:
+            // true for the toggle latch and every timed window on a service that
+            // can hold, false otherwise.
+            override_engages_hold:   this.App.DeviceService.overrideEngagesHold(s.endpoint_cid, s.user_override_seconds ?? null),
             override_indicator_cid:  s.override_indicator_cid ?? null,
             override_indicator_type: s.override_indicator_type ?? 'cluster',
             level_curve_cid,

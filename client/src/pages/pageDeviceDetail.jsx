@@ -27,7 +27,6 @@ import BottomSheet, { ADD_LOCATION, locationOptions }  from '../parts/bottomShee
 import EventLogSection                 from '../parts/eventLogSection.jsx';
 import BehaviorsSection                 from '../parts/behaviorsSection.jsx';
 import AccessCodesSection              from '../parts/accessCodesSection.jsx';
-import OverrideSection                 from '../parts/overrideSection.jsx';
 import InterlockSection                from '../parts/interlockSection.jsx';
 import GroupMembershipPicker             from '../parts/groupMembershipPicker.jsx';
 import KitMembershipPicker               from '../parts/kitMembershipPicker.jsx';
@@ -53,9 +52,9 @@ import ActiveTimerCard, { buildHoldCountdowns, formatCountdown } from '../parts/
 import OfflineLabel                 from '../parts/offlineLabel.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
 
-// (User Override and Safety Interlocks are rows of the Service Settings card
-// below — per-service settings beside state verification. They were cards on the
-// behaviors page; see _overrideSection.jsx for why they came back.)
+// (Safety Interlocks are rows of the Service Settings card below. User Override
+// is a card on the service's behaviors page — see _overrideSection.jsx; its live
+// hold stays here, on the Active Timers card.)
 
 // ---- Helpers ----------------------------------------------------------------
 
@@ -162,7 +161,6 @@ export default function ServiceDetailPage({
     showToast,
 }) {
     const { user, settings } = useUser();
-    const offersOverride  = useFeature('user_override');
     const offersInterlock = useFeature('interlocks');
     const { t } = useT();
     const { forDevice } = useSeverity();
@@ -316,6 +314,17 @@ export default function ServiceDetailPage({
         });
     }
     useSubscribeClusterState(patchClusterState);
+
+    // Re-read on RETURN. Settings of this device are edited on pages pushed above
+    // it — the service's behaviors page sets its override and its curve — and
+    // this page holds its own copy, so without this the Behaviors card's hand and
+    // curve pills kept what they said before the visit. Coming back is the one
+    // moment that copy can be stale; the first activation is the initial load.
+    const wasActiveRef = useRef(active);
+    useEffect(() => {
+        if (active && wasActiveRef.current === false) reloadDevice();
+        wasActiveRef.current = active;
+    }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Reactively refresh on TIMER_UPDATED / TIMER_FIRED / TIMER_CANCELLED so
     // watch countdowns and adhoc timer state stay live without a manual reload.
@@ -992,6 +1001,69 @@ export default function ServiceDetailPage({
                 />
                 </>)}
 
+                {/* Service strip — WHICH SERVICE everything below it is
+                    showing, and the only place a service is named.
+                    A label, a horizontal highlight-the-current tab bar that
+                    re-scopes the page in place (setActiveEp) rather than pushing
+                    a page (so touring services never grows the nav stack), and a
+                    rename button.
+
+                    ★ ABOVE THE HERO. Everything below this line is the selected
+                    service; everything above it (name, badges, location) is the
+                    device. The strip used to sit under the action row, so it
+                    picked a service from BELOW the controls it re-scoped.
+
+                    ★ ALWAYS RENDERED, one service or six. It used to appear only
+                    at two or more, which made a device's one service the one
+                    thing on this page with nowhere to be seen or named — the
+                    hero was the device, and the service it was scoped to went
+                    unmentioned. The label is all that changes: "Service:" for
+                    one, "Services:" when there are others to switch between.
+
+                    ⚠ THE KEY IS STILL detail.siblings_label. "Siblings" was the
+                    word on screen and it was the wrong register — the user has
+                    services, the code has siblings, exactly the split the
+                    Naming Conventions table draws for Node/Device. The key,
+                    .siblingRow and serviceTabs are developer-facing and stay;
+                    only the sentence the user reads changed.
+
+                    The rename button sits OUTSIDE .siblingTabs deliberately —
+                    that div is the horizontal scroller, and anything inside it
+                    scrolls out of reach. It always acts on the ACTIVE tab, and
+                    the sheet it opens is titled with that service's name, since
+                    a button pinned at the right edge is otherwise ambiguous
+                    about which of six tabs it edits. */}
+                {serviceTabs.length > 0 && (
+                    <div className={styles.siblingRow}>
+                        <span className={styles.siblingLabel}>
+                            {t(serviceTabs.length > 1 ? 'detail.siblings_label' : 'detail.service_label')}
+                        </span>
+                        <div className={styles.siblingTabs} role="tablist">
+                            {serviceTabs.map(svc => (
+                                <button
+                                    key={svc.endpoint_cid}
+                                    role="tab"
+                                    aria-selected={svc.endpoint_cid === activeEp}
+                                    className={`tab ${svc.endpoint_cid === activeEp ? 'tab-active' : ''}`}
+                                    onClick={() => setActiveEp(svc.endpoint_cid)}
+                                >
+                                    <span className="tab-name">{serviceLabel(svc)}</span>
+                                </button>
+                            ))}
+                        </div>
+                        {targetService && canRun(user, COMMANDS.ENDPOINT_RENAME) && (
+                            <button
+                                className="btn btn-icon shrink-0"
+                                title={t('detail.rename_service')}
+                                aria-label={t('detail.rename_service')}
+                                onClick={openServiceNameSheet}
+                            >
+                                <EditIcon />
+                            </button>
+                        )}
+                    </div>
+                )}
+
                 {/* Hero — the single scoped service. */}
                 {serviceRows.length > 0 && (
                     <div className={styles.servicesSection}>
@@ -1090,19 +1162,19 @@ export default function ServiceDetailPage({
                                         id on one protocol and cost the service its
                                         image picker (canPickServiceImage).
 
-                                        mt-md rather than the column's own gap:
+                                        mt-md (the section's own, so a service with
+                                        no codes leaves no gap) rather than the
+                                        column's own gap:
                                         .serviceColumn stacks at space-xs, which is
                                         right for a caption under a timestamp and
                                         far too tight between the buttons and a
                                         card. The mode picker and the sliders below
                                         take the same space-md for the same reason. */}
                                     {!isGroup && canRun(user, COMMANDS.CREDENTIAL_LIST) && (
-                                        <div className="w-full mt-md">
-                                            <AccessCodesSection
-                                                cluster_cid={primaryAttr?.cluster_cid ?? null}
-                                                send={send}
-                                            />
-                                        </div>
+                                        <AccessCodesSection
+                                            cluster_cid={primaryAttr?.cluster_cid ?? null}
+                                            send={send}
+                                        />
                                     )}
 
                                     {/* The modes this service can be put into —
@@ -1343,64 +1415,6 @@ export default function ServiceDetailPage({
                     />
                 )}
 
-                {/* Service strip — WHICH SERVICE the scoped sections above and
-                    below are showing, and the only place a service is named.
-                    A label, a horizontal highlight-the-current tab bar that
-                    re-scopes the page in place (setActiveEp) rather than pushing
-                    a page (so touring services never grows the nav stack), and a
-                    rename button.
-
-                    ★ ALWAYS RENDERED, one service or six. It used to appear only
-                    at two or more, which made a device's one service the one
-                    thing on this page with nowhere to be seen or named — the
-                    hero was the device, and the service it was scoped to went
-                    unmentioned. The label is all that changes: "Service:" for
-                    one, "Services:" when there are others to switch between.
-
-                    ⚠ THE KEY IS STILL detail.siblings_label. "Siblings" was the
-                    word on screen and it was the wrong register — the user has
-                    services, the code has siblings, exactly the split the
-                    Naming Conventions table draws for Node/Device. The key,
-                    .siblingRow and serviceTabs are developer-facing and stay;
-                    only the sentence the user reads changed.
-
-                    The rename button sits OUTSIDE .siblingTabs deliberately —
-                    that div is the horizontal scroller, and anything inside it
-                    scrolls out of reach. It always acts on the ACTIVE tab, and
-                    the sheet it opens is titled with that service's name, since
-                    a button pinned at the right edge is otherwise ambiguous
-                    about which of six tabs it edits. */}
-                {serviceTabs.length > 0 && (
-                    <div className={styles.siblingRow}>
-                        <span className={styles.siblingLabel}>
-                            {t(serviceTabs.length > 1 ? 'detail.siblings_label' : 'detail.service_label')}
-                        </span>
-                        <div className={styles.siblingTabs} role="tablist">
-                            {serviceTabs.map(svc => (
-                                <button
-                                    key={svc.endpoint_cid}
-                                    role="tab"
-                                    aria-selected={svc.endpoint_cid === activeEp}
-                                    className={`tab ${svc.endpoint_cid === activeEp ? 'tab-active' : ''}`}
-                                    onClick={() => setActiveEp(svc.endpoint_cid)}
-                                >
-                                    <span className="tab-name">{serviceLabel(svc)}</span>
-                                </button>
-                            ))}
-                        </div>
-                        {targetService && canRun(user, COMMANDS.ENDPOINT_RENAME) && (
-                            <button
-                                className="btn btn-icon shrink-0"
-                                title={t('detail.rename_service')}
-                                aria-label={t('detail.rename_service')}
-                                onClick={openServiceNameSheet}
-                            >
-                                <EditIcon />
-                            </button>
-                        )}
-                    </div>
-                )}
-
                 {/* The service's name, in the one control that draws an
                     auto-namable field. Reused, not redrawn: the Auto toggle, the
                     read-only-while-auto rule and the "the server owns this"
@@ -1454,12 +1468,13 @@ export default function ServiceDetailPage({
                     />
                 )}
                 {/* Service Settings — every standing rule about this service, in
-                    the order they take effect: who wins when a person acts by hand
-                    (override), what refuses everyone alike (interlocks), what we
-                    verify after commanding it, how we respond when it goes quiet,
+                    the order they take effect: what refuses everyone alike
+                    (interlocks), what we verify after commanding it, how we respond when it goes quiet,
                     and what it looks like. House policy per offline tier is set in
                     Server Config; this picks the tier. Not shown for groups (no
-                    node, so no offline tier).
+                    node, so no offline tier). User Override is a card on the
+                    service's behaviors page now; its live hold stays on Active
+                    Timers above.
 
                     ⚠ TWO GATES, AND THE CARD OPENS ON EITHER. Interlocks are
                     authorized by INTERLOCK_SET, everything else by DEVICE_UPDATE —
@@ -1491,8 +1506,6 @@ export default function ServiceDetailPage({
                             help={
                                 <HelpButton title={t('help.settings.title')}>
                                     <HelpBody lead={t('help.settings.lead')}>
-                                        {offersOverride && <HelpItem term={t('detail.user_override')}       desc={t('help.settings.override')} />}
-                                        {offersOverride && <HelpItem term={t('detail.hold_indicator')}     desc={t('help.settings.indicator')} />}
                                         {offersInterlock && <HelpItem term={t('behaviors.interlocks')}      desc={t('help.interlock.lead')} />}
                                         <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
                                         <HelpItem term={t('detail.when_offline')}       desc={t('help.settings.offline')} />
@@ -1501,41 +1514,17 @@ export default function ServiceDetailPage({
                                 </HelpButton>
                             }
                         >
-                            {/* User Override — who wins when a person acts by
-                                hand. First because it is the only row here that
-                                can be LIVE: an engaged hold shows at the top of
-                                the card with the Release that ends it. The
-                                section decides for itself whether it applies at
-                                all (an on/off service, an overridable type, or a
-                                hold to clear) and carries its own gates. */}
-                            <OverrideSection
-                                service={targetService}
-                                device_cid={device.device_cid}
-                                devices={devices}
-                                send={send}
-                                timers={timerList}
-                                manualHolds={manualHolds}
-                                onTimersChange={refreshTimers}
-                                onSaved={reloadDevice}
-                            />
-
-                            {/* Safety Interlocks — the stronger arbiter, straight
-                                after the weaker one. An override suppresses the
-                                watches and routines but steps aside for the person
-                                standing there; an interlock refuses everyone alike,
-                                a card tap included. Own gate (INTERLOCK_SET), and
-                                it renders nothing when there is neither a rule to
-                                show nor the right to add one. */}
+                            {/* Safety Interlocks — an interlock refuses everyone
+                                alike, a card tap included. Own gate
+                                (INTERLOCK_SET), and it renders nothing when there
+                                is neither a rule to show nor the right to add one. */}
                             {targetService && (
-                                <>
-                                <div className="drawer-divider" />
                                 <InterlockSection
                                     service={targetService}
                                     devices={devices}
                                     send={send}
                                     active={active}
                                 />
-                                </>
                             )}
 
                             {/* Everything below is DEVICE_UPDATE's — the card may

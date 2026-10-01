@@ -85,14 +85,13 @@
 //     on capability probes, and hiding a live relationship behind one would just
 //     rebuild the invisibility this fixes, one layer up.
 //
-// ⚠ THE ARBITERS ARE NOT HERE ANY MORE. User Override and Safety Interlocks were
-// cards above both lenses, on the argument that they suppress the very watches,
-// routines and modes listed below. They were also the only two objects HOMED on
-// a page whose whole contract is that it homes nothing — every other row is a
-// name linking to an editor elsewhere. They are per-service settings, so they
-// moved to the Service Settings card on the device page, beside state
-// verification, and this page went back to being purely a reverse index. A live
-// hold still surfaces on the device page's Active Timers card, with its release.
+// ★ USER OVERRIDE LEADS THE PAGE. It suppresses the very watches, routines and
+// modes the Controls lens lists, and it is a setting of THIS service — and
+// every row below the device page's service tabs must be about that one
+// service. So it is the one card here that edits rather than links. It moved to
+// the device page's settings card once (cb05966, "this page homes nothing") and
+// came back by decision; Safety Interlocks are still on that card. Settings
+// only: the live hold stays on the device page's Active Timers card.
 //
 // A lens is shown only when the subject is CAPABLE of it (decision #12): the
 // Watches lens needs watchable attributes; the Controls lens needs
@@ -117,6 +116,7 @@ import Page          from '../parts/page.jsx';
 import CollapseCard  from '../parts/collapseCard.jsx';
 import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
 import CurvePicker   from '../parts/curvePicker.jsx';
+import OverrideSection from '../parts/overrideSection.jsx';
 import { AddIcon, EyeIcon, ScheduleDoIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, usedByIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
@@ -680,6 +680,20 @@ export default function ServiceBehaviorsPage({
                 <div className="grid-section-header">
                     <span className="font-lg">{subjectQualified}</span>
                 </div>
+
+                {/* User Override — first, above the controls it suppresses. Read
+                    from liveService so a saved change shows without a reopen;
+                    the card decides for itself whether it applies (an on/off,
+                    overridable service, the feature, DEVICE_UPDATE). No group:
+                    an override belongs to one service. */}
+                {!isGroup && ownerDevice && liveService && (
+                    <OverrideSection
+                        service={liveService}
+                        device_cid={ownerDevice.device_cid}
+                        devices={devices}
+                        send={send}
+                    />
+                )}
 
                 {/* "Control this" — invoker-rooted hierarchy, grouped by kind.
                     Each row links to the shared object's editor (affects all

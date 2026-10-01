@@ -494,7 +494,11 @@ export default function EventLogSection({ send, resetKey, cids = [] }) {
     const [showAll,   setShowAll]   = useState(false);
 
     // Subject changed → collapse back to the on-demand button and re-probe.
-    useEffect(() => { setExpanded(false); setHasAny(null); setShowAll(false); }, [resetKey]);
+    // ⚠ hasAny is NOT reset to null here. Switching service tabs changes the
+    // subject, and blanking the card until the probe answered unmounted it and
+    // remounted it a round trip later — every card below it jumped up and back
+    // down on each tab tap. The previous answer stands until the new one lands.
+    useEffect(() => { setExpanded(false); setShowAll(false); }, [resetKey]);
 
     // Emptiness probe. Deliberately the SAME command the list uses, with
     // limit 1 — the handler returns the full count alongside, so one cheap
