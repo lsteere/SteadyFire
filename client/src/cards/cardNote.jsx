@@ -14,9 +14,9 @@
 // gathered from every list rather than from one.
 // ============================================================================
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useLongPress }     from '../hooks/useLongPress.js';
-import { useSwipeRow, swipeStyle } from '../hooks/useSwipeRow.js';
+import { useSwipeRow, useSlideGroups, followOf } from '../hooks/useSwipeRow.js';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { cardActivate }     from '../utils/helpers.js';
 import { useT }             from '../context/I18nContext.jsx';
@@ -77,24 +77,16 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
         onBlockedRight: onArchive ? null : onBlockedArchive,
         undo: true,
         holdMs: 0,
+        onSlide,
+        follow,
     });
     const taRef = useRef(null);
 
     // ── Batch slide ──────────────────────────────────────────────────────────
     // A slide on a completed row acts on every completed row, so they must MOVE
-    // together too — a batch that commits as one block but moves one row reads
-    // as a single-row action. The dragged row publishes its live offset through
-    // onSlide; `follow` is another row's published offset, which this row wears
-    // instead of its own (it has none — nobody is touching it).
-    useEffect(() => {
-        onSlide?.(item.item_id, swipe.dx, swipe.dragging);
-    }, [swipe.dx, swipe.dragging]);   // eslint-disable-line react-hooks/exhaustive-deps
-    // A leader that disappears mid-drag (a sync dropped it) would otherwise leave
-    // its companions parked off to one side; release them on the way out.
-    useEffect(() => () => onSlide?.(item.item_id, 0, false), []);   // eslint-disable-line react-hooks/exhaustive-deps
-    const rowStyle   = follow ? swipeStyle(follow.dx, follow.dragging) : swipe.style;
-    const shownDx    = follow ? follow.dx       : swipe.dx;
-    const shownDrag  = follow ? follow.dragging : swipe.swiping;
+    // together too — and every one of them wears the countdown. The touched row
+    // reports through onSlide; `follow` is that report, worn by the rest (see
+    // useSlideGroups in useSwipeRow.js).
 
     // contentEditable is uncontrolled: the browser owns the typed text nodes so
     // the text can flow around the floated icons (a textarea can't wrap around a
@@ -119,11 +111,11 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
     return (
         <div className={styles.todoRowWrap} {...{ [`data-${dataAttr}`]: index }} style={dnd.getRowStyle(index)}>
             {swipe.pending && <UndoOverlay dir={swipe.pending} durationMs={swipe.undoMs} onCancel={swipe.cancel} />}
-            {shownDrag && shownDx < 0 && <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>}
-            {shownDrag && shownDx > 0 && onArchive && <div className="swipe-action-bg swipe-action-bg--archive"><ArchiveIcon /></div>}
+            {swipe.swiping && swipe.dx < 0 && <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>}
+            {swipe.swiping && swipe.dx > 0 && onArchive && <div className="swipe-action-bg swipe-action-bg--archive"><ArchiveIcon /></div>}
             <div
                 className={styles.todoRow}
-                style={rowStyle}
+                style={swipe.style}
                 // Stop the gesture bubbling to the card's own swipe-to-delete.
                 onPointerDown={e => { e.stopPropagation(); swipe.onPointerDown(e); }}
                 onPointerMove={swipe.onPointerMove}
@@ -258,17 +250,8 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     // Sliding an unfinished row still acts on that row alone.
     const doneItemIds  = todoItems.filter(it => it.done).map(it => it.item_id);
     const slideTargets = item => item.done ? doneItemIds : [item.item_id];
-    // Whichever completed row is being dragged publishes its offset here; the
-    // other completed rows read it and travel with it. Only one row can own a
-    // gesture, so a second row's report is ignored until the first rests.
-    const [groupSlide, setGroupSlide] = useState(null);   // { id, dx, dragging } | null
-    const publishSlide = useCallback((item_id, dx, dragging) => setGroupSlide(prev => {
-        if (!dx && !dragging) return prev && prev.id === item_id ? null : prev;
-        if (prev && prev.id !== item_id) return prev;
-        return prev && prev.dx === dx && prev.dragging === dragging
-            ? prev
-            : { id: item_id, dx, dragging };
-    }), []);
+    // Whichever completed row is being slid leads; the others travel with it.
+    const { groups: slideGroups, report: reportSlide } = useSlideGroups();
     const swipe = useSwipeRow(canDelete ? onDelete : null, {
         onSwipeRight: canArchive ? onArchive : null,
         onBlockedLeft: blockedDelete ? onBlockedDelete : null,
@@ -436,8 +419,8 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                                 onFlag={() => onItemFlag(item.item_id)}
                                 onStar={() => onItemStar(item.item_id)}
                                 onMove={() => onMoveItem(item)}
-                                onSlide={item.done ? publishSlide : null}
-                                follow={item.done && groupSlide && groupSlide.id !== item.item_id ? groupSlide : null}
+                                onSlide={item.done ? st => reportSlide('done', item.item_id, st) : null}
+                                follow={item.done ? followOf(slideGroups.done, item.item_id) : null}
                                 focusId={focusId}
                                 clearFocus={clearFocus}
                             />

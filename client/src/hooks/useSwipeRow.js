@@ -81,6 +81,15 @@
 // never sees one that landed on the header. No stopPropagation, no capture
 // fight, no _CONTROL_SELECTOR surgery — the two gestures are reading disjoint
 // regions of the same card.
+//
+// Rows that slide AS ONE (`onSlide` / `follow`, with useSlideGroups below). A
+// slide can act on more rows than the one touched — every completed to-do item,
+// a routine's If with its Else and End — and a batch that commits as one but
+// moves one row reads as a single-row action. The touched row reports its live
+// state through `onSlide`; a row handed that state as `follow` WEARS it: the
+// leader's offset while it drags, and the leader's countdown (with the leader's
+// Cancel) while it waits. The follower's own gesture is untouched — whichever
+// row the finger lands on leads.
 
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { flushSync } from 'react-dom';
@@ -146,6 +155,31 @@ export function swipeStyle(dx, dragging) {
     };
 }
 
+// The live slide of every group of rows that move as one, keyed by group. An
+// entry exists only while its leader is dragging or counting down; `id` is the
+// leader, and a second row's report is ignored until the first rests — only one
+// row can own a gesture.
+export function useSlideGroups() {
+    const [groups, setGroups] = useState({});
+    const report = useCallback((group, id, s) => setGroups(prev => {
+        const cur = prev[group];
+        if (!s.dragging && !s.pending) {
+            if (!cur || cur.id !== id) return prev;
+            const { [group]: _gone, ...rest } = prev;
+            return rest;
+        }
+        if (cur && cur.id !== id) return prev;
+        if (cur && cur.dx === s.dx && cur.dragging === s.dragging && cur.pending === s.pending) return prev;
+        return { ...prev, [group]: { id, ...s } };
+    }), []);
+    return { groups, report };
+}
+
+// A group's entry as row `id` should follow it — never its own report.
+export function followOf(entry, id) {
+    return entry && entry.id !== id ? entry : null;
+}
+
 export function useSwipeRow(
     onDismiss,
     {
@@ -161,6 +195,8 @@ export function useSwipeRow(
         onBlockedClose = null,
         holdMs = 350,
         handleSelector = null,
+        onSlide = null,
+        follow = null,
     } = {},
 ) {
     const { settings } = useUser() ?? {};
@@ -255,6 +291,16 @@ export function useSwipeRow(
         if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
         commitNowRef.current?.();
     }, []);
+
+    // Report this row's live slide to the rows that move with it. Through a ref,
+    // so a caller may pass a fresh closure every render.
+    const onSlideRef = useRef(onSlide);
+    onSlideRef.current = onSlide;
+    useEffect(() => {
+        onSlideRef.current?.({ dx, dragging, pending, undoMs, cancel });
+    }, [dx, dragging, pending]);   // eslint-disable-line react-hooks/exhaustive-deps
+    // A leader that disappears mid-slide must release its followers.
+    useEffect(() => () => onSlideRef.current?.({ dx: 0, dragging: false, pending: null }), []);
 
     const onPointerDown = useCallback((e) => {
         // A SECOND finger is not this gesture's. It lands with isPrimary false,
@@ -463,17 +509,22 @@ export function useSwipeRow(
         commit(dir);
     }, [commit, onDismiss, onSwipeRight, onOpen, onClose, onBlockedClose, onBlockedLeft, onBlockedRight, allowLeft, allowRight, threshold, detent, restOpenPx, disarm, restAt]);
 
-    const style = swipeStyle(dx, dragging);
+    // What the row SHOWS: the leader's slide while it drags, the leader's
+    // countdown while it waits, otherwise its own.
+    const led     = follow?.dragging ? follow : null;
+    const waiting = !pending && follow?.pending ? follow : null;
+    const shownDx       = led ? led.dx : dx;
+    const shownDragging = led ? true   : dragging;
 
     return {
-        style,
-        swiping: dragging,        // true only while a horizontal drag is in progress
-        dragging,
+        style:   swipeStyle(shownDx, shownDragging),
+        swiping: shownDragging,   // true only while a horizontal drag is in progress
+        dragging: shownDragging,
         armed,                    // hold landed — the row is live and will slide
-        dx,                       // total translate (px); sign tells direction (− left, + right)
-        pending,                  // null | 'left' | 'right' | 'open' | 'close' while awaiting undo
-        undoMs,                   // the cancel window in ms (for rendering a countdown)
-        cancel,                   // abort a pending swipe
+        dx:      shownDx,         // total translate (px); sign tells direction (− left, + right)
+        pending: waiting ? waiting.pending : pending,   // null | 'left' | 'right' | 'open' | 'close' while awaiting undo
+        undoMs:  waiting ? waiting.undoMs  : undoMs,    // the cancel window in ms (for rendering a countdown)
+        cancel:  waiting ? waiting.cancel  : cancel,    // abort a pending swipe
         reset,                    // snap back to rest and drop any in-flight gesture
         wasSwipe: () => swipedRef.current,   // "the click you just got was a swipe ending"
         onPointerDown,

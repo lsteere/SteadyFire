@@ -232,9 +232,9 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
          a.target_cid ?? null, a.command ?? null, a.params ?? null,
          a.delay_ms ?? null,
          a.target_routine_cid ?? null, a.on_error ?? 'continue',
-         // Only an If or a Repeat can be held — holding one holds its block.
-         // An Else or End on its own has nothing to hold.
-         (marker && !opensBlock(a)) ? 1 : enabledFlag(a.enabled),
+         // An If or a Repeat held holds its block; an Else held holds its
+         // branch. An End on its own has nothing to hold.
+         (marker && !opensBlock(a) && a.action_type !== BLOCK.ELSE) ? 1 : enabledFlag(a.enabled),
          // A marker or a Stop with error cannot "not wait": it decides which
          // steps run next.
          (!steersFlow(a) && a.is_parallel) ? 1 : 0,

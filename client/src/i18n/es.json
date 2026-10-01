@@ -700,8 +700,6 @@
   "routineedit.run_by_title": "Disparado por",
   "routineedit.run_by_none": "— Ninguno — solo se ejecuta al iniciarse directamente",
   "routineedit.discard_body": "Se perderán los cambios sin guardar de esta rutina.",
-  "routineedit.delete_step": "¿Eliminar paso n.º {num} — {label}?",
-  "routineedit.action_fallback": "Acción",
   "routineedit.delete": "Eliminar rutina",
   "routineedit.delete_title": "¿Eliminar rutina?",
   "routineedit.action_singular": "Acción",

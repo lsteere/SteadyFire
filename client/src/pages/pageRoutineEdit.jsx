@@ -50,6 +50,8 @@ import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import DisabledBanner  from '../parts/disabledBanner.jsx';
 import ReasonLine     from '../parts/reasonLine.jsx';
 import SwipeRow from '../parts/swipeRow.jsx';
+import { useSlideGroups } from '../hooks/useSwipeRow.js';
+import { blockSlides, blockFollow } from '../utils/blockSlides.js';
 import { AskableArg } from '../parts/argInput.jsx';
 import AskMark from '../parts/askMark.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
@@ -495,7 +497,6 @@ export default function RoutineEditPage({
     // ── Action form state ────────────────────────────────────────────────────
     const [actionForm,           setActionForm]           = useState(null);
     const [closingActionIndex,   setClosingActionIndex]   = useState(null);
-    const [pendingDeleteIdx,     setPendingDeleteIdx]     = useState(null);
     const [actionTypeSheetOpen,  setActionTypeSheetOpen]  = useState(false);
     const [deviceSheetOpen,      setDeviceSheetOpen]      = useState(false);
     const [actionSheetOpen,      setActionSheetOpen]      = useState(false);
@@ -562,6 +563,9 @@ export default function RoutineEditPage({
             ? commandLabel(action.action_name, t, pickedTypeName)
             : formatPascalCase(action.action_name);
     }
+
+    // Block lines slide as one — see blockSlides.js.
+    const { groups: slideGroups, report: reportSlide } = useSlideGroups();
 
     // ── Drag reorder ─────────────────────────────────────────────────────────
     const { onPointerDown: onActionDragDown, onPointerMove: onActionDragMove, onPointerUp: onActionDragUp, onPointerCancel: onActionDragCancel, getRowStyle: getActionRowStyle } = useDragReorder(
@@ -831,22 +835,28 @@ export default function RoutineEditPage({
 
     // ── Delete action ─────────────────────────────────────────────────────────
 
-    function deleteAction(index) {
+    function deleteAction(key) {
+        // By KEY and against the latest list: the swipe commits from a timer
+        // after the cancel window, when indexes (and this render's list) may
+        // be stale — a pending empty Else whose If goes first must not take
+        // whatever step slid into its old position.
         // An If goes with its Else and End, and the steps inside STAY — they
         // become ordinary steps. An Else can only be deleted once its branch is
         // empty (the row offers nothing otherwise), so nothing moves silently
         // from "otherwise" to "always".
         // A Repeat goes with its End Repeat the same way.
-        const gone = new Set([index]);
-        if (opensBlock(editActions[index])) {
-            const Jump = blockStructure(editActions).jumps.get(index);
-            if (Jump?.else_at !== undefined) gone.add(Jump.else_at);
-            if (Jump) gone.add(Jump.end_at);
-        }
-        const remaining = editActions.filter((_, i) => !gone.has(i))
-            .map((a, i) => ({ ...a, execution_order: i + 1 }));
-        setEditActions(remaining);
-        setPendingDeleteIdx(null);
+        setEditActions(prev => {
+            const index = prev.findIndex(a => a._key === key);
+            if (index < 0) return prev;
+            const gone = new Set([index]);
+            if (opensBlock(prev[index])) {
+                const Jump = blockStructure(prev).jumps.get(index);
+                if (Jump?.else_at !== undefined) gone.add(Jump.else_at);
+                if (Jump) gone.add(Jump.end_at);
+            }
+            return prev.filter((_, i) => !gone.has(i))
+                .map((a, i) => ({ ...a, execution_order: i + 1 }));
+        });
     }
 
     // Hold (disable) / resume (enable) an action — buffered like every other
@@ -2393,6 +2403,7 @@ export default function RoutineEditPage({
     // list cannot run — why, in the same words the server refuses a save with.
     const indented      = insideBlock(editActions);
     const blockJumps    = blockStructure(editActions).jumps;
+    const slides        = blockSlides(editActions);
     // The block a step inserted at `at` lands in: the nearest opener above it,
     // unless its End comes first.
     function blockOpenBefore(at) {
@@ -2560,14 +2571,13 @@ export default function RoutineEditPage({
                                     const showForm   = isEditing || isClosingA;
 
                                     // An Else or End is structure, not a step:
-                                    // no form, no hold. An End goes with its If;
-                                    // an Else may go once nothing sits under it.
+                                    // no form. How every row slides — what it
+                                    // acts on, whether it rests open, which
+                                    // header it moves with — is blockSlides'.
                                     const isShape    = action.action_type === BLOCK.ELSE || action.action_type === BLOCK.END
                                                      || action.action_type === BLOCK.END_REPEAT;
-                                    const elseEmpty  = action.action_type === BLOCK.ELSE
-                                        && blockJumps.get(index)?.end_at === index + 1;
-                                    const canDelete  = (action.action_type === BLOCK.END || action.action_type === BLOCK.END_REPEAT) ? false
-                                                     : action.action_type === BLOCK.ELSE ? elseEmpty : true;
+                                    const Slide      = slides[index];
+                                    const target     = editActions[Slide.target];
 
                                     return (
                                         <div key={action._key ?? index}>
@@ -2583,11 +2593,12 @@ export default function RoutineEditPage({
                                                     a lake between them. */}
                                                 <SwipeRow className={`item-row item-row--compact${action.is_dangling ? ` ${styles.actionBroken}` : ''}`}
                                                     disabled={!!actionForm}
-                                                    onDelete={canDelete ? () => setPendingDeleteIdx(index) : undefined}
-                                                    undo={false}
-                                                    onDisable={!isShape && isEnabled(action.enabled) ? () => setActionEnabled(index, false) : undefined}
-                                                    onEnable={!isShape && !isEnabled(action.enabled) ? () => setActionEnabled(index, true)  : undefined}
-                                                    open={!isShape && !isEnabled(action.enabled)}>
+                                                    onDelete={Slide.canDelete ? () => deleteAction(target._key) : undefined}
+                                                    onDisable={!Slide.open ? () => setActionEnabled(Slide.target, false) : undefined}
+                                                    onEnable={Slide.open ? () => setActionEnabled(Slide.target, true) : undefined}
+                                                    open={Slide.open}
+                                                    onSlide={st => reportSlide(target._key, action._key, st)}
+                                                    follow={blockFollow(editActions, slides, slideGroups, index)}>
                                                     <div className="item-header">
                                                         <span className={`font-md flex-1${isShape ? '' : ' pointer'}`}
                                                             onClick={() => {
@@ -2794,22 +2805,6 @@ export default function RoutineEditPage({
 
             {/* Discard unsaved changes */}
             {dirtyModal}
-
-            {/* Action delete confirm */}
-            {pendingDeleteIdx != null && (() => {
-                const action = editActions[pendingDeleteIdx];
-                return (
-                    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setPendingDeleteIdx(null)}>
-                        <div className="modal">
-                            <h2 className="font-xl">{t('routineedit.delete_step', { num: action?.execution_order, label: ACTION_TYPE_LABEL_KEYS[action?.action_type] ? t(ACTION_TYPE_LABEL_KEYS[action.action_type]) : t('routineedit.action_fallback') })}</h2>
-                            <div className="modal-buttons">
-                                <button className="btn" onClick={() => setPendingDeleteIdx(null)}>{t('common.cancel')}</button>
-                                <button className="btn btn-primary" onClick={() => { deleteAction(pendingDeleteIdx); setPendingDeleteIdx(null); }}>{t('common.delete')}</button>
-                            </div>
-                        </div>
-                    </div>
-                );
-            })()}
 
             <BottomSheet
                 open={actionTypeSheetOpen}

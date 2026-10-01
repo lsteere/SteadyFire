@@ -69,6 +69,9 @@ export default function SwipeRow({
     // that holds its own swipeable rows grabs by its header and slides whole;
     // see the note in useSwipeRow.js.
     handle     = null,
+    // Rows that slide as one — see `onSlide` / `follow` in useSwipeRow.js.
+    onSlide    = null,
+    follow     = null,
     background = 'var(--card-bg, var(--surface))',   // opaque color that covers the reveal gutter
     className  = '',
     style,
@@ -86,6 +89,8 @@ export default function SwipeRow({
         onBlockedRight: onBlockedDisable,
         onBlockedClose: onBlockedEnable,
         handleSelector: handle,
+        onSlide,
+        follow,
     });
 
     // A row that is tappable as a whole (onClick passed through rowProps) must

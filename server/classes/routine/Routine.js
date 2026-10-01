@@ -448,7 +448,9 @@ export class Routine {
                     if (tokens) Object.assign(context, tokens);
                     if (answer === true) continue;
                     if (answer === false) {
-                        index = Jump.else_at ?? Jump.end_at;
+                        // A HELD Else holds its branch: false then runs nothing.
+                        const Else_ = Jump.else_at !== undefined ? actions[Jump.else_at] : null;
+                        index = Else_ && isEnabled(Else_.enabled) ? Jump.else_at : Jump.end_at;
                         continue;
                     }
                     // Could not tell. The If's own on_error says what that

@@ -699,8 +699,6 @@
   "routineedit.run_by_title": "Run by",
   "routineedit.run_by_none": "— None — runs only when started directly",
   "routineedit.discard_body": "Your unsaved changes to this routine will be lost.",
-  "routineedit.delete_step": "Delete Step #{num} — {label}?",
-  "routineedit.action_fallback": "Action",
   "routineedit.delete": "Delete Routine",
   "routineedit.delete_title": "Delete Routine?",
   "routineedit.action_singular": "Action",
