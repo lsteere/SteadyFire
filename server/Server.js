@@ -466,6 +466,7 @@ class AutoServer {
             if (this.config.matter?.enabled !== false) {
                 this.Matter = new Matter(this, {
                     url:         this.config.matter?.url || this.config.matterServerUrl,
+                    otbrUrl:     this.config.matter?.otbr_url,
                     onConnected: () => this.SyncService.syncAdapter(this.Matter),
                 });
                 try {

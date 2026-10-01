@@ -3,6 +3,7 @@
 
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { CommandError } from './_shared.js';
+import { cidName } from '../../../../shared/Utils.js';
 import { inventoryCounts, inventoryList } from '../../storage/Inventory.js';
 import os   from 'os';
 import fs   from 'fs';
@@ -40,6 +41,14 @@ function hostResources(app) {
     } catch { /* unreadable — the card says so rather than showing zeros */ }
 
     return { memory, disk };
+}
+
+// Protocols with a mesh this server can map. DERIVED from the adapters, never a
+// list: one that gains the ability joins by answering can_map_mesh.
+function meshProtocols(app) {
+    return [...new Set(Object.values(app.DeviceService?.getAllNodes() ?? {}).map(N => N.protocol))]
+        .filter(protocol => app[protocol]?.can_map_mesh)
+        .sort();
 }
 
 // ============================================================================
@@ -136,6 +145,29 @@ export function systemHandlers(app) {
             return app.Firmware.getStatus();
         },
 
+        // Map every mesh a protocol can map — Thread under Matter today. One
+        // entry per adapter, each carrying its own error, so a border router
+        // that is down says so without hiding another protocol's mesh.
+        //
+        // Node names are resolved here rather than on the client: an unknown
+        // radio (another hub's border router) has no node to look up, and the
+        // card should not need to know which ones are ours.
+        [COMMANDS.SYSTEM_MESH_TOPOLOGY]: async (_params, _user) => {
+            const Meshes_ = [];
+            for (const protocol of meshProtocols(app)) {
+                try {
+                    const Mesh = await app[protocol].getMeshTopology();
+                    for (const Device of Mesh.devices) {
+                        Device.name = Device.node_cid ? await cidName(app, Device.node_cid) : null;
+                    }
+                    Meshes_.push({ protocol, ...Mesh });
+                } catch (err) {
+                    Meshes_.push({ protocol, error: err.message });
+                }
+            }
+            return { meshes: Meshes_ };
+        },
+
         [COMMANDS.SYSTEM_STATUS]: async (_params, _user) => {
             const Server_Info = app.Matter?.isConnected()
                 ? await app.Matter.getServerInfo()
@@ -191,6 +223,11 @@ export function systemHandlers(app) {
                 // so the card updates with the Monitor beneath it — two
                 // syscalls, nothing worth a command of its own.
                 host:             hostResources(app),
+
+                // Protocols whose mesh can be mapped — what decides whether the
+                // Mesh card exists. The map itself is SYSTEM_MESH_TOPOLOGY, on
+                // demand: a walk of the radio network has no place on this tick.
+                mesh_protocols:   meshProtocols(app),
             };
         },
 

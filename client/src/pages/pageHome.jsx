@@ -558,6 +558,7 @@ export default function HomePage({
         <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
             <SubsystemStatusStrip open={connected && active} send={send} onOpenSubsystem={onOpenSubsystem}
                 subsystems={subsystems} inventory={inventory} firmware={firmware}
+                meshProtocols={systemStatus?.mesh_protocols || null}
                 onOpenCid={onNavigateToCid} mode={monitorMode} />
         </Gate>
     );

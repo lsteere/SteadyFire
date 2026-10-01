@@ -1222,6 +1222,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     subsystems={systemStatus ? (systemStatus.subsystems || []) : null}
                     inventory={systemStatus?.inventory || null}
                     firmware={systemStatus?.firmware || null}
+                    meshProtocols={systemStatus?.mesh_protocols || null}
                     onOpenSubsystem={handleOpenSubsystem}
                     onOpenCid={onOpenCid}
                 />

@@ -107,6 +107,7 @@ import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import { subsystemName } from '../utils/labels.js';
 import { SUBSYSTEMS } from '../../../shared/Subsystems.js';
 import FirmwareCard from './firmwareCard.jsx';
+import MeshCard     from './meshCard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useNav }   from '../context/NavContext.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
@@ -170,7 +171,7 @@ function SubsystemIcon({ subKey, detail }) {
 
 export default function SubsystemStatusStrip({
     open, send, onOpenSubsystem, subsystems = null,
-    inventory = null, onOpenCid = null, firmware = null,
+    inventory = null, onOpenCid = null, firmware = null, meshProtocols = null,
     mode = MONITOR_ON_HOME.ALWAYS,
 }) {
     const { t } = useT();
@@ -338,11 +339,14 @@ export default function SubsystemStatusStrip({
     const showProto  = Protocol_.length > 0 && (!needed || subsystemsNeedAttention(Protocol_));
     const showInv    = !!inventory && (!needed || inventoryNeedsAttention(inventory));
     const showFw     = !!firmware  && (!needed || firmwareNeedsAttention(firmware));
+    // A map is something a person asks for, never something wrong, so it never
+    // "needs attention" and stays off a when-needed Home.
+    const showMesh   = (meshProtocols?.length ?? 0) > 0 && !needed;
 
     // Nothing to show means nothing at all — the section header included. A
     // heading standing alone over empty space reads as a card that failed to
     // load, which is the opposite of the reassurance a quiet Home is for.
-    if (!showHost && !showProto && !showInv && !showFw) return null;
+    if (!showHost && !showProto && !showInv && !showFw && !showMesh) return null;
 
     return (
         <>
@@ -455,6 +459,13 @@ export default function SubsystemStatusStrip({
                     t={t}
                 />
             )}
+
+            {/* ── Mesh ───────────────────────────────────────────────────────
+                Present whenever a protocol can map its mesh (the server derives
+                the list from its adapters), mapped only when asked. Its own card
+                for the same reason Firmware is: a signal map is not a fault, and
+                filed under Service Status it would read as one. */}
+            {showMesh && <MeshCard send={send} onOpenCid={onOpenCid} t={t} />}
         </>
     );
 }

@@ -48,6 +48,7 @@ import { buildId, parseId }        from '../../../shared/cid.js';
 import { listAdapters, adapterPresent } from '../Bluetooth.js';
 import { unitProperty, parseEnvironmentFiles, parseMainPid } from '../Systemd.js';
 import { Fabric }                 from '../domain/Fabric.js';
+import { Thread }                 from './Thread.js';
 
 const execAsync = promisify(exec);
 
@@ -112,6 +113,9 @@ export class Matter extends ProtocolAdapter {
     // OTBR (Thread border router) systemd service — a Matter/Thread transport
     // detail, so reachability checks for it live in this adapter.
     static OTBR_SERVICE = 'otbr-agent';
+
+    // GeneralDiagnostics InterfaceTypeEnum: the network interface is Thread.
+    static INTERFACE_TYPE_THREAD = 4;
 
     // ── Well-known Matter spec cluster IDs ───────────────────────────────────
     static CLUSTER = {
@@ -297,6 +301,10 @@ export class Matter extends ProtocolAdapter {
         // discoverCommissionable / _getFabricNodeIps). Rebuilt on a TTL.
         this._fabricIps   = null;   // Set<string> | null
         this._fabricIpsAt = 0;      // ms of last successful build
+
+        // The Thread border router, for mapping the mesh under Matter-over-Thread.
+        // Thread knows radios, not nodes; this adapter joins the two.
+        this._Thread = new Thread(app, { url: config.otbrUrl });
     }
 
     // ========================================================================
@@ -2592,6 +2600,75 @@ export class Matter extends ProtocolAdapter {
             software_version: version,
         }, { timeout_ms: Matter.FIRMWARE_TIMEOUT_MS });
         this._stampFirmwareHeard(node_id);
+    }
+
+    // ========================================================================
+    // MESH (Thread)
+    // ========================================================================
+
+    /**
+     * Matter-over-Thread devices form a Thread mesh, and the local border
+     * router can map it.
+     */
+    get can_map_mesh() {
+        return true;
+    }
+
+    /**
+     * The Thread mesh from the border router, with each radio named as the
+     * node it belongs to.
+     *
+     * ★ THE JOIN IS THE LIVE NetworkInterfaces HARDWARE ADDRESS of the Thread
+     * interface (GeneralDiagnostics 51/0, struct field 4, type 4) — which on
+     * Thread IS the extended address the mesh reports. Three routes that look
+     * equivalent are not:
+     *   • node.hardware_id is a reading taken at commissioning, and a Thread
+     *     extended address can change when the device re-attaches — one node
+     *     here had moved on from its stored value.
+     *   • ThreadNetworkDiagnostics ExtAddress (53/63) is optional, and null on
+     *     every device measured.
+     *   • Matter's own NeighborTable (53/7) carries extended addresses as JSON
+     *     numbers, and a 64-bit value does not survive that.
+     * So the nodes are fetched fresh rather than read from the sync cache.
+     */
+    async getMeshTopology() {
+        const Mesh = await this._Thread.getTopology();
+
+        const node_cid_of = new Map();   // ext address (hex) -> node_cid
+        if (this.isConnected() && this.Fabric) {
+            const Raw_Nodes = await this.sendCommand('get_nodes');
+            for (const Raw_Node of Raw_Nodes ?? []) {
+                const address = this._threadAddress(Raw_Node);
+                if (address) node_cid_of.set(address, buildId(this.Fabric.fabric_cid, Raw_Node.node_id));
+            }
+        }
+
+        for (const Device of Mesh.devices) {
+            Device.node_cid = node_cid_of.get(Device.id) ?? null;
+        }
+        return Mesh;
+    }
+
+    /**
+     * The extended address of a node's Thread interface, as bare lower-case
+     * hex (the border router's spelling), or null for a node not on Thread.
+     */
+    _threadAddress(Raw_Node) {
+        const Interfaces = this._getRawAttr(Raw_Node, 0,
+            Matter.CLUSTER.GENERAL_DIAGNOSTICS,
+            Matter.ATTRIBUTE.GENERAL_DIAGNOSTICS.NETWORK_INTERFACES
+        );
+        if (!Array.isArray(Interfaces)) return null;
+
+        for (const Interface of Interfaces) {
+            const type = Interface?.[7] ?? Interface?.type;
+            if (type !== Matter.INTERFACE_TYPE_THREAD) continue;
+            const raw = Interface[4] ?? Interface.hardwareAddress;
+            if (typeof raw !== 'string' || raw === '') continue;
+            // Octet strings arrive base64 on this wire, never as hex.
+            return Buffer.from(raw, 'base64').toString('hex');
+        }
+        return null;
     }
 
     // ========================================================================

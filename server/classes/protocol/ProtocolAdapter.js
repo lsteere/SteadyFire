@@ -40,6 +40,10 @@
 //   checkFirmwareUpdate(node_id)               network: is something newer out
 //   applyFirmwareUpdate(node_id, version)      start the transfer
 //
+// Mesh interface -- the radio network's own map, IF this protocol has one:
+//   can_map_mesh                               can this protocol draw its mesh
+//   getMeshTopology()                          devices, links, signal per link
+//
 // Lifecycle interface:
 //   connect() / disconnect() / isConnected() / getFabric()
 //
@@ -412,6 +416,58 @@ export class ProtocolAdapter {
      */
     async applyFirmwareUpdate(node_id, version) {
         throw new Error(`${this.constructor.name}.applyFirmwareUpdate() not implemented`);
+    }
+
+    // ========================================================================
+    // MESH
+    // ========================================================================
+
+    /**
+     * Whether this protocol runs a mesh it can map from here — which devices
+     * relay for which, and how well each link hears.
+     *
+     * Same shape as can_update_firmware: a cloud protocol (YoLink) has no mesh
+     * this server can see, and that is permanent rather than a gap.
+     *
+     * @returns {boolean}
+     */
+    get can_map_mesh() {
+        return false;
+    }
+
+    /**
+     * Map the mesh as it stands now. A live walk of the network, so callers
+     * run it on demand (or on a slow timer), never on a status poll.
+     *
+     * Protocol-neutral shape:
+     *   technology   the radio network's name for a person ('Thread')
+     *   network      the mesh's own name, or null
+     *   captured_at  ISO instant of the walk
+     *   devices      { id, node_cid|null, role, sleepy, answered }
+     *                  id        the protocol's own address for the radio
+     *                  node_cid  null for a radio on the mesh that is not one of
+     *                            our nodes (another hub's border router)
+     *                  role      'border_router' | 'router' | 'end_device'
+     *                  answered  false for a router that did not reply — it is
+     *                            on the map because a neighbour reported it
+     *   links        { from, to, kind, rssi, quality, readings[] }
+     *                  kind      'router' (two relays) | 'child' (a device and
+     *                            its parent)
+     *                  rssi      dBm, the WEAKER end's average
+     *                  quality   0–3, the weaker end's link quality
+     *                  readings  one per end that reported: { heard_by,
+     *                            average_rssi, last_rssi, link_margin,
+     *                            frame_error_rate }
+     *
+     * Throws when the mesh cannot be read at all; a router that does not answer
+     * is reported on the map, not thrown.
+     *
+     * Mandatory-IF-you-declare-it (can_map_mesh).
+     *
+     * @returns {Promise<object>}
+     */
+    async getMeshTopology() {
+        throw new Error(`${this.constructor.name}.getMeshTopology() not implemented`);
     }
 
     // ========================================================================

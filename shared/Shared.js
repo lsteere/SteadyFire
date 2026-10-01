@@ -28,6 +28,9 @@ export const COMMANDS = {
     // produced — including the newly-found diff that decides whether anything
     // is announced.
     SYSTEM_FIRMWARE_SWEEP:    'system.firmwareSweep',
+    // Walk every mappable mesh (Thread today) and return its links with their
+    // signal strength. A live walk of the radio network, so on demand only.
+    SYSTEM_MESH_TOPOLOGY:     'system.meshTopology',
     SYSTEM_DUMP:              'system.dump',
     SYSTEM_BOOTSTRAP_STATUS:  'system.bootstrapStatus',
 
