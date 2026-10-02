@@ -14,7 +14,7 @@
 // reachability question here goes through.
 // ============================================================================
 
-import { isAttrSuffixOf, baseCid } from '../../../shared/cid.js';
+import { isAttrSuffixOf, baseCid, TARGET } from '../../../shared/cid.js';
 import { BLOCK } from '../../../shared/RoutineBlocks.js';
 import { isEnabled } from '../../../shared/Utils.js';
 import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
@@ -80,18 +80,22 @@ export function watchKindLabelKey(watch) {
 // the lens was blind exactly where it was the only answer. Group sources are
 // the other lens (watchWatchesGroup) and the clock is 'moment'.
 export function watchWatchesEndpoint(watch, epCids) {
-    return (watch.sources || []).some(s =>
-        (s.fire_mode ?? 'change') !== 'schedule_do'
+    return (watch.sources || []).some(s => sourceWatchesEndpoint(s, epCids));
+}
+function sourceWatchesEndpoint(s, epCids) {
+    return (s.fire_mode ?? 'change') !== 'schedule_do'
         && ['cluster', 'event'].includes(s.target_type ?? 'cluster')
-        && epCids.some(ep => (s.target_cid || '').startsWith(ep + '.')));
+        && epCids.some(ep => (s.target_cid || '').startsWith(ep + '.'));
 }
 
 // True if `watch` has a group source covering `cluster_group_cid` (group
 // sources target `cluster_group_cid:attribute_id` — see isAttrSuffixOf, which
 // matches the bare form too rather than requiring the colon to be present).
 export function watchWatchesGroup(watch, cluster_group_cid) {
-    return (watch.sources || []).some(s =>
-        s.target_type === 'group' && isAttrSuffixOf(s.target_cid || '', cluster_group_cid));
+    return (watch.sources || []).some(s => sourceWatchesGroup(s, cluster_group_cid));
+}
+function sourceWatchesGroup(s, cluster_group_cid) {
+    return s.target_type === 'group' && isAttrSuffixOf(s.target_cid || '', cluster_group_cid);
 }
 
 // ── What an owner RUNS ───────────────────────────────────────────────────────
@@ -132,6 +136,40 @@ export function watchRoutineRuns(watch) {
         }
     }
     return [...runs.values()];
+}
+
+// The Runs a watch starts when THIS service fires it — read from the sources on
+// the service itself or on a group it is in (memberGroupCids), each source's own
+// Run (an Each watch's other Whens run other things). Under one of these, an
+// action on '@watch' acts on this service: see routineActsOnFirer.
+export function watchRunsFiredBy(watch, epCids, memberGroupCids) {
+    const runs = new Map();
+    for (const s of (watch.sources || [])) {
+        if (!sourceWatchesEndpoint(s, epCids)
+            && !(memberGroupCids || []).some(g => sourceWatchesGroup(s, g))) continue;
+        for (const r of (s.run || [])) {
+            if (r.kind !== 'routine' || !r.action_cid) continue;
+            const run = routineRun(r.action_cid, r.params);
+            if (!runs.has(run.key)) runs.set(run.key, run);
+        }
+    }
+    return [...runs.values()];
+}
+
+// True if ONE routine acts on whatever fired it ('@watch'). Run by a watch this
+// service fired — directly or down a Run Routine chain, which inherits the
+// firing source — that is an action on this service: "if it's left on, turn IT
+// off". The server's override arming gate (DeviceService._serviceHasRoutineTarget)
+// asks the same question; change both.
+export function routineActsOnFirer(routine) {
+    return (routine?.actions || []).some(a => a.target_cid === TARGET.WATCH);
+}
+
+// THE rule for "does this run act on the subject": it touches the subject
+// itself, or it sits under a Run the subject's own source starts (`fired`) and
+// acts on '@watch'. The Controls lens and the device-page count both ask it.
+export function runActsOnSubject(routine, hitsSubject, fired) {
+    return !!routine && (hitsSubject(routine) || (!!fired && routineActsOnFirer(routine)));
 }
 
 // The routine_cids a watch runs — the identity view of watchRoutineRuns, for the
@@ -214,7 +252,8 @@ export function pruneRunsToActing(runs, acts) {
 // True if ONE routine has an action that acts on a cluster of `epCids` —
 // directly, or via a group whose members include such a cluster. The '@watch'
 // sentinel resolves to whatever fired (the source), not a fixed service, so it
-// is NOT a control of this service and is skipped.
+// is skipped here — it controls this service only under a watch this service
+// fires, which watchRunsFiredBy + routineActsOnFirer answer.
 //   groups — group list ({cluster_group_cid, members:[cluster_cid]})
 export function routineControlsEndpoint(routine, epCids, groups) {
     const onEp = (cid) => !!cid && cid !== '@watch' && epCids.some(ep => cid.startsWith(ep + '.'));
@@ -491,8 +530,11 @@ export function subjectBehaviorCounts(subject, { watches = [], routines = [], gr
     // the lenses' own (chain hops included, cycle-safe); the path rows a lens
     // shows muted are dropped here, because a routine kept only to explain how
     // an invoker gets here does not itself control the service.
-    const actingRuns = (runs) => expandRuns(runs, routineMap)
-        .filter(r => hitsSubject(routineMap.get(r.routine_cid)));
+    // Walked one root at a time: whether an '@watch' action acts here depends on
+    // the Run at the top of its chain being one this subject fires.
+    const actingRuns = (runs, firedKeys) => (runs || []).flatMap(root =>
+        expandRuns([root], routineMap).filter(r => runActsOnSubject(
+            routineMap.get(r.routine_cid), hitsSubject, firedKeys?.has(root.key))));
 
     // Split the controlling runs by their INVOKER: one run by a Do schedule is
     // the clock driving this service, and the Controls lens already heads it
@@ -507,7 +549,8 @@ export function subjectBehaviorCounts(subject, { watches = [], routines = [], gr
     };
     for (const tg of (watches || [])) {
         const scheduled = watchFireMode(tg) === 'schedule_do';
-        for (const run of actingRuns(watchRoutineRuns(tg))) add(run, scheduled);
+        const firedKeys = new Set(watchRunsFiredBy(tg, epCids, memberGroupCids).map(r => r.key));
+        for (const run of actingRuns(watchRoutineRuns(tg), firedKeys)) add(run, scheduled);
     }
     for (const m of (modes || []))
         for (const run of actingRuns(linkedRoutineRuns(m))) add(run, false);

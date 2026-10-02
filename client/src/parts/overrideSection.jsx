@@ -23,6 +23,10 @@
 // rows, which needed the timer lists and their subscription passed in; a
 // settings card needs neither.
 //
+// Shown only when something drives the service (a curve, or a routine that
+// reaches it — "turn IT off" under a watch it fires included), or when it is
+// already set: with nothing to suppress, an override can never take effect.
+//
 // Two rows:
 //
 //   • what a manual change DOES (the mode): off, an indefinite latch until they
@@ -65,7 +69,7 @@ const OVERRIDE_PRESETS = [
     { value: 7200, key: 'detail.override_2hr' },
 ];
 
-export default function OverrideSection({ service, device_cid, devices, send }) {
+export default function OverrideSection({ service, driven, device_cid, devices, send }) {
     const { t }       = useT();
     const { user }    = useUser();
     const { fromCid } = useLabel();
@@ -134,10 +138,19 @@ export default function OverrideSection({ service, device_cid, devices, send }) 
     // enforcement is server-side either way.
     const typeAllows = service?.is_overridable !== false;
 
-    // The feature switch hides the setting only where nothing uses it: a service
-    // that holds, or has an indicator, keeps its rows (see FEATURES).
-    const offered = useFeature('user_override')
-        || !!service?.override_engages_hold || !!indicatorCid;
+    // Offered only where there is something to override — `driven`: a curve, or
+    // a routine reaching this service (the page's Controls lens, the same
+    // question DeviceService._serviceHasRoutineTarget asks before arming). With
+    // nothing driving it the setting cannot take effect. The feature switch
+    // hides it likewise. Either way a service already CONFIGURED keeps its rows:
+    // removing the last routine must not hide a live setting along with the only
+    // way to turn it off.
+    // ⚠ The MODE alone says configured. An indicator outlives a mode set back to
+    // Off and is inert there (its row is hidden), so counting it kept a card on
+    // services with nothing to override.
+    const featureOn  = useFeature('user_override');
+    const configured = overrideSecs !== 0;
+    const offered    = configured || (featureOn && !!driven);
 
     if (!onOffCid || !canConfigure || !typeAllows || !offered) return null;
 

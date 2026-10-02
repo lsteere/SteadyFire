@@ -109,7 +109,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { parseId, baseCid, isAttrSuffixOf } from '../../../shared/cid.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
-import { watchFireMode, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, routineChecksSubject, groupBySharedParents, expandRuns, pruneRunsToActing, reachableRoutineCids } from '../utils/behavior.js';
+import { watchFireMode, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, routineChecksSubject, groupBySharedParents, expandRuns, pruneRunsToActing, reachableRoutineCids, watchRunsFiredBy, runActsOnSubject } from '../utils/behavior.js';
 import { paramValueLabel } from '../utils/args.js';
 import { pickLevelAttr } from '../utils/attributes.js';
 import { deviceFromCid, compareLabels } from '../utils/labels.js';
@@ -245,7 +245,9 @@ export default function ServiceBehaviorsPage({
     // not one listed twice, so this and not the routine is what the lenses list,
     // key and group on. Unparameterized routines carry no value and come through
     // as themselves.
-    const runViewOf = (run) => {
+    // `fired`: the chain's head is a Run this subject's own source starts, so an
+    // action on '@watch' acts on it too (runActsOnSubject).
+    const runViewOf = (run, fired) => {
         const routine = routineMap.get(run.routine_cid);
         return routine && {
             ...routine,
@@ -254,7 +256,7 @@ export default function ServiceBehaviorsPage({
             // is the row that actually TOUCHES the subject — the renderer
             // indents by the first and tints by the second.
             depth: run.depth ?? 0,
-            acts:  routineHitsSubject(routine),
+            acts:  runActsOnSubject(routine, routineHitsSubject, fired),
             name: routineDisplayName(routine.name, !!routine.is_parameterized,
                                      paramValueLabel(run.value, t, settings, routine.param_type, routine.param_options)),
         };
@@ -262,13 +264,13 @@ export default function ServiceBehaviorsPage({
     // Everything an owner's links REACH, each run_routine hop one level below its
     // caller. behavior.js owns the walk (and its cycle guard); the page only
     // turns the runs into rows.
-    const reachOf = (runs) => expandRuns(runs, routineMap).map(runViewOf).filter(Boolean);
+    const reachOf = (runs, fired) => expandRuns(runs, routineMap).map(r => runViewOf(r, fired)).filter(Boolean);
     // The Controls lens keeps only the branches that END at this subject: the
     // routines acting on it, plus the routines that run those — the PATH, which
     // is how a watch three hops up reaches this service and is what the block
     // would otherwise be unable to explain. A path routine touches nothing here,
     // so it stays muted (see routineChildren).
-    const subjectRunsOf = (runs) => pruneRunsToActing(reachOf(runs), r => r.acts);
+    const subjectRunsOf = (runs, fired) => pruneRunsToActing(reachOf(runs, fired), r => r.acts);
     // An owner's links as CHAINS — each routine it names directly, followed by
     // everything that routine runs. The chain, not each routine in it, is what
     // the lenses group on: grouping the rows one by one cut a chain wherever two
@@ -278,10 +280,19 @@ export default function ServiceBehaviorsPage({
     // routine two of one owner's chains both run is listed under each, and a
     // row's key carries its chain's head so those two rows stay two React keys.
     // `pruned` keeps only the branches that end at this subject (Controls).
-    const chainsOf = (runs, pruned) => (runs || []).map(root => {
-        const rows = pruned ? subjectRunsOf([root]) : reachOf([root]);
+    // `firedKeys`: the heads this subject's own sources start (firedKeysOf).
+    const chainsOf = (runs, pruned, firedKeys) => (runs || []).map(root => {
+        const fired = !!firedKeys?.has(root.key);
+        const rows = pruned ? subjectRunsOf([root], fired) : reachOf([root], fired);
         return { key: root.key, rows: rows.map(r => ({ ...r, key: `${root.key}>${r.key}` })) };
     }).filter(c => c.rows.length > 0);
+
+    // The Runs a watch starts when THIS service fires it — under those, "turn IT
+    // off" ('@watch') drives this service. A group is never '@watch' itself (it
+    // resolves to the member that fired), so a group page has none.
+    const memberGroupCids = memberGroups.map(g => g.cluster_group_cid);
+    const firedKeysOf = (tg) => isGroup ? null
+        : new Set(watchRunsFiredBy(tg, epCids, memberGroupCids).map(r => r.key));
 
     // The cluster ids this service offers — used to decide which groups it can join.
     const svcClusterIds = new Set((service?.primary_attrs || [])
@@ -323,7 +334,7 @@ export default function ServiceBehaviorsPage({
     const srcByCid   = new Map(whenSources.map(s => [s.watch.watch_cid, s]));
     const whenEntries = whenSources.map(({ watch: tg }) => {
         const keys = [];
-        for (const c of chainsOf(watchRoutineRuns(tg), false)) {
+        for (const c of chainsOf(watchRoutineRuns(tg), false, firedKeysOf(tg))) {
             const k = `r-${c.key}`;         chainByKey.set(k, c.rows); keys.push(k);
         }
         return [tg.watch_cid, keys];
@@ -371,8 +382,8 @@ export default function ServiceBehaviorsPage({
         for (const c of chains) if (!chainByKeyCtl.has(c.key)) chainByKeyCtl.set(c.key, c.rows);
         controlEntries.push([key, chains.map(c => c.key)]);
     };
-    const addInvoker = (key, inv, runs) => {
-        const chains = chainsOf(runs, true);
+    const addInvoker = (key, inv, runs, firedKeys) => {
+        const chains = chainsOf(runs, true, firedKeys);
         if (chains.length === 0) return;
         invokerByKey.set(key, inv);
         addChains(key, chains);
@@ -380,7 +391,7 @@ export default function ServiceBehaviorsPage({
     for (const tg of watches)
         addInvoker(`w-${tg.watch_cid}`,
             { kind: 'watch', record: tg, schedule: watchFireMode(tg) === 'schedule_do' },
-            watchRoutineRuns(tg));
+            watchRoutineRuns(tg), firedKeysOf(tg));
     for (const m of (modes || []))
         addInvoker(`m-${m.mode_cid ?? m.name}`, { kind: 'mode', record: m }, linkedRoutineRuns(m));
     // Run by hand: no link, so nothing has answered a "?" — the routine keeps it,
@@ -686,11 +697,14 @@ export default function ServiceBehaviorsPage({
                 {/* User Override — first, above the controls it suppresses. Read
                     from liveService so a saved change shows without a reopen;
                     the card decides for itself whether it applies (an on/off,
-                    overridable service, the feature, DEVICE_UPDATE). No group:
-                    an override belongs to one service. */}
+                    overridable service, the feature, DEVICE_UPDATE, something
+                    driving it). No group: an override belongs to one service.
+                    `driven` is the Controls lens below minus its used-by rows —
+                    an override indicator is never suppressed by a hold. */}
                 {!isGroup && ownerDevice && liveService && (
                     <OverrideSection
                         service={liveService}
+                        driven={controlCount > 0 || !!levelCurveCid}
                         device_cid={ownerDevice.device_cid}
                         devices={devices}
                         send={send}

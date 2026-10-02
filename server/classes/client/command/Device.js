@@ -405,13 +405,18 @@ export function deviceHandlers(app) {
                     throw new CommandError(ERRORS.INVALID_REQUEST, `Invalid user_override_seconds: ${secs}`);
                 }
                 await writeServiceSettings(endpoint_cid, { user_override_seconds: secs });
+                const engages = app.DeviceService.overrideEngagesHold(endpoint_cid, secs);
+                // A mode that holds nothing takes its indicator with it — one left
+                // behind is inert but still reported as a used-by elsewhere.
+                const dropped = !engages && await app.DeviceService.dropOverrideIndicator(endpoint_cid);
                 announce(params, {
                     endpoint_cid,
                     user_override_seconds: secs,
                     // Ride the resolved projection along (same value buildServicePojo
                     // computes) so the client can gate the hold-indicator row on the
                     // new mode immediately, without re-deriving the type gates.
-                    override_engages_hold: app.DeviceService.overrideEngagesHold(endpoint_cid, secs),
+                    override_engages_hold: engages,
+                    ...(dropped ? { override_indicator_cid: null, override_indicator_type: 'cluster' } : {}),
                 });
             }
             // override_indicator_cid is the on/off service (or group) switched on

@@ -25,7 +25,7 @@
 import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT, STATE_VERIFY_HOLD_SECONDS_DEFAULT } from '../../../shared/Shared.js';
 import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
 import { log, buildCid, markReported, cidName, enabledFlag, isEnabled } from '../../../shared/Utils.js';
-import { ENTITY, parseId, nodeCidOf, splitAttrSuffix, buildId } from '../../../shared/cid.js';
+import { ENTITY, parseId, nodeCidOf, splitAttrSuffix, buildId, TARGET } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 
 // How long a verified command waits for the device's state-change echo before it
@@ -1252,8 +1252,18 @@ export class DeviceService {
      *  2. a routine action targeting this on/off cluster or any cluster on its
      *     endpoint (target_cid = cluster_cid or endpoint_cid.%),
      *  3. a routine action targeting a group this cluster belongs to, and
-     *  4. an enabled watch source watching this service — a manual touch could
-     *     fire it (e.g. a routine acting on '@watch', the touched cluster itself).
+     *  4. a watch on this service, or on a group it belongs to, whose Run reaches
+     *     an action on '@watch' — "if it's left on, turn IT off" drives the
+     *     service without any routine naming it. Through Run Routine too: the
+     *     nested routine inherits the firing source.
+     *
+     * ★ A watch that only READS the service is not a driver: "when it turns on,
+     *   notify me" has nothing to suppress, and counting it armed a hold that sat
+     *   on Active Timers and lit its indicator while holding nothing back.
+     * ★ Disabled routines and watches COUNT. Switching off the thing the override
+     *   protects against for a while is not the same as it not existing.
+     * ★ The behaviors page asks the same question to decide whether to show the
+     *   User Override card (its Controls lens, behavior.js) — change both.
      *
      * @param {string} cluster_cid  the on/off cluster the user just set
      * @returns {Promise<boolean>}
@@ -1289,14 +1299,34 @@ export class DeviceService {
             if (groupRoutine) return true;
         }
 
-        // 4. An enabled watch source watching this service.
-        const watchingWatch = await this.app.Database.get(
-            `SELECT 1 FROM watch_source
-             WHERE enabled = 1 AND target_cid LIKE ?
+        // 4. A watch fired by this service (or a group it is in) whose Run
+        //    reaches an '@watch' action, following run_routine links.
+        const sourceMatch = ['(s.target_cid LIKE ?)'];
+        const sourceArgs  = [endpointLike];
+        for (const g of groupCids) {
+            sourceMatch.push(`(s.target_type = 'group' AND (s.target_cid = ? OR s.target_cid LIKE ?))`);
+            sourceArgs.push(g, `${g}:%`);
+        }
+        const firerRoutine = await this.app.Database.get(
+            `WITH RECURSIVE reach(routine_cid) AS (
+                 SELECT a.action_cid
+                 FROM action a
+                 JOIN watch_source s ON s.source_cid = a.owner_cid
+                 WHERE s.fire_mode <> 'schedule_do'
+                   AND (${sourceMatch.join(' OR ')})
+                 UNION
+                 SELECT ra.target_routine_cid
+                 FROM routine_action ra
+                 JOIN reach r ON r.routine_cid = ra.routine_cid
+                 WHERE ra.action_type = 'run_routine' AND ra.target_routine_cid IS NOT NULL
+             )
+             SELECT 1 FROM routine_action ra
+             JOIN reach r ON r.routine_cid = ra.routine_cid
+             WHERE ra.target_cid = ?
              LIMIT 1`,
-            [endpointLike]
+            [...sourceArgs, TARGET.WATCH]
         );
-        return !!watchingWatch;
+        return !!firerRoutine;
     }
 
     /**
@@ -1345,8 +1375,9 @@ export class DeviceService {
         // must still let go when the user flips it back.
         if (!this.isOverridableService(cluster_cid)) return;
 
-        // Nothing autonomous can fight the user on this service — no routine,
-        // group, or watch targets it — so there is nothing to suppress. Skip
+        // Nothing autonomous can fight the user on this service — no curve,
+        // routine, group routine, or '@watch' Run reaches it — so there is
+        // nothing to suppress. Skip
         // arming the override entirely (no timer window, no toggle latch).
         if (!(await this._serviceHasRoutineTarget(cluster_cid))) return;
 
@@ -1598,6 +1629,40 @@ export class DeviceService {
         const { endpoint_cid } = parseId(cluster_cid);
         await this._fireIndicator(endpoint_cid, false);
         this._logHoldEvent(cluster_cid, false, { mode: 'timer', reason });
+    }
+
+    /**
+     * Forget a service's hold indicator — called when its override is saved to a
+     * mode that engages no hold (overrideEngagesHold false: Off, or a type that
+     * cannot be held). An indicator only means something while a hold can run;
+     * left saved it did nothing, yet still listed as a used-by on the indicator
+     * service's page, with no card left to clear it from (migration 3022).
+     *
+     * ★ A hold or window already running when the mode goes Off keeps running
+     * until it ends, as before. Its indicator is switched off FIRST: the release
+     * reads the indicator from the table, so clearing it unlit would leave the
+     * light on for good.
+     *
+     * @param {string} endpoint_cid
+     * @returns {Promise<boolean>} true if an indicator was set and is now cleared
+     */
+    async dropOverrideIndicator(endpoint_cid) {
+        const row = await this.app.Database.get(
+            `SELECT override_indicator_cid FROM service_settings WHERE endpoint_cid = ?`,
+            [endpoint_cid]
+        );
+        if (!row?.override_indicator_cid) return false;
+
+        const onOffCid = this.getOnOffClusterCid(endpoint_cid);
+        if (onOffCid && (this.OVERRIDE_HELD[onOffCid] || this.app.Timer?.getActiveOverride(onOffCid))) {
+            await this._fireIndicator(endpoint_cid, false);
+        }
+        await this.app.Database.run(
+            `UPDATE service_settings SET override_indicator_cid = NULL, override_indicator_type = 'cluster'
+             WHERE endpoint_cid = ?`,
+            [endpoint_cid]
+        );
+        return true;
     }
 
     /**
