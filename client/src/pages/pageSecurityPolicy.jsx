@@ -274,7 +274,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                     <div className="grid-section-header font-lg">{t('securitypolicy.commands')}</div>
                     {domainNames.map(domain => (
                         <CollapseCard key={domain} title={domain}
-                            summary={`(${domains[domain].length})`}
+                            summary={<span className="count-badge">{domains[domain].length}</span>}
                             persistKey={`secpolicy.cmd.${domain}`}>
                             {domains[domain].map((command, i) => (
                                 <div key={command}>

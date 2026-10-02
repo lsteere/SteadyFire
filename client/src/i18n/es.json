@@ -260,6 +260,8 @@
   "devices.tab_kits": "Kits",
   "devices.empty_title": "Aún no hay dispositivos",
   "devices.empty_hint": "Toca + para poner en servicio tu primer dispositivo.",
+  "devices.no_match": "Sin coincidencias",
+  "devices.no_match_hint": "Nada coincide con la búsqueda o los filtros.",
   "devices.empty_groups": "Aún no hay grupos",
   "devices.empty_groups_hint": "Toca + para crear un grupo.",
   "devices.empty_kits": "Aún no hay kits",

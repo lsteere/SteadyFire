@@ -764,7 +764,7 @@ export default function HomePage({
                 <>
                     <div className="grid-section-header font-lg row">
                         <span>{t('home.newly_commissioned')}</span>
-                        <span className="font-md dim">({newlyCommissioned.length})</span>
+                        <span className="count-badge">{newlyCommissioned.length}</span>
                     </div>
                     {newlyCommissioned.map(device => (
                         <div key={device.device_cid} className="card" data-severity={forDevice(device).level || undefined}>

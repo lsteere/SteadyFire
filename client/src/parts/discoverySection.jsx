@@ -23,7 +23,7 @@ export default function DiscoverySection({ devices, onAdd, onDismiss }) {
         <>
             <div className="grid-section-header font-lg row">
                 <span>{t('discovery.section_title')}</span>
-                <span className="font-md dim">({devices.length})</span>
+                <span className="count-badge">{devices.length}</span>
             </div>
             <div className="card">
                 {devices.map(d => (

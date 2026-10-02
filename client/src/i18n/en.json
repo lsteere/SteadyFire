@@ -259,6 +259,8 @@
   "devices.tab_kits": "Kits",
   "devices.empty_title": "No devices yet",
   "devices.empty_hint": "Tap + to commission your first device.",
+  "devices.no_match": "No matches",
+  "devices.no_match_hint": "Nothing here matches the search or filters.",
   "devices.empty_groups": "No groups yet",
   "devices.empty_groups_hint": "Tap + to create a group.",
   "devices.empty_kits": "No kits yet",

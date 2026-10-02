@@ -27,7 +27,7 @@ export default function NotificationsCard({ notifications, onAck, onAckAll, onOp
         <>
             <div className="grid-section-header font-lg row">
                 <span>{t('home.notifications')}</span>
-                <span className="font-md dim">({notifications.length})</span>
+                <span className="count-badge">{notifications.length}</span>
                 <button
                     className="btn btn-secondary font-sm ml-auto py-xs px-sm"
                     onClick={onAckAll}

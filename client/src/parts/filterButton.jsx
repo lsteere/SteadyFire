@@ -5,7 +5,7 @@
 // _filterButton.jsx
 // ============================================================================
 // Shared filter-toggle button — single source of truth for how an active
-// filter is signalled: amber tint, "(N)" selected-filter count after the
+// filter is signalled: amber tint, the selected-filter count as a pip after the
 // icon, and the open-flash from useFilterFlash. Used by the Devices and
 // Notes pages; any future filterable page should use this too.
 //
@@ -31,11 +31,7 @@ export default function FilterButton({ count = 0, flashing = false, onClick, cla
             style={count > 0 ? { color: 'var(--attention)', '--icon-color': 'var(--attention)' } : undefined}
         >
             <FilterIcon />
-            {count > 0 && (
-                // Explicit size — base classes differ (.btn-icon is 1.4rem),
-                // the count always matches the Devices toolbar text.
-                <span className="font-md fw-medium ml-xs">({count})</span>
-            )}
+            {count > 0 && <span className="count-badge ml-xs">{count}</span>}
         </button>
     );
 }

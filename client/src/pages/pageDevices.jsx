@@ -20,7 +20,7 @@ import DiscoverySection from '../parts/discoverySection.jsx';
 import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
 import { formatPascalCase }   from '../../../shared/Shared.js';
-import { deviceLabel, compareLabels } from '../utils/labels.js';
+import { deviceLabel, serviceLabel, compareLabels, locationPathParts, locationPathFull } from '../utils/labels.js';
 import { nodeCidOf, isOffline, STATUS_LABELS, isContainer } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
@@ -46,6 +46,24 @@ const _filtersKey = view => `${_DEVICE_FILTERS_KEY}:${view}`;
 // Devices' sort is the server-synced `devices_sort` setting (cross-device);
 // Groups keeps its own local-only sort so the two tabs never share/clobber.
 const _GROUPS_SORT_KEY = 'auto_groups_sort';
+
+// Search text folded for a broad match: case and accents ignored, so "salon"
+// finds "Salón" and "LAMP" finds "Lamp".
+const _fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// Does a device answer a search? Every word typed must appear somewhere in the
+// device's name, its full location path, or any of its service names — so
+// "kitchen lamp" finds a Lamp service in the Kitchen, whichever field holds
+// which word. The full path lets a parent ("Upstairs") find what is under it.
+function matchesSearch(device, words, locations) {
+    if (words.length === 0) return true;
+    const haystack = _fold([
+        deviceLabel(device),
+        ...locationPathParts(device.location_id, locations),
+        ...(device.services ?? []).map(serviceLabel),
+    ].join(' '));
+    return words.every(w => haystack.includes(w));
+}
 
 // The three tabs, in bar order. Also the render order of their grids.
 const _TABS = ['devices', 'groups', 'kits'];
@@ -143,6 +161,10 @@ function DeviceTab({
     const [sortBy,     setSortBy]     = useState(savedSort);
     const [sortOpen,   setSortOpen]   = useState(false);
     const [filterOpen, setFilterOpen] = useState(false);
+    // Hot search, Devices tab only. Not persisted: a search left behind would
+    // silently hide devices on the next visit.
+    const [search,     setSearch]     = useState('');
+    const searchWords = _fold(search).split(/\s+/).filter(Boolean);
     const [selectedLocations, setSelectedLocations] = useState(
         () => new Set(loadFilters(_filtersKey(view)).filter(v => v.startsWith('loc:')).map(v => v.slice(4))));
     const [selectedTypes,     setSelectedTypes]     = useState(
@@ -195,15 +217,8 @@ function DeviceTab({
     // Sort + filter helpers
     // -------------------------------------------------------------------------
 
-    const getLocationPath = location_id => {
-        const parts = [];
-        let current = locations?.find(l => l.location_id === location_id);
-        while (current) {
-            parts.unshift(current.name);
-            current = locations?.find(l => l.location_id === current.parent_id);
-        }
-        return parts.length > 0 ? parts.join('.') : '￿';
-    };
+    // '.'-joined because persisted Location filters are stored in this form.
+    const getLocationPath = location_id => locationPathParts(location_id, locations).join('.') || '￿';
 
     const getLocationName = device => getLocationPath(device.location_id);
 
@@ -262,7 +277,7 @@ function DeviceTab({
         if (selectedLocations.size > 0 && !selectedLocations.has(getLocationName(device))) return false;
         if (selectedTypes.size > 0     && !selectedTypes.has(deviceTypeName(device)))      return false;
         if (selectedStatuses.size > 0  && !selectedStatuses.has(statusOf(device)))         return false;
-        return true;
+        return matchesSearch(device, searchWords, locations);
     });
 
     // Persist every category as one flat prefix-encoded array — the same
@@ -316,7 +331,9 @@ function DeviceTab({
     if (effectiveSort !== 'name') {
         const getSectionLabel = (item) => {
             if (effectiveSort === 'location') {
-                return locations?.find(l => l.location_id === item.device.location_id)?.name ?? t('devices.unassigned');
+                // The full path, not the leaf: two rooms called "Bathroom" on
+                // different floors are different sections.
+                return locationPathFull(item.device.location_id, locations) || t('devices.unassigned');
             }
             if (effectiveSort === 'bridged') {
                 return getBridgeName(item.device) ?? t('devices.not_bridged');
@@ -336,8 +353,10 @@ function DeviceTab({
         renderItems = sectioned;
     }
 
-    const emptyTitle = view === 'groups' ? t('devices.empty_groups') : view === 'kits' ? t('devices.empty_kits') : t('devices.empty_title');
-    const emptyHint  = view === 'groups' ? t('devices.empty_groups_hint') : view === 'kits' ? t('devices.empty_kits_hint') : t('devices.empty_hint');
+    // A search or filter that empties a non-empty tab is not "no devices yet".
+    const narrowed   = devices.length > 0;
+    const emptyTitle = narrowed ? t('devices.no_match') : view === 'groups' ? t('devices.empty_groups') : view === 'kits' ? t('devices.empty_kits') : t('devices.empty_title');
+    const emptyHint  = narrowed ? t('devices.no_match_hint') : view === 'groups' ? t('devices.empty_groups_hint') : view === 'kits' ? t('devices.empty_kits_hint') : t('devices.empty_hint');
 
     return (<>
         {/* ★ This tab's grid, and no other tab's. `hidden` (display:none) rather
@@ -361,6 +380,16 @@ function DeviceTab({
                     className={`drawer-toggle${activeFilterCount > 0 ? ' active' : ''}`}
                     onClick={() => { setFilterOpen(true); setSortOpen(false); }}
                 />
+
+                {view === 'devices' && (
+                    <input
+                        type="search"
+                        className="grow"
+                        placeholder={`${t('common.search')}…`}
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                    />
+                )}
             </div>
             )}
 
