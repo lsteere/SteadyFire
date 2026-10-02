@@ -83,7 +83,10 @@ export default function InterlockSection({ service, devices, send, active }) {
     // ADDING one is the feature switch's to offer; a rule that exists is still
     // shown, edited and deleted with canConfigure alone (see FEATURES).
     const offered      = useFeature('interlocks');
-    const canAdd       = canConfigure && offered;
+    // ★ has_commands is built from the same list the Block What sheet shows
+    // (ROUTINE_GET_ENDPOINT_ACTIONS), so a sensor — nothing it can be told to
+    // do — is offered no ＋ that opens an empty sheet.
+    const canAdd       = canConfigure && offered && service?.has_commands === true;
 
     // ---- Load ---------------------------------------------------------------
     async function refresh() {
@@ -101,11 +104,11 @@ export default function InterlockSection({ service, devices, send, active }) {
     // user picks here is the kind stored on the row.
     const [actions, setActions] = useState([]);
     useEffect(() => {
-        if (!endpoint_cid || !canConfigure) return;
+        if (!endpoint_cid || !canConfigure || service?.has_commands !== true) return;
         send(COMMANDS.ROUTINE_GET_ENDPOINT_ACTIONS, { endpoint_cid })
             .then(res => setActions(res.actions || []))
             .catch(() => setActions([]));
-    }, [endpoint_cid, canConfigure]); // eslint-disable-line
+    }, [endpoint_cid, canConfigure, service?.has_commands]); // eslint-disable-line
 
     // ---- Save / delete ------------------------------------------------------
     async function save(rule) {
