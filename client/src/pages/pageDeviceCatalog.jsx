@@ -31,6 +31,7 @@ import { SaveIcon } from '../utils/Icons.jsx';
 import Page               from '../parts/page.jsx';
 import CollapseCard       from '../parts/collapseCard.jsx';
 import ServiceImagePicker from '../parts/serviceImagePicker.jsx';
+import BottomSheet        from '../parts/bottomSheet.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }           from '../context/I18nContext.jsx';
 // Shared tab-strip styles (same reuse as pageDevices).
@@ -330,9 +331,11 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
 
         // Only types whose hot state actually moved — an unchanged type must not
         // be sent, or the server would mint an override row for a type that is
-        // perfectly happy inheriting the generic one.
+        // perfectly happy inheriting the generic one. Nor one whose identity
+        // attribute was re-pointed since load: its values are the old attribute's.
         const changedHot = Object.entries(hotState)
             .filter(([k, v]) => v.hot_inbound_value
+                && v.attribute_id === (etState[k]?.identity_attribute_id ?? 0)
                 && v.hot_inbound_value !== (base.hot[k]?.hot_inbound_value ?? ''))
             .map(([, v]) => ({
                 protocol: v.protocol, endpoint_type_id: v.endpoint_type_id,
@@ -374,6 +377,60 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
         setHotState(prev => ({ ...prev, [k]: { ...prev[k], hot_inbound_value: inbound_value } }));
 
     const [imageSheetKey, setImageSheetKey] = useState(null);   // et key whose image picker is open
+
+    // ── Picklists — one BottomSheet for the page, as everywhere else ─────────
+    // A row shows its label over a sheet-trigger; tapping it loads that row's
+    // options into the one sheet. { title, options, value, onSelect } or null.
+    const [pick, setPick] = useState(null);
+
+    const sheetField = (label, options, value, onSelect) => (
+        <div className="drawer-item drawer-item--stack">
+            <span className="dim">{label}</span>
+            <button className="sheet-trigger"
+                onClick={() => setPick({ title: label, options, value, onSelect })}>
+                <span>{options.find(o => o.value === value)?.label ?? ''}</span>
+                <span className="sheet-trigger-arrow">▾</span>
+            </button>
+        </div>
+    );
+
+    // Identity/headline pointers — which attribute of the primary cluster drives
+    // the image variant, and which supplies the headline value. Only offered
+    // when the type has a primary cluster to point into; both default to 0.
+    const attrPicker = (k, et, col) => {
+        if (et?.primary_cluster_id == null) return null;
+        const attrOpts = meta.attrsByCluster[`${et.protocol}/${et.primary_cluster_id}`] ?? [];
+        if (!attrOpts.length) return null;
+        return sheetField(t(`devicecatalog.${col}`),
+            attrOpts.map(o => ({ value: o.attribute_id, label: `${o.attribute_id} — ${o.name}` })),
+            et[col] ?? 0,
+            v => patchET(k, { [col]: v }));
+    };
+
+    // A type-level boolean with its hint row under it — every one of them has
+    // been misread at least once from its label alone:
+    //   · icon_always_hot — the name says half of it. Offline ALWAYS reads cold
+    //     (iconVariantSuffixes short-circuits), so the pair is really "hot while
+    //     reachable, cold while not"; without the hint the toggle looked
+    //     unrelated to online/offline and the capability looked missing.
+    //   · is_overridable — opt-in, and OFF for anything not named in migration 2032.
+    //   · is_annunciator — the one flag with two distant consumers (the override
+    //     guard and the routine editor's "Don't wait"), so the hint has to say both.
+    const flagRow = (k, et, flag) => (
+        <div key={flag}>
+            <label className="drawer-item drawer-item--spread">
+                <span className="dim">{t(`devicecatalog.${flag}`)}</span>
+                <span className="toggle-switch">
+                    <input type="checkbox" checked={!!et?.[flag]}
+                        onChange={e => patchET(k, { [flag]: e.target.checked ? 1 : 0 })} />
+                    <span className="toggle-slider" />
+                </span>
+            </label>
+            <div className="drawer-item"><span className="dim font-sm">
+                {t(`devicecatalog.${flag}_hint`)}
+            </span></div>
+        </div>
+    );
 
     // ── Deep-link target ({ protocol, endpoint_type_id }) ─────────────────────
     // When opened from a service's Developer card we land directly on that
@@ -486,6 +543,13 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                         <div className="drawer-item"><span className="dim font-sm">
                                             {t('devicecatalog.affects_all_type', { name: ty.name })}
                                         </span></div>
+
+                                        {/* ── Image ──
+                                            Everything that decides which picture the service
+                                            wears, in the order it is decided: the artwork, the
+                                            attribute that picks its variant, which of that
+                                            attribute's values is hot — and last the switch that
+                                            ignores the two above it. */}
                                         <div className="drawer-item drawer-item--spread"
                                             onClick={() => setImageSheetKey(k)}>
                                             <span className="dim">{t('devicecatalog.service_image')}</span>
@@ -493,69 +557,40 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                                 {et?.service_image || t('devicecatalog.service_image_none')}
                                             </span>
                                         </div>
-                                        {/* Type-level booleans. Each carries a hint row under
-                                            it, because every one of them has been misread at
-                                            least once from its label alone:
-                                              · icon_always_hot — the name says half of it.
-                                                Offline ALWAYS reads cold (iconVariantSuffixes
-                                                short-circuits), so the pair is really "hot
-                                                while reachable, cold while not"; without the
-                                                hint the toggle looked unrelated to
-                                                online/offline and the capability looked
-                                                missing.
-                                              · is_overridable — opt-in, and OFF for anything
-                                                not named in migration 2032.
-                                              · is_annunciator — the one flag with two distant
-                                                consumers (the override guard and the routine
-                                                editor's "Don't wait"), so the hint has to say
-                                                both. */}
-                                        {_ET_FLAGS.map(flag => (
-                                            <div key={flag}>
-                                                <label className="drawer-item drawer-item--spread">
-                                                    <span className="dim">{t(`devicecatalog.${flag}`)}</span>
-                                                    <span className="toggle-switch">
-                                                        <input type="checkbox" checked={!!et?.[flag]}
-                                                            onChange={e => patchET(k, { [flag]: e.target.checked ? 1 : 0 })} />
-                                                        <span className="toggle-slider" />
-                                                    </span>
-                                                </label>
-                                                <div className="drawer-item"><span className="dim font-sm">
-                                                    {t(`devicecatalog.${flag}_hint`)}
-                                                </span></div>
-                                            </div>
-                                        ))}
+                                        {attrPicker(k, et, 'identity_attribute_id')}
 
                                         {/* ── Hot state (cluster_adapter_dict.hot_value) ──
-                                            Which of the primary attribute's two values shows the
-                                            hot image and the bright state text. Sits here rather
-                                            than on the attribute row because it is scoped to THIS
-                                            type — and because a type's primary cluster is often
-                                            is_common (YoLink On/Off is), so the attribute rows
-                                            below wouldn't carry it. Purely visual: is_active, not
-                                            this, decides what "on" means. */}
+                                            Which of the identity attribute's two values shows the
+                                            hot image. Sits here rather than on the attribute row
+                                            because it is scoped to THIS type — and because a
+                                            type's primary cluster is often is_common (YoLink
+                                            On/Off is), so the attribute rows below wouldn't carry
+                                            it. Purely visual: is_active, not this, decides what
+                                            "on" means.
+                                            ⚠ The server reads the values of the SAVED identity
+                                            attribute. While a different one is picked and
+                                            unsaved, the values on hand belong to the old one, so
+                                            the picker waits for the save instead of offering
+                                            them. */}
                                         {(() => {
                                             const hs = hotState[k];
                                             if (!hs) return null;
+                                            if (hs.attribute_id !== (et?.identity_attribute_id ?? 0)) {
+                                                return <div className="drawer-item"><span className="dim font-sm">
+                                                    {t('devicecatalog.hot_state_after_save')}
+                                                </span></div>;
+                                            }
+                                            const options = [
+                                                // Only when no value is hot yet — picking a real
+                                                // state replaces it and it never returns, because
+                                                // polarity is not nullable once set.
+                                                ...(!hs.hot_inbound_value
+                                                    ? [{ value: '', label: t('devicecatalog.hot_state_none') }] : []),
+                                                ...hs.values.map(v => ({ value: v.inbound_value, label: v.internal_value })),
+                                            ];
                                             return <>
-                                                <label className="drawer-item drawer-item--stack">
-                                                    <span className="dim">{t('devicecatalog.hot_state')}</span>
-                                                    <select value={hs.hot_inbound_value || ''}
-                                                        style={{ alignSelf: 'stretch' }}
-                                                        onChange={e => setHot(k, e.target.value)}>
-                                                        {/* Only when no value is hot yet — picking
-                                                            a real state replaces it and it never
-                                                            returns, because polarity is not nullable
-                                                            once set. */}
-                                                        {!hs.hot_inbound_value && (
-                                                            <option value="">{t('devicecatalog.hot_state_none')}</option>
-                                                        )}
-                                                        {hs.values.map(v => (
-                                                            <option key={v.inbound_value} value={v.inbound_value}>
-                                                                {v.internal_value}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                </label>
+                                                {sheetField(t('devicecatalog.hot_state'), options, hs.hot_inbound_value || '',
+                                                    v => setHot(k, v))}
                                                 <div className="drawer-item"><span className="dim font-sm">
                                                     {t(hs.is_override
                                                         ? 'devicecatalog.hot_state_hint_override'
@@ -563,32 +598,14 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                                 </span></div>
                                             </>;
                                         })()}
+                                        {flagRow(k, et, 'icon_always_hot')}
 
-                                        {/* ── Identity/headline pointers ──
-                                            Which attribute of the primary cluster supplies the
-                                            headline value (big number) and which drives the image
-                                            variant. Only shown when the type has a primary cluster
-                                            to point into; both default to attribute 0. Label and
-                                            picklist stack on separate lines. */}
-                                        {et?.primary_cluster_id != null && (() => {
-                                            const attrOpts = meta.attrsByCluster[`${ty.protocol}/${et.primary_cluster_id}`] ?? [];
-                                            if (!attrOpts.length) return null;
-                                            return ['primary_attribute_id', 'identity_attribute_id'].map(col => (
-                                                <label key={col} className="drawer-item drawer-item--stack"
->
-                                                    <span className="dim">{t(`devicecatalog.${col}`)}</span>
-                                                    <select value={et[col] ?? 0}
-                                                        style={{ alignSelf: 'stretch' }}
-                                                        onChange={e => patchET(k, { [col]: Number(e.target.value) })}>
-                                                        {attrOpts.map(o => (
-                                                            <option key={o.attribute_id} value={o.attribute_id}>
-                                                                {o.attribute_id} — {o.name}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                </label>
-                                            ));
-                                        })()}
+                                        {/* ── Headline ── */}
+                                        {attrPicker(k, et, 'primary_attribute_id')}
+
+                                        {/* ── Behaviour flags — every _ET_FLAGS entry but the
+                                            image one, which sits in the image group above. */}
+                                        {_ET_FLAGS.filter(f => f !== 'icon_always_hot').map(f => flagRow(k, et, f))}
 
                                         {/* ── Attributes, grouped by cluster (common ones excluded) ── */}
                                         {hasClusterRows && <>
@@ -626,6 +643,15 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 defaultLabel={t('devicecatalog.service_image_none')}
                 onSelect={img => { if (imageSheetKey) patchET(imageSheetKey, { service_image: img || null }); setImageSheetKey(null); }}
                 onClose={() => setImageSheetKey(null)}
+            />
+
+            <BottomSheet
+                open={!!pick}
+                title={pick?.title}
+                options={pick?.options ?? []}
+                value={pick?.value}
+                onSelect={v => { pick?.onSelect(v); setPick(null); }}
+                onClose={() => setPick(null)}
             />
 
             {dirtyModal}

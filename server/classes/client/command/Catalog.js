@@ -245,9 +245,15 @@ const _IMAGE_RE = /^[A-Za-z0-9 _-]+$/;
 export function catalogHandlers(app) {
 
     /**
-     * The two values a type's primary attribute can take, with their polarity —
+     * The two values a type's IDENTITY attribute can take, with their polarity —
      * or null when the type has no primary cluster, or the attribute is not
      * two-valued.
+     *
+     * The identity attribute, not the headline: polarity is what picks the hot
+     * or cold IMAGE, and the image follows identity_attribute_id. The two are
+     * the same attribute for nearly every type; where they differ
+     * (ElectricalSensor), editing the headline's polarity here changed nothing
+     * the image read.
      *
      * Reads through Dictionaries.adapterValues(), the ONE place the generic ⇢
      * override fallback is spelled out, so the editor shows exactly the rows the
@@ -256,7 +262,7 @@ export function catalogHandlers(app) {
      */
     function hotStateOf(Type_) {
         if (Type_.primary_cluster_id == null) return null;
-        const attribute_id = Type_.primary_attribute_id ?? 0;
+        const attribute_id = Type_.identity_attribute_id ?? 0;
         const Rows_ = Object.values(app.Dictionaries.adapterValues(
             Type_.protocol, Type_.primary_cluster_id, attribute_id, Type_.endpoint_type_id));
         if (Rows_.length !== 2) return null;
