@@ -368,12 +368,18 @@ export class ProtocolAdapter {
      * mid-transfer never sends a final state, so `state` alone reads as running
      * forever; App.Firmware.isStalled() judges it from this.
      *
+     * `attempt` (number or null) is how many downloads have begun since the
+     * update was started — above 1 means the device keeps starting over, which
+     * a percentage alone shows as slow progress. Null when not counted.
+     *
      * @param {number} node_id
      * @returns {{version:number|null, version_string:string|null,
-     *            state:string, progress:number|null, reported_at:string|null}}
+     *            state:string, progress:number|null, reported_at:string|null,
+     *            attempt:number|null}}
      */
     getFirmware(node_id) {
-        return { version: null, version_string: null, state: 'idle', progress: null, reported_at: null };
+        return { version: null, version_string: null, state: 'idle', progress: null,
+                 reported_at: null, attempt: null };
     }
 
     /**

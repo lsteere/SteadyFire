@@ -496,13 +496,10 @@ export function nodeHandlers(app) {
         [COMMANDS.NODE_GET_FIRMWARE]: async (params) => {
             requireParams(params, ['node_cid']);
             const { node, adapter } = firmwareAdapter(params.node_cid, false);
-            const Fw = adapter.getFirmware(node.node_id);
-
             return {
                 node_cid:  params.node_cid,
                 supported: adapter.can_update_firmware,
-                ...Fw,
-                stalled:   app.Firmware?.isStalled(Fw) ?? false,
+                ...app.Firmware.progressOf(node),
             };
         },
 
@@ -523,11 +520,14 @@ export function nodeHandlers(app) {
             // The adapter refuses an offline or already-updating device, with
             // text worth showing — let it travel rather than flattening it.
             await adapter.applyFirmwareUpdate(node.node_id, version);
+            app.Firmware.markStarted(params.node_cid, version);
 
             // Progress is READ, not pushed: the device reports it on cluster
             // attributes the adapter already indexes, so the client polls
             // NODE_GET_FIRMWARE rather than this growing an event of its own.
-            return { node_cid: params.node_cid, started: true, version };
+            // The first reading rides back here, so the card never guesses one.
+            return { node_cid: params.node_cid, started: true, version,
+                     live: app.Firmware.progressOf(node) };
         },
 
     };

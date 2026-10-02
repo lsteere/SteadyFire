@@ -40,10 +40,11 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
     const { user, settings } = useUser();
     const canInstall = canRun(user, COMMANDS.NODE_UPDATE_FIRMWARE);
 
-    // node_cid → { state, progress } for devices we have started updating.
-    // Only these are polled: the sweep's list is otherwise static between
-    // sweeps, and polling every listed device would put a read loop behind a
-    // card that is usually just a list.
+    // node_cid → this card's own reading of an install, from its 5s poll or
+    // the install reply. Every status row also carries one (`Row_.live`), on
+    // the slower 12s tick; the NEWER of the two by the server's `as_of` wins
+    // (see liveOf). Only running rows are polled — polling every listed
+    // device would put a read loop behind a card that is usually just a list.
     const [live,    setLive]    = useState({});
     const [confirm,  setConfirm]  = useState(null);   // the row awaiting confirmation
     const [busy,     setBusy]     = useState(null);   // node_cid mid-request
@@ -55,7 +56,26 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
     // Check Now that finds something new would appear to have found nothing.
     const [swept,    setSwept]    = useState(null);
 
-    const watching = Object.keys(live).filter(cid => RUNNING.has(live[cid]?.state));
+    // The sweep's reply stands only until a status poll carries that sweep
+    // too. Kept for good, it hid every later change — including a device
+    // dropping off the list once its update installed.
+    const sweptIsNewer = swept && (!firmware?.checked_at || swept.checked_at > firmware.checked_at);
+    const Shown_    = sweptIsNewer ? swept : firmware;
+    const Devices_  = Shown_?.devices ?? [];
+    const Unmanaged = Shown_?.unmanaged ?? [];
+
+    // ★ The newer reading, never "ours if we have one". The card's copy used to
+    // be the only one, seeded by the tap and dropped the moment a poll read
+    // Idle — which a device does between retries — so the row put Install back
+    // mid-update, and a reopened card never knew an update was running at all.
+    const liveOf = (Row_) => {
+        const Mine = live[Row_.node_cid], Theirs = Row_.live;
+        if (!Mine)   return Theirs;
+        if (!Theirs) return Mine;
+        return (Mine.as_of ?? '') > (Theirs.as_of ?? '') ? Mine : Theirs;
+    };
+    const watching = Devices_.filter(Row_ => RUNNING.has(liveOf(Row_)?.state)).map(Row_ => Row_.node_cid);
+
     const aliveRef = useRef(true);
     useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
 
@@ -66,10 +86,7 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
                 send(COMMANDS.NODE_GET_FIRMWARE, { node_cid })
                     .then(res => {
                         if (!aliveRef.current) return;
-                        setLive(L => ({ ...L, [node_cid]: {
-                            state: res.state, progress: res.progress, version: res.version,
-                            stalled: res.stalled, reported_at: res.reported_at,
-                        } }));
+                        setLive(L => ({ ...L, [node_cid]: res }));
                     })
                     .catch(() => { /* a missed read is not a state change */ });
             }
@@ -86,13 +103,12 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
             // The version the user was SHOWN, never "whatever is newest now" —
             // a sweep between the render and the tap must not change what gets
             // installed.
-            await send(COMMANDS.NODE_UPDATE_FIRMWARE, {
+            const res = await send(COMMANDS.NODE_UPDATE_FIRMWARE, {
                 node_cid: Row_.node_cid,
                 version:  Row_.available.version,
             });
-            // Seed the row as running so the poll above starts immediately
-            // rather than after the first interval.
-            setLive(L => ({ ...L, [Row_.node_cid]: { state: 'downloading', progress: null } }));
+            // The server's first reading, so the poll above starts at once.
+            if (res?.live) setLive(L => ({ ...L, [Row_.node_cid]: res.live }));
         } catch (err) {
             setError(t('firmware.update_failed', { error: err.message }));
         } finally {
@@ -117,14 +133,6 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
             setSweeping(false);
         }
     }
-
-    // The sweep's reply stands only until a status poll carries that sweep
-    // too. Kept for good, it hid every later change — including a device
-    // dropping off the list once its update installed.
-    const sweptIsNewer = swept && (!firmware?.checked_at || swept.checked_at > firmware.checked_at);
-    const Shown_    = sweptIsNewer ? swept : firmware;
-    const Devices_  = Shown_?.devices ?? [];
-    const Unmanaged = Shown_?.unmanaged ?? [];
 
     return (
         <>
@@ -161,7 +169,7 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
             )}
 
             {Devices_.map(Row_ => {
-                const Live_    = live[Row_.node_cid];
+                const Live_    = liveOf(Row_);
                 const running  = RUNNING.has(Live_?.state);
                 const failed   = Live_?.state === 'failed';
                 // Installed, and the status poll has not dropped the row yet.
@@ -190,7 +198,10 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
                                     })}
                                 </span>
                             )}
-                            {!running && !installed && canInstall && (
+                            {/* A stalled run offers Install again: if the
+                                middleware gave up, that is the only way on, and
+                                if it has not, it refuses with its own words. */}
+                            {(!running || Live_.stalled) && !installed && canInstall && (
                                 <button
                                     className="btn btn-secondary shrink-0"
                                     disabled={busy === Row_.node_cid}
@@ -230,6 +241,14 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
                         {running && !Live_.stalled && (
                             <>
                             <span className="font-sm">{t(`firmware.state_${Live_.state}`)}</span>
+                            {/* Only from the second: a first attempt is just an
+                                update. From then on it is the line that tells a
+                                looping download from a slow one. */}
+                            {Live_.attempt > 1 && (
+                                <span className="text-warning font-sm">
+                                    {t('firmware.attempt', { n: Live_.attempt })}
+                                </span>
+                            )}
                             {/* A bar only when the device says how far along it
                                 is. Downloading with no percentage gets the word
                                 alone — a bar pinned at zero would claim the

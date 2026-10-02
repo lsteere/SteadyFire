@@ -470,6 +470,7 @@
   "firmware.install": "Instalar",
   "firmware.update_failed": "No se pudo iniciar la actualización: {error}",
   "firmware.state_checking": "Buscando una actualización…",
+  "firmware.attempt": "Intento {n}. La descarga se detiene a medias y vuelve a empezar desde el principio.",
   "firmware.state_downloading": "Descargando la actualización…",
   "firmware.state_applying": "Instalando la actualización…",
   "firmware.state_failed": "La última actualización no se aplicó y el dispositivo restauró su firmware anterior. Puedes intentarlo de nuevo.",

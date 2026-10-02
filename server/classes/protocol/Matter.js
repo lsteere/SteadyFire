@@ -281,6 +281,10 @@ export class Matter extends ProtocolAdapter {
         // node_id (number) -> ms of the last OTA Requestor report. What
         // getFirmware's `reported_at` answers from — see _stampFirmwareHeard.
         this._FIRMWARE_HEARD = new Map();
+        // node_id (number) -> { phase, attempt }: the last UpdateState phase and
+        // how many downloads have begun since the update was started. See
+        // _countFirmwareAttempt.
+        this._FIRMWARE_ATTEMPTS = new Map();
 
         // Commissions in flight, keyed by what identifies the device being paired
         // (its setup code, or discriminator + PIN) -> the promise every caller for
@@ -510,7 +514,12 @@ export class Matter extends ProtocolAdapter {
                     return null;
                 }
 
-                if (cluster_id === Matter.CLUSTER.OTA_REQUESTOR) this._stampFirmwareHeard(node_id);
+                if (cluster_id === Matter.CLUSTER.OTA_REQUESTOR) {
+                    this._stampFirmwareHeard(node_id);
+                    if (attribute_id === Matter.ATTRIBUTE.OTA_REQUESTOR.UPDATE_STATE) {
+                        this._countFirmwareAttempt(node_id, raw_value);
+                    }
+                }
 
                 log(this.app, 'DEBUG', 'Matter.normalizeMessage',
                     `event=${message.event}: node_id=${node_id}: endpoint_id=${endpoint_id}: ` +
@@ -2544,6 +2553,7 @@ export class Matter extends ProtocolAdapter {
             state,
             progress,
             reported_at:    heard ? new Date(heard).toISOString() : null,
+            attempt:        this._FIRMWARE_ATTEMPTS.get(Number(node_id))?.attempt || null,
         };
     }
 
@@ -2561,6 +2571,28 @@ export class Matter extends ProtocolAdapter {
      */
     _stampFirmwareHeard(node_id) {
         this._FIRMWARE_HEARD.set(Number(node_id), Date.now());
+    }
+
+    /**
+     * Count each download the device BEGINS — an entry into Downloading from
+     * any other phase, never a repeated report of it.
+     *
+     * ★ A device that dies partway through is re-announced by matterjs-server
+     * and starts again from 0%, so a percentage alone reads as slow progress.
+     * Measured on a Thread sensor that rebooted itself ~90s into every attempt:
+     * 14%, Idle, 0%, 14%, Idle — indefinitely. The count is what says "loop".
+     *
+     * Counted from the WIRE value (the ordinal, before ValueResolver), folded
+     * through _FIRMWARE_STATE, which accepts either spelling. Reset when an
+     * update is started from here; after a server restart it counts from the
+     * first download it sees, so it can only under-state.
+     */
+    _countFirmwareAttempt(node_id, raw_state) {
+        const key    = Number(node_id);
+        const phase  = Matter._FIRMWARE_STATE[raw_state] ?? 'idle';
+        const Seen   = this._FIRMWARE_ATTEMPTS.get(key) ?? { phase: 'idle', attempt: 0 };
+        const begins = phase === 'downloading' && Seen.phase !== 'downloading';
+        this._FIRMWARE_ATTEMPTS.set(key, { phase, attempt: Seen.attempt + (begins ? 1 : 0) });
     }
 
     /**
@@ -2600,6 +2632,7 @@ export class Matter extends ProtocolAdapter {
             software_version: version,
         }, { timeout_ms: Matter.FIRMWARE_TIMEOUT_MS });
         this._stampFirmwareHeard(node_id);
+        this._FIRMWARE_ATTEMPTS.delete(Number(node_id));
     }
 
     // ========================================================================

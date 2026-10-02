@@ -36,6 +36,11 @@
 // re-asking is cheaper and more honest than trusting a saved copy. The cost is
 // that Home says nothing until the first sweep, which is why that one runs
 // minutes after boot rather than a day later.
+//
+// ★ The one thing that IS stored is which version we last ANNOUNCED for a node
+// (`node.firmware_notified_version`, migration 3023). That is a fact about the
+// house, not the ledger — and kept only in memory, every restart re-announced
+// every pending update.
 // ============================================================================
 
 import { log, nameList, cidName, isEnabled } from '../../../shared/Utils.js';
@@ -83,6 +88,12 @@ export class Firmware {
         // Only nodes WITH an update are kept. The absence of a row is the
         // answer "nothing newer", so the map's size is the count Home renders.
         this.UPDATES = new Map();
+
+        // node_cid → version, for updates the middleware has ACCEPTED and that
+        // have not installed yet. See progressOf for why the device's own word
+        // is not enough. Memory-only: after a restart the device's reports
+        // carry it, and a stale entry would hide the Install button for good.
+        this._STARTED = new Map();
 
         // The sweep in flight, if any. A sweep is N network round-trips, and
         // there are now two ways to start one — the daily timer and the Check
@@ -148,7 +159,16 @@ export class Firmware {
             // is switched off is not ours to be planning maintenance for. Status
             // 1 is online; offline, removed and pending all wait for a later
             // sweep (see STATUS_LABELS).
-            if (Node.status !== 1 || !isEnabled(Node.enabled)) continue;
+            //
+            // ⚠ An offline device KEEPS its row, the same as a failed lookup
+            // below: not hearing from it is not evidence the update went away,
+            // and dropping it made a sleepy sensor vanish from the card for a day.
+            if (!isEnabled(Node.enabled)) continue;
+            if (Node.status !== 1) {
+                const Previous = this.UPDATES.get(Node.node_cid);
+                if (Previous) Found.set(Node.node_cid, Previous);
+                continue;
+            }
 
             let update = null;
             try {
@@ -178,22 +198,58 @@ export class Firmware {
             });
         }
 
-        // What is NEW since the last sweep — the only thing worth speaking
-        // about. A device whose update we already announced yesterday must not
-        // announce itself again every day until someone installs it; that is how
-        // a notification channel gets muted.
+        // What has never been announced — the only thing worth speaking about.
+        // A device whose update we already announced must not announce itself
+        // again every day until someone installs it; that is how a notification
+        // channel gets muted.
+        //
+        // ★★ Asked of the NODE TABLE, not of this.UPDATES. The map is empty
+        // after every restart, so comparing against it re-announced every
+        // pending update each time the server came up.
+        const notified = await this._notifiedVersions();
         const Fresh = [...Found.values()].filter(Row =>
-            this.UPDATES.get(Row.node_cid)?.available?.version !== Row.available.version);
+            notified.get(Row.node_cid) !== String(Row.available.version));
 
         this.UPDATES        = Found;
         this._last_swept_at = new Date().toISOString();
 
+        // A started update the vendor no longer lists has nothing left to hold.
+        for (const node_cid of this._STARTED.keys()) {
+            if (!Found.has(node_cid)) this._STARTED.delete(node_cid);
+        }
+
         log(this.App, 'INFO', 'Firmware.sweep',
             `${Found.size} device(s) with a firmware update, ${Fresh.length} newly found`);
 
-        if (Fresh.length > 0) await this._announce(Fresh);
+        if (Fresh.length > 0) {
+            await this._announce(Fresh);
+            await this._markNotified(Fresh);
+        }
 
         return Found.size;
+    }
+
+    /**
+     * node_cid → the update version last announced for it (as text).
+     * @returns {Promise<Map<string,string>>}
+     */
+    async _notifiedVersions() {
+        const Rows = await this.App.Database.all(
+            'SELECT node_cid, firmware_notified_version FROM node WHERE firmware_notified_version IS NOT NULL');
+        return new Map(Rows.map(Row => [Row.node_cid, String(Row.firmware_notified_version)]));
+    }
+
+    /**
+     * Record that these updates have been announced. Written AFTER the notice
+     * is sent, so a notice that throws is retried by the next sweep rather than
+     * recorded as told.
+     */
+    async _markNotified(Fresh_) {
+        for (const Row of Fresh_) {
+            await this.App.Database.run(
+                'UPDATE node SET firmware_notified_version = ? WHERE node_cid = ?',
+                [String(Row.available.version), Row.node_cid]);
+        }
     }
 
     /**
@@ -231,6 +287,38 @@ export class Firmware {
     }
 
     /**
+     * Record that an install was accepted, so progressOf can hold it as running
+     * through the gaps where the device itself reads Idle.
+     */
+    markStarted(node_cid, version) {
+        this._STARTED.set(node_cid, version);
+    }
+
+    /**
+     * Where a node's update stands: the adapter's local read, plus our judgment.
+     * THE answer for both the status poll and NODE_GET_FIRMWARE, so the card
+     * cannot hear two different things from the two.
+     *
+     * ★★ A STARTED UPDATE IS NOT OVER BECAUSE THE DEVICE SAYS IDLE. A device
+     * reads Idle between the accept and its first query, and again between
+     * attempts — measured on a Thread sensor that rebooted ~90s into each
+     * download and was re-announced by the middleware every time. The card took
+     * each Idle as "finished", stopped polling and put Install back, and Install
+     * was then refused as "already in the process of updating". Held as
+     * 'checking' instead; a run that truly died goes quiet and isStalled says so.
+     *
+     * @param {object} Node_ - from DeviceService
+     * @returns {{version, version_string, state, progress, reported_at, stalled, as_of}}
+     */
+    progressOf(Node_) {
+        const Fw = { ...this.App[Node_.protocol].getFirmware(Node_.node_id) };
+        if (Fw.state === 'idle' && this._STARTED.has(Node_.node_cid)) Fw.state = 'checking';
+        // as_of lets a client holding two readings (the status poll and its
+        // own faster one) keep the newer instead of whichever arrived last.
+        return { ...Fw, stalled: this.isStalled(Fw), as_of: new Date().toISOString() };
+    }
+
+    /**
      * What SYSTEM_STATUS ships to the System Monitor and Home.
      *
      * `checked` is what separates "nothing to update" from "have not looked",
@@ -242,7 +330,12 @@ export class Firmware {
             count:      this.UPDATES.size,
             checked:    this._last_swept_at !== null,
             checked_at: this._last_swept_at,
-            devices:    [...this.UPDATES.values()],
+            // Each row carries where its install stands, so every client — and
+            // one opened mid-download — draws the progress, not an Install button.
+            devices:    [...this.UPDATES.values()].map(Row => {
+                const Node = this.App.DeviceService?.getNode(Row.node_cid);
+                return { ...Row, live: Node ? this.progressOf(Node) : null };
+            }),
             unmanaged:  this.unmanagedProtocols(),
         };
     }
@@ -264,6 +357,7 @@ export class Firmware {
             const installed = Node ? this.App[Node.protocol]?.getFirmware(Node.node_id)?.version : null;
             if (typeof installed === 'number' && installed >= Row.available.version) {
                 this.UPDATES.delete(node_cid);
+                this._STARTED.delete(node_cid);
                 log(this.App, 'INFO', 'Firmware._dropInstalled',
                     `${Row.name} is on ${Row.available.version_string ?? Row.available.version} — no longer listed`);
             }

@@ -469,6 +469,7 @@
   "firmware.install": "Install",
   "firmware.update_failed": "Couldn't start the update: {error}",
   "firmware.state_checking": "Looking for an update…",
+  "firmware.attempt": "Attempt {n}. The download keeps stopping partway and starting again from the beginning.",
   "firmware.state_downloading": "Downloading update…",
   "firmware.state_applying": "Installing update…",
   "firmware.state_failed": "The last update didn't take, and the device put its old firmware back. You can try again.",
