@@ -120,10 +120,7 @@ export class UserService {
         );
         log(this.app, 'INFO', 'UserService', `New user created by email: ${new_id}`);
         await this._refreshNotificationUsers();
-        return {
-            user_id: new_id, email: normalized, password_hash: null, display_name: null,
-            settings, created_at: now, last_seen_at: now,
-        };
+        return this.getById(new_id);
     }
 
     /**
@@ -338,9 +335,17 @@ export class UserService {
     // Public because handlers that fetched the row themselves parse it through
     // here too — a private twin behind a one-line `parse()` alias was two names
     // for one function, which is one more than this shape can ever need.
+    //
+    // ★★ THIS IS THE SHAPE THAT LEAVES THE SERVER, so it never carries the
+    // password hash. Every user a client receives is built here, and every row
+    // it is built from is a `SELECT *`. The hash used to ride along: USER_AUTH
+    // sent it on every connect and the client cached it in localStorage. The
+    // three things that need it — login, set-password, change-password — read
+    // it from their own row or the session row, never from this shape.
     parse(row) {
-        const parsed = parseJsonObject(row.settings);
-        const out = { ...row, settings: { ...defaultSettings(), ...parsed } };
+        const { password_hash: _secret, ...fields } = row;
+        const parsed = parseJsonObject(fields.settings);
+        const out = { ...fields, settings: { ...defaultSettings(), ...parsed } };
         // Resolved capability list + allowed-command list for client-side UI
         // gating (userCan / canRun). The server still re-checks every request
         // from the role string; these are convenience only.
