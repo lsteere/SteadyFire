@@ -482,6 +482,27 @@ export class ProtocolAdapter {
     }
 
     // ========================================================================
+    // CONNECTION
+    // ========================================================================
+
+    /**
+     * How a node reaches us, as a protocol-neutral key the client translates:
+     *   'thread' | 'ip' | 'lora' | 'built_in'
+     * or null when this protocol cannot say. A BRIDGED device is not asked —
+     * it reaches us through its bridge, and that is decided by the caller from
+     * the device row, not by the protocol.
+     *
+     * Answered from the stored node row, never the live index, so a node that
+     * is offline or no longer indexed is still counted where it belongs.
+     *
+     * @param {object} node_row  `node` row (hardware_id, ...)
+     * @returns {string|null}
+     */
+    connectionOf(node_row) {
+        return null;
+    }
+
+    // ========================================================================
     // LIFECYCLE
     // ========================================================================
 

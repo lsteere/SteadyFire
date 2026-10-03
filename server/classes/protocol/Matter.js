@@ -2648,6 +2648,18 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
+     * Thread or IP, from the stored hardware_id (_getHardwareId): an 8-byte
+     * EUI64 is a Thread radio, a 6-byte MAC is Wi-Fi or Ethernet — which of
+     * the two a MAC cannot tell, hence one 'ip' answer for both.
+     */
+    connectionOf(node_row) {
+        const bytes = node_row?.hardware_id?.split(':').length;
+        if (bytes === 8) return 'thread';
+        if (bytes === 6) return 'ip';
+        return null;
+    }
+
+    /**
      * The Thread mesh from the border router, with each radio named as the
      * node it belongs to.
      *

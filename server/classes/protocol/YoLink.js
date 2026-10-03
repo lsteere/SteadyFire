@@ -1087,6 +1087,12 @@ export class YoLink extends ProtocolAdapter {
         }
     }
 
+    // Every YoLink device talks to its hub over LoRa, with YoLink's own
+    // protocol on top.
+    connectionOf() {
+        return 'lora';
+    }
+
     // ========================================================================
     // PROTOCOL ADAPTER - SYNC INTERFACE
     // ========================================================================

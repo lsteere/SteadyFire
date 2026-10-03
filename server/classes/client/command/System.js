@@ -52,6 +52,39 @@ function meshProtocols(app) {
         .sort();
 }
 
+// What the house has, for the System card: devices and services per protocol
+// and connection. From the TABLES, so an offline or unindexed device is still
+// counted. A bridged device is its own 'bridged' row — it is not a device of
+// the bridge's protocol, it only reaches us through one. Everything else is
+// classified by its adapter (connectionOf); null when the adapter is absent or
+// cannot say.
+async function deviceCounts(app) {
+    const rows = await app.Database.all(
+        `SELECT d.bridge_cid, n.protocol, n.hardware_id,
+                (SELECT COUNT(*) FROM device_service ds WHERE ds.device_cid = d.device_cid) AS services
+           FROM device d
+           JOIN node n ON n.node_cid = d.node_cid`
+    );
+
+    const groups = new Map();
+    for (const row of rows) {
+        const connection = row.bridge_cid
+            ? 'bridged'
+            : (app[row.protocol]?.connectionOf(row) ?? null);
+        const key = `${row.protocol}|${connection}`;
+        const Group_ = groups.get(key) ?? { protocol: row.protocol, connection, devices: 0, services: 0 };
+        Group_.devices  += 1;
+        Group_.services += Number(row.services);
+        groups.set(key, Group_);
+    }
+
+    // Protocol by name; within one, the largest first and bridged last.
+    return [...groups.values()].sort((a, b) =>
+        a.protocol.localeCompare(b.protocol)
+        || (a.connection === 'bridged') - (b.connection === 'bridged')
+        || b.devices - a.devices);
+}
+
 // ============================================================================
 // SYSTEM HANDLERS — ping, status
 // ============================================================================
@@ -201,6 +234,7 @@ export function systemHandlers(app) {
                 app_update_available: isNewerVersion(app.version, app_latest_version),
                 schema_version:       app.Migrator?.schemaVersionLabel ?? null,
                 source_repo:          repo,
+                device_counts:        await deviceCounts(app),
             };
         },
 

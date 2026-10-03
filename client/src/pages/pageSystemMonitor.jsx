@@ -59,6 +59,42 @@ function ResourceLine({ figures, lineKey }) {
     );
 }
 
+// Devices and services per protocol and connection, with a total. The rows are
+// the server's (SYSTEM_INFO device_counts); a connection the adapter could not
+// name shows as a dash.
+function DeviceCounts({ rows }) {
+    const { t } = useT();
+    const devices  = rows.reduce((sum, row) => sum + row.devices, 0);
+    const services = rows.reduce((sum, row) => sum + row.services, 0);
+    return (
+        <table className="w-full font-md">
+            <thead>
+                <tr className="dim">
+                    <th className="text-left fw-normal">{t('matter.counts_protocol')}</th>
+                    <th className="text-left fw-normal">{t('matter.counts_connection')}</th>
+                    <th className="text-right fw-normal">{t('matter.counts_devices')}</th>
+                    <th className="text-right fw-normal">{t('matter.counts_services')}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {rows.map(row => (
+                    <tr key={`${row.protocol}|${row.connection}`}>
+                        <td>{row.protocol}</td>
+                        <td>{row.connection ? t(`matter.connection_${row.connection}`) : '—'}</td>
+                        <td className="text-right">{row.devices}</td>
+                        <td className="text-right">{row.services}</td>
+                    </tr>
+                ))}
+                <tr className="fw-bold">
+                    <td className="pt-xs" colSpan={2}>{t('matter.counts_total')}</td>
+                    <td className="pt-xs text-right">{devices}</td>
+                    <td className="pt-xs text-right">{services}</td>
+                </tr>
+            </tbody>
+        </table>
+    );
+}
+
 // ---- Main component ---------------------------------------------------------
 
 export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem, onOpenCid, active }) {
@@ -88,7 +124,10 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                 {info?.app_version && (
                     <div className="card">
                         <div className="drawer-section-title font-lg dim">{t('matter.system_section')}</div>
-                        <div className="drawer-item drawer-item--stack">
+                        {/* A plain column, not a .drawer-item: this body is not a
+                            row, and the row's side padding indented it past the
+                            card's own title. */}
+                        <div className="col">
                             {/* Each pair is one block, so the stack's gap falls
                                 BETWEEN groups rather than inside one. */}
                             <div>
@@ -101,7 +140,7 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                                 </div>
                             </div>
                             {info.app_update_available && (
-                                <span className="font-md dim">
+                                <span className="font-md dim" style={{ overflowWrap: 'anywhere' }}>
                                     {t('matter.app_update_hint')}
                                 </span>
                             )}
@@ -112,6 +151,7 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                                     ? <ResourceLine figures={systemStatus.host.disk} lineKey="matter.disk_line" />
                                     : <span className="font-md dim">{t('matter.disk_unreadable')}</span>}
                             </>)}
+                            {info.device_counts?.length > 0 && <DeviceCounts rows={info.device_counts} />}
                             {/* AGPL s13: remote users must be offered the source.
                                 mt-md on top of the stack's gap is one blank line. */}
                             <span className="font-md dim mt-md">

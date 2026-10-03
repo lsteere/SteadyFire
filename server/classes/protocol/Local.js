@@ -170,6 +170,11 @@ export class Local extends ProtocolAdapter {
         }
     }
 
+    // The node is this machine.
+    connectionOf() {
+        return 'built_in';
+    }
+
     // ========================================================================
     // SYNC INTERFACE
     // ========================================================================
