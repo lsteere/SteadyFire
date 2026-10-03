@@ -178,6 +178,7 @@ const _FILE_MAP = {
     Funnel:              'filter',               // Lucide renamed filter -> funnel; same glyph
     Settings2:           'settings-2',
     ServerCog:           'server-cog',
+    Activity:            'activity',
     Share2:              'share-2',
     Group:               'toolbox',
     LayoutGrid:          'layout-grid',
@@ -346,6 +347,7 @@ export const DeveloperIcon        = (props) => <Glyph d={_d('HardHat')} {...prop
 export const SensorHistoryIcon    = (props) => <Glyph d={_d('ChartSpline')} {...props} />;
 export const InfoIcon             = (props) => <Glyph d={_d('Info')} {...props} />;
 export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...props} />;
+export const SystemMonitorIcon    = (props) => <Glyph d={_d('Activity')} {...props} />;
 export const BluetoothIcon        = (props) => <Glyph d={_d('Bluetooth')} {...props} />;
 export const DatabaseIcon         = (props) => <Glyph d={_d('Database')} {...props} />;
 export const NetworkIcon          = (props) => <Glyph d={_d('Network')} {...props} />;

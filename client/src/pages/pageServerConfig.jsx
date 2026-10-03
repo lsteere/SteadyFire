@@ -28,15 +28,11 @@ import Gate                    from '../parts/gate.jsx';
 import PasswordInput           from '../parts/passwordInput.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { DeleteIcon }          from '../utils/Icons.jsx';
-import { subsystemRoute }      from '../utils/subsystemRoutes.js';
-import SubsystemStatusStrip    from '../parts/subsystemStatusStrip.jsx';
-import { useSystemStatus }     from '../hooks/useSystemStatus.js';
-import { formatBytes }         from '../utils/display.js';
 import { appliedAdapter, isAdapterDirty, isAdapterActive } from '../parts/bluetoothAdapter.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 import { loadString, saveString } from '../utils/localPrefs.js';
-import { NAME as BRAND, REPO } from '../../../shared/Brand.js';
+import { NAME as BRAND } from '../../../shared/Brand.js';
 
 // The IANA zone list, built once on first use. ~400 entries and constant for
 // the life of the tab, so it is not worth rebuilding per render — and not worth
@@ -99,15 +95,6 @@ const POWER_ACTIONS = [
 ];
 
 // ---- Helpers ----------------------------------------------------------------
-
-function UpdateBadge({ version }) {
-    const { t } = useT();
-    return (
-        <span className="badge-warning">
-            {t('matter.update_available', { version })}
-        </span>
-    );
-}
 
 // Inline test-result error (email/TTS test buttons). minWidth:0 lets it shrink
 // inside a flex row and overflowWrap breaks long unbreakable strings (paths and
@@ -276,26 +263,7 @@ function retentionFromConfig(c) {
 
 // ---- Main component ---------------------------------------------------------
 
-// One RAM or disk row on the System card. The percentage is used over
-// used + available — for RAM that is used over total; for disk it is `df`'s Use%,
-// which leaves out the blocks only root may write.
-function ResourceLine({ figures, lineKey }) {
-    const { t } = useT();
-    const { total, used, available } = figures;
-    const percent = Math.round(100 * used / ((used + available) || 1));
-    return (
-        <div>
-            <div className="font-md">
-                {t(lineKey, { used: formatBytes(used), total: formatBytes(total), percent })}
-            </div>
-            <div className="font-md">
-                {t('matter.available_line', { available: formatBytes(available) })}
-            </div>
-        </div>
-    );
-}
-
-export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenSeverityColors, onOpenDeviceCatalog, onOpenSubsystem, onOpenCid, focus = null, navGuardRef, active }) {
+export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenSeverityColors, onOpenDeviceCatalog, onOpenSubsystem, focus = null, navGuardRef, active }) {
     const { user } = useUser();
     const { t } = useT();
 
@@ -307,29 +275,14 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const requestFocus  = (section) => setFocusKey(`${section}#${++focusSeq.current}`);
     const focusTokenFor = (section) => (focusKey?.startsWith(`${section}#`) ? focusKey : null);
 
-    // Subsystem monitor deep links. Several subsystems are configured on THIS
-    // page, so those scroll in place rather than pushing a second copy of Server
-    // Config over the one already open; everything else routes through the app.
-    //
-    // ⚠ WHICH ONES IS DERIVED, not listed here. This used to name bluetooth and
-    // local_audio by hand, so a subsystem whose card lives on this page reached
-    // it only if it had been added in both places — and the route table is
-    // already the thing that knows a destination is a section of this page.
-    const handleOpenSubsystem = (key) => {
-        const Route_ = subsystemRoute(key);
-        if (Route_?.page === 'server_config' && Route_.focus) requestFocus(Route_.focus);
-        else onOpenSubsystem?.(key);
-    };
+    // The Protocol Adapters rows go where the Monitor's protocol icons go, so
+    // both route through the app's one table (utils/subsystemRoutes.js).
+    const handleOpenSubsystem = (key) => onOpenSubsystem?.(key);
 
     const [loading,   setLoading]   = useState(true);
     const [loadError, setLoadError] = useState(null);
     const [configRef, setConfigRef] = useState(null);
     const [envFlags,  setEnvFlags]  = useState({ email_password_is_set: false, db_password_is_set: false, debug_forced_by_env: false });
-    // The System Monitor's tick. The strip renders most of it; the System card
-    // reads `host` (RAM and disk) from the same answer, so both update together.
-    const systemStatus = useSystemStatus(send, open && active);
-    const [sysInfo,   setSysInfo]   = useState({ appVersion: null, latestVersion: null, updateAvailable: false, schemaVersion: null, sourceRepo: null });
-
     // Draft state — one object per section
     const [dbDraft,      setDbDraft]      = useState({});
     const [emailDraft,   setEmailDraft]   = useState({});
@@ -495,15 +448,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 // 0: these two requests race, and 0 is a guess that a host with
                 // only hci1 gets wrong.
                 setBtAdapter(prev => appliedAdapter(c) ?? prev);
-                setSysInfo({
-                    appVersion:      result.app_version          ?? null,
-                    latestVersion:   result.app_latest_version   ?? null,
-                    updateAvailable: result.app_update_available ?? false,
-                    schemaVersion:   result.schema_version       ?? null,
-                    // AGPL s13 source link — a fork running modified code points
-                    // this at its own repo via update_check.repo.
-                    sourceRepo:      c.update_check?.repo ?? REPO,
-                });
                 setDbDraft     ({
                     host:     c.db?.host     ?? '',
                     port:     c.db?.port     ?? 5432,
@@ -1122,56 +1066,10 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 {!loading && !loadError && (
                 <>
 
-                {/* ── System ───────────────────────────────────────────────── */}
-                {sysInfo.appVersion && (
-                    <div className="card">
-                        <div className="drawer-section-title font-lg dim">{t('matter.system_section')}</div>
-                        <div className="drawer-item drawer-item--stack">
-                            {/* Each pair is one block, so the stack's gap falls
-                                BETWEEN groups rather than inside one. */}
-                            <div>
-                                <div className="font-md row wrap">
-                                    {t('matter.version_line', { app: sysInfo.appVersion })}
-                                    {sysInfo.updateAvailable && <UpdateBadge version={sysInfo.latestVersion} />}
-                                </div>
-                                <div className="font-md">
-                                    {t('matter.schema_line', { schema: sysInfo.schemaVersion })}
-                                </div>
-                            </div>
-                            {sysInfo.updateAvailable && (
-                                <span className="font-md dim">
-                                    {t('matter.app_update_hint')}
-                                </span>
-                            )}
-                            {/* Blank until the first tick answers. */}
-                            {systemStatus?.host && (<>
-                                <ResourceLine figures={systemStatus.host.memory} lineKey="matter.ram_line" />
-                                {systemStatus.host.disk
-                                    ? <ResourceLine figures={systemStatus.host.disk} lineKey="matter.disk_line" />
-                                    : <span className="font-md dim">{t('matter.disk_unreadable')}</span>}
-                            </>)}
-                            {/* AGPL s13: remote users must be offered the source.
-                                mt-md on top of the stack's gap is one blank line. */}
-                            <span className="font-md dim mt-md">
-                                {t('matter.license_line')}{' '}
-                                <a
-                                    href={`https://github.com/${sysInfo.sourceRepo}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-accent"
-                                >
-                                    {t('matter.source_link')}
-                                </a>
-                            </span>
-                        </div>
-                    </div>
-                )}
-
                 {/* ── Power ────────────────────────────────────────────────── */}
-                {/* Directly under System: both are about this machine rather than
-                    about configuring anything, so they read as a pair. Collapsed
-                    like the rest, so a shutdown button is never one stray tap
-                    away — it takes opening the card first, and then the confirm. */}
+                {/* Collapsed like the rest, so a shutdown button is never one
+                    stray tap away — it takes opening the card first, and then
+                    the confirm. */}
                 {POWER_ACTIONS.some(p => canRun(user, p.command)) && (
                 <CollapseCard title={t('serverconfig.power')} persistKey="serverconfig.power">
 
@@ -1209,40 +1107,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     </div>
                 </CollapseCard>
                 )}
-
-                {/* ── System Monitor ───────────────────────────────────────── */}
-                {/* Two cards from one component — Subsystem Status and Service
-                    Status — sitting under System because they report on this
-                    server. Same component the Home page can show; the icons
-                    deep-link to whatever configures them. Reaching this page
-                    already proves admin, so no Gate. */}
-                <SubsystemStatusStrip
-                    open={open && active}
-                    send={send}
-                    subsystems={systemStatus ? (systemStatus.subsystems || []) : null}
-                    inventory={systemStatus?.inventory || null}
-                    firmware={systemStatus?.firmware || null}
-                    meshProtocols={systemStatus?.mesh_protocols || null}
-                    onOpenSubsystem={handleOpenSubsystem}
-                    onOpenCid={onOpenCid}
-                />
-
-                {/* ── Server Settings ──────────────────────────────────────
-                    Names the run of cards from here down, the way System
-                    Monitor names its two. Everything above it REPORTS — what
-                    this machine is, what it can be told to do, how its
-                    subsystems and services are faring — and everything below it
-                    is a setting somebody edits and saves. That break had no
-                    word on it, so the page read as one long undivided list.
-
-                    Deliberately NOT tied to the Developer card below it, which
-                    is capability-gated: this heads every card down to Advanced,
-                    all of which an admin without dev tools still sees. Same
-                    element and classes as the Monitor's own header — one
-                    grammar for "a section of this page starts here". */}
-                <div className="grid-section-header font-lg">
-                    {t('serverconfig.settings_section')}
-                </div>
 
                 {/* ── Developer ─────────────────────────────────────────────
                     ★ Gated on the CAPABILITY, not on whether two particular

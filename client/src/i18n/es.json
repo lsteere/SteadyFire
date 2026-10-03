@@ -1368,7 +1368,6 @@
   "serverconfig.security_policy": "Política de seguridad",
   "serverconfig.device_catalog": "Catálogo de dispositivos",
   "serverconfig.power": "Energía",
-  "serverconfig.settings_section": "Ajustes del servidor",
   "serverconfig.power_hint": "Reiniciar el servicio de {brand} mantiene el servidor en marcha. Reiniciar y apagar afectan a todo el servidor, así que también se detiene todo lo demás que aloje.",
   "serverconfig.power_restart": "Reiniciar el servicio de {brand}",
   "serverconfig.power_restart_desc": "Recarga los ajustes y se vuelve a conectar. Vuelve en unos segundos.",

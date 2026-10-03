@@ -20,17 +20,19 @@ import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import Gate         from './gate.jsx';
 import MenuDropDown from './menuDropDown.jsx';
 import { visibleDestinations } from '../utils/navDestinations.js';
+import { pageAllowed } from '../utils/pageAccess.js';
 import {
     AccountIcon,
     MenuIcon,
     SettingsIcon,
     ServerConfigIcon,
+    SystemMonitorIcon,
     UserAdminIcon,
 } from '../utils/Icons.jsx';
 
 export default function MenuHamburger() {
     const nav = useNav();
-    const { onSettingsManager, onAccount, onServerConfig, onUserAdmin } = nav;
+    const { onSettingsManager, onAccount, onSystemMonitor, onServerConfig, onUserAdmin } = nav;
     const { user } = useUser();
     const { t } = useT();
     const [open, setOpen] = useState(false);
@@ -61,6 +63,13 @@ export default function MenuHamburger() {
             ))}
             <div className="drawer-divider" />
             <div className="drawer-item" onClick={() => go(onSettingsManager)}><SettingsIcon />{t('menu.settings')}</div>
+            {/* Gated by pageAccess, like the six above: read-level, so it sits
+                outside the admin block below rather than inside it. */}
+            {pageAllowed(user, { page: 'system_monitor' }) && (
+                <div className="drawer-item" onClick={() => go(onSystemMonitor)}>
+                    <SystemMonitorIcon />{t('monitor.title')}
+                </div>
+            )}
             {(canRun(user, COMMANDS.USER_GET_ALL) || canRun(user, COMMANDS.SYSTEM_CONFIG_GET)) && (
                 <>
                     <div className="drawer-divider" />

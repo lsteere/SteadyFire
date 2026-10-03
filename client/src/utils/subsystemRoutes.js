@@ -9,7 +9,7 @@
 // App.jsx carried a switch of destinations, and a subsystem was only actually
 // reachable if somebody remembered to edit both. Two of the eight didn't get
 // that — `local_audio` was flagged tappable with no app-level destination, so it
-// worked on Server Config (which intercepts its own sections) and did nothing at
+// worked on Server Config (which then intercepted its own sections) and did nothing at
 // all from Home; `email` had neither, so its icon was inert everywhere. Neither
 // is a typo anybody could see at the edit site, which is why the flag is now
 // DERIVED from this table (`hasSubsystemRoute`) and cannot disagree with it.
@@ -26,6 +26,8 @@
 // decision rather than an omission — recording it is what lets the test assert
 // that every subsystem the server can report has been considered here, which is
 // the check that would have caught `email` on the day it was added.
+
+import { pageAllowed } from './pageAccess.js';
 
 /** Subsystem key → the page tapping its icon opens. */
 export const SUBSYSTEM_ROUTE = {
@@ -59,7 +61,15 @@ export function subsystemRoute(key) {
     return SUBSYSTEM_ROUTE[key] ?? null;
 }
 
-/** Should this subsystem's icon be tappable at all? */
-export function hasSubsystemRoute(key) {
-    return !!SUBSYSTEM_ROUTE[key];
+/**
+ * Should this subsystem's icon be tappable for this user?
+ *
+ * ★ Asks pageAccess too. The Monitor is open to `read`, but most of these
+ * destinations are admin pages, and pushPage silently refuses a page the user
+ * cannot open — so without the second half the icon looks live and does nothing,
+ * which is the exact failure this table exists to prevent.
+ */
+export function hasSubsystemRoute(key, user) {
+    const Route_ = SUBSYSTEM_ROUTE[key];
+    return !!Route_ && pageAllowed(user, Route_);
 }

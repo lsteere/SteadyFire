@@ -21,6 +21,8 @@ export const COMMANDS = {
     // System
     SYSTEM_PING:              'system.ping',
     SYSTEM_STATUS:            'system.status',
+    // What this server is: version, schema, update notice, source repo.
+    SYSTEM_INFO:              'system.info',
     SYSTEM_INVENTORY_LIST:    'system.inventoryList',
     // Run the firmware sweep NOW rather than waiting for the daily one. Whole
     // house, not one device: it is the same pass the timer runs, so what the

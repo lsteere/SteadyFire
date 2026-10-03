@@ -111,9 +111,8 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
                     <div className="drawer-divider" />
 
-                    {/* The monitor always lives on Server Config; this puts a
-                        copy on Home. Admin-only content, so the Gate inside the
-                        strip still decides whether it renders.
+                    {/* The monitor always lives on its own page; this puts a
+                        copy on Home, behind the page's own gate.
 
                         Three-way rather than a switch: "Only When Needed" shows
                         just the cards that are surfacing something, which is a

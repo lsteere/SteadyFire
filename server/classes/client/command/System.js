@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Larry Steere
 
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { CommandError } from './_shared.js';
+import { CommandError, getLatestRelease, isNewerVersion } from './_shared.js';
 import { cidName } from '../../../../shared/Utils.js';
+import { REPO } from '../../../../shared/Brand.js';
 import { inventoryCounts, inventoryList } from '../../storage/Inventory.js';
 import os   from 'os';
 import fs   from 'fs';
@@ -168,6 +169,32 @@ export function systemHandlers(app) {
             return { meshes: Meshes_ };
         },
 
+        // What this server IS — version, schema, update notice, source link —
+        // for the System Monitor's System card. Fetched once on open, NOT on
+        // the SYSTEM_STATUS tick: the update notice is a GitHub round trip, and
+        // getLatestRelease caches only a success, so an offline house would
+        // pay a 3s timeout every 12s on Home as well.
+        //
+        // `read`, like system.status: the page is open to anyone who can see
+        // the Monitor, and the AGPL s13 source link is owed to every remote
+        // user, not only admins.
+        [COMMANDS.SYSTEM_INFO]: async (_params, _user) => {
+            // Release repo is configurable (a fork points it at its own); the
+            // check can be disabled entirely via update_check.enabled = false.
+            const update_check       = app.config.update_check ?? {};
+            const repo               = update_check.repo ?? REPO;
+            const app_latest_version = update_check.enabled === false
+                ? null
+                : await getLatestRelease(repo);
+            return {
+                app_version:          app.version ?? null,
+                app_latest_version,
+                app_update_available: isNewerVersion(app.version, app_latest_version),
+                schema_version:       app.Migrator?.schemaVersionLabel ?? null,
+                source_repo:          repo,
+            };
+        },
+
         [COMMANDS.SYSTEM_STATUS]: async (_params, _user) => {
             const Server_Info = app.Matter?.isConnected()
                 ? await app.Matter.getServerInfo()
@@ -186,7 +213,7 @@ export function systemHandlers(app) {
                                 + (app.Pwa?.getClientCount()    ?? 0),
                 deviceCount:      app.DeviceService?.getEndpointCount() || 0,
                 fabricId:         app.Matter?.getFabricId()             || null,
-                // Ordered live-health states for the Server Config status strip.
+                // Ordered live-health states for the System Monitor strip.
                 subsystems:       app.Health?.getStatus()               || [],
 
                 // Devices with a firmware update waiting. Swept on a slow timer
@@ -219,8 +246,8 @@ export function systemHandlers(app) {
                 // business on a 12s loop.
                 inventory:        await inventoryCounts(app),
 
-                // RAM and disk for Server Config's System card. Rides this tick
-                // so the card updates with the Monitor beneath it — two
+                // RAM and disk for the System Monitor's System card. Rides this
+                // tick so the card updates with the Monitor beneath it — two
                 // syscalls, nothing worth a command of its own.
                 host:             hostResources(app),
 

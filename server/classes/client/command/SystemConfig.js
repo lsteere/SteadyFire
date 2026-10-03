@@ -12,7 +12,7 @@ import { listAdapters, adapterPresent } from '../../Bluetooth.js';
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
-import { NAME as BRAND, REPO } from '../../../../shared/Brand.js';
+import { NAME as BRAND } from '../../../../shared/Brand.js';
 import os from 'os';
 import { exec } from 'child_process';
 import { promises as fsp } from 'fs';
@@ -68,13 +68,6 @@ export function systemConfigHandlers(app) {
             // arrive pre-dirty.
             safe_config.location = { ...safe_config.location, timezone: currentTimezone() };
 
-            // Own-app update notice — release repo is configurable, check can
-            // be disabled entirely via update_check.enabled = false.
-            const update_check       = app.config.update_check ?? {};
-            const app_latest_version = update_check.enabled === false
-                ? null
-                : await getLatestRelease(update_check.repo ?? REPO);
-
             return {
                 config: safe_config,
                 // The LAN URL used to build invite / reset / deep-link emails.
@@ -95,7 +88,6 @@ export function systemConfigHandlers(app) {
                 thread_credentials_set,
                 wifi_credentials_set,
                 wifi_ssid,
-                app_version:      app.version ?? null,
                 os_user:          os.userInfo().username,
                 // The one sudoers rule this install needs, composed from the
                 // commands the code actually runs (Host's, plus whatever the
@@ -104,9 +96,6 @@ export function systemConfigHandlers(app) {
                 // from what sudo is being asked to allow.
                 sudoers_rule:     sudoersRule(os.userInfo().username,
                                               app.Matter?.sudoCommands?.() ?? []),
-                app_latest_version,
-                app_update_available: isNewerVersion(app.version, app_latest_version),
-                schema_version:   app.Migrator?.schemaVersionLabel ?? null,
                 matterjs_server_version,
                 // The version THIS release is pegged to (tested against);
                 // the update target and the basis for the "update available" prompt.

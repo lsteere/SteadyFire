@@ -1367,7 +1367,6 @@
   "serverconfig.security_policy": "Security Policy",
   "serverconfig.device_catalog": "Device Catalog",
   "serverconfig.power": "Power",
-  "serverconfig.settings_section": "Server Settings",
   "serverconfig.power_hint": "Restarting the {brand} service keeps the server itself running. Rebooting and shutting down affect the whole server, so anything else it hosts stops too.",
   "serverconfig.power_restart": "Restart {brand} Service",
   "serverconfig.power_restart_desc": "Reloads settings and reconnects. Back in a few seconds.",

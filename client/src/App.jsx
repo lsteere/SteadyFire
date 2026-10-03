@@ -81,6 +81,7 @@ const SpecialDatesPage     = lazyPage(() => import('./pages/pageSpecialDates.jsx
 const UserSettingsPage     = lazyPage(() => import('./pages/pageUserSettings.jsx'));
 const AccountPage          = lazyPage(() => import('./pages/pageAccount.jsx'));
 const ServerConfigPage     = lazyPage(() => import('./pages/pageServerConfig.jsx'));
+const SystemMonitorPage    = lazyPage(() => import('./pages/pageSystemMonitor.jsx'));
 const SecurityPolicyPage   = lazyPage(() => import('./pages/pageSecurityPolicy.jsx'));
 const SeverityColorsPage   = lazyPage(() => import('./pages/pageSeverityColors.jsx'));
 const DeviceCatalogPage    = lazyPage(() => import('./pages/pageDeviceCatalog.jsx'));
@@ -1113,6 +1114,7 @@ export default function App() {
     // very truthy and would ride into pushPage as a focus token.
     const openServerConfig          = (focus = null) =>
         pushPage({ page: 'server_config', ...(typeof focus === 'string' ? { focus } : {}) });
+    const openSystemMonitor         = () => pushPage({ page: 'system_monitor' });
     const openUserAdmin             = () => pushPage({ page: 'user_admin' });
     // Open the user editor page. `account` is the user to edit (user_id null for
     // a new invite draft). A fresh _editKey forces the keyed editor to remount.
@@ -1328,6 +1330,7 @@ export default function App() {
         onRoutineManager:    guardedNav(openRoutineManager,    'routine'),
         onSettingsManager:   guardedNav(openSettingsManager,   'settings'),
         onAccount:           guardedNav(openAccount,           'account'),
+        onSystemMonitor:     guardedNav(openSystemMonitor,     'system_monitor'),
         onServerConfig:      guardedNav(openServerConfig,      'server_config'),
         // Deep-link to one card on that page. Used by a reason line whose repair
         // is a server setting rather than an edit to the record being read.
@@ -1780,9 +1783,20 @@ export default function App() {
                         onOpenSeverityColors={() => pushPage({ page: 'severity_colors' })}
                         onOpenDeviceCatalog={() => pushPage({ page: 'device_catalog' })}
                         onOpenSubsystem={openSubsystem}
-                        onOpenCid={navigateToCid}
                         focus={d.focus ?? null}
                         navGuardRef={navGuardRef}
+                        active={active}
+                    />
+                );
+
+            case 'system_monitor':
+                return (
+                    <SystemMonitorPage
+                        open
+                        send={send}
+                        onClose={popPage}
+                        onOpenSubsystem={openSubsystem}
+                        onOpenCid={navigateToCid}
                         active={active}
                     />
                 );

@@ -130,7 +130,7 @@ export default function HomePage({
     // Three-way, not a flag: Always / Never / Only When Needed. Home only
     // decides whether to mount the strip at all — WHICH of its three cards
     // survive in when-needed mode is the strip's own call, since it owns the
-    // section header they sit under and renders the same three on Server Config.
+    // section header they sit under and renders the same three on the System Monitor page.
     const monitorMode = settings?.system_monitor_on_home ?? MONITOR_ON_HOME_DEFAULT;
 
     // ── Active timers ─────────────────────────────────────────────────────────
@@ -536,9 +536,10 @@ export default function HomePage({
     // ── Subsystem health monitor ─────────────────────────────────────────────────
     // Live subsystem health, surfaced under the mode bar as a "Subsystem Monitor"
     // section header plus a row of icons placed directly on the page (no card).
-    // Its home is the Server Config page; showing it here is opt-in per user
-    // (Settings → Preferences). SYSTEM_CONFIG_GET is the same command that gates
-    // Server Config, so the Gate reuses "admin or above" with no new role logic.
+    // Its home is the System Monitor page; showing it here is opt-in per user
+    // (Settings → Preferences). Gated on SYSTEM_STATUS, the same command that
+    // gates the System Monitor page — Home's copy shows nobody anything the page
+    // would not.
     // Polled HERE rather than inside the strip because the rollup needs it even
     // when the strip is hidden: infrastructure is part of "how is the house",
     // and a dead border router leaving every Thread device dark must not leave
@@ -555,7 +556,7 @@ export default function HomePage({
     const firmware     = systemStatus?.firmware  || null;
 
     const healthStrip = monitorMode === MONITOR_ON_HOME.NEVER ? null : (
-        <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
+        <Gate run={COMMANDS.SYSTEM_STATUS}>
             <SubsystemStatusStrip open={connected && active} send={send} onOpenSubsystem={onOpenSubsystem}
                 subsystems={subsystems} inventory={inventory} firmware={firmware}
                 meshProtocols={systemStatus?.mesh_protocols || null}
@@ -744,7 +745,7 @@ export default function HomePage({
                 away. Sits with the other "waiting for you" queues rather than
                 with Current Issues — an available update is not breakage. */}
             {monitorMode === MONITOR_ON_HOME.NEVER && (firmware?.count ?? 0) > 0 && (
-                <Gate run={COMMANDS.SYSTEM_CONFIG_GET}>
+                <Gate run={COMMANDS.SYSTEM_STATUS}>
                     <FirmwareCard
                         firmware={firmware}
                         send={send}

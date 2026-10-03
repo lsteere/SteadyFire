@@ -5,7 +5,7 @@
 // useSystemStatus.js
 // ============================================================================
 // THE System Monitor ticker: SYSTEM_STATUS every 12s while `on`, the latest
-// response returned whole (null until the first answer). Home and Server Config
+// response returned whole (null until the first answer). Home and the System Monitor page
 // each call it once and hand the pieces down, so one page never polls twice —
 // the strip does NOT poll for itself. It used to, whenever its rows arrived
 // null, which is how a Home restored under another page started a second loop.

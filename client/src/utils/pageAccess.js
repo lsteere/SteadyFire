@@ -35,6 +35,7 @@ const PAGE_COMMAND = {
     curve_edit:        COMMANDS.CURVE_GET_ALL,
     special_dates:     COMMANDS.CALENDAR_GET_ALL,
     mode_edit:         COMMANDS.MODE_UPDATE,
+    system_monitor:    COMMANDS.SYSTEM_STATUS,
     server_config:     COMMANDS.SYSTEM_CONFIG_GET,
     matter_config:     COMMANDS.SYSTEM_CONFIG_GET,
     yolink_config:     COMMANDS.SYSTEM_CONFIG_GET,

@@ -4,8 +4,8 @@
 // ============================================================================
 // _subsystemStatusStrip.jsx
 // ============================================================================
-// The System Monitor, shown on the Server Config page and — per-user, opt-in —
-// on Home. THREE CARDS, from one response:
+// The System Monitor, shown on its own page and — per-user, opt-in — on Home.
+// THREE CARDS, from one response:
 //
 //   • SUBSYSTEM STATUS — one icon per HOST resource (Network, Bluetooth,
 //     Database, Speakers, Voice, Email), each with a corner status pip, plus a
@@ -60,8 +60,7 @@
 //
 // Deep links: a subsystem is tappable exactly when utils/subsystemRoutes.js has
 // somewhere for it to go, and tapping calls onOpenSubsystem(key). The strip only
-// says WHICH subsystem was tapped — where that lands is the host page's call,
-// since Server Config configures several of these itself and pushes the rest.
+// says WHICH subsystem was tapped — where that lands is the host page's call.
 // ⚠ The tappable list is DERIVED, never a flag kept here: a hand-kept flag and
 // the route table disagreed twice, and both times the icon looked fine and did
 // nothing. See that file.
@@ -72,16 +71,18 @@
 //                     setting. Only WHEN_NEEDED does anything: each card then
 //                     renders only if it is surfacing something, and the whole
 //                     block (header included) disappears when none are. Home
-//                     passes the setting; Server Config passes nothing and gets
+//                     passes the setting; the System Monitor page passes nothing and gets
 //                     ALWAYS, because the monitor's own page is not a place it
 //                     can hide. The FILTERING IS HERE, not in the caller — see
 //                     the note above the flags.
+//   showTitle       — draw the "System Monitor" section header (default
+//                     true); the System Monitor page passes false.
 //   send            — WebSocket send function
 //   onOpenSubsystem — (key) => void; omit to render the icons inert
 //   subsystems      — rows from the host page's useSystemStatus poll (null
 //                     until it answers). The strip never polls: Home needs the
-//                     same response for its severity rollup and Server Config
-//                     for the System card, so the page owns the one ticker.
+//                     same response for its severity rollup and the System
+//                     Monitor page for its System card, so the page owns the one ticker.
 //   inventory       — { offline: {count}, broken: {count}, disabled: {count} }
 //                     from the same response.
 //   firmware        — the same response's firmware block.
@@ -110,6 +111,8 @@ import FirmwareCard from './firmwareCard.jsx';
 import MeshCard     from './meshCard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useNav }   from '../context/NavContext.js';
+import { useUser }  from '../context/UserContext.js';
+import { pageAllowed } from '../utils/pageAccess.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import {
     ProtoBadge, ThreadBadge, WifiIcon, PauseIcon,
@@ -172,7 +175,7 @@ function SubsystemIcon({ subKey, detail }) {
 export default function SubsystemStatusStrip({
     open, send, onOpenSubsystem, subsystems = null,
     inventory = null, onOpenCid = null, firmware = null, meshProtocols = null,
-    mode = MONITOR_ON_HOME.ALWAYS,
+    mode = MONITOR_ON_HOME.ALWAYS, showTitle = true,
 }) {
     const { t } = useT();
     // Where a row goes when its repair is a SERVER SETTING rather than an edit to
@@ -180,7 +183,11 @@ export default function SubsystemStatusStrip({
     // the card reaches the same destination the same way, and routing them
     // through one handler is what stops the card and the Monitor sending the user
     // to two different places for one fault.
-    const openFix = useNav()?.onServerConfigSection ?? null;
+    // Null — so the row renders inert — for a user who cannot open Server
+    // Config: the Monitor is open to `read`, and pushPage refuses silently.
+    const { user } = useUser();
+    const NavFix_ = useNav()?.onServerConfigSection ?? null;
+    const openFix = pageAllowed(user, { page: 'server_config' }) ? NavFix_ : null;
     // Severity comes from the SHARED resolver, given the importance the server
     // shipped — never stamped server-side — so an offline device reads the same
     // level in this list as on its own card.
@@ -218,9 +225,10 @@ export default function SubsystemStatusStrip({
     // translated); the rest use i18n.
     //
     // ⚠ NAMES ONLY. Whether an icon deep-links is NOT a property anyone sets
-    // here — it is hasSubsystemRoute(key), so a subsystem is tappable if and
-    // only if there is a page to tap through to. See subsystemRoutes.js for the
-    // two icons that were wrong while this map owned that flag.
+    // here — it is hasSubsystemRoute(key, user), so a subsystem is tappable if
+    // and only if there is a page this user can tap through to. See
+    // subsystemRoutes.js for the two icons that were wrong while this map
+    // owned that flag.
     // The names come from subsystemName, shared with a routine's If step.
     const META = Object.fromEntries(SUBSYSTEMS.map(({ key }) => [key, { name: subsystemName(key, t) }]));
 
@@ -276,6 +284,7 @@ export default function SubsystemStatusStrip({
                     Row_={Row}
                     name={nameOf(Row.key, Row.detail)}
                     onOpenSubsystem={onOpenSubsystem}
+                    user={user}
                     t={t}
                 />)}
             </div>
@@ -308,8 +317,8 @@ export default function SubsystemStatusStrip({
                             key={`${key}-${gap}`}
                             type="button"
                             className="monitor-inventory-item text-warning font-sm"
-                            onClick={hasSubsystemRoute(to) && onOpenSubsystem ? () => onOpenSubsystem(to) : undefined}
-                            disabled={!hasSubsystemRoute(to) || !onOpenSubsystem}
+                            onClick={hasSubsystemRoute(to, user) && onOpenSubsystem ? () => onOpenSubsystem(to) : undefined}
+                            disabled={!hasSubsystemRoute(to, user) || !onOpenSubsystem}
                         >
                             {`⚠ ${name} — ${t(`monitor.gap_${gap}`)}`}
                         </button>
@@ -350,13 +359,16 @@ export default function SubsystemStatusStrip({
 
     return (
         <>
-            {/* The System Monitor's own name, over both of its cards. It is the
-                word the product uses for the pair — the cards below are its two
-                halves, not two unrelated things that happen to be adjacent — and
-                dropping it left them looking like exactly that. */}
-            <div className="grid-section-header font-lg">
-                {t('monitor.title')}
-            </div>
+            {/* The System Monitor's own name, over its cards. It is the word the
+                product uses for the set — the cards below are its parts, not
+                unrelated things that happen to be adjacent — and dropping it on
+                Home left them looking like exactly that. Off on the System
+                Monitor page, whose title already says it. */}
+            {showTitle && (
+                <div className="grid-section-header font-lg">
+                    {t('monitor.title')}
+                </div>
+            )}
 
             {/* ── Subsystem Status ───────────────────────────────────────────
                 This box's own resources — its radios, its disk, its speakers,
@@ -474,10 +486,10 @@ export default function SubsystemStatusStrip({
 // whatever configures it. Lifted out of the card so both cards draw a pip the
 // same way — two copies of this markup is two places for the accessibility
 // rules below to be half-applied.
-function SubsystemPip({ Row_, name, onOpenSubsystem, t }) {
+function SubsystemPip({ Row_, name, onOpenSubsystem, user, t }) {
     const { key, state, detail } = Row_;
     const s = STATES[state] ?? STATES.not_configured;
-    const clickable = hasSubsystemRoute(key) && typeof onOpenSubsystem === 'function';
+    const clickable = hasSubsystemRoute(key, user) && typeof onOpenSubsystem === 'function';
     const openIt = () => onOpenSubsystem(key);
     // Matter carries the BLE gaps now — see CommissionReadiness.
     const bleTrouble = key === 'matter' && (detail?.gaps ?? []).some(isBleGap);
