@@ -582,7 +582,7 @@ export function getIconChoices() {
 // serviceImageKey — the ONE definition of which image a service wears.
 // getEndpointIcon — resolves a variant SVG URL from a raw image key.
 // getServiceIcon — service-aware entry point: use this at all call sites.
-// iconVariantSuffixes — ordered variant candidates from the identity attribute.
+// Which variant (hot, cold, …) is shared/ImageStates.js pickImageState.
 
 export function getEndpointIcon(typeKey, variant) {
     // variant: a suffix string ('hot', 'cold', 'ac', …) or the legacy hot flag
@@ -631,47 +631,6 @@ export function serviceImageKey(svc) {
 
 export function getServiceIcon(svc, variant) {
     return getEndpointIcon(serviceImageKey(svc), variant);
-}
-
-/**
- * Ordered image-variant suffix candidates for a service's IDENTITY attribute.
- *
- * Two variant axes, tried in order:
- *   1. Mapped identity value with no hot/cold concept (hot_value == null,
- *      value_category 'mapped') — the display symbol IS the variant name:
- *      PowerMode 'AC' → 'ac' (AlternatingCurrent-ac.svg). Pure convention, no
- *      mapping data; a missing file falls through to the next candidate via
- *      the caller's 404 cache.
- *   2. The classic hot/cold axis: the attribute's hot_value, or hot when the
- *      type pins icon_always_hot / has no hot/cold concept at all.
- *
- * OFFLINE short-circuits both: the artwork always reads cold. What is on file
- * is only the LAST state we heard, so a light that went offline while on must
- * not keep glowing — the card bands the cold image "State Unknown" instead
- * (ServiceArtwork).
- *
- * Emphasis (bright/dim text via isHotValue) stays a separate concern — this
- * names image FILES only.
- *
- * @param {object|null} attr - identity primary_attrs entry (pickIdentityAttr)
- * @param {object} opts      - { iconAlwaysHot, online }
- * @returns {string[]} suffix candidates, most specific first
- */
-export function iconVariantSuffixes(attr, { iconAlwaysHot = false, online = true } = {}) {
-    if (!online) return ['cold'];
-
-    const rawHot    = attr?.hot_value ?? null;
-    const effective = (iconAlwaysHot || rawHot === null) ? 1 : rawHot;
-    const hotCold   = effective === 1 ? 'hot' : 'cold';
-
-    const candidates = [];
-    if (attr && attr.hot_value == null && attr.value_category === 'mapped'
-        && typeof attr.display_value === 'string') {
-        const sym = attr.display_value.toLowerCase().replace(/[^a-z0-9_-]/g, '');
-        if (sym && sym !== hotCold) candidates.push(sym);
-    }
-    candidates.push(hotCold);
-    return candidates;
 }
 
 // The glyph for a used-by KIND — the slug the server sends with each row of the

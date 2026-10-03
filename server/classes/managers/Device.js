@@ -611,14 +611,11 @@ export class Device {
         // legacy "first non-utility" heuristic via pickPrimaryAttr().
         const primary_cluster_id = epTypeEntry?.primary_cluster_id ?? null;
 
-        // Identity/headline split (endpoint_type_dict, both default 0):
-        //   primary_attribute_id  — which attr of the primary cluster is the
-        //     HEADLINE reading (is_primary). ElectricalSensor: 8 (ActivePower).
-        //   identity_attribute_id — which attr drives the IMAGE VARIANT
-        //     (is_identity). ElectricalSensor: 0 (PowerMode → ac/dc).
-        // For most types both stay 0, so attr 0 = headline = identity as before.
+        // primary_attribute_id (endpoint_type_dict, default 0) — which attr of
+        // the primary cluster is the HEADLINE reading (is_primary). Which IMAGE
+        // the service wears is not decided here: image-state rules name their
+        // own attribute (migration 3025).
         const headline_attr_id = epTypeEntry?.primary_attribute_id ?? 0;
-        const identity_attr_id = epTypeEntry?.identity_attribute_id ?? 0;
 
         const result = [];
 
@@ -673,7 +670,6 @@ export class Device {
                 is_utility,
                 // Role facets — the client switches on these, never on names.
                 is_primary:          in_primary_cluster && (attrDef.attribute_id ?? 0) === headline_attr_id,
-                is_identity:         in_primary_cluster && (attrDef.attribute_id ?? 0) === identity_attr_id,
                 is_telemetry:        declares_telemetry && has_reported,
                 // ★ ITS OWN COLUMN since migration 2070. This used to derive
                 // from attribute_dict.user_interactive, which answers "did a
@@ -691,9 +687,9 @@ export class Device {
                 max_value:           attrDef.max_value ?? null,
                 value,
                 display_value:       display_name ?? String(value ?? ''),
-                // hot_value drives VISUALS only (icon variant, bright/dim text);
-                // is_active is the logical on/off. They usually agree — never
-                // assume they must.
+                // hot_value drives the bright/dim TEXT only (never the image — see
+                // image_states); is_active is the logical on/off. They usually
+                // agree — never assume they must.
                 hot_value,
                 is_active:           is_active ?? null,
                 // Commands that set this attribute to a named state. Null (not
@@ -1028,10 +1024,8 @@ export class Device {
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
             service_image,                                   // the OVERRIDE (raw, may be null)
             service_image_default:  dict_type_image,         // the TYPE default under it
-            // Type-level flag (endpoint_type_dict): pin the hot icon variant
-            // whenever online, regardless of the primary attribute's hot_value.
-            icon_always_hot:        !!dict_type_entry?.icon_always_hot,
-            // The type's ordered image-state rules (migration 3024), evaluated
+            // The type's ordered image-state rules (migrations 3024/3025) — the
+            // only thing that picks an image variant — evaluated
             // on the client by shared/ImageStates.js against primary_attrs —
             // which live changes patch in place, so a variant decided here
             // would go stale at the first state change.

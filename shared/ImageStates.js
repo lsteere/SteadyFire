@@ -5,7 +5,8 @@
 // IMAGE STATES
 // ============================================================================
 // Which image variant a service wears, from its device type's ordered rule list
-// (endpoint_type_image_dict, migration 3024). Browser-safe: the client decides
+// (endpoint_type_image_dict, migrations 3024/3025) — the ONLY thing that picks
+// one; hot means the service is active right now. Browser-safe: the client decides
 // the variant, because live changes patch primary_attrs in place and nothing
 // rebuilds the service object; the server reads only the shape rule, to refuse
 // a list the client could never evaluate.
@@ -24,24 +25,33 @@ export const IMAGE_STATE_RE = /^[a-z0-9_]+$/;
 export const isDefaultImageRow = (Row_) => Row_?.attribute_id == null;
 
 /**
- * The variant the first holding row names, or null when the type has no rows
- * or none holds (the caller then falls back to the hot/cold axis).
+ * The variant a service wears right now.
+ *
+ *   offline   → cold. What is on file is only the LAST state heard, so a
+ *               light that went offline while on must not keep glowing.
+ *   no rows   → hot: nothing says when it is active, so a reachable
+ *               reading-only service (a thermometer, a bridge) is.
+ *   rows      → the first that holds; none holding → cold, because the rows
+ *               ARE the statement of when the service is active.
  *
  * A condition on an attribute the service does not carry, or has never
  * reported, does not hold — an unknown reading must not pick a picture.
  *
  * @param {object[]|null} rows          - the type's rows, in sort order
  * @param {object[]|null} primary_attrs - the service's live attribute list
- * @returns {string|null}
+ * @param {boolean}       online
+ * @returns {string}
  */
-export function pickImageState(rows, primary_attrs) {
-    for (const Row_ of rows ?? []) {
+export function pickImageState(rows, primary_attrs, online) {
+    if (!online) return 'cold';
+    if (!rows?.length) return 'hot';
+    for (const Row_ of rows) {
         if (isDefaultImageRow(Row_)) return Row_.image_state;
         const Attr_ = (primary_attrs ?? []).find(a =>
             a.cluster_id === Row_.cluster_id && a.attribute_id === Row_.attribute_id);
         if (Attr_ && matchesCondition(Row_, Attr_.value)) return Row_.image_state;
     }
-    return null;
+    return 'cold';
 }
 
 /**

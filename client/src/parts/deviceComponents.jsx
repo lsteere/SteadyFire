@@ -7,12 +7,11 @@
 // Shared device-related components used across multiple pages.
 
 import { useState } from 'react';
-import { getServiceIcon, getEndpointIcon, serviceImageKey, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleDoIcon, KIND_ICONS, ICON_SIZE_XS } from '../utils/Icons.jsx';
+import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleDoIcon, KIND_ICONS, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
 import { pickImageState } from '../../../shared/ImageStates.js';
 import { primaryAttrText, isHotValue } from '../utils/display.js';
-import { pickIdentityAttr } from '../utils/attributes.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
@@ -92,8 +91,8 @@ export const CARD_ICON_HEIGHT = 45;
 // the generic EndpointIcon below, and every custom control in controls/. The
 // controls used to call getServiceIcon(svc, online ? 1 : 0) themselves — the
 // legacy numeric-flag path — which quietly skipped BOTH halves of this:
-//   • iconVariantSuffixes: mapped variants (PowerMode 'AC' -> -ac.svg), an
-//     explicit hot_value, icon_always_hot, and the offline-reads-cold rule.
+//   • the variant decision (now pickImageState: the type's image-state rules
+//     and the offline-reads-cold rule).
 //   • the _missingIcons 404 cache, which is module-private to this file and so
 //     was literally unreachable from a control — a missing SVG rendered as the
 //     browser's broken-image glyph, with no text fallback and no memory of it.
@@ -101,27 +100,18 @@ export const CARD_ICON_HEIGHT = 45;
 // artwork is always-hot and its files exist. It would have shown on the third
 // one written by copying them.
 //
-// ★ The type's IMAGE STATES (migration 3024) are tried first: the first rule
-// that holds names the variant, ahead of the hot/cold axis, which stays behind
-// it as the fallback when that file is missing. Offline is decided before any
-// of it — a stale reading must not pick a picture.
-//
-// `fallbackAttr` covers EndpointIcon's case, where the headline attribute stands
-// in for an identity attribute the type has not seeded.
+// ★ The type's IMAGE STATES (migrations 3024/3025) are the whole decision —
+// see pickImageState. A rule naming a variant with no file falls back to the
+// hot file, so a missing drawing never costs the service its picture.
 //
 // Returns { src, onError }. A null src means every variant is missing; the
 // caller decides what to show instead, because that answer differs (EndpointIcon
 // prints the value as text, a control declines and lets its caller fall back).
-export function useServiceImage(svc, online, fallbackAttr = null) {
+export function useServiceImage(svc, online) {
     const [, bumpMissing] = useState(0);   // re-render when an image URL is marked missing
 
-    // The IMAGE follows the identity attribute (is_identity — defaults to the
-    // headline pick for unseeded types), never the headline reading on its own.
-    const identityAttr = pickIdentityAttr(svc?.primary_attrs) ?? fallbackAttr;
-    const axis         = iconVariantSuffixes(identityAttr,
-        { iconAlwaysHot: !!svc?.icon_always_hot, online });
-    const ruled        = online ? pickImageState(svc?.image_states, svc?.primary_attrs) : null;
-    const suffixes     = ruled ? [ruled, ...axis.filter(sfx => sfx !== ruled)] : axis;
+    const state    = pickImageState(svc?.image_states, svc?.primary_attrs, online);
+    const suffixes = state === 'hot' || state === 'cold' ? [state] : [state, 'hot'];
 
     // Resolve EXACT image URLs per variant and key the missing-image cache by
     // URL, so a missing variant only falls back for its own state (see the
@@ -226,7 +216,7 @@ export function getWatchIcon(watch, groupImageByCid, serviceImageByEp) {
 
 // ServiceArtwork — the wrapper every piece of service artwork sits in, whether
 // that artwork is an EndpointIcon image or a live control from CONTROL_REGISTRY.
-// Its one job is the OFFLINE treatment: a cold image (iconVariantSuffixes forces
+// Its one job is the OFFLINE treatment: a cold image (pickImageState forces
 // that) banded diagonally "State Unknown", because a stored reading from a
 // device we can no longer reach says nothing about the state it is in now.
 // Every artwork call site wraps in this, so the band can never be present on one
@@ -245,11 +235,10 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
     const { settings } = useUser();
 
     // Variant resolution and the 404 cache live in useServiceImage, shared with
-    // every custom control. The value text below keeps following primaryAttr
-    // (the headline reading), which is a separate axis from the image — hence
-    // primaryAttr as the identity fallback rather than as the image's source.
-    // When all variants are missing we fall through to the text rendering.
-    const { src, onError } = useServiceImage(svc, online, primaryAttr);
+    // every custom control. The value text below follows primaryAttr (the
+    // headline reading), which is a separate axis from the image. When all
+    // variants are missing we fall through to the text rendering.
+    const { src, onError } = useServiceImage(svc, online);
     const showText         = !src;
 
     const toggleable = !!onToggle && !showText;

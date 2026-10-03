@@ -5,11 +5,11 @@
 // attributes.js
 // ============================================================================
 // Which attribute plays which ROLE on a service — the headline reading, the one
-// that drives the image, the one that earns a toggle, a slider, a color
-// control. The server stamps role facets on every primary_attrs entry and
+// that earns a toggle, a slider, a color control. (The image is not a role: the
+// type's image-state rules name their own attribute.) The server stamps role facets on every primary_attrs entry and
 // everything here switches on those facets, never on attribute NAMES, so a new
 // device type gets the right widgets from its catalog rows alone. The facets:
-// is_primary, is_identity, earns_control, is_telemetry, display_in_ui,
+// is_primary, earns_control, is_telemetry, display_in_ui,
 // value_category.
 // ============================================================================
 
@@ -34,22 +34,6 @@ export function pickPrimaryAttr(primary_attrs) {
         ?? list.find(a => !a.is_utility && a.attribute_id === 0)
         ?? list.find(a => !a.is_utility)
         ?? null;
-}
-
-/**
- * Pick the identity attribute — the one whose value drives the service IMAGE
- * VARIANT (hot/cold, or a mapped symbol like ac/dc). Usually the same entry as
- * the headline (both default to attribute 0); differs only for types whose
- * headline points elsewhere (ElectricalSensor: image←PowerMode, headline←
- * ActivePower). Falls back to the headline pick so unseeded types behave
- * exactly as before the split.
- *
- * @param {object[]} primary_attrs
- * @returns {object|null}
- */
-export function pickIdentityAttr(primary_attrs) {
-    return (primary_attrs || []).find(a => a.is_identity)
-        ?? pickPrimaryAttr(primary_attrs);
 }
 
 /**
