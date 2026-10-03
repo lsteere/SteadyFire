@@ -1031,6 +1031,11 @@ export class Device {
             // Type-level flag (endpoint_type_dict): pin the hot icon variant
             // whenever online, regardless of the primary attribute's hot_value.
             icon_always_hot:        !!dict_type_entry?.icon_always_hot,
+            // The type's ordered image-state rules (migration 3024), evaluated
+            // on the client by shared/ImageStates.js against primary_attrs —
+            // which live changes patch in place, so a variant decided here
+            // would go stale at the first state change.
+            image_states:           this.App.Dictionaries?.imageStatesOf(ep.protocol, ep.endpoint_type_id) ?? [],
             // Two more type-level flags (migration 2032), shipped off the same
             // dict entry so the client never re-derives them:
             //

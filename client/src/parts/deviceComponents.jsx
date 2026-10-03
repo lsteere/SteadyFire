@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { getServiceIcon, getEndpointIcon, serviceImageKey, iconVariantSuffixes, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleDoIcon, KIND_ICONS, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
+import { pickImageState } from '../../../shared/ImageStates.js';
 import { primaryAttrText, isHotValue } from '../utils/display.js';
 import { pickIdentityAttr } from '../utils/attributes.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
@@ -100,6 +101,11 @@ export const CARD_ICON_HEIGHT = 45;
 // artwork is always-hot and its files exist. It would have shown on the third
 // one written by copying them.
 //
+// ★ The type's IMAGE STATES (migration 3024) are tried first: the first rule
+// that holds names the variant, ahead of the hot/cold axis, which stays behind
+// it as the fallback when that file is missing. Offline is decided before any
+// of it — a stale reading must not pick a picture.
+//
 // `fallbackAttr` covers EndpointIcon's case, where the headline attribute stands
 // in for an identity attribute the type has not seeded.
 //
@@ -112,8 +118,10 @@ export function useServiceImage(svc, online, fallbackAttr = null) {
     // The IMAGE follows the identity attribute (is_identity — defaults to the
     // headline pick for unseeded types), never the headline reading on its own.
     const identityAttr = pickIdentityAttr(svc?.primary_attrs) ?? fallbackAttr;
-    const suffixes     = iconVariantSuffixes(identityAttr,
+    const axis         = iconVariantSuffixes(identityAttr,
         { iconAlwaysHot: !!svc?.icon_always_hot, online });
+    const ruled        = online ? pickImageState(svc?.image_states, svc?.primary_attrs) : null;
+    const suffixes     = ruled ? [ruled, ...axis.filter(sfx => sfx !== ruled)] : axis;
 
     // Resolve EXACT image URLs per variant and key the missing-image cache by
     // URL, so a missing variant only falls back for its own state (see the
@@ -259,8 +267,11 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
     // rendered directly BELOW the image, formatted by the same shared helper so
     // the card and the service page read identically. Boolean states (lights,
     // contacts, locks: hot_value 0/1) are excluded — their icon already tells
-    // the story.
-    const caption = (showValue && !showText && primaryAttr && primaryAttr.hot_value == null && primaryAttr.value != null)
+    // the story. So is any type whose IMAGE STATES decide the picture: the
+    // image then carries the state itself (a switch's "0" under a resting
+    // button says nothing the cold button does not).
+    const caption = (showValue && !showText && !svc?.image_states?.length
+                     && primaryAttr && primaryAttr.hot_value == null && primaryAttr.value != null)
         ? primaryAttrText(primaryAttr, settings)
         : '';
 

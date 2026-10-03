@@ -4,6 +4,7 @@
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, EVENTS, ERRORS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
+import { imageStatesProblem, isDefaultImageRow } from '../../../../shared/ImageStates.js';
 
 // ============================================================================
 // CATALOG HANDLERS — Device Catalog editor (dev tools)
@@ -283,6 +284,26 @@ export function catalogHandlers(app) {
         };
     }
 
+    /**
+     * The values each primary-cluster attribute of this type can hold, by the
+     * name the server stores — what an image-state condition compares against.
+     * Only attributes with a mapped vocabulary are listed; any other is typed
+     * as a number. Read through adapterValues() for the same reason as
+     * hotStateOf: the editor offers exactly what the resolver stores.
+     */
+    function imageValuesOf(Type_) {
+        if (Type_.primary_cluster_id == null) return null;
+        const Attrs_ = app.Dictionaries.ATTRIBUTE_DICT?.[Type_.protocol]?.[Type_.primary_cluster_id] ?? {};
+        const attrs = [];
+        for (const attribute_id of Object.keys(Attrs_).map(Number)) {
+            const values = [...new Set(Object.values(app.Dictionaries.adapterValues(
+                Type_.protocol, Type_.primary_cluster_id, attribute_id, Type_.endpoint_type_id))
+                .map(R_ => R_.internal_value))];
+            if (values.length) attrs.push({ attribute_id, values });
+        }
+        return { protocol: Type_.protocol, endpoint_type_id: Type_.endpoint_type_id, attrs };
+    }
+
     // Snapshot the editable catalog (shared by get and update's return value).
     async function readCatalog() {
         const endpoint_types = await app.Database.all(
@@ -323,8 +344,15 @@ export function catalogHandlers(app) {
         // Polarity comes from the in-memory dicts, not a query — the merge of
         // generic and override rows only exists there.
         const hot_states = endpoint_types.map(hotStateOf).filter(Boolean);
+        // Every type's list, empty ones included: an empty list is a state the
+        // editor shows ("none — hot/cold decides"), not a missing one.
+        const image_states = endpoint_types.map(T_ => ({
+            protocol: T_.protocol, endpoint_type_id: T_.endpoint_type_id,
+            rows: app.Dictionaries.imageStatesOf(T_.protocol, T_.endpoint_type_id),
+        }));
+        const image_values = endpoint_types.map(imageValuesOf).filter(Boolean);
         return { endpoint_types, type_clusters, attributes, commands, events, cluster_names,
-                 cluster_type_counts, hot_states };
+                 cluster_type_counts, hot_states, image_states, image_values };
     }
 
     return {
@@ -339,11 +367,12 @@ export function catalogHandlers(app) {
             const hot_states = params.hot_states ?? [];
             const commands   = params.commands ?? [];
             const events     = params.events ?? [];
+            const image_states = params.image_states ?? [];
             const fail  = (msg) => { throw new CommandError(ERRORS.INVALID_REQUEST, msg); };
             const b01   = (v) => (v ? 1 : 0);
 
-            if (![endpoint_types, attributes, hot_states, commands, events].every(Array.isArray)) {
-                fail('endpoint_types, attributes, hot_states, commands and events must be arrays');
+            if (![endpoint_types, attributes, hot_states, commands, events, image_states].every(Array.isArray)) {
+                fail('endpoint_types, attributes, hot_states, commands, events and image_states must be arrays');
             }
 
             const ETD  = app.Dictionaries?.ENDPOINT_TYPE_DICT ?? {};
@@ -409,6 +438,25 @@ export function catalogHandlers(app) {
                 if (!Rows_.some(r => r.inbound_value === hs.hot_inbound_value)) {
                     fail(`hot_inbound_value "${hs.hot_inbound_value}" is not a value of `
                        + `${hs.protocol}/${hs.cluster_id}/${hs.attribute_id}`);
+                }
+            }
+
+            // Image states — a type's WHOLE list, replaced. Conditions name an
+            // attribute of the type's primary cluster: those are the only ones
+            // a service is guaranteed to carry in primary_attrs, which is all
+            // the client evaluates against.
+            for (const is of image_states) {
+                const Type_ = ETD?.[is?.protocol]?.[is?.endpoint_type_id];
+                if (!Type_) fail(`Unknown endpoint type ${is?.protocol}/${is?.endpoint_type_id} in image_states`);
+                if (!Array.isArray(is.rows)) fail(`image_states rows for ${is.protocol}/${is.endpoint_type_id} must be an array`);
+                const problem = imageStatesProblem(is.rows);
+                if (problem) fail(`${Type_.name}: ${problem}`);
+                for (const Row_ of is.rows) {
+                    if (isDefaultImageRow(Row_)) continue;
+                    if (Row_.cluster_id !== Type_.primary_cluster_id
+                        || !ATTR?.[is.protocol]?.[Row_.cluster_id]?.[Row_.attribute_id]) {
+                        fail(`${Type_.name}: an image state must test an attribute of its primary cluster`);
+                    }
                 }
             }
 
@@ -508,6 +556,27 @@ export function catalogHandlers(app) {
                              R_.inbound_value, hs.endpoint_type_id, type_name, hotOf(R_)]);
                     }
                 }
+                for (const is of image_states) {
+                    await tx.run(
+                        `DELETE FROM endpoint_type_image_dict
+                          WHERE protocol = ? AND endpoint_type_id = ?`,
+                        [is.protocol, is.endpoint_type_id]);
+                    for (const [i, Row_] of is.rows.entries()) {
+                        const isDefault = isDefaultImageRow(Row_);
+                        await tx.run(
+                            `INSERT INTO endpoint_type_image_dict
+                                (protocol, endpoint_type_id, sort, image_state, cluster_id,
+                                 attribute_id, comparison_operator, internal_value, threshold_value)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            [is.protocol, is.endpoint_type_id, i + 1, Row_.image_state,
+                             isDefault ? null : Row_.cluster_id,
+                             isDefault ? null : Row_.attribute_id,
+                             isDefault ? 'eq' : Row_.comparison_operator,
+                             isDefault ? null : String(Row_.internal_value),
+                             isDefault || Row_.threshold_value == null || Row_.threshold_value === ''
+                                 ? null : String(Row_.threshold_value)]);
+                    }
+                }
             });
 
             // ── Live re-load of the affected in-memory dictionaries ───────────
@@ -538,6 +607,10 @@ export function catalogHandlers(app) {
             if (hot_states.length) {
                 await app.Dictionaries.loadClusterAdapterDict();
             }
+            if (image_states.length) {
+                await app.Dictionaries.loadDictionary('endpoint_type_image_dict',
+                    ['protocol', 'endpoint_type_id', 'sort']);
+            }
 
             // Every client refetches DEVICE_GET_ALL on this event, so icons,
             // images, and flag-derived UI refresh with no restart.
@@ -547,7 +620,7 @@ export function catalogHandlers(app) {
                 `Device catalog updated by ${user.email || user.user_id}`,
                 { endpoint_types: endpoint_types.length, attributes: attributes.length,
                   commands: commands.length, events: events.length,
-                  hot_states: hot_states.length });
+                  hot_states: hot_states.length, image_states: image_states.length });
 
             return await readCatalog();
         },

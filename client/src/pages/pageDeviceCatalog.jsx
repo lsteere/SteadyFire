@@ -27,7 +27,10 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { SaveIcon } from '../utils/Icons.jsx';
+import { COMPARISONS, isRangeOperator } from '../../../shared/Severity.js';
+import { isDefaultImageRow } from '../../../shared/ImageStates.js';
+import { SaveIcon, AddIcon, DeleteIcon, DragIcon, serviceImageVariants } from '../utils/Icons.jsx';
+import { useDragReorder } from '../hooks/useDragReorder.js';
 import Page               from '../parts/page.jsx';
 import CollapseCard       from '../parts/collapseCard.jsx';
 import ServiceImagePicker from '../parts/serviceImagePicker.jsx';
@@ -157,6 +160,132 @@ function ClusterSection({ protocol, cid, meta, attrState, toggleAttr, cmdState, 
     );
 }
 
+// One device type's IMAGE STATES (endpoint_type_image_dict): condition rows in
+// the order they are tried, then the optional default ("Otherwise") pinned last
+// — it always holds, so nothing below it could ever be reached. Conditions test
+// the type's primary-cluster attributes only; the server refuses anything else.
+//
+// `values` maps attribute_id → the stored values it can hold (a picklist);
+// an attribute without one is typed. Variants come from the files on disk for
+// the type's image, falling back to hot/cold when it has none.
+function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, primary_cluster_id, sheetField, t }) {
+    const conds = rows.filter(r => !isDefaultImageRow(r));
+    const fallback = rows.find(isDefaultImageRow) ?? null;
+    const variants = serviceImageVariants(image);
+    const variantOpts = (variants.length ? variants : ['cold', 'hot']).map(v => ({ value: v, label: v }));
+    const opOpts = COMPARISONS.map(C_ => ({ value: C_.op, label: t(C_.i18n) }));
+    const attrName = (id) => attrOpts.find(o => o.attribute_id === id)?.name ?? String(id);
+
+    const commit = (nextConds, nextDefault = fallback) =>
+        onChange(nextDefault ? [...nextConds, nextDefault] : nextConds);
+    const patchCond = (i, patch) => commit(conds.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+    const reorder = (from, to) => {
+        const next = [...conds];
+        const [moved] = next.splice(from, 1);
+        next.splice(to, 0, moved);
+        commit(next);
+    };
+    // One attribute per TYPE: two open type cards are two lists on one page.
+    const dragAttr = `image-state-${typeKey.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+    const drag = useDragReorder(dragAttr, reorder);
+
+    const addCond = () => {
+        const first = attrOpts[0];
+        if (!first) return;
+        commit([...conds, {
+            image_state: 'hot', cluster_id: primary_cluster_id, attribute_id: first.attribute_id,
+            comparison_operator: 'eq', internal_value: values[first.attribute_id]?.[0] ?? '',
+            threshold_value: null,
+        }]);
+    };
+
+    // A typed value — the attribute has no vocabulary to pick from.
+    const typedField = (label, value, onSet) => (
+        <label className="drawer-item drawer-item--stack">
+            <span className="dim">{label}</span>
+            <input type="text" inputMode="decimal" className="w-full"
+                value={value ?? ''} onChange={e => onSet(e.target.value)} />
+        </label>
+    );
+
+    return (
+        <div>
+            <div className="drawer-item drawer-item--spread">
+                <span className="dim">{t('devicecatalog.image_states')}</span>
+                {attrOpts.length > 0 && (
+                    <button className="btn btn-icon btn-icon--small" title={t('devicecatalog.image_state_add')}
+                        onClick={addCond}><AddIcon /></button>
+                )}
+            </div>
+            <div className="drawer-item"><span className="dim font-sm">
+                {t('devicecatalog.image_states_hint')}
+            </span></div>
+
+            {conds.map((r, i) => {
+                const range = isRangeOperator(r.comparison_operator);
+                const choices = values[r.attribute_id] ?? null;
+                const op = COMPARISONS.find(C_ => C_.op === r.comparison_operator);
+                return (
+                    <div key={i} className="pl-sm" {...{ [`data-${dragAttr}`]: i }} style={drag.getRowStyle(i)}>
+                        <div className="drawer-item drawer-item--spread">
+                            {conds.length > 1 && (
+                                <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')}
+                                    onPointerDown={e => drag.onPointerDown(e, i)}
+                                    onPointerMove={drag.onPointerMove}
+                                    onPointerUp={drag.onPointerUp}
+                                    onPointerCancel={drag.onPointerCancel}><DragIcon /></span>
+                            )}
+                            <span className="font-sm name">
+                                {`${r.image_state} — ${attrName(r.attribute_id)} ${op ? t(op.i18n) : ''} `
+                                    + `${r.internal_value ?? ''}${range ? `–${r.threshold_value ?? ''}` : ''}`}
+                            </span>
+                            <button className="btn btn-icon btn-icon--small" title={t('common.remove')}
+                                onClick={() => commit(conds.filter((_, j) => j !== i))}><DeleteIcon /></button>
+                        </div>
+                        {sheetField(t('devicecatalog.image_state_image'), variantOpts, r.image_state,
+                            v => patchCond(i, { image_state: v }))}
+                        {sheetField(t('devicecatalog.image_state_attribute'),
+                            attrOpts.map(o => ({ value: o.attribute_id, label: `${o.attribute_id} — ${o.name}` })),
+                            r.attribute_id,
+                            v => patchCond(i, { attribute_id: v, internal_value: values[v]?.[0] ?? '' }))}
+                        {sheetField(t('devicecatalog.image_state_comparison'), opOpts, r.comparison_operator,
+                            v => patchCond(i, { comparison_operator: v }))}
+                        {choices && !range
+                            ? sheetField(t('devicecatalog.image_state_value'),
+                                choices.map(v => ({ value: v, label: v })), r.internal_value,
+                                v => patchCond(i, { internal_value: v }))
+                            : typedField(t('devicecatalog.image_state_value'), r.internal_value,
+                                v => patchCond(i, { internal_value: v }))}
+                        {range && typedField(t('devicecatalog.image_state_upper'), r.threshold_value,
+                            v => patchCond(i, { threshold_value: v }))}
+                    </div>
+                );
+            })}
+
+            {fallback ? (
+                <div className="pl-sm">
+                    <div className="drawer-item drawer-item--spread">
+                        <span className="font-sm name">{t('devicecatalog.image_state_otherwise')}</span>
+                        <button className="btn btn-icon btn-icon--small" title={t('common.remove')}
+                            onClick={() => commit(conds, null)}><DeleteIcon /></button>
+                    </div>
+                    {sheetField(t('devicecatalog.image_state_image'), variantOpts, fallback.image_state,
+                        v => commit(conds, { ...fallback, image_state: v }))}
+                </div>
+            ) : (
+                <div className="drawer-item drawer-item--spread">
+                    <span className="dim font-sm">{t('devicecatalog.image_state_add_default')}</span>
+                    <button className="btn btn-icon btn-icon--small" title={t('devicecatalog.image_state_add_default')}
+                        onClick={() => commit(conds, {
+                            image_state: 'cold', cluster_id: null, attribute_id: null,
+                            comparison_operator: 'eq', internal_value: null, threshold_value: null,
+                        })}><AddIcon /></button>
+                </div>
+            )}
+        </div>
+    );
+}
+
 export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, active, showToast, target }) {
     const { t } = useT();
 
@@ -167,15 +296,16 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     const [cmdState,  setCmdState]  = useState({});     // key → { protocol, cluster_id, command_id, ...flags }
     const [evtState,  setEvtState]  = useState({});     // key → { protocol, cluster_id, event_id, ...flags }
     const [hotState,  setHotState]  = useState({});     // et key → { ...server hot_state, hot_inbound_value }
+    const [imgState,  setImgState]  = useState({});     // et key → image-state rows, in order
     const [loaded,    setLoaded]    = useState(false);
     const [loadError, setLoadError] = useState(false);
     const [saving,    setSaving]    = useState(false);
     const [filter,    setFilter]    = useState('');
 
     const loadedSig = useRef('');
-    const baseline  = useRef({ et: {}, attr: {}, cmd: {}, evt: {}, hot: {} });   // as-loaded values, for change diffing
+    const baseline  = useRef({ et: {}, attr: {}, cmd: {}, evt: {}, hot: {}, img: {} });   // as-loaded values, for change diffing
 
-    const sigOf = (et, attr, cmd, evt, hot) => JSON.stringify({
+    const sigOf = (et, attr, cmd, evt, hot, img) => JSON.stringify({
         et: Object.entries(et).map(([k, v]) => [k, v.service_image ?? null,
             ..._ET_FLAGS.map(f => (v[f] ? 1 : 0)),
             v.primary_attribute_id ?? 0, v.identity_attribute_id ?? 0]).sort(),
@@ -183,11 +313,12 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
         cmd: Object.entries(cmd).map(([k, v]) => [k, ..._CMD_FLAGS.map(f => (v[f] ? 1 : 0))]).sort(),
         evt: Object.entries(evt).map(([k, v]) => [k, ..._EVT_FLAGS.map(f => (v[f] ? 1 : 0))]).sort(),
         hot: Object.entries(hot).map(([k, v]) => [k, v.hot_inbound_value ?? '']).sort(),
+        img: Object.entries(img).map(([k, v]) => [k, JSON.stringify(v)]).sort(),
     });
 
     // Fold a catalog.get / catalog.update payload into the buffers + baseline.
     function ingest(cat) {
-        const et = {}, attr = {}, cmd = {}, evt = {}, hot = {};
+        const et = {}, attr = {}, cmd = {}, evt = {}, hot = {}, img = {}, imageValues = {};
         for (const r of (cat.endpoint_types || [])) {
             et[etKey(r.protocol, r.endpoint_type_id)] = {
                 protocol: r.protocol, endpoint_type_id: r.endpoint_type_id,
@@ -224,6 +355,12 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             };
         }
 
+        for (const r of (cat.image_states || [])) img[etKey(r.protocol, r.endpoint_type_id)] = r.rows;
+        for (const r of (cat.image_values || [])) {
+            imageValues[etKey(r.protocol, r.endpoint_type_id)] =
+                Object.fromEntries(r.attrs.map(a => [a.attribute_id, a.values]));
+        }
+
         // Structure used only for rendering the type→cluster→attribute tree.
         const clusterName = {}, clusterCount = {}, attrsByCluster = {}, cmdsByCluster = {}, evtsByCluster = {},
               typeClusters = {}, commonClusters = {};
@@ -250,16 +387,18 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
         }
 
         setMeta({ clusterName, clusterCount, attrsByCluster, cmdsByCluster, evtsByCluster, typeClusters,
-                  commonClusters, types: cat.endpoint_types || [] });
+                  commonClusters, imageValues, types: cat.endpoint_types || [] });
         setEtState(et); setAttrState(attr); setCmdState(cmd); setEvtState(evt); setHotState(hot);
+        setImgState(img);
         baseline.current = {
             et:   JSON.parse(JSON.stringify(et)),
             attr: JSON.parse(JSON.stringify(attr)),
             cmd:  JSON.parse(JSON.stringify(cmd)),
             evt:  JSON.parse(JSON.stringify(evt)),
             hot:  JSON.parse(JSON.stringify(hot)),
+            img:  JSON.parse(JSON.stringify(img)),
         };
-        loadedSig.current = sigOf(et, attr, cmd, evt, hot);
+        loadedSig.current = sigOf(et, attr, cmd, evt, hot, img);
     }
 
     useEffect(() => {
@@ -343,11 +482,19 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 hot_inbound_value: v.hot_inbound_value,
             }));
 
+        // A type's image states go as its WHOLE list — the server replaces it.
+        const changedImg = Object.entries(imgState)
+            .filter(([k, rows]) => JSON.stringify(rows) !== JSON.stringify(base.img[k] ?? []))
+            .map(([k, rows]) => ({
+                protocol: etState[k].protocol, endpoint_type_id: etState[k].endpoint_type_id, rows,
+            }));
+
         setSaving(true);
         try {
             const result = await send(COMMANDS.CATALOG_UPDATE, {
                 endpoint_types: changedET, attributes: changedAttr,
                 commands: changedCmd, events: changedEvt, hot_states: changedHot,
+                image_states: changedImg,
             });
             ingest(result);
             showToast?.(t('devicecatalog.saved'));
@@ -357,7 +504,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     }
 
     // ── Dirty tracking + unsaved-changes guard (shared editor pattern) ────────
-    const isDirty = open && loaded && sigOf(etState, attrState, cmdState, evtState, hotState) !== loadedSig.current;
+    const isDirty = open && loaded && sigOf(etState, attrState, cmdState, evtState, hotState, imgState) !== loadedSig.current;
 
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
@@ -599,6 +746,18 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                             </>;
                                         })()}
                                         {flagRow(k, et, 'icon_always_hot')}
+
+                                        {/* ── Image states — tried before everything above;
+                                            a type with none is decided by it alone. ── */}
+                                        {et?.primary_cluster_id != null && (
+                                            <ImageStateList typeKey={k} rows={imgState[k] ?? []}
+                                                onChange={rows => setImgState(prev => ({ ...prev, [k]: rows }))}
+                                                image={et.service_image}
+                                                attrOpts={meta.attrsByCluster[`${et.protocol}/${et.primary_cluster_id}`] ?? []}
+                                                values={meta.imageValues[k] ?? {}}
+                                                primary_cluster_id={et.primary_cluster_id}
+                                                sheetField={sheetField} t={t} />
+                                        )}
 
                                         {/* ── Headline ── */}
                                         {attrPicker(k, et, 'primary_attribute_id')}

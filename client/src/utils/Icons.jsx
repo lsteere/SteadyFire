@@ -693,14 +693,28 @@ export function usedByIcon(kind) {
     return _USED_BY_ICON[kind] ?? EyeIcon;
 }
 
+// Every service image file, path → URL, resolved at build time.
+const _SERVICE_IMAGE_FILES = import.meta.glob('../../images/service_images/*.svg', { eager: true, query: '?url', import: 'default' });
+
+// The variant suffixes that exist on disk for one image — <name>-<suffix>.svg —
+// sorted. What an image-state rule may name for a type wearing that image.
+export function serviceImageVariants(name) {
+    if (!name) return [];
+    const safeName = name.replace(/[/ ]/g, '');
+    return Object.keys(_SERVICE_IMAGE_FILES)
+        .map(path => path.match(/\/([^/]+)-([a-z0-9_]+)\.svg$/))
+        .filter(m => m && m[1] === safeName)
+        .map(m => m[2])
+        .sort();
+}
+
 // Get all available service image choices by scanning the service_images directory.
 // Returns [{ name, url, hotUrl, coldUrl }, ...] sorted by name.
 export function getServiceImageChoices() {
-    const serviceImageModules = import.meta.glob('../../images/service_images/*.svg', { eager: true, query: '?url', import: 'default' });
     const imageMap = {};
 
     // Build a map: imageName → { name, hotUrl, coldUrl }
-    for (const [path, url] of Object.entries(serviceImageModules)) {
+    for (const [path, url] of Object.entries(_SERVICE_IMAGE_FILES)) {
         // Extract image name and suffix (hot/cold) from path
         const match = path.match(/\/([^/]+)-(hot|cold)\.svg$/);
         if (!match) continue;

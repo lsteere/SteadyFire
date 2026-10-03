@@ -76,6 +76,10 @@ export class Dictionaries {
         await this.loadDictionary('endpoint_type_dict',
             ['protocol', 'endpoint_type_id']);
 
+        // Ordered image-state rules per type — read through imageStatesOf().
+        await this.loadDictionary('endpoint_type_image_dict',
+            ['protocol', 'endpoint_type_id', 'sort']);
+
         await this.loadDictionary('cluster_dict',
             ['protocol', 'cluster_id']);
 
@@ -151,6 +155,28 @@ export class Dictionaries {
     // ========================================================================
     // LOOKUP HELPERS
     // ========================================================================
+
+    /**
+     * A device type's image-state rules, in the order they are tried
+     * (shared/ImageStates.js). Empty when the type has none — the image then
+     * follows the hot/cold axis alone.
+     *
+     * @param {string} protocol
+     * @param {number} endpoint_type_id
+     * @returns {object[]}
+     */
+    imageStatesOf(protocol, endpoint_type_id) {
+        return Object.values(this.ENDPOINT_TYPE_IMAGE_DICT?.[protocol]?.[endpoint_type_id] ?? {})
+            .sort((a, b) => a.sort - b.sort)
+            .map(R_ => ({
+                image_state:         R_.image_state,
+                cluster_id:          R_.cluster_id ?? null,
+                attribute_id:        R_.attribute_id ?? null,
+                comparison_operator: R_.comparison_operator,
+                internal_value:      R_.internal_value ?? null,
+                threshold_value:     R_.threshold_value ?? null,
+            }));
+    }
 
     /**
      * Is this type an ENUM — one value at a time from a fixed list?
