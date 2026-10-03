@@ -505,11 +505,13 @@ export default function ServiceDetailPage({
 
     async function handleIdentify() {
         if (identifying || !device) return;
+        // Waiting (secs = null) until the device acks; the countdown starts on the
+        // reply, so the number on screen matches the device actually blinking.
         setIdentifying(true);
+        setIdentifySecs(null);
         try {
             const result = await send(COMMANDS.DEVICE_IDENTIFY, { device_cid: device.device_cid });
-            const dur = result.duration ?? 10;
-            setIdentifySecs(dur);
+            setIdentifySecs(result.duration ?? 10);
             identifyRef.current = setInterval(() => {
                 setIdentifySecs(prev => {
                     if (prev <= 1) { clearInterval(identifyRef.current); setIdentifying(false); return 0; }
@@ -518,6 +520,7 @@ export default function ServiceDetailPage({
             }, 1000);
         } catch {
             setIdentifying(false);
+            showToast?.(t('detail.identify_failed', { name: deviceLabel(device) }));
         }
     }
 
@@ -940,7 +943,9 @@ export default function ServiceDetailPage({
                         <button
                             className="btn btn-icon"
                             disabled={!online}
-                            title={identifying ? t('detail.identifying', { secs: identifySecs }) : t('detail.identify')}
+                            title={!identifying ? t('detail.identify')
+                                : identifySecs == null ? t('detail.identify_waiting')
+                                : t('detail.identifying', { secs: identifySecs })}
                             onPointerDown={e => e.stopPropagation()}
                             onClick={e => { e.stopPropagation(); handleIdentify(); }}
                         >
@@ -952,7 +957,11 @@ export default function ServiceDetailPage({
                     <div className="row grow gap-lg">
                         <span className="font-lg dim">{locPath || t('detail.not_assigned')}</span>
                     </div>
-                    {identifying && <span className="font-sm text-accent">{identifySecs}s</span>}
+                    {identifying && (
+                        <span className="font-sm text-accent">
+                            {identifySecs == null ? t('detail.identify_waiting') : `${identifySecs}s`}
+                        </span>
+                    )}
                 </div>
 
                 <BottomSheet

@@ -348,6 +348,8 @@
   "detail.timer_turn_off": "Turn OFF",
   "detail.identifying": "Identifying… {secs}s",
   "detail.identify": "Identify",
+  "detail.identify_waiting": "Waiting for device…",
+  "detail.identify_failed": "{name} didn't respond to Identify",
   "detail.not_assigned": "Not assigned",
   "detail.type_service": "Service",
   "detail.type_device": "Device",

@@ -349,6 +349,8 @@
   "detail.timer_turn_off": "Apagar",
   "detail.identifying": "Identificando… {secs}s",
   "detail.identify": "Identificar",
+  "detail.identify_waiting": "Esperando al dispositivo…",
+  "detail.identify_failed": "{name} no respondió a Identificar",
   "detail.not_assigned": "Sin asignar",
   "detail.type_service": "Servicio",
   "detail.type_device": "Dispositivo",
