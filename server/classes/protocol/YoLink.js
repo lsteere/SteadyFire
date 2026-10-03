@@ -367,6 +367,11 @@ export class YoLink extends ProtocolAdapter {
         // to node.last_wifi_rssi on each change and preloaded at sync so the
         // synthesized signal cluster is backfilled immediately (see _backfillRssi).
         this._LAST_RSSI = new Map();
+        // node_id -> the hub that last heard it (loraInfo.gatewayId). Like
+        // signal, only a REPORT names it, so it is written through to
+        // node.last_gateway_id for the network map to read after a restart.
+        // Here only so an unchanged hub is not rewritten on every report.
+        this._LAST_GATEWAY = new Map();
         // yolink_type -> { endpoints:[{ endpoint_id, endpoint_type_id,
         //   attrs:[{ source_field, cluster_id, attribute_id, transform, transform_arg }],
         //   events:[{ cluster_id, source_field, report_events, builder, events, builder_arg }] }],
@@ -959,6 +964,11 @@ export class YoLink extends ProtocolAdapter {
         // Keep the sync cache fresh so a follow-up read sees current state.
         this._SYNC_CACHE.set(deviceId, data);
 
+        const gateway_id = data.loraInfo?.gatewayId;
+        if (gateway_id && this._LAST_GATEWAY.get(deviceId) !== gateway_id) {
+            this._persistGateway(deviceId, gateway_id);
+        }
+
         // A report updates every synthesized endpoint of the device.
         for (const ep of model.endpoints) {
             for (const attr of this._extract(Device.type, ep.endpoint_id, data)) {
@@ -1091,6 +1101,48 @@ export class YoLink extends ProtocolAdapter {
     // protocol on top.
     connectionOf() {
         return 'lora';
+    }
+
+    // The device types that carry other devices. A hub's own link to the
+    // internet is its business; what the map needs is that devices hang off it.
+    static HUB_TYPES = new Set(['Hub', 'SpeakerHub']);
+
+    /**
+     * YoLink's part of the network map (ProtocolAdapter.networkSegment).
+     *
+     * ★ THE SERVER NEVER TALKS TO A HUB. Both reach YoLink's cloud over the
+     * internet, so the hubs hang off the cloud and the cloud off the server —
+     * an internet outage is visibly between this server and every YoLink
+     * device, which is exactly what it does.
+     *
+     * Each device hangs off the hub that last heard it (node.last_gateway_id,
+     * kept from its reports), with its signal as that hub hears it. A device
+     * that has not reported since it was added hangs off the cloud, unmeasured.
+     */
+    networkSegment(Rows_) {
+        const cloud   = `${this.protocol}.cloud`;
+        const nodes   = [{ id: cloud, role: 'cloud', name: this.protocol }];
+        const links   = [{ from: 'server', to: cloud, kind: 'internet' }];
+        const devices = {};
+        const hub_of  = new Map();   // node_id -> device_cid, hubs only
+
+        for (const Row of Rows_) {
+            if (!YoLink.HUB_TYPES.has(this._DEVICES.get(Row.node_id)?.type)) continue;
+            hub_of.set(Row.node_id, Row.device_cid);
+            devices[Row.device_cid] = { role: 'hub' };
+            links.push({ from: cloud, to: Row.device_cid, kind: 'internet' });
+        }
+        for (const Row of Rows_) {
+            if (hub_of.has(Row.node_id)) continue;
+            const hub = hub_of.get(Row.last_gateway_id);
+            if (!hub) {
+                links.push({ from: cloud, to: Row.device_cid, kind: 'lora' });
+                continue;
+            }
+            const rssi = this.app.DeviceService.getWifiRssi(Row.node_cid, this.protocol) ?? Row.last_wifi_rssi ?? null;
+            links.push({ from: hub, to: Row.device_cid, kind: 'lora', radio: 'LoRa', rssi, measured: rssi != null });
+        }
+        return { nodes, devices, links };
     }
 
     // ========================================================================
@@ -1588,6 +1640,18 @@ export class YoLink extends ProtocolAdapter {
         const node_cid = buildId(this.Fabric.fabric_cid, node_id);
         Node.setWifiRssi(this.app.Database, node_cid, rssi)
             .catch(err => log(this.app, 'WARN', 'YoLink.rssi', `Persist RSSI failed for ${node_id}: ${err.message}`));
+    }
+
+    /**
+     * Keep the hub that last heard a device (see _LAST_GATEWAY).
+     * Fire-and-forget, like _persistWifiRssi: a failed write only leaves the
+     * device under "hub unknown" on the map after the next restart.
+     */
+    _persistGateway(node_id, gateway_id) {
+        this._LAST_GATEWAY.set(node_id, gateway_id);
+        const node_cid = buildId(this.Fabric.fabric_cid, node_id);
+        Node.setLastGateway(this.app.Database, node_cid, gateway_id)
+            .catch(err => log(this.app, 'WARN', 'YoLink.gateway', `Persist hub failed for ${node_id}: ${err.message}`));
     }
 
     /** Fetch a device's live raw state blob via {Type}.getState. */

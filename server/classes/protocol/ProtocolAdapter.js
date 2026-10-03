@@ -487,19 +487,51 @@ export class ProtocolAdapter {
 
     /**
      * How a node reaches us, as a protocol-neutral key the client translates:
-     *   'thread' | 'ip' | 'lora' | 'built_in'
-     * or null when this protocol cannot say. A BRIDGED device is not asked —
-     * it reaches us through its bridge, and that is decided by the caller from
-     * the device row, not by the protocol.
+     *   'thread' | 'wifi' | 'ethernet' | 'ip' | 'lora' | 'built_in'
+     * ('ip' is Wi-Fi or Ethernet, not known which) or null when this protocol
+     * cannot say. A BRIDGED device is not asked — it reaches us through its
+     * bridge, and that is decided by the caller from the device row, not by the
+     * protocol.
      *
-     * Answered from the stored node row, never the live index, so a node that
-     * is offline or no longer indexed is still counted where it belongs.
+     * Must answer for a node that is offline or no longer indexed, so it is
+     * still counted where it belongs: anything live is a refinement over what
+     * the stored node row can say.
      *
      * @param {object} node_row  `node` row (hardware_id, ...)
      * @returns {string|null}
      */
     connectionOf(node_row) {
         return null;
+    }
+
+    /**
+     * Place this protocol's devices on the network map (NetworkMap.js).
+     *
+     * Given the protocol's own device rows (bridged devices excluded — the map
+     * hangs those off their bridge itself), answer with:
+     *   nodes    equipment this protocol puts between its devices and the
+     *            server: { id, role, name?, detail? }. Ids are this protocol's
+     *            own, except 'wifi' — one access point, whichever protocols use
+     *            it — and 'server', which is reserved and never defined here.
+     *   devices  { [device_cid]: { role?, sleepy? } } — what the map cannot
+     *            know: a Thread repeater, a hub, a sleeping device
+     *   links    { from, to, kind, radio?, rssi?, quality?, measured?,
+     *            readings? } with devices by device_cid. `radio` names the
+     *            signal band table ('WiFi' | 'LoRa' | 'Thread'); `measured`
+     *            false is a connection with no signal reading.
+     *
+     * The default hangs every device straight off the server, unmeasured — true
+     * of a protocol whose devices are the server itself (Local).
+     *
+     * @param {object[]} Rows_  deviceConnections() rows for this protocol
+     * @returns {{nodes: object[], devices: object, links: object[]}}
+     */
+    networkSegment(Rows_) {
+        return {
+            nodes:   [],
+            devices: {},
+            links:   Rows_.map(Row => ({ from: 'server', to: Row.device_cid, kind: Row.connection })),
+        };
     }
 
     // ========================================================================

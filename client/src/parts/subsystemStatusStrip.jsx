@@ -86,6 +86,8 @@
 //   inventory       — { offline: {count}, broken: {count}, disabled: {count} }
 //                     from the same response.
 //   firmware        — the same response's firmware block.
+//   devices         — the app's device list, so the Network card draws each
+//                     device in its card's own picture.
 //   onOpenCid       — (cid) => void; the app's navigateToCid. Every inventory row
 //                     links to its record's OWNER page (a switched-off routine
 //                     step opens the routine), so no sub-row needs its own page.
@@ -108,7 +110,7 @@ import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import { subsystemName } from '../utils/labels.js';
 import { SUBSYSTEMS } from '../../../shared/Subsystems.js';
 import FirmwareCard from './firmwareCard.jsx';
-import MeshCard     from './meshCard.jsx';
+import NetworkCard  from './networkCard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useNav }   from '../context/NavContext.js';
 import { useUser }  from '../context/UserContext.js';
@@ -174,7 +176,7 @@ function SubsystemIcon({ subKey, detail }) {
 
 export default function SubsystemStatusStrip({
     open, send, onOpenSubsystem, subsystems = null,
-    inventory = null, onOpenCid = null, firmware = null, meshProtocols = null,
+    inventory = null, onOpenCid = null, firmware = null, devices = null,
     mode = MONITOR_ON_HOME.ALWAYS, showTitle = true,
 }) {
     const { t } = useT();
@@ -349,13 +351,14 @@ export default function SubsystemStatusStrip({
     const showInv    = !!inventory && (!needed || inventoryNeedsAttention(inventory));
     const showFw     = !!firmware  && (!needed || firmwareNeedsAttention(firmware));
     // A map is something a person asks for, never something wrong, so it never
-    // "needs attention" and stays off a when-needed Home.
-    const showMesh   = (meshProtocols?.length ?? 0) > 0 && !needed;
+    // "needs attention" and stays off a when-needed Home. Every house has a
+    // network, so it waits only for the first poll, like the rest.
+    const showNetwork = subsystems != null && !needed;
 
     // Nothing to show means nothing at all — the section header included. A
     // heading standing alone over empty space reads as a card that failed to
     // load, which is the opposite of the reassurance a quiet Home is for.
-    if (!showHost && !showProto && !showInv && !showFw && !showMesh) return null;
+    if (!showHost && !showProto && !showInv && !showFw && !showNetwork) return null;
 
     return (
         <>
@@ -472,12 +475,11 @@ export default function SubsystemStatusStrip({
                 />
             )}
 
-            {/* ── Mesh ───────────────────────────────────────────────────────
-                Present whenever a protocol can map its mesh (the server derives
-                the list from its adapters), mapped only when asked. Its own card
-                for the same reason Firmware is: a signal map is not a fault, and
-                filed under Service Status it would read as one. */}
-            {showMesh && <MeshCard send={send} onOpenCid={onOpenCid} t={t} />}
+            {/* ── Network ────────────────────────────────────────────────────
+                Every device under what it reaches the server through. Its own
+                card for the same reason Firmware is: a signal map is not a
+                fault, and filed under Service Status it would read as one. */}
+            {showNetwork && <NetworkCard send={send} onOpenCid={onOpenCid} devices={devices} t={t} />}
         </>
     );
 }

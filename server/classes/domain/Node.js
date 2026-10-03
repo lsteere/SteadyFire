@@ -231,6 +231,20 @@ export class Node {
     }
 
     /**
+     * Persist the hub that last heard a node (network map placement).
+     *
+     * @param {object} db
+     * @param {string} node_cid
+     * @param {string} gateway_id  the hub's node_id
+     */
+    static async setLastGateway(db, node_cid, gateway_id) {
+        await db.run(
+            `UPDATE node SET last_gateway_id = ? WHERE node_cid = ?`,
+            [gateway_id, node_cid]
+        );
+    }
+
+    /**
      * Hard-delete a node record from the database.
      *
      * @param {object} db       - Database or transaction object

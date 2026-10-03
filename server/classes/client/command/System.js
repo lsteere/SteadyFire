@@ -6,6 +6,7 @@ import { CommandError, getLatestRelease, isNewerVersion } from './_shared.js';
 import { cidName } from '../../../../shared/Utils.js';
 import { REPO } from '../../../../shared/Brand.js';
 import { inventoryCounts, inventoryList } from '../../storage/Inventory.js';
+import { networkMap, deviceConnections } from '../../domain/NetworkMap.js';
 import os   from 'os';
 import fs   from 'fs';
 import path from 'path';
@@ -53,28 +54,15 @@ function meshProtocols(app) {
 }
 
 // What the house has, for the System card: devices and services per protocol
-// and connection. From the TABLES, so an offline or unindexed device is still
-// counted. A bridged device is its own 'bridged' row — it is not a device of
-// the bridge's protocol, it only reaches us through one. Everything else is
-// classified by its adapter (connectionOf); null when the adapter is absent or
-// cannot say.
+// and connection. The classification is NetworkMap's, so these rows are the
+// map's filter groups.
 async function deviceCounts(app) {
-    const rows = await app.Database.all(
-        `SELECT d.bridge_cid, n.protocol, n.hardware_id,
-                (SELECT COUNT(*) FROM device_service ds WHERE ds.device_cid = d.device_cid) AS services
-           FROM device d
-           JOIN node n ON n.node_cid = d.node_cid`
-    );
-
     const groups = new Map();
-    for (const row of rows) {
-        const connection = row.bridge_cid
-            ? 'bridged'
-            : (app[row.protocol]?.connectionOf(row) ?? null);
-        const key = `${row.protocol}|${connection}`;
-        const Group_ = groups.get(key) ?? { protocol: row.protocol, connection, devices: 0, services: 0 };
+    for (const Row of await deviceConnections(app)) {
+        const key = `${Row.protocol}|${Row.connection}`;
+        const Group_ = groups.get(key) ?? { protocol: Row.protocol, connection: Row.connection, devices: 0, services: 0 };
         Group_.devices  += 1;
-        Group_.services += Number(row.services);
+        Group_.services += Row.services;
         groups.set(key, Group_);
     }
 
@@ -179,36 +167,29 @@ export function systemHandlers(app) {
             return app.Firmware.getStatus();
         },
 
-        // Map every mesh a protocol can map — Thread under Matter today. One
-        // entry per adapter, each carrying its own error, so a border router
-        // that is down says so without hiding another protocol's mesh.
+        // The whole network for the Network card (NetworkMap.js): every
+        // device under what it reaches this server through.
         //
-        // Node names are resolved here rather than on the client: an unknown
-        // radio (another hub's border router) has no node to look up, and the
-        // card should not need to know which ones are ours. They are resolved
-        // on a copy, at read time, because the walk is kept and a name can
-        // change after it.
-        //
-        // `cached` answers with the last walk instead of walking — what the
-        // card opens on. A protocol not walked since boot is left out.
+        // Only a mesh costs a walk; everything else is read as it stands. So
+        // `cached` (what the card opens on) draws Thread from the last walk,
+        // and without it each mappable mesh is walked first. A walk that fails
+        // is reported per protocol and the map is still drawn — from the last
+        // good walk, so a border router that is down hides nothing else.
         [COMMANDS.SYSTEM_MESH_TOPOLOGY]: async (params, _user) => {
-            const Meshes_ = [];
-            for (const protocol of meshProtocols(app)) {
-                try {
-                    const Mesh = params?.cached
-                        ? app.DeviceService.getLastMesh(protocol)
-                        : await app.DeviceService.walkMesh(protocol);
-                    if (!Mesh) continue;
-                    const devices = [];
-                    for (const Device of Mesh.devices) {
-                        devices.push({ ...Device, name: Device.node_cid ? await cidName(app, Device.node_cid) : null });
+            const errors = [];
+            if (!params?.cached) {
+                for (const protocol of meshProtocols(app)) {
+                    try {
+                        await app.DeviceService.walkMesh(protocol);
+                    } catch (err) {
+                        errors.push({ protocol, error: err.message });
                     }
-                    Meshes_.push({ protocol, ...Mesh, devices });
-                } catch (err) {
-                    Meshes_.push({ protocol, error: err.message });
                 }
             }
-            return { meshes: Meshes_ };
+            const mesh_captured_at = meshProtocols(app)
+                .map(protocol => app.DeviceService.getLastMesh(protocol)?.captured_at)
+                .filter(Boolean).sort().at(0) ?? null;
+            return { ...await networkMap(app), mesh_captured_at, errors };
         },
 
         // What this server IS — version, schema, update notice, source link —
@@ -293,11 +274,6 @@ export function systemHandlers(app) {
                 // tick so the card updates with the Monitor beneath it — two
                 // syscalls, nothing worth a command of its own.
                 host:             hostResources(app),
-
-                // Protocols whose mesh can be mapped — what decides whether the
-                // Mesh card exists. The map itself is SYSTEM_MESH_TOPOLOGY, on
-                // demand: a walk of the radio network has no place on this tick.
-                mesh_protocols:   meshProtocols(app),
             };
         },
 

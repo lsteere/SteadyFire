@@ -154,7 +154,8 @@ export class Matter extends ProtocolAdapter {
             CURRENT_LEVEL: 0,   // uint8 0–254 — present brightness/level
         },
         WIFI_DIAGNOSTICS: {
-            RSSI: 4,   // int8s dBm (negative) — signal strength, read-only pull
+            BSSID: 0,  // octet string — the access point the node is joined to
+            RSSI:  4,  // int8s dBm (negative) — signal strength, read-only pull
         },
         GENERAL_DIAGNOSTICS: {
             NETWORK_INTERFACES: 0,  // list of interface structs — see _getHardwareId
@@ -2648,15 +2649,120 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
-     * Thread or IP, from the stored hardware_id (_getHardwareId): an 8-byte
-     * EUI64 is a Thread radio, a 6-byte MAC is Wi-Fi or Ethernet — which of
-     * the two a MAC cannot tell, hence one 'ip' answer for both.
+     * Thread, Wi-Fi or Ethernet, from the node's own NetworkInterfaces list
+     * (GeneralDiagnostics 51/0) as of the last sync — the first operational
+     * interface of a kind we name. A node not synced since boot (offline,
+     * unindexed) falls back to its stored hardware_id (_getHardwareId): an
+     * 8-byte EUI64 is a Thread radio, a 6-byte MAC is Wi-Fi or Ethernet —
+     * which of the two a MAC cannot tell, hence 'ip'.
      */
     connectionOf(node_row) {
+        const Raw_Node   = this._SYNC_CACHE.get(Number(node_row?.node_id));
+        const Interfaces = this._getRawAttr(Raw_Node, 0,
+            Matter.CLUSTER.GENERAL_DIAGNOSTICS,
+            Matter.ATTRIBUTE.GENERAL_DIAGNOSTICS.NETWORK_INTERFACES
+        );
+        for (const Interface of Array.isArray(Interfaces) ? Interfaces : []) {
+            if ((Interface?.[1] ?? Interface?.isOperational) === false) continue;
+            const connection = Matter._CONNECTION_OF_INTERFACE[Interface?.[7] ?? Interface?.type];
+            if (connection) return connection;
+        }
+
         const bytes = node_row?.hardware_id?.split(':').length;
         if (bytes === 8) return 'thread';
         if (bytes === 6) return 'ip';
         return null;
+    }
+
+    // GeneralDiagnostics InterfaceTypeEnum -> connection. Cellular (3) and
+    // Unspecified (0) are not named; a node with only those falls through.
+    static _CONNECTION_OF_INTERFACE = { 1: 'wifi', 2: 'ethernet', [Matter.INTERFACE_TYPE_THREAD]: 'thread' };
+
+    /**
+     * Matter's part of the network map (ProtocolAdapter.networkSegment).
+     *
+     *   Thread    the last mesh walk, re-keyed onto our devices: every link
+     *             with its link quality, and our border router hung off the
+     *             server. A radio that is not one of our devices (another hub's
+     *             border router) stays on the map, unnamed. A Thread device the
+     *             walk did not place (asleep through it, offline, or no walk
+     *             yet) hangs off the border router, unmeasured.
+     *   Wi-Fi     every Wi-Fi device under the one access point, with its RSSI
+     *             where it reports one (54/4). The access point's BSSID (54/0)
+     *             is its detail, as the devices see it.
+     *   Ethernet  and a device whose interface is not known ('ip'): straight
+     *             off the server — nothing between them that we can see.
+     */
+    networkSegment(Rows_) {
+        const nodes = [], links = [], devices = {};
+        const device_of = new Map(Rows_.map(Row => [Row.node_cid, Row.device_cid]));
+
+        const Mesh = this.app.DeviceService.getLastMesh(this.protocol);
+        const id_of = new Map();   // extended address -> map id
+        let border_router = null;
+        for (const Radio of Mesh?.devices ?? []) {
+            const device_cid = Radio.node_cid ? device_of.get(Radio.node_cid) : null;
+            const id = device_cid ?? `${this.protocol}.thread.${Radio.id}`;
+            id_of.set(Radio.id, id);
+            if (device_cid) devices[device_cid] = { role: Radio.role, sleepy: Radio.sleepy };
+            // Our border router is equipment; any other radio is a device on
+            // the mesh that is not ours, filtered with Thread like ours are.
+            else if (Radio.role === 'border_router') nodes.push({ id, role: Radio.role, online: Radio.answered });
+            else nodes.push({ id, role: Radio.role, sleepy: Radio.sleepy, online: Radio.answered, infra: false, connection: 'thread' });
+            if (Radio.role === 'border_router') border_router = id;
+        }
+        for (const Link of Mesh?.links ?? []) {
+            links.push({
+                ...Link,
+                from:     id_of.get(Link.from),
+                to:       id_of.get(Link.to),
+                radio:    'Thread',
+                measured: Link.rssi != null,
+                readings: (Link.readings ?? []).map(R => ({ ...R, heard_by: id_of.get(R.heard_by) ?? R.heard_by })),
+            });
+        }
+
+        // No walk yet: the Thread devices still need somewhere to hang.
+        const thread_parent = () => {
+            if (border_router) return border_router;
+            border_router = `${this.protocol}.thread`;
+            nodes.push({ id: border_router, role: 'border_router' });
+            return border_router;
+        };
+
+        let access_point = null;
+        const bssids = new Set();
+        for (const Row of Rows_) {
+            if (Row.connection === 'thread') {
+                if (!devices[Row.device_cid]) {
+                    links.push({ from: thread_parent(), to: Row.device_cid, kind: 'thread' });
+                }
+            } else if (Row.connection === 'wifi') {
+                access_point = 'wifi';
+                const bssid = this._bssid(this._SYNC_CACHE.get(Number(Row.node_id)));
+                if (bssid) bssids.add(bssid);
+                const rssi = this.app.DeviceService.getWifiRssi(Row.node_cid, this.protocol);
+                links.push({ from: access_point, to: Row.device_cid, kind: 'wifi', radio: 'WiFi', rssi, measured: rssi != null });
+            } else {
+                links.push({ from: 'server', to: Row.device_cid, kind: Row.connection });
+            }
+        }
+
+        if (border_router) links.push({ from: 'server', to: border_router, kind: 'thread' });
+        if (access_point) {
+            nodes.push({ id: access_point, role: 'access_point', detail: [...bssids].sort().join(', ') || null });
+            links.push({ from: 'server', to: access_point, kind: 'wifi' });
+        }
+        return { nodes, devices, links };
+    }
+
+    /** The access point a Wi-Fi node is joined to (WiFiNetworkDiagnostics BSSID), as colon hex, or null. */
+    _bssid(Raw_Node) {
+        const raw = this._getRawAttr(Raw_Node, 0, Matter.CLUSTER.WIFI_DIAGNOSTICS, Matter.ATTRIBUTE.WIFI_DIAGNOSTICS.BSSID);
+        if (typeof raw !== 'string' || raw === '') return null;
+        // Octet strings arrive base64 on this wire, never as hex.
+        const bytes = Buffer.from(raw, 'base64');
+        return bytes.length === 6 ? [...bytes].map(b => b.toString(16).padStart(2, '0')).join(':') : null;
     }
 
     /**

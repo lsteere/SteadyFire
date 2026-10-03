@@ -1794,6 +1794,7 @@ export default function App() {
                     <SystemMonitorPage
                         open
                         send={send}
+                        devices={devices}
                         onClose={popPage}
                         onOpenSubsystem={openSubsystem}
                         onOpenCid={navigateToCid}

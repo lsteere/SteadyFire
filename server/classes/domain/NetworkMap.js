@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// THE NETWORK MAP
+// ============================================================================
+// Every device, placed under what it reaches this server through: the Thread
+// mesh, the Wi-Fi access point, a wire, a bridge, or a hub by way of a vendor's
+// cloud. The System Monitor's Network card draws it; the System card counts it.
+//
+// ONE classification, two readers. `deviceConnections` is the only place a
+// device is given a connection, so the count on the System card and the group a
+// filter chip hides on the map cannot disagree.
+//
+// What is protocol-neutral lives here — the server at the centre, a bridged
+// device hanging off its bridge, names, online state. Everything a protocol
+// knows about its own radios is its adapter's `networkSegment()`.
+//
+// Built from the TABLES, so a device that is offline or no longer indexed is
+// still on the map, outlined as not answering — the same existence rule the
+// System Monitor inventory follows.
+// ============================================================================
+
+import { cidName } from '../../../shared/Utils.js';
+
+// The map's centre. Reserved: an adapter links to it and never defines it.
+export const SERVER_ID = 'server';
+
+/**
+ * Every device with its protocol, its connection, and what a segment needs to
+ * place it.
+ *
+ * A BRIDGED device is 'bridged' whatever its bridge runs on — it is not a
+ * device of that protocol, it only reaches us through one. Every other device
+ * is classified by its adapter (connectionOf); null when the adapter is absent
+ * or cannot say.
+ *
+ * @param {object} app
+ * @returns {Promise<object[]>}
+ */
+export async function deviceConnections(app) {
+    const rows = await app.Database.all(
+        `SELECT d.device_cid, d.node_cid, d.bridge_cid,
+                n.protocol, n.node_id, n.hardware_id, n.last_gateway_id, n.last_wifi_rssi,
+                (SELECT COUNT(*) FROM device_service ds WHERE ds.device_cid = d.device_cid) AS services,
+                (SELECT ds.endpoint_cid FROM device_service ds WHERE ds.device_cid = d.device_cid
+                  ORDER BY ds.sort LIMIT 1) AS first_endpoint_cid
+           FROM device d
+           JOIN node n ON n.node_cid = d.node_cid`
+    );
+    for (const row of rows) {
+        row.services   = Number(row.services);
+        row.connection = row.bridge_cid
+            ? 'bridged'
+            : (app[row.protocol]?.connectionOf(row) ?? null);
+    }
+    return rows;
+}
+
+/**
+ * The whole network, as nodes and links.
+ *
+ * Thread comes from the last mesh walk (the caller walks first when asked to);
+ * everything else is read as it stands.
+ *
+ * @param {object} app
+ * @returns {Promise<{nodes: object[], links: object[]}>}
+ *   nodes  { id, name, role, infra, protocol, connection, online, sleepy,
+ *            open_cid, detail }
+ *            role: 'server' | 'access_point' | 'cloud' | 'border_router' |
+ *                  'router' | 'end_device' | 'hub' | 'bridge' | 'device'
+ *            infra: equipment the devices hang off rather than a device — a
+ *                  filter never hides it directly, it goes when nothing it
+ *                  carries is left
+ *   links  { from, to, kind, radio, rssi, quality, measured, readings }
+ *            measured: false for a connection nobody reports a signal for —
+ *                  drawn plainly, never as a weak link
+ */
+export async function networkMap(app) {
+    const Rows_ = await deviceConnections(app);
+
+    const nodes = new Map([[SERVER_ID, { id: SERVER_ID, role: 'server', infra: true }]]);
+    const links = new Map();
+    const addLink = L => {
+        if (!L.from || !L.to) return;
+        links.set(`${L.from}|${L.to}`, {
+            kind: null, radio: null, rssi: null, quality: null, measured: false, readings: [], ...L,
+        });
+    };
+
+    for (const Row of Rows_) {
+        const Node = app.DeviceService?.getNode(Row.node_cid);
+        nodes.set(Row.device_cid, {
+            id:         Row.device_cid,
+            name:       await cidName(app, Row.device_cid),
+            role:       'device',
+            infra:      false,
+            protocol:   Row.protocol,
+            connection: Row.connection,
+            online:     !!Node?.isAvailable(),
+            sleepy:     false,
+            open_cid:   Row.first_endpoint_cid ?? Row.node_cid,
+        });
+    }
+
+    // A bridge carries its bridged devices; nothing reports how well.
+    for (const Row of Rows_) {
+        if (!Row.bridge_cid) continue;
+        if (nodes.has(Row.bridge_cid)) nodes.get(Row.bridge_cid).role = 'bridge';
+        addLink({ from: Row.bridge_cid, to: Row.device_cid, kind: 'bridged' });
+    }
+
+    // Each protocol places its own. An adapter that is configured off still has
+    // devices in the table; they hang off the server, unmeasured, rather than
+    // vanish from a map of what the house has.
+    const By_Protocol_ = new Map();
+    for (const Row of Rows_) {
+        if (Row.bridge_cid) continue;
+        if (!By_Protocol_.has(Row.protocol)) By_Protocol_.set(Row.protocol, []);
+        By_Protocol_.get(Row.protocol).push(Row);
+    }
+    for (const [protocol, Protocol_Rows_] of By_Protocol_) {
+        const Segment = app[protocol]?.networkSegment(Protocol_Rows_)
+            ?? { nodes: [], devices: {}, links: Protocol_Rows_.map(Row => ({ from: SERVER_ID, to: Row.device_cid, kind: Row.connection })) };
+
+        for (const Node of Segment.nodes ?? []) {
+            if (!nodes.has(Node.id)) nodes.set(Node.id, { infra: true, online: true, sleepy: false, ...Node });
+        }
+        for (const [device_cid, Fields] of Object.entries(Segment.devices ?? {})) {
+            if (nodes.has(device_cid)) Object.assign(nodes.get(device_cid), Fields);
+        }
+        for (const L of Segment.links ?? []) addLink(L);
+    }
+
+    return { nodes: [...nodes.values()], links: [...links.values()] };
+}

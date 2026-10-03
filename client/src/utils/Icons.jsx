@@ -460,6 +460,15 @@ const _RSSI_BANDS = {
 // The radios that report RSSI. Anything not listed here maps to WiFi bands.
 const _PROTOCOL_RADIO = { YoLink: 'LoRa' };
 
+// A reading's band as a 3 (strongest) … 0 (below the weakest) quality — the
+// Network card's line style, read from the same table the badge is, so a line
+// and its device's badge never disagree about how strong a link is.
+export function rssiQuality(rssi, radio) {
+    if (rssi == null || !_RSSI_BANDS[radio]) return null;
+    const i = _RSSI_BANDS[radio].findIndex(([floor]) => Number(rssi) >= floor);
+    return i === -1 ? 0 : 3 - i;
+}
+
 // WifiIcon — signal-strength indicator mapping RSSI (dBm) to one of four glyphs.
 // The band table is chosen by protocol so LoRa isn't judged on WiFi thresholds.
 // Identity-row sibling of BatteryIndicator; defaults to ICON_SIZE.
