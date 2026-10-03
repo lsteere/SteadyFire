@@ -31,6 +31,22 @@
 // already reports how well it hears them, and asking a sleepy device would
 // wake it. The price is that a child link carries one reading (the parent's)
 // where a router link carries two.
+//
+// ★ THE DEVICE LIST COMES FIRST. A router is asked by its extended address,
+// and the border router turns that into a mesh address through its own
+// `/api/devices` collection. On a border router whose collection was never
+// filled, every query goes to `<prefix>::0`, is dropped, and the task still
+// reports `completed` after the full timeout — with no result, even for the
+// border router itself ("Diag set is empty" in the journal). So each walk
+// refreshes the collection before it asks anything.
+//
+// HOW A DEVICE'S PATH IS FOUND. The routing table each router reports names
+// no next hop — only, per router on the mesh, the quality of its own direct
+// link to it and its cost to reach it. The next hop is the neighbour whose
+// link cost plus ITS cost to the border router equals this router's cost:
+// the routers' own figures, so the path is the one they are using rather
+// than one predicted from signal. A sleeping device's first hop is its
+// parent.
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
@@ -49,7 +65,20 @@ const _POLL_MS         = 250;
 
 // What each router is asked. Nothing that needs the device to do work beyond
 // reading its own tables.
-const _TYPES = ['extAddress', 'rloc16', 'mode', 'children', 'routerNeighbors'];
+const _TYPES = ['extAddress', 'rloc16', 'mode', 'children', 'routerNeighbors', 'route'];
+
+// Thread's cost for a link of each quality — what the routers add up to cost a
+// route, so matching their reported costs needs the same table.
+const _LINK_COST = { 3: 1, 2: 2, 1: 4, 0: 16 };
+
+// A route longer than this is a loop in figures caught mid-change, not a path.
+const _MAX_HOPS = 32;
+
+// A router's id is the top six bits of its RLOC16 ("0x8000" -> 32).
+function _routerId(rloc16) {
+    const n = parseInt(rloc16, 16);
+    return Number.isFinite(n) ? n >> 10 : null;
+}
 
 // Thread's own link-quality bands, from link margin (dB above the noise floor):
 // the same 0–3 scale the stack itself uses to cost routes. One rule for every
@@ -74,7 +103,8 @@ export class Thread {
      * reach, in Thread terms (devices keyed by extended address).
      *
      * @returns {Promise<{technology:string, network:string|null, captured_at:string,
-     *   devices:Array<{id:string, role:string, sleepy:boolean, answered:boolean}>,
+     *   devices:Array<{id:string, role:string, sleepy:boolean, answered:boolean,
+     *                  path:Array<object>|null}>,
      *   links:Array<{from:string, to:string, kind:string, rssi:number|null,
      *                quality:number|null, readings:Array<object>}>}>}
      */
@@ -84,8 +114,11 @@ export class Thread {
             throw new Error('The border router did not say which device it is');
         }
 
+        await this._refreshDevices();
+
         const Devices = new Map();   // ext address -> device
         const Links   = new Map();   // pair key    -> link
+        const Routes  = new Map();   // ext address -> { router_id, COSTS: Map(router id -> {cost, quality}) }
 
         Devices.set(Self_.extAddress, {
             id: Self_.extAddress, role: 'border_router', sleepy: false, answered: false,
@@ -100,6 +133,7 @@ export class Thread {
                 const Diag = Results.get(id);
                 if (!Diag) continue;
                 Devices.get(id).answered = true;
+                Routes.set(id, this._readRoutes(Diag));
 
                 for (const N of Diag.routerNeighbors ?? []) {
                     if (!N.extAddress) continue;
@@ -132,6 +166,11 @@ export class Thread {
             if (D.role === 'end_device') D.answered = true;
         }
 
+        const br_id = _routerId(Self_.rloc16);
+        for (const D of Devices.values()) {
+            D.path = this._pathOf(D, Self_.extAddress, br_id, Devices, Links, Routes);
+        }
+
         return {
             technology:  'Thread',
             network:     Self_.networkName ?? null,
@@ -139,6 +178,121 @@ export class Thread {
             devices:     [...Devices.values()],
             links:       [...Links.values()],
         };
+    }
+
+    /**
+     * One router's routing table as reported: for each router id, the cost to
+     * reach it and the two-way quality of a DIRECT link to it (0 = none).
+     */
+    _readRoutes(Diag) {
+        const COSTS = new Map();
+        for (const R of Diag.route?.routeData ?? []) {
+            COSTS.set(R.routeId, {
+                cost:    R.routeCost,
+                quality: Math.min(R.linkQualityIn ?? 0, R.linkQualityOut ?? 0),
+            });
+        }
+        return { router_id: _routerId(Diag.rloc16), COSTS };
+    }
+
+    /**
+     * The hops a device's traffic takes to the border router, nearest first:
+     * { from, to, rssi, quality, weakest }, with the lowest-signal hop marked
+     * weakest. [] for the border router itself; null when the path cannot be
+     * read — a router on it did not answer, or its figures do not add up.
+     */
+    _pathOf(Device, br, br_id, Devices, Links, Routes) {
+        if (Device.id === br) return [];
+
+        const hops = [];
+        let at = Device.id;
+
+        // A device's first hop is its parent — the one router that reported it
+        // as a child.
+        if (Device.role === 'end_device') {
+            const Link = [...Links.values()].find(L => L.kind === 'child' && L.to === Device.id);
+            if (!Link) return null;
+            hops.push(this._hop(at, Link.from, Link));
+            at = Link.from;
+        }
+
+        const seen = new Set([at]);
+        while (at !== br) {
+            const next = this._nextHop(at, br, br_id, Links, Routes);
+            if (!next || seen.has(next) || hops.length >= _MAX_HOPS) return null;
+            seen.add(next);
+            hops.push(this._hop(at, next, Links.get([at, next].sort().join('|'))));
+            at = next;
+        }
+
+        const weakest = hops.reduce((W, H) => (H.rssi != null && (W == null || H.rssi < W.rssi) ? H : W), null);
+        if (weakest) weakest.weakest = true;
+        return hops;
+    }
+
+    _hop(from, to, Link) {
+        return { from, to, rssi: Link?.rssi ?? null, quality: Link?.quality ?? null, weakest: false };
+    }
+
+    /**
+     * Which neighbour a router sends border-router traffic to: the one whose
+     * link cost plus its own cost to the border router equals this router's
+     * reported cost. A direct link wins a tie, as it does in the stack. When
+     * nothing matches exactly (figures read moments apart, mid-change), the
+     * cheapest total stands in.
+     */
+    _nextHop(at, br, br_id, Links, Routes) {
+        const Mine = Routes.get(at);
+        const target = Mine?.COSTS.get(br_id)?.cost;
+        if (target == null) return null;
+
+        let best = null;
+        for (const L of Links.values()) {
+            if (L.kind !== 'router' || (L.from !== at && L.to !== at)) continue;
+            const other = L.from === at ? L.to : L.from;
+            const Theirs = Routes.get(other);
+            if (!Theirs) continue;
+
+            const quality = Mine.COSTS.get(Theirs.router_id)?.quality ?? 0;
+            if (quality === 0) continue;
+            const onward = other === br ? 0 : Theirs.COSTS.get(br_id)?.cost;
+            if (onward == null) continue;
+
+            const total  = _LINK_COST[quality] + onward;
+            const exact  = total === target;
+            const better = !best
+                || (exact && !best.exact)
+                || (exact === best.exact && (total < best.total || (total === best.total && other === br)));
+            if (better) best = { other, total, exact };
+        }
+        return best?.other ?? null;
+    }
+
+    /**
+     * Fill the border router's device list, which turns an extended address
+     * into a mesh address — see the note at the top. One device found is
+     * enough to stop retrying: the walk needs routers, and the border router
+     * learns all of them from one round. A failure is logged and the walk goes
+     * on; a list already filled still works.
+     */
+    async _refreshDevices() {
+        try {
+            const Posted = await this._post('/api/actions', {
+                data: [{
+                    type: 'updateDeviceCollectionTask',
+                    attributes: { maxAge: 30, maxRetries: 1, deviceCount: 1, timeout: _QUERY_TIMEOUT_S },
+                }],
+            });
+            const id = Posted?.data?.[0]?.id;
+            const deadline = Date.now() + (_QUERY_TIMEOUT_S + 5) * 1000;
+            while (id && Date.now() < deadline) {
+                await new Promise(resolve => setTimeout(resolve, _POLL_MS));
+                const status = (await this._get(`/api/actions/${id}`))?.data?.attributes?.status;
+                if (status !== 'pending' && status !== 'active') return;
+            }
+        } catch (err) {
+            log(this.App, 'DEBUG', 'THREAD', `Device list refresh failed: ${err.message}`);
+        }
     }
 
     /**

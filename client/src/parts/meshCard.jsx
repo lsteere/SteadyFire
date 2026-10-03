@@ -5,18 +5,20 @@
 // meshCard.jsx — the System Monitor's Mesh card
 // ============================================================================
 // A map of the radio mesh (Thread today): which device relays for which, and
-// how well each link hears. Drawn on demand — a map is a live walk of the
-// network, so it never rides the status poll.
+// how well each link hears. It opens on the last walk the server took (the
+// telemetry poller walks every pass); Map Now walks again. A map is a live
+// walk of the network, so it never rides the status poll.
 //
 // ★ SIGNAL IS NEVER CARRIED BY COLOUR. A line's strength band is its THICKNESS
-// and DASH, its dBm is printed on it, and the list under the map says it again
-// in words. The owner is red/green colour impaired, and a heat-coloured mesh
+// and DASH, and the list under the map gives its dBm and says it again in
+// words. The dBm is NOT printed on the line — a figure on every line cluttered
+// the map (user decision). The owner is red/green colour impaired, and a heat-coloured mesh
 // would be a picture of nothing.
 //
 // ★ A LINE SHOWS ITS WEAKER END. Two repeaters each report how well they hear
 // the other, and the figures differ by a few dB. A link is only as good as the
-// direction that hears worse, so that is the number on the line; both ends are
-// in the list. A device and its parent carry one reading only — the parent's —
+// direction that hears worse, so that is the band the line is drawn in and
+// the figure the list leads with; both ends are in the list. A device and its parent carry one reading only — the parent's —
 // because asking a sleeping device would wake it.
 // ============================================================================
 
@@ -39,10 +41,33 @@ const BAND = {
 };
 const band = q => BAND[q ?? 'null'] ?? BAND.null;
 
-// A name longer than this is cut on the map; the full name is its tooltip and
-// is spelled out in the list below.
-const NAME_CHARS = 18;
-const clip = s => (s.length > NAME_CHARS ? `${s.slice(0, NAME_CHARS - 1)}…` : s);
+// SVG text does not wrap, so a name is broken into lines here: at spaces,
+// LINE_CHARS to a line, and a word longer than a line is split. Past
+// MAX_LINES the last line ends in "…" — the full name is the tooltip and is
+// spelled out in the list below. Three lines fit the room meshLayout leaves
+// under the outer ring (MARGIN).
+const LINE_CHARS  = 14;
+const MAX_LINES   = 3;
+const LINE_HEIGHT = 17;
+function wrapName(name) {
+    const lines = [];
+    let line = '';
+    for (let word of name.split(/\s+/).filter(Boolean)) {
+        while (word.length > LINE_CHARS) {
+            if (line) { lines.push(line); line = ''; }
+            lines.push(word.slice(0, LINE_CHARS));
+            word = word.slice(LINE_CHARS);
+        }
+        if (!line) line = word;
+        else if (line.length + 1 + word.length <= LINE_CHARS) line += ` ${word}`;
+        else { lines.push(line); line = word; }
+    }
+    if (line) lines.push(line);
+    if (lines.length <= MAX_LINES) return lines;
+    const kept = lines.slice(0, MAX_LINES);
+    kept[MAX_LINES - 1] = `${kept[MAX_LINES - 1].slice(0, LINE_CHARS - 1)}…`;
+    return kept;
+}
 
 export default function MeshCard({ send, onOpenCid, t }) {
     const { settings } = useUser();
@@ -52,6 +77,13 @@ export default function MeshCard({ send, onOpenCid, t }) {
 
     const aliveRef = useRef(true);
     useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
+
+    // The last walk, if the server has one — no walk is started by opening.
+    useEffect(() => {
+        send(COMMANDS.SYSTEM_MESH_TOPOLOGY, { cached: true })
+            .then(res => { if (aliveRef.current && res?.meshes?.length) setResult(prev => prev ?? res); })
+            .catch(() => {});   // nothing to show is the not-mapped state already
+    }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
     async function mapNow() {
         if (busy) return;
@@ -153,19 +185,6 @@ function MeshView({ Mesh, onOpenCid, t }) {
                     );
                 })}
 
-                {/* Labels after every line, so no line is drawn over a number. */}
-                {Mesh.links.map(L => {
-                    const A = positions.get(L.from), B = positions.get(L.to);
-                    if (!A || !B || L.rssi == null) return null;
-                    return (
-                        <text key={`r-${L.from}-${L.to}`} x={(A.x + B.x) / 2} y={(A.y + B.y) / 2}
-                              fontSize="15" textAnchor="middle" dominantBaseline="central"
-                              fill="currentColor" stroke="var(--card-bg)" strokeWidth="5" paintOrder="stroke">
-                            {`${L.rssi} dBm`}
-                        </text>
-                    );
-                })}
-
                 {Mesh.devices.map(D => {
                     const P = positions.get(D.id);
                     if (!P) return null;
@@ -185,7 +204,9 @@ function MeshView({ Mesh, onOpenCid, t }) {
                             <DeviceMark role={D.role} sleepy={D.sleepy} silent={!D.answered} x={P.x} y={P.y} />
                             <text x={P.x} y={P.y + 30} fontSize="15" textAnchor="middle"
                                   fill="currentColor" stroke="var(--card-bg)" strokeWidth="5" paintOrder="stroke">
-                                {clip(name)}
+                                {wrapName(name).map((line, i) => (
+                                    <tspan key={i} x={P.x} dy={i === 0 ? 0 : LINE_HEIGHT}>{line}</tspan>
+                                ))}
                             </text>
                         </g>
                     );

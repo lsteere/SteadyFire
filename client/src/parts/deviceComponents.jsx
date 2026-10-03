@@ -308,17 +308,25 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
 // when there's nothing to show.
 // onWifiClick makes the Wi-Fi glyph a button (the device page opens its signal
 // history from it); cards leave it unset and the glyph stays a plain badge.
-export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, wifiRssi = null, battery = null, online = true, onWifiClick = null }) {
+// The signal shown is the device's own radio: Wi-Fi RSSI, or for a mesh device
+// the weakest hop on its path to the border router (meshRssi). A device has
+// one or the other, never both.
+export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, wifiRssi = null, meshRssi = null, battery = null, online = true, onWifiClick = null }) {
+    const { t } = useT();
     const showWifi    = online && wifiRssi != null;
+    const showMesh    = online && !showWifi && meshRssi != null;
     const showBattery = online && battery != null;
-    if (!protocol && !isThread && !showWifi && !showBattery) return null;
+    if (!protocol && !isThread && !showWifi && !showMesh && !showBattery) return null;
+    const signal = showWifi ? <WifiIcon rssi={wifiRssi} protocol={protocol} />
+                 : showMesh ? <WifiIcon rssi={meshRssi} radio="Thread" title={t('detail.mesh_signal_title', { rssi: meshRssi })} />
+                 : null;
     return (
         <span className="row-inline gap-xs shrink-0">
             {protocol && !isThread && <ProtoBadge protocol={protocol} />}
             <ThreadBadge isThread={isThread} repeaterRole={repeaterRole} />
-            {showWifi && (onWifiClick
-                ? <button className="btn-bare" onClick={onWifiClick}><WifiIcon rssi={wifiRssi} protocol={protocol} /></button>
-                : <WifiIcon rssi={wifiRssi} protocol={protocol} />)}
+            {signal && (onWifiClick
+                ? <button className="btn-bare" onClick={onWifiClick}>{signal}</button>
+                : signal)}
             {showBattery && <BatteryIndicator percent={battery} />}
         </span>
     );

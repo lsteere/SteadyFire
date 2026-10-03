@@ -1194,6 +1194,12 @@ export class Device {
                                   : [],
             is_thread,
             repeater_role:        is_thread ? this.App.DeviceService.threadRepeaterRole(dev.node_cid, protocol) : null,
+            // The WEAKEST hop on the mesh path to the border router, from the
+            // last walk — a mesh device's answer to wifi_rssi. The chart key is
+            // sent only once a reading exists, so no empty chart is offered.
+            mesh_rssi:            is_thread ? this.App.DeviceService.getMeshSignal(dev.node_cid)?.rssi ?? null : null,
+            mesh_signal_cid:      is_thread && this.App.TelemetryLog?.hasReported(this.App.DeviceService.meshSignalCid(dev.node_cid))
+                                  ? this.App.DeviceService.meshSignalCid(dev.node_cid) : null,
             battery:              node ? this.App.DeviceService.getBatteryLevel(dev.node_cid, protocol) : null,
             services,
         };
@@ -1370,6 +1376,7 @@ export class Device {
                 repeater_role: dev.repeater_role ?? null,
                 battery:       dev.battery ?? null,
                 wifi_rssi:     dev.wifi_rssi ?? null,
+                mesh_rssi:     dev.mesh_rssi ?? null,
                 offline_since: dev.offline_since ?? null,
                 importance:    dev.importance ?? 'notify',
                 // The member's DEVICE flag (a bridged child's is its bridge's).

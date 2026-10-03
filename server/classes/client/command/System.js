@@ -152,16 +152,25 @@ export function systemHandlers(app) {
         //
         // Node names are resolved here rather than on the client: an unknown
         // radio (another hub's border router) has no node to look up, and the
-        // card should not need to know which ones are ours.
-        [COMMANDS.SYSTEM_MESH_TOPOLOGY]: async (_params, _user) => {
+        // card should not need to know which ones are ours. They are resolved
+        // on a copy, at read time, because the walk is kept and a name can
+        // change after it.
+        //
+        // `cached` answers with the last walk instead of walking — what the
+        // card opens on. A protocol not walked since boot is left out.
+        [COMMANDS.SYSTEM_MESH_TOPOLOGY]: async (params, _user) => {
             const Meshes_ = [];
             for (const protocol of meshProtocols(app)) {
                 try {
-                    const Mesh = await app[protocol].getMeshTopology();
+                    const Mesh = params?.cached
+                        ? app.DeviceService.getLastMesh(protocol)
+                        : await app.DeviceService.walkMesh(protocol);
+                    if (!Mesh) continue;
+                    const devices = [];
                     for (const Device of Mesh.devices) {
-                        Device.name = Device.node_cid ? await cidName(app, Device.node_cid) : null;
+                        devices.push({ ...Device, name: Device.node_cid ? await cidName(app, Device.node_cid) : null });
                     }
-                    Meshes_.push({ protocol, ...Mesh });
+                    Meshes_.push({ protocol, ...Mesh, devices });
                 } catch (err) {
                     Meshes_.push({ protocol, error: err.message });
                 }

@@ -49,6 +49,10 @@ export class DeviceService {
         this.LEVEL_CURVE_CIDS = {};  // endpoint_cid -> curve_cid (App.Curve library)
         this.STATE_VERIFICATION = {};  // endpoint_cid -> true (opt-in "Layer 3" verify; absent = off)
         this.DISABLED_SERVICES  = {};  // endpoint_cid -> true (out of service; absent = in service)
+
+        // The latest mesh path per node — see the MESH SIGNAL section.
+        this.MESH_PATHS = {};  // node_cid -> { path, rssi, captured_at }
+        this.MESH_LAST  = {};  // protocol -> the last mesh walked, whole
     }
 
     // ========================================================================
@@ -486,6 +490,98 @@ export class DeviceService {
             this._threadClusterId = entry?.cluster_id ?? -1;
         }
         return this._threadClusterId;
+    }
+
+    // ========================================================================
+    // MESH SIGNAL
+    // ========================================================================
+    // A mesh device's signal is the WEAKEST hop on its path to the border
+    // router, not the link to its neighbour: a lock heard well by a repeater
+    // that barely reaches the border router is a lock that barely reaches the
+    // house. No device reports this — it is read from the mesh walk — so it is
+    // recorded under the node's own key rather than an attribute's, and the
+    // path itself is kept in memory only: history keeps the number.
+
+    /**
+     * The telemetry key a node's mesh signal is recorded under.
+     *
+     * @param {string} node_cid
+     * @returns {string}
+     */
+    meshSignalCid(node_cid) {
+        return `${node_cid}.mesh_signal`;
+    }
+
+    /**
+     * Walk a protocol's mesh, keep each of our nodes' path, and record each
+     * reachable node's weakest hop as telemetry. THE one way a walk is taken,
+     * whether the poller, the Mesh card or a device's refresh asked for it, so
+     * every walk counts as a reading.
+     *
+     * A node whose path could not be read this walk keeps its last one — its
+     * captured_at says how old it is.
+     *
+     * @param {string} protocol
+     * @returns {Promise<object>} the mesh, as getMeshTopology returns it
+     */
+    async walkMesh(protocol) {
+        const Mesh = await this.app[protocol].getMeshTopology();
+        this.MESH_LAST[protocol] = Mesh;
+
+        const Of_ = new Map(Mesh.devices.map(D => [D.id, D]));
+        const end = id => ({ id, node_cid: Of_.get(id)?.node_cid ?? null, role: Of_.get(id)?.role ?? null });
+
+        let recorded = 0;
+        for (const Device of Mesh.devices) {
+            if (!Device.node_cid || !Device.path?.length) continue;
+
+            const path = Device.path.map(H => ({ ...H, from: end(H.from), to: end(H.to) }));
+            const rssi = path.find(H => H.weakest)?.rssi ?? null;
+            this.MESH_PATHS[Device.node_cid] = { path, rssi, captured_at: Mesh.captured_at };
+
+            if (rssi != null && this.NODES[Device.node_cid]?.isAvailable()) {
+                this.app.TelemetryLog?.record({ target_cid: this.meshSignalCid(Device.node_cid), value: rssi });
+                recorded++;
+            }
+        }
+        log(this.app, 'DEBUG', 'DeviceService', `${protocol} mesh walk: recorded ${recorded} node signal(s)`);
+        return Mesh;
+    }
+
+    /**
+     * The last mesh walked for a protocol, whole — what the Mesh card opens
+     * on, so a map is there without anyone asking for a walk. Null until the
+     * first walk after boot; a failed walk leaves the last good one.
+     *
+     * @param {string} protocol
+     * @returns {object|null}
+     */
+    getLastMesh(protocol) {
+        return this.MESH_LAST[protocol] ?? null;
+    }
+
+    /**
+     * A node's latest mesh path and its weakest-hop signal, or null when no
+     * walk has placed it yet.
+     *
+     * @param {string} node_cid
+     * @returns {{path: object[], rssi: number|null, captured_at: string}|null}
+     */
+    getMeshSignal(node_cid) {
+        return this.MESH_PATHS[node_cid] ?? null;
+    }
+
+    /**
+     * Does this protocol have a node on a mesh it can map? What the poller
+     * asks before walking, so an install with no mesh devices never knocks on
+     * a border router it does not run.
+     *
+     * @param {string} protocol
+     * @returns {boolean}
+     */
+    hasMeshNodes(protocol) {
+        if (!this.app[protocol]?.can_map_mesh) return false;
+        return Object.values(this.NODES).some(N => N.protocol === protocol && this.isThread(N.node_cid, protocol));
     }
 
     /**

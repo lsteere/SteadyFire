@@ -18,6 +18,9 @@
 // (default no-op on ProtocolAdapter) and routes its readings through the normal
 // event pipeline, so no telemetry-write logic is duplicated here. Protocols that
 // already stream every reading (e.g. YoLink over MQTT) inherit the no-op.
+//
+// A protocol with a mesh it can map is also walked each pass, which records
+// every mesh device's weakest-hop signal (DeviceService.walkMesh).
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
@@ -112,6 +115,16 @@ export class TelemetryPoller {
             } catch (error) {
                 log(this.App, 'ERROR', 'TelemetryPoller',
                     `${Adapter.protocol} pollTelemetry failed: ${error.message}`);
+            }
+
+            // A mesh device's signal is read from the mesh walk, not from the
+            // device — see DeviceService's MESH SIGNAL section.
+            if (!this.App.DeviceService.hasMeshNodes(Adapter.protocol)) continue;
+            try {
+                await this.App.DeviceService.walkMesh(Adapter.protocol);
+            } catch (error) {
+                log(this.App, 'WARN', 'TelemetryPoller',
+                    `${Adapter.protocol} mesh walk failed: ${error.message}`);
             }
         }
     }

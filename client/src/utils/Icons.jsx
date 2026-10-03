@@ -451,6 +451,10 @@ export function BatteryIndicator({ percent, size = ICON_SIZE }) {
 const _RSSI_BANDS = {
     WiFi: [[-50, 'Wifi'], [-65, 'WifiHigh'], [-75, 'WifiLow', 'danger']],
     LoRa: [[-70, 'Wifi'], [-90, 'WifiHigh'], [-105, 'WifiLow', 'danger']],
+    // Thread's own link-quality bands (margin > 20 / > 10 / > 2 dB, the
+    // server's Thread.js) read against a 2.4 GHz 802.15.4 noise floor of about
+    // -100 dBm, so the bars agree with the Mesh card's Strong / Good / Weak.
+    Thread: [[-80, 'Wifi'], [-90, 'WifiHigh'], [-98, 'WifiLow', 'danger']],
 };
 
 // The radios that report RSSI. Anything not listed here maps to WiFi bands.
@@ -461,10 +465,12 @@ const _PROTOCOL_RADIO = { YoLink: 'LoRa' };
 // Identity-row sibling of BatteryIndicator; defaults to ICON_SIZE.
 // `title` defaults to the RSSI readout; pass null where the caller already
 // labels the icon (a nested title would mask the outer one on hover).
-export function WifiIcon({ rssi, protocol, size = ICON_SIZE, title }) {
+// `radio` names the band table outright, for a reading that is not the
+// protocol's own radio (a Thread mesh path under Matter).
+export function WifiIcon({ rssi, protocol, radio: radio_ = null, size = ICON_SIZE, title }) {
     if (rssi == null) return null;
     const n = Number(rssi);
-    const radio = _PROTOCOL_RADIO[protocol] ?? 'WiFi';
+    const radio = radio_ ?? _PROTOCOL_RADIO[protocol] ?? 'WiFi';
     const band = _RSSI_BANDS[radio].find(([floor]) => n >= floor);
     const glyph = band?.[1] ?? 'WifiZero';    // below the weakest band → no signal
     const tone = band ? band[2] : 'danger';   // weakest band and no-signal stroke danger

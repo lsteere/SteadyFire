@@ -260,6 +260,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                         isThread: device.is_thread,
                         repeaterRole: device.repeater_role,
                         wifiRssi: device.wifi_rssi,
+                        meshRssi: device.mesh_rssi,
                         battery: device.battery,
                         offlineSince: device.offline_since,
                         tier: device.importance,
@@ -328,9 +329,9 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     <div className="card-flow-text clearfix">
                         {/* Badges sit on the header's top row, inline with the favorite,
                             so a wrapping device title can't drag them onto a second line. */}
-                        {((isMemberContainer && onToggleFavorite) || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.battery != null)) && (
+                        {((isMemberContainer && onToggleFavorite) || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.mesh_rssi != null) || (online && device.battery != null)) && (
                             <div className="row-actions gap-xs card-flow-actions">
-                                <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} wifiRssi={device.wifi_rssi} battery={device.battery} online={online} />
+                                <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} wifiRssi={device.wifi_rssi} meshRssi={device.mesh_rssi} battery={device.battery} online={online} />
                                 {isMemberContainer && onToggleFavorite && (
                                     <span className="icon-slot">
                                         {/* CONTAINER star only — a group or kit is favourited as
@@ -417,6 +418,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                                     isThread:     svc.is_thread,
                                     repeaterRole: svc.repeater_role,
                                     wifiRssi:     svc.wifi_rssi,
+                                    meshRssi:     svc.mesh_rssi,
                                     battery:      svc.battery,
                                     offlineSince: svc.offline_since,
                                     tier:         svc.importance,

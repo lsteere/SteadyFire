@@ -268,6 +268,7 @@ export default function ContainerDetailPage({
             repeater_role: parent.repeater_role ?? null,
             battery:       parent.battery ?? null,
             wifi_rssi:     parent.wifi_rssi ?? null,
+            mesh_rssi:     parent.mesh_rssi ?? null,
             offline_since: parent.offline_since ?? null,
         };
         return isKit ? { ...base, ...chrome } : { ...base, ...chrome, member_cluster_cid: c.cluster_cid };
@@ -490,6 +491,7 @@ export default function ContainerDetailPage({
                                         isThread:     svc.is_thread,
                                         repeaterRole: svc.repeater_role,
                                         wifiRssi:     svc.wifi_rssi,
+                                        meshRssi:     svc.mesh_rssi,
                                         battery:      svc.battery,
                                         offlineSince: svc.offline_since,
                                         tier:         svc.importance,

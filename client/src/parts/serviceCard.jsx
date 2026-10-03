@@ -38,7 +38,7 @@
 //   an embedded leaf needs both to know whether the header above it has already
 //   reported the outage. See announceOffline.
 //   <ServiceCard … standalone={{ label, locationName, protocol, isThread,
-//       wifiRssi, battery, offlineSince, dragHandle }} />
+//       wifiRssi, meshRssi, battery, offlineSince, dragHandle }} />
 
 import { serviceTimestampLabel } from '../utils/display.js';
 import { serviceLabel } from '../utils/labels.js';
@@ -102,7 +102,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     // full width underneath them. The power button is pegged to the card's
     // bottom-right corner, out of the flow entirely. See .card-flow.
     const handle = dragHandle ?? sa?.dragHandle;
-    const hasBadges = !!(sa && (sa.protocol || sa.isThread || (online && sa.wifiRssi != null) || (online && sa.battery != null)));
+    const hasBadges = !!(sa && (sa.protocol || sa.isThread || (online && sa.wifiRssi != null) || (online && sa.meshRssi != null) || (online && sa.battery != null)));
     const hasTop = hasBadges || favorite || handle;
     const hasPower = online && !!onOffAttr;
 
@@ -140,7 +140,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                     (embedded member rows) or via standalone. */}
                 {hasTop && (
                     <div className="row-actions gap-xs card-flow-actions">
-                        {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} repeaterRole={sa.repeaterRole} wifiRssi={sa.wifiRssi} battery={sa.battery} online={online} />}
+                        {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} repeaterRole={sa.repeaterRole} wifiRssi={sa.wifiRssi} meshRssi={sa.meshRssi} battery={sa.battery} online={online} />}
                         {favorite && (
                             <span className="icon-slot">
                                 <FavoriteButton cid={favorite.cid} favorites={favorite.favorites} onToggle={() => favorite.onToggle(favorite.cid)} />

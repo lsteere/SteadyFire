@@ -33,6 +33,7 @@ import { LevelSlider }               from '../parts/levelSlider.jsx';
 import ModePicker                    from '../parts/modePicker.jsx';
 import { ColorControl }              from '../parts/colorControl.jsx';
 import TelemetryChart, { TelemetrySection, RangeButtons } from '../parts/telemetryChart.jsx';
+import MeshPath from '../parts/meshPath.jsx';
 import DurationPicker                  from '../parts/durationPicker.jsx';
 import styles                          from './pageDeviceDetail.module.css';
 import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton } from '../utils/Icons.jsx';
@@ -703,6 +704,11 @@ export default function ServiceDetailPage({
     // A protocol that keeps signal on a functional endpoint (YoLink) also ships
     // it in that service's primary_attrs, so the node's cids are dropped here.
     const nodeTelemetryAttrs = (device?.node_telemetry_attrs || []).filter(chartable).map(toChart);
+    // A mesh device's signal is its path's weakest hop — recorded under the
+    // node's own key, not an attribute's, so it joins the sheet's charts here.
+    const signalCharts = device?.mesh_signal_cid
+        ? [...nodeTelemetryAttrs, { target_cid: device.mesh_signal_cid, label: t('detail.mesh_signal'), unit: 'dBm', type: null }]
+        : nodeTelemetryAttrs;
     const nodeChartCids      = new Set(nodeTelemetryAttrs.map(a => a.target_cid));
     const telemetryAttrs = scopedServices
         .flatMap(s => (s.primary_attrs || []).filter(chartable).map(toChart))
@@ -857,7 +863,8 @@ export default function ServiceDetailPage({
                             isThread={device.is_thread}
                             repeaterRole={device.repeater_role}
                             wifiRssi={device.wifi_rssi}
-                            onWifiClick={nodeTelemetryAttrs.length > 0 ? () => setWifiSheetOpen(true) : null}
+                            meshRssi={device.mesh_rssi}
+                            onWifiClick={signalCharts.length > 0 || device.is_thread ? () => setWifiSheetOpen(true) : null}
                             battery={device.battery}
                             online={online}
                         />
@@ -967,12 +974,12 @@ export default function ServiceDetailPage({
                 <BottomSheet
                     open={wifiSheetOpen}
                     title={t('detail.signal_history')}
-                    showCancel={false}
                     onClose={() => setWifiSheetOpen(false)}
                 >
                     <div className="col gap-lg">
-                        <RangeButtons rangeKey={wifiRangeKey} onChange={setWifiRangeKey} />
-                        {nodeTelemetryAttrs.map(a => (
+                        {device?.is_thread && wifiSheetOpen && <MeshPath node_cid={device.node_cid} send={send} t={t} />}
+                        {signalCharts.length > 0 && <RangeButtons rangeKey={wifiRangeKey} onChange={setWifiRangeKey} />}
+                        {signalCharts.map(a => (
                             <div key={a.target_cid}>
                                 <div className="font-md dim mb-xs">{a.label}</div>
                                 <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type}

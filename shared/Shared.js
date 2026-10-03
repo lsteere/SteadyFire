@@ -93,6 +93,7 @@ export const COMMANDS = {
     // card to show it and for the announce-once diff to mean anything. Checking
     // is SYSTEM_FIRMWARE_SWEEP, above, and it is house-wide.
     NODE_GET_FIRMWARE:      'node.getFirmware',
+    NODE_GET_MESH_PATH:     'node.getMeshPath',
     NODE_UPDATE_FIRMWARE:   'node.updateFirmware',
 
     // Endpoints

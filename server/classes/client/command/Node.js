@@ -3,7 +3,7 @@
 
 import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, danglingIfDeleted, discardsIfDeleted } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
-import { log } from '../../../../shared/Utils.js';
+import { log, cidName } from '../../../../shared/Utils.js';
 
 // ============================================================================
 // NODE HANDLERS — protocol-agnostic node management
@@ -528,6 +528,42 @@ export function nodeHandlers(app) {
             // The first reading rides back here, so the card never guesses one.
             return { node_cid: params.node_cid, started: true, version,
                      live: app.Firmware.progressOf(node) };
+        },
+
+        // ====================================================================
+        // MESH PATH — the hops a mesh device's traffic takes to the house
+        // ====================================================================
+        // The latest walk's path, each end named. `refresh` walks the mesh now
+        // instead — the same walk the poller takes, so it is recorded too. A
+        // walk that fails still answers with the last path and says why.
+        [COMMANDS.NODE_GET_MESH_PATH]: async (params) => {
+            requireParams(params, ['node_cid']);
+            const node = app.DeviceService.getNode(params.node_cid);
+            if (!node) {
+                throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${params.node_cid}`);
+            }
+
+            let error = null;
+            if (params.refresh) {
+                try { await app.DeviceService.walkMesh(node.protocol); }
+                catch (err) { error = err.message; }
+            }
+
+            const Signal = app.DeviceService.getMeshSignal(params.node_cid);
+            const named  = async End => ({
+                ...End, name: End.node_cid ? await cidName(app, End.node_cid) : null,
+            });
+            const path = [];
+            for (const Hop of Signal?.path ?? []) {
+                path.push({ ...Hop, from: await named(Hop.from), to: await named(Hop.to) });
+            }
+            return {
+                node_cid:    params.node_cid,
+                path,
+                rssi:        Signal?.rssi ?? null,
+                captured_at: Signal?.captured_at ?? null,
+                error,
+            };
         },
 
     };

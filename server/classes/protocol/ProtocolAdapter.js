@@ -456,6 +456,11 @@ export class ProtocolAdapter {
      *                  role      'border_router' | 'router' | 'end_device'
      *                  answered  false for a router that did not reply — it is
      *                            on the map because a neighbour reported it
+     *                  path      the hops its traffic takes to the border
+     *                            router, nearest first: { from, to, rssi,
+     *                            quality, weakest } with the lowest-signal hop
+     *                            marked weakest. [] for the border router, null
+     *                            when a router on the way did not answer
      *   links        { from, to, kind, rssi, quality, readings[] }
      *                  kind      'router' (two relays) | 'child' (a device and
      *                            its parent)
