@@ -16,7 +16,7 @@ import { RESPONSE } from '../../../../shared/Severity.js';
 
 // How far apart the two halves of one happening may land. A lock reports an
 // unlock as an event AND as the LockState attribute it moved; measured at 3-5ms
-// apart, either order. Wide enough that a device which answers its own state
+// apart, either order — and a rating its reading (see EVENTS_GET). Wide enough that a device which answers its own state
 // read a beat later still pairs, far short of the seconds between two real
 // operations on the same door.
 const ANNOTATION_WINDOW_MS = 5000;
@@ -690,8 +690,38 @@ export function deviceHandlers(app) {
                 const attr_type    = attrEntry?.type ?? null;
                 const dispKey      = `${protocol}|${cluster_id}|${attribute_id}|${ev.new_value}`;
                 const display_value = displayMap.get(dispKey) ?? null;
-                return { ...ev, attr_name, attr_type, display_value };
+                // A name another cluster also uses is named WITH its cluster,
+                // the way the watch editor already lists it.
+                const cluster_name = app.Dictionaries?.isSharedAttributeName(protocol, cluster_id, attribute_id)
+                    ? (app.Dictionaries.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? null)
+                    : null;
+                return { ...ev, attr_name, attr_type, display_value, cluster_name };
             });
+
+            // A rating ("Low → High") quotes the reading that decided it. The
+            // device sends both in one report, milliseconds apart in either
+            // order, so the reading is the one recorded within the same window
+            // that pairs a lock's event with its state — nothing further off,
+            // which would be quoting a different moment.
+            for (const ev of enriched) {
+                if (ev.event_type !== LOG_EVENT.ATTRIBUTE_CHANGE || !ev.target_cid) continue;
+                const { protocol, cluster_id, attribute_id, cluster_cid } = parseId(ev.target_cid);
+                const reading_id = app[protocol]?.readingBehind?.(cluster_id, attribute_id);
+                if (reading_id == null) continue;
+                const at = Date.parse(ev.timestamp);
+                if (isNaN(at)) continue;
+                const reading_cid = `${cluster_cid}.${reading_id}`;
+                const rows = await app.Database.all(
+                    `SELECT value, recorded_at FROM telemetry
+                     WHERE target_cid = ? AND recorded_at BETWEEN ? AND ?`,
+                    [reading_cid,
+                     new Date(at - ANNOTATION_WINDOW_MS).toISOString(),
+                     new Date(at + ANNOTATION_WINDOW_MS).toISOString()]
+                );
+                const gap = r => Math.abs(Date.parse(r.recorded_at) - at);
+                const row = rows.reduce((best, r) => (!best || gap(r) < gap(best) ? r : best), null);
+                if (row) ev.reading = app.ValueResolver?.displayAt(reading_cid, Number(row.value)) ?? null;
+            }
 
             // Attach each row's cause chain (who led to this change), read from
             // the parent_event_id ancestry — the timeline draws exactly what

@@ -438,6 +438,9 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange, 
                                                         <EventOrigin links={links} effect_more={ev.effect_more} />
                                                     }
                                                     details={chainWords(links)}>
+                                                    {/* A name other clusters share ("Level Value") is
+                                                        said with its cluster, or CO₂ and PM2.5 read alike. */}
+                                                    {ev.cluster_name && `${formatPascalCase(ev.cluster_name)} — `}
                                                     {formatPascalCase(attrName)}
                                                     {dispVal != null && (
                                                         <>{' : '}
@@ -445,6 +448,8 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange, 
                                                             <span className={styles.eventValue}>{dispVal}</span>
                                                         </>
                                                     )}
+                                                    {/* The reading behind a rating — "High (1003 ppm)". */}
+                                                    {ev.reading && <span className="dim">{` (${ev.reading})`}</span>}
                                                     {/* Who did it, when the device said. The server folds a
                                                         lock's operation event into the state change it
                                                         explains, so one row reads "Lock State : Locked →

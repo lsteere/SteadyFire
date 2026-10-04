@@ -211,6 +211,9 @@ export class Matter extends ProtocolAdapter {
     // pick the unit, and say which in MeasurementUnit — the same attribute id in
     // every one of them. Indexed by MeasurementUnitEnum, spelled for printing.
     static MEASUREMENT_UNIT_ATTR = 8;
+    // …and rate it in LevelValue, decided from the MeasuredValue beside it.
+    static MEASURED_VALUE_ATTR = 0;
+    static LEVEL_VALUE_ATTR    = 10;
     static MEASUREMENT_UNITS = ['ppm', 'ppb', 'ppt', 'mg/m³', 'µg/m³', 'ng/m³', 'particles/m³', 'Bq/m³'];
 
     // ColorControl carries hue and saturation as BYTES — 0-254 across a full
@@ -2860,6 +2863,23 @@ export class Matter extends ProtocolAdapter {
         const raw = this._getRawAttr(this._SYNC_CACHE.get(Number(node_id)),
             endpoint_id, cluster_id, Matter.MEASUREMENT_UNIT_ATTR);
         return Matter.MEASUREMENT_UNITS[raw] ?? null;
+    }
+
+    /**
+     * A concentration's LevelValue is rated from its MeasuredValue, so the
+     * reading behind a level is that measured value. Concentration clusters are
+     * recognised the way reportedUnit recognises them — by the catalog's
+     * MeasurementUnitEnum at attribute 8 — not by a list of cluster ids.
+     *
+     * @param {number} cluster_id
+     * @param {number} attribute_id
+     * @returns {number|null}
+     */
+    readingBehind(cluster_id, attribute_id) {
+        if (Number(attribute_id) !== Matter.LEVEL_VALUE_ATTR) return null;
+        const Attrs_ = this.app.Dictionaries?.ATTRIBUTE_DICT?.[this.protocol]?.[cluster_id];
+        if (Attrs_?.[Matter.MEASUREMENT_UNIT_ATTR]?.type !== 'MeasurementUnitEnum') return null;
+        return Attrs_[Matter.MEASURED_VALUE_ATTR] ? Matter.MEASURED_VALUE_ATTR : null;
     }
 
     /**

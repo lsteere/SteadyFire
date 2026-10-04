@@ -826,6 +826,21 @@ export class ProtocolAdapter {
     }
 
     /**
+     * The attribute holding the READING behind a rating. A Matter air-quality
+     * sensor reports its CO₂ as a level (Low, High) AND as the ppm that put it
+     * there; the level alone says something changed but not how much. The event
+     * log quotes the reading beside the level so "Low → High" has its number.
+     * Null — the answer for almost every attribute — means nothing stands behind it.
+     *
+     * @param {number} cluster_id
+     * @param {number} attribute_id
+     * @returns {number|null} the reading's attribute_id on the same cluster
+     */
+    readingBehind(cluster_id, attribute_id) {
+        return null;
+    }
+
+    /**
      * Whether this service can hold access credentials (a lock's PIN codes and
      * the like) that we are able to read and write.
      *
