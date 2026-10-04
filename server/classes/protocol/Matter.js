@@ -121,6 +121,7 @@ export class Matter extends ProtocolAdapter {
     static CLUSTER = {
         DESCRIPTOR:       29,  // Topology discovery (endpoint list, parts list)
         BASIC_INFO:       40,  // Device identity (vendor, product, serial number)
+        BRIDGED_BASIC_INFO: 57,  // A bridged child's identity — same attribute ids as BASIC_INFO
         ON_OFF:            6,  // On/Off
         LEVEL_CONTROL:     8,  // Dimming (CurrentLevel 0–254)
         WIFI_DIAGNOSTICS: 54,  // Wi-FiNetworkDiagnostics (RSSI etc.) — Wi-Fi nodes only
@@ -144,6 +145,7 @@ export class Matter extends ProtocolAdapter {
             VENDOR_ID:     2,   // integer
             PRODUCT_NAME:  3,   // string
             PRODUCT_ID:    4,   // integer
+            NODE_LABEL:    5,   // string — the name this unit's owner or vendor app gave it
             PART_NUMBER:   12,  // string — manufacturer model/part number
             SERIAL_NUMBER: 15,  // string
             UNIQUE_ID:     18,  // string — vendor's own per-unit identifier
@@ -3044,6 +3046,38 @@ export class Matter extends ProtocolAdapter {
             date_commissioned: Raw_Node.date_commissioned || null,
             available:         Raw_Node.available ? 1 : 0,
         });
+    }
+
+    /**
+     * A bridged child answers from BridgedDeviceBasicInformation on its OWN
+     * endpoint — the node's root BasicInformation is the bridge's, so reading it
+     * named every sensor behind a Tapo hub "Tapo Smart IoT HUB". Anything else
+     * answers from the root. NodeLabel is the reported name in both places; a
+     * bridge typically fills it with the name its own app shows for that child.
+     *
+     * Read from the sync cache, which holds every attribute raw — the cluster
+     * index holds only the catalogued ones. No cached node is the transient
+     * null the contract asks for (the cache is rebuilt by every full sync).
+     */
+    hardwareIdentity(cid) {
+        const { node_id, endpoint_id } = parseId(cid);
+        const Raw_Node = this._SYNC_CACHE.get(Number(node_id));
+        if (!Raw_Node) return null;
+
+        const servers = endpoint_id != null
+            ? this._getRawAttr(Raw_Node, endpoint_id, Matter.CLUSTER.DESCRIPTOR, Matter.ATTRIBUTE.DESCRIPTOR.SERVER_LIST)
+            : null;
+        const is_bridged = Array.isArray(servers) && servers.includes(Matter.CLUSTER.BRIDGED_BASIC_INFO);
+        const read = is_bridged
+            ? (attribute_id) => this._getRawAttr(Raw_Node, endpoint_id, Matter.CLUSTER.BRIDGED_BASIC_INFO, attribute_id)
+            : (attribute_id) => this._getAttr(Raw_Node, attribute_id);
+
+        return {
+            reported_name: read(Matter.ATTRIBUTE.BASIC_INFO.NODE_LABEL)    || null,
+            vendor_name:   read(Matter.ATTRIBUTE.BASIC_INFO.VENDOR_NAME)   || null,
+            product_name:  read(Matter.ATTRIBUTE.BASIC_INFO.PRODUCT_NAME)  || null,
+            serial_number: read(Matter.ATTRIBUTE.BASIC_INFO.SERIAL_NUMBER) || null,
+        };
     }
 
     // ========================================================================

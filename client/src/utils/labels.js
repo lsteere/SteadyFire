@@ -23,7 +23,7 @@
 
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { isContainer } from './helpers.js';
-import { stripAutoName, productIdentity, qualifyLabel } from '../../../shared/Utils.js';
+import { stripAutoName, hardwareName, qualifyLabel } from '../../../shared/Utils.js';
 import { parseId } from '../../../shared/cid.js';
 import { SUBSYSTEMS } from '../../../shared/Subsystems.js';
 import { COMPARISONS } from '../../../shared/Severity.js';
@@ -77,10 +77,6 @@ export function compareLabels(a, b) {
     return stripAutoName(a).localeCompare(stripAutoName(b), undefined, { sensitivity: 'base' });
 }
 
-/** The vendor-supplied identity for a device ("Eve Energy") — see shared/Utils.js. */
-function _productIdentity(device) {
-    return productIdentity(device?.vendor_name, device?.product_name);
-}
 
 /**
  * Base display label for a device — the type/name half only (no location).
@@ -88,7 +84,7 @@ function _productIdentity(device) {
  * ⚠ ONE CHAIN, NO SERVICE COUNT. Its stored name leads (auto or not — the SERVER
  * derives that name through the very rule below, so a swept row already holds
  * this answer and the card, the page hero and the rename box all read one
- * string); the product identity is the fallback for a row the sweep has not
+ * string); the hardware's name (hardwareName) is the fallback for a row the sweep has not
  * reached; the generic marker is the last resort.
  *
  * A device with ONE service used to answer with THAT SERVICE'S name instead,
@@ -112,7 +108,7 @@ export function deviceLabel(device) {
     if (device.is_kit) return device.name || 'Kit';
     // Matches AutoName's `fallback` for the device deriver, so the text a card
     // shows before the first sweep is the text the sweep then stores.
-    return device.name || _productIdentity(device) || 'Device';
+    return device.name || hardwareName(device) || 'Device';
 }
 
 /**

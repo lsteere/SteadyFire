@@ -343,8 +343,32 @@ export function endpointIdentity(app, Endpoint) {
  * have a name and neither has to borrow.
  */
 export function productIdentity(vendor_name, product_name) {
-    if (!product_name) return null;
-    return [vendor_name, product_name].filter(Boolean).join(' ').trim() || null;
+    const product = String(product_name ?? '').trim();
+    if (!product) return null;
+    const vendor = String(vendor_name ?? '').trim();
+    // A product name that already leads with its vendor ("Tapo Smart IoT HUB")
+    // is not prefixed again — joined blind, that read "Tapo Tapo Smart IoT HUB".
+    if (!vendor || product.toLowerCase().startsWith(vendor.toLowerCase() + ' ')) return product;
+    return `${vendor} ${product}`;
+}
+
+/**
+ * THE NAME A DEVICE'S HARDWARE GIVES ITSELF — the one rule the device deriver,
+ * labelForDevice and the client's deviceLabel fallback all answer with.
+ *
+ * `Identity_` is what ProtocolAdapter.hardwareIdentity() returns for the device.
+ * A name the hardware REPORTS for this one unit leads (Matter's NodeLabel — on a
+ * bridged child, the name the vendor's app shows for that sensor, so three
+ * identical sensors behind one hub stay three names). The product identity is
+ * the fallback, and it is the CHILD's product, never the bridge's: reading the
+ * node there is what named every bridged sensor after its hub.
+ *
+ * @param {?{reported_name: ?string, vendor_name: ?string, product_name: ?string}} Identity_
+ * @returns {string|null}
+ */
+export function hardwareName(Identity_) {
+    const reported = String(Identity_?.reported_name ?? '').trim();
+    return reported || productIdentity(Identity_?.vendor_name, Identity_?.product_name);
 }
 
 // Entity CIDs are the OTHER cid namespace: "Prefix.uuidv7" minted by buildCid

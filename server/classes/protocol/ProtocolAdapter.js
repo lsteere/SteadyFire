@@ -57,6 +57,7 @@
 
 import { EVENTS } from '../../../shared/Shared.js';
 import { log }   from '../../../shared/Utils.js';
+import { nodeCidOf } from '../../../shared/cid.js';
 
 export class ProtocolAdapter {
 
@@ -1034,6 +1035,40 @@ export class ProtocolAdapter {
      */
     getServiceName(endpoint_cid) {
         return null;
+    }
+
+    /**
+     * What the HARDWARE behind a device says it is — the input to the device's
+     * auto-name (hardwareName in shared/Utils.js). Given the device's endpoint
+     * (or its node cid, for a device with none):
+     *
+     *   reported_name  a name the hardware reports for this ONE unit, set by its
+     *                  owner or its vendor's app (Matter's NodeLabel). null when
+     *                  the protocol has no such thing or it is blank.
+     *   vendor_name    who made it
+     *   product_name   what model it is
+     *   serial_number  what this unit's label says
+     *
+     * ★ An endpoint is passed, not a node, because a node is not always one piece
+     * of hardware: a bridge's children share its node, and each says what it is
+     * on its own endpoint. Answering from the node there named every bridged
+     * sensor after its hub. A protocol with bridged children overrides this.
+     *
+     * Default: the node's own identity, no reported name.
+     *
+     * @param {string} cid  endpoint_cid (or node_cid)
+     * @returns {?{reported_name: ?string, vendor_name: ?string, product_name: ?string, serial_number: ?string}}
+     *   null while the node is not known yet — a transient answer, never "no name"
+     */
+    hardwareIdentity(cid) {
+        const Node = this.app.DeviceService?.getNode?.(nodeCidOf(cid));
+        if (!Node) return null;
+        return {
+            reported_name: null,
+            vendor_name:   Node.vendor_name,
+            product_name:  Node.product_name,
+            serial_number: Node.serial_number,
+        };
     }
 
     /**

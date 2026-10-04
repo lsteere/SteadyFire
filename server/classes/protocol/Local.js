@@ -823,7 +823,7 @@ export class Local extends ProtocolAdapter {
     // nothing.
     //
     // ★ vendor + product IS the card's label when the user has not named the
-    // device — deviceLabel falls through to _productIdentity, which joins these
+    // device — deviceLabel falls through to hardwareName, which joins these
     // two. So they read together or not at all: "This Server" made the card say
     // "<brand> This Server". Neither is stored, so changing them costs nothing
     // but the next sync.

@@ -36,7 +36,7 @@
 import { BLOCK, STOP_WITH_ERROR, isBlockMarker, repeatSpec } from '../../../shared/RoutineBlocks.js';
 import { COMMANDS, DAYS }               from '../../../shared/Shared.js';
 import { ENTITY, parseId, baseCid } from '../../../shared/cid.js';
-import { log, cidName, endpointIdentity, productIdentity, isAutoName, markAutoName, stripAutoName, parseJsonObject, AUTO_NAME_PREFIX, isEnabled } from '../../../shared/Utils.js';
+import { log, cidName, endpointIdentity, hardwareName, isAutoName, markAutoName, stripAutoName, parseJsonObject, AUTO_NAME_PREFIX, isEnabled } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
 import { PARAM_MARK, marksTarget, referenceValue, routineDisplayName } from '../../../shared/RoutineParam.js';
@@ -711,9 +711,10 @@ export class AutoName {
     // ------------------------------------------------------------------
     // DEVICE
     // ------------------------------------------------------------------
-    // A device names itself after the HARDWARE — the vendor's own identity for
-    // it ("Eve Energy"), which is what its owner recognises on a shelf or in the
-    // vendor's app. Its services name themselves after their types; those are
+    // A device names itself after the HARDWARE — the name the hardware reports
+    // for itself if it has one, else the vendor's identity for it ("Eve
+    // Energy"): what its owner recognises on a shelf or in the vendor's app.
+    // hardwareName in shared/Utils.js is the rule. Its services name themselves after their types; those are
     // two different questions with two different answers, and the device row is
     // where the first one now lives.
     //
@@ -736,31 +737,28 @@ export class AutoName {
     /**
      * ★ SAME COLD-INDEX HAZARD AS _deriveService — see the block there.
      *
-     * vendor_name / product_name live on the INDEXED Node, and a boot sync
-     * empties that index before refilling it. Falling back to the "Device"
-     * fallback for an unindexed node would rename every device in the database
+     * The hardware identity comes from the adapter, which loses it while a
+     * sync rebuilds its state (the node index, Matter's sync cache). Falling
+     * back to the "Device" fallback then would rename every device in the database
      * to the word "Device" the first time a sweep landed in that window. So an
      * unindexed node resolves to nothing, _label throws transient, _refreshRow
      * keeps the text the row already has, and the next sweep names it.
      */
     async _deriveDevice(device_cid) {
-        const row = await this.App.Database.get(
-            `SELECT node_cid FROM device WHERE device_cid = ?`, [device_cid]
-        );
-        const Node = row?.node_cid
-            ? this.App.DeviceService?.getNode?.(row.node_cid)
-            : null;
+        // The DEVICE's identity, not its node's — a bridged child's node is its
+        // bridge's (see Device.hardwareIdentity).
+        const Identity_ = await this.App.Device?.hardwareIdentityOf(device_cid);
 
-        // NOT INDEXED YET is the transient case, and the only one that may
+        // NOT KNOWN YET is the transient case, and the only one that may
         // refuse to write: ask _label, which throws so the row keeps its text.
-        if (!Node) return { name: await this._label(device_cid, null) };
+        if (!Identity_) return { name: await this._label(device_cid, null) };
 
-        // Indexed, but the protocol never told us what the hardware is. That is
+        // Known, but the protocol never told us what the hardware is. That is
         // a PERMANENT answer, not a wait — some nodes simply report no product
         // name — so it returns empty and lets _refreshRow apply the fallback.
         // Throwing here instead would leave the row on its bare "·" marker
         // forever, re-derived and re-refused on every sweep for all time.
-        return { name: productIdentity(Node.vendor_name, Node.product_name) };
+        return { name: hardwareName(Identity_) };
     }
 
     // ------------------------------------------------------------------

@@ -24,7 +24,7 @@
 //   - WebSocket transport
 // ============================================================================
 
-import { log, buildCid, customName, productIdentity, qualifyLabel, containerStatus, enabledFlag, isEnabled } from '../../../shared/Utils.js';
+import { log, buildCid, customName, hardwareName, qualifyLabel, containerStatus, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { EVENTS, LOG_EVENT } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
@@ -204,10 +204,9 @@ export class Device {
         // ----------------------------------------------------------------
         for (const g of groupings) {
             if (g.key.startsWith('ep:')) {
-                // Bridged children expose BridgedDeviceBasicInformation (cluster 57),
-                // not the root-only BasicInformation (cluster 40). Attribute IDs match.
-                const basicInfo = this.App.DeviceService.getCluster(`${g.endpoint_cids[0]}.57`);
-                g.serial_number = basicInfo?.getAttribute(15) || null;
+                // A bridged child's serial is on its own endpoint, not the node —
+                // the adapter knows where (see hardwareIdentity).
+                g.serial_number = this.hardwareIdentity(g.endpoint_cids[0])?.serial_number || null;
             } else {
                 g.serial_number = null;
             }
@@ -452,7 +451,7 @@ export class Device {
      * with for "Device.019f…", so a device_cid in a log line or an alert reads
      * like the card the person is looking at.
      *
-     * The fallback is productIdentity, matching deviceLabel in the client and
+     * The fallback is hardwareName, matching deviceLabel in the client and
      * the device deriver in AutoName: the three have to agree, or one record
      * gets described three ways. Null when nothing can name it — the caller
      * decides what an unnameable device is called (cidName leaves the cid alone
@@ -461,18 +460,54 @@ export class Device {
      */
     async labelForDevice(device_cid) {
         const row = await this.App.Database.get(
-            `SELECT d.name, d.node_cid, l.name AS location
+            `SELECT d.name, ${Device._SPEAKER_SQL}, l.name AS location
                FROM device d
                LEFT JOIN location l ON l.location_id = d.location_id
               WHERE d.device_cid = ? LIMIT 1`,
             [device_cid]
         );
         if (!row) return null;
-        const Node  = this.App.DeviceService?.getNode?.(row.node_cid);
-        const label = customName(row.name)
-            || productIdentity(Node?.vendor_name, Node?.product_name);
+        const label = customName(row.name) || hardwareName(this.hardwareIdentity(row.speaker_cid));
         return label ? qualifyLabel(label, row.location) : null;
     }
+
+    /**
+     * What a device's hardware says it is, by the cid that speaks for it — see
+     * ProtocolAdapter.hardwareIdentity. null while its node is not known yet.
+     *
+     * ★ THE CID IS THE DEVICE'S ENDPOINT, NOT ITS NODE. A bridged child shares
+     * its node with the bridge, so the node answers with the BRIDGE's identity;
+     * only the child's endpoint can say what the child is. Every device row
+     * reaches here through one of its services (or the node, for a device with
+     * none) — `_SPEAKER_SQL` for a row read from the database, the pojo's own
+     * services when building one.
+     *
+     * @param {?string} cid  endpoint_cid, or node_cid
+     * @returns {?object}
+     */
+    hardwareIdentity(cid) {
+        if (!cid) return null;
+        return this.App[parseId(cid).protocol]?.hardwareIdentity?.(cid) ?? null;
+    }
+
+    /**
+     * hardwareIdentity for a device row read by its cid (AutoName's deriver).
+     *
+     * @returns {Promise<?object>}
+     */
+    async hardwareIdentityOf(device_cid) {
+        const row = await this.App.Database.get(
+            `SELECT ${Device._SPEAKER_SQL} FROM device d WHERE d.device_cid = ?`, [device_cid]
+        );
+        return row ? this.hardwareIdentity(row.speaker_cid) : null;
+    }
+
+    // The cid that speaks for a `device d` row, as a SELECT column: its first
+    // service's endpoint, else its node.
+    static _SPEAKER_SQL = `COALESCE(
+        (SELECT ds.endpoint_cid FROM device_service ds
+          WHERE ds.device_cid = d.device_cid ORDER BY ds.sort, ds.endpoint_cid LIMIT 1),
+        d.node_cid) AS speaker_cid`;
 
     /**
      * Set a device's name — always on the device row, whatever its service count.
@@ -1134,6 +1169,10 @@ export class Device {
      */
     buildDevicePojo({ dev, node, node_row, services, primary, offline_since = null }) {
         const protocol  = node?.protocol ?? null;
+        // Spoken for by the device's own service — see hardwareIdentity.
+        const Hardware_ = this.hardwareIdentity(
+            primary?.endpoint_cid ?? services?.[0]?.endpoint_cid ?? dev.node_cid
+        );
         const is_thread = node ? this.App.DeviceService.isThread(dev.node_cid, protocol) : false;
 
         return {
@@ -1147,10 +1186,13 @@ export class Device {
             location_id:          dev.location_id,
             node_cid:             dev.node_cid,
             bridge_cid:           dev.bridge_cid,
-            // Product/vendor identity → what an unnamed device falls back to,
-            // and what AutoName derives its stored name from.
-            vendor_name:          node?.vendor_name  ?? null,
-            product_name:         node?.product_name ?? null,
+            // What the hardware says it is → what an unnamed device falls back
+            // to (hardwareName), the same input AutoName derives the stored name
+            // from. The DEVICE's identity, not the node's: a bridged child's
+            // node is its bridge's.
+            reported_name:        Hardware_?.reported_name ?? null,
+            vendor_name:          Hardware_?.vendor_name   ?? null,
+            product_name:         Hardware_?.product_name  ?? null,
             primary_endpoint_cid: primary?.endpoint_cid ?? null,
             protocol,
             status:               node?.status ?? 2,
