@@ -207,6 +207,12 @@ export class Matter extends ProtocolAdapter {
     // reports one temperature and lands on another.
     static MIRED_SCALE = 1000000;
 
+    // The Concentration Measurement clusters (CO₂, PM2.5, TVOC …) let the DEVICE
+    // pick the unit, and say which in MeasurementUnit — the same attribute id in
+    // every one of them. Indexed by MeasurementUnitEnum, spelled for printing.
+    static MEASUREMENT_UNIT_ATTR = 8;
+    static MEASUREMENT_UNITS = ['ppm', 'ppb', 'ppt', 'mg/m³', 'µg/m³', 'ng/m³', 'particles/m³', 'Bq/m³'];
+
     // ColorControl carries hue and saturation as BYTES — 0-254 across a full
     // turn of the color wheel, and 0-254 from grey to full strength. Nothing
     // outside this file says color that way: the app says degrees and percent,
@@ -2828,6 +2834,33 @@ export class Matter extends ProtocolAdapter {
     //
     // Called by ValueResolver via the ProtocolAdapter interface; never called
     // directly from protocol-agnostic code.
+
+    /**
+     * The unit a concentration reading is in, as this device reports it.
+     *
+     * Which clusters carry one is the catalog's to say, not a list here: a
+     * cluster whose attribute 8 is a MeasurementUnitEnum is a Concentration
+     * Measurement cluster, and its quantities (measured, min/max, peak, average,
+     * uncertainty) are the `single`-typed attributes beside it. The unit is read
+     * from the raw node the last sync cached rather than the live index, because
+     * a sync resolves MeasuredValue (0) before MeasurementUnit (8) — the index
+     * would not have the unit yet for the very first reading. It is fixed for the
+     * life of the pairing, so the cache never holds a stale one.
+     *
+     * @param {string} cluster_cid
+     * @param {number} attribute_id
+     * @returns {string|null}
+     */
+    reportedUnit(cluster_cid, attribute_id) {
+        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
+        const Attrs_ = this.app.Dictionaries?.ATTRIBUTE_DICT?.[this.protocol]?.[cluster_id];
+        if (Attrs_?.[Matter.MEASUREMENT_UNIT_ATTR]?.type !== 'MeasurementUnitEnum') return null;
+        if (Attrs_[attribute_id]?.type !== 'single') return null;
+
+        const raw = this._getRawAttr(this._SYNC_CACHE.get(Number(node_id)),
+            endpoint_id, cluster_id, Matter.MEASUREMENT_UNIT_ATTR);
+        return Matter.MEASUREMENT_UNITS[raw] ?? null;
+    }
 
     /**
      * Resolve a protocol-specific numeric conversion.

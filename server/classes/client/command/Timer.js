@@ -199,8 +199,9 @@ export function timerHandlers(app) {
                 row.sample_count = Number(row.sample_count);
             }
 
-            // Unit / display name for chart labels — from the in-memory dict.
-            const { protocol, cluster_id, attribute_id } = parseId(target_cid);
+            // Unit / display name for chart labels — from the in-memory dict, the
+            // unit through ValueResolver so the chart names the one the card does.
+            const { protocol, cluster_id, attribute_id, cluster_cid } = parseId(target_cid);
             const attrDef = app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
 
             return {
@@ -208,7 +209,7 @@ export function timerHandlers(app) {
                 from,
                 to,
                 granularity,
-                unit: attrDef?.unit ?? null,
+                unit: attrDef ? app.ValueResolver.unitOf(attrDef, cluster_cid) : null,
                 name: attrDef?.name ?? null,
                 series,
             };

@@ -55,7 +55,7 @@ export class ValueResolver {
      *   Returns null if no dictionary entry exists or value_category is 'ignore'.
      */
     resolve(event_cid, endpoint_type_id = null, raw_value_override = undefined) {
-        const { protocol, cluster_id, attribute_id, raw_value: cid_raw_value, endpoint_cid } = parseId(event_cid);
+        const { protocol, cluster_id, attribute_id, raw_value: cid_raw_value, endpoint_cid, cluster_cid } = parseId(event_cid);
         const raw_value = raw_value_override !== undefined ? raw_value_override : cid_raw_value;
         const Attribute_ = this.app.Dictionaries.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id] ?? null;
 
@@ -96,7 +96,7 @@ export class ValueResolver {
                     Resolved = this._resolveMapped(Attribute_, raw_value, ep_type_id);
                     break;
                 case 'numeric':
-                    Resolved = this._resolveNumeric(Attribute_, raw_value);
+                    Resolved = this._resolveNumeric(Attribute_, raw_value, cluster_cid);
                     break;
                 case 'string':
                     Resolved = { new_value: String(raw_value), display_name: String(raw_value) };
@@ -379,12 +379,12 @@ export class ValueResolver {
     // NUMERIC
     // ========================================================================
 
-    _resolveNumeric(Attribute_, raw_value) {
+    _resolveNumeric(Attribute_, raw_value, cluster_cid = null) {
         const conversion_type = Attribute_.conversion_type || 'linear';
 
         switch (conversion_type) {
             case 'linear':
-                return this._resolveLinear(Attribute_, raw_value);
+                return this._resolveLinear(Attribute_, raw_value, cluster_cid);
 
             case 'illuminance':
             case 'color_temp':
@@ -404,11 +404,11 @@ export class ValueResolver {
             default:
                 log(this.app, 'WARN', 'ValueResolver._resolveNumeric',
                     `Unknown conversion_type="${conversion_type}" — using linear`);
-                return this._resolveLinear(Attribute_, raw_value);
+                return this._resolveLinear(Attribute_, raw_value, cluster_cid);
         }
     }
 
-    _resolveLinear(Attribute_, raw_value) {
+    _resolveLinear(Attribute_, raw_value, cluster_cid = null) {
         const multiplier   = Attribute_.multiplier ?? 1.0;
         const precision    = Attribute_.precision  ?? 2;
 
@@ -423,13 +423,36 @@ export class ValueResolver {
 
         const new_value    = parseFloat((raw_value * multiplier).toFixed(stored_precision));
 
-        return { new_value, display_name: this._format(Attribute_, new_value) };
+        return { new_value, display_name: this._format(Attribute_, new_value, this.unitOf(Attribute_, cluster_cid)) };
     }
 
-    /** A resolved number as its dictionary says to print it — precision, then unit. */
-    _format(Attribute_, value) {
+    /**
+     * The unit a reading is printed in: the one the DEVICE says it reports in,
+     * when its protocol lets the device choose (see ProtocolAdapter.reportedUnit),
+     * else the dictionary's. THE one answer, so a card and a chart of the same
+     * reading cannot name two different units.
+     *
+     * @param {object}      Attribute_  - Row from attribute_dict
+     * @param {string|null} cluster_cid - the reading's cluster; null when there is
+     *                                    no device in the question (a routine name)
+     * @returns {string|null}
+     */
+    unitOf(Attribute_, cluster_cid = null) {
+        const reported = cluster_cid
+            ? this.app[Attribute_.protocol]?.reportedUnit?.(cluster_cid, Attribute_.attribute_id)
+            : null;
+        return reported ?? Attribute_.unit ?? null;
+    }
+
+    /**
+     * A resolved number as its dictionary says to print it — precision, then
+     * unit. A unit that is a word or abbreviation stands apart from the number
+     * ("1019 ppm", "230 V"); a sign hugs it ("52.9%", "21.5°C").
+     */
+    _format(Attribute_, value, unit = Attribute_.unit) {
         const formatted = Number(value).toFixed(Attribute_.precision ?? 2);
-        return Attribute_.unit ? `${formatted}${Attribute_.unit}` : formatted;
+        if (!unit) return formatted;
+        return /^[A-Za-zµ]/.test(unit) ? `${formatted} ${unit}` : `${formatted}${unit}`;
     }
 
     /**
@@ -468,8 +491,12 @@ export class ValueResolver {
      */
     displayAt(attribute_cid, value) {
         if (value == null) return null;
-        const { protocol, cluster_id, attribute_id } = parseId(attribute_cid ?? '');
-        return this.displayOf(protocol, cluster_id, attribute_id, value) ?? String(value);
+        const { protocol, cluster_id, attribute_id, cluster_cid } = parseId(attribute_cid ?? '');
+        const Attribute_ = this.app.Dictionaries.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id] ?? null;
+        if (Attribute_?.value_category === 'numeric' && typeof value === 'number') {
+            return this._format(Attribute_, value, this.unitOf(Attribute_, cluster_cid));
+        }
+        return String(value);
     }
 
     // ========================================================================

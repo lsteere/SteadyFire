@@ -29,6 +29,7 @@
 // Runtime interface -- called during normal operation:
 //   readEndpointState(node_id, endpoint_id, attr_mappings)
 //   sendClusterCommand(cluster_cid, command_name, value)
+//   reportedUnit(cluster_cid, attribute_id)   the unit this device reports in
 //
 // Pairing interface -- adding and removing a node from the fabric:
 //   commissionDiscovered(protocol_ref, opts)   pair a discovered device
@@ -804,6 +805,24 @@ export class ProtocolAdapter {
      */
     async sendClusterCommand(cluster_cid, command_name, value) {
         throw new Error(`${this.constructor.name}.sendClusterCommand() not implemented`);
+    }
+
+    /**
+     * The unit this device reports an attribute in, when the DEVICE decides it
+     * rather than the protocol. A Matter air-quality sensor names its own unit
+     * for each concentration (CO₂ in ppm, PM2.5 in µg/m³, TVOC in either), so a
+     * unit written into the catalog would be wrong for some device. Null means
+     * the catalog's unit stands — the answer for almost every attribute.
+     *
+     * Cheap and local — no device round-trip — because ValueResolver asks it for
+     * every reading it prints.
+     *
+     * @param {string} cluster_cid  - Composite cluster ID
+     * @param {number} attribute_id
+     * @returns {string|null} the unit as it should be printed, or null
+     */
+    reportedUnit(cluster_cid, attribute_id) {
+        return null;
     }
 
     /**

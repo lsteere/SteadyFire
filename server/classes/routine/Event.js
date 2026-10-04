@@ -584,7 +584,11 @@ export class Event {
         // independent of log_changes, which governs only the event_log audit trail.
         const isTelemetry = this.app.TelemetryLog.isTelemetry(attrDef);
         if (isTelemetry) {
-            const numeric = Number(new_value);
+            // A measurement may be NULL — "no reading right now", which a
+            // sensor says while it warms up after a reboot. Number(null) is 0,
+            // and a 0 °C / 0% / 0 ppm stored there drew a spike to the floor in
+            // every chart at every reboot. No reading is no point.
+            const numeric = new_value == null || new_value === '' ? NaN : Number(new_value);
             if (Number.isFinite(numeric)) {
                 this.app.TelemetryLog.record({ target_cid, value: numeric });
             }
