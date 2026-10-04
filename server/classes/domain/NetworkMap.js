@@ -26,6 +26,13 @@ import { cidName } from '../../../shared/Utils.js';
 // The map's centre. Reserved: an adapter links to it and never defines it.
 export const SERVER_ID = 'server';
 
+// The house's own network — its router and Wi-Fi, one node because nothing
+// reports them as separate boxes (user decision). Reserved like the server:
+// every protocol that reaches us over the LAN hangs off it, and so does the
+// internet, because the internet is reached through it. Removed from the
+// picture by the client when nothing shown hangs off it.
+export const LAN_ID = 'lan';
+
 /**
  * Every device with its protocol, its connection, and what a segment needs to
  * place it.
@@ -72,21 +79,28 @@ export async function deviceConnections(app) {
  *            infra: equipment the devices hang off rather than a device — a
  *                  filter never hides it directly, it goes when nothing it
  *                  carries is left
- *   links  { from, to, kind, radio, rssi, quality, measured, readings }
+ *   links  { from, to, kind, radio, rssi, quality, measured, readings, placement }
  *            measured: false for a connection nobody reports a signal for —
  *                  drawn plainly, never as a weak link
+ *            placement: false for a link that is drawn but does not decide
+ *                  where a node sits — a YoLink hub's own Wi-Fi or wire,
+ *                  beside the cloud path its commands actually take
  */
 export async function networkMap(app) {
     const Rows_ = await deviceConnections(app);
 
-    const nodes = new Map([[SERVER_ID, { id: SERVER_ID, role: 'server', infra: true }]]);
+    const nodes = new Map([
+        [SERVER_ID, { id: SERVER_ID, role: 'server', infra: true }],
+        [LAN_ID,    { id: LAN_ID, role: 'access_point', infra: true, online: true }],
+    ]);
     const links = new Map();
     const addLink = L => {
         if (!L.from || !L.to) return;
         links.set(`${L.from}|${L.to}`, {
-            kind: null, radio: null, rssi: null, quality: null, measured: false, readings: [], ...L,
+            kind: null, radio: null, rssi: null, quality: null, measured: false, readings: [], placement: true, ...L,
         });
     };
+    addLink({ from: SERVER_ID, to: LAN_ID, kind: 'lan' });
 
     for (const Row of Rows_) {
         const Node = app.DeviceService?.getNode(Row.node_cid);
@@ -123,8 +137,10 @@ export async function networkMap(app) {
         const Segment = app[protocol]?.networkSegment(Protocol_Rows_)
             ?? { nodes: [], devices: {}, links: Protocol_Rows_.map(Row => ({ from: SERVER_ID, to: Row.device_cid, kind: Row.connection })) };
 
+        // A node two protocols share (the LAN) gathers what each knows of it.
         for (const Node of Segment.nodes ?? []) {
-            if (!nodes.has(Node.id)) nodes.set(Node.id, { infra: true, online: true, sleepy: false, ...Node });
+            if (nodes.has(Node.id)) Object.assign(nodes.get(Node.id), Node);
+            else nodes.set(Node.id, { infra: true, online: true, sleepy: false, ...Node });
         }
         for (const [device_cid, Fields] of Object.entries(Segment.devices ?? {})) {
             if (nodes.has(device_cid)) Object.assign(nodes.get(device_cid), Fields);

@@ -2687,11 +2687,11 @@ export class Matter extends ProtocolAdapter {
      *             border router) stays on the map, unnamed. A Thread device the
      *             walk did not place (asleep through it, offline, or no walk
      *             yet) hangs off the border router, unmeasured.
-     *   Wi-Fi     every Wi-Fi device under the one access point, with its RSSI
-     *             where it reports one (54/4). The access point's BSSID (54/0)
-     *             is its detail, as the devices see it.
-     *   Ethernet  and a device whose interface is not known ('ip'): straight
-     *             off the server — nothing between them that we can see.
+     *   Wi-Fi     every Wi-Fi device under the house's router / Wi-Fi ('lan'),
+     *             with its RSSI where it reports one (54/4). The access point's
+     *             BSSID (54/0) is that node's detail, as the devices see it.
+     *   Ethernet  and a device whose interface is not known ('ip'): under the
+     *             same node, by wire (or by whichever of the two it uses).
      */
     networkSegment(Rows_) {
         const nodes = [], links = [], devices = {};
@@ -2730,7 +2730,6 @@ export class Matter extends ProtocolAdapter {
             return border_router;
         };
 
-        let access_point = null;
         const bssids = new Set();
         for (const Row of Rows_) {
             if (Row.connection === 'thread') {
@@ -2738,21 +2737,17 @@ export class Matter extends ProtocolAdapter {
                     links.push({ from: thread_parent(), to: Row.device_cid, kind: 'thread' });
                 }
             } else if (Row.connection === 'wifi') {
-                access_point = 'wifi';
                 const bssid = this._bssid(this._SYNC_CACHE.get(Number(Row.node_id)));
                 if (bssid) bssids.add(bssid);
                 const rssi = this.app.DeviceService.getWifiRssi(Row.node_cid, this.protocol);
-                links.push({ from: access_point, to: Row.device_cid, kind: 'wifi', radio: 'WiFi', rssi, measured: rssi != null });
+                links.push({ from: 'lan', to: Row.device_cid, kind: 'wifi', radio: 'WiFi', rssi, measured: rssi != null });
             } else {
-                links.push({ from: 'server', to: Row.device_cid, kind: Row.connection });
+                links.push({ from: 'lan', to: Row.device_cid, kind: Row.connection });
             }
         }
 
         if (border_router) links.push({ from: 'server', to: border_router, kind: 'thread' });
-        if (access_point) {
-            nodes.push({ id: access_point, role: 'access_point', detail: [...bssids].sort().join(', ') || null });
-            links.push({ from: 'server', to: access_point, kind: 'wifi' });
-        }
+        if (bssids.size) nodes.push({ id: 'lan', detail: [...bssids].sort().join(', ') });
         return { nodes, devices, links };
     }
 

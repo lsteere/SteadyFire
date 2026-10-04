@@ -57,6 +57,7 @@ export function layoutNetwork(Mesh) {
 
     const neighbours = new Map(Devices_.map(D => [D.id, []]));
     for (const L of Mesh.links ?? []) {
+        if (L.placement === false) continue;   // drawn, but not where it sits
         neighbours.get(L.from)?.push(L.to);
         neighbours.get(L.to)?.push(L.from);
     }
@@ -132,16 +133,15 @@ export function layoutNetwork(Mesh) {
  * The network with the filter applied.
  *
  * The Devices page's filter, read the same way: `filters` holds ticked
- * protocols (`p:<protocol>`) and connections (`c:<connection>`); a section
- * with nothing ticked lets everything through, one with ticks only those. A
- * radio that belongs to no protocol (another hub's, on the Thread mesh) answers
- * to the connection section only.
+ * connections (`c:<connection>`); nothing ticked lets everything through,
+ * otherwise only devices on a ticked connection are shown.
  *
- * Equipment is never filtered directly: it stays while it still carries a
- * shown device to the server, and goes when nothing is left beneath it. A
- * shown device whose only way to the server ran through something filtered out
- * goes too — a map of devices floating free of the server would be a picture
- * of a connection that does not exist.
+ * ★ WHATEVER CARRIES A SHOWN DEVICE HOME STAYS, filtered or not. Ticking
+ * Bridged shows the bridged devices AND the Wi-Fi bridge they hang off — a
+ * bridged device with no bridge is a device floating free of the server, a
+ * picture of a connection that does not exist. (The first version hid the
+ * device instead, so Bridged on its own showed nothing at all.) Equipment
+ * follows the same rule: it stays exactly while it carries something shown.
  *
  * @param {{nodes: object[], links: object[]}} Network
  * @param {string[]} filters
@@ -149,19 +149,15 @@ export function layoutNetwork(Mesh) {
  */
 export function visibleNetwork(Network, filters) {
     const Ticked_ = new Set(filters);
-    const anyTicked = prefix => filters.some(f => f.startsWith(prefix));
-    const pass = (prefix, value) => !anyTicked(prefix) || Ticked_.has(`${prefix}${value}`);
-    const shown = N => N.infra
-        || ((N.protocol == null || pass('p:', N.protocol)) && pass('c:', N.connection));
-    const Nodes_ = Network.nodes.filter(shown);
-    const ids = new Set(Nodes_.map(N => N.id));
-    const Links_ = Network.links.filter(L => ids.has(L.from) && ids.has(L.to));
+    const shown = N => !N.infra && (Ticked_.size === 0 || Ticked_.has(`c:${N.connection}`));
 
-    const root = Nodes_.find(N => N.role === 'server')?.id;
-    const neighbours = new Map(Nodes_.map(N => [N.id, []]));
-    for (const L of Links_) {
-        neighbours.get(L.from).push(L.to);
-        neighbours.get(L.to).push(L.from);
+    // Each node's way home, over the WHOLE network.
+    const root = Network.nodes.find(N => N.role === 'server')?.id;
+    const neighbours = new Map(Network.nodes.map(N => [N.id, []]));
+    for (const L of Network.links) {
+        if (L.placement === false) continue;   // a hub's own uplink: drawn, not its way home
+        neighbours.get(L.from)?.push(L.to);
+        neighbours.get(L.to)?.push(L.from);
     }
     const parent = new Map([[root, null]]);
     let frontier = [root];
@@ -177,14 +173,14 @@ export function visibleNetwork(Network, filters) {
         frontier = next;
     }
 
-    // Every reachable device, and whatever carries it home.
+    // Every shown device that reaches the server, and whatever carries it.
     const keep = new Set([root]);
-    for (const N of Nodes_) {
-        if (N.infra || !parent.has(N.id)) continue;
+    for (const N of Network.nodes) {
+        if (!shown(N) || !parent.has(N.id)) continue;
         for (let id = N.id; id != null && !keep.has(id); id = parent.get(id)) keep.add(id);
     }
     return {
-        nodes: Nodes_.filter(N => keep.has(N.id)),
-        links: Links_.filter(L => keep.has(L.from) && keep.has(L.to)),
+        nodes: Network.nodes.filter(N => keep.has(N.id)),
+        links: Network.links.filter(L => keep.has(L.from) && keep.has(L.to)),
     };
 }

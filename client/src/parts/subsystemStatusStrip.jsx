@@ -85,8 +85,6 @@
 //   inventory       — { offline: {count}, broken: {count}, disabled: {count} }
 //                     from the same response.
 //   firmware        — the same response's firmware block.
-//   devices         — the app's device list, so the Network card draws each
-//                     device in its card's own picture.
 //   onOpenCid       — (cid) => void; the app's navigateToCid. Every inventory row
 //                     links to its record's OWNER page (a switched-off routine
 //                     step opens the routine), so no sub-row needs its own page.
@@ -175,7 +173,7 @@ function SubsystemIcon({ subKey, detail }) {
 
 export default function SubsystemStatusStrip({
     open, send, onOpenSubsystem, subsystems = null,
-    inventory = null, onOpenCid = null, firmware = null, devices = null,
+    inventory = null, onOpenCid = null, firmware = null,
     onlyWhenNeeded = false, showTitle = true,
 }) {
     const { t } = useT();
@@ -478,7 +476,7 @@ export default function SubsystemStatusStrip({
                 Every device under what it reaches the server through. Its own
                 card for the same reason Firmware is: a signal map is not a
                 fault, and filed under Service Status it would read as one. */}
-            {showNetwork && <NetworkCard send={send} onOpenCid={onOpenCid} devices={devices} t={t} />}
+            {showNetwork && <NetworkCard t={t} />}
         </>
     );
 }

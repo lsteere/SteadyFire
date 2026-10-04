@@ -511,14 +511,17 @@ export class ProtocolAdapter {
      * hangs those off their bridge itself), answer with:
      *   nodes    equipment this protocol puts between its devices and the
      *            server: { id, role, name?, detail? }. Ids are this protocol's
-     *            own, except 'wifi' — one access point, whichever protocols use
-     *            it — and 'server', which is reserved and never defined here.
+     *            own. Two are reserved and defined by the map, never here:
+     *            'server', and 'lan' — the house's router and Wi-Fi, which
+     *            every protocol on the LAN and the internet itself hang off.
+     *            Return { id: 'lan', detail } to add what you know of it.
      *   devices  { [device_cid]: { role?, sleepy? } } — what the map cannot
      *            know: a Thread repeater, a hub, a sleeping device
      *   links    { from, to, kind, radio?, rssi?, quality?, measured?,
      *            readings? } with devices by device_cid. `radio` names the
      *            signal band table ('WiFi' | 'LoRa' | 'Thread'); `measured`
-     *            false is a connection with no signal reading.
+     *            false is a connection with no signal reading; `placement`
+     *            false is drawn but does not decide where a node sits.
      *
      * The default hangs every device straight off the server, unmeasured — true
      * of a protocol whose devices are the server itself (Local).

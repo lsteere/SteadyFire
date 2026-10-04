@@ -558,7 +558,7 @@ export default function HomePage({
     const healthStrip = monitorMode === MONITOR_ON_HOME.NEVER ? null : (
         <Gate run={COMMANDS.SYSTEM_STATUS}>
             <SubsystemStatusStrip open={connected && active} send={send} onOpenSubsystem={onOpenSubsystem}
-                subsystems={subsystems} inventory={inventory} firmware={firmware} devices={devices}
+                subsystems={subsystems} inventory={inventory} firmware={firmware}
                 onOpenCid={onNavigateToCid} onlyWhenNeeded />
         </Gate>
     );

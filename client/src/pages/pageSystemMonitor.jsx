@@ -97,7 +97,7 @@ function DeviceCounts({ rows }) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function SystemMonitorPage({ open, send, devices, onClose, onOpenSubsystem, onOpenCid, active }) {
+export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem, onOpenCid, active }) {
     const { t } = useT();
 
     // The Monitor's tick. The strip renders most of it; the System card reads
@@ -175,7 +175,6 @@ export default function SystemMonitorPage({ open, send, devices, onClose, onOpen
                 <SubsystemStatusStrip
                     open={open && active}
                     send={send}
-                    devices={devices}
                     subsystems={systemStatus ? (systemStatus.subsystems || []) : null}
                     inventory={systemStatus?.inventory || null}
                     firmware={systemStatus?.firmware || null}

@@ -372,6 +372,12 @@ export class YoLink extends ProtocolAdapter {
         // node.last_gateway_id for the network map to read after a restart.
         // Here only so an unchanged hub is not rewritten on every report.
         this._LAST_GATEWAY = new Map();
+
+        // node_id -> 'wifi' | 'ethernet': how a HUB itself reaches the house
+        // network, from its own state (wifi.enable / eth.enable) read at sync.
+        // Kept apart from the sync cache because a later report replaces that
+        // entry and need not repeat the block.
+        this._HUB_UPLINK = new Map();
         // yolink_type -> { endpoints:[{ endpoint_id, endpoint_type_id,
         //   attrs:[{ source_field, cluster_id, attribute_id, transform, transform_arg }],
         //   events:[{ cluster_id, source_field, report_events, builder, events, builder_arg }] }],
@@ -1107,13 +1113,28 @@ export class YoLink extends ProtocolAdapter {
     // internet is its business; what the map needs is that devices hang off it.
     static HUB_TYPES = new Set(['Hub', 'SpeakerHub']);
 
+    // Record how a hub reaches the house network, from the state just read.
+    _noteHubUplink(Device) {
+        if (!YoLink.HUB_TYPES.has(Device.type)) return;
+        const state = this._SYNC_CACHE.get(Device.deviceId);
+        const uplink = state?.eth?.enable ? 'ethernet' : state?.wifi?.enable ? 'wifi' : null;
+        if (uplink) this._HUB_UPLINK.set(Device.deviceId, uplink);
+        else this._HUB_UPLINK.delete(Device.deviceId);
+    }
+
     /**
      * YoLink's part of the network map (ProtocolAdapter.networkSegment).
      *
      * ★ THE SERVER NEVER TALKS TO A HUB. Both reach YoLink's cloud over the
-     * internet, so the hubs hang off the cloud and the cloud off the server —
-     * an internet outage is visibly between this server and every YoLink
-     * device, which is exactly what it does.
+     * internet, which the house reaches through its router ('lan'). So the
+     * cloud hangs off the router, the hubs off the cloud, and every YoLink
+     * device sits behind both the house network and the internet — which is
+     * exactly what a command to one goes through.
+     *
+     * A hub's OWN link to the router (its Wi-Fi or wire) is drawn too, but
+     * marked placement:false: it is why the hub dies with the Wi-Fi, not the
+     * way a command reaches it. Placing the hub by it would read as the server
+     * talking to the hub across the LAN.
      *
      * Each device hangs off the hub that last heard it (node.last_gateway_id,
      * kept from its reports), with its signal as that hub hears it. A device
@@ -1122,7 +1143,7 @@ export class YoLink extends ProtocolAdapter {
     networkSegment(Rows_) {
         const cloud   = `${this.protocol}.cloud`;
         const nodes   = [{ id: cloud, role: 'cloud', name: this.protocol }];
-        const links   = [{ from: 'server', to: cloud, kind: 'internet' }];
+        const links   = [{ from: 'lan', to: cloud, kind: 'internet' }];
         const devices = {};
         const hub_of  = new Map();   // node_id -> device_cid, hubs only
 
@@ -1131,6 +1152,8 @@ export class YoLink extends ProtocolAdapter {
             hub_of.set(Row.node_id, Row.device_cid);
             devices[Row.device_cid] = { role: 'hub' };
             links.push({ from: cloud, to: Row.device_cid, kind: 'internet' });
+            const uplink = this._HUB_UPLINK.get(Row.node_id);
+            if (uplink) links.push({ from: 'lan', to: Row.device_cid, kind: uplink, placement: false });
         }
         for (const Row of Rows_) {
             if (hub_of.has(Row.node_id)) continue;
@@ -1205,6 +1228,7 @@ export class YoLink extends ProtocolAdapter {
             // populate on the next report or ping.
             try {
                 this._SYNC_CACHE.set(d.deviceId, await this._readRawState(d.deviceId));
+                this._noteHubUplink(d);
             } catch (err) {
                 log(this.app, 'WARN', 'YoLink.getNodeList',
                     `Initial state read failed for ${d.deviceId} (${d.type}): ${err.message}`);
@@ -1224,6 +1248,7 @@ export class YoLink extends ProtocolAdapter {
             deviceId: device.deviceId, token: device.token, type: device.type, name: device.name,
         });
         this._SYNC_CACHE.set(device.deviceId, await this._readRawState(device.deviceId));
+        this._noteHubUplink(device);
         return this._buildNodeInfo(device);
     }
 

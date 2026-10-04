@@ -82,6 +82,7 @@ const UserSettingsPage     = lazyPage(() => import('./pages/pageUserSettings.jsx
 const AccountPage          = lazyPage(() => import('./pages/pageAccount.jsx'));
 const ServerConfigPage     = lazyPage(() => import('./pages/pageServerConfig.jsx'));
 const SystemMonitorPage    = lazyPage(() => import('./pages/pageSystemMonitor.jsx'));
+const NetworkPage          = lazyPage(() => import('./pages/pageNetwork.jsx'));
 const SecurityPolicyPage   = lazyPage(() => import('./pages/pageSecurityPolicy.jsx'));
 const SeverityColorsPage   = lazyPage(() => import('./pages/pageSeverityColors.jsx'));
 const DeviceCatalogPage    = lazyPage(() => import('./pages/pageDeviceCatalog.jsx'));
@@ -1331,6 +1332,7 @@ export default function App() {
         onSettingsManager:   guardedNav(openSettingsManager,   'settings'),
         onAccount:           guardedNav(openAccount,           'account'),
         onSystemMonitor:     guardedNav(openSystemMonitor,     'system_monitor'),
+        onNetwork:           guardedNav(() => pushPage({ page: 'network' }), 'network'),
         onServerConfig:      guardedNav(openServerConfig,      'server_config'),
         // Deep-link to one card on that page. Used by a reason line whose repair
         // is a server setting rather than an edit to the record being read.
@@ -1789,12 +1791,22 @@ export default function App() {
                     />
                 );
 
+            case 'network':
+                return (
+                    <NetworkPage
+                        open
+                        send={send}
+                        devices={devices}
+                        onClose={popPage}
+                        onOpenCid={navigateToCid}
+                    />
+                );
+
             case 'system_monitor':
                 return (
                     <SystemMonitorPage
                         open
                         send={send}
-                        devices={devices}
                         onClose={popPage}
                         onOpenSubsystem={openSubsystem}
                         onOpenCid={navigateToCid}
