@@ -54,6 +54,32 @@ export function pickImageState(rows, primary_attrs, online) {
     return 'cold';
 }
 
+// Whether a card prints its headline reading under the picture — a per-type
+// choice (endpoint_type_dict.headline_caption, migration 3031).
+//   auto    a measurement (no hot/cold concept) on a type whose pictures do not
+//           carry its state: a thermometer shows "22°", a switch whose image
+//           rules already show it pressed does not repeat a bare "0".
+//   always  even when the rules pick the picture — a SCALE the picture can only
+//           suggest, like an air-quality rating's six steps.
+//   never   the picture says enough.
+export const HEADLINE_CAPTIONS = ['auto', 'always', 'never'];
+
+/**
+ * Does this service's card print its headline under the picture?
+ *
+ * @param {object}      svc         - the service POJO (image_states, headline_caption)
+ * @param {object|null} primaryAttr - the headline attribute, live
+ * @returns {boolean}
+ */
+export function showsHeadlineCaption(svc, primaryAttr) {
+    if (primaryAttr?.value == null) return false;
+    switch (svc?.headline_caption ?? 'auto') {
+        case 'always': return true;
+        case 'never':  return false;
+        default:       return !svc?.image_states?.length && primaryAttr.hot_value == null;
+    }
+}
+
 /**
  * Why this row list cannot be saved, or null when it can.
  *

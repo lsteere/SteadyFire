@@ -29,7 +29,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { COMPARISONS, isRangeOperator } from '../../../shared/Severity.js';
-import { isDefaultImageRow } from '../../../shared/ImageStates.js';
+import { isDefaultImageRow, HEADLINE_CAPTIONS } from '../../../shared/ImageStates.js';
 import { SaveIcon, AddIcon, DeleteIcon, DragIcon, serviceImageVariants } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import Page               from '../parts/page.jsx';
@@ -308,7 +308,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     const sigOf = (et, attr, cmd, evt, img) => JSON.stringify({
         et: Object.entries(et).map(([k, v]) => [k, v.service_image ?? null,
             ..._ET_FLAGS.map(f => (v[f] ? 1 : 0)),
-            v.primary_attribute_id ?? 0]).sort(),
+            v.primary_cluster_id ?? null, v.primary_attribute_id ?? 0, v.headline_caption ?? 'auto']).sort(),
         attr: Object.entries(attr).map(([k, v]) => [k, ..._ATTR_FLAGS.map(f => (v[f] ? 1 : 0))]).sort(),
         cmd: Object.entries(cmd).map(([k, v]) => [k, ..._CMD_FLAGS.map(f => (v[f] ? 1 : 0))]).sort(),
         evt: Object.entries(evt).map(([k, v]) => [k, ..._EVT_FLAGS.map(f => (v[f] ? 1 : 0))]).sort(),
@@ -323,9 +323,9 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 protocol: r.protocol, endpoint_type_id: r.endpoint_type_id,
                 service_image: r.service_image ?? null,
                 ...Object.fromEntries(_ET_FLAGS.map(f => [f, r[f] ? 1 : 0])),
-                // primary_cluster_id is read-only context for the pointer picker.
                 primary_cluster_id:    r.primary_cluster_id ?? null,
                 primary_attribute_id:  r.primary_attribute_id ?? 0,
+                headline_caption:      r.headline_caption ?? 'auto',
             };
         }
         for (const r of (cat.attributes || [])) {
@@ -411,13 +411,17 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 const b = base.et[k];
                 return !b || (b.service_image ?? null) !== (v.service_image ?? null)
                     || _ET_FLAGS.some(f => (b[f] ? 1 : 0) !== (v[f] ? 1 : 0))
-                    || (b.primary_attribute_id ?? 0) !== (v.primary_attribute_id ?? 0);
+                    || (b.primary_cluster_id ?? null) !== (v.primary_cluster_id ?? null)
+                    || (b.primary_attribute_id ?? 0) !== (v.primary_attribute_id ?? 0)
+                    || (b.headline_caption ?? 'auto') !== (v.headline_caption ?? 'auto');
             })
             .map(([, v]) => ({
                 protocol: v.protocol, endpoint_type_id: v.endpoint_type_id,
                 service_image: v.service_image ?? null,
                 ...Object.fromEntries(_ET_FLAGS.map(f => [f, v[f] ? 1 : 0])),
+                primary_cluster_id: v.primary_cluster_id ?? null,
                 primary_attribute_id: v.primary_attribute_id ?? 0,
+                headline_caption: v.headline_caption ?? 'auto',
             }));
         const changedAttr = Object.entries(attrState)
             .filter(([k, v]) => {
@@ -507,6 +511,24 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             </button>
         </div>
     );
+
+    // Headline cluster — which of the type's own clusters the headline, the
+    // image rules and the caption read from. Common clusters (Identify,
+    // Descriptor …) are left out: nothing on them is a reading. Moving it
+    // points the headline at the new cluster's first attribute; image rules on
+    // the old cluster are refused at save, by name, rather than dropped here.
+    const clusterPicker = (k, et) => {
+        const cids = (meta.typeClusters[k] ?? []).filter(cid => !isCommon(et.protocol, cid));
+        if (!cids.length) return null;
+        return sheetField(t('devicecatalog.primary_cluster_id'),
+            [{ value: null, label: t('devicecatalog.primary_cluster_none') },
+             ...cids.map(cid => ({ value: cid, label: `${cid} — ${meta.clusterName[`${et.protocol}/${cid}`] ?? cid}` }))],
+            et.primary_cluster_id ?? null,
+            v => patchET(k, {
+                primary_cluster_id:   v,
+                primary_attribute_id: v == null ? 0 : (meta.attrsByCluster[`${et.protocol}/${v}`]?.[0]?.attribute_id ?? 0),
+            }));
+    };
 
     // Headline pointer — which attribute of the primary cluster supplies the
     // headline value. Only offered when the type has a primary cluster to point
@@ -674,7 +696,17 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                         )}
 
                                         {/* ── Headline ── */}
+                                        {clusterPicker(k, et)}
                                         {attrPicker(k, et, 'primary_attribute_id')}
+                                        {et?.primary_cluster_id != null && <>
+                                            {sheetField(t('devicecatalog.headline_caption'),
+                                                HEADLINE_CAPTIONS.map(v => ({ value: v, label: t(`devicecatalog.headline_caption_${v}`) })),
+                                                et.headline_caption ?? 'auto',
+                                                v => patchET(k, { headline_caption: v }))}
+                                            <div className="drawer-item"><span className="dim font-sm">
+                                                {t('devicecatalog.headline_caption_hint')}
+                                            </span></div>
+                                        </>}
 
                                         {/* ── Behaviour flags ── */}
                                         {_ET_FLAGS.map(f => flagRow(k, et, f))}

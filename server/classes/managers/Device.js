@@ -1065,6 +1065,9 @@ export class Device {
             // which live changes patch in place, so a variant decided here
             // would go stale at the first state change.
             image_states:           this.App.Dictionaries?.imageStatesOf(ep.protocol, ep.endpoint_type_id) ?? [],
+            // Whether the card prints the headline under the picture
+            // (migration 3031; shared/ImageStates.js showsHeadlineCaption).
+            headline_caption:       dict_type_entry?.headline_caption ?? 'auto',
             // Two more type-level flags (migration 2032), shipped off the same
             // dict entry so the client never re-derives them:
             //

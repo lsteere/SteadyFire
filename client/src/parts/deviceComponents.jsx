@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleDoIcon, KIND_ICONS, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
-import { pickImageState } from '../../../shared/ImageStates.js';
+import { pickImageState, showsHeadlineCaption } from '../../../shared/ImageStates.js';
 import { primaryAttrText, isHotValue } from '../utils/display.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
 import { useUser } from '../context/UserContext.js';
@@ -250,17 +250,12 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
     // no value to show yet. primaryAttrText is the shared value-formatting helper.
     const valueText = showText ? primaryAttrText(primaryAttr, settings) : '';
 
-    // When an image IS present, a measured reading (temperature, humidity,
-    // illuminance … — attributes with no hot/cold concept, hot_value == null)
-    // has nowhere to show. `showValue` opts the caller into a caption line
-    // rendered directly BELOW the image, formatted by the same shared helper so
-    // the card and the service page read identically. Boolean states (lights,
-    // contacts, locks: hot_value 0/1) are excluded — their icon already tells
-    // the story. So is any type whose IMAGE STATES decide the picture: the
-    // image then carries the state itself (a switch's "0" under a resting
-    // button says nothing the cold button does not).
-    const caption = (showValue && !showText && !svc?.image_states?.length
-                     && primaryAttr && primaryAttr.hot_value == null && primaryAttr.value != null)
+    // When an image IS present, the headline reading has nowhere to show.
+    // `showValue` opts the caller into a caption line rendered directly BELOW
+    // the image, formatted by the same shared helper so the card and the
+    // service page read identically. Whether the type wants one is its
+    // catalog's choice — showsHeadlineCaption (shared/ImageStates.js).
+    const caption = (showValue && !showText && showsHeadlineCaption(svc, primaryAttr))
         ? primaryAttrText(primaryAttr, settings)
         : '';
 

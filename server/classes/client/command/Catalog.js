@@ -4,7 +4,7 @@
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, EVENTS, ERRORS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
-import { imageStatesProblem, isDefaultImageRow } from '../../../../shared/ImageStates.js';
+import { imageStatesProblem, isDefaultImageRow, HEADLINE_CAPTIONS } from '../../../../shared/ImageStates.js';
 
 // ============================================================================
 // CATALOG HANDLERS — Device Catalog editor (dev tools)
@@ -271,7 +271,7 @@ export function catalogHandlers(app) {
         const endpoint_types = await app.Database.all(
             `SELECT protocol, endpoint_type_id, name, class, service_image,
                     is_overridable, is_annunciator,
-                    primary_cluster_id, primary_attribute_id
+                    primary_cluster_id, primary_attribute_id, headline_caption
                FROM endpoint_type_dict ORDER BY protocol, name`);
         const type_clusters = await app.Database.all(
             `SELECT protocol, endpoint_type_id, cluster_id
@@ -338,6 +338,22 @@ export function catalogHandlers(app) {
             const CMD  = app.Dictionaries?.CLUSTER_COMMAND_DICT ?? {};
             const EVT  = app.Dictionaries?.CLUSTER_EVENT_DICT ?? {};
 
+            // The headline cluster each type will have once this save lands — the
+            // one being saved, else the one it has. Every check that asks "the
+            // type's primary cluster" reads this, never the dict alone, or a
+            // save that moves the headline would be judged against the old one.
+            const etKey = (protocol, id) => `${protocol}/${id}`;
+            const PRIMARY = {};
+            for (const et of endpoint_types) {
+                const Type_ = ETD?.[et?.protocol]?.[et?.endpoint_type_id];
+                PRIMARY[etKey(et?.protocol, et?.endpoint_type_id)] =
+                    'primary_cluster_id' in (et ?? {}) ? (et.primary_cluster_id ?? null) : (Type_?.primary_cluster_id ?? null);
+            }
+            const primaryOf = (protocol, id) => {
+                const k = etKey(protocol, id);
+                return k in PRIMARY ? PRIMARY[k] : (ETD?.[protocol]?.[id]?.primary_cluster_id ?? null);
+            };
+
             // ── Shape / existence validation (against the in-memory dicts) ────
             for (const et of endpoint_types) {
                 if (!ETD?.[et?.protocol]?.[et?.endpoint_type_id]) {
@@ -347,11 +363,29 @@ export function catalogHandlers(app) {
                     && !_IMAGE_RE.test(et.service_image)) {
                     fail(`Invalid service_image "${et.service_image}"`);
                 }
+                if (!HEADLINE_CAPTIONS.includes(et.headline_caption ?? 'auto')) {
+                    fail(`Invalid headline_caption "${et.headline_caption}" for ${et.protocol}/${et.endpoint_type_id}`);
+                }
+                // Headline cluster: none, or one of the clusters this type
+                // actually has — a headline on a cluster the device does not
+                // carry would read nothing on every card.
+                const primary_cluster_id = primaryOf(et.protocol, et.endpoint_type_id);
+                if (primary_cluster_id != null) {
+                    if (!Number.isInteger(primary_cluster_id)) {
+                        fail(`Invalid primary_cluster_id "${primary_cluster_id}" for ${et.protocol}/${et.endpoint_type_id}`);
+                    }
+                    const Has_ = await app.Database.get(
+                        `SELECT 1 AS ok FROM endpoint_type_cluster_dict
+                          WHERE protocol = ? AND endpoint_type_id = ? AND cluster_id = ?`,
+                        [et.protocol, et.endpoint_type_id, primary_cluster_id]);
+                    if (!Has_) {
+                        fail(`Cluster ${primary_cluster_id} is not a cluster of ${ETD[et.protocol][et.endpoint_type_id].name}`);
+                    }
+                }
                 // Headline pointer: a non-negative integer. When the type has a
                 // primary cluster, a non-zero pointer must name an attribute
                 // that cluster actually defines — catching typos at save time
                 // instead of silently losing the card's headline.
-                const primary_cluster_id = ETD[et.protocol][et.endpoint_type_id].primary_cluster_id ?? null;
                 for (const col of ['primary_attribute_id']) {
                     const v = et[col] ?? 0;
                     if (!Number.isInteger(v) || v < 0) {
@@ -390,10 +424,24 @@ export function catalogHandlers(app) {
                 if (problem) fail(`${Type_.name}: ${problem}`);
                 for (const Row_ of is.rows) {
                     if (isDefaultImageRow(Row_)) continue;
-                    if (Row_.cluster_id !== Type_.primary_cluster_id
+                    if (Row_.cluster_id !== primaryOf(is.protocol, is.endpoint_type_id)
                         || !ATTR?.[is.protocol]?.[Row_.cluster_id]?.[Row_.attribute_id]) {
                         fail(`${Type_.name}: an image state must test an attribute of its primary cluster`);
                     }
+                }
+            }
+            // A headline moved without its image rules in the same save: the
+            // rules already stored still name the OLD cluster, and would simply
+            // stop matching — the picture frozen with nothing to say why.
+            const resent = new Set(image_states.map(is => etKey(is.protocol, is.endpoint_type_id)));
+            for (const et of endpoint_types) {
+                const k = etKey(et.protocol, et.endpoint_type_id);
+                if (resent.has(k)) continue;
+                const now = primaryOf(et.protocol, et.endpoint_type_id);
+                const stale = app.Dictionaries.imageStatesOf(et.protocol, et.endpoint_type_id)
+                    .some(Row_ => !isDefaultImageRow(Row_) && Row_.cluster_id !== now);
+                if (stale) {
+                    fail(`${ETD[et.protocol][et.endpoint_type_id].name}: its image rules test the old headline cluster — remove them before changing it`);
                 }
             }
 
@@ -403,7 +451,7 @@ export function catalogHandlers(app) {
             // chain the transaction already holds and deadlock it).
             await app.Database.transaction(async (tx) => {
                 for (const et of endpoint_types) {
-                    // ⚠ 6 placeholders, 6 params — counted deliberately. node:sqlite
+                    // ⚠ 8 placeholders, 8 params — counted deliberately. node:sqlite
                     // binds a MISSING param as NULL without complaining (only too
                     // MANY throws), so a params array one short of its column list
                     // silently writes a NULL into a NOT NULL column instead of
@@ -412,11 +460,12 @@ export function catalogHandlers(app) {
                         `UPDATE endpoint_type_dict
                             SET service_image = ?,
                                 is_overridable = ?, is_annunciator = ?,
-                                primary_attribute_id = ?
+                                primary_cluster_id = ?, primary_attribute_id = ?, headline_caption = ?
                           WHERE protocol = ? AND endpoint_type_id = ?`,
                         [et.service_image || null,
                          b01(et.is_overridable), b01(et.is_annunciator),
-                         et.primary_attribute_id ?? 0,
+                         primaryOf(et.protocol, et.endpoint_type_id),
+                         et.primary_attribute_id ?? 0, et.headline_caption ?? 'auto',
                          et.protocol, et.endpoint_type_id]);
                 }
                 for (const a of attributes) {
