@@ -650,6 +650,14 @@ export function getServiceIcon(svc, variant) {
     return getEndpointIcon(serviceImageKey(svc), variant);
 }
 
+// The generic device picture (images/service_images/Generic-*.svg), for a
+// surface that must draw SOMETHING when a service's type has no artwork. Not
+// folded into serviceImageKey: a card with no artwork shows its reading as text
+// instead, and a generic picture there would hide that reading.
+export function getGenericServiceIcon(variant) {
+    return getEndpointIcon('Generic', variant);
+}
+
 // The glyph for a used-by KIND — the slug the server sends with each row of the
 // cid registry read backwards (CidReferences.used_by.kind). It lives here, and
 // not beside either renderer, because two surfaces draw these rows: the

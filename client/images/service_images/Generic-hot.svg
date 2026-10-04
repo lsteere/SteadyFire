@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Generic device: worn by a service whose type has no artwork of its own. -->
+<svg viewBox="0 0 200 200" width="200" height="200" version="1.1" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="screenG" cx="0.5" cy="0.5" r="0.6">
+      <stop offset="0%"   stop-color="#ef5a4a" stop-opacity="0.9" />
+      <stop offset="60%"  stop-color="#ef5a4a" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#ef5a4a" stop-opacity="0.08" />
+    </radialGradient>
+    <filter id="glow" x="-0.5" y="-0.5" width="2" height="2">
+      <feGaussianBlur stdDeviation="2.5" result="b" />
+      <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+    </filter>
+  </defs>
+  <rect x="52" y="14" width="96" height="172" rx="16"
+        style="fill:#b3f9ce;stroke:#5dc6b2;stroke-width:4;stroke-linejoin:round" />
+  <rect x="64" y="30" width="72" height="122" rx="6"
+        style="fill:url(#screenG);stroke:#ef5a4a;stroke-width:3;stroke-linejoin:round" />
+  <circle cx="100" cy="169" r="6" filter="url(#glow)"
+          style="fill:#ef5a4a;stroke:#ef5a4a;stroke-width:3" />
+</svg>

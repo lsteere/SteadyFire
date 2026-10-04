@@ -46,7 +46,7 @@ import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
 import { formatTime } from '../utils/display.js';
 import { loadFilters, saveFilters } from '../utils/localPrefs.js';
-import { rssiQuality } from '../utils/Icons.jsx';
+import { rssiQuality, getGenericServiceIcon } from '../utils/Icons.jsx';
 import { useServiceImage } from '../parts/deviceComponents.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
 import FilterButton from '../parts/filterButton.jsx';
@@ -346,7 +346,8 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
 }
 
 // A node's mark. Equipment is a shape; a device wears its card's picture, or
-// a dot when it has none. A plain ring is something that carries other
+// the generic device picture when its type has none; a radio on the mesh that
+// is no service of ours is a dot. A plain ring is something that carries other
 // devices; a dashed one is not answering. Never hue.
 const RELAYS = new Set(['router', 'hub', 'bridge']);
 function NodeMark({ role, silent, x, y, svc = null }) {
@@ -361,29 +362,44 @@ function NodeMark({ role, silent, x, y, svc = null }) {
         return <rect x={x - 16} y={y - 16} width="32" height="32" rx="6" {...outline} />;
     }
 
+    // A dot gets the same ring a picture does, so being a relay never rests
+    // on size alone.
     const relay = RELAYS.has(role);
-    const dot = <circle cx={x} cy={y} r={relay ? 13 : 9} {...outline} />;
+    const dot = (
+        <>
+            <circle cx={x} cy={y} r="9" style={outline.style} strokeWidth={outline.strokeWidth} />
+            <RoleRing x={x} y={y} r={15} relay={relay} silent={silent} />
+        </>
+    );
     return svc
-        ? <DevicePicture svc={svc} x={x} y={y} relay={relay} silent={silent} fallback={dot} />
+        ? <DevicePicture svc={svc} x={x} y={y} relay={relay} silent={silent} />
         : dot;
+}
+
+// The ring round a device: plain for one that carries others, dashed for one
+// not answering, none otherwise. One drawing for a picture and a dot alike.
+function RoleRing({ x, y, r, relay, silent }) {
+    if (!relay && !silent) return null;
+    return (
+        <circle cx={x} cy={y} r={r} fill="none" stroke="var(--accent)" strokeWidth="2.5"
+                strokeDasharray={silent ? '5 4' : undefined} />
+    );
 }
 
 // The device's cold picture, resolved exactly as its card resolves it — asked
 // for as not-online, which is the one input pickImageState answers with 'cold'
-// before reading any rule. A disc of page colour behind it keeps the lines from
-// showing through the artwork.
-function DevicePicture({ svc, x, y, relay, silent, fallback }) {
-    const { src, onError } = useServiceImage(svc, false);
-    if (!src) return fallback;
+// before reading any rule; the generic picture when its type has no artwork
+// (unlike a card, the map has no reading to show in its place). A disc of page
+// colour behind it keeps the lines from showing through the artwork.
+function DevicePicture({ svc, x, y, relay, silent }) {
+    const { src: own, onError } = useServiceImage(svc, false);
+    const src = own ?? getGenericServiceIcon('cold');
     const r = IMAGE / 2;
     return (
         <>
             <circle cx={x} cy={y} r={r + 4} style={{ fill: 'var(--bg)' }} />
-            <image href={src} x={x - r} y={y - r} width={IMAGE} height={IMAGE} onError={onError} />
-            {(relay || silent) && (
-                <circle cx={x} cy={y} r={r + 6} fill="none" stroke="var(--accent)" strokeWidth="2.5"
-                        strokeDasharray={silent ? '5 4' : undefined} />
-            )}
+            <image href={src} x={x - r} y={y - r} width={IMAGE} height={IMAGE} onError={own ? onError : undefined} />
+            <RoleRing x={x} y={y} r={r + 6} relay={relay} silent={silent} />
         </>
     );
 }
