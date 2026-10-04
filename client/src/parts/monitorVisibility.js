@@ -41,9 +41,14 @@
 // The stored value of the `system_monitor_on_home` user setting.
 //
 // Persisted, so these strings are a data contract — migration 2029 wrote them
-// over the old 1/0 boolean and nothing may write a fourth.
+// over the old 1/0 boolean and nothing may write another.
+//
+// ★ 'always' IS RETIRED (migration 3029 moved every account on it to
+// 'when_needed'). The Monitor grew to more cards than a Home screen can carry
+// at all times — and a map that never "needs attention" — so Home shows the
+// cards that are surfacing something, or none (user decision). The Monitor's
+// own page still shows every card; that is the strip's default, not a setting.
 export const MONITOR_ON_HOME = {
-    ALWAYS:      'always',
     NEVER:       'never',
     WHEN_NEEDED: 'when_needed',
 };

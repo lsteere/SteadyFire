@@ -24,12 +24,13 @@
 //   show_quick_note_fab  0
 //   show_nav_bar         1   (the bottom nav bar; the client reads ABSENT as 1
 //                             too, so accounts predating the setting get it)
-//   system_monitor_on_home "always"  (a new user should not have to find a
-//                               setting to learn their system is healthy;
+//   system_monitor_on_home "when_needed"  (a new user should not have to
+//                               find a setting to learn something is wrong;
 //                               NEW accounts only, existing ones keep their
 //                               stored choice — migration 2029 wrote it.
-//                               "never" | "when_needed" are the other two;
-//                               the client enum is _monitorVisibility.js)
+//                               "never" is the other one; "always" is retired
+//                               (migration 3029). The client enum is
+//                               monitorVisibility.js)
 //
 // ⚠ TIMEZONE IS NOT HERE, and must not come back (migration 2087). It is one
 // fact about the house, not about a person, and it lives in
@@ -56,7 +57,7 @@ function defaultSettings() {
         // has to be stated in both places or the two disagree about what an
         // account that never chose is asking for.
         show_nav_bar:         1,
-        system_monitor_on_home: 'always',
+        system_monitor_on_home: 'when_needed',
     };
 }
 

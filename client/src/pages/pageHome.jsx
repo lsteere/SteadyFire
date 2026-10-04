@@ -559,7 +559,7 @@ export default function HomePage({
         <Gate run={COMMANDS.SYSTEM_STATUS}>
             <SubsystemStatusStrip open={connected && active} send={send} onOpenSubsystem={onOpenSubsystem}
                 subsystems={subsystems} inventory={inventory} firmware={firmware} devices={devices}
-                onOpenCid={onNavigateToCid} mode={monitorMode} />
+                onOpenCid={onNavigateToCid} onlyWhenNeeded />
         </Gate>
     );
 

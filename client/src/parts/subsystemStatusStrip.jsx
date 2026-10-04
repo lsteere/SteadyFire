@@ -67,14 +67,13 @@
 //
 // Props:
 //   open            — whether the parent page is visible
-//   mode            — MONITOR_ON_HOME.*, the user's "System Monitor on Home"
-//                     setting. Only WHEN_NEEDED does anything: each card then
-//                     renders only if it is surfacing something, and the whole
-//                     block (header included) disappears when none are. Home
-//                     passes the setting; the System Monitor page passes nothing and gets
-//                     ALWAYS, because the monitor's own page is not a place it
-//                     can hide. The FILTERING IS HERE, not in the caller — see
-//                     the note above the flags.
+//   onlyWhenNeeded  — each card renders only if it is surfacing something, and
+//                     the whole block (header included) disappears when none
+//                     are. Home passes it (it draws the strip at all only for
+//                     the "When needed" setting); the System Monitor page does
+//                     not, because the monitor's own page is not a place it can
+//                     hide. The FILTERING IS HERE, not in the caller — see the
+//                     note above the flags.
 //   showTitle       — draw the "System Monitor" section header (default
 //                     true); the System Monitor page passes false.
 //   send            — WebSocket send function
@@ -105,7 +104,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { SITUATIONS, severityOf, levelOfResponse } from '../../../shared/Severity.js';
 import { isBleGap } from '../../../shared/CommissionReadiness.js';
 import { brokenRowPresentation } from './_inventoryRow.js';
-import { MONITOR_ON_HOME, subsystemsNeedAttention, inventoryNeedsAttention, firmwareNeedsAttention } from './monitorVisibility.js';
+import { subsystemsNeedAttention, inventoryNeedsAttention, firmwareNeedsAttention } from './monitorVisibility.js';
 import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import { subsystemName } from '../utils/labels.js';
 import { SUBSYSTEMS } from '../../../shared/Subsystems.js';
@@ -177,7 +176,7 @@ function SubsystemIcon({ subKey, detail }) {
 export default function SubsystemStatusStrip({
     open, send, onOpenSubsystem, subsystems = null,
     inventory = null, onOpenCid = null, firmware = null, devices = null,
-    mode = MONITOR_ON_HOME.ALWAYS, showTitle = true,
+    onlyWhenNeeded = false, showTitle = true,
 }) {
     const { t } = useT();
     // Where a row goes when its repair is a SERVER SETTING rather than an edit to
@@ -345,7 +344,7 @@ export default function SubsystemStatusStrip({
     // While `subsystems` is still null the arrays are empty, so nothing needs
     // attention and nothing renders — which is what keeps a when-needed Home
     // from flashing an empty card on every load before the first poll answers.
-    const needed     = mode === MONITOR_ON_HOME.WHEN_NEEDED;
+    const needed     = onlyWhenNeeded;
     const showHost   = !needed || subsystemsNeedAttention(Host_);
     const showProto  = Protocol_.length > 0 && (!needed || subsystemsNeedAttention(Protocol_));
     const showInv    = !!inventory && (!needed || inventoryNeedsAttention(inventory));

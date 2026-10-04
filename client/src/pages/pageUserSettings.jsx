@@ -52,10 +52,9 @@ export default function UserSettingsPage({ open, send, onClose }) {
     ];
 
     // Ordered most-visible to least, so the list reads as a dial rather than
-    // three unrelated words. The values come from the shared enum — the same
-    // one the strip reads and migration 2029 wrote — never typed here.
+    // unrelated words. The values come from the shared enum — the same one Home
+    // reads and migration 2029 wrote — never typed here.
     const MONITOR_OPTIONS = [
-        { value: MONITOR_ON_HOME.ALWAYS,      label: t('settings.monitor_always')      },
         { value: MONITOR_ON_HOME.WHEN_NEEDED, label: t('settings.monitor_when_needed') },
         { value: MONITOR_ON_HOME.NEVER,       label: t('settings.monitor_never')       },
     ];

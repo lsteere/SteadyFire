@@ -219,7 +219,6 @@
   "settings.light": "Light",
   "settings.show_modes": "Show Modes",
   "settings.subsystem_monitor": "System Monitor on Home",
-  "settings.monitor_always": "Always",
   "settings.monitor_when_needed": "Only When Needed",
   "settings.monitor_never": "Never",
   "settings.quick_note_fab": "Quick Note Fab",

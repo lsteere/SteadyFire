@@ -220,7 +220,6 @@
   "settings.light": "Claro",
   "settings.show_modes": "Mostrar modos",
   "settings.subsystem_monitor": "Monitor del sistema en Inicio",
-  "settings.monitor_always": "Siempre",
   "settings.monitor_when_needed": "Solo cuando haga falta",
   "settings.monitor_never": "Nunca",
   "settings.quick_note_fab": "Botón de nota rápida",
