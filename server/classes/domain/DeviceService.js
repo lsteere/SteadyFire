@@ -53,6 +53,7 @@ export class DeviceService {
         // The latest mesh path per node — see the MESH SIGNAL section.
         this.MESH_PATHS = {};  // node_cid -> { path, rssi, captured_at }
         this.MESH_LAST  = {};  // protocol -> the last mesh walked, whole
+        this._MESH_WALKS = {}; // protocol -> the walk under way (shared)
     }
 
     // ========================================================================
@@ -509,7 +510,36 @@ export class DeviceService {
      * @returns {string}
      */
     meshSignalCid(node_cid) {
-        return `${node_cid}.mesh_signal`;
+        return `${node_cid}${DeviceService._MESH_SIGNAL_SUFFIX}`;
+    }
+    static _MESH_SIGNAL_SUFFIX = '.mesh_signal';
+
+    /**
+     * Give each of a protocol's mesh nodes its last RECORDED signal, until a
+     * walk replaces it. The path is memory-only, so after a restart every
+     * Thread badge read empty until the first walk landed — and a device list
+     * fetched in that window kept it empty until it was fetched again. History
+     * already holds the number (walkMesh records it), dated, so the badge shows
+     * the last known value and its age. The path sheet stays empty until a walk:
+     * a hop list from before a restart would be a guess about now.
+     *
+     * Only fills a node that has no reading yet, so it can never overwrite a
+     * walk.
+     *
+     * @param {string} protocol
+     */
+    async seedMeshSignals(protocol) {
+        const rows = await this.app.Database.all(
+            `SELECT t.target_cid, t.value, t.recorded_at
+               FROM telemetry t
+              WHERE t.target_cid LIKE ?
+                AND t.recorded_at = (SELECT MAX(recorded_at) FROM telemetry WHERE target_cid = t.target_cid)`,
+            [`${protocol}.%${DeviceService._MESH_SIGNAL_SUFFIX}`]
+        );
+        for (const Row of rows) {
+            const node_cid = Row.target_cid.slice(0, -DeviceService._MESH_SIGNAL_SUFFIX.length);
+            this.MESH_PATHS[node_cid] ??= { path: [], rssi: Number(Row.value), captured_at: Row.recorded_at };
+        }
     }
 
     /**
@@ -521,10 +551,19 @@ export class DeviceService {
      * A node whose path could not be read this walk keeps its last one — its
      * captured_at says how old it is.
      *
+     * A walk already under way is SHARED, not repeated: the boot sync, the
+     * poller and a page opening can all ask in the same second.
+     *
      * @param {string} protocol
      * @returns {Promise<object>} the mesh, as getMeshTopology returns it
      */
-    async walkMesh(protocol) {
+    walkMesh(protocol) {
+        this._MESH_WALKS[protocol] ??= this._walkMesh(protocol)
+            .finally(() => { delete this._MESH_WALKS[protocol]; });
+        return this._MESH_WALKS[protocol];
+    }
+
+    async _walkMesh(protocol) {
         const Mesh = await this.app[protocol].getMeshTopology();
         this.MESH_LAST[protocol] = Mesh;
 

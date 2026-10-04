@@ -289,6 +289,21 @@ export class SyncService {
         // restore to the index being populated, rather than to boot ordering,
         // removes the race and covers reconnects for free.
         await this.App.DeviceService.loadOverrideHolds();
+
+        // The mesh, the moment there is an index to place it on. The walk is
+        // memory-only, so a restart forgot every Thread signal until the
+        // telemetry poller's first pass — a minute after boot, and never on an
+        // install with that poller switched off. Seeded from history first
+        // (awaited: clients connect after the boot sync, and their device list
+        // should carry the badge), then walked without holding up the sync — a
+        // border router that is slow to answer is not a failed sync.
+        const protocol = Adapter.protocol;
+        if (this.App.DeviceService.hasMeshNodes(protocol)) {
+            await this.App.DeviceService.seedMeshSignals(protocol).catch(err =>
+                log(this.App, 'WARN', 'SyncService', `${protocol} mesh signal seed failed: ${err.message}`));
+            this.App.DeviceService.walkMesh(protocol).catch(err =>
+                log(this.App, 'WARN', 'SyncService', `${protocol} mesh walk after sync failed: ${err.message}`));
+        }
     }
 
     /**

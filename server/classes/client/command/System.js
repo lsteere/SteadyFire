@@ -171,14 +171,19 @@ export function systemHandlers(app) {
         // device under what it reaches this server through.
         //
         // Only a mesh costs a walk; everything else is read as it stands. So
-        // `cached` (what the card opens on) draws Thread from the last walk,
-        // and without it each mappable mesh is walked first. A walk that fails
-        // is reported per protocol and the map is still drawn — from the last
-        // good walk, so a border router that is down hides nothing else.
+        // `cached` (what the page opens on) draws Thread from the last walk,
+        // and without it each mappable mesh is walked first. A mesh with
+        // devices that has not been walked since boot is walked even when
+        // cached — an empty Thread section is not a cached answer, it is a
+        // missing one. A walk that fails is reported per protocol and the map
+        // is still drawn — from the last good walk, so a border router that is
+        // down hides nothing else.
         [COMMANDS.SYSTEM_MESH_TOPOLOGY]: async (params, _user) => {
             const errors = [];
-            if (!params?.cached) {
-                for (const protocol of meshProtocols(app)) {
+            for (const protocol of meshProtocols(app)) {
+                const walk = !params?.cached
+                    || (!app.DeviceService.getLastMesh(protocol) && app.DeviceService.hasMeshNodes(protocol));
+                if (walk) {
                     try {
                         await app.DeviceService.walkMesh(protocol);
                     } catch (err) {
