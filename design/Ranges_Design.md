@@ -1,0 +1,892 @@
+# Ranges — Design
+
+Status: **PROPOSED — not started.** Drafted 2026-10-05, revised the same day
+after five rounds of review, and again 2026-10-06 (the picture is a
+level → image map on the device type, not an image per band; calculated readings
+can live on a stitched kit, §5.5). Nothing here is built. §13 lists what is
+still open; the spec assumes the answers marked ★.
+
+Grounded against the live database and source on 2026-10-05.
+
+> **One sentence.** A *Range* is a named, reusable set of bands that the user
+> attaches to a reading, including a **calculated** one such as dew point. The
+> server decides which band each reading is in. The tag, the picture, the
+> chart, the event log and every watch read that one answer instead of keeping
+> a threshold of their own.
+
+It replaces:
+
+- the **one-off thresholds on watches**: hold durations
+  (`fire_mode = 'hold'`) and numeric comparisons (`gt`/`lt`/`between`/`outside`)
+  on a watch's When;
+- the **air-quality type's image rules**, which key on the device's own
+  AirQuality rating (cluster 91);
+- the parked **air-quality gauge** (thermometer-style bars): **dropped by
+  decision**, never built. Tags and the picture replace it.
+
+---
+
+## 0. Why
+
+Today a threshold is written wherever it is used, and nothing else can see it:
+
+| Where | What it holds | Who else can see it |
+|---|---|---|
+| `watch_source` | comparison + value, `hold_duration_seconds` | nobody: only that watch |
+| `routine_condition` | the same comparison columns | nobody |
+| `service_interlock` | the same comparison columns | nobody |
+| `endpoint_type_image_dict` | the same comparison columns, per device type | the image only |
+| charts, chips | nothing | — |
+
+So "the crawl space is wet" is a fact the house cannot show. A garage door left
+open is only "left open" inside the watch that times it, and that countdown is
+in memory: a restart forgets the door has been open for an hour.
+
+And the readings that matter most are not always ones a device sends. The crawl
+space (§10) needed **dew point**, which no sensor reports.
+
+**The rule that stops this becoming another copy: a Range says what the
+condition IS; a watch says what to DO about it.** A Range never notifies anyone.
+Entering a band is an event, and the existing watch → routine → Tell Someone
+path does the telling. (The alert subsystem was removed in migrations 2032–2038
+for being a second way to say what a routine says; the word "alert" is banned by
+`Shared.test.js`. This must not rebuild it.)
+
+---
+
+## 1. What the user sees
+
+### 1.1 Vocabulary
+
+| Word | Meaning |
+|---|---|
+| **Range** | A named set of bands: "Indoor CO₂", "Crawl space dew gap", "Exterior door". |
+| **Band** | One region of a Range: "Good", "Pipes sweating", "Left open". |
+| **Level** | How bad a band is, on one six-step scale shared by every Range (§1.3). |
+| **Calculated reading** | A value the server works out from other readings: dew point, dew-point gap, condensation margin, swing (§5). |
+
+### 1.2 Three ways a Range reads its value
+
+**Reading range**: bands by value, for any number, sent or calculated.
+
+```
+Indoor CO₂ (ppm)                         level
+  below 800          Good                0
+  800 – 1000         Fair                1
+  1000 – 1400        Moderate            2
+  1400 – 2000        Poor                3
+  2000 – 5000        Very poor           4
+  5000 and above     Extremely poor      5
+  Settle: 25 ppm
+
+  If the sensor reports only a level:
+  Low → Good · Medium → Moderate · High → Poor · Critical → Very poor
+```
+
+**Time range**: bands by how long a state has lasted.
+
+```
+Exterior door        timing: Open
+  under 10 min       Open             0
+  10 – 60 min        Left open        3
+  60 min and over    Left open long   4
+```
+
+When the door is not Open it is in no band; a time range only speaks about the
+state it times.
+
+**Dwell.** Any reading band can say "only after it stays there for…".
+"Crawl space humidity above 60% for 48 hours" is a reading band with a 48-hour
+dwell. This covers the half of today's hold watches that time a *numeric*
+condition. Time ranges cover the other half.
+
+### 1.3 Level: the one scale every Range shares
+
+Every band picks a **level from 0 to 5**, named after Matter's six air-quality
+words: **Good · Fair · Moderate · Poor · Very poor · Extremely poor**.
+
+- **0 is normal.** Anything above 0 has crossed a threshold. Two-sided ranges
+  work naturally: humidity's *Too dry* and *Too damp* can both be level 1.
+- **Level decides "worst".** When several readings feed one picture or one
+  card, the highest level wins. This is the US EPA's own method: each pollutant
+  gets a sub-index and the overall AQI is the worst of them (§9).
+- **Level sets the tag's shade** (§1.4).
+- **Level picks the picture** (§1.5). A band names **no image**. Images are
+  mapped to levels once, on the device type.
+
+A band still says which level it is, rather than its position deciding: Ranges
+have different numbers of bands (formaldehyde has three, and its third is level
+3, Poor), so "highest threshold crossed" means highest **level**, never "the
+fourth boundary".
+
+### 1.4 Tags: always on, shaded by level
+
+A **tag** shows a reading with its band, all the time, not only when it is bad:
+
+```
+ CO₂ 1,240 ppm · Poor        PM2.5 6 µg/m³ · Good        Dew gap 1.8 °F · Condensing
+```
+
+- **Shade = level.** Level 0 is neutral (the app's own tag colours). Levels 1–5
+  are **red, from light to dark**. The user is red/green colour-impaired but
+  reads lightness reliably; this is a **lightness ramp**, the same property that
+  made the shipped severity palette readable. Hue never carries the meaning; the
+  band **word** is always printed.
+- Text flips from dark to light partway down the ramp so contrast holds. Both
+  are tokens (`--band-N-bg`, `--band-N-ink`) on `:root`, redefined for dark
+  theme, and nowhere else.
+- A time tag counts live: `Garage door · Open 14 min · Left open`.
+- A reading with no Range attached shows as a plain tag, as today.
+- ⚠ Dark red is also the card-edge colour for a broken or "Wake me" device
+  (`--severity-3-pip`). The shapes differ (a filled tag versus a 2px edge).
+  Accepted unless the first look says otherwise (§13.7).
+
+### 1.5 The picture: the highest level crossed
+
+The picture is chosen by the **worst level** across every Range attached to the
+service (or, for a stitched kit, to the readings it shows: §5.5). The mapping
+from level to image is stated **once, on the device type**, as an ordinary image
+rule in the Device Catalog's existing ordered, first-match list. It only gains a
+new kind of condition:
+
+```
+Air Quality Sensor (type 44) — Image states
+  worst level ≥ 5   → extremelypoor
+  worst level ≥ 4   → verypoor
+  worst level ≥ 3   → poor
+  worst level ≥ 2   → moderate
+  worst level ≥ 1   → fair
+  otherwise         → good
+```
+
+- **Air-quality sensor:** CO₂ at level 3 and PM2.5 at level 0 shows
+  `AirQualitySensor-poor.svg`. The six images already exist. A sensor that adds
+  ozone or radon needs no new design, and every air-quality sensor shares the
+  one map.
+- **Every attached Range counts.** A temperature Range on the air-quality
+  sensor darkens the air-quality picture when it reaches a level above 0. This
+  is intended ("the worst of every measurement the sensor offers"). If it ever
+  needs an exception, a per-attachment "doesn't affect the picture" switch can
+  be added then.
+- **Precedence** is the image-rule list's own: offline → `cold`, then the first
+  rule that holds. A type with no level rules ignores levels entirely, so a
+  thermometer's picture is untouched until its type is given level rules.
+- **No Range attached** → worst level is "none", and no `worst level ≥ N` rule
+  holds; the `otherwise` row applies.
+- **The device's own AirQuality rating** (cluster 91) stops choosing the
+  picture: type 44's current rules (which key on it) are replaced by the six
+  above. It stays visible as an ordinary reading ("Device rating: Good"). Its
+  Low/High-only levels caused the Good → Poor jump that started this.
+
+### 1.6 Where Ranges live
+
+- **A Ranges library**, beside Curves: the same list → card → editor shape.
+  List row: name, what it measures, "used by 4".
+- **On the service or device page**, each reading has a **Range** picker
+  ("None ▸"): pick one, or "＋ New range…" (the add-from-picker pattern).
+- **From the Range editor**, "Used by" → "Add…" opens a multi-select
+  BottomSheet of every reading it fits, so eight door sensors take one trip.
+- One Range per reading. "Which band is it in" has one answer.
+- The picker offers only Ranges that **fit**: same measurement, a convertible
+  unit, the same medium (§4). It refuses the rest **by name**: "This sensor
+  reports particles/m³; this range is in µg/m³."
+
+### 1.7 Settle (hysteresis)
+
+A reading range has one **Settle** amount. Moving up into a band happens at the
+boundary; moving back down needs the value to fall *Settle* below it. With
+25 ppm, CO₂ hovering at 990–1010 enters *Moderate* once at 1000 and stays until
+it drops below 975. Every surface reads the settled band, so flapping is fixed
+once. Settle also gives a dehumidifier watch its on/off gap for free.
+
+### 1.8 Everywhere it shows
+
+| Surface | With a Range |
+|---|---|
+| **Tag** | value · band word, shaded by level (§1.4) |
+| **Picture** | the worst level, through the device type's level → image map (§1.5) |
+| **Card** | the service's tags; the card is shaded by nothing new (§13.6 for how many tags fit) |
+| **Telemetry chart** | each boundary as a horizontal rule with the band word in the right margin, converted to the reading's unit |
+| **Event log** | one row per band change: "Crawl space dew gap entered **Pipes sweating** (3.4 °F)", "Garage door entered **Left open** (10 min)" |
+| **Watch When** | "Crawl space dew gap **enters** Pipes sweating", "…**enters it or worse**" |
+
+### 1.9 Watches after this change
+
+- **Removed:** the Change / Hold *fire mode* toggle and the hold duration.
+- **Removed:** numeric comparisons (*is above*, *is below*, *between*,
+  *outside*) on a reading. A reading is offered **by its bands**. One with no
+  Range says so and offers "＋ New range…".
+- **Kept:** equality on states, enums and cluster events (*is Open*, *is
+  Locked*, *button pressed*). A state is not a threshold.
+- **Added:** *enters* a band; *enters it or worse* (by level); **Remind every
+  N min while it stays**, with the existing "at most N times" cap. Reminders are
+  about responding, so they stay on the watch.
+- The run gets `{band}`, `{band_previous}`, `{level}`, `{value}` and
+  `{duration}`, so "Garage door has been open for {duration}" keeps working.
+
+### 1.10 Edge cases, as the user sees them
+
+- **Offline or missing reading:** no band. The tag shows the offline
+  treatment, never a stale "Good". Nothing is logged (the offline event already
+  is) and no watch fires.
+- **Back online / server restart:** the band is re-established **silently**.
+  A door already open is timed from when it actually opened (§6.4). A time
+  boundary that passed **while the server was down** is logged and fires its
+  watches **once, at boot**: late rather than never.
+- **Range edited:** everything attached is re-evaluated at once. Changes are
+  logged (cause: the edit) but **fire no watches**. Moving a boundary is not the
+  crawl space getting wetter.
+- **Range deleted:** the confirm names every reading it is on and every watch
+  that triggers on it. Attachments go; those watches are flagged broken (the
+  existing dangling treatment), not deleted.
+- **A calculated reading's input removed:** the calculated reading goes blank
+  and is flagged broken, naming the missing input. It never freezes at its last
+  value.
+- **Group sources:** a watch on a group fires for any member whose reading
+  carries the named Range. Members without it are listed as "not covered" by
+  Broken.js, not silently skipped.
+
+---
+
+## 2. Data model
+
+One migration, next free number (3032 at time of writing), SQLite and
+PostgreSQL dialects.
+
+```sql
+-- A reusable Range. Single-word table name follows the alert_ precedent.
+CREATE TABLE range_ (
+    range_cid      text PRIMARY KEY,         -- "Range.<uuid>" via the one key minter
+    name           text NOT NULL,
+    kind           text NOT NULL,            -- 'reading' | 'time'
+    measures       text NOT NULL,            -- '<cluster_id>.<attribute_id>' or 'calc.<calc kind>'
+    unit           text,                     -- reading kind: the unit its bounds are in (unit_dict.symbol)
+    medium         text,                     -- concentrations: 'air' | 'water' | 'soil'
+    timed_value    text,                     -- time kind: the internal_value being timed ('Open')
+    settle         real,                     -- reading kind: hysteresis, in `unit`
+    description    text,                     -- states its SOURCE, and whether standard or convention
+    created_at     text
+);
+
+-- Its bands. A band's upper edge is the next band's lower edge, so gaps and
+-- overlaps cannot be expressed at all.
+CREATE TABLE range_band (
+    range_cid      text NOT NULL,
+    band_id        integer NOT NULL,         -- stable; watches reference it, sort may change
+    sort           integer NOT NULL,
+    name           text NOT NULL,
+    level          integer NOT NULL DEFAULT 0,   -- 0 Good … 5 Extremely poor; also picks the picture (§1.5)
+    lower_bound    real,                     -- reading: value in range_.unit; time: seconds. NULL on band 1
+    dwell_seconds  integer,                  -- must stay this long before it counts
+    CONSTRAINT range_band_pk PRIMARY KEY (range_cid, band_id)
+);
+
+-- For sensors that report a level and no number (Matter concentration
+-- clusters with only the LEV feature).
+CREATE TABLE range_level_map (
+    range_cid      text NOT NULL,
+    level_value    text NOT NULL,            -- internal_value: 'Low' | 'Medium' | 'High' | 'Critical'
+    band_id        integer NOT NULL,
+    CONSTRAINT range_level_map_pk PRIMARY KEY (range_cid, level_value)
+);
+
+-- Which reading wears which Range. One per reading.
+CREATE TABLE range_attach (
+    value_cid      text PRIMARY KEY,         -- an attribute cid (depth 6) or a Calc cid
+    range_cid      text NOT NULL,
+    created_at     text
+);
+```
+
+**`measures` without protocol.** YoLink maps onto Matter cluster numbers
+(Temperature Measurement is 1026 in both, verified: the crawl-space sensor's
+temperature is `….1.1026.0`), so one Range fits either. ⚠ Verify every targeted
+attribute shares numbering before seeding. Where one does not, add a protocol
+prefix to `measures` rather than bend the rule.
+
+**Catalog additions** (reference data, loaded once at boot like every `*_dict`):
+
+```sql
+-- Units and how they convert. Bases: 'ratio' → ppm, 'mass' → mg/m³.
+CREATE TABLE unit_dict (
+    symbol         text PRIMARY KEY,         -- what ValueResolver.unitOf answers: 'ppm', 'µg/m³', '°C', '%'
+    family         text NOT NULL,            -- 'ratio' | 'mass' | 'count' | 'activity' | 'temperature' | 'percent' | …
+    to_base        real,                     -- multiply to reach the family base
+    offset_        real                      -- temperature only (°F ↔ °C)
+);
+
+ALTER TABLE cluster_dict  ADD COLUMN molar_mass real;            -- g/mol, gases only: CO 28.01, CO₂ 44.01, NO₂ 46.01, O₃ 48.00, HCHO 30.03
+ALTER TABLE attribute_dict ADD COLUMN level_attribute_id integer; -- on a MeasuredValue row: the LevelValue to fall back to (10)
+```
+
+**Image rules** gain one condition kind, same migration:
+
+```sql
+-- endpoint_type_image_dict: a row tests either an attribute (today) or the
+-- service's worst Range level. 'level' rows leave cluster_id/attribute_id NULL
+-- and use comparison_operator 'gte' with internal_value = the level.
+ALTER TABLE endpoint_type_image_dict ADD COLUMN subject text NOT NULL DEFAULT 'attribute';  -- 'attribute' | 'level'
+```
+
+Type 44's six cluster-91 rows are replaced by six `level` rows (§1.5).
+
+**Watch side**, same migration:
+
+- `watch_source.target_type = 'band'`: `target_cid` is the value cid,
+  `internal_value` the `band_id`, `comparison_operator` `eq` (*enters*) or `gte`
+  (*enters it or worse*, by level). The Range is the one attached to
+  `target_cid`, so it is not stored twice.
+- `recurring_interval_minutes` and `max_repeats` **stay** (reminders).
+- `fire_mode` and `hold_duration_seconds` are **dropped** after conversion (§11).
+
+**Calculated readings**: §5.2.
+
+**Registry entries** (`CidReferences.js`; the boot audit fails without them):
+
+| table.column | policy | on_remap | used_by |
+|---|---|---|---|
+| `range_attach.value_cid` | delete | clear | `{ lens: 'watches', kind: 'range', owner: 'range_cid' }` |
+| `range_attach.range_cid` | delete | — | false (structural) |
+| `range_band.range_cid`, `range_level_map.range_cid` | delete | — | false (structural) |
+| `calc_input.source_cid` | keep + flag broken | block | `{ lens: 'watches', kind: 'calc', owner: 'calc_cid' }` |
+| `calc_reading.host_cid` | delete | clear | false (structural) |
+
+`range` and `calc` join `AUTHORITIES`. A Range attachment on a freshly paired
+stranger is a setting (`clear`). A calculated reading is authored logic that
+ranges and watches read, the same class as group membership (`block`).
+
+---
+
+## 3. The band rule (shared)
+
+`shared/Ranges.js`: **one** pure module, imported by server and client, the way
+`matchesCondition` lives in `shared/Severity.js`.
+
+```js
+bandForValue(Range_, value, current_band_id)   // → band_id | null   (applies settle)
+bandForLevel(Range_, level_value)              // → band_id | null   (level-only sensors)
+bandForElapsed(Range_, seconds)                // → band_id | null
+nextTimeEdge(Range_, state_since)              // → ISO | null
+worstLevel(Bands_)                             // → highest level among them | null
+convert(value, from_unit, to_unit, molar_mass) // → number | null    (null = cannot convert)
+rangeProblem(Range_)                           // → i18n key | null  (save-time validation)
+```
+
+A `null` value is always `null` (no band), never the first band.
+
+The client uses it **for drawing only**: chart rules, the editor preview, and
+`worstLevel` for the picture. `pickImageState` (`shared/ImageStates.js`) gains
+the `level` subject and is handed the host's worst level beside its attributes.
+The client never decides a live band. That comes from the
+server (§6), because settle, dwell and time depend on history the client does not
+have. (This is the opposite choice from image rules on purpose: those are a pure
+function of the current value. A band is not.)
+
+---
+
+## 4. Measurements: units, levels, medium
+
+The design covers **every measurement the Matter spec defines**. The catalog
+already carries all of them:
+
+| Group | Clusters |
+|---|---|
+| Rating | AirQuality 91 |
+| Climate | Temperature 1026, Humidity 1029, Pressure 1027 |
+| Gases | CO 1036, CO₂ 1037, NO₂ 1043, Ozone 1045, Formaldehyde 1067, TVOC 1070 |
+| Particles | PM1 1068, PM2.5 1066, PM10 1069 |
+| Radiation | Radon 1071 |
+| Other | Illuminance 1024, Flow 1028 |
+
+### 4.1 Units
+
+A concentration's unit is the **device's** choice. Matter's MeasurementUnit can be
+ppm, ppb, ppt, mg/m³, µg/m³, ng/m³, particles/m³ or Bq/m³. `reportedUnit`
+(ProtocolAdapter) and `ValueResolver.unitOf` already answer it per reading
+(commit 312e218).
+
+A Range states **its** unit. Each reading converts into it before banding:
+
+| Conversion | How |
+|---|---|
+| Within a family (ppm ↔ ppb ↔ ppt; mg ↔ µg ↔ ng per m³; °C ↔ °F) | `unit_dict.to_base` (+ `offset_`) |
+| Ratio ↔ mass, **one gas** | mg/m³ = ppm × molar mass ÷ 24.45 (25 °C, 1 atm), molar mass from `cluster_dict` |
+| No conversion | TVOC (a mixture: no single molar mass), particles/m³ ↔ mass, Bq/m³ |
+
+`convert` returns `null` where no conversion exists, and the picker refuses that
+attachment by name. Nothing is silently graded in the wrong unit.
+
+### 4.2 Sensors that report a level, not a number
+
+Each concentration cluster's features are optional. A device may send
+MeasuredValue (a number), LevelValue only (Low / Medium / High / Critical), or
+both. **The number decides when there is one.** The level is used only when there
+is no number, through `range_level_map`. Which attribute is the level fallback is
+data (`attribute_dict.level_attribute_id`), not code.
+
+So one CO₂ Range works on any CO₂ sensor, and a device's coarse level never
+overrides its own reading. (The house's Air Quality Sensor, node 58, reports
+CO₂ and PM2.5 levels as only Low/High. That coarse level is what made its own
+rating jump.)
+
+### 4.3 Medium
+
+Concentrations carry MeasurementMedium (air, water, soil). A Range is for one
+medium; the picker checks it like a unit. This needs `reportedMedium` beside
+`reportedUnit` on `ProtocolAdapter`; the Matter answer lives in `Matter.js`.
+
+### 4.4 Averages
+
+Most published levels assume an **average** (§9), and a sensor's MeasuredValue
+is live. Ranges grade **live with dwell** by default: an indoor display should
+answer when you open a window. Where a device offers AverageMeasuredValue
+(attribute 5), a Range can be attached to that attribute instead. It is just
+another reading, so this needs no extra design. Recommended for **radon**,
+whose limits are annual and whose live readings swing widely.
+
+---
+
+## 5. Calculated readings
+
+### 5.1 What the user sees
+
+On a device page (or a stitched kit's page, §5.5), **"＋ Calculated reading"**
+offers:
+
+| Kind | Inputs | Value |
+|---|---|---|
+| **Dew point** | a temperature + a humidity | the temperature at which this air's water condenses |
+| **Dew-point gap** | a temperature + a humidity | air temperature − dew point. Small = anything cooler than the air gets wet |
+| **Condensation margin** | a **surface** temperature + an air temperature + a humidity | surface temperature − dew point. **≤ 0 means water is forming on that surface now** |
+| **Swing** | any reading + a period (6 h / 24 h / 7 d) | highest − lowest over the period |
+
+Inputs are chosen from any readings in the house, so they can span services
+(the crawl-space sensor reports temperature and humidity on two) and devices (a
+pipe probe on one device, the air sensor on another).
+
+A calculated reading then behaves **exactly like a sent reading**: a tag, a
+chart, a Range, bands, events, watches. Its chart opens with history already
+drawn (§5.4).
+
+### 5.2 Data
+
+```sql
+CREATE TABLE calc_reading (
+    calc_cid         text PRIMARY KEY,       -- "Calc.<uuid>"
+    name             text NOT NULL,          -- "Crawl space dew gap"
+    kind             text NOT NULL,          -- 'dew_point' | 'dew_gap' | 'margin' | 'swing'
+    host_cid         text NOT NULL,          -- whose page shows it: a Device cid now, a Kit cid once stitched kits exist
+    window_seconds   integer,                -- swing only
+    created_at       text
+);
+
+CREATE TABLE calc_input (
+    calc_cid         text NOT NULL,
+    role             text NOT NULL,          -- 'temperature' | 'humidity' | 'surface' | 'source'
+    source_cid       text NOT NULL,          -- an attribute cid
+    CONSTRAINT calc_input_pk PRIMARY KEY (calc_cid, role)
+);
+```
+
+Telemetry, rollups and `event_log` take the `calc_cid` as `target_cid`, as they
+already take `…mesh_signal` for a value no attribute carries.
+
+### 5.3 Engine: `App.Calc`
+
+`server/classes/managers/Calc.js`; formulas in `shared/Calc.js`
+(Magnus: a = 17.62, b = 243.12 °C; physics constants, not configuration).
+
+- `Event.onEndpointAttributeChange` → `App.Calc.onInput(cid, value)` for every
+  calc that lists `cid`. Recompute, write telemetry at the input's cadence, then
+  hand the value to `App.Range.onValue(calc_cid, value)`, the same entry point
+  attributes use.
+- Any input null or offline → the calc is null (no band, §1.10).
+- **Swing** keeps a rolling in-memory buffer per calc, refilled at boot from raw
+  telemetry. ⚠ The window must fit inside raw telemetry retention (config,
+  migration 3016; about 14 days on this box). Longer windows read hourly rollups.
+- Broadcast `EVENTS.CALC_CHANGED { calc_cid, value }`. The client patches it
+  like an attribute value.
+
+### 5.4 History backfill
+
+On creation, the calc is filled backward from the inputs' **hourly rollups**:
+pair buckets, compute from the averages, write `telemetry_rollup` rows for the
+`calc_cid`. Dew point from hourly averages is **approximate** (the formula is not
+linear), and the chart says so for the backfilled span.
+
+### 5.5 Stitched kits: the one engine, a second host
+
+Agreed 2026-10-06. Stitched kits (the device-systems project, not yet built)
+will present a kit as **one service whose attributes are its members'
+readings**, exactly as the air-quality sensor shows CO₂, PM2.5, temperature and
+humidity on one service. The kit's attributes are **references** to member
+attribute cids, never copies.
+
+What that means here:
+
+- **One calculation engine.** The device-systems design's "derived attribute"
+  is **this** calculated reading with `host_cid` = the kit. A kit type that
+  declares "dew point from its temperature and humidity" only causes that calc
+  to be created on the kit. It never gets an engine of its own.
+- **Ranges stay on the member's cid.** A humidity Range is the same whether the
+  reading is seen through the kit or on the sensor. Telemetry and history never
+  move.
+- **The kit's picture** comes from the device type it chooses to look like:
+  that type's artwork and its level → image map (§1.5), evaluated over the
+  worst level of every reading the kit shows, including its own calcs.
+- **Until kits exist**, a calc lives on a device and shows as a tag on that
+  device's card and page, with no picture. That is the crawl space's phase-1
+  state (§10).
+
+---
+
+## 6. The engine: `App.Range`
+
+`server/classes/managers/Range.js`, mounted after `Curve`; mirrors `App.Curve`.
+
+### 6.1 Memory
+
+```
+RANGE_MAP   range_cid → { ...range_, bands, level_map }
+ATTACH_MAP  value_cid → range_cid
+BAND_MAP    value_cid → { band_id, entered_at, pending: { band_id, since } | null, state_since }
+```
+
+Memory-only. Rebuilt at boot (§6.4), never persisted.
+
+### 6.2 Reading ranges
+
+`onValue(value_cid, value)` is called from `Event` (before `Watch`, so a watch
+fired by the same change sees the new band) and from `App.Calc`.
+
+1. Convert to the Range's unit (§4.1). No number but a level → `bandForLevel`.
+2. Candidate = `bandForValue(range, value, current.band_id)`.
+3. Same as current → clear `pending`, done.
+4. Candidate has `dwell_seconds` → set `pending`, arm a one-shot (`Timer`'s
+   generic countdown, key `range:<value_cid>`). Leaving the candidate cancels it.
+   Expiry → commit.
+5. No dwell → commit.
+
+### 6.3 Time ranges
+
+- **Into `timed_value`** → `state_since = now`, first band, arm the next edge.
+- **Out of it** → cancel, band `null`, commit (logged, so the log shows how long).
+- **Edge expiry** → commit the next band, arm the next edge.
+
+Only the **next** edge is ever armed: one timer per reading.
+
+### 6.4 Boot and reconnect
+
+- **Reading** → band from the current value, committed **silently**.
+- **Time**, currently in `timed_value` → `state_since` = the attribute's
+  `last_changed` (already derived from `event_log` in `managers/Device.js`).
+  If the elapsed time puts it past the first band, a boundary was crossed while
+  we were down → commit **with** event and watches, `metadata.late = true`. Arm
+  the next edge.
+- ⚠ Needs the timed attribute **logged** (`log_changes = 1`). The editor offers
+  only logged states for a time range; if `last_changed` is still missing, time
+  from boot and say so in the server log.
+- **Offline** → band `null`, timers cancelled, no event.
+
+### 6.5 Commit: one function, every path
+
+1. Update `BAND_MAP`.
+2. `event_log`: `event_type = 'band'`, `target_cid` = value cid,
+   `old_value`/`new_value` = band names, `metadata = { range_cid, band_id, level,
+   value | elapsed_seconds, late?, by_edit? }`, `parent_event_id` = the attribute
+   event behind it.
+3. Broadcast `EVENTS.BAND_CHANGED { value_cid, range_cid, band_id, level,
+   entered_at, state_since }`.
+4. Unless `by_edit` → `App.Watch.onBandChange(...)`.
+
+---
+
+## 7. Watches
+
+### 7.1 Band sources
+
+`Watch.onBandChange` matches `target_type = 'band'` on `target_cid` (or group
+membership):
+
+- `eq` → fires when the new band is the source's band.
+- `gte` → fires when the new level is at or above the source band's level
+  **and** the old one was below it. A rising edge, so *Left open → Left open
+  long* does not re-fire an "or worse" source.
+
+Then modifiers, run-list and context, as `_handleEventWatch` does now.
+
+### 7.2 Reminders
+
+Today's `_rearmHeldSource` becomes `_armReminder`: same per-source + member key,
+same cap. A band change that no longer satisfies the source cancels it.
+⚠ Keep the **re-arm before the routines run** ordering; the comment in
+`Watch.executeHeldSource` records why ("garage still open" went quiet).
+
+### 7.3 Deleted
+
+- `Watch._handleHoldSource`, `executeHeldSource` (folded into reminders),
+  `_holdAttributeId`, the `fire_mode` filters.
+- `Timer.startHold` / `cancelHold` / `HOLD_MAP` become the reminder map;
+  `cancelHoldsForWatch` keeps its job under a new name.
+- In `pageWatchEdit.jsx`: the fire-mode toggle, hold duration,
+  `holdFieldsFromForm`, and the numeric lo/hi inputs for attribute sources.
+- `COMPARISONS` **stays**: routine Ifs and interlocks still use it (§13.2).
+
+---
+
+## 8. Wire, client, files
+
+### 8.1 Commands (`shared/Shared.js` + authz rows in the migration)
+
+| Command | Purpose |
+|---|---|
+| `range.getAll` / `range.get` | library list (with `used_by`) / one Range with bands, level map, attachments |
+| `range.create` / `range.update` | whole Range, bands replaced wholesale (as image rules are) |
+| `range.delete` | with the delete probe, through `useDeleteConfirm` |
+| `range.duplicate` | made where the record lives, like the four `*.duplicate` commands |
+| `range.attach` | `{ value_cids[], range_cid \| null }` |
+| `calc.create` / `calc.update` / `calc.delete` | calculated readings; create triggers backfill |
+
+### 8.2 Projection
+
+`buildDevicePojo` (**the only builder**, `deviceProjection.test.js`) gains:
+
+- `bands: { [value_cid]: { range_cid, band_id, level, entered_at, state_since } }`
+- `calcs: [{ calc_cid, name, kind, value, unit }]` on the host device
+
+`clusterState.js` patches both from `BAND_CHANGED` / `CALC_CHANGED`, as it patches
+`primary_attrs` today. Tags and the picture read `bands`, so a card can show
+CO₂'s level without carrying the CO₂ reading. Range definitions load once into an
+App-level context, as curves do.
+
+### 8.3 Files
+
+| File | Change |
+|---|---|
+| `shared/Ranges.js` | **new**: band rule, conversion, worst-of (§3) |
+| `shared/Calc.js` | **new**: dew point, gap, margin, swing |
+| `server/classes/managers/Range.js` | **new**: `App.Range` (§6) |
+| `server/classes/managers/Calc.js` | **new**: `App.Calc` (§5.3) |
+| `server/classes/client/command/Range.js`, `Calc.js` | **new**: handlers |
+| `server/classes/protocol/ProtocolAdapter.js` | `reportedMedium` |
+| `server/classes/protocol/Matter.js` | its `reportedMedium` (MeasurementMedium) |
+| `server/classes/routine/Event.js` | call `App.Calc`, then `App.Range`, then `App.Watch` |
+| `server/classes/routine/Watch.js` | band sources, reminders; hold removed |
+| `server/classes/routine/Timer.js` | hold map → reminder map; range one-shots on the generic countdown |
+| `server/classes/managers/Device.js` | `bands`, `calcs` on the POJO |
+| `server/classes/storage/CidReferences.js` | entries + authorities (§2) |
+| `server/classes/storage/Dictionaries.js` | `unit_dict`, new columns |
+| Broken.js | band names an unattached Range; group "not covered"; calc missing input |
+| `client/src/pages/pageRanges.jsx`, `pageRangeEdit.jsx` | **new**: library + editor (Curves' shape) |
+| `client/src/parts/_rangePicker.jsx` | **new**: single-select + "＋ New range…", refusal reasons |
+| `client/src/parts/bandTag.jsx` | **new**: the one tag: value · word · shade |
+| `client/src/parts/calcReadingSheet.jsx` | **new**: add/edit a calculated reading |
+| `client/src/parts/telemetryChart.jsx` | boundary rules; "approximate" span for backfill |
+| `client/src/parts/deviceComponents.jsx` | tags in the caption slot; worst-of picture via `useServiceImage` |
+| `client/src/pages/pageWatchEdit.jsx` | band When, reminders; hold + numeric removed |
+| `client/src/utils/clusterState.js` | patch `bands`, `calcs` |
+| `client/src/index.css` | `--band-1…5-bg/-ink` on `:root` + dark theme |
+| `client/src/i18n/en.json` + `es.json` | every string, both files, same edit |
+
+---
+
+## 9. Reference levels (starter Ranges)
+
+Each starter Range's **description names its source and says whether its steps
+are a standard or a convention.** ⚠ Every figure is re-checked against its
+primary source before seeding. Rows marked † were not opened this session.
+
+### 9.1 Full six-step standard: US EPA AQI (levels 0–5 map one-to-one)
+
+| Measurement | Averaged | 0 Good | 1 Fair | 2 Moderate | 3 Poor | 4 Very poor | 5 Extremely poor |
+|---|---|---|---|---|---|---|---|
+| PM2.5 µg/m³ (2024 rev.) | 24 h | ≤ 9.0 | 9.1–35.4 | 35.5–55.4 | 55.5–125.4 | 125.5–225.4 | ≥ 225.5 |
+| PM10 µg/m³ | 24 h | ≤ 54 | 55–154 | 155–254 | 255–354 | 355–424 | ≥ 425 |
+| Ozone ppb | 8 h (1 h top) | ≤ 54 | 55–70 | 71–85 | 86–105 | 106–200 | ≥ 405 (1 h) |
+| CO ppm | 8 h | ≤ 4.4 | 4.5–9.4 | 9.5–12.4 | 12.5–15.4 | 15.5–30.4 | ≥ 30.5 |
+| NO₂ ppb | 1 h | ≤ 53 | 54–100 | 101–360 | 361–649 | 650–1249 | ≥ 1250 |
+
+(EPA names: Good, Moderate, Unhealthy for Sensitive Groups, Unhealthy, Very
+Unhealthy, Hazardous.) CO note†: UL 2034 alarms sound at 70 ppm sustained, so the
+darkest band is a reading, not a safety device. A watch on "CO enters Very poor"
+running a Wake me routine is what makes it act.
+
+### 9.2 Six-step, different authority: German UBA
+
+| Measurement | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| TVOC mg/m³ | ≤ 0.3 safe | 0.3–1 still safe | 1–3 noticeable | 3–10 alarming | 10–25 unacceptable | > 25 stop using the room |
+
+⚠ Most TVOC sensors report **ppb** against a reference gas; there is no true
+conversion (§4.1). A ppb device needs its own Range.
+
+### 9.3 Two or three official lines
+
+| Measurement | Published | Starter bands |
+|---|---|---|
+| CO₂ ppm | UBA: < 1000 harmless · 1000–2000 ventilate · > 2000 unacceptable. OSHA: 5000 (8 h workplace). ASHRAE 62.1 sets **no** indoor limit. | 0 < 800 · 1 800–1000 · 2 1000–1400 · 3 1400–2000 · 4 2000–5000 · 5 > 5000. **800 and 1400 are conventions.** |
+| Formaldehyde µg/m³ † | WHO 100 (30 min); Health Canada 50 (8 h), 123 (1 h) | 0 < 50 · 2 50–100 · 3 > 100. Never darker than Poor. |
+| Radon Bq/m³ † | EPA: consider fixing 74–148, act at 148. WHO: 100 reference, 300 max. **Annual** risk. | 0 < 74 · 1 74–100 · 2 100–148 · 3 148–300 · 4 > 300. Attach to the average if offered (§4.4). |
+
+### 9.4 House and comfort (two-sided, mostly conventions)
+
+| Measurement | Basis | Starter bands |
+|---|---|---|
+| Humidity % | EPA†: 30–50% ideal, keep below 60% (mold). Mold needs **sustained** damp. | 1 *Too dry* < 30 · 0 *Good* 30–50 · 1 *Humid* 50–60 · 3 *Mold risk* > 60, **dwell 48 h** · 4 *Wet* > 80, dwell 24 h |
+| Dew-point gap °F | Engineering margin, no standard | 0 *Dry* ≥ 10 · 1 *Damp* 5–10 · 3 *Pipes sweating* 2–5 · 4 *Condensing* < 2 |
+| Condensation margin °F | Physics: ≤ 0 is condensing | 0 ≥ 5 · 2 0–5 · 4 ≤ 0 |
+| Temperature | ASHRAE 55† comfort ≈ 20–26 °C, season-dependent | comfort bands. On the air-quality sensor it counts toward the picture only if a Range is attached (§1.5) |
+| Swing (temp or RH) | No published numeric limit; flooring guidance† gives targets (30–50% RH, ≈ 60–80 °F), not allowed swings | **convention**, set by the user |
+| PM1 | No standard anywhere. PM1 ⊂ PM2.5, so it can never out-rank PM2.5 on PM2.5's scale. | optional; it can never out-rank PM2.5, so it never changes the picture |
+| AirQuality rating (91) | the device's own verdict, no published thresholds | a plain reading; no longer picks the picture |
+
+Every Range attached to a service counts toward its picture (§1.5), so
+humidity's damp bands darken the air-quality picture: damp air is an air
+problem. The house-risk calculated readings (gap, margin, swing) live on the
+device until stitched kits exist, so they are **tags and events**; once they live
+on a kit, they count toward the kit's picture (§5.5).
+
+---
+
+## 10. Worked example: the crawl space
+
+**The sensor:** YoLink "Temp & Humidity", location *Crawl Space*. Temperature is
+service 1 (`…d88b4c010009229f.1.1026.0`), humidity is service 2 (`….2.1029.0`).
+Hourly rollups since 2026-06-27.
+
+**What its history says** (dew point by Magnus, from hourly averages):
+
+| Month | Air | RH | Dew point | Smallest air → dew gap | Hours ≥ 80% RH |
+|---|---|---|---|---|---|
+| Jun (from 27th) | 71–73 °F | 87–94% | 67–71 °F | 1.8 °F | 39 of 39 |
+| Jul | 71–74 °F | 83–96% | 66–73 °F | **1.1 °F** | **432 of 432** |
+| Aug | 71–74 °F | 75–96% | 63–73 °F | 1.3 °F | 376 of 392 |
+| Sep | 70–75 °F | 54–90% | 53–70 °F | 3.0 °F | 285 of 417 |
+| Oct (to the 5th) | 71–73 °F | 61–85% | 56–68 °F | 4.6 °F | 26 of 81 |
+
+In July and August the air sat 1–2 °F above its own dew point. Cold-water pipes
+carrying ground-temperature water are far cooler than that, so they sweat, drip,
+and puddle on the floor, which matches what the house has seen.
+
+**Setup with this spec:**
+
+1. Calculated reading *Crawl space dew gap* (kind `dew_gap`): temperature =
+   service 1, humidity = service 2. Its chart opens with June–October drawn
+   (§5.4).
+2. Attach *Dew-point gap* (§9.4). The tag reads
+   `Dew gap 1.8 °F · Condensing`, dark red, all summer.
+3. Attach *Humidity* to service 2. *Wet* (> 80%, dwell 24 h) would have been
+   the band for nearly all of July.
+4. Optional response: a watch "dew gap **enters** Pipes sweating **or worse**"
+   → turn on a dehumidifier or vent fan on a smart plug; "enters Dry" → off.
+   Settle keeps it from switching on and off rapidly.
+5. Later: a wired temperature probe strapped to the cold-water pipe →
+   *Condensation margin* (surface = probe). ≤ 0 means water is forming on that
+   pipe now: exact rather than inferred.
+6. Optional confirmation: a leak sensor on the crawl-space floor under the
+   worst pipe sees the puddle directly (the house's leak sensors are all at
+   sinks and appliances today).
+7. When stitched kits exist: the sensor's two services become one *Crawl space*
+   service (offered automatically, since they are one device). The dew gap moves
+   onto it as an attribute, and the kit's picture follows the worst level of
+   temperature, humidity and dew gap (§5.5). Condensation artwork has to be
+   drawn first; until then it can wear an existing type's art.
+
+---
+
+## 11. Migrating existing watches
+
+Measured 2026-10-05 on this box: **0** hold sources, **0** numeric watch
+sources. ⚠ Count the remote Pi (read-only) before writing any conversion.
+
+If both are zero or near it: **no converter**. Such sources are flagged
+`is_dangling` with a reason and re-pointed by hand. A converter nobody runs is
+code to maintain for nothing.
+
+If not, per attribute: collect its hold and numeric sources, build one Range
+holding every boundary ("<service> (from watches)"), attach it, re-point each
+source to its band with reminders carried over, and flag what cannot be
+expressed (`outside`, conflicting `between`). Nothing is silently dropped.
+
+---
+
+## 12. Phases
+
+Each ships alone and leaves the app consistent.
+
+1. **Calculated readings: dew point and dew-point gap**, with backfill.
+   Readings, tags (unshaded) and charts only. Useful on the crawl space on day
+   one.
+2. **Reading ranges.** Tables, `unit_dict`, conversion, level map, medium
+   check, settle + dwell, shaded tags, chart rules, worst-of picture, `band`
+   event rows. Air-quality type rules move off cluster 91. Starter Ranges (§9).
+3. **Time ranges.** Timed state, edge timers, boot/late recovery, live counter.
+4. **Watches move onto bands.** Band sources, reminders, deletion of hold +
+   numeric comparisons, conversion (§11). One step, because removing hold first
+   would strand those watches.
+5. **Condensation margin and swing.**
+6. *Optional:* routine Ifs may test a band.
+
+**Next project: stitched kits** (device-systems design). A kit becomes one
+service whose attributes reference its members' readings; calculated readings
+move onto the kit (`host_cid`), and the kit wears a device type's artwork and
+level → image map. That gives the crawl space one card and a picture.
+
+---
+
+## 13. Open decisions
+
+1. **Name.** ★ *Range*.
+2. **Routine Ifs and safety interlocks.** ★ Ifs may *also* test a band (phase
+   6). Interlocks keep raw comparisons **permanently**: a safety guard must not
+   loosen because someone edited a shared Range.
+3. **CO₂ upper steps.** ★ The six-band starter with the 800/1400 conventions
+   labelled. Alternative: only the official 1000/2000/5000 lines, four bands.
+4. **How far past the line.** The tag always shows the value, the band word and
+   the shade. ★ That is enough; drop the "+440 over Good" figure. Alternative:
+   add it on the service page only.
+5. ~~House risks in the picture.~~ **Settled 2026-10-06:** every Range on the
+   host counts; images map to levels once, on the device type. Whether a
+   reading counts is decided by attaching a Range to it.
+6. **Tags on a card.** A sensor with eight readings has eight tags.
+   ★ The card shows tags at level ≥ 1 plus the headline reading, and the service
+   page shows all. Alternative: every tag, wrapping.
+7. **Dark red twice** (tag shade and the severity-3 card edge). ★ Accept; review
+   on first look.
+8. **Defaults by device type** (every new air-quality sensor wears the starter
+   Ranges automatically). ★ Not in v1; per-reading attach with bulk-add.
+9. **Starter Ranges.** ★ Seed §9 as ordinary, editable, unattached Ranges.
+10. **Swing periods.** ★ Fixed choices: 6 h / 24 h / 7 d.
+11. **Library location.** ★ Beside Curves.
+12. **Group attachment** ("every member of *Exterior doors* wears this,
+    including ones added later"). ★ Deferred: it is the same snapshot problem as
+    the parked group-source exclusions, to be solved once for both.
+13. **Order: Ranges first, stitched kits after.** ★ Ranges (phases 1–5) first,
+    so the crawl space gets its dew-gap tag and watches now; stitched kits next,
+    for the combined card and picture.
+
+---
+
+## 14. What this is NOT
+
+- **Not a notifier.** No Range or calculated reading tells anyone anything.
+- **Not severity.** Level is not `node.importance` and does not paint the card
+  edge.
+- **Not liveness.** "No report in N hours" stays with HealthMonitor.
+- **Not a replacement for `bat_low`.** That transform maps YoLink's battery %
+  onto Matter's `BatReplacementNeeded`. It is protocol translation, not a user
+  threshold.
+- **Not the thermometer-style gauge.** That direction was dropped by decision.
+
+---
+
+## 15. Sources
+
+- [Air quality index (Wikipedia), US EPA breakpoint table](https://en.wikipedia.org/wiki/Air_quality_index)
+- [EPA PM NAAQS / AQI fact sheet (2024)](https://www.epa.gov/system/files/documents/2024-02/pm-naaqs-air-quality-index-fact-sheet.pdf)
+- [IQAir: 2024 update to the US AQI](https://www.iqair.com/us/support/knowledge-base/KA-05074-US)
+- [Umweltbundesamt: TVOC levels](https://umweltbundesamt.de/sites/default/files/medien/4031/bilder/dateien/tvoc_level_20210728_en.pdf)
+- [LGL Bayern: TVOC concept](https://www.lgl.bayern.de/gesundheit/umweltbezogener_gesundheitsschutz/chemische_umweltfaktoren/beurteilung_tvoc_konzept.htm)
+- [Umweltbundesamt: CO₂ guide values (2008)](https://www.bigdata.fh-aachen.de/wp-content/uploads/2022/11/kohlendioxid_2008.pdf)
+- [Atmotube: CO₂ (ASHRAE 62.1 sets no limit; OSHA 5000 ppm)](https://atmotube.com/blog/how-much-co2-is-dangerous)
+- [WHO guidelines for indoor air quality: selected pollutants](https://www.who.int/publications/i/item/9789289002134)
