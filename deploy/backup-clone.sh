@@ -1,0 +1,471 @@
+#!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Larry Steere
+
+# ============================================================================
+# @SLUG@-backup — keep a removable disk as a bootable copy of this system
+# ============================================================================
+# Installed root-owned to /usr/local/sbin/@SLUG@-backup by deploy/_lib.sh
+# (install_backup_tools), which replaces @SLUG@ on the way. The server runs it
+# through `sudo -n` from Host.js; nothing else in the server runs as root.
+# Design: design/Backup_Design.md.
+#
+#   probe  [adopted-ptuuid]                 list removable disks and say which can be used
+#   adopt  <dev> <serial|-> <size-bytes>    ERASE the disk and make the first full copy
+#   live   <ptuuid>                         incremental copy while everything runs
+#   settle <ptuuid> --db <snapshot> <db-path> [--path P]... [--exclude NAME]...
+#                                           overwrite what a live copy can get wrong
+#   verify <ptuuid>                         read-only checks on the copy
+#
+# OUTPUT is line-based so the caller never parses rpi-clone's chatter:
+#   STAGE <name>                          a step started
+#   DISK <tab-separated fields>           probe: one per removable disk
+#   HOST <tab-separated fields>           probe: facts about this machine
+#   ADOPTED <ptuuid>                      adopt: the identity to remember
+#   CHECK <name> ok|fail <detail>         verify: one per check
+#   RESULT ok|fail <code> <message>       ALWAYS the last line
+# Anything else is rpi-clone talking, and is log material only.
+#
+# ★★ AN ADOPTED DISK IS NAMED BY ITS PARTITION-TABLE ID (PTUUID), NEVER BY
+# /dev/sdX, AND THIS SCRIPT RESOLVES IT ITSELF, AS ROOT, EVERY TIME. Device
+# names get renumbered — on a cascade of USB hubs, unplugging one device moves
+# its siblings — and a name checked by the caller and written by root is a check
+# on a different string than the one that runs. A serial number is no better: a
+# USB card reader reports ITS serial, the same for every card put in it, so a
+# serial-pinned backup would erase whatever card was in the slot that night.
+# The PTUUID is written by rpi-clone at adoption (it refuses to leave the
+# source's), so only a disk WE initialized ever matches.
+#
+# ★★ THE RUNNING SYSTEM'S DISKS ARE REFUSED HERE, whatever the caller says. A
+# destructive tool must hold that line on its own.
+#
+# ★ `live` passes rpi-clone -u, which ABORTS if the disk would need
+# re-partitioning. Only `adopt` (-U) may initialize. A scheduled run can
+# therefore never turn into an erase.
+#
+# ★ -F is passed to rpi-clone on purpose. rpi-clone compares the source's
+# df-used figure to the destination, which counts what we exclude (on the dev
+# box, 24 GB of package and tool caches out of 50), so it would refuse disks
+# that fit. The authoritative size check is _neededBytes below. Without -a, -F
+# overrides nothing else.
+# ============================================================================
+
+set -uo pipefail
+export LC_ALL=C
+
+readonly SLUG="@SLUG@"
+readonly RPI_CLONE="/usr/local/lib/$SLUG/rpi-clone"
+readonly RUN_DIR="/run/$SLUG-backup"
+readonly LOCK_FILE="$RUN_DIR/lock"
+readonly MNT="$RUN_DIR/mnt"
+readonly HEADROOM_MIN=$((4 * 1024 * 1024 * 1024))
+
+# Caches the system rebuilds by itself. Fixed here, not a setting: whether a
+# path is safe to lose is knowledge about the software, not a house choice.
+# rsync patterns, anchored at /. Contents only — the directories stay, because
+# apt expects archives/partial to exist.
+readonly EXCLUDES=(
+    '/var/cache/apt/archives/*.deb'
+    '/home/*/.cache/*'
+    '/home/*/.npm/*'
+    '/root/.cache/*'
+    '/root/.npm/*'
+)
+
+# ----------------------------------------------------------------------------
+# Output
+# ----------------------------------------------------------------------------
+stage()  { echo "STAGE $1"; }
+result() { echo "RESULT $1 $2 ${3:-}"; }
+die()    { result fail "$1" "$2"; exit 1; }
+
+# ----------------------------------------------------------------------------
+# Facts about this machine
+# ----------------------------------------------------------------------------
+_isPi() {
+    [ -f /boot/firmware/config.txt ] && grep -qa '^Raspberry Pi' /proc/device-tree/model 2>/dev/null
+}
+
+# The whole disk a mounted path lives on, e.g. / → /dev/nvme0n1.
+_diskOf() {
+    local src
+    src=$(findmnt -no SOURCE "$1" 2>/dev/null) || return 1
+    echo "/dev/$(lsblk -no PKNAME "$src" | head -n1)"
+}
+
+# Partition number of the device mounted at a path (2 for / on a stock Pi).
+_partNumOf() {
+    local src
+    src=$(findmnt -no SOURCE "$1") || return 1
+    cat "/sys/class/block/$(basename "$src")/partition"
+}
+
+# Every disk the running system needs: root, boot, and any swap partition.
+_systemDisks() {
+    _diskOf /
+    _diskOf /boot/firmware
+    awk 'NR > 1 && $2 == "partition" { print $1 }' /proc/swaps | while read -r part; do
+        echo "/dev/$(lsblk -no PKNAME "$part" | head -n1)"
+    done
+}
+
+# ⚠ Never `_systemDisks | grep -q`: grep -q exits at the first match, the
+# producer takes SIGPIPE, and under pipefail the pipeline FAILS — so the check
+# that keeps us off the running disk answered "not a system disk" by timing.
+_isSystemDisk() {
+    local disks
+    disks=$(_systemDisks)
+    grep -qxF -- "$1" <<< "$disks"
+}
+
+# SD slot, USB, or flagged removable. The Pi's own SD slot reports RM=0, which
+# is why the name and transport are checked too. eMMC boot areas are not disks.
+_isRemovable() {
+    local dev=$1 name
+    name=$(basename "$dev")
+    case "$name" in *boot[0-9]|*rpmb) return 1 ;; esac
+    [ "$(_field "$dev" RM)" = "1" ] && return 0
+    case "$(_field "$dev" TRAN)" in usb|mmc) return 0 ;; esac
+    case "$name" in mmcblk*) return 0 ;; esac
+    return 1
+}
+
+# One lsblk field for one whole disk, trimmed. One field per call, so a model
+# string from device firmware is never split, evaluated or mis-parsed.
+_field() {
+    lsblk -dnbo "$2" "$1" 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+}
+
+# A desktop automount (udisks, under /media or /run/media) happens to every
+# card the moment it is inserted, so refusing those would refuse every backup on
+# a Pi with a desktop. They are released before writing. Anything mounted
+# anywhere else was mounted on purpose (fstab, by hand) and is refused.
+_isAutomount() {
+    case "$1" in /media/*|/run/media/*) return 0 ;; esac
+    return 1
+}
+
+# Any partition of this disk mounted somewhere that is not a desktop automount?
+_isMounted() {
+    local m
+    while IFS= read -r m; do
+        [ -n "$m" ] || continue
+        _isAutomount "$m" || return 0
+    done < <(lsblk -nro MOUNTPOINTS "$1" 2>/dev/null)
+    return 1
+}
+
+_releaseAutomounts() {
+    local part m
+    for part in $(lsblk -lnpo NAME "$1" | tail -n +2); do
+        while IFS= read -r m; do
+            [ -n "$m" ] && _isAutomount "$m" || continue
+            umount "$m" || die mounted "Could not release $m."
+        done < <(lsblk -nro MOUNTPOINTS "$part" 2>/dev/null)
+    done
+}
+
+# The partition of a disk with a given number (sysfs, so nvme0n1p2 and sda2 are
+# found the same way).
+_partDev() {
+    local disk=$1 num=$2 part
+    for part in $(lsblk -lnpo NAME "$disk" | tail -n +2); do
+        if [ "$(cat "/sys/class/block/$(basename "$part")/partition" 2>/dev/null)" = "$num" ]; then
+            echo "$part"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Bytes a copy needs: what / and /boot/firmware use, less the excluded caches,
+# plus room to keep growing (logs, telemetry) — the larger of 25% or 4 GiB.
+_neededBytes() {
+    local used boot cache=0 dir n headroom
+    used=$(df -B1 --output=used / | tail -n1 | tr -d ' ')
+    boot=$(df -B1 --output=used /boot/firmware | tail -n1 | tr -d ' ')
+    shopt -s nullglob
+    for dir in /var/cache/apt/archives /home/*/.cache /home/*/.npm /root/.cache /root/.npm; do
+        n=$(du -sxb "$dir" 2>/dev/null | cut -f1)
+        cache=$((cache + ${n:-0}))
+    done
+    shopt -u nullglob
+    used=$((used - cache + boot))
+    headroom=$((used / 4))
+    [ "$headroom" -lt "$HEADROOM_MIN" ] && headroom=$HEADROOM_MIN
+    echo $((used + headroom))
+}
+
+# The adopted disk, found by its partition-table id. Exactly one, or stop.
+# Sets DEV rather than printing: called as $(...), a die() inside would have its
+# RESULT line captured into the variable instead of reaching the caller.
+DEV=""
+_resolve() {
+    local want=$1 found=() dev
+    [ -n "$want" ] || die usage "No disk identity given."
+    for dev in $(lsblk -dnpo NAME); do
+        [ "$(_field "$dev" PTUUID)" = "$want" ] && found+=("$dev")
+    done
+    [ "${#found[@]}" -eq 0 ] && die not_attached "The backup disk ($want) is not attached."
+    [ "${#found[@]}" -gt 1 ] && die ambiguous "More than one disk carries the id $want; refusing to choose."
+    DEV=${found[0]}
+}
+
+# Everything a disk must be before anything is written to it.
+_requireWritable() {
+    local dev=$1
+    _isSystemDisk "$dev" && die running_disk "$dev is the disk this system is running from."
+    _isRemovable  "$dev" || die not_removable "$dev is not a removable disk."
+    _isMounted    "$dev" && die mounted "$dev is mounted; refusing to write to it."
+    _releaseAutomounts "$dev"
+    return 0
+}
+
+_requireFits() {
+    local dev=$1 size need
+    size=$(_field "$dev" SIZE)
+    need=$(_neededBytes)
+    [ "$size" -ge "$need" ] || die too_small "$dev holds $size bytes; a copy needs $need."
+}
+
+_requireTools() {
+    _isPi             || die not_pi "Bootable backups need a Raspberry Pi."
+    [ -x "$RPI_CLONE" ] || die no_rpi_clone "$RPI_CLONE is not installed."
+}
+
+_excludeFile() {
+    local file="$RUN_DIR/excludes"
+    printf '%s\n' "${EXCLUDES[@]}" > "$file"
+    echo "$file"
+}
+
+_unmountAll() {
+    local m
+    for m in "$MNT/boot" "$MNT/root"; do
+        mountpoint -q "$m" && umount "$m"
+    done
+    return 0
+}
+
+# ----------------------------------------------------------------------------
+# Phases
+# ----------------------------------------------------------------------------
+phaseProbe() {
+    local adopted=${1:-} dev verdict size need model
+    need=$(_neededBytes)
+    if _isPi; then
+        printf 'HOST\tpi\t%s\t%s\n' "$need" "$([ -x "$RPI_CLONE" ] && echo ready || echo missing)"
+    else
+        printf 'HOST\tother\t%s\tmissing\n' "$need"
+    fi
+    for dev in $(lsblk -dnpo NAME); do
+        [ "$(_field "$dev" TYPE)" = "disk" ] || continue
+        if _isSystemDisk "$dev"; then
+            verdict=running
+        elif ! _isRemovable "$dev"; then
+            continue
+        elif _isMounted "$dev"; then
+            verdict=mounted
+        elif [ -n "$adopted" ] && [ "$(_field "$dev" PTUUID)" = "$adopted" ]; then
+            verdict=adopted
+        else
+            size=$(_field "$dev" SIZE)
+            if [ "$size" -ge "$need" ]; then verdict=eligible; else verdict=too_small; fi
+        fi
+        # Removable system disk only: a fixed one was never a candidate.
+        [ "$verdict" = running ] && ! _isRemovable "$dev" && continue
+        # An SD card has no MODEL; its CID name (e.g. SM128) is what it has.
+        model=$(_field "$dev" MODEL)
+        [ -n "$model" ] || model=$(cat "/sys/block/$(basename "$dev")/device/name" 2>/dev/null)
+        printf 'DISK\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$dev" \
+            "$(_field "$dev" SIZE)" "$(_field "$dev" TRAN)" "$(_field "$dev" SERIAL)" \
+            "$(_field "$dev" PTUUID)" "$model" "$verdict"
+    done
+    result ok probed
+}
+
+phaseAdopt() {
+    local dev=${1:-} serial=${2:-} size=${3:-} ptuuid
+    [ -n "$dev" ] && [ -n "$serial" ] && [ -n "$size" ] || die usage "adopt <dev> <serial|-> <size-bytes>"
+    [ -b "$dev" ] && [ "$(_field "$dev" TYPE)" = "disk" ] || die not_found "$dev is not a disk."
+    _requireTools
+    # The disk the person chose, not whatever took its name since: serial AND
+    # size must still match what the probe showed them.
+    # "-" stands for a disk that reports no serial.
+    [ "$serial" = - ] && serial=""
+    [ "$(_field "$dev" SERIAL)" = "$serial" ] \
+        || die identity_mismatch "$dev is no longer the disk that was chosen."
+    [ "$(_field "$dev" SIZE)" = "$size" ] \
+        || die identity_mismatch "$dev is no longer the disk that was chosen."
+    _requireWritable "$dev"
+    _requireFits "$dev"
+
+    stage copying
+    "$RPI_CLONE" "$(basename "$dev")" -f -U -F --exclude-from="$(_excludeFile)" \
+        || die clone_failed "rpi-clone could not initialize $dev."
+    partprobe "$dev" 2>/dev/null; udevadm settle 2>/dev/null
+
+    ptuuid=$(_field "$dev" PTUUID)
+    [ -n "$ptuuid" ] || die clone_failed "$dev has no partition-table id after the copy."
+    [ "$ptuuid" != "$(_field "$(_diskOf /)" PTUUID)" ] \
+        || die clone_failed "$dev kept the running system's partition-table id."
+    echo "ADOPTED $ptuuid"
+    result ok adopted
+}
+
+phaseLive() {
+    local dev
+    _requireTools
+    _resolve "${1:-}"; dev=$DEV
+    _requireWritable "$dev"
+    _requireFits "$dev"
+
+    stage copying
+    "$RPI_CLONE" "$(basename "$dev")" -u -F --exclude-from="$(_excludeFile)" \
+        || die clone_failed "rpi-clone did not finish the copy to $dev."
+    result ok copied
+}
+
+# The caller (the server, not root) may only settle files it OWNS: it hands us
+# paths, and root copying arbitrary paths onto a bootable disk would let the
+# service account write, say, the copy's sudoers. Owning the file means it could
+# already write it, so this grants nothing new. Symlinks are resolved first and
+# the TARGET's owner is what counts.
+_requireOwned() {
+    local real
+    real=$(realpath -e -- "$1" 2>/dev/null) || die not_found "$1 does not exist."
+    [ "$real" = "$1" ] || die not_owned "$1 is not a plain path (resolves to $real)."
+    if [ -n "${SUDO_UID:-}" ] && [ "$(stat -c %u -- "$real")" != "$SUDO_UID" ]; then
+        die not_owned "$1 does not belong to the calling account."
+    fi
+}
+
+phaseSettle() {
+    local ptuuid=${1:-} dev snapshot="" db_path="" paths=() names=() p n root_part left
+    shift || true
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --db)      snapshot=${2:-}; db_path=${3:-}; shift 3 || die usage "--db <snapshot> <db-path>" ;;
+            --path)    paths+=("${2:-}"); shift 2 || die usage "--path <path>" ;;
+            --exclude) names+=("${2:-}"); shift 2 || die usage "--exclude <name>" ;;
+            *)         die usage "Unknown settle argument: $1" ;;
+        esac
+    done
+    [ -n "$snapshot" ] && [ -n "$db_path" ] || die usage "settle needs --db <snapshot> <db-path>"
+    for n in "${names[@]}"; do
+        case "$n" in */*|''|.|..) die usage "An exclude is a file name, not a path: $n" ;; esac
+    done
+
+    # Arguments first: a refusal must not have touched the disk.
+    _requireOwned "$snapshot"
+    _requireOwned "$db_path"
+    for p in "${paths[@]}"; do _requireOwned "$p"; done
+    _requireTools
+    _resolve "$ptuuid"; dev=$DEV
+    _requireWritable "$dev"
+
+    root_part=$(_partDev "$dev" "$(_partNumOf /)") || die clone_failed "$dev has no root partition."
+    mkdir -p "$MNT/root"
+    trap _unmountAll EXIT
+    mount "$root_part" "$MNT/root" || die mount_failed "Could not mount $root_part."
+
+    stage settling
+    local rsync_ex=()
+    for n in "${names[@]}"; do rsync_ex+=(--exclude="$n"); done
+    for p in "${paths[@]}"; do
+        mkdir -p "$MNT/root$(dirname "$p")"
+        if [ -d "$p" ]; then
+            rsync -aHAX --delete "${rsync_ex[@]}" "$p/" "$MNT/root$p/" || die copy_failed "Could not copy $p."
+        else
+            rsync -aHAX "$p" "$MNT/root$p" || die copy_failed "Could not copy $p."
+        fi
+        if [ -d "$MNT/root$p" ]; then
+            for n in "${names[@]}"; do find "$MNT/root$p" -name "$n" -delete; done
+            for n in "${names[@]}"; do
+                left=$(find "$MNT/root$p" -name "$n" | head -n1)
+                [ -z "$left" ] || die copy_failed "$left is still on the copy."
+            done
+        fi
+    done
+
+    # The snapshot replaces the live-copied database, keeping the original's
+    # owner and mode. Its -wal/-shm on the copy belonged to the live file and
+    # would be replayed over the snapshot, so they go.
+    mkdir -p "$MNT/root$(dirname "$db_path")"
+    install -o "$(stat -c %u "$db_path")" -g "$(stat -c %g "$db_path")" -m "$(stat -c %a "$db_path")" \
+        "$snapshot" "$MNT/root$db_path.settle" || die copy_failed "Could not copy the database."
+    mv -f "$MNT/root$db_path.settle" "$MNT/root$db_path"
+    rm -f "$MNT/root$db_path-wal" "$MNT/root$db_path-shm"
+    sync
+    cmp -s "$snapshot" "$MNT/root$db_path" || die copy_failed "The database on the copy does not match the snapshot."
+
+    result ok settled
+}
+
+phaseVerify() {
+    local dev boot_part root_part failed=0 cmd_root ref refs ours used avail headroom
+    _requireTools
+    _resolve "${1:-}"; dev=$DEV
+    _requireWritable "$dev"
+    boot_part=$(_partDev "$dev" "$(_partNumOf /boot/firmware)") || die verify_failed "$dev has no boot partition."
+    root_part=$(_partDev "$dev" "$(_partNumOf /)")             || die verify_failed "$dev has no root partition."
+
+    check() { echo "CHECK $1 $2 $3"; [ "$2" = ok ] || failed=1; }
+
+    stage checking
+    # On failure, quote fsck's own first finding rather than a generic phrase:
+    # "Dirty bit is set" (a card pulled while mounted) and real corruption are
+    # different news.
+    local out
+    if out=$(fsck.vfat -n "$boot_part" 2>&1); then check fsck_boot ok "$boot_part"
+    else check fsck_boot fail "$boot_part: $(sed -n '2p' <<< "$out")"; fi
+    if out=$(e2fsck -fn "$root_part" 2>&1); then check fsck_root ok "$root_part"
+    else check fsck_root fail "$root_part: $(grep -v '^e2fsck\|^Pass ' <<< "$out" | head -n1)"; fi
+
+    mkdir -p "$MNT/boot" "$MNT/root"
+    trap _unmountAll EXIT
+    mount -o ro "$boot_part" "$MNT/boot" || die mount_failed "Could not mount $boot_part."
+    mount -o ro "$root_part" "$MNT/root" || die mount_failed "Could not mount $root_part."
+
+    # What makes the copy BOOT: it must name its own partitions, not ours.
+    ours=$(lsblk -nro PARTUUID "$dev" | grep .)
+    cmd_root=$(grep -o 'root=PARTUUID=[^ ]*' "$MNT/boot/cmdline.txt" 2>/dev/null | cut -d= -f3)
+    if [ "$cmd_root" = "$(lsblk -no PARTUUID "$root_part")" ]; then check cmdline ok "root=PARTUUID=$cmd_root"
+    else check cmdline fail "cmdline.txt names root=PARTUUID=${cmd_root:-none}, not this disk's root"; fi
+    refs=$(grep -o '^PARTUUID=[^[:space:]]*' "$MNT/root/etc/fstab" 2>/dev/null | cut -d= -f2)
+    ref=$(for r in $refs; do grep -qxF -- "$r" <<< "$ours" || echo "$r"; done | head -n1)
+    if [ -n "$refs" ] && [ -z "$ref" ]; then check fstab ok "every PARTUUID is on this disk"
+    else check fstab fail "fstab names PARTUUID=${ref:-none} that is not on this disk"; fi
+
+    used=$(df -B1 --output=used "$MNT/root" | tail -n1 | tr -d ' ')
+    avail=$(df -B1 --output=avail "$MNT/root" | tail -n1 | tr -d ' ')
+    headroom=$((used / 4)); [ "$headroom" -lt "$HEADROOM_MIN" ] && headroom=$HEADROOM_MIN
+    if [ "$avail" -ge "$headroom" ]; then check space ok "$avail bytes free"
+    else check space fail "$avail bytes free; wants $headroom"; fi
+
+    [ "$failed" -eq 0 ] || die verify_failed "The copy failed a check."
+    result ok verified
+}
+
+# ----------------------------------------------------------------------------
+# Main
+# ----------------------------------------------------------------------------
+[ "$(id -u)" -eq 0 ] || die not_root "Run as root (the server uses sudo -n)."
+
+mkdir -p "$RUN_DIR"
+chmod 700 "$RUN_DIR"
+# One run at a time, across phases and callers. A second caller is told, not
+# queued: the server's own single-flight decides what to do about it.
+exec 9>"$LOCK_FILE"
+flock -n 9 || die busy "A backup is already running."
+
+phase=${1:-}
+shift || true
+case "$phase" in
+    probe)  phaseProbe  "$@" ;;
+    adopt)  phaseAdopt  "$@" ;;
+    live)   phaseLive   "$@" ;;
+    settle) phaseSettle "$@" ;;
+    verify) phaseVerify "$@" ;;
+    *)      die usage "Usage: $SLUG-backup probe|adopt|live|settle|verify ..." ;;
+esac

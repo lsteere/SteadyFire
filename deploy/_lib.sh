@@ -209,7 +209,9 @@ install_sudoers() {
 #   Matter.readThreadDataset()  — Matter -> Thread -> Fetch from Border Router
 #   Host.reboot()               — Server Config -> Reboot
 #   Host.shutdown()             — Server Config -> Shut Down
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/sbin/ot-ctl dataset active -x, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff
+#   $SLUG-backup                — bootable backups (any arguments; the script
+#                                 validates its own, see deploy/backup-clone.sh)
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/sbin/ot-ctl dataset active -x, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/local/sbin/$SLUG-backup
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -221,7 +223,69 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (restart matterjs-server, read Thread dataset, reboot, poweroff)."
+    say "Installed $dest (restart matterjs-server, read Thread dataset, reboot, poweroff, backup)."
+}
+
+# ----------------------------------------------------------------------------
+# install_backup_tools <release-dir> — the bootable-backup script, and on a
+# Raspberry Pi the rpi-clone it drives. design/Backup_Design.md.
+#
+# ★★ BOTH LAND ROOT-OWNED IN ROOT-OWNED DIRECTORIES. The sudoers rule lets the
+# service account run $SLUG-backup as root with any arguments, so whoever can
+# edit that file, or anything it executes, IS root. The release directory is
+# owned by the service account, which is why neither is run from there.
+#
+# rpi-clone is pinned by COMMIT and CHECKSUM and kept in /usr/local/lib/$SLUG,
+# a private copy: a user's own /usr/local/sbin/rpi-clone is theirs and is never
+# touched. It is fetched from upstream on this machine, not redistributed (see
+# THIRD_PARTY_LICENSES.md). Its version string says 2.0.27 in both the abandoned
+# original and the maintained fork, so only the checksum identifies it.
+#
+# Never fatal: without these, backups report themselves unavailable and the
+# rest of the install is unaffected.
+# ----------------------------------------------------------------------------
+RPI_CLONE_REPO="geerlingguy/rpi-clone"
+RPI_CLONE_COMMIT="0b57706cf1aa096652240fb5c7e04d57eb2845ae"
+RPI_CLONE_SHA256="5594dca9129c95154c1f2e28c496feb7f4e49e5a5c356534b1341871970e74ca"
+
+install_backup_tools() {
+    local release_dir="$1"
+    local src="$release_dir/deploy/backup-clone.sh"
+    local dest=/usr/local/sbin/$SLUG-backup
+    local lib=/usr/local/lib/$SLUG
+    local tmp
+
+    [ "$(id -u)" -eq 0 ] || { say "Not root — skipping backup tools."; return 0; }
+    [ -f "$src" ]        || { say "WARNING: $src missing — backups will be unavailable."; return 0; }
+
+    tmp=$(mktemp)
+    sed "s|@SLUG@|$SLUG|g" "$src" > "$tmp"
+    install -m 0755 -o root -g root "$tmp" "$dest"
+    rm -f "$tmp"
+    say "Installed $dest."
+
+    # Only a Pi can boot the copy, so only a Pi gets rpi-clone.
+    [ -f /boot/firmware/config.txt ] || return 0
+
+    if [ -f "$lib/rpi-clone" ] && \
+       [ "$(sha256sum "$lib/rpi-clone" | cut -d' ' -f1)" = "$RPI_CLONE_SHA256" ]; then
+        return 0
+    fi
+    tmp=$(mktemp)
+    if ! curl -fsSL "https://raw.githubusercontent.com/$RPI_CLONE_REPO/$RPI_CLONE_COMMIT/rpi-clone" -o "$tmp"; then
+        rm -f "$tmp"
+        say "WARNING: could not download rpi-clone — backups will be unavailable until the next update."
+        return 0
+    fi
+    if [ "$(sha256sum "$tmp" | cut -d' ' -f1)" != "$RPI_CLONE_SHA256" ]; then
+        rm -f "$tmp"
+        say "WARNING: downloaded rpi-clone does not match its pinned checksum — NOT installed."
+        return 0
+    fi
+    install -d -m 0755 -o root -g root "$lib"
+    install -m 0755 -o root -g root "$tmp" "$lib/rpi-clone"
+    rm -f "$tmp"
+    say "Installed rpi-clone ($RPI_CLONE_REPO@${RPI_CLONE_COMMIT:0:7}) to $lib."
 }
 
 # ----------------------------------------------------------------------------

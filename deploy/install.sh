@@ -263,6 +263,7 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     systemctl daemon-reload
 
     install_sudoers "$SERVICE_USER"
+    install_backup_tools "$RELEASE_DIR"
 
     # BLE commissioning needs raw HCI access from a non-root process. Skipped
     # with --no-matter: nothing consumes BLE, so there is no capability to grant.

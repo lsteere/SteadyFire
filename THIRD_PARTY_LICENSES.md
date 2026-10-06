@@ -68,6 +68,16 @@ npm dependencies are resolved by its own lockfile. SteadyFire talks to it over a
 local WebSocket as a separate program under its own systemd service — no
 linking, no combined work.
 
+## rpi-clone (bootable backups) — BSD-3-Clause, not distributed
+
+Bootable backups are copied by [rpi-clone](https://github.com/geerlingguy/rpi-clone)
+(the maintained fork of Bill Wilson's original), which is **BSD-3-Clause**.
+
+**This project does not redistribute it.** On a Raspberry Pi, `deploy/install.sh`
+and `deploy/update.sh` download it from upstream at a pinned commit, check it
+against a pinned checksum, and keep it in `/usr/local/lib/steadyfire/`. SteadyFire
+runs it as a separate program — no linking, no combined work.
+
 ## React, React DOM & Scheduler
 
 The UI is built with [React](https://react.dev) (`react`, `react-dom`, and

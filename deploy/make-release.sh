@@ -77,7 +77,7 @@ rm -rf "$STAGE/package.json" "$STAGE/package-lock.json"
 # --- Manifest check: refuse to ship a broken artifact ------------------------
 for f in server/Server.js server/package.json \
          shared/Shared.js client/dist/index.html config.example.json \
-         deploy/install.sh deploy/update.sh deploy/_lib.sh deploy/Preflight.js deploy/SchemaCheck.js \
+         deploy/install.sh deploy/update.sh deploy/_lib.sh deploy/Preflight.js deploy/SchemaCheck.js deploy/backup-clone.sh \
          deploy/systemd/$SLUG-server.service.template; do
     [ -e "$STAGE/$f" ] || fail "Manifest check failed: $f missing from release."
 done

@@ -101,3 +101,84 @@ from-address, and the account password (stored in `.env` for you), then use
 (logged warning) and everything else still works.
 
 *Config-file equivalent:* `email.*` in `config.json`, `EMAIL_PASSWORD` in `.env`.
+
+---
+
+## Bootable backups to a removable disk
+
+On a Raspberry Pi, the server can keep an SD card, USB stick or USB SSD as a
+**complete, bootable copy of the whole system**: the database, the Matter
+fabric, the Thread settings, the configuration, the certificates, everything.
+If the main disk dies, the Pi boots the copy and the house carries on as it was
+at the last backup. No re-pairing devices, no rebuilding routines.
+
+**What you need:**
+
+- A Raspberry Pi with the standard Raspberry Pi OS disk layout. On other
+  machines the feature says it is unavailable and why.
+- A removable disk that is **not** the one the Pi is running from, with room
+  for what the system uses plus a margin (25%, at least 4GB). Server Config
+  tells you how much that is. It does not have to be as large as the main
+  disk: package and tool caches the system can download again are left out.
+- The default SQLite database. Installs on PostgreSQL cannot take a consistent
+  bootable copy, and the feature says so.
+
+**Turning it on:** **Server Config → Features → Backup**. A **Backup** card
+then appears on Server Config, listing the removable disks it can see. A disk
+that can't be used says why (too small, the running disk, mounted somewhere).
+
+**Choosing a disk erases it.** **Use for backups** asks you to type a
+confirmation word, then copies the whole system onto the disk. The first copy
+takes a while, because it copies everything. After that,
+backups run on the schedule you set on the card (default **3:00 AM daily**) and
+copy only what changed, usually a few minutes. **Back up now** runs one
+immediately; it's worth doing before you pair a new device.
+
+The server only ever writes to the disk you chose. It recognizes that disk by
+an ID written onto it when it was adopted, so a different card put in the same
+slot or reader is never written to without you choosing it. The disk can stay
+plugged in all the time. Desktop auto-mounting is handled.
+
+**While a backup runs** the house keeps working. Matter devices pause for a few
+seconds near the end while their pairing data is copied in a consistent state;
+YoLink devices are not affected.
+
+**Is it working?** The **System Monitor** has a *Backup* pip:
+
+- **grey**: backups are switched off, or no disk has been chosen;
+- **up**: the last good backup is less than 3 days old;
+- **amber (degraded)**: last night's run failed, the disk isn't plugged in, or
+  it is nearly full, but a recent good copy still exists;
+- **red (down)**: no good backup for 3 days, or two scheduled runs in a row
+  failed. This sends a notification, and another when backups recover.
+
+Tapping the pip opens the Backup card, which shows when the last backup ran,
+how long it took, and the result of the checks it runs on the copy. Those checks
+confirm the copy's file systems are clean and that it is wired to boot from
+itself, but they can't prove it boots. **Test that once:** shut the Pi down,
+remove the main disk, power it on, check your devices respond, then put the
+main disk back.
+
+**Restoring.** Boot from the backup disk. A Pi 5 with the default boot order
+tries NVMe, then the SD card, then USB, so a dead NVMe falls through to the
+backup on its own. Running from the copy, the app shows a banner saying so, with
+the date of the copy; anything changed after that date is not on it. Once new
+hardware is in place, **Make this the main system** lets you choose a new
+backup disk.
+
+> **Never run the copy and the original at the same time** (for example by
+> putting the card in a second Pi). Both would control the same devices with
+> the same identity, and every routine would run twice.
+
+> **The backup disk holds everything needed to control your house**: Wi-Fi
+> and account passwords, the Matter fabric keys, the certificates. It is not
+> encrypted, because an encrypted disk can't boot unattended. Store it like a
+> house key.
+
+Turning the feature switch off stops backups. Your chosen disk and schedule are
+remembered, so turning it back on resumes where it left off.
+
+*Config-file equivalent:* `features.backup`, and `backup.target` /
+`backup.time_spec` in `config.json`. The copying is done by
+[rpi-clone](https://github.com/geerlingguy/rpi-clone), which the installer
+downloads at a pinned, checksummed version.
