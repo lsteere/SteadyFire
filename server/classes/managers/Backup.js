@@ -24,6 +24,16 @@
 // ★ ONE RUN AT A TIME. The root script also refuses a second caller (flock),
 // but asking twice is answered here, before anything is spawned.
 //
+// SCHEDULE: config.backup.time_spec (BACKUP_TIME_SPEC_DEFAULT when absent),
+// armed on the Timer with ScheduleDoEngine.nextMomentEdge — the same rule a Do
+// source uses, so holidays, weekdays and sun anchors mean the same thing here.
+// Re-armed after every edge, on save, and when Config moves the location or the
+// holiday sets. Nothing about the next run is stored; a missed edge is skipped.
+//
+// HEALTH: health() is the `backup` subsystem's probe, asked every health
+// check, so it runs NOTHING — it reads the cached recent runs and tests that the
+// disk's partitions exist under /dev/disk/by-partuuid.
+//
 // What this class does NOT decide: which disk is safe to write, whether it is
 // big enough, which files may be copied as root. Those are the root script's,
 // re-checked on every call, because a check made here and acted on there is a
@@ -32,13 +42,22 @@
 
 import os                  from 'os';
 import path                from 'path';
-import { promises as fsp } from 'fs';
+import fs, { promises as fsp } from 'fs';
 import { log }             from '../../../shared/Utils.js';
-import { LOG_EVENT, ORIGIN, featureOn } from '../../../shared/Shared.js';
+import { LOG_EVENT, ORIGIN, featureOn, BACKUP_TIME_SPEC_DEFAULT, BACKUP_OVERDUE_DAYS_DEFAULT } from '../../../shared/Shared.js';
+import { parseSpec }       from '../../../shared/TimeSpec.js';
 import { SLUG }            from '../../../shared/Brand.js';
 
-// How many past runs the Backup card lists.
+// How many past runs the Backup card lists, and health() reads.
 const _HISTORY_LIMIT = 10;
+
+// The Timer countdown key for the next scheduled run.
+const _TIMER_KEY = 'backup.schedule';
+
+// A failure that is not the backup's fault and is reported on its own: the disk
+// was simply not plugged in. It reads degraded and lets the overdue clock speak,
+// rather than counting toward "two scheduled runs in a row failed".
+const _NOT_ATTACHED = 'not_attached';
 
 export class Backup {
     constructor(app) {
@@ -49,6 +68,118 @@ export class Backup {
         this._kind       = null;   // 'adopt' | 'run'
         this._stage      = null;   // the script's STAGE: copying | settling | checking
         this._started_at = null;
+
+        // Newest first, as _history() returns them. Kept current by _record so
+        // health() never has to read the database.
+        this._Recent_  = [];
+        this._last_good_at = null;
+        this._next_at  = null;
+    }
+
+    /** Load the recent runs, then arm the schedule. Called once at boot. */
+    async start() {
+        try {
+            this._Recent_      = await this._history();
+            this._last_good_at = (this._Recent_.find(Row => Row.ok) ?? await this._lastGood())?.at ?? null;
+        } catch (err) {
+            log(this.App, 'ERROR', 'Backup', 'Could not read past backups', err);
+        }
+        this.rearm();
+    }
+
+    stop() {
+        this.App.Timer?.cancelCountdown(_TIMER_KEY);
+    }
+
+    /** The schedule in force: the saved one, or the default. */
+    get time_spec() {
+        return parseSpec(this.App.config?.backup?.time_spec) ?? BACKUP_TIME_SPEC_DEFAULT;
+    }
+
+    /**
+     * Arm the next scheduled run, or nothing when backups are off or there is
+     * no disk. Safe to call any time: arming over the same key replaces it.
+     */
+    rearm() {
+        this.App.Timer?.cancelCountdown(_TIMER_KEY);
+        this._next_at = null;
+        if (!this.enabled || !this.target) return;
+
+        const next = this.App.ScheduleDoEngine?.nextMomentEdge(this.time_spec, new Date());
+        if (!next) {
+            log(this.App, 'WARN', 'Backup', 'The backup schedule has no upcoming time — not armed');
+            return;
+        }
+        this._next_at = this.App.Timer.startCountdown(_TIMER_KEY, next.at, () => this._scheduled());
+        log(this.App, 'INFO', 'Backup', `Next backup at ${this._next_at}`);
+    }
+
+    // Armed first, so neither a failed run nor one that never finishes can
+    // silence the schedule.
+    _scheduled() {
+        this.rearm();
+        if (this._running) {
+            log(this.App, 'WARN', 'Backup', 'Scheduled backup skipped — one is already running');
+            return;
+        }
+        try {
+            this._requireStartable();
+        } catch (err) {
+            log(this.App, 'INFO', 'Backup', `Scheduled backup skipped — ${err.message}`);
+            return;
+        }
+        if (this.target) this._start('run', null);
+    }
+
+    // ========================================================================
+    // HEALTH — the `backup` subsystem
+    // ========================================================================
+
+    /**
+     * { reachable, gaps } for HealthMonitor: reachable null = not configured,
+     * false = down, true = up (degraded when gaps are present). gaps are codes,
+     * shown as monitor.gap_<code>, first one first.
+     *
+     *   down      backup_overdue  — no good backup in config.backup.overdue_days
+     *             backup_failing  — the last two SCHEDULED runs both failed
+     *   degraded  backup_low_space, backup_last_failed, backup_disk_missing
+     */
+    health() {
+        if (!this.enabled || !this.target || !this.App.Database?.can_snapshot) {
+            return { reachable: null, gaps: [] };
+        }
+
+        const overdue_days = Number(this.App.config?.backup?.overdue_days) || BACKUP_OVERDUE_DAYS_DEFAULT;
+        const age_ms = this._last_good_at ? Date.now() - Date.parse(this._last_good_at) : Infinity;
+        const Scheduled_ = this._Recent_.filter(Row => !Row.by_hand && Row.code !== _NOT_ATTACHED);
+
+        if (!this._running && age_ms > overdue_days * 86_400_000) {
+            return { reachable: false, gaps: ['backup_overdue'] };
+        }
+        if (Scheduled_.length >= 2 && !Scheduled_[0].ok && !Scheduled_[1].ok) {
+            return { reachable: false, gaps: ['backup_failing'] };
+        }
+
+        const gaps = [];
+        const Last_ = this._Recent_[0];
+        if (Last_ && !Last_.ok && Last_.code !== _NOT_ATTACHED) {
+            const low = (Last_.checks ?? []).some(Check => Check.name === 'space' && !Check.ok);
+            gaps.push(low ? 'backup_low_space' : 'backup_last_failed');
+        }
+        if (!this._diskPresent()) gaps.push('backup_disk_missing');
+        return { reachable: true, gaps };
+    }
+
+    // The adopted disk's partitions are named <ptuuid>-NN under by-partuuid on
+    // an MBR disk, which is what rpi-clone writes. A directory listing: no
+    // privilege, no process.
+    _diskPresent() {
+        try {
+            const prefix = `${this.target.ptuuid}-`;
+            return fs.readdirSync('/dev/disk/by-partuuid').some(name => name.startsWith(prefix));
+        } catch {
+            return false;
+        }
     }
 
     // ========================================================================
@@ -77,6 +208,8 @@ export class Backup {
             enabled:      this.enabled,
             db_supported: !!this.App.Database?.can_snapshot,
             target:       this.target,
+            time_spec:    this.time_spec,
+            next_at:      this._next_at,
             running:      !!this._running,
             kind:         this._kind,
             stage:        this._stage,
@@ -125,6 +258,7 @@ export class Backup {
     async forget() {
         this._requireIdle();
         await this.App.Config.write({ backup: { target: null } });
+        this.rearm();
         return { success: true };
     }
 
@@ -182,6 +316,7 @@ export class Backup {
                 label: Adopt_.label || Adopt_.dev,
                 size:  Number(Adopt_.size),
             } } });
+            this.rearm();
         } else {
             const Report_ = await Host.backup('live', [ptuuid], onStage);
             if (!Report_.ok) return this._failed(Report_);
@@ -242,6 +377,19 @@ export class Backup {
     // ========================================================================
 
     _record(Outcome_, actor) {
+        // The cache health() reads, updated now: the row itself is written
+        // later (EventLog.record defers), and the next health check must not
+        // see the run as not having happened.
+        const Row = Backup._row({
+            timestamp:    new Date().toISOString(),
+            new_value:    Outcome_.ok ? 'ok' : 'failed',
+            initiated_by: actor ? ORIGIN.UI : ORIGIN.TIMER,
+            metadata:     JSON.stringify({ kind: Outcome_.kind, code: Outcome_.ok ? null : Outcome_.code,
+                                           checks: Outcome_.checks ?? [] }),
+        });
+        this._Recent_ = [Row, ...this._Recent_].slice(0, _HISTORY_LIMIT);
+        if (Row.ok) this._last_good_at = Row.at;
+
         this.App.EventLog?.record({
             event_type:   LOG_EVENT.BACKUP,
             source:       'system',

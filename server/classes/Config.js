@@ -569,6 +569,7 @@ export class Config {
             // pass still runs and is simply superseded by it.
             await this.App.ScheduleDoEngine?.reloadAll();
             this.App.CurveFollower?.reloadAll();   // curve rows can use sun anchors too
+            this.App.Backup?.rearm();              // its time can be sun-relative too
             reloaded.push('location');
         }
 
@@ -577,7 +578,15 @@ export class Config {
             // union resolves, then re-arm holiday-relative schedule fires.
             await this.App.Calendar?.reload();
             await this.App.ScheduleDoEngine?.reloadAll();
+            this.App.Backup?.rearm();
             reloaded.push('holiday_sets');
+        }
+
+        // The backup schedule, or the switch that turns backups off: re-arm, or
+        // disarm, at once rather than at the next edge.
+        if (patch.backup || patch.features) {
+            this.App.Backup?.rearm();
+            reloaded.push('backup');
         }
 
         if (patch.health) {

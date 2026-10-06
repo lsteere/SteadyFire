@@ -222,6 +222,7 @@ const _FILE_MAP = {
     Database:            'database',
     Network:             'network',
     Mail:                'mail',
+    HardDrive:           'hard-drive',
     // volume-2 (speaker + two arcs), not the bare `volume` cone: this icon's
     // job on the Monitor is "can the box make a noise", and a cone with no
     // sound coming off it reads as MUTED — the same glyph family carries
@@ -352,6 +353,7 @@ export const BluetoothIcon        = (props) => <Glyph d={_d('Bluetooth')} {...pr
 export const DatabaseIcon         = (props) => <Glyph d={_d('Database')} {...props} />;
 export const NetworkIcon          = (props) => <Glyph d={_d('Network')} {...props} />;
 export const MailIcon             = (props) => <Glyph d={_d('Mail')} {...props} />;
+export const HardDriveIcon        = (props) => <Glyph d={_d('HardDrive')} {...props} />;
 // SOUND COMING OUT OF A SPEAKER — the Monitor's local_audio subsystem, which is
 // the host's own outputs. Deliberately a speaker and not a bell: the bell glyphs
 // on either side of it here are the Alert entity (bell-electric) and the thing

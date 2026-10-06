@@ -11,6 +11,7 @@
 //   open          — the page is visible (loads on open)
 //   send          — WebSocket send
 //   sudoSetupCmd  — the one-time sudoers repair line, for PERMISSION_DENIED
+//   focus         — deep-link token (the Backup pip on the System Monitor)
 //
 // ★ POLL WHILE A RUN IS IN PROGRESS, the status strip's precedent: a copy takes
 // minutes, its stage changes a few times, and a 3-second poll of an in-memory
@@ -29,7 +30,9 @@ import { useFeature } from '../hooks/useFeature.js';
 import CollapseCard   from './collapseCard.jsx';
 import ModalConfirm   from './modalConfirm.jsx';
 import Gate           from './gate.jsx';
-import { SectionError, CommandFixBox } from './configComponents.jsx';
+import { SectionError, CommandFixBox, SaveRow } from './configComponents.jsx';
+import { TimeSpecField, DayChips } from './timeSpec.jsx';
+import { maskToDays, daysToMask } from './scheduleDoRow.js';
 import { formatBytes, formatDateTime } from '../utils/display.js';
 
 const _POLL_MS = 3000;
@@ -49,7 +52,7 @@ function duration(ms, t) {
         : t('serverconfig.backup_duration_ms', { m: Math.floor(s / 60), s: s % 60 });
 }
 
-export default function BackupCard({ open, send, sudoSetupCmd }) {
+export default function BackupCard({ open, send, sudoSetupCmd, focus }) {
     const { t }        = useT();
     const { settings } = useUser();
     const on           = useFeature('backup');
@@ -61,6 +64,12 @@ export default function BackupCard({ open, send, sudoSetupCmd }) {
     const [permErr,  setPermErr]  = useState(false);
     const [adopting, setAdopting] = useState(null);    // the disk awaiting the typed word
     const [forgetting, setForgetting] = useState(false);
+
+    // The schedule being edited: the time spec without its days, and the days
+    // as the chips' bitmask (0 = every day, the Do grid's convention).
+    const [schedule, setSchedule] = useState(null);   // { spec, mask } | null
+    const [schedDirty,  setSchedDirty]  = useState(false);
+    const [schedSaving, setSchedSaving] = useState(false);
 
     const fail = useCallback((e) => {
         if (e?.message === 'PERMISSION_DENIED') setPermErr(true);
@@ -86,6 +95,31 @@ export default function BackupCard({ open, send, sudoSetupCmd }) {
     useEffect(() => {
         if (open && on && status && !status.target && !status.running && !probe) lookForDisks();
     }, [open, on, status, probe, lookForDisks]);
+
+    // Seed the editor from what the server arms — unless it is mid-edit, so a
+    // poll during a run cannot overwrite what the person is typing.
+    useEffect(() => {
+        if (!status?.time_spec || schedDirty) return;
+        const { days, ...spec } = status.time_spec;
+        setSchedule({ spec, mask: daysToMask(days) });
+    }, [status?.time_spec, schedDirty]);
+
+    function editSchedule(patch) {
+        setSchedule(prev => ({ ...prev, ...patch }));
+        setSchedDirty(true);
+    }
+
+    async function saveSchedule() {
+        setSchedSaving(true); setError('');
+        const all = schedule.mask === 0 || schedule.mask === 0x7F;
+        const time_spec = all ? schedule.spec : { ...schedule.spec, days: maskToDays(schedule.mask) };
+        try {
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { backup: { time_spec } } });
+            setSchedDirty(false);
+            await loadStatus();
+        } catch (e) { fail(e); }
+        finally { setSchedSaving(false); }
+    }
 
     useEffect(() => {
         if (!open || !status?.running) return;
@@ -122,7 +156,7 @@ export default function BackupCard({ open, send, sudoSetupCmd }) {
 
     return (
         <Gate run={COMMANDS.SYSTEM_BACKUP_STATUS}>
-        <CollapseCard title={t('serverconfig.backup')} persistKey="serverconfig.backup">
+        <CollapseCard title={t('serverconfig.backup')} persistKey="serverconfig.backup" focus={focus}>
             <div className="drawer-item font-md dim">{t('serverconfig.backup_hint')}</div>
 
             {status && !status.db_supported && (
@@ -164,6 +198,24 @@ export default function BackupCard({ open, send, sudoSetupCmd }) {
                         )}
                         <span className="font-md dim">{t('serverconfig.backup_not_boot_tested')}</span>
                     </div>
+
+                    {schedule && (
+                        <div className="drawer-item drawer-item--stack">
+                            <span className="font-sm">{t('serverconfig.backup_schedule')}</span>
+                            <TimeSpecField value={schedule.spec} settings={settings}
+                                onChange={spec => spec && editSchedule({ spec })} />
+                            <DayChips value={schedule.mask}
+                                onToggle={bit => editSchedule({ mask: schedule.mask ^ bit })} />
+                            {status.next_at && !schedDirty && (
+                                <span className="font-md dim">
+                                    {t('serverconfig.backup_next', { when: formatDateTime(status.next_at, settings) })}
+                                </span>
+                            )}
+                            {/* A clock time with no time picked yet would never fire. */}
+                            <SaveRow dirty={schedDirty && !(schedule.spec.type === 'fixed' && !schedule.spec.time)}
+                                saving={schedSaving} onSave={saveSchedule} />
+                        </div>
+                    )}
 
                     <div className="drawer-item">
                         <Gate run={COMMANDS.SYSTEM_BACKUP_NOW}>

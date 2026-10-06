@@ -195,7 +195,7 @@ export class ScheduleDoEngine {
         // A schedule source fires only on an inline clock moment. (A named Schedule
         // is a gating predicate, never a watch — App.ScheduleAllow.isActive.)
         if (source.time_spec) {
-            return this._nextMomentEdge(parseSpec(source.time_spec), new Date());
+            return this.nextMomentEdge(parseSpec(source.time_spec), new Date());
         }
         return null;
     }
@@ -214,11 +214,15 @@ export class ScheduleDoEngine {
      * Both questions are answered by App.Calendar, the same one "Allow" spans
      * ask, so a holiday means the same thing in both substrates.
      *
+     * ★ PUBLIC because it is THE rule for "when does this moment next come
+     * round", and App.Backup's schedule asks the same question. A second copy
+     * would be free to disagree about holidays or sun anchors.
+     *
      * @param {object} spec   parsed time_spec
      * @param {Date}   after
      * @returns {{at: Date, kind: string}|null}
      */
-    _nextMomentEdge(spec, after) {
+    nextMomentEdge(spec, after) {
         if (!spec) return null;
         const days    = Array.isArray(spec.days) ? spec.days : null;
         const special = spec.special_date?.name ? spec.special_date : null;

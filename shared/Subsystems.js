@@ -30,6 +30,11 @@ export const SUBSYSTEMS = Object.freeze([
     // Monitor is — not news that has to interrupt them.
     { key: 'tts',           label: 'Voice',     i18n: 'serverconfig.sub_tts',          alerting: false, group: 'host'     },
     { key: 'email',         label: 'Email',     i18n: 'serverconfig.sub_email',        alerting: false, group: 'host'     },
+    // A bootable copy on a removable disk (design/Backup_Design.md §7).
+    // ALERTING because a backup that quietly stopped is found out on the day
+    // it is needed. Its down/recovered notices are the system routines
+    // backup.unreachable / backup.reachable.
+    { key: 'backup',        label: 'Backup',    i18n: 'serverconfig.sub_backup',       alerting: true,  group: 'host'     },
 ]);
 
 // ⚠ `label` IS THE SERVER'S ENGLISH NAME, for sentences the server writes (a

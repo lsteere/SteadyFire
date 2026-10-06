@@ -600,6 +600,7 @@ class AutoServer {
             // Bootable backups to an adopted removable disk. Nothing runs until
             // a disk is adopted; its history is read back from event_log.
             this.Backup = new Backup(this);
+            await this.Backup.start();
 
             // Start self-maintaining log retention (data-driven purge sweep).
             this.Maintenance = new Maintenance(this);
@@ -830,6 +831,7 @@ class AutoServer {
         this.TelemetryPoller?.stop();
         this.Discovery?.stop();
         this.Firmware?.stop();
+        this.Backup?.stop();
         this.ScheduleDoEngine?.shutdown();
         this.CurveFollower?.shutdown();
         this.Timer?.shutdown();

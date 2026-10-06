@@ -336,6 +336,16 @@ export const SWIPE_CANCEL_SECONDS_DEFAULT = 3;
 // Shared so Server Admin > Advanced shows the same fallback the engine uses.
 export const STUCK_MINUTES_DEFAULT = 10;
 
+// When a bootable backup runs, when config.backup.time_spec says nothing: 3 AM
+// every day. A time spec, plus `days` ([0..6], absent = every day) as a Do
+// source carries them. Shared so the Backup card shows the same fallback the
+// server arms.
+export const BACKUP_TIME_SPEC_DEFAULT = Object.freeze({ type: 'fixed', time: '03:00' });
+
+// How long without a good backup before the `backup` subsystem reads DOWN and
+// notifies, when config.backup.overdue_days says nothing.
+export const BACKUP_OVERDUE_DAYS_DEFAULT = 3;
+
 // How many days each log table keeps, when config.retention_days says nothing
 // (Server Config > Data Retention). Keyed by table — the Maintenance sweep owns
 // which column dates each one. Shared so the card shows the fallback the sweep

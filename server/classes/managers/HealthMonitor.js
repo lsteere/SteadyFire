@@ -56,6 +56,9 @@
 //                    different places: one is a cable, the other is an install.
 //   email          — SMTP delivery. not_configured until credentials exist,
 //                    which on a fresh install is the normal, correct state.
+//   backup         — the bootable copy on an adopted disk (App.Backup.health).
+//                    not_configured until a disk is adopted. Degraded and down
+//                    are judged from past runs, not probed: see Backup.health.
 //
 // Only `alerting` subsystems announce transitions (via Notification
 // .fireSubsystem, severity-gated). The rest are status-only: they surface in
@@ -255,6 +258,14 @@ export class HealthMonitor {
                 return this._areSpeakersPresent();
             case 'tts':
                 return await this._isSpeechReady();
+            case 'backup': {
+                // App.Backup judges its own health from runs it already has in
+                // memory; nothing is spawned here. Degraded rides on gaps, like
+                // Matter without credentials.
+                const { reachable, gaps } = this.App.Backup?.health() ?? { reachable: null, gaps: [] };
+                this._Gaps.backup = gaps;
+                return reachable;
+            }
             default:
                 return null;
         }

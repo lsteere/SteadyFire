@@ -106,10 +106,20 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
 // the parent decides the semantics (plain toggle, or "steal" for disjoint
 // groups). `mutedMask` renders days owned elsewhere in a dimmed style without
 // disabling them, so a tap can move them.
+//
+// ⚠ The chips SHRINK, they are never a fixed width. Seven fixed 38px chips plus
+// gaps need ~314px, and inside a padded card on a phone (Server Config's Backup
+// schedule) that ran off the right edge. Each chip STARTS at 38px (basis, never
+// grows) and gives way evenly only when the row is narrower, so a wide editor
+// looks exactly as it did.
+// ⚠ The row is width: 100% on purpose. Inside a column that aligns its
+// children to the start (.drawer-item--stack) a row is only as wide as its
+// content asks — and shrinkable chips ask for almost nothing, which collapsed
+// them to the width of their letters.
 export function DayChips({ value = 0, onToggle, mutedMask = 0 }) {
     const { t } = useT();
     return (
-        <div style={{ display: 'flex', gap: 'var(--space-sm)', marginTop: 'var(--space-xs)' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-sm)', marginTop: 'var(--space-xs)', width: '100%' }}>
             {DAY_LABELS.map((label, i) => {
                 const bit    = 1 << i;   // matches DAYS bit order (Sunday = 1)
                 const active = (value & bit) !== 0;
@@ -117,7 +127,7 @@ export function DayChips({ value = 0, onToggle, mutedMask = 0 }) {
                 return (
                     <button key={i}
                         className={`btn ${active ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ padding: 'var(--space-xs) 0', width: 38, opacity: muted ? 0.45 : 1 }}
+                        style={{ padding: 'var(--space-xs) 0', flex: '0 1 38px', minWidth: 0, opacity: muted ? 0.45 : 1 }}
                         onClick={() => onToggle(bit)}>
                         {t(label)}
                     </button>

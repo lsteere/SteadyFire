@@ -45,6 +45,9 @@ export const SUBSYSTEM_ROUTE = {
     // Not configured is the normal state on a fresh install, so this icon is
     // most often tapped by somebody who wants to set SMTP up for the first time.
     email:         { page: 'server_config', focus: 'email' },
+    // Every backup reason (overdue, failing, disk missing) is explained, and
+    // repaired, on the Backup card.
+    backup:        { page: 'server_config', focus: 'backup' },
 };
 
 /**

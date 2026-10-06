@@ -197,9 +197,20 @@ backupSettle() {
 Matter stopped. Of every way this feature can fail, that is the one that
 breaks the house; every other failure only means no backup.
 
-`Thread.js` should be checked in implementation: otbr-agent's settings under
-`/var/lib/thread` change rarely, but they are the Thread network's identity, so
-it may need the same hook.
+★★ **Thread has NO settle hook, by decision (2026-10-06).** Checked on the dev
+Pi: `/var/lib/thread` is root-owned and otbr-agent runs as root, so it could not
+use this hook as written anyway (settle copies only files the calling account
+owns). More to the point, it does not need one. The live pass already copies the
+directory, which holds two files of 32 and 275 bytes that otbr-agent rewrites
+rarely (the larger was last written over an hour before that night's copies).
+A file that small is read in one gulp, so the chance of copying it mid-write is
+negligible. Holding it still would mean stopping otbr-agent, which takes the
+WHOLE Thread mesh down every night and makes every device re-attach (sleepy
+ones slowly). Do not add a Thread settle hook without weighing that cost.
+
+What is NOT settled: a restored border router starts from the settings saved at
+backup time, including its security counters, and whether neighbours accept it
+at once is unproven. The boot drill (§8) must check Thread devices explicitly.
 
 ### 4.3 The database snapshot is an adapter method
 
@@ -390,7 +401,10 @@ read-only:
 The card states plainly: **"Checked, not boot-tested."** A **How to test this
 backup** note gives the manual drill: shut down, remove the NVMe or change the
 boot order, boot, confirm devices respond, put it back. ★ Do this drill once
-before v1 is called done (§12 Q3).
+before v1 is called done (§12 Q3), and check **Matter-over-Thread devices
+separately** from Wi-Fi ones: the restored border router's settings and Matter's
+stored counters are both rolled back to backup time (§4.2), and only a real boot
+shows whether the mesh accepts them straight away.
 
 ---
 
