@@ -195,13 +195,14 @@ function diffTablesSql(liveDb, backupDb, tables) {
             }
         }
 
-        // INSERTs
+        // INSERTs — OR IGNORE because a capture runs on the box it was taken
+        // from, which already has these rows; a plain INSERT fails that boot.
         if (inserts.length > 0) {
             const cols = inserts[0] ? Object.keys(inserts[0]) : [];
             const CHUNK = 200;
             for (let i = 0; i < inserts.length; i += CHUNK) {
                 const slice = inserts.slice(i, i + CHUNK);
-                out += `INSERT INTO ${table} (${cols.join(', ')}) VALUES\n`;
+                out += `INSERT OR IGNORE INTO ${table} (${cols.join(', ')}) VALUES\n`;
                 out += slice.map(r => '    (' + cols.map(c => lit(r[c])).join(', ') + ')').join(',\n') + ';\n';
             }
         }
