@@ -4,7 +4,8 @@
 // ============================================================================
 // HOST
 // ============================================================================
-// Power control for the machine this server runs on: reboot and shutdown.
+// Power control for the machine this server runs on (reboot and shutdown),
+// and the root half of a bootable backup (deploy/backup-clone.sh).
 //
 // Mounted on App.Host. No initialize() — methods are called on demand.
 //
@@ -24,16 +25,33 @@
 // Matter deployment detail and nothing agnostic should know it.
 // ============================================================================
 
-import { exec } from 'child_process';
+import { exec, spawn } from 'child_process';
 
 import { log }    from '../../shared/Utils.js';
 import { EVENTS } from '../../shared/Shared.js';
+import { SLUG }   from '../../shared/Brand.js';
 
 // Absolute paths, and the sudoers rule names these exact strings. A bare
 // `systemctl` would resolve through PATH, which is the difference between a
 // rule that grants one command and a rule that grants whatever a hijacked PATH
 // resolves that name to.
 const _SYSTEMCTL = '/usr/bin/systemctl';
+
+// Installed root-owned by deploy/_lib.sh (install_backup_tools). The sudoers
+// rule grants it with ANY arguments; the script validates its own.
+const _BACKUP = `/usr/local/sbin/${SLUG}-backup`;
+
+// How long each backup phase may run before it is called hung. A first copy of
+// a large system to a slow card is the long one; the rest are bounded by what
+// they do (measured on the dev Pi: adopt 6.5 min, live 43 s, settle 2 s,
+// verify 7 s), with room for a slow disk.
+const _BACKUP_TIMEOUT_MS = {
+    probe:  60_000,
+    adopt:  2 * 60 * 60_000,
+    live:   60 * 60_000,
+    settle: 5 * 60_000,
+    verify: 15 * 60_000,
+};
 
 /**
  * Every privileged command THIS class runs. Exported because the repair
@@ -50,6 +68,7 @@ const _SYSTEMCTL = '/usr/bin/systemctl';
 export const PRIVILEGED_COMMANDS = [
     `${_SYSTEMCTL} reboot`,
     `${_SYSTEMCTL} poweroff`,
+    _BACKUP,
 ];
 
 export function sudoersRule(os_user, extra = []) {
@@ -86,6 +105,87 @@ export class Host {
      */
     async shutdown(actor) {
         return this._power('poweroff', actor);
+    }
+
+    /**
+     * Run one phase of the backup script as root and return what it reported.
+     *
+     *   { ok, code, message, stage, host, disks[], adopted, checks[] }
+     *
+     * A RESULT fail is RETURNED, not thrown: it is the script answering ("not
+     * attached", "too small"), and App.Backup decides what that means. Only a
+     * failure to get an answer throws — permission refused, a hang past the
+     * phase's limit, or a script that ended without a RESULT line.
+     *
+     * Spawned with an argument ARRAY and no shell, so nothing in a path or a
+     * disk label is ever interpreted. Lines that are not the script's protocol
+     * are rpi-clone talking: they go to the debug log and nowhere else.
+     *
+     * @param {string}   phase     probe | adopt | live | settle | verify
+     * @param {string[]} args
+     * @param {Function} [onStage] called with each STAGE name as it starts
+     */
+    async backup(phase, args = [], onStage = null) {
+        await this._requirePermission(`${_BACKUP} ${phase}`);
+
+        const Report_ = { ok: false, code: null, message: '', stage: null,
+                          host: null, disks: [], adopted: null, checks: [] };
+        let got_result = false;
+
+        const take = (line) => {
+            const [word] = line.split(' ', 1);
+            const rest = line.slice(word.length + 1);
+            if (word === 'STAGE') {
+                Report_.stage = rest;
+                onStage?.(rest);
+            } else if (word === 'RESULT') {
+                const [verdict, code, ...words] = rest.split(' ');
+                Object.assign(Report_, { ok: verdict === 'ok', code, message: words.join(' ').trim() });
+                got_result = true;
+            } else if (word === 'ADOPTED') {
+                Report_.adopted = rest.trim();
+            } else if (word === 'CHECK') {
+                const [name, verdict, ...words] = rest.split(' ');
+                Report_.checks.push({ name, ok: verdict === 'ok', detail: words.join(' ') });
+            } else if (line.startsWith('HOST\t')) {
+                const [, kind, needed, tools] = line.split('\t');
+                Report_.host = { pi: kind === 'pi', needed_bytes: Number(needed), tools_ready: tools === 'ready' };
+            } else if (line.startsWith('DISK\t')) {
+                const [, dev, size, tran, serial, ptuuid, model, verdict] = line.split('\t');
+                Report_.disks.push({ dev, size: Number(size), tran, serial, ptuuid, model, verdict });
+            } else if (line.trim()) {
+                log(this.App, 'DEBUG', 'Host.backup', `${phase}: ${line}`);
+            }
+        };
+
+        await new Promise((resolve, reject) => {
+            const Child = spawn('sudo', ['-n', _BACKUP, phase, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+            let pending = '';
+            let stderr  = '';
+            const timer = setTimeout(() => {
+                Child.kill('SIGTERM');
+                reject(new Error(`Backup ${phase} did not finish within ${_BACKUP_TIMEOUT_MS[phase] / 60_000} minutes`));
+            }, _BACKUP_TIMEOUT_MS[phase] ?? 60_000);
+
+            Child.stdout.on('data', chunk => {
+                pending += chunk;
+                const lines = pending.split('\n');
+                pending = lines.pop();
+                lines.forEach(take);
+            });
+            Child.stderr.on('data', chunk => { stderr += chunk; });
+            Child.on('error', err => { clearTimeout(timer); reject(err); });
+            Child.on('close', () => {
+                clearTimeout(timer);
+                if (pending) take(pending);
+                if (!got_result) {
+                    reject(new Error(`Backup ${phase} ended without a result${stderr.trim() ? `: ${stderr.trim()}` : ''}`));
+                } else {
+                    resolve();
+                }
+            });
+        });
+        return Report_;
     }
 
     // ========================================================================

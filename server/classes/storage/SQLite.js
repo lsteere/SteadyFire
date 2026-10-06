@@ -199,6 +199,10 @@ export class Database extends SqlAdapter {
     // BACKUP
     // ========================================================================
 
+    get can_snapshot() {
+        return true;
+    }
+
     /**
      * A consistent copy of the database for a bootable backup. See
      * SqlAdapter.snapshotTo.

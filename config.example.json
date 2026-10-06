@@ -55,7 +55,8 @@
         "interlocks":         false,
         "groups":             false,
         "kits":               false,
-        "curves":             false
+        "curves":             false,
+        "backup":             false
     },
 
     "location": {

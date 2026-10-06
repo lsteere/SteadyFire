@@ -50,6 +50,14 @@ export class SqlAdapter {
     }
 
     /**
+     * Can snapshotTo() succeed on this database? Asked before a backup is
+     * offered, so the card can say "not available" instead of failing at 3 AM.
+     */
+    get can_snapshot() {
+        return false;
+    }
+
+    /**
      * Write a consistent copy of the whole database to a file, for a bootable
      * backup (design/Backup_Design.md §4.3). Returns { snapshot, source }:
      * the copy, and the live database file it stands in for on the backup disk.

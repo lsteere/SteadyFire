@@ -23,6 +23,7 @@ import { RestartBadge, SectionError, SaveRow, CommandFixBox, sudoersSetupCmd } f
 import BottomSheet             from '../parts/bottomSheet.jsx';
 import SwipeRow           from '../parts/swipeRow.jsx';
 import CollapseCard            from '../parts/collapseCard.jsx';
+import BackupCard              from '../parts/backupCard.jsx';
 import ModalConfirm            from '../parts/modalConfirm.jsx';
 import Gate                    from '../parts/gate.jsx';
 import PasswordInput           from '../parts/passwordInput.jsx';
@@ -1107,6 +1108,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     </div>
                 </CollapseCard>
                 )}
+
+                {/* ── Backup ── bootable copy to a removable disk ─────────── */}
+                <BackupCard open={open} send={send} sudoSetupCmd={sudoSetupCmd} />
 
                 {/* ── Developer ─────────────────────────────────────────────
                     ★ Gated on the CAPABILITY, not on whether two particular

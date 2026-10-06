@@ -85,6 +85,7 @@ import { UserService }       from './classes/managers/UserService.js';
 import { HealthMonitor }      from './classes/managers/HealthMonitor.js';
 import { Maintenance }        from './classes/managers/Maintenance.js';
 import { Firmware }           from './classes/managers/Firmware.js';
+import { Backup }             from './classes/managers/Backup.js';
 import { TelemetryPoller }    from './classes/managers/TelemetryPoller.js';
 import { Discovery }          from './classes/managers/Discovery.js';
 import { FavoriteService }   from './classes/managers/FavoriteService.js';
@@ -595,6 +596,10 @@ class AutoServer {
             // the System Monitor and the Home notice read App.Firmware.
             this.Firmware = new Firmware(this);
             this.Firmware.start();
+
+            // Bootable backups to an adopted removable disk. Nothing runs until
+            // a disk is adopted; its history is read back from event_log.
+            this.Backup = new Backup(this);
 
             // Start self-maintaining log retention (data-driven purge sweep).
             this.Maintenance = new Maintenance(this);

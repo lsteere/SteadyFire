@@ -58,6 +58,16 @@ export const COMMANDS = {
     SYSTEM_REBOOT:            'system.reboot',
     SYSTEM_SHUTDOWN:          'system.shutdown',
 
+    // Bootable backups (design/Backup_Design.md). Separate commands so a role
+    // can see backup status without being able to erase a disk. ADOPT erases
+    // the disk it is given; NOW starts a run and answers at once — a copy takes
+    // minutes, and progress is read back through STATUS.
+    SYSTEM_BACKUP_STATUS:     'system.backupStatus',
+    SYSTEM_BACKUP_DISKS:      'system.backupDisks',
+    SYSTEM_BACKUP_ADOPT:      'system.backupAdopt',
+    SYSTEM_BACKUP_FORGET:     'system.backupForget',
+    SYSTEM_BACKUP_NOW:        'system.backupNow',
+
     // Matter (commissioning only — everything else is protocol-agnostic)
     MATTER_SET_WIFI:        'matter.setWifi',
     MATTER_SET_THREAD:      'matter.setThread',
@@ -382,6 +392,10 @@ export const FEATURES = [
     'curves',
     'run_routine', 'routine_conditions', 'routine_repeat', 'routine_parameters',
     'watch_each',
+    // ★ The one switch over an ACTIVITY rather than a kind of record: off
+    // stops scheduled backups, not just the offer to adopt a disk
+    // (design/Backup_Design.md §6, user decision 2026-10-06).
+    'backup',
 ];
 
 // ⚠ ABSENT reads as ON: an install that predates the switch already uses these,
@@ -560,6 +574,11 @@ export const LOG_EVENT = Object.freeze({
     // for every routine, command and change row its passes would have written.
     // metadata.phase says which ('started' | 'finished').
     LOOP:             'loop',
+    // One row per bootable-backup run, written when it ends. new_value is
+    // 'ok' | 'failed'; metadata carries stage, code, message, duration_ms,
+    // checks. No target_cid: it is the house's, not a device's. Read back by
+    // App.Backup for the last good backup and the Backup card's history.
+    BACKUP:           'backup',
 });
 
 // The link a Repeat's finished row adds to a cause or effect chain (EventLog

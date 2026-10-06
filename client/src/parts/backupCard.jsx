@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// backupCard.jsx — Server Config: bootable backups to a removable disk
+// ============================================================================
+// design/Backup_Design.md §6. Everything here is a view of App.Backup; every
+// rule that protects a disk lives in the root script, not in this card.
+//
+// Props:
+//   open          — the page is visible (loads on open)
+//   send          — WebSocket send
+//   sudoSetupCmd  — the one-time sudoers repair line, for PERMISSION_DENIED
+//
+// ★ POLL WHILE A RUN IS IN PROGRESS, the status strip's precedent: a copy takes
+// minutes, its stage changes a few times, and a 3-second poll of an in-memory
+// status is cheaper than a broadcast channel the rest of the app never reads.
+//
+// ★ The card is shown only while the feature is switched on. Off means no
+// backups at all (user decision, 2026-10-06) — the one feature switch over an
+// activity rather than a kind of record.
+// ============================================================================
+
+import { useState, useEffect, useCallback } from 'react';
+import { COMMANDS } from '../../../shared/Shared.js';
+import { useUser }  from '../context/UserContext.js';
+import { useT }     from '../context/I18nContext.jsx';
+import { useFeature } from '../hooks/useFeature.js';
+import CollapseCard   from './collapseCard.jsx';
+import ModalConfirm   from './modalConfirm.jsx';
+import Gate           from './gate.jsx';
+import { SectionError, CommandFixBox } from './configComponents.jsx';
+import { formatBytes, formatDateTime } from '../utils/display.js';
+
+const _POLL_MS = 3000;
+
+// What the root script calls the transport, in the words a person uses.
+function diskName(Disk, t) {
+    const kind = Disk.tran === 'mmc' ? t('serverconfig.backup_kind_sd')
+               : Disk.tran === 'usb' ? t('serverconfig.backup_kind_usb')
+               : t('serverconfig.backup_kind_disk');
+    return [kind, Disk.model].filter(Boolean).join(' · ');
+}
+
+function duration(ms, t) {
+    const s = Math.round((ms ?? 0) / 1000);
+    return s < 60
+        ? t('serverconfig.backup_duration_s', { s })
+        : t('serverconfig.backup_duration_ms', { m: Math.floor(s / 60), s: s % 60 });
+}
+
+export default function BackupCard({ open, send, sudoSetupCmd }) {
+    const { t }        = useT();
+    const { settings } = useUser();
+    const on           = useFeature('backup');
+
+    const [status,   setStatus]   = useState(null);
+    const [probe,    setProbe]    = useState(null);    // { host, disks } | null
+    const [probing,  setProbing]  = useState(false);
+    const [error,    setError]    = useState('');
+    const [permErr,  setPermErr]  = useState(false);
+    const [adopting, setAdopting] = useState(null);    // the disk awaiting the typed word
+    const [forgetting, setForgetting] = useState(false);
+
+    const fail = useCallback((e) => {
+        if (e?.message === 'PERMISSION_DENIED') setPermErr(true);
+        else setError(e?.message || t('serverconfig.backup_failed'));
+    }, [t]);
+
+    const loadStatus = useCallback(() =>
+        send(COMMANDS.SYSTEM_BACKUP_STATUS).then(setStatus).catch(fail), [send, fail]);
+
+    const lookForDisks = useCallback(() => {
+        setProbing(true); setError(''); setPermErr(false);
+        return send(COMMANDS.SYSTEM_BACKUP_DISKS)
+            .then(setProbe).catch(fail).finally(() => setProbing(false));
+    }, [send, fail]);
+
+    useEffect(() => {
+        if (!open || !on) return;
+        setError(''); setPermErr(false); setProbe(null);
+        loadStatus();
+    }, [open, on, loadStatus]);
+
+    // The disk list is only needed while there is no backup disk.
+    useEffect(() => {
+        if (open && on && status && !status.target && !status.running && !probe) lookForDisks();
+    }, [open, on, status, probe, lookForDisks]);
+
+    useEffect(() => {
+        if (!open || !status?.running) return;
+        const id = setInterval(loadStatus, _POLL_MS);
+        return () => clearInterval(id);
+    }, [open, status?.running, loadStatus]);
+
+    async function start(command, params) {
+        setError(''); setPermErr(false);
+        try {
+            await send(command, params);
+            await loadStatus();
+        } catch (e) { fail(e); }
+    }
+
+    async function adopt(Disk) {
+        setAdopting(null);
+        await start(COMMANDS.SYSTEM_BACKUP_ADOPT, {
+            dev: Disk.dev, serial: Disk.serial, size: Disk.size, label: diskName(Disk, t),
+        });
+    }
+
+    async function forget() {
+        setForgetting(false);
+        setProbe(null);
+        await start(COMMANDS.SYSTEM_BACKUP_FORGET);
+    }
+
+    if (!on) return null;
+
+    const Target_  = status?.target;
+    const Last_    = status?.last;
+    const running  = !!status?.running;
+
+    return (
+        <Gate run={COMMANDS.SYSTEM_BACKUP_STATUS}>
+        <CollapseCard title={t('serverconfig.backup')} persistKey="serverconfig.backup">
+            <div className="drawer-item font-md dim">{t('serverconfig.backup_hint')}</div>
+
+            {status && !status.db_supported && (
+                <div className="drawer-item font-md">{t('serverconfig.backup_db_unsupported')}</div>
+            )}
+
+            {/* ── A run in progress ─────────────────────────────────────── */}
+            {running && (
+                <div className="drawer-item drawer-item--stack">
+                    <span className="font-md text-warning">
+                        {t(`serverconfig.backup_stage_${status.stage}`)}
+                    </span>
+                    <span className="font-md dim">
+                        {t('serverconfig.backup_started', { when: formatDateTime(status.started_at, settings) })}
+                    </span>
+                </div>
+            )}
+
+            {/* ── The adopted disk ──────────────────────────────────────── */}
+            {Target_ && (
+                <>
+                    <div className="drawer-item drawer-item--stack">
+                        <span className="font-md">{Target_.label}</span>
+                        <span className="font-md dim">{formatBytes(Target_.size)}</span>
+                    </div>
+
+                    <div className="drawer-item drawer-item--stack">
+                        <span className="font-md">
+                            {status.last_good_at
+                                ? t('serverconfig.backup_last_good', { when: formatDateTime(status.last_good_at, settings) })
+                                : t('serverconfig.backup_never')}
+                        </span>
+                        {Last_ && !Last_.ok && (
+                            <span className="font-md text-danger">
+                                {t('serverconfig.backup_last_failed', {
+                                    when: formatDateTime(Last_.at, settings), message: Last_.message ?? '',
+                                })}
+                            </span>
+                        )}
+                        <span className="font-md dim">{t('serverconfig.backup_not_boot_tested')}</span>
+                    </div>
+
+                    <div className="drawer-item">
+                        <Gate run={COMMANDS.SYSTEM_BACKUP_NOW}>
+                            <button className="btn btn-secondary font-md py-xs px-lg"
+                                disabled={running}
+                                onClick={() => start(COMMANDS.SYSTEM_BACKUP_NOW)}>
+                                {t('serverconfig.backup_now')}
+                            </button>
+                        </Gate>
+                        <Gate run={COMMANDS.SYSTEM_BACKUP_FORGET}>
+                            <button className="btn btn-secondary font-md py-xs px-lg"
+                                disabled={running}
+                                onClick={() => setForgetting(true)}>
+                                {t('serverconfig.backup_forget')}
+                            </button>
+                        </Gate>
+                    </div>
+
+                    {status.history?.length > 0 && (
+                        <div className="drawer-item drawer-item--stack">
+                            <span className="font-sm">{t('serverconfig.backup_history')}</span>
+                            {status.history.map(Row => (
+                                <span key={Row.at} className="font-md">
+                                    {formatDateTime(Row.at, settings)}
+                                    {' — '}
+                                    {Row.ok ? t('serverconfig.backup_row_ok') : t('serverconfig.backup_row_failed')}
+                                    {Row.duration_ms != null && <span className="dim">{` (${duration(Row.duration_ms, t)})`}</span>}
+                                    {!Row.ok && Row.message && <span className="dim">{`: ${Row.message}`}</span>}
+                                </span>
+                            ))}
+                        </div>
+                    )}
+                </>
+            )}
+
+            {/* ── No disk yet: what the server can see ──────────────────── */}
+            {status && !Target_ && !running && (
+                <>
+                    {probe?.host && !probe.host.pi && (
+                        <div className="drawer-item font-md">{t('serverconfig.backup_not_pi')}</div>
+                    )}
+                    {probe?.host?.pi && !probe.host.tools_ready && (
+                        <div className="drawer-item font-md">{t('serverconfig.backup_no_tools')}</div>
+                    )}
+                    {probe?.host?.pi && (
+                        <div className="drawer-item font-md dim">
+                            {t('serverconfig.backup_needs', { size: formatBytes(probe.host.needed_bytes) })}
+                        </div>
+                    )}
+                    {probe && probe.disks.length === 0 && (
+                        <div className="drawer-item font-md">{t('serverconfig.backup_no_disks')}</div>
+                    )}
+                    {probe?.disks.map(Disk => (
+                        <div key={Disk.dev} className="drawer-item drawer-item--stack">
+                            <span className="font-md">{diskName(Disk, t)} · {formatBytes(Disk.size)}</span>
+                            {Disk.verdict === 'eligible' ? (
+                                <Gate run={COMMANDS.SYSTEM_BACKUP_ADOPT}>
+                                    <button className="btn btn-secondary font-md py-xs px-lg"
+                                        disabled={!status.db_supported || !probe.host?.tools_ready}
+                                        onClick={() => setAdopting(Disk)}>
+                                        {t('serverconfig.backup_use')}
+                                    </button>
+                                </Gate>
+                            ) : (
+                                <span className="font-md dim">{t(`serverconfig.backup_verdict_${Disk.verdict}`)}</span>
+                            )}
+                        </div>
+                    ))}
+                    <div className="drawer-item">
+                        <button className="btn btn-secondary font-md py-xs px-lg"
+                            disabled={probing} onClick={lookForDisks}>
+                            {probing ? t('serverconfig.backup_looking') : t('serverconfig.backup_look_again')}
+                        </button>
+                    </div>
+                </>
+            )}
+
+            <div className="col py-md px-lg">
+                <SectionError msg={error} />
+                {permErr && (
+                    <CommandFixBox msg={t('serverconfig.backup_perm_denied')} commands={[sudoSetupCmd]} />
+                )}
+            </div>
+
+            {/* Adopting ERASES the disk: the typed word, the Shutdown precedent. */}
+            <ModalConfirm
+                open={!!adopting}
+                title={t('serverconfig.backup_use_title')}
+                body={adopting ? (
+                    <div className="col gap-md">
+                        <span>{t('serverconfig.backup_use_body', { disk: `${diskName(adopting, t)} · ${formatBytes(adopting.size)}` })}</span>
+                        <span>{t('serverconfig.backup_use_secrets')}</span>
+                    </div>
+                ) : ''}
+                confirmLabel={t('serverconfig.backup_use')}
+                danger
+                confirmWord={t('serverconfig.backup_erase_word')}
+                onConfirm={() => adopt(adopting)}
+                onCancel={() => setAdopting(null)}
+            />
+
+            <ModalConfirm
+                open={forgetting}
+                title={t('serverconfig.backup_forget_title')}
+                body={t('serverconfig.backup_forget_body')}
+                confirmLabel={t('serverconfig.backup_forget')}
+                danger={false}
+                onConfirm={forget}
+                onCancel={() => setForgetting(false)}
+            />
+        </CollapseCard>
+        </Gate>
+    );
+}
