@@ -1113,10 +1113,14 @@ export class YoLink extends ProtocolAdapter {
     // internet is its business; what the map needs is that devices hang off it.
     static HUB_TYPES = new Set(['Hub', 'SpeakerHub']);
 
-    // Record how a hub reaches the house network, from the state just read.
-    _noteHubUplink(Device) {
+    // Record how a hub reaches the house network, from a state just read.
+    // Called from _readRawState, so EVERY successful read of a hub counts —
+    // not only the one at sync. A hub that did not answer at boot (YoLink's
+    // "Cannot connect to the device") had no uplink until the next restart,
+    // and the map drew no line between it and the router. A failed read never
+    // gets here, so it never erases an uplink already known.
+    _noteHubUplink(Device, state) {
         if (!YoLink.HUB_TYPES.has(Device.type)) return;
-        const state = this._SYNC_CACHE.get(Device.deviceId);
         const uplink = state?.eth?.enable ? 'ethernet' : state?.wifi?.enable ? 'wifi' : null;
         if (uplink) this._HUB_UPLINK.set(Device.deviceId, uplink);
         else this._HUB_UPLINK.delete(Device.deviceId);
@@ -1228,7 +1232,6 @@ export class YoLink extends ProtocolAdapter {
             // populate on the next report or ping.
             try {
                 this._SYNC_CACHE.set(d.deviceId, await this._readRawState(d.deviceId));
-                this._noteHubUplink(d);
             } catch (err) {
                 log(this.app, 'WARN', 'YoLink.getNodeList',
                     `Initial state read failed for ${d.deviceId} (${d.type}): ${err.message}`);
@@ -1248,7 +1251,6 @@ export class YoLink extends ProtocolAdapter {
             deviceId: device.deviceId, token: device.token, type: device.type, name: device.name,
         });
         this._SYNC_CACHE.set(device.deviceId, await this._readRawState(device.deviceId));
-        this._noteHubUplink(device);
         return this._buildNodeInfo(device);
     }
 
@@ -1683,10 +1685,12 @@ export class YoLink extends ProtocolAdapter {
     async _readRawState(node_id, timeoutMs = YoLink.REQUEST_TIMEOUT_MS) {
         const Device = this._DEVICES.get(node_id);
         if (!Device) throw new Error(`unknown device ${node_id}`);
-        return await this._api(`${Device.type}.getState`, {
+        const raw = await this._api(`${Device.type}.getState`, {
             targetDevice: Device.deviceId,
             token:        Device.token,
         }, timeoutMs);
+        this._noteHubUplink(Device, raw);
+        return raw;
     }
 
     /** Build the clean node-info object SyncService consumes. */
