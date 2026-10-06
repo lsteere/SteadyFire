@@ -206,12 +206,13 @@ install_sudoers() {
 # Installed by $BRAND. Do not edit by hand — reinstalling overwrites it.
 # Grants the server the exact privileged commands it invokes:
 #   Matter.restartServer()      — apply a Bluetooth adapter change
+#   Matter.backupSettle()       — hold matterjs-server still during a backup
 #   Matter.readThreadDataset()  — Matter -> Thread -> Fetch from Border Router
 #   Host.reboot()               — Server Config -> Reboot
 #   Host.shutdown()             — Server Config -> Shut Down
 #   $SLUG-backup                — bootable backups (any arguments; the script
 #                                 validates its own, see deploy/backup-clone.sh)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/sbin/ot-ctl dataset active -x, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/local/sbin/$SLUG-backup
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/bin/systemctl stop matterjs-server, /usr/bin/systemctl start matterjs-server, /usr/sbin/ot-ctl dataset active -x, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/local/sbin/$SLUG-backup
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -223,7 +224,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (restart matterjs-server, read Thread dataset, reboot, poweroff, backup)."
+    say "Installed $dest (restart/stop/start matterjs-server, read Thread dataset, reboot, poweroff, backup)."
 }
 
 # ----------------------------------------------------------------------------

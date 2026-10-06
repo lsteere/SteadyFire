@@ -304,6 +304,32 @@ export class ProtocolAdapter {
     }
 
     /**
+     * What this adapter needs from a bootable backup's settle pass
+     * (design/Backup_Design.md §3, §4.2), or null for nothing.
+     *
+     * A backup copies the whole disk while everything runs. Files a running
+     * process keeps open can be copied mid-write, so an adapter that holds such
+     * state on disk names it here, and how to hold it still for a moment:
+     *
+     *   { paths:   [absolute paths re-copied while quiesced],
+     *     exclude: [file NAMES never to leave on the copy, e.g. lock files],
+     *     quiesce: async () => …,   // stop writing
+     *     resume:  async () => … }  // start again
+     *
+     * ★ The caller runs resume() in a finally. A settle pass that fails must
+     * never leave a protocol stopped: every other way a backup can fail only
+     * means no backup.
+     *
+     * Paths must belong to the server's own account; the root-side script
+     * refuses anything else.
+     *
+     * @returns {Promise<object|null>}
+     */
+    async backupSettle() {
+        return null;
+    }
+
+    /**
      * Unpair a node from this protocol's fabric.
      *
      * Mandatory-IF-you-declare-it: an adapter whose can_remove_node is true MUST

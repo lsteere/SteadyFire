@@ -46,7 +46,7 @@ import { log }                     from '../../../shared/Utils.js';
 import { COMMISSION_TIMEOUT_MS, ERRORS } from '../../../shared/Shared.js';
 import { buildId, parseId }        from '../../../shared/cid.js';
 import { listAdapters, adapterPresent } from '../Bluetooth.js';
-import { unitProperty, parseEnvironmentFiles, parseMainPid } from '../Systemd.js';
+import { unitProperty, parseEnvironmentFiles, parseMainPid, parseExecArg } from '../Systemd.js';
 import { Fabric }                 from '../domain/Fabric.js';
 import { Thread }                 from './Thread.js';
 
@@ -59,6 +59,9 @@ const execAsync = promisify(exec);
 const _MATTERJS_UNIT     = 'matterjs-server.service';
 const _MATTERJS_SERVICE  = `/etc/systemd/system/${_MATTERJS_UNIT}`;
 const _MATTERJS_RESTART  = '/usr/bin/systemctl restart matterjs-server';
+// A bootable backup holds matterjs-server still while it copies matter_data.
+const _MATTERJS_STOP     = '/usr/bin/systemctl stop matterjs-server';
+const _MATTERJS_START    = '/usr/bin/systemctl start matterjs-server';
 
 // OTBR's ot-ctl, run through sudo to read the Thread dataset. Absolute path
 // because the sudoers rule grants this exact string — OTBR installs it in
@@ -3426,7 +3429,37 @@ export class Matter extends ProtocolAdapter {
     // Host.sudoersRule() takes these as `extra` precisely so it never has to
     // know a protocol's unit name.
     sudoCommands() {
-        return [_MATTERJS_RESTART, _OTCTL_DATASET];
+        return [_MATTERJS_RESTART, _MATTERJS_STOP, _MATTERJS_START, _OTCTL_DATASET];
+    }
+
+    /**
+     * matter_data, held still for a bootable backup. See
+     * ProtocolAdapter.backupSettle.
+     *
+     * ★★ The directory is ASKED OF THE UNIT (`--storage-path` in ExecStart),
+     * never derived from this file's location — the same lesson as
+     * _envFilePath: on a release install the repo-relative guess points at a
+     * directory matterjs-server never reads. No answer means no backup, with
+     * the reason, rather than a plausible guess.
+     *
+     * The lock files are excluded because matter.js checks them by PID: a copy
+     * booted with them in place can find that PID reused by an unrelated
+     * process and refuse to start, so Matter never comes up on the restored
+     * system.
+     */
+    async backupSettle() {
+        const storage = parseExecArg(await unitProperty(_MATTERJS_UNIT, 'ExecStart'), '--storage-path');
+        if (!storage || !path.isAbsolute(storage)) {
+            const err = new Error(`Could not read matterjs-server's storage directory from ${_MATTERJS_UNIT}`);
+            err.code  = 'BACKUP_SETTLE_UNKNOWN';
+            throw err;
+        }
+        return {
+            paths:   [storage],
+            exclude: ['matter.lock', 'matter.pid'],
+            quiesce: () => execAsync(`sudo -n ${_MATTERJS_STOP}`),
+            resume:  () => execAsync(`sudo -n ${_MATTERJS_START}`),
+        };
     }
 
     // Restart matterjs-server so it re-reads its env (e.g. after a BLE-adapter

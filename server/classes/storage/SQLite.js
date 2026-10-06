@@ -24,7 +24,9 @@
 // `node --disable-warning=ExperimentalWarning` or NODE_NO_WARNINGS=1.
 // ============================================================================
 
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync }        from 'node:sqlite';
+import { promises as fsp }     from 'fs';
+import path                    from 'path';
 import { log }          from '../../../shared/Utils.js';
 import { SqlAdapter }   from './SqlAdapter.js';
 
@@ -191,6 +193,42 @@ export class Database extends SqlAdapter {
     async all(sql, params = []) {
         this.ensureConnected();
         return this._allRaw(sql, params);   // reads bypass the write chain
+    }
+
+    // ========================================================================
+    // BACKUP
+    // ========================================================================
+
+    /**
+     * A consistent copy of the database for a bootable backup. See
+     * SqlAdapter.snapshotTo.
+     *
+     * VACUUM INTO reads one transaction's view of the database, so it is
+     * consistent under WAL while the server keeps writing; copying the file is
+     * not. The snapshot is then opened on its own and integrity-checked, so a
+     * bad copy fails here rather than being put on the backup disk.
+     */
+    async snapshotTo(snapshot_path) {
+        this.ensureConnected();
+        // VACUUM INTO refuses to overwrite, and a leftover from a failed run
+        // must not be mistaken for tonight's.
+        await fsp.rm(snapshot_path, { force: true });
+        this.database.prepare('VACUUM INTO ?').run(snapshot_path);
+
+        const Check = new DatabaseSync(snapshot_path, { readOnly: true });
+        let verdict;
+        try {
+            verdict = Check.prepare('PRAGMA integrity_check').get()?.integrity_check;
+        } finally {
+            Check.close();
+        }
+        if (verdict !== 'ok') {
+            await fsp.rm(snapshot_path, { force: true });
+            const err = new Error(`Database snapshot failed its integrity check: ${verdict}`);
+            err.code  = 'BACKUP_SNAPSHOT_BAD';
+            throw err;
+        }
+        return { snapshot: snapshot_path, source: path.resolve(this.config.path) };
     }
 
     // ========================================================================

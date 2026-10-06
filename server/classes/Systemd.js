@@ -68,6 +68,23 @@ export function parseEnvironmentFiles(stdout) {
 }
 
 /**
+ * The value of one command-line option in a `-p ExecStart --value` reading:
+ * `--storage-path /x` or `--storage-path=/x`, from the `argv[]=` segment.
+ *
+ * Returns null when the option is absent or nothing could be read. As with the
+ * env file, that is an answer to report, never a cue to substitute a default.
+ * ⚠ Splits on whitespace, so a value containing a space is not supported.
+ */
+export function parseExecArg(stdout, flag) {
+    const argv = String(stdout ?? '').match(/argv\[\]=([^;]*)/)?.[1]?.trim().split(/\s+/) ?? [];
+    for (let i = 0; i < argv.length; i++) {
+        if (argv[i] === flag) return argv[i + 1] ?? null;
+        if (argv[i].startsWith(`${flag}=`)) return argv[i].slice(flag.length + 1) || null;
+    }
+    return null;
+}
+
+/**
  * The main PID of a unit, or null when it is not running / not readable.
  *
  * systemd reports 0 for a stopped unit, which is not a pid — collapsing that to

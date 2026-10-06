@@ -48,4 +48,21 @@ export class SqlAdapter {
         const columns = await this.listColumns();
         return columns.filter(c => c.column === 'cid' || c.column.endsWith('_cid'));
     }
+
+    /**
+     * Write a consistent copy of the whole database to a file, for a bootable
+     * backup (design/Backup_Design.md §4.3). Returns { snapshot, source }:
+     * the copy, and the live database file it stands in for on the backup disk.
+     *
+     * Refused by default, and that default is the answer for any server-type
+     * database: its data lives under the database server's own directory, a
+     * file copy of that taken while it runs is not a database, and a dump is
+     * something to restore rather than a system that boots. An adapter whose
+     * database IS a single file overrides this.
+     */
+    async snapshotTo(snapshot_path) {
+        const err = new Error(`${this.dialect} databases cannot be included in a bootable backup`);
+        err.code  = 'BACKUP_UNSUPPORTED';
+        throw err;
+    }
 }
