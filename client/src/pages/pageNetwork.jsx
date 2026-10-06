@@ -45,8 +45,8 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
 import { formatTime } from '../utils/display.js';
-import { loadFilters, saveFilters } from '../utils/localPrefs.js';
-import { rssiQuality, getGenericServiceIcon } from '../utils/Icons.jsx';
+import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
+import { rssiQuality, getGenericServiceIcon, IncreaseIcon, DecreaseIcon } from '../utils/Icons.jsx';
 import { useServiceImage } from '../parts/deviceComponents.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
 import FilterButton from '../parts/filterButton.jsx';
@@ -54,15 +54,27 @@ import Page from '../parts/page.jsx';
 import { NetworkHelp } from '../parts/networkCard.jsx';
 import { layoutNetwork, visibleNetwork } from '../parts/networkLayout.js';
 
-// localStorage: this person's filter (see utils/localPrefs.js).
+// localStorage: this person's filter and zoom (see utils/localPrefs.js). Per
+// browser, so a phone and a desktop each keep their own zoom.
 const FILTERS_KEY = 'network-map-filters';
+const ZOOM_KEY    = 'network-map-zoom';
 
 // A device picture's side, in viewBox units.
 const IMAGE = 40;
 
-// One unit of the map's viewBox, in CSS pixels. Fixed rather than fitted, so a
-// big house gives a bigger map to scroll and its names stay readable.
-const SCALE = 0.8;
+// One unit of the map's viewBox, in CSS pixels, before anyone zooms. Not
+// fitted, so a big house gives a bigger map to scroll and its names stay
+// readable; Fit is a button, for the person who wants the whole house at once.
+// Each − / + multiplies by ZOOM_STEP. The floor is whichever is smaller of
+// ZOOM_MIN and the fitted scale, so Fit is always reachable by −.
+const SCALE     = 0.8;
+const ZOOM_STEP = 1.25;
+const ZOOM_MIN  = 0.3;
+const ZOOM_MAX  = 2;
+const loadZoom = () => {
+    const z = Number(loadString(ZOOM_KEY, ''));
+    return z > 0 ? Math.min(z, ZOOM_MAX) : SCALE;
+};
 
 // Line style per quality band (0–3). Thickness and dash, never hue. `null` is
 // a Thread link whose margin nobody reported; UNMEASURED is a connection that
@@ -235,13 +247,36 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
         links:   Shown.links,
     });
 
-    // A map wider than the card opens with the server in view, not its left
-    // edge — the server is what every line leads back to.
     const scrollRef = useRef(null);
+    const [scale, setScale] = useState(loadZoom);
+    const fitScale = () => {
+        const el = scrollRef.current;
+        return el ? Math.min(el.clientWidth / box.width, ZOOM_MAX) : SCALE;
+    };
+    const minScale = () => Math.min(ZOOM_MIN, fitScale());
+    function zoomTo(next) {
+        const z = Math.min(Math.max(next, minScale()), ZOOM_MAX);
+        setScale(z);
+        saveString(ZOOM_KEY, String(z));
+    }
+
+    // A map wider than the screen opens with the server in view, not its left
+    // edge — the server is what every line leads back to. A zoom on its own
+    // keeps whatever is in the middle of the view in the middle; the map grows
+    // downward from its top (the page's own scroll is left alone).
+    const shownRef = useRef(null);   // { x, width, scale } last laid out
     useLayoutEffect(() => {
         const el = scrollRef.current;
-        if (el) el.scrollLeft = -box.x * SCALE - el.clientWidth / 2;
-    }, [box.x, box.width]);
+        const was = shownRef.current;
+        shownRef.current = { x: box.x, width: box.width, scale };
+        if (!el) return;
+        if (was && was.x === box.x && was.width === box.width) {
+            const centre = (el.scrollLeft + el.clientWidth / 2) / (box.width * was.scale);
+            el.scrollLeft = centre * box.width * scale - el.clientWidth / 2;
+        } else {
+            el.scrollLeft = -box.x * scale - el.clientWidth / 2;
+        }
+    }, [box.x, box.width, scale]);
 
     // Weakest first: the list exists to answer "which link is the problem".
     const Measured_ = Shown.links.filter(L => L.measured)
@@ -250,9 +285,21 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
 
     return (
         <div className="col gap-sm pt-sm">
-            <span className="row-inline">
+            <span className="row-inline gap-md">
                 <FilterButton count={filters.length} className={`drawer-toggle${filters.length > 0 ? ' active' : ''}`}
                               onClick={() => setFilterOpen(true)} />
+                <button className="drawer-toggle" title={t('network.zoom_out')} aria-label={t('network.zoom_out')}
+                        disabled={scale <= minScale() + 0.001} onClick={() => zoomTo(scale / ZOOM_STEP)}>
+                    <DecreaseIcon />
+                </button>
+                <button className="drawer-toggle" title={t('network.zoom_in')} aria-label={t('network.zoom_in')}
+                        disabled={scale >= ZOOM_MAX - 0.001} onClick={() => zoomTo(scale * ZOOM_STEP)}>
+                    <IncreaseIcon />
+                </button>
+                <button className="drawer-toggle" title={t('network.zoom_fit_hint')}
+                        onClick={() => zoomTo(fitScale())}>
+                    {t('network.zoom_fit')}
+                </button>
             </span>
             <BottomSheet
                 open={filterOpen}
@@ -268,7 +315,7 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
             <div ref={scrollRef} style={{ overflowX: 'auto' }}>
                 <svg viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`}
                      role="img" aria-label={t('network.map_label')}
-                     style={{ width: `${Math.round(box.width * SCALE)}px`, maxWidth: 'none', display: 'block', margin: '0 auto', color: 'var(--text)' }}>
+                     style={{ width: `${Math.round(box.width * scale)}px`, maxWidth: 'none', display: 'block', margin: '0 auto', color: 'var(--text)' }}>
 
                     {Shown.links.map(L => {
                         const A = positions.get(L.from), B = positions.get(L.to);

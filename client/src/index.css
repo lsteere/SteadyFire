@@ -956,6 +956,7 @@ header h1 {
 
 .drawer-toggle:hover  { color: var(--text-muted); }
 .drawer-toggle.active { color: var(--accent); }
+.drawer-toggle:disabled { color: var(--text-muted); opacity: 0.5; cursor: not-allowed; }
 
 /* ── Drawer items ── */
 .drawer-item {
