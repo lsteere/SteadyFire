@@ -684,12 +684,15 @@ export class Config {
             && Object.getPrototypeOf(value) === Object.prototype;
     }
 
+    // ★ A `time_spec` is ONE value, replaced whole. Its optional keys mean
+    // something by their ABSENCE (no `days` = every day), and a merge cannot
+    // remove a key — saving "every day" over two weekdays kept the two.
     _deepMerge(target, source) {
         for (const key of Object.keys(source)) {
             const src_val = source[key];
             const tgt_val = target[key];
 
-            if (this._isPlainObject(src_val) && this._isPlainObject(tgt_val)) {
+            if (key !== 'time_spec' && this._isPlainObject(src_val) && this._isPlainObject(tgt_val)) {
                 this._deepMerge(tgt_val, src_val);
             } else {
                 target[key] = src_val;

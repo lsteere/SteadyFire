@@ -65,7 +65,8 @@ export default function BackupCard({ open, send, focus }) {
     const [forgetting, setForgetting] = useState(false);
 
     // The schedule being edited: the time spec without its days, and the days
-    // as the chips' bitmask (0 = every day, the Do grid's convention).
+    // as the chips' bitmask. A lit chip is a day it runs, literally — no days
+    // stored (the default) lights all seven, and none lit saves as none.
     const [schedule, setSchedule] = useState(null);   // { spec, mask } | null
     const [schedDirty,  setSchedDirty]  = useState(false);
     const [schedSaving, setSchedSaving] = useState(false);
@@ -102,7 +103,7 @@ export default function BackupCard({ open, send, focus }) {
     useEffect(() => {
         if (!status?.time_spec || schedDirty) return;
         const { days, ...spec } = status.time_spec;
-        setSchedule({ spec, mask: daysToMask(days) });
+        setSchedule({ spec, mask: days ? daysToMask(days) : 0x7F });
     }, [status?.time_spec, schedDirty]);
 
     function editSchedule(patch) {
@@ -112,8 +113,7 @@ export default function BackupCard({ open, send, focus }) {
 
     async function saveSchedule() {
         setSchedSaving(true); setError('');
-        const all = schedule.mask === 0 || schedule.mask === 0x7F;
-        const time_spec = all ? schedule.spec : { ...schedule.spec, days: maskToDays(schedule.mask) };
+        const time_spec = { ...schedule.spec, days: maskToDays(schedule.mask) };
         try {
             await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { backup: { time_spec } } });
             setSchedDirty(false);
@@ -220,6 +220,9 @@ export default function BackupCard({ open, send, focus }) {
                                 <span className="font-md dim">
                                     {t('serverconfig.backup_next', { when: formatDateTime(status.next_at, settings) })}
                                 </span>
+                            )}
+                            {!status.next_at && !schedDirty && !status.restored && (
+                                <span className="font-md text-warning">{t('serverconfig.backup_unscheduled')}</span>
                             )}
                             {/* A clock time with no time picked yet would never fire. */}
                             <SaveRow dirty={schedDirty && !(schedule.spec.type === 'fixed' && !schedule.spec.time)}

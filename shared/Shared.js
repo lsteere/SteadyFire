@@ -342,10 +342,6 @@ export const STUCK_MINUTES_DEFAULT = 10;
 // server arms.
 export const BACKUP_TIME_SPEC_DEFAULT = Object.freeze({ type: 'fixed', time: '03:00' });
 
-// How long without a good backup before the `backup` subsystem reads DOWN and
-// notifies, when config.backup.overdue_days says nothing.
-export const BACKUP_OVERDUE_DAYS_DEFAULT = 3;
-
 // How many days each log table keeps, when config.retention_days says nothing
 // (Server Config > Data Retention). Keyed by table — the Maintenance sweep owns
 // which column dates each one. Shared so the card shows the fallback the sweep

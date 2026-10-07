@@ -64,7 +64,7 @@ const rowKey = () => newKey('pr');
 
 export function newScheduleDoRow() {
     return {
-        _key: rowKey(), spec: { type: 'fixed', time: '' }, days: 0,
+        _key: rowKey(), spec: { type: 'fixed', time: '' }, days: 0x7F,
         holidays: 'ignore', special_date: null, run: [], enabled: 1,
     };
 }
@@ -84,6 +84,8 @@ export function scheduleDoRowsError(rows) {
     for (const r of rows) {
         if (!specValid(r.spec))     return 'scheddo.need_time';
         if (!(r.run?.length))       return 'scheddo.need_run';
+        // A lit chip is a day it fires, literally — none lit is no day at all.
+        if (!r.special_date?.name && !r.days) return 'scheddo.need_days';
     }
     return null;
 }
@@ -117,7 +119,7 @@ export function scheduleDoRowsFromSources(sources) {
         return {
             _key:         rowKey(),
             spec:         _specOnly(spec),
-            days:         spec?.days ? daysToMask(spec.days) : 0,
+            days:         spec?.days ? daysToMask(spec.days) : 0x7F,   // absent = every day
             holidays:     spec?.holidays ?? 'ignore',
             special_date: spec?.special_date?.name
                 ? { name: spec.special_date.name, offset_days: spec.special_date.offset_days ?? 0 }
@@ -138,8 +140,9 @@ export function scheduleDoRowsToSources(rows) {
         const special = r.special_date?.name
             ? { name: r.special_date.name, offset_days: r.special_date.offset_days || 0 }
             : null;
+        // All seven is stored as no `days` (the engine's "every day").
         const mask = r.days || 0;
-        const days = (!special && mask && mask !== 0x7F) ? maskToDays(mask) : undefined;
+        const days = (!special && mask !== 0x7F) ? maskToDays(mask) : undefined;
         const rule = (!special && r.holidays && r.holidays !== 'ignore') ? r.holidays : undefined;
         return {
             fire_mode:        'schedule_do',

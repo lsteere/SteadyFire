@@ -50,7 +50,7 @@ import os                  from 'os';
 import path                from 'path';
 import fs, { promises as fsp } from 'fs';
 import { log }             from '../../../shared/Utils.js';
-import { LOG_EVENT, ORIGIN, featureOn, BACKUP_TIME_SPEC_DEFAULT, BACKUP_OVERDUE_DAYS_DEFAULT } from '../../../shared/Shared.js';
+import { LOG_EVENT, ORIGIN, featureOn, BACKUP_TIME_SPEC_DEFAULT } from '../../../shared/Shared.js';
 import { parseSpec }       from '../../../shared/TimeSpec.js';
 import { SLUG }            from '../../../shared/Brand.js';
 import { fileURLToPath }   from 'url';
@@ -61,6 +61,11 @@ const _HISTORY_LIMIT = 10;
 
 // The Timer countdown key for the next scheduled run.
 const _TIMER_KEY = 'backup.schedule';
+
+// How long past a scheduled time before it counts as missed. The run marks
+// itself started the instant its edge fires; this only covers a health check
+// landing in between. A run in progress is never overdue, however long it takes.
+const _MISSED_GRACE_MS = 15 * 60_000;
 
 // The one-time setup an operator runs to opt in (deploy/setup-backup.sh), as
 // a command for THIS install. Through `current` rather than the versioned
@@ -197,9 +202,17 @@ export class Backup {
      * false = down, true = up (degraded when gaps are present). gaps are codes,
      * shown as monitor.gap_<code>, first one first.
      *
-     *   down      backup_overdue  — no good backup in config.backup.overdue_days
+     *   down      backup_overdue  — two scheduled runs since the last good
+     *                               backup have passed, or there never was one
      *             backup_failing  — the last two SCHEDULED runs both failed
-     *   degraded  backup_low_space, backup_last_failed, backup_disk_missing
+     *   degraded  backup_unscheduled — no day is picked, so nothing will run
+     *             backup_low_space, backup_last_failed, backup_disk_missing
+     *
+     * ★ OVERDUE IS MEASURED IN THE SCHEDULE'S OWN RUNS, not in days. A fixed
+     * window alarmed every Wednesday on a Sundays-only schedule. Two missed, as
+     * backup_failing counts two failed: one bad night is degraded.
+     * ★ NO DAYS PICKED is a choice, so it never notifies — but it stays on the
+     * Monitor (and Home) as a reminder, since nothing else will say it.
      */
     health() {
         if (!this.enabled || !this.target || !this.App.Database?.can_snapshot) {
@@ -208,11 +221,9 @@ export class Backup {
         // The backup disk is the running system: there is no backup.
         if (this.restored) return { reachable: false, gaps: ['backup_restored'] };
 
-        const overdue_days = Number(this.App.config?.backup?.overdue_days) || BACKUP_OVERDUE_DAYS_DEFAULT;
-        const age_ms = this._last_good_at ? Date.now() - Date.parse(this._last_good_at) : Infinity;
         const Scheduled_ = this._Recent_.filter(Row => !Row.by_hand && Row.code !== _NOT_ATTACHED);
 
-        if (!this._running && age_ms > overdue_days * 86_400_000) {
+        if (!this._running && this._overdue()) {
             return { reachable: false, gaps: ['backup_overdue'] };
         }
         if (Scheduled_.length >= 2 && !Scheduled_[0].ok && !Scheduled_[1].ok) {
@@ -220,6 +231,7 @@ export class Backup {
         }
 
         const gaps = [];
+        if (!this._edgeAfter(new Date())) gaps.push('backup_unscheduled');
         const Last_ = this._Recent_[0];
         if (Last_ && !Last_.ok && Last_.code !== _NOT_ATTACHED) {
             const low = (Last_.checks ?? []).some(Check => Check.name === 'space' && !Check.ok);
@@ -227,6 +239,20 @@ export class Backup {
         }
         if (!this._diskPresent()) gaps.push('backup_disk_missing');
         return { reachable: true, gaps };
+    }
+
+    // When the schedule next comes round after `at`, by the same rule that
+    // arms it — or null when it never does (no day picked).
+    _edgeAfter(at) {
+        return this.App.ScheduleDoEngine?.nextMomentEdge(this.time_spec, at)?.at ?? null;
+    }
+
+    // The second scheduled run after the last good backup has come and gone.
+    _overdue() {
+        if (!this._last_good_at) return true;
+        const first  = this._edgeAfter(new Date(this._last_good_at));
+        const second = first && this._edgeAfter(first);
+        return !!second && Date.now() > second.getTime() + _MISSED_GRACE_MS;
     }
 
     // The adopted disk's partitions are named <ptuuid>-NN under by-partuuid on

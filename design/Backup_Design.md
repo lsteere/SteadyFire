@@ -369,14 +369,26 @@ runs nothing and costs nothing on the 30-second check. The states:
 | State | When |
 |---|---|
 | **not configured** | Switch off, or switch on with no disk adopted. Same as Email without SMTP. |
-| **up** | The last good backup is within the overdue window (★ 3 days). |
-| **degraded** | The last run failed, the adopted disk is not attached, or free space on it is below the headroom floor (§2), but a good backup still exists inside the window. |
-| **down** | No good backup for more than 3 days, **or two scheduled runs in a row failed**, **or** the server is running from the backup disk (§9): at that point no backup exists. |
+| **up** | No more than one scheduled run has passed since the last good backup. |
+| **degraded** | The last run failed, the adopted disk is not attached, free space on it is below the headroom floor (§2), or **no backup day is picked** — but a good backup still exists. |
+| **down** | **Two scheduled runs have passed since the last good backup** (or there never was one), **or two scheduled runs in a row failed**, **or** the server is running from the backup disk (§9): at that point no backup exists. |
 
 ★ **A single failed night does not notify you** (user decision 2026-10-06).
 It reads degraded; yesterday's copy is still good. Two failures in a row means
 something is wrong that will not fix itself (full disk, dying card), so it
-counts as down without waiting out the 3 days.
+counts as down.
+
+★ **Overdue is counted in the schedule's own runs, not in days** (user
+decision 2026-10-06). A fixed 3-day window alarmed every Wednesday on a
+Sundays-only schedule. The runs are found with the same
+`ScheduleDoEngine.nextMomentEdge` that arms the schedule, with a 15-minute
+grace so a health check landing just before a run starts does not read it as
+missed.
+
+★ **No days picked pauses scheduled backups, and says so.** Back Up Now still
+works. It reads degraded with the reason "no backup days are picked", which
+never notifies (it was chosen) but keeps the Subsystem Status card on Home, so
+a pause is not forgotten. With no good backup at all it is down, as ever.
 
 The `degraded` and `down` reasons above are not the probe's usual
 true/false/null. `HealthMonitor` derives `degraded` from its debounce counter,

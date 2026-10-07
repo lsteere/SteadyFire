@@ -100,8 +100,8 @@ export default function ScheduleDoGrid({
             return `${row.special_date.name}${tail}`;
         }
         const mask = row.days;
-        const base = (!mask || mask === 0x7F)
-            ? t('scheddo.every_day')
+        const base = mask === 0x7F ? t('scheddo.every_day')
+            : !mask ? t('scheddo.no_days')
             : maskToDays(mask).map(i => t(DAY_LABELS[i])).join(', ');
         const rule = row.holidays && row.holidays !== 'ignore'
             ? ` · ${holidayRuleLabel(row.holidays, t)}`
@@ -174,7 +174,6 @@ export default function ScheduleDoGrid({
                                                     <label className="dim">{t('scheddo.on_days')}</label>
                                                     <DayChips value={row.days}
                                                         onToggle={bit => patchRow(row._key, { days: row.days ^ bit })} />
-                                                    <p className="font-sm dim mt-xs">{t('scheddo.days_hint')}</p>
                                                 </div>
 
                                                 <div className="field">
