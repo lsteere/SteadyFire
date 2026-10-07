@@ -49,7 +49,7 @@ import CollapseCard from './collapseCard.jsx';
 import { ChevyRightIcon, WatchIcon, ScheduleDoIcon, CurveIcon, ActionIcon, HandIcon, LockIcon, usedByIcon, ICON_SIZE } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
-// The lens counts as icon + amber pill, each icon naming the KIND of thing
+// The lens counts as icon + corner count pip, each icon naming the KIND of thing
 // counted: WatchIcon = "when this changes" sources, then the three ways
 // something CONTROLS it — ScheduleDoIcon = what a Do schedule drives, CurveIcon
 // = the time-curves it follows, ActionIcon = the rest. The control counts are
@@ -80,8 +80,17 @@ function CountPills({ counts, held = false, interlocked = false, t }) {
     const used = Object.entries(used_by).filter(([, n]) => n > 0).sort();
     if (!held && !interlocked && !watches && !schedules && !curves && !routines && used.length === 0) return null;
     const pill = (icon, count, key) => count > 0 && (
-        <span key={key} className="row-inline gap-xs" title={t(key)}>
-            {icon}<span className="dim">=</span><span className="count-badge">{count}</span>
+        // The count rides the icon as a corner pip — the same .status-pip disc
+        // the System Monitor's subsystem icons wear — in the count pill's
+        // colors, ringed in the card surface so it reads as a cutout.
+        <span key={key} title={t(key)} style={{ position: 'relative', display: 'inline-flex' }}>
+            {icon}
+            <span
+                className="status-pip"
+                style={{ '--pip-bg': 'var(--count-badge-bg)', '--pip-ring': 'var(--card-bg, var(--surface))', color: 'var(--count-badge-ink)' }}
+            >
+                {count}
+            </span>
         </span>
     );
     // WRAPS rather than holding one line: six kinds can be earned at once (four
