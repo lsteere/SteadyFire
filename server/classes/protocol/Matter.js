@@ -2794,26 +2794,39 @@ export class Matter extends ProtocolAdapter {
     async getMeshTopology() {
         const Mesh = await this._Thread.getTopology();
 
-        const node_cid_of = new Map();   // ext address (hex) -> node_cid
+        // A radio is matched by its extended address, else by its mesh-local
+        // address — some devices report their factory EUI-64 as the interface's
+        // hardware address rather than the extended address the mesh knows them
+        // by (a U-tec lock does). See Thread.js.
+        const node_cid_of     = new Map();   // ext address (hex)       -> node_cid
+        const node_cid_of_iid = new Map();   // IPv6 interface id (hex) -> node_cid
         if (this.isConnected() && this.Fabric) {
             const Raw_Nodes = await this.sendCommand('get_nodes');
             for (const Raw_Node of Raw_Nodes ?? []) {
-                const address = this._threadAddress(Raw_Node);
-                if (address) node_cid_of.set(address, buildId(this.Fabric.fabric_cid, Raw_Node.node_id));
+                const Thread_ = this._threadInterface(Raw_Node);
+                if (!Thread_) continue;
+                const node_cid = buildId(this.Fabric.fabric_cid, Raw_Node.node_id);
+                if (Thread_.address) node_cid_of.set(Thread_.address, node_cid);
+                for (const iid of Thread_.iids) node_cid_of_iid.set(iid, node_cid);
             }
         }
 
         for (const Device of Mesh.devices) {
-            Device.node_cid = node_cid_of.get(Device.id) ?? null;
+            Device.node_cid = node_cid_of.get(Device.id)
+                ?? (Device.ml_eid_iid ? node_cid_of_iid.get(Device.ml_eid_iid) : null)
+                ?? null;
         }
         return Mesh;
     }
 
     /**
-     * The extended address of a node's Thread interface, as bare lower-case
-     * hex (the border router's spelling), or null for a node not on Thread.
+     * A node's Thread interface as it reports it: the hardware address, as
+     * bare lower-case hex (the border router's spelling of an extended
+     * address), and the interface id of every IPv6 address on it — one of
+     * which is the mesh-local address the border router also lists. Null for
+     * a node not on Thread.
      */
-    _threadAddress(Raw_Node) {
+    _threadInterface(Raw_Node) {
         const Interfaces = this._getRawAttr(Raw_Node, 0,
             Matter.CLUSTER.GENERAL_DIAGNOSTICS,
             Matter.ATTRIBUTE.GENERAL_DIAGNOSTICS.NETWORK_INTERFACES
@@ -2823,10 +2836,17 @@ export class Matter extends ProtocolAdapter {
         for (const Interface of Interfaces) {
             const type = Interface?.[7] ?? Interface?.type;
             if (type !== Matter.INTERFACE_TYPE_THREAD) continue;
-            const raw = Interface[4] ?? Interface.hardwareAddress;
-            if (typeof raw !== 'string' || raw === '') continue;
             // Octet strings arrive base64 on this wire, never as hex.
-            return Buffer.from(raw, 'base64').toString('hex');
+            const raw = Interface[4] ?? Interface.hardwareAddress;
+            const address = (typeof raw === 'string' && raw !== '')
+                ? Buffer.from(raw, 'base64').toString('hex') : null;
+            const iids = [];
+            for (const ip of Interface[6] ?? Interface.IPv6Addresses ?? []) {
+                if (typeof ip !== 'string') continue;
+                const bytes = Buffer.from(ip, 'base64');
+                if (bytes.length === 16) iids.push(bytes.subarray(8).toString('hex'));
+            }
+            return { address, iids };
         }
         return null;
     }

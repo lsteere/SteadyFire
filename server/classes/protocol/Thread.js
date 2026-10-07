@@ -47,6 +47,12 @@
 // the routers' own figures, so the path is the one they are using rather
 // than one predicted from signal. A sleeping device's first hop is its
 // parent.
+//
+// ★ EACH DEVICE CARRIES ITS MESH-LOCAL ADDRESS TOO. The extended address is
+// the walk's key, but not every device reports it as its own: a U-tec lock
+// names its factory EUI-64 instead, so a lookup by extended address alone
+// leaves it unmatched. The ML-EID interface id (from the same device list)
+// is a second name for the same radio that every Thread device does carry.
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
@@ -103,8 +109,8 @@ export class Thread {
      * reach, in Thread terms (devices keyed by extended address).
      *
      * @returns {Promise<{technology:string, network:string|null, captured_at:string,
-     *   devices:Array<{id:string, role:string, sleepy:boolean, answered:boolean,
-     *                  path:Array<object>|null}>,
+     *   devices:Array<{id:string, ml_eid_iid:string|null, role:string, sleepy:boolean,
+     *                  answered:boolean, path:Array<object>|null}>,
      *   links:Array<{from:string, to:string, kind:string, rssi:number|null,
      *                quality:number|null, readings:Array<object>}>}>}
      */
@@ -169,6 +175,11 @@ export class Thread {
         const br_id = _routerId(Self_.rloc16);
         for (const D of Devices.values()) {
             D.path = this._pathOf(D, Self_.extAddress, br_id, Devices, Links, Routes);
+        }
+
+        const ML_EID_IID = await this._readMlEids();
+        for (const D of Devices.values()) {
+            D.ml_eid_iid = ML_EID_IID.get(D.id) ?? null;
         }
 
         return {
@@ -293,6 +304,25 @@ export class Thread {
         } catch (err) {
             log(this.App, 'DEBUG', 'THREAD', `Device list refresh failed: ${err.message}`);
         }
+    }
+
+    /**
+     * Each device's mesh-local address interface id, by extended address, from
+     * the device list the walk has just refreshed. A failure only costs the
+     * second way of naming a device, so it is logged and answers empty.
+     */
+    async _readMlEids() {
+        const ML_EID_IID = new Map();
+        try {
+            const List = await this._get('/api/devices');
+            for (const Entry of List?.data ?? []) {
+                const A = Entry?.attributes;
+                if (A?.extAddress && A.mlEidIid) ML_EID_IID.set(A.extAddress, A.mlEidIid.toLowerCase());
+            }
+        } catch (err) {
+            log(this.App, 'DEBUG', 'THREAD', `Device list read failed: ${err.message}`);
+        }
+        return ML_EID_IID;
     }
 
     /**
