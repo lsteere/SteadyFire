@@ -30,6 +30,7 @@ import SubsystemStatusStrip from '../parts/subsystemStatusStrip.jsx';
 import { useSystemStatus } from '../hooks/useSystemStatus.js';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
 import FirmwareCard from '../parts/firmwareCard.jsx';
+import RestoredBanner from '../parts/restoredBanner.jsx';
 import Gate    from '../parts/gate.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns } from '../parts/activeTimerCard.jsx';
@@ -555,6 +556,11 @@ export default function HomePage({
     const inventory    = systemStatus?.inventory || null;
     const firmware     = systemStatus?.firmware  || null;
 
+    // Running from the backup disk (design/Backup_Design.md §9). First thing
+    // under the mode bar on both layouts: it changes how everything below it
+    // should be read.
+    const restoredBanner = <RestoredBanner notice={systemStatus?.backup_restored ?? null} send={send} />;
+
     const healthStrip = monitorMode === MONITOR_ON_HOME.NEVER ? null : (
         <Gate run={COMMANDS.SYSTEM_STATUS}>
             <SubsystemStatusStrip open={connected && active} send={send} onOpenSubsystem={onOpenSubsystem}
@@ -598,6 +604,7 @@ export default function HomePage({
         return (
             <main className="card-grid">
                 {modeBar}
+                {restoredBanner}
                 {healthStrip}
                 <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onNavigateToCid} />
                 <div className="empty-state">
@@ -613,6 +620,7 @@ export default function HomePage({
     return (
         <main className="card-grid">
             {modeBar}
+            {restoredBanner}
             {healthStrip}
 
             {/* onOpen was missing here while the empty-state copy above had it, so

@@ -34,6 +34,12 @@
 // check, so it runs NOTHING — it reads the cached recent runs and tests that the
 // disk's partitions exist under /dev/disk/by-partuuid.
 //
+// RESTORED: when the disk this system booted from IS the adopted backup disk,
+// the house is running on its copy (design §9). Then there is no backup at all
+// (the pip reads down), nothing is scheduled, and Home says so with the date
+// the copy was made — read from the stamp settle writes onto every copy, since
+// the copy's own database was snapshotted before that run's row existed.
+//
 // What this class does NOT decide: which disk is safe to write, whether it is
 // big enough, which files may be copied as root. Those are the root script's,
 // re-checked on every call, because a check made here and acted on there is a
@@ -53,6 +59,9 @@ const _HISTORY_LIMIT = 10;
 
 // The Timer countdown key for the next scheduled run.
 const _TIMER_KEY = 'backup.schedule';
+
+// Where settle stamps each copy with the moment it was made (backup-clone.sh).
+const _COPIED_AT_FILE = `/var/lib/${SLUG}/backup-copied-at`;
 
 // A failure that is not the backup's fault and is reported on its own: the disk
 // was simply not plugged in. It reads degraded and lets the overdue clock speak,
@@ -74,6 +83,45 @@ export class Backup {
         this._Recent_  = [];
         this._last_good_at = null;
         this._next_at  = null;
+
+        // The partition-table id of the disk this system booted from, and when
+        // the copy it is running from was made. Read once: neither changes
+        // while the process runs.
+        this._boot_ptuuid = Backup._bootPtuuid();
+        this._copied_at   = Backup._copiedAt();
+    }
+
+    // root=PARTUUID=<ptuuid>-<NN> on the kernel's command line, which is how a
+    // Pi names its root, and how rpi-clone rewrites the copy's.
+    static _bootPtuuid() {
+        try {
+            const m = fs.readFileSync('/proc/cmdline', 'utf8').match(/\broot=PARTUUID=([0-9a-fA-F]+)-\d+/);
+            return m ? m[1].toLowerCase() : null;
+        } catch {
+            return null;
+        }
+    }
+
+    static _copiedAt() {
+        try {
+            return fs.readFileSync(_COPIED_AT_FILE, 'utf8').trim() || null;
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * Is this system running FROM the backup disk? Derived, so clearing the
+     * target (Make this the main system) ends it at once.
+     */
+    get restored() {
+        const ptuuid = this.target?.ptuuid?.toLowerCase();
+        return !!ptuuid && ptuuid === this._boot_ptuuid;
+    }
+
+    /** For Home's banner, on system.status: { copied_at } while restored, else null. */
+    restoredNotice() {
+        return this.restored ? { copied_at: this._copied_at } : null;
     }
 
     /** Load the recent runs, then arm the schedule. Called once at boot. */
@@ -103,7 +151,7 @@ export class Backup {
     rearm() {
         this.App.Timer?.cancelCountdown(_TIMER_KEY);
         this._next_at = null;
-        if (!this.enabled || !this.target) return;
+        if (!this.enabled || !this.target || this.restored) return;
 
         const next = this.App.ScheduleDoEngine?.nextMomentEdge(this.time_spec, new Date());
         if (!next) {
@@ -148,6 +196,8 @@ export class Backup {
         if (!this.enabled || !this.target || !this.App.Database?.can_snapshot) {
             return { reachable: null, gaps: [] };
         }
+        // The backup disk is the running system: there is no backup.
+        if (this.restored) return { reachable: false, gaps: ['backup_restored'] };
 
         const overdue_days = Number(this.App.config?.backup?.overdue_days) || BACKUP_OVERDUE_DAYS_DEFAULT;
         const age_ms = this._last_good_at ? Date.now() - Date.parse(this._last_good_at) : Infinity;
@@ -210,6 +260,7 @@ export class Backup {
             target:       this.target,
             time_spec:    this.time_spec,
             next_at:      this._next_at,
+            restored:     this.restoredNotice(),
             running:      !!this._running,
             kind:         this._kind,
             stage:        this._stage,
@@ -247,6 +298,7 @@ export class Backup {
     runNow(actor) {
         this._requireStartable();
         if (!this.target) throw this._error('no_target', 'No backup disk has been chosen.');
+        if (this.restored) throw this._error('restored', 'This system is running from the backup disk. Make it the main system, then choose a new backup disk.');
         return this._start('run', actor);
     }
 

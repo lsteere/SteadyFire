@@ -399,6 +399,16 @@ phaseSettle() {
     sync
     cmp -s "$snapshot" "$MNT/root$db_path" || die copy_failed "The database on the copy does not match the snapshot."
 
+    # When this copy was made, for the "running from the backup disk" banner
+    # a restored system shows. Written here because the copy's own database
+    # cannot say: its snapshot is taken mid-run, before this run's row exists.
+    # Only ever on the COPY — the live pass deletes it each run (it is not on
+    # the source), and this rewrites it.
+    mkdir -p "$MNT/root/var/lib/$SLUG"
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$MNT/root/var/lib/$SLUG/backup-copied-at"
+    chmod 0644 "$MNT/root/var/lib/$SLUG/backup-copied-at"
+    sync
+
     result ok settled
 }
 
@@ -436,6 +446,12 @@ phaseVerify() {
     ref=$(for r in $refs; do grep -qxF -- "$r" <<< "$ours" || echo "$r"; done | head -n1)
     if [ -n "$refs" ] && [ -z "$ref" ]; then check fstab ok "every PARTUUID is on this disk"
     else check fstab fail "fstab names PARTUUID=${ref:-none} that is not on this disk"; fi
+
+    # The date a restored system shows on Home (settle writes it).
+    local copied
+    copied=$(cat "$MNT/root/var/lib/$SLUG/backup-copied-at" 2>/dev/null)
+    if [ -n "$copied" ]; then check copied_at ok "$copied"
+    else check copied_at fail "the copy has no date stamp"; fi
 
     used=$(df -B1 --output=used "$MNT/root" | tail -n1 | tr -d ' ')
     avail=$(df -B1 --output=avail "$MNT/root" | tail -n1 | tr -d ' ')

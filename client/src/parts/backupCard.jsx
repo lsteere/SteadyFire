@@ -217,14 +217,20 @@ export default function BackupCard({ open, send, sudoSetupCmd, focus }) {
                         </div>
                     )}
 
+                    {/* Running FROM this disk: there is nothing to copy to. Home
+                        carries the full banner; this says why the button is gone. */}
+                    {status.restored && (
+                        <div className="drawer-item font-md text-warning">⚠ {t('serverconfig.backup_restored')}</div>
+                    )}
+
                     <div className="drawer-item">
-                        <Gate run={COMMANDS.SYSTEM_BACKUP_NOW}>
+                        {!status.restored && <Gate run={COMMANDS.SYSTEM_BACKUP_NOW}>
                             <button className="btn btn-secondary font-md py-xs px-lg"
                                 disabled={running}
                                 onClick={() => start(COMMANDS.SYSTEM_BACKUP_NOW)}>
                                 {t('serverconfig.backup_now')}
                             </button>
-                        </Gate>
+                        </Gate>}
                         <Gate run={COMMANDS.SYSTEM_BACKUP_FORGET}>
                             <button className="btn btn-secondary font-md py-xs px-lg"
                                 disabled={running}

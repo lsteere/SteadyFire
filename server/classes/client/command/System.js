@@ -252,6 +252,11 @@ export function systemHandlers(app) {
                 firmware:         app.Firmware?.getStatus()
                                   || { count: 0, checked: false, checked_at: null, devices: [] },
 
+                // Set only while this system is running FROM its backup disk:
+                // { copied_at }. Home shows everyone a banner — anything
+                // changed after that date is not on this copy.
+                backup_restored:  app.Backup?.restoredNotice() ?? null,
+
                 // ── System Monitor inventory ────────────────────────────────
                 // The summary line: how many devices are dark, how many watches
                 // and routines cannot do what they say, and how many things the
