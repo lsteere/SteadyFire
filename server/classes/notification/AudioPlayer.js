@@ -92,7 +92,7 @@ export class AudioPlayer {
         // and inference only ~0.5s, so a process spawned per utterance pays the
         // expensive half every time. Measured on a Pi 5, one sentence took
         // ~1.5s through the old spawn-per-utterance binary and ~0.48s through a
-        // resident service — see optional-features.md.
+        // resident service — see OPTIONAL-FEATURES.md.
         this._PIPER_URL = (this.App.config?.piper_url || 'http://127.0.0.1:5000').replace(/\/+$/, '');
 
         // output key -> { Playing_, queue: [Job_] }. The key is the resolved
@@ -758,7 +758,7 @@ export class AudioPlayer {
             const why = err?.name === 'TimeoutError'
                 ? `the speech service did not answer within ${_SYNTH_TIMEOUT_MS / 1000}s`
                 : `nothing is listening at ${this._PIPER_URL} (is piper-tts.service running?)`;
-            throw new Error(`Text-to-speech is not available: ${why}. See optional-features.md for how to set up TTS.`);
+            throw new Error(`Text-to-speech is not available: ${why}. See OPTIONAL-FEATURES.md for how to set up TTS.`);
         }
 
         if (!Res_.ok) {

@@ -140,7 +140,7 @@ sudo rm -rf /opt/steadyfire        # removes the database too — back it up fir
 
 ## More
 
-- **[Optional features](optional-features.md)** — Thread border router, text-to-speech voice alerts, email notifications
+- **[Optional features](OPTIONAL-FEATURES.md)** — Thread border router, text-to-speech voice alerts, email notifications, bootable backups
 - **[Troubleshooting](troubleshooting.md)** — start here if devices report slowly or you run a firewall
 
 ## Vocabulary
