@@ -141,7 +141,7 @@ sudo rm -rf /opt/steadyfire        # removes the database too — back it up fir
 ## More
 
 - **[Optional features](OPTIONAL-FEATURES.md)** — Thread border router, text-to-speech voice alerts, email notifications, bootable backups
-- **[Troubleshooting](troubleshooting.md)** — start here if devices report slowly or you run a firewall
+- **[Troubleshooting](TROUBLESHOOTING.md)** — known problems whose symptoms point the wrong way: slow sensors, a Thread network that went dark, Bluetooth pairing that finds nothing, missing emails, backups
 
 ## Vocabulary
 

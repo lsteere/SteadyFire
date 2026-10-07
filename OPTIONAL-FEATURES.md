@@ -28,7 +28,7 @@ Once OTBR is running, the rest is in-app: **Server Config → Matter → Thread*
 fetches the active dataset from the local border router (or paste one in).
 
 If you run a firewall, read
-[Slow or delayed device reports](troubleshooting.md#slow-or-delayed-device-reports-firewall)
+[Slow or delayed device reports](TROUBLESHOOTING.md#slow-or-delayed-device-reports-firewall)
 in the troubleshooting guide first — it affects Thread and quiet Wi-Fi devices.
 
 ---

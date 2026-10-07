@@ -1,0 +1,320 @@
+# Troubleshooting
+
+Problems that are known to happen, where the symptom tends to point at the wrong
+culprit. Each entry says what you'll see, what is really going on, and what to
+do about it.
+
+**Devices and Thread**
+- [Sensors and buttons report late; plugs and bulbs are instant](#slow-or-delayed-device-reports-firewall)
+- [Every Thread device went offline after the USB radio was unplugged or bumped](#the-whole-thread-network-went-dark-after-the-usb-radio-was-unplugged)
+- [One sleepy Thread sensor stays offline after a border-router outage](#a-sleepy-thread-sensor-stays-offline-after-an-outage)
+- [A device you deleted in the YoLink app shows as offline forever](#a-device-deleted-in-the-yolink-app-shows-as-offline-forever)
+
+**Adding devices**
+- [Bluetooth is on, but adding a device finds nothing](#bluetooth-is-on-but-adding-a-device-finds-nothing)
+- [Adding a lock seems to hang](#adding-a-lock-seems-to-hang)
+
+**Email**
+- [Invite and password-reset emails never arrive](#invite-and-password-reset-emails-never-arrive)
+
+**Server**
+- [Reboot or Shut Down says it is not permitted](#reboot-or-shut-down-says-it-is-not-permitted)
+
+**Backups**
+- [The Backup card asks for a one-time setup](#the-backup-card-asks-for-a-one-time-setup)
+- [A disk is listed but can't be used](#a-disk-is-listed-but-cant-be-used)
+- [Booted from the backup disk, but no "running from the backup" notice](#booted-from-the-backup-disk-but-no-running-from-the-backup-notice)
+- [Matter devices don't respond for a minute during a backup](#matter-devices-dont-respond-for-a-minute-during-a-backup)
+
+---
+
+## Devices and Thread
+
+### Slow or delayed device reports (firewall)
+
+**Symptom:** battery-powered or "sleepy" devices (motion/presence sensors,
+buttons, door sensors — especially Thread devices) take **30 seconds to
+several minutes** to report changes, while "plugged-in" devices respond
+instantly. No errors appear in any log. Commands *to* the slow device work
+fine; it's only the device's own reports that lag.
+
+Troubleshooting these symptoms may point convincingly at the Thread network,
+the device, or the Matter stack, and every one of them may be innocent.
+
+**Cause:** the Matter controller listens on a **random UDP port** that changes
+every restart, so a firewall in its default configuration (e.g. `ufw` with
+"deny incoming") has no rule that admits device messages. Devices only get
+through while the firewall's connection tracking still remembers recent
+outbound traffic to them — a window of roughly **2 minutes**. Devices that chat
+constantly (plugs, bulbs, switches) keep that window open forever and work
+perfectly. Devices that stay quiet to save battery often miss the window, and
+the kernel **silently discards their reports** — including their periodic
+subscription keepalives and even their attempts to re-establish a secure
+session. Nothing is ever logged anywhere, because the Matter software never
+receives the packets.
+
+The delayed response you *do* eventually get comes from the controller's own
+timeout cycle: when a device's subscription expires (look for
+`Subscription … timed out after 5m 39s` repeating in the matterjs-server logs —
+that line repeating every cycle is the telltale sign of this problem), the
+controller reaches out itself, and the device's stale report rides in on that
+exchange.
+
+**Fix:** allow inbound traffic from your devices. For Thread devices, the
+simplest safe rule is to accept everything arriving on the Thread radio
+interface — only your own commissioned, encrypted Thread mesh exists on it:
+
+```
+sudo ufw allow in on wpan0
+```
+
+(For firewalld: add `wpan0` to a trusted zone. For raw nftables/iptables:
+accept input on `wpan0`.)
+
+If you have quiet **Wi-Fi** Matter devices showing the same symptom, you will
+also need to allow inbound UDP from your LAN subnet, since their traffic
+arrives on your regular network interface and a port-based rule is impossible
+(the controller's port is ephemeral).
+
+### The whole Thread network went dark after the USB radio was unplugged
+
+**Symptom:** every Thread device goes offline at once after the Thread USB
+radio (dongle) was unplugged, bumped, or the USB bus reset. Plugging it back in
+doesn't bring them back, and restarting SteadyFire or matterjs-server doesn't
+either. The System Monitor's **Thread** pip reads down.
+
+**Cause:** the Thread network is run by the border-router program, `otbr-agent`,
+which talks to the dongle. When the dongle disappears, `otbr-agent` exits. Many
+border-router installs start it with an old-style init script that nothing
+watches, so it is never started again. With no `otbr-agent` running, the radio
+has no driver at all. Restarting SteadyFire can't help, because SteadyFire
+doesn't own that program.
+
+To confirm: `sudo ot-ctl state` answers `Connection refused`, and
+`journalctl -u otbr-agent` shows `RCP device disconnected`.
+
+**Fix:** run `otbr-agent` as a systemd service that restarts itself. Create
+`/etc/systemd/system/otbr-agent.service`:
+
+```
+[Unit]
+Description=OpenThread Border Router Agent
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/otbr-agent
+ExecStart=/usr/sbin/otbr-agent -v $OTBR_AGENT_OPTS
+Restart=always
+RestartSec=3
+StartLimitIntervalSec=0
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then in `/etc/default/otbr-agent`, point the radio at its **stable** name under
+`/dev/serial/by-id/` (list them with `ls /dev/serial/by-id/`) instead of
+`/dev/ttyUSB0`, which can change when the USB bus re-enumerates. Finally:
+
+```
+sudo systemctl daemon-reload
+sudo systemctl enable --now otbr-agent
+```
+
+From then on, an unplugged radio brings the network back within seconds of
+being plugged in again.
+
+### A sleepy Thread sensor stays offline after an outage
+
+**Symptom:** after the border router or its radio was down for a while (an hour
+or more), most Thread devices come back on their own, but one or two
+battery-powered sensors stay offline even though the Thread pip is up again.
+
+**Cause:** battery devices spend most of their time asleep and give up looking
+for their network after a while. Separately, matterjs-server may have stopped
+retrying a device it marked unavailable during the outage. Either way, nothing
+is wrong with the device or its pairing.
+
+**Fix:** power-cycle the sensor (take the battery out for a few seconds, or
+press its reset/wake button briefly — **not** a long press, which factory-resets
+many devices). If it still doesn't appear within a few minutes, restart the
+Matter middleware so it reconnects to every device:
+
+```
+sudo systemctl restart matterjs-server
+```
+
+### A device deleted in the YoLink app shows as offline forever
+
+**Symptom:** you removed a device in the YoLink app, but SteadyFire still lists
+it, always offline.
+
+**Cause:** SteadyFire keeps a device's record (its name, room, watches, group
+memberships) until you remove it, so that a device which merely loses its
+connection doesn't lose its setup. A device deleted at YoLink simply stops
+being reported, which looks the same as offline.
+
+**Fix:** open the device and use **Remove**. SteadyFire first checks that
+YoLink no longer has the device. If YoLink still lists it, you'll be told to
+remove it in the YoLink app first; otherwise it is removed here, and any watch
+that pointed at it is flagged so you can point it at something else.
+
+---
+
+## Adding devices
+
+### Bluetooth is on, but adding a device finds nothing
+
+**Symptom:** adding a Matter device fails with "No commissionable device was
+discovered", even though Bluetooth is switched on, the device is in pairing
+mode and right next to the server. Often it worked before.
+
+**Cause:** pairing a new Matter device uses Bluetooth, and the Matter middleware
+runs as an ordinary user. Linux only lets an ordinary program use the Bluetooth
+radio directly if the Node.js program file carries a special permission. The
+installer grants it, but **upgrading Node.js** (for example with
+`sudo apt upgrade`) replaces that file, and the new one doesn't have the
+permission. Nothing reports an error: the scan just finds nothing.
+
+**Fix:** the **Bluetooth** card on **Server Config** shows a warning when this
+has happened, with the two commands that fix it and **Copy** buttons. They are:
+
+```
+sudo setcap cap_net_raw,cap_net_admin+eip "$(readlink -f "$(command -v node)")"
+sudo systemctl restart matterjs-server
+```
+
+The first gives the permission back to the Node.js program; the second restarts
+the middleware so it picks the permission up. Updating SteadyFire to a new
+release also re-grants it.
+
+### Adding a lock seems to hang
+
+**Symptom:** adding a Matter lock sits on the progress screen for many minutes.
+If you cancel and try again, it fails, yet the lock sometimes appears later
+anyway.
+
+**Cause:** some locks take a long time to pair (one tested lock takes about
+6½ minutes), because they set up security credentials slowly on a small
+battery-powered chip. The first attempt was working. Cancelling and retrying
+starts a second pairing on top of the first, and the two get in each other's
+way.
+
+**Fix:** start once and wait. The app waits up to 15 minutes and finishes when
+the lock actually arrives. If it really fails, wait for that failure before
+trying again.
+
+---
+
+## Email
+
+### Invite and password-reset emails never arrive
+
+**Symptom:** **Send test email** on the Email card succeeds, but invites and
+password resets never show up, or land in spam.
+
+**Cause:** "sent" only means your mail server accepted the message. Whether the
+recipient's mail service believes it is a different question: it checks that
+the sending domain (the part of the From address after `@`) has published DNS
+records saying your mail provider may send for it. Those records are **SPF**
+(which servers may send), **DKIM** (a signature proving the mail wasn't altered)
+and **DMARC** (what to do with mail that fails). If they're missing or don't
+include your provider, the message is quietly dropped or junked. A test email to
+yourself often gets through anyway, which is what makes this confusing.
+
+**Fix:** in your domain's DNS settings (at your registrar or DNS host), add the
+SPF, DKIM and DMARC records your **mail provider** documents for custom domains.
+Your provider's help pages give the exact values. Then send an invite again. To
+check, open a delivered message's headers and look for `spf=pass` and
+`dkim=pass`.
+
+---
+
+## Server
+
+### Reboot or Shut Down says it is not permitted
+
+**Symptom:** **Reboot** or **Shut Down** on **Server Config → Power** shows an
+error saying the server is not allowed, with a long command underneath.
+
+**Cause:** the server deliberately runs without administrator rights. A small
+rule file (`/etc/sudoers.d/steadyfire`) grants it exactly the few privileged
+commands it needs, such as rebooting. The installer writes that file; if it is
+missing or out of date (for example after moving the install or changing the
+user it runs as), the request is refused.
+
+**Fix:** tap **Copy** on the command shown under the error, run it once in a
+terminal on the server, and try again. The command is written by the server
+itself, so it grants exactly what that server asks for and nothing more.
+
+---
+
+## Backups
+
+These apply to bootable backups (see `OPTIONAL-FEATURES.md`).
+
+### The Backup card asks for a one-time setup
+
+**Symptom:** the **Backup** card shows "Bootable backups need a one-time setup"
+with a command, instead of a list of disks.
+
+**Cause:** backups need a tool that runs as administrator and erases disks, so
+it is only installed on servers whose owner asks for it. The same message
+appears if the tool is installed but its permission file was removed.
+
+**Fix:** copy the command shown on the card, run it once on the server, then tap
+**Look Again**. It is:
+
+```
+sudo bash /opt/steadyfire/current/deploy/setup-backup.sh
+```
+
+### A disk is listed but can't be used
+
+**Symptom:** the Backup card lists your SD card or USB drive, with a reason
+instead of **Use for Backups**.
+
+**Cause and fix**, by reason:
+
+- **"this system is running from it"** — the server booted from that disk. A
+  disk can't back itself up. If you didn't expect this, you are running from a
+  backup; see the next entry.
+- **"it is mounted (in use)"** — the disk was mounted somewhere on purpose (in
+  `/etc/fstab`, or by hand). Disks the desktop mounts automatically when you
+  insert them are fine and are handled for you; anything else must be unmounted
+  first (`sudo umount /mnt/whatever`) and taken out of `/etc/fstab` if it is
+  there.
+- **"too small"** — a backup disk must hold what the system currently uses, plus
+  room to grow: 25% more, and at least 4 GB more. The card shows the size it
+  needs. It doesn't count package downloads and other caches the system can
+  fetch again, so the figure can be well below what `df` reports as used.
+
+### Booted from the backup disk, but no "running from the backup" notice
+
+**Symptom:** you started the server from its backup disk and everything works,
+but Home shows no notice that it is running from the backup. The Backup card
+lists the disk as "this system is running from it".
+
+**Cause:** in releases 0.5.4 and 0.5.5, the **first** copy made to a newly
+chosen disk did not record which disk was the backup disk. Every later backup
+did. So a disk that has only had its first copy doesn't know it is a backup.
+Fixed in later releases.
+
+**Fix:** if you are on 0.5.4 or 0.5.5, run **Back Up Now** once more after
+choosing a disk, before relying on it. A copy made by a later release needs
+nothing.
+
+### Matter devices don't respond for a minute during a backup
+
+**Symptom:** around the end of each backup (3:00 AM by default), Matter devices
+briefly ignore commands, and some may take up to a minute to report again.
+
+**Cause:** to copy the Matter pairing data consistently, the backup pauses the
+Matter middleware for a couple of seconds. SteadyFire then reconnects (about 10
+seconds) and checks each Matter device is still there before trusting it,
+which for quiet battery devices can take up to a minute. Nothing is marked
+offline and no notices are sent. YoLink devices are not affected.
+
+**Fix:** nothing to fix. If it matters, move the backup to a time when nobody
+needs the house to respond, on the Backup card's **Schedule**.
