@@ -164,13 +164,22 @@ says.
 
 - `Host.js` stays the only file that runs a privileged command. It gains
   `backup(phase, identity, …)` built on the existing `_sudo(argv)` /
-  `_sudoAllows(argv)` pair, and `sudoersRule()` gains the script's line.
-  `install_sudoers` / `update.sh` already re-render the rule.
+  `_sudoAllows(argv)` pair. It first checks the tool EXISTS: sudo refuses a
+  missing command exactly as it refuses a forbidden one, and "not allowed" sent
+  the first remote tester to fix a permission for a tool that was never there.
+- ★★ **OPT-IN, NOT INSTALLED BY `install.sh`** (user decision 2026-10-06, the
+  TTS precedent). `deploy/setup-backup.sh`, run once by the operator, installs
+  the root script, the pinned `rpi-clone` and **its own sudoers file**
+  (`/etc/sudoers.d/<slug>-backup`), so a root tool that erases disks exists only
+  on boxes that asked for it. `update.sh` refreshes them only where the script is
+  already present. The Backup card shows the setup command until it has run.
+  (0.5.4 shipped them in install/update instead; the remote tester's update ran
+  0.5.3's `update.sh`, which had no such step, so nothing was installed.)
 - Progress: the script prints one `STAGE <name>` line per step on stdout. Host
   streams it through, so the card can say "Copying… / Settling… / Checking…"
   rather than spin for ten minutes.
-- `rpi-clone` stays a dependency installed by `install.sh`, pinned to a version,
-  not vendored. It is one BSD-licensed bash script (add it to the license
+- `rpi-clone` stays a dependency installed by `setup-backup.sh`, pinned to a
+  commit and checksum, not vendored. It is one BSD-licensed bash script (add it to the license
   audit). It already knows how to fix the clone's `cmdline.txt` / `fstab`
   PARTUUIDs, which is the part that makes the copy *bootable*, and its behaviour
   on Bookworm is already proven on this box. The geerlingguy fork, pinned by
@@ -481,7 +490,7 @@ hidden, so the migration is not optional.
 5. ✅ **Which rpi-clone?** The geerlingguy fork. Checked 2026-10-06: the copy
    installed on this box is **byte-identical to the fork's master** already; both
    it and the abandoned billw2 original (last commit 2020) say `version=2.0.27`,
-   so the version string cannot tell them apart. `install.sh` pins a fork
+   so the version string cannot tell them apart. `setup-backup.sh` pins a fork
    commit, not a version number.
 6. ✅ **PostgreSQL:** stay unavailable, or stop Postgres during settle and copy
    the cluster directory? DECIDED: Unavailable for v1. Stopping the database means

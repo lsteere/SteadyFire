@@ -123,9 +123,24 @@ at the last backup. No re-pairing devices, no rebuilding routines.
 - The default SQLite database. Installs on PostgreSQL cannot take a consistent
   bootable copy, and the feature says so.
 
+It isn't installed by default, because it needs a tool that runs as root and
+erases disks, and only a server whose owner asked for backups should have one.
+One command sets it up:
+
+```bash
+sudo bash /opt/steadyfire/current/deploy/setup-backup.sh
+```
+
+That installs the backup tool (`/usr/local/sbin/steadyfire-backup`), a pinned,
+checksummed copy of [rpi-clone](https://github.com/geerlingguy/rpi-clone) in
+`/usr/local/lib/steadyfire/`, and a sudoers file
+(`/etc/sudoers.d/steadyfire-backup`) that lets the server run that one tool.
+Updates keep them current. To remove backups, delete those three.
+
 **Turning it on:** **Server Config → Features → Backup**. A **Backup** card
 then appears on Server Config, listing the removable disks it can see. A disk
 that can't be used says why (too small, the running disk, mounted somewhere).
+If the setup command hasn't been run, the card shows it instead.
 
 **Choosing a disk erases it.** **Use for backups** asks you to type a
 confirmation word, then copies the whole system onto the disk. The first copy
@@ -179,6 +194,4 @@ Turning the feature switch off stops backups. Your chosen disk and schedule are
 remembered, so turning it back on resumes where it left off.
 
 *Config-file equivalent:* `features.backup`, and `backup.target` /
-`backup.time_spec` in `config.json`. The copying is done by
-[rpi-clone](https://github.com/geerlingguy/rpi-clone), which the installer
-downloads at a pinned, checksummed version.
+`backup.time_spec` in `config.json`.

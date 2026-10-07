@@ -210,9 +210,8 @@ install_sudoers() {
 #   Matter.readThreadDataset()  — Matter -> Thread -> Fetch from Border Router
 #   Host.reboot()               — Server Config -> Reboot
 #   Host.shutdown()             — Server Config -> Shut Down
-#   $SLUG-backup                — bootable backups (any arguments; the script
-#                                 validates its own, see deploy/backup-clone.sh)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/bin/systemctl stop matterjs-server, /usr/bin/systemctl start matterjs-server, /usr/sbin/ot-ctl dataset active -x, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/local/sbin/$SLUG-backup
+# (Bootable backups have their OWN file, written by setup-backup.sh.)
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/bin/systemctl stop matterjs-server, /usr/bin/systemctl start matterjs-server, /usr/sbin/ot-ctl dataset active -x, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -224,17 +223,27 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (restart/stop/start matterjs-server, read Thread dataset, reboot, poweroff, backup)."
+    say "Installed $dest (restart/stop/start matterjs-server, read Thread dataset, reboot, poweroff)."
 }
 
 # ----------------------------------------------------------------------------
-# install_backup_tools <release-dir> — the bootable-backup script, and on a
-# Raspberry Pi the rpi-clone it drives. design/Backup_Design.md.
+# install_backup_tools <release-dir> <service-user> — everything a bootable
+# backup needs, on a Raspberry Pi. design/Backup_Design.md. Called by
+# setup-backup.sh (the operator's opt-in) and by refresh_backup_tools.
 #
-# ★★ BOTH LAND ROOT-OWNED IN ROOT-OWNED DIRECTORIES. The sudoers rule lets the
-# service account run $SLUG-backup as root with any arguments, so whoever can
-# edit that file, or anything it executes, IS root. The release directory is
-# owned by the service account, which is why neither is run from there.
+#   /usr/local/sbin/$SLUG-backup    the one root entry point (deploy/backup-clone.sh)
+#   /usr/local/lib/$SLUG/rpi-clone  the copier it drives, pinned
+#   /etc/sudoers.d/$SLUG-backup     lets the service account run the first
+#
+# ★★ OPT-IN, NOT PART OF install.sh (user decision 2026-10-06, the TTS
+# precedent). It is a root tool that erases disks: only a box whose operator
+# asked for backups carries it, or the sudo permission to run it. Its own
+# sudoers FILE, so it is added and removed without touching the main rule.
+#
+# ★★ ALL ROOT-OWNED IN ROOT-OWNED DIRECTORIES. The sudoers line lets the service
+# account run $SLUG-backup as root with any arguments, so whoever can edit that
+# file, or anything it executes, IS root. The release directory belongs to the
+# service account, which is why nothing is run from there.
 #
 # rpi-clone is pinned by COMMIT and CHECKSUM and kept in /usr/local/lib/$SLUG,
 # a private copy: a user's own /usr/local/sbin/rpi-clone is theirs and is never
@@ -242,51 +251,73 @@ EOF
 # THIRD_PARTY_LICENSES.md). Its version string says 2.0.27 in both the abandoned
 # original and the maintained fork, so only the checksum identifies it.
 #
-# Never fatal: without these, backups report themselves unavailable and the
-# rest of the install is unaffected.
+# Returns non-zero, with the reason, on anything it could not do.
 # ----------------------------------------------------------------------------
 RPI_CLONE_REPO="geerlingguy/rpi-clone"
 RPI_CLONE_COMMIT="0b57706cf1aa096652240fb5c7e04d57eb2845ae"
 RPI_CLONE_SHA256="5594dca9129c95154c1f2e28c496feb7f4e49e5a5c356534b1341871970e74ca"
+BACKUP_BIN="/usr/local/sbin/$SLUG-backup"
 
 install_backup_tools() {
-    local release_dir="$1"
+    local release_dir="$1" user="$2"
     local src="$release_dir/deploy/backup-clone.sh"
-    local dest=/usr/local/sbin/$SLUG-backup
     local lib=/usr/local/lib/$SLUG
+    local rule=/etc/sudoers.d/$SLUG-backup
     local tmp
 
-    [ "$(id -u)" -eq 0 ] || { say "Not root — skipping backup tools."; return 0; }
-    [ -f "$src" ]        || { say "WARNING: $src missing — backups will be unavailable."; return 0; }
+    [ "$(id -u)" -eq 0 ]             || { say "ERROR: backup tools need root."; return 1; }
+    [ -f /boot/firmware/config.txt ] || { say "ERROR: bootable backups need a Raspberry Pi (no /boot/firmware/config.txt)."; return 1; }
+    [ -f "$src" ]                    || { say "ERROR: $src is missing from this release."; return 1; }
+    { [ -n "$user" ] && id "$user" >/dev/null 2>&1; } \
+                                     || { say "ERROR: no such service user: '$user'."; return 1; }
+
+    # rpi-clone first: without it the rest is a door to an empty room.
+    if ! { [ -f "$lib/rpi-clone" ] && \
+           [ "$(sha256sum "$lib/rpi-clone" | cut -d' ' -f1)" = "$RPI_CLONE_SHA256" ]; }; then
+        tmp=$(mktemp)
+        if ! curl -fsSL "https://raw.githubusercontent.com/$RPI_CLONE_REPO/$RPI_CLONE_COMMIT/rpi-clone" -o "$tmp"; then
+            rm -f "$tmp"; say "ERROR: could not download rpi-clone from github.com."; return 1
+        fi
+        if [ "$(sha256sum "$tmp" | cut -d' ' -f1)" != "$RPI_CLONE_SHA256" ]; then
+            rm -f "$tmp"; say "ERROR: the downloaded rpi-clone does not match its pinned checksum — NOT installed."; return 1
+        fi
+        install -d -m 0755 -o root -g root "$lib"
+        install -m 0755 -o root -g root "$tmp" "$lib/rpi-clone"
+        rm -f "$tmp"
+        say "Installed rpi-clone ($RPI_CLONE_REPO@${RPI_CLONE_COMMIT:0:7}) to $lib."
+    fi
 
     tmp=$(mktemp)
     sed "s|@SLUG@|$SLUG|g" "$src" > "$tmp"
-    install -m 0755 -o root -g root "$tmp" "$dest"
+    install -m 0755 -o root -g root "$tmp" "$BACKUP_BIN"
     rm -f "$tmp"
-    say "Installed $dest."
+    say "Installed $BACKUP_BIN."
 
-    # Only a Pi can boot the copy, so only a Pi gets rpi-clone.
-    [ -f /boot/firmware/config.txt ] || return 0
-
-    if [ -f "$lib/rpi-clone" ] && \
-       [ "$(sha256sum "$lib/rpi-clone" | cut -d' ' -f1)" = "$RPI_CLONE_SHA256" ]; then
-        return 0
-    fi
     tmp=$(mktemp)
-    if ! curl -fsSL "https://raw.githubusercontent.com/$RPI_CLONE_REPO/$RPI_CLONE_COMMIT/rpi-clone" -o "$tmp"; then
-        rm -f "$tmp"
-        say "WARNING: could not download rpi-clone — backups will be unavailable until the next update."
-        return 0
+    {
+        echo "# Installed by $BRAND setup-backup.sh. Remove this file to withdraw the permission."
+        echo "# Grants the server the bootable-backup tool, with any arguments (it validates"
+        echo "# its own — see deploy/backup-clone.sh)."
+        echo "$user ALL=(root) NOPASSWD: $BACKUP_BIN"
+    } > "$tmp"
+    if ! visudo -cqf "$tmp" 2>/dev/null; then
+        rm -f "$tmp"; say "ERROR: the generated sudoers rule failed validation — NOT installed."; return 1
     fi
-    if [ "$(sha256sum "$tmp" | cut -d' ' -f1)" != "$RPI_CLONE_SHA256" ]; then
-        rm -f "$tmp"
-        say "WARNING: downloaded rpi-clone does not match its pinned checksum — NOT installed."
-        return 0
-    fi
-    install -d -m 0755 -o root -g root "$lib"
-    install -m 0755 -o root -g root "$tmp" "$lib/rpi-clone"
+    install -m 0440 -o root -g root "$tmp" "$rule"
     rm -f "$tmp"
-    say "Installed rpi-clone ($RPI_CLONE_REPO@${RPI_CLONE_COMMIT:0:7}) to $lib."
+    say "Installed $rule."
+}
+
+# ----------------------------------------------------------------------------
+# refresh_backup_tools <release-dir> — on UPDATE, bring an opted-in box's backup
+# tools to this release. A box that never ran setup-backup.sh is left alone:
+# the presence of $BACKUP_BIN is the opt-in. Never fatal to the update.
+# ----------------------------------------------------------------------------
+refresh_backup_tools() {
+    [ -e "$BACKUP_BIN" ] || return 0
+    install_backup_tools "$1" "$(awk -F= '/^User=/{print $2; exit}' \
+        /etc/systemd/system/$SLUG-server.service 2>/dev/null)" \
+        || say "WARNING: backup tools not refreshed — re-run: sudo bash $PREFIX/current/deploy/setup-backup.sh"
 }
 
 # ----------------------------------------------------------------------------

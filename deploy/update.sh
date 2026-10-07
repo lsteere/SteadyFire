@@ -115,7 +115,7 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     refresh_piper_unit  "$RELEASE_DIR"
     install_sudoers "$(awk -F= '/^User=/{print $2; exit}' \
         /etc/systemd/system/$SLUG-server.service 2>/dev/null)"
-    install_backup_tools "$RELEASE_DIR"
+    refresh_backup_tools "$RELEASE_DIR"
 
     # Re-grant on every update, not just at install: a node upgrade replaces the
     # binary and silently drops its capabilities, taking BLE commissioning with

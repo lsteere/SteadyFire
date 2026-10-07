@@ -73,9 +73,9 @@ linking, no combined work.
 Bootable backups are copied by [rpi-clone](https://github.com/geerlingguy/rpi-clone)
 (the maintained fork of Bill Wilson's original), which is **BSD-3-Clause**.
 
-**This project does not redistribute it.** On a Raspberry Pi, `deploy/install.sh`
-and `deploy/update.sh` download it from upstream at a pinned commit, check it
-against a pinned checksum, and keep it in `/usr/local/lib/steadyfire/`. SteadyFire
+**This project does not redistribute it.** On a Raspberry Pi whose operator opts
+in, `deploy/setup-backup.sh` downloads it from upstream at a pinned commit (and
+`deploy/update.sh` refreshes it there), checks it against a pinned checksum, and keep it in `/usr/local/lib/steadyfire/`. SteadyFire
 runs it as a separate program — no linking, no combined work.
 
 ## React, React DOM & Scheduler

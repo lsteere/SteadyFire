@@ -37,6 +37,7 @@
 //   showToast — toast feedback for the clipboard copy
 
 import { useState } from 'react';
+import { copyText } from '../utils/clipboard.js';
 import { IMPORTANCE_LEVELS } from '../utils/helpers.js';
 import Page        from '../parts/page.jsx';
 import BottomSheet from '../parts/bottomSheet.jsx';
@@ -75,14 +76,9 @@ export default function SeverityColorsPage({ open, onClose, showToast }) {
 
     async function copyCss() {
         const css = cssText();
-        try {
-            await navigator.clipboard.writeText(css);
-            showToast?.(t('severitycolors.copied'));
-        } catch {
-            // Clipboard needs a secure context and a user gesture; if either is
-            // missing the text itself is more useful than a failure message.
-            showToast?.(css);
-        }
+        // If it could not be copied, the text itself is more useful than a
+        // failure message.
+        showToast?.(await copyText(css) ? t('severitycolors.copied') : css);
     }
 
     if (!open) return null;

@@ -53,12 +53,20 @@ import { log }             from '../../../shared/Utils.js';
 import { LOG_EVENT, ORIGIN, featureOn, BACKUP_TIME_SPEC_DEFAULT, BACKUP_OVERDUE_DAYS_DEFAULT } from '../../../shared/Shared.js';
 import { parseSpec }       from '../../../shared/TimeSpec.js';
 import { SLUG }            from '../../../shared/Brand.js';
+import { fileURLToPath }   from 'url';
 
 // How many past runs the Backup card lists, and health() reads.
 const _HISTORY_LIMIT = 10;
 
 // The Timer countdown key for the next scheduled run.
 const _TIMER_KEY = 'backup.schedule';
+
+// The one-time setup an operator runs to opt in (deploy/setup-backup.sh), as
+// a command for THIS install. Through `current` rather than the versioned
+// release directory the code runs from, so the line still works after an update.
+const _ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+    .replace(/\/releases\/[^/]+$/, '/current');
+const _SETUP_COMMAND = `sudo bash ${_ROOT}/deploy/setup-backup.sh`;
 
 // Where settle stamps each copy with the moment it was made (backup-clone.sh).
 const _COPIED_AT_FILE = `/var/lib/${SLUG}/backup-copied-at`;
@@ -257,6 +265,8 @@ export class Backup {
         return {
             enabled:      this.enabled,
             db_supported: !!this.App.Database?.can_snapshot,
+            set_up:        !!this.App.Host?.backupInstalled(),
+            setup_command: _SETUP_COMMAND,
             target:       this.target,
             time_spec:    this.time_spec,
             next_at:      this._next_at,

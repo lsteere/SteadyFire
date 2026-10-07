@@ -1110,7 +1110,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 )}
 
                 {/* ── Backup ── bootable copy to a removable disk ─────────── */}
-                <BackupCard open={open} send={send} sudoSetupCmd={sudoSetupCmd} focus={focusTokenFor('backup')} />
+                <BackupCard open={open} send={send} focus={focusTokenFor('backup')} />
 
                 {/* ── Developer ─────────────────────────────────────────────
                     ★ Gated on the CAPABILITY, not on whether two particular

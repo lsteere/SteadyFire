@@ -28,6 +28,7 @@
 
 import { Component } from 'react';
 import { useT } from '../context/I18nContext.jsx';
+import { copyText } from '../utils/clipboard.js';
 
 class Boundary extends Component {
     constructor(props) {
@@ -81,7 +82,7 @@ class Boundary extends Component {
                             {say('crash.reload', 'Reload')}
                         </button>
                         <button className="btn btn-secondary"
-                            onClick={() => navigator.clipboard?.writeText(details)}>
+                            onClick={() => copyText(details)}>
                             {say('crash.copy', 'Copy details')}
                         </button>
                     </div>

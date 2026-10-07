@@ -26,6 +26,7 @@
 // ============================================================================
 
 import { exec, spawn } from 'child_process';
+import fs              from 'fs';
 
 import { log }    from '../../shared/Utils.js';
 import { EVENTS } from '../../shared/Shared.js';
@@ -37,8 +38,10 @@ import { SLUG }   from '../../shared/Brand.js';
 // resolves that name to.
 const _SYSTEMCTL = '/usr/bin/systemctl';
 
-// Installed root-owned by deploy/_lib.sh (install_backup_tools). The sudoers
-// rule grants it with ANY arguments; the script validates its own.
+// Installed root-owned by deploy/setup-backup.sh — OPT-IN, so it is absent on
+// most boxes — with its OWN sudoers file granting it with ANY arguments (the
+// script validates its own). Not in PRIVILEGED_COMMANDS for that reason: the
+// main rule would be offering a permission for a tool that is not there.
 const _BACKUP = `/usr/local/sbin/${SLUG}-backup`;
 
 // How long each backup phase may run before it is called hung. A first copy of
@@ -68,7 +71,6 @@ const _BACKUP_TIMEOUT_MS = {
 export const PRIVILEGED_COMMANDS = [
     `${_SYSTEMCTL} reboot`,
     `${_SYSTEMCTL} poweroff`,
-    _BACKUP,
 ];
 
 export function sudoersRule(os_user, extra = []) {
@@ -126,6 +128,14 @@ export class Host {
      * @param {Function} [onStage] called with each STAGE name as it starts
      */
     async backup(phase, args = [], onStage = null) {
+        // Asked first: sudo refuses a command that does not exist exactly as it
+        // refuses one it may not run, and "not allowed" sent people to fix a
+        // permission for a tool that was never installed.
+        if (!this.backupInstalled()) {
+            const err = new Error('BACKUP_NOT_SET_UP');
+            err.code  = 'BACKUP_NOT_SET_UP';
+            throw err;
+        }
         await this._requirePermission(`${_BACKUP} ${phase}`);
 
         const Report_ = { ok: false, code: null, message: '', stage: null,
@@ -186,6 +196,11 @@ export class Host {
             });
         });
         return Report_;
+    }
+
+    /** Has the operator run setup-backup.sh? The tool's presence is the opt-in. */
+    backupInstalled() {
+        return fs.existsSync(_BACKUP);
     }
 
     // ========================================================================

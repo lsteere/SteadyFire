@@ -10,7 +10,6 @@
 // Props:
 //   open          — the page is visible (loads on open)
 //   send          — WebSocket send
-//   sudoSetupCmd  — the one-time sudoers repair line, for PERMISSION_DENIED
 //   focus         — deep-link token (the Backup pip on the System Monitor)
 //
 // ★ POLL WHILE A RUN IS IN PROGRESS, the status strip's precedent: a copy takes
@@ -52,7 +51,7 @@ function duration(ms, t) {
         : t('serverconfig.backup_duration_ms', { m: Math.floor(s / 60), s: s % 60 });
 }
 
-export default function BackupCard({ open, send, sudoSetupCmd, focus }) {
+export default function BackupCard({ open, send, focus }) {
     const { t }        = useT();
     const { settings } = useUser();
     const on           = useFeature('backup');
@@ -71,8 +70,10 @@ export default function BackupCard({ open, send, sudoSetupCmd, focus }) {
     const [schedDirty,  setSchedDirty]  = useState(false);
     const [schedSaving, setSchedSaving] = useState(false);
 
+    // Not set up and not permitted are ONE answer: setup-backup.sh installs the
+    // tool and writes its sudoers file, so re-running it repairs either.
     const fail = useCallback((e) => {
-        if (e?.message === 'PERMISSION_DENIED') setPermErr(true);
+        if (e?.code === 'BACKUP_NOT_SET_UP' || e?.message === 'PERMISSION_DENIED') setPermErr(true);
         else setError(e?.message || t('serverconfig.backup_failed'));
     }, [t]);
 
@@ -93,7 +94,7 @@ export default function BackupCard({ open, send, sudoSetupCmd, focus }) {
 
     // The disk list is only needed while there is no backup disk.
     useEffect(() => {
-        if (open && on && status && !status.target && !status.running && !probe) lookForDisks();
+        if (open && on && status?.set_up && !status.target && !status.running && !probe) lookForDisks();
     }, [open, on, status, probe, lookForDisks]);
 
     // Seed the editor from what the server arms — unless it is mid-edit, so a
@@ -149,6 +150,15 @@ export default function BackupCard({ open, send, sudoSetupCmd, focus }) {
     }
 
     if (!on) return null;
+
+    // Opt-in (deploy/setup-backup.sh): until it has run, the card's whole job
+    // is to say so and hand over the command.
+    const needsSetup = (status && !status.set_up) || permErr
+                    || (probe?.host?.pi && !probe.host.tools_ready);
+    async function checkAgain() {
+        setPermErr(false); setProbe(null);
+        await loadStatus();
+    }
 
     const Target_  = status?.target;
     const Last_    = status?.last;
@@ -258,13 +268,10 @@ export default function BackupCard({ open, send, sudoSetupCmd, focus }) {
             )}
 
             {/* ── No disk yet: what the server can see ──────────────────── */}
-            {status && !Target_ && !running && (
+            {status && !Target_ && !running && !needsSetup && (
                 <>
                     {probe?.host && !probe.host.pi && (
                         <div className="drawer-item font-md">{t('serverconfig.backup_not_pi')}</div>
-                    )}
-                    {probe?.host?.pi && !probe.host.tools_ready && (
-                        <div className="drawer-item font-md">{t('serverconfig.backup_no_tools')}</div>
                     )}
                     {probe?.host?.pi && (
                         <div className="drawer-item font-md dim">
@@ -301,8 +308,14 @@ export default function BackupCard({ open, send, sudoSetupCmd, focus }) {
 
             <div className="col py-md px-lg">
                 <SectionError msg={error} />
-                {permErr && (
-                    <CommandFixBox msg={t('serverconfig.backup_perm_denied')} commands={[sudoSetupCmd]} />
+                {needsSetup && (
+                    <>
+                        <CommandFixBox msg={t('serverconfig.backup_setup_needed')} commands={[status?.setup_command]} />
+                        <button className="btn btn-secondary font-md py-xs px-lg" style={{ alignSelf: 'flex-start' }}
+                            onClick={checkAgain}>
+                            {t('serverconfig.backup_look_again')}
+                        </button>
+                    </>
                 )}
             </div>
 

@@ -16,7 +16,9 @@
 // different states.
 // ============================================================================
 
+import { useState } from 'react';
 import { useT } from '../context/I18nContext.jsx';
+import { copyText } from '../utils/clipboard.js';
 import { SUDOERS_FILE } from '../../../shared/Brand.js';
 
 export function RestartBadge() {
@@ -78,6 +80,12 @@ export function sudoersSetupCmd(sudoers_rule, os_user) {
 // grown separate copies of the same markup and inline styles.
 export function CommandFixBox({ msg, commands }) {
     const { t } = useT();
+    // Per command: null, 'copied', or 'failed' (then the person selects it).
+    const [copied, setCopied] = useState({});
+    async function copy(i, cmd) {
+        const ok = await copyText(cmd);
+        setCopied(prev => ({ ...prev, [i]: ok ? 'copied' : 'failed' }));
+    }
     const size = commands.length > 1 ? 'var(--font-size-sm)' : 'var(--font-size-md)';
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)',
@@ -92,12 +100,15 @@ export function CommandFixBox({ msg, commands }) {
                     <button
                         className="btn btn-secondary shrink-0 py-xs px-md"
                         style={{ fontSize: size }}
-                        onClick={() => navigator.clipboard.writeText(cmd)}
+                        onClick={() => copy(i, cmd)}
                     >
-                        {t('common.copy')}
+                        {copied[i] === 'copied' ? t('common.copied') : t('common.copy')}
                     </button>
                 </div>
             ))}
+            {Object.values(copied).includes('failed') && (
+                <span className="dim">{t('common.copy_failed')}</span>
+            )}
         </div>
     );
 }
