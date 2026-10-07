@@ -1,10 +1,11 @@
 # Ranges — Design
 
-Status: **PROPOSED — not started.** Drafted 2026-10-05, revised the same day
-after five rounds of review, and again 2026-10-06 (the picture is a
+Status: **IN PROGRESS — phase 1 built 2026-10-07** (calculated readings: dew
+point and dew point gap, migration 3036). Drafted 2026-10-05, revised the same
+day after five rounds of review, and again 2026-10-06 (the picture is a
 level → image map on the device type, not an image per band; calculated readings
-can live on a stitched kit, §5.5). Nothing here is built. §13 lists what is
-still open; the spec assumes the answers marked ★.
+can live on a stitched kit, §5.5). §13 was settled 2026-10-07; the decisions
+that differ from the original ★ answers are marked there.
 
 Grounded against the live database and source on 2026-10-05.
 
@@ -63,7 +64,7 @@ for being a second way to say what a routine says; the word "alert" is banned by
 | **Range** | A named set of bands: "Indoor CO₂", "Crawl space dew gap", "Exterior door". |
 | **Band** | One region of a Range: "Good", "Pipes sweating", "Left open". |
 | **Level** | How bad a band is, on one six-step scale shared by every Range (§1.3). |
-| **Calculated reading** | A value the server works out from other readings: dew point, dew-point gap, condensation margin, swing (§5). |
+| **Calculated reading** | A value the server works out from other readings: dew point, dew point gap, condensation margin, swing (§5). |
 
 ### 1.2 Three ways a Range reads its value
 
@@ -121,17 +122,22 @@ fourth boundary".
 
 ### 1.4 Tags: always on, shaded by level
 
-A **tag** shows a reading with its band, all the time, not only when it is bad:
+A **tag** shows a reading and its shade, all the time, not only when it is bad.
+**No band word on the tag** (decided 2026-10-07): the shade says which band, and
+the worst band's word is printed once, under the picture (§1.5).
 
 ```
- CO₂ 1,240 ppm · Poor        PM2.5 6 µg/m³ · Good        Dew gap 1.8 °F · Condensing
+ CO₂ 1,240 ppm        PM2.5 6 µg/m³        Dew gap 1.8°
 ```
+
+- **Every tag shows on the card** (decided 2026-10-07, "and see how well it
+  works"), as well as on the service page. The chart labels its bands with their
+  words, so the word is one tap away without crowding the tag.
 
 - **Shade = level.** Level 0 is neutral (the app's own tag colours). Levels 1–5
   are **red, from light to dark**. The user is red/green colour-impaired but
   reads lightness reliably; this is a **lightness ramp**, the same property that
-  made the shipped severity palette readable. Hue never carries the meaning; the
-  band **word** is always printed.
+  made the shipped severity palette readable. Hue never carries the meaning.
 - Text flips from dark to light partway down the ramp so contrast holds. Both
   are tokens (`--band-N-bg`, `--band-N-ink`) on `:root`, redefined for dark
   theme, and nowhere else.
@@ -142,6 +148,10 @@ A **tag** shows a reading with its band, all the time, not only when it is bad:
   Accepted unless the first look says otherwise (§13.7).
 
 ### 1.5 The picture: the highest level crossed
+
+**The worst band's word is printed under the picture** on the card. When two
+readings tie for the worst level, the reading is named too ("CO₂ · Poor"),
+which also tells two sides of one two-sided Range apart.
 
 The picture is chosen by the **worst level** across every Range attached to the
 service (or, for a stitched kit, to the readings it shows: §5.5). The mapping
@@ -456,13 +466,17 @@ offers:
 | Kind | Inputs | Value |
 |---|---|---|
 | **Dew point** | a temperature + a humidity | the temperature at which this air's water condenses |
-| **Dew-point gap** | a temperature + a humidity | air temperature − dew point. Small = anything cooler than the air gets wet |
+| **Dew point gap** | a temperature + a humidity | air temperature − dew point. Small = anything cooler than the air gets wet |
 | **Condensation margin** | a **surface** temperature + an air temperature + a humidity | surface temperature − dew point. **≤ 0 means water is forming on that surface now** |
 | **Swing** | any reading + a period (6 h / 24 h / 7 d) | highest − lowest over the period |
 
-Inputs are chosen from any readings in the house, so they can span services
-(the crawl-space sensor reports temperature and humidity on two) and devices (a
-pipe probe on one device, the air sensor on another).
+Inputs are chosen from the **host's own readings** (decided 2026-10-07). They
+may span the host's services (the crawl-space sensor reports temperature and
+humidity on two), but never another device: a reading belongs to the device it
+is built on, and one that needs two devices (a pipe probe on one, the air
+sensor on another) belongs on a **stitched kit**, which is a host of its own
+(§5.5). The server refuses an input from anywhere else. A picker step with only
+one choice is not asked.
 
 A calculated reading then behaves **exactly like a sent reading**: a tag, a
 chart, a Range, bands, events, watches. Its chart opens with history already
@@ -509,10 +523,25 @@ already take `…mesh_signal` for a value no attribute carries.
 
 ### 5.4 History backfill
 
-On creation, the calc is filled backward from the inputs' **hourly rollups**:
-pair buckets, compute from the averages, write `telemetry_rollup` rows for the
-`calc_cid`. Dew point from hourly averages is **approximate** (the formula is not
-linear), and the chart says so for the backfilled span.
+On creation, the calc is filled backward from the inputs' **hourly averages**
+(rollups, plus raw telemetry for hours not yet rolled up), every hour before the
+hour it was created. Dew point from hourly averages is **approximate** (the
+formula is not linear), and the chart says so for the backfilled span.
+
+- **A missing hour carries the input's last value forward, for up to 24 hours**
+  (decided 2026-10-07). A sensor that reports on change leaves an hour empty
+  when nothing changed, so dropping unmatched hours would leave holes; history
+  cannot say whether the device was offline, so the carry is capped. (The crawl
+  space: 1,478 temperature hours vs 2,226 humidity hours since 2026-06-27.)
+- **Rows go to both `telemetry` and `telemetry_rollup`.** A chart of the last
+  14 days reads raw telemetry for every hour raw retention still holds, so a
+  rollup-only backfill would leave the 24 h and 7 d charts empty.
+
+As built (phase 1), the tag of a device-hosted reading rides on the card of its
+**display input**'s service, the temperature for dew point and gap
+(`CALC_KINDS.display_role`; both read in degrees, decided 2026-10-07), until stitched kits give it a card of its own. A
+reading whose input service is deleted is kept and reads as no reading; the
+Broken inventory names it (CidReferences: `calc_input.source_cid` is `keep`).
 
 ### 5.5 Stitched kits: the one engine, a second host
 
@@ -733,7 +762,7 @@ conversion (§4.1). A ppb device needs its own Range.
 | Measurement | Basis | Starter bands |
 |---|---|---|
 | Humidity % | EPA†: 30–50% ideal, keep below 60% (mold). Mold needs **sustained** damp. | 1 *Too dry* < 30 · 0 *Good* 30–50 · 1 *Humid* 50–60 · 3 *Mold risk* > 60, **dwell 48 h** · 4 *Wet* > 80, dwell 24 h |
-| Dew-point gap °F | Engineering margin, no standard | 0 *Dry* ≥ 10 · 1 *Damp* 5–10 · 3 *Pipes sweating* 2–5 · 4 *Condensing* < 2 |
+| Dew point gap °F | Engineering margin, no standard | 0 *Dry* ≥ 10 · 1 *Damp* 5–10 · 3 *Pipes sweating* 2–5 · 4 *Condensing* < 2 |
 | Condensation margin °F | Physics: ≤ 0 is condensing | 0 ≥ 5 · 2 0–5 · 4 ≤ 0 |
 | Temperature | ASHRAE 55† comfort ≈ 20–26 °C, season-dependent | comfort bands. On the air-quality sensor it counts toward the picture only if a Range is attached (§1.5) |
 | Swing (temp or RH) | No published numeric limit; flooring guidance† gives targets (30–50% RH, ≈ 60–80 °F), not allowed swings | **convention**, set by the user |
@@ -773,7 +802,7 @@ and puddle on the floor, which matches what the house has seen.
 1. Calculated reading *Crawl space dew gap* (kind `dew_gap`): temperature =
    service 1, humidity = service 2. Its chart opens with June–October drawn
    (§5.4).
-2. Attach *Dew-point gap* (§9.4). The tag reads
+2. Attach *Dew point gap* (§9.4). The tag reads
    `Dew gap 1.8 °F · Condensing`, dark red, all summer.
 3. Attach *Humidity* to service 2. *Wet* (> 80%, dwell 24 h) would have been
    the band for nearly all of July.
@@ -814,7 +843,7 @@ expressed (`outside`, conflicting `between`). Nothing is silently dropped.
 
 Each ships alone and leaves the app consistent.
 
-1. **Calculated readings: dew point and dew-point gap**, with backfill.
+1. **Calculated readings: dew point and dew point gap**, with backfill.
    Readings, tags (unshaded) and charts only. Useful on the crawl space on day
    one.
 2. **Reading ranges.** Tables, `unit_dict`, conversion, level map, medium
@@ -824,13 +853,17 @@ Each ships alone and leaves the app consistent.
 4. **Watches move onto bands.** Band sources, reminders, deletion of hold +
    numeric comparisons, conversion (§11). One step, because removing hold first
    would strand those watches.
-5. **Condensation margin and swing.**
+5. **Swing.** (Condensation margin moves after stitched kits: its surface
+   probe is almost always a different device from the air sensor, and a
+   reading's inputs come from its host only, §5.1.)
 6. *Optional:* routine Ifs may test a band.
 
 **Next project: stitched kits** (device-systems design). A kit becomes one
 service whose attributes reference its members' readings; calculated readings
 move onto the kit (`host_cid`), and the kit wears a device type's artwork and
-level → image map. That gives the crawl space one card and a picture.
+level → image map. That gives the crawl space one card and a picture, and
+makes the condensation margin possible (a kit can host readings from a pipe
+probe and an air sensor on two devices).
 
 ---
 
@@ -842,28 +875,30 @@ level → image map. That gives the crawl space one card and a picture.
    loosen because someone edited a shared Range.
 3. **CO₂ upper steps.** ★ The six-band starter with the 800/1400 conventions
    labelled. Alternative: only the official 1000/2000/5000 lines, four bands.
-4. **How far past the line.** The tag always shows the value, the band word and
-   the shade. ★ That is enough; drop the "+440 over Good" figure. Alternative:
-   add it on the service page only.
+4. **How far past the line.** **Settled 2026-10-07:** the tag shows the value
+   and the shade, **no band word**; the worst band's word shows under the
+   picture (§1.5). No "+440 over Good" figure.
 5. ~~House risks in the picture.~~ **Settled 2026-10-06:** every Range on the
    host counts; images map to levels once, on the device type. Whether a
    reading counts is decided by attaching a Range to it.
-6. **Tags on a card.** A sensor with eight readings has eight tags.
-   ★ The card shows tags at level ≥ 1 plus the headline reading, and the service
-   page shows all. Alternative: every tag, wrapping.
+6. **Tags on a card.** **Settled 2026-10-07:** every tag, wrapping, on the card
+   and the service page — tried first and reviewed on first look. Ties for the
+   worst word name the reading ("CO₂ · Poor").
 7. **Dark red twice** (tag shade and the severity-3 card edge). ★ Accept; review
    on first look.
 8. **Defaults by device type** (every new air-quality sensor wears the starter
    Ranges automatically). ★ Not in v1; per-reading attach with bulk-add.
 9. **Starter Ranges.** ★ Seed §9 as ordinary, editable, unattached Ranges.
-10. **Swing periods.** ★ Fixed choices: 6 h / 24 h / 7 d.
+10. **Swing periods.** ★ Fixed choices: 6 h / 24 h / 7 d to start, kept as data
+    (a dictionary table) so they can be changed later by a migration alone.
 11. **Library location.** ★ Beside Curves.
 12. **Group attachment** ("every member of *Exterior doors* wears this,
     including ones added later"). ★ Deferred: it is the same snapshot problem as
     the parked group-source exclusions, to be solved once for both.
 13. **Order: Ranges first, stitched kits after.** ★ Ranges (phases 1–5) first,
     so the crawl space gets its dew-gap tag and watches now; stitched kits next,
-    for the combined card and picture.
+    for the combined card and picture — and for the condensation margin, which
+    needs readings from two devices.
 
 ---
 

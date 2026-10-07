@@ -186,6 +186,14 @@ export const COMMANDS = {
     CURVE_UPDATE:           'curve.update',
     CURVE_DELETE:           'curve.delete',
 
+    // Calculated readings (design/Ranges_Design.md §5). No get/getAll: a reading
+    // rides in the device projection, on its host device and on the card of the
+    // service its tag belongs to. Inputs are not editable — the history was
+    // computed from them — so update renames only.
+    CALC_CREATE:            'calc.create',
+    CALC_UPDATE:            'calc.update',
+    CALC_DELETE:            'calc.delete',
+
     // Calendar (regional holidays + user special dates)
     CALENDAR_GET_ALL:       'calendar.getAll',
     CALENDAR_ADD_CUSTOM:    'calendar.addCustom',
@@ -475,6 +483,12 @@ export const EVENTS = {
     // own inbound switch) which is a different string in a different namespace.
     // A reader who wired the constant up expecting to catch those would have
     // subscribed to something nothing emits.
+
+    // A calculated reading's value changed. Not an attribute-level event (see
+    // above): a calculated reading has no cluster for CLUSTER_STATE_CHANGE to
+    // name, so this is the one way its tag hears about a new value.
+    // { calc_cid, value } — value in system units, null when it cannot be read.
+    CALC_CHANGED:              'calc.changed',
 
     // Notification inbox — a new app notification posted / an inbox row acked
     NOTIFICATION_POSTED:       'notification.posted',

@@ -32,6 +32,7 @@ import { locationHandlers }      from './command/Location.js';
 import { modeHandlers }          from './command/Mode.js';
 import { scheduleAllowHandlers } from './command/ScheduleAllow.js';
 import { curveHandlers }        from './command/Curve.js';
+import { calcHandlers }         from './command/Calc.js';
 import { interlockHandlers }    from './command/Interlock.js';
 import { credentialHandlers }   from './command/Credential.js';
 import { calendarHandlers }     from './command/Calendar.js';
@@ -79,6 +80,7 @@ export class Commands {
         this.register(modeHandlers(this.app));
         this.register(scheduleAllowHandlers(this.app));
         this.register(curveHandlers(this.app));
+        this.register(calcHandlers(this.app));
         this.register(interlockHandlers(this.app));
         this.register(credentialHandlers(this.app));
         this.register(calendarHandlers(this.app));

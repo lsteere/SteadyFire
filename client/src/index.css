@@ -263,6 +263,15 @@
     --severity-2-pip:    var(--palette-amber);
     --severity-3-pip:    var(--palette-red-dark);
 
+    /* ── Reading tags (design/Ranges_Design.md §1.4) ──────────────────────
+       A tag is a reading shown as a small filled chip: a calculated reading on
+       a card now, every reading once Ranges land. The fill is the band's LEVEL,
+       not a severity — level 0 is the app's own neutral chip, and levels 1–5
+       (phase 2) are a light→dark red LIGHTNESS ramp, readable without hue.
+       Level 0 points at Layer 2 tokens, so it follows the theme with them. */
+    --band-0-bg:         var(--surface2);
+    --band-0-ink:        var(--text);
+
     /* Not applicable — outside the ramp entirely. "No severity applies" is a
        different statement from "severity 0", and the two must stay visually
        distinct (an unconfigured YoLink account is not a healthy one). */
@@ -2268,6 +2277,17 @@ header h1 {
    already past the float. */
 .card-flow-text .name ~ * {
     clear: right;
+}
+
+/* One reading shown as a chip. Laid out by the flex utilities around it
+   (`row wrap gap-xs`): a sensor with many readings wraps and grows its card
+   rather than hiding any. */
+.reading-tag {
+    background: var(--band-0-bg);
+    color: var(--band-0-ink);
+    border-radius: var(--radius-sm);
+    padding: 0 var(--space-sm);
+    overflow-wrap: anywhere;
 }
 
 /* ── Device-family icon rung ───────────────────────────────────────────────

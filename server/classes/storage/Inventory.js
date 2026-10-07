@@ -425,6 +425,28 @@ async function _broken(App) {
         }, FUNCTION.CURVE, curve.curve_cid, curve.name);
     }
 
+    // ── Calculated readings ─────────────────────────────────────────────────
+    // From the tables, not App.Calc, for the reason the curve note above gives.
+    // An input is lost when its service row is gone; an input that is merely
+    // offline is not reported, because it heals by itself.
+    const calcInputs = await App.Database.all(
+        `SELECT c.calc_cid, c.name, i.source_cid,
+                (SELECT COUNT(*) FROM device_service ds
+                  WHERE i.source_cid LIKE ds.endpoint_cid || '.%') AS present
+           FROM calc_reading c JOIN calc_input i ON i.calc_cid = c.calc_cid`);
+    const calcs = new Map();
+    for (const row of calcInputs) {
+        if (!calcs.has(row.calc_cid)) {
+            calcs.set(row.calc_cid, { calc_cid: row.calc_cid, name: row.name, target_cids: [], lost_input_cids: [] });
+        }
+        const Calc_ = calcs.get(row.calc_cid);
+        Calc_.target_cids.push(row.source_cid);
+        if (!row.present) Calc_.lost_input_cids.push(row.source_cid);
+    }
+    for (const Calc_ of calcs.values()) {
+        consider(Calc_, FUNCTION.CALC, Calc_.calc_cid, Calc_.name);
+    }
+
     return out;
 }
 

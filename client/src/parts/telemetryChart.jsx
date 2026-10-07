@@ -19,7 +19,7 @@ import { ChevyRightIcon, SensorHistoryIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser }        from '../context/UserContext.js';
 import { useLabel }       from '../context/LabelContext.jsx';
-import { formatTime, formatAttributeValue } from '../utils/display.js';
+import { formatTime, formatAttributeValue, isTemperatureType, tempUnitLabel } from '../utils/display.js';
 
 const RANGES = [
     { key: '24h',  label: '24h',  ms: 24   * 3600e3 },
@@ -88,8 +88,8 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
     // type takes the server-resolved unit from the series response (already
     // scaled to base units by the attribute's multiplier), with the optional
     // `unit` prop as an override. Server-sourced so no page has to plumb units.
-    const dispUnit = type === 'temperature'
-        ? (settings?.temperature === 'F' ? '°F' : '°C')
+    const dispUnit = isTemperatureType(type)
+        ? tempUnitLabel(settings)
         : (unit ?? data?.unit ?? null);
 
     useEffect(() => {
@@ -246,8 +246,10 @@ export function TelemetrySection({ attrs, send }) {
             </div>
 
             {open && attrs.map(a => {
+                // A reading no service owns (a calculated one) carries its own
+                // second line; its cid would only resolve to itself.
                 const { label, location } = fromCid(a.target_cid);
-                const svcLine = location ? `${label} · ${location}` : label;
+                const svcLine = a.note ?? (location ? `${label} · ${location}` : label);
                 return (
                     <div key={a.target_cid}
                          style={{

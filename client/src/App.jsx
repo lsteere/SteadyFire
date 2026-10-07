@@ -93,7 +93,7 @@ const UserEditPage         = lazyPage(() => import('./pages/pageUserEdit.jsx'));
 const ModeEditPage         = lazyPage(() => import('./pages/pageModeEdit.jsx'));
 const NotesPage            = lazyPage(() => import('./pages/pageNotes.jsx'));
 
-import { applyClusterStateToDevices } from './utils/clusterState.js';
+import { applyClusterStateToDevices, applyCalcValueToDevices } from './utils/clusterState.js';
 import { nodeCidOf, firstServiceEpFilter, containerHoldsDevice } from './utils/helpers.js';
 import { useNavStack } from './hooks/useNavStack.js';
 import { readCache, writeCache, clearCache, readConnectedBefore, markConnectedBefore } from './utils/appCache.js';
@@ -807,6 +807,8 @@ export default function App() {
         } else if (event === EVENTS.DISCOVERY_CHANGED) {
             // Commissionable set changed — refetch (effect keys on the tick).
             setDiscoveryTick(t => t + 1);
+        } else if (event === EVENTS.CALC_CHANGED) {
+            setDevices(prev => applyCalcValueToDevices(prev, data));
         } else if (event === EVENTS.CLUSTER_STATE_CHANGE) {
             // Update card display values and detail screens simultaneously
             const parsed = parseId(data.attribute_cid);
@@ -1063,6 +1065,13 @@ export default function App() {
             // A switched-off On Select / On Deselect row; its owner is the mode.
             const mode = (modes || []).find(m => m.mode_cid === cid);
             if (mode) openModeEdit(mode);
+            return;
+        }
+        if (type_id === ENTITY.CALC) {
+            // From the Broken inventory: a calculated reading that lost an
+            // input. Its record is managed on its host device's page.
+            const host = (devices || []).find(d => (d.calc_readings || []).some(c => c.calc_cid === cid));
+            if (host?.node_cid) openDeviceOrService(host.node_cid, null);
             return;
         }
         if (type_id === ENTITY.CURVE) {

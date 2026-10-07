@@ -29,6 +29,7 @@
 // left code and data disagreeing for weeks, silently.)
 export const ENTITY = Object.freeze({
     ACTION:       'Action',    // a link row: what a watch / mode / source runs
+    CALC:         'Calc',      // a calculated reading (calc_reading)
     CURVE:        'Curve',
     DEVICE:       'Device',
     EVENT:        'Event',

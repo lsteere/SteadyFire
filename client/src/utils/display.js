@@ -44,6 +44,16 @@ export function formatAttributeValue(value, type, settings, precision = 1) {
         const shown    = settings?.temperature === 'F' ? (celsius * 9 / 5) + 32 : celsius;
         return `${shown.toFixed(decimals)}°`;
     }
+    if (type === 'temperature_delta' && value != null) {
+        // A DIFFERENCE between two temperatures (a dew point gap): scaled by
+        // 9/5 and never offset. A 1 °C gap is 1.8 °F — adding 32 would print
+        // 33.8 °F, and that wrong answer looks believable, which is why a gap
+        // is its own type and not a temperature.
+        const decimals = Number.isInteger(precision) ? precision : 1;
+        const celsius  = parseFloat(value);
+        const shown    = settings?.temperature === 'F' ? celsius * 9 / 5 : celsius;
+        return `${shown.toFixed(decimals)}°`;
+    }
     return null;
 }
 
@@ -68,6 +78,12 @@ export function primaryAttrText(primaryAttr, settings) {
 // "cold" states (hot_value === 0, e.g. Off / Closed / Unoccupied) stay dim.
 export function isHotValue(attr) {
     return !!attr && attr.hot_value !== 0;
+}
+
+// Is this value type a temperature or a temperature difference — the two
+// types whose unit follows the user's °F/°C setting rather than the reading.
+export function isTemperatureType(type) {
+    return type === 'temperature' || type === 'temperature_delta';
 }
 
 // The unit a temperature is shown in, per the user's setting. One expression so

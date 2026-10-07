@@ -14,7 +14,7 @@ import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import { useSubscribeClusterState }    from '../context/ClusterStateContext.js';
 import { useSeverity }                 from '../context/SeverityContext.jsx';
 import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
-import { serviceTimestampLabel, primaryAttrText } from '../utils/display.js';
+import { serviceTimestampLabel, primaryAttrText, formatDate } from '../utils/display.js';
 import { commandLabel } from '../utils/args.js';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, infoBadgeAttrs, supportsOnOffActions, telemetryChartLabel } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel } from '../utils/labels.js';
@@ -44,6 +44,7 @@ import { AutoField }                from '../parts/autoNameFields.jsx';
 import DisabledBanner               from '../parts/disabledBanner.jsx';
 import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import RepairSection            from '../parts/repairSection.jsx';
+import CalcReadingsSection      from '../parts/calcReadingsSection.jsx';
 import { controlFor }                from '../controls/index.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
@@ -710,9 +711,33 @@ export default function ServiceDetailPage({
         ? [...nodeTelemetryAttrs, { target_cid: device.mesh_signal_cid, label: t('detail.mesh_signal'), unit: 'dBm', type: null }]
         : nodeTelemetryAttrs;
     const nodeChartCids      = new Set(nodeTelemetryAttrs.map(a => a.target_cid));
-    const telemetryAttrs = scopedServices
-        .flatMap(s => (s.primary_attrs || []).filter(chartable).map(toChart))
-        .filter(a => !nodeChartCids.has(a.target_cid));
+    // Calculated readings belong to the DEVICE — their inputs are its own
+    // readings, often on two services (a YoLink sensor's temperature and
+    // humidity) — so every tab lists all of them. Scoping them to the service
+    // whose card wears the tag hid a new reading on the tab it was made from.
+    //
+    // ★ READ FROM THE APP'S LIST, NOT THIS PAGE'S COPY. `device` here is fetched
+    // once and patched only by this page's own saves and cluster changes; a
+    // reading added or deleted from its card, and every CALC_CHANGED value,
+    // reaches the App list (DEVICE_LIST_CHANGED refetch, applyCalcValueToDevices)
+    // and never this copy — a deleted reading stayed listed until a reload.
+    //
+    // Their charts join the service's own, with the backfilled span marked
+    // approximate (Calc._backfill).
+    const calcReadings = (devices || []).find(d => d.device_cid === device?.device_cid)?.calc_readings
+                      ?? device?.calc_readings ?? [];
+    const calcCharts = calcReadings.map(c => ({
+        target_cid: c.calc_cid,
+        label:      c.name,
+        type:       c.type,
+        note:       t('calc.approx_before', { date: formatDate(c.created_at, settings) }),
+    }));
+    const telemetryAttrs = [
+        ...scopedServices
+            .flatMap(s => (s.primary_attrs || []).filter(chartable).map(toChart))
+            .filter(a => !nodeChartCids.has(a.target_cid)),
+        ...calcCharts,
+    ];
     const onOffTimerAttr    = supportsOnOffActions(targetPrimaryAttr?.system_name) ? targetPrimaryAttr : null;
     const timerDeviceIsOn  = onOffTimerAttr?.is_active === true;
     // Default to flipping the current state, but honour an explicit user choice
@@ -1619,6 +1644,13 @@ export default function ServiceDetailPage({
                         </>
                     );
                 })()}
+
+                {/* Calculated readings — dew point and the like, computed from
+                    readings devices send. Not for groups: a group has no
+                    readings of its own to compute from. */}
+                {!isGroup && !device?.is_kit && (
+                    <CalcReadingsSection host={device} readings={calcReadings} send={send} />
+                )}
 
                 {/* Sensor history — telemetry charts for numeric sensor attrs */}
                 <TelemetrySection attrs={telemetryAttrs} send={send} />

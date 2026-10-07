@@ -11,7 +11,7 @@ import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBad
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
 import { pickImageState, showsHeadlineCaption } from '../../../shared/ImageStates.js';
-import { primaryAttrText, isHotValue } from '../utils/display.js';
+import { primaryAttrText, isHotValue, formatAttributeValue } from '../utils/display.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
@@ -292,6 +292,26 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
                 <span className={`${isHotValue(primaryAttr) ? 'primary-value' : 'dim'} font-md`}
                       style={{ textAlign: 'center' }}>{caption}</span>
             }
+        </div>
+    );
+}
+
+// ReadingTags — a service's readings as chips under its value line: today its
+// calculated readings (svc.calc_readings), every reading once Ranges land.
+// Unshaded (level 0) until a Range puts a reading in a band. A reading that
+// cannot be read right now — an input offline or gone — says so rather than
+// dropping out, so the card does not change shape when a sensor goes dark.
+export function ReadingTags({ readings }) {
+    const { settings } = useUser();
+    const { t } = useT();
+    if (!readings?.length) return null;
+    return (
+        <div className="row wrap gap-xs mt-xs">
+            {readings.map(r => (
+                <span key={r.calc_cid} className="reading-tag font-sm">
+                    {r.name} {formatAttributeValue(r.value, r.type, settings, 1) ?? t('calc.no_reading')}
+                </span>
+            ))}
         </div>
     );
 }

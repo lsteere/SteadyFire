@@ -361,6 +361,22 @@ export function recordSituations(record, devices, routines) {
         if (rowCount === 0) return _doesNothing('cardcurve.broken_no_rows', response);
         if (record.needs_home_location === 1 || record.needs_home_location === true)
             return _doesNothing('broken.no_home_location', response);
+    } else if (record.calc_cid) {
+        // A calculated reading whose input SERVICE was deleted. It is kept
+        // (CidReferences: calc_input.source_cid is `keep`) and reads as no
+        // reading, the same as while an input is offline — but offline heals
+        // and this does not, so only this one is reported. The server supplies
+        // `lost_input_cids`: existence is the device_service table's question.
+        const lost = record.lost_input_cids || [];
+        if (lost.length > 0) {
+            return {
+                situations: [SITUATIONS.RECORD_DANGLING],
+                response,
+                reasonKey:  'calc.broken_orphaned',
+                causeCids:  lost,
+            };
+        }
+        return { situations: [], response, reasonKey: null, causeCids: [] };
     }
 
     const { situations, dangling, unavailable } = brokenSituations(record, devices, routines);

@@ -144,6 +144,9 @@ export const FUNCTION = Object.freeze({
     // entry exists for the Broken inventory only, which files a curve whose
     // points cannot be placed on the clock.
     CURVE:    'curve',
+    // A calculated reading cannot be disabled either. Broken inventory only: one
+    // whose input service was deleted reads as no reading from then on.
+    CALC:     'calc',
 });
 
 export const LEVEL = Object.freeze({

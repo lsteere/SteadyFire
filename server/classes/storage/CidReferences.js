@@ -194,6 +194,7 @@ const AUTHORITIES = Object.freeze({
     kit:      { table: 'kit',            column: 'kit_cid'           },
     routine:  { table: 'routine',        column: 'routine_cid'       },
     curve:    { table: 'curve',          column: 'curve_cid'         },
+    calc:     { table: 'calc_reading',   column: 'calc_cid'          },
     mode:     { table: 'mode',           column: 'mode_cid'          },
     schedule_allow: { table: 'schedule_allow', column: 'schedule_allow_cid' },
 });
@@ -206,6 +207,7 @@ const _AUTHORITY_BY_PREFIX = Object.freeze({
     [ENTITY.KIT]:     'kit',
     [ENTITY.ROUTINE]: 'routine',
     [ENTITY.CURVE]:          'curve',
+    [ENTITY.CALC]:           'calc',
     [ENTITY.MODE]:           'mode',
     [ENTITY.SCHEDULE_ALLOW]: 'schedule_allow',
 });
@@ -420,6 +422,32 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'delete',   accepts: ['kit'],
       used_by: false,     // owned — the membership row belongs to the kit
       note: 'membership of a removed kit' },
+
+    // ---- calculated readings ----------------------------------------------
+    // A reading belongs to the device whose page lists it, and goes with it.
+    { table: 'calc_reading', column: 'host_cid', keys: ['calc_cid'],
+      policy: 'delete',   accepts: ['device'],
+      used_by: false,     // structural: listed on its host's page
+      note: 'calculated reading on a removed device' },
+
+    { table: 'calc_reading', column: 'calc_cid',
+      policy: 'keep', used_by: false, note: 'identity of the calculated reading itself' },
+
+    { table: 'calc_input', column: 'calc_cid', keys: ['calc_cid', 'role'],
+      policy: 'delete',   accepts: ['calc'],
+      used_by: false,     // owned — deleted with its reading
+      note: 'input of a removed calculated reading' },
+
+    // ★ `keep`, not `delete`: the reading outlives an input it lost and reads
+    // as no reading, exactly as it does while that input is offline — Calc
+    // reads its inputs from the live index, and a removed service is in no
+    // index. The user re-creates it or deletes it; the Broken inventory names it.
+    // ★ READS the service, so it is a 'watches' edge on that service's page.
+    { table: 'calc_input', column: 'source_cid', keys: ['calc_cid', 'role'],
+      policy: 'keep',     accepts: ['endpoint'],
+      on_remap: 'block',
+      used_by: { lens: 'watches', kind: 'calc_input', owner: 'calc_cid' },
+      note: 'calculated reading whose input service is gone — it reads as no reading' },
 
     // ---- user state -------------------------------------------------------
     // ★ `endpoint`, not `device`. A real device's favorite is stored at SERVICE
@@ -1069,6 +1097,7 @@ async function _refreshMemory(App, summary) {
     try {
         if (summary.has('cluster_group_member')) await App.Group?.loadGroups();
         if (summary.has('kit_member'))           await App.Kit?.loadKits();
+        if (summary.has('calc_reading') || summary.has('calc_input')) await App.Calc?.reload();
 
         if (DEVICE_FACING.some(table => summary.has(table))) {
             App.broadcastEvent?.(EVENTS.DEVICE_LIST_CHANGED, {});

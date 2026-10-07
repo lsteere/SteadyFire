@@ -1000,6 +1000,7 @@ export class Device {
                 // Present anyway: the field's absence and its null must not be
                 // two different things to a client.
                 service_image_default: null,
+                calc_readings:      this.App.Calc?.forService(s.endpoint_cid) ?? [],
                 ...override,
             };
         }
@@ -1043,6 +1044,9 @@ export class Device {
             // one; `service_image_default` below is the type's image, or null.
             icon_name:              dict_type_name,
             primary_attrs:          this.buildPrimaryAttrs(ep, attrDict),
+            // Calculated readings whose tag this card wears — the ones whose
+            // display input (the temperature, for dew point) is on this service.
+            calc_readings:          this.App.Calc?.forService(ep.endpoint_cid) ?? [],
             has_watch_attrs,
             has_commands,
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
@@ -1235,6 +1239,10 @@ export class Device {
             mesh_signal_cid:      is_thread && this.App.TelemetryLog?.hasReported(this.App.DeviceService.meshSignalCid(dev.node_cid))
                                   ? this.App.DeviceService.meshSignalCid(dev.node_cid) : null,
             battery:              node ? this.App.DeviceService.getBatteryLevel(dev.node_cid, protocol) : null,
+            // Calculated readings this device's page lists. A reading's TAG rides
+            // on a service instead (services[].calc_readings); this is the list
+            // its record is managed from.
+            calc_readings:        this.App.Calc?.forHost(dev.device_cid) ?? [],
             services,
         };
     }

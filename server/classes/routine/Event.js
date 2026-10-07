@@ -594,6 +594,12 @@ export class Event {
             }
         }
 
+        // A calculated reading this attribute feeds (dew point from this
+        // temperature, …). Here, above the echo and out-of-service gates below,
+        // because those decide what a change may FIRE — a calculated reading is a
+        // reading, and it stays honest the way the card does.
+        this.app.Calc?.onInput(target_cid);
+
         // event_id anchors the audit chain — watch/routine rows link back via
         // parent_event_id. Always mint it and build the entry so the anchor is
         // available if this change trips a watch below; the id is free until

@@ -80,6 +80,7 @@ import { Sun }               from './classes/managers/Sun.js';
 import { Calendar }          from './classes/managers/Calendar.js';
 import { ScheduleAllow }    from './classes/managers/ScheduleAllow.js';
 import { Curve }             from './classes/managers/Curve.js';
+import { Calc }              from './classes/managers/Calc.js';
 import { Device }            from './classes/managers/Device.js';
 import { UserService }       from './classes/managers/UserService.js';
 import { HealthMonitor }      from './classes/managers/HealthMonitor.js';
@@ -301,6 +302,7 @@ class AutoServer {
         this.Timer           = null;
         this.ScheduleAllow   = null;   // Allow definitions + predicate (managers/ScheduleAllow.js)
         this.Curve           = null;   // reusable time-curve definitions + lookup (managers/Curve.js)
+        this.Calc            = null;   // calculated readings: dew point, dew gap (managers/Calc.js)
         this.ScheduleDoEngine = null;  // Do-source arming (routine/ScheduleDoEngine.js)
         this.CurveFollower   = null;   // clock-driven level-curve re-assertion (routine/CurveFollower.js)
         this.EventLog        = null;
@@ -397,6 +399,10 @@ class AutoServer {
             this.ScheduleAllow = new ScheduleAllow(this);   // definitions + predicate (no load — DB-backed, on demand)
             this.Curve    = new Curve(this);      // reusable time-curve library (loaded into memory)
             await this.Curve.load();
+            // Calculated readings. Loaded before any adapter connects: the first
+            // sync's attribute reports already feed them.
+            this.Calc     = new Calc(this);
+            await this.Calc.load();
             this.Device   = new Device(this);
             // Auto-name deriver. Reads through DeviceService/Group/Mode/Location
             // (via cidName), so it is constructed after them; it holds no state

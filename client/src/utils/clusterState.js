@@ -97,3 +97,26 @@ export function applyClusterStateToDevices(devices, data, parsed) {
         return updated;
     });
 }
+
+// Updates the device list when a calculated reading's value changes
+// (EVENTS.CALC_CHANGED). One reading rides in two places — the host device's
+// list and the card of the service its tag belongs to — so both are patched.
+// Devices that hold neither keep their identity.
+export function applyCalcValueToDevices(devices, { calc_cid, value }) {
+    const patch = list => {
+        if (!list?.some(c => c.calc_cid === calc_cid)) return list;
+        return list.map(c => c.calc_cid === calc_cid ? { ...c, value } : c);
+    };
+    return devices.map(device => {
+        const calc_readings = patch(device.calc_readings);
+        let servicesChanged = false;
+        const services = (device.services || []).map(svc => {
+            const next = patch(svc.calc_readings);
+            if (next === svc.calc_readings) return svc;
+            servicesChanged = true;
+            return { ...svc, calc_readings: next };
+        });
+        if (calc_readings === device.calc_readings && !servicesChanged) return device;
+        return { ...device, calc_readings, services: servicesChanged ? services : device.services };
+    });
+}
