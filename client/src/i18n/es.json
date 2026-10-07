@@ -1523,6 +1523,8 @@
   "devicecatalog.headline_caption_always": "Siempre",
   "devicecatalog.headline_caption_never": "Nunca",
   "devicecatalog.headline_caption_hint": "Automático muestra una medición bajo la imagen salvo que las reglas de imagen de este tipo ya muestren su estado. Elige Siempre para una clasificación que la imagen solo puede sugerir, como la calidad del aire.",
+  "devicecatalog.service_rank": "Orden en un dispositivo",
+  "devicecatalog.service_rank_hint": "Cuando un dispositivo tiene más de un servicio, los números más bajos van primero, y la imagen del primero representa a todo el dispositivo. Deja la mayoría de los tipos en 50; retrasa una lectura que acompaña la función principal de otro dispositivo, como el nivel de luz de un sensor de movimiento.",
   "devicecatalog.attributes": "Atributos y órdenes",
   "devicecatalog.commands": "Órdenes",
   "devicecatalog.events": "Eventos",

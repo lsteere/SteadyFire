@@ -91,7 +91,7 @@ export class Device {
         // ----------------------------------------------------------------
         const existing_rows = await this.App.Database.all(
             `SELECT d.device_cid, d.serial_number, d.location_id, d.bridge_cid,
-                    ds.endpoint_cid, ds.sort AS service_sort
+                    ds.endpoint_cid
              FROM device d
              LEFT JOIN device_service ds ON ds.device_cid = d.device_cid
              WHERE d.node_cid = ?`,
@@ -102,13 +102,9 @@ export class Device {
         const childByEndpoint = new Map();     // endpoint_cid   → device row (fallback identity)
         const childBySerial   = new Map();     // serial_number  → device row (stable hardware identity)
         const allExistingByCid = new Map();    // device_cid -> { location_id }
-        const serviceSortByEp = new Map();     // endpoint_cid → existing device_service.sort (preserve user reordering)
 
         for (const row of existing_rows) {
             allExistingByCid.set(row.device_cid, { location_id: row.location_id });
-            if (row.endpoint_cid) {
-                if (row.service_sort != null) serviceSortByEp.set(row.endpoint_cid, row.service_sort);
-            }
             if (row.bridge_cid == null) {
                 nodeLevelDevice = nodeLevelDevice ?? { device_cid: row.device_cid };
             } else if (row.endpoint_cid && !childByEndpoint.has(row.endpoint_cid)) {
@@ -256,12 +252,22 @@ export class Device {
 
             // Sync this device's services incrementally: update existing endpoints,
             // insert new ones, delete endpoints that disappeared. User data
-            // (name, sort, service_image) is preserved automatically in UPDATE.
+            // (name, service_image) is preserved automatically in UPDATE.
+            //
+            // ★ THE ORDER IS THE CATALOG'S, rewritten on every pass. The first
+            // service is the device's picture and its page's first tab, and a
+            // manufacturer's endpoint numbers put a motion sensor's light level
+            // ahead of its motion — so the type's service_rank decides, and the
+            // endpoint number only breaks ties. Nothing sets a hand order today;
+            // one would need its own marker so this pass leaves it alone.
             await this.App.Database.transaction(async (tx) => {
+                const rankOf = (ep_cid) => this.App.Dictionaries.serviceRank(parseId(ep_cid).protocol,
+                    this.App.DeviceService.getEndpoint(ep_cid)?.endpoint_type_id);
                 const sorted_ep_cids = [...g.endpoint_cids].sort((a, b) => {
                     const ea = this.App.DeviceService.getEndpoint(a);
                     const eb = this.App.DeviceService.getEndpoint(b);
-                    return (ea?.endpoint_id ?? 0) - (eb?.endpoint_id ?? 0);
+                    return (rankOf(a) - rankOf(b))
+                        || ((ea?.endpoint_id ?? 0) - (eb?.endpoint_id ?? 0));
                 });
 
                 // Load existing services for this device
@@ -272,9 +278,9 @@ export class Device {
                 const existingByEp = new Map(existing.map(r => [r.endpoint_cid, true]));
 
                 // Update or insert each endpoint in the new sorted list
-                for (const ep_cid of sorted_ep_cids) {
+                for (const [index, ep_cid] of sorted_ep_cids.entries()) {
                     const ep = this.App.DeviceService.getEndpoint(ep_cid);
-                    const sort = serviceSortByEp.get(ep_cid) ?? ep?.endpoint_id ?? 0;
+                    const sort = index + 1;
 
                     if (existingByEp.has(ep_cid)) {
                         // Existing endpoint — update sort and refresh the endpoint
@@ -504,6 +510,10 @@ export class Device {
 
     // The cid that speaks for a `device d` row, as a SELECT column: its first
     // service's endpoint, else its node.
+    // ⚠ "First" is the catalog's service_rank order (see the sync). A bridged
+    // child built of several endpoints may carry its bridged identity on only
+    // one of them; if a rank put another first, the identity read here would
+    // fall back to the BRIDGE's. No such device is known yet.
     static _SPEAKER_SQL = `COALESCE(
         (SELECT ds.endpoint_cid FROM device_service ds
           WHERE ds.device_cid = d.device_cid ORDER BY ds.sort, ds.endpoint_cid LIMIT 1),
@@ -539,27 +549,6 @@ export class Device {
         const final = derived?.name ?? row?.name ?? null;
         this.App.broadcastEvent?.(EVENTS.DEVICE_UPDATED, { device_cid, name: final });
         return final;
-    }
-
-    /**
-     * Reorder the services on a device. `endpoint_cids` is the desired order;
-     * each endpoint gets sort = its index in the list. Broadcasts DEVICE_UPDATED
-     * with the new order so clients can re-sort in place without a refetch.
-     */
-    async setServiceOrder(device_cid, endpoint_cids) {
-        if (!Array.isArray(endpoint_cids) || endpoint_cids.length === 0) return;
-        await this.App.Database.transaction(async (tx) => {
-            for (let i = 0; i < endpoint_cids.length; i++) {
-                await tx.run(
-                    `UPDATE device_service SET sort = ? WHERE device_cid = ? AND endpoint_cid = ?`,
-                    [i, device_cid, endpoint_cids[i]]
-                );
-            }
-        });
-        this.App.broadcastEvent?.(EVENTS.DEVICE_UPDATED, {
-            device_cid,
-            service_order: endpoint_cids,
-        });
     }
 
     /**

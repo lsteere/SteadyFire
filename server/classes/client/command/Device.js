@@ -384,9 +384,6 @@ export function deviceHandlers(app) {
             if (params.name !== undefined) {
                 await app.Device.setName(params.device_cid, params.name);
             }
-            if (Array.isArray(params.service_order)) {
-                await app.Device.setServiceOrder(params.device_cid, params.service_order);
-            }
             if (params.location_id !== undefined) {
                 await app.Database.run(
                     `UPDATE device SET location_id = ? WHERE device_cid = ?`,

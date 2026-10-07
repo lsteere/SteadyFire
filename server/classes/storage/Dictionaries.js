@@ -11,6 +11,7 @@
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
+import { SERVICE_RANK_DEFAULT } from '../../../shared/ImageStates.js';
 
 /**
  * May this attribute be offered as a WATCH SOURCE? The one rule, read by every
@@ -311,6 +312,18 @@ export class Dictionaries {
     getEndpointTypeName(protocol, endpoint_type_id) {
         return this.ENDPOINT_TYPE_DICT?.[protocol]?.[endpoint_type_id]?.name
             || `Unknown (0x${endpoint_type_id?.toString(16)})`;
+    }
+
+    /**
+     * Where this type's service stands among a device's services — lower comes
+     * first. See SERVICE_RANKS (shared/ImageStates.js).
+     *
+     * @param {string} protocol
+     * @param {number} endpoint_type_id
+     * @returns {number}
+     */
+    serviceRank(protocol, endpoint_type_id) {
+        return this.ENDPOINT_TYPE_DICT?.[protocol]?.[endpoint_type_id]?.service_rank ?? SERVICE_RANK_DEFAULT;
     }
 
     /**

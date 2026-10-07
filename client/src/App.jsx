@@ -702,16 +702,11 @@ export default function App() {
                     if (data.location_id  !== undefined) patch.location_id  = data.location_id;
                     if (data.importance !== undefined) patch.importance = data.importance;
 
-                    // A reorder restamps sort; per-service settings ride on
-                    // endpoint_cid. Rebuild the services array so it stays the
-                    // single source of truth for order.
-                    const orderUpdate = Array.isArray(data.service_order) ? data.service_order : null;
-                    if (orderUpdate || data.endpoint_cid) {
-                        const orderIdx = orderUpdate ? new Map(orderUpdate.map((cid, i) => [cid, i])) : null;
+                    // Per-service settings ride on endpoint_cid.
+                    if (data.endpoint_cid) {
                         patch.services = [...(d.services || [])]
                             .map(s => {
                                 let ns = s;
-                                if (orderIdx?.has(s.endpoint_cid)) ns = { ...ns, sort: orderIdx.get(s.endpoint_cid) };
                                 // Per-service updates (service_image, level_curve_cid, user_override_seconds, etc.)
                                 if (data.endpoint_cid === s.endpoint_cid) {
                                     const servicePatch = {};
@@ -723,8 +718,7 @@ export default function App() {
                                     if (Object.keys(servicePatch).length > 0) ns = { ...ns, ...servicePatch };
                                 }
                                 return ns;
-                            })
-                            .sort((a, b) => (a.sort ?? a.endpoint_id ?? 0) - (b.sort ?? b.endpoint_id ?? 0));
+                            });
                     }
                     return { ...d, ...patch };
                 }));

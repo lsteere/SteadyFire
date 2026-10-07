@@ -64,6 +64,14 @@ export function pickImageState(rows, primary_attrs, online) {
 //   never   the picture says enough.
 export const HEADLINE_CAPTIONS = ['auto', 'always', 'never'];
 
+// Where a type's service stands among a device's services — the first one's
+// picture stands for the whole device and opens its page (endpoint_type_dict.
+// service_rank, migration 3035). Lower comes first; ties keep the device's own
+// endpoint order. Most types stay at the default: only a reading that rides
+// along on another device's job (a motion sensor's light level) is pushed back.
+export const SERVICE_RANKS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
+export const SERVICE_RANK_DEFAULT = 50;
+
 /**
  * Does this service's card print its headline under the picture?
  *

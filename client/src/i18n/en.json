@@ -1522,6 +1522,8 @@
   "devicecatalog.headline_caption_always": "Always",
   "devicecatalog.headline_caption_never": "Never",
   "devicecatalog.headline_caption_hint": "Automatic shows a measurement under the picture unless this type's image rules already show its state. Choose Always for a rating the picture can only hint at, such as air quality.",
+  "devicecatalog.service_rank": "Order on a device",
+  "devicecatalog.service_rank_hint": "When a device has more than one service, lower numbers come first, and the first one's picture stands for the whole device. Leave most types at 50; push back a reading that rides along on another device's job, like a motion sensor's light level.",
   "devicecatalog.attributes": "Attributes & Commands",
   "devicecatalog.commands": "Commands",
   "devicecatalog.events": "Events",

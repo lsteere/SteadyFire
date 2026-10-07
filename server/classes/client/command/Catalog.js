@@ -4,7 +4,7 @@
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, EVENTS, ERRORS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
-import { imageStatesProblem, isDefaultImageRow, HEADLINE_CAPTIONS } from '../../../../shared/ImageStates.js';
+import { imageStatesProblem, isDefaultImageRow, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../../shared/ImageStates.js';
 
 // ============================================================================
 // CATALOG HANDLERS — Device Catalog editor (dev tools)
@@ -271,7 +271,7 @@ export function catalogHandlers(app) {
         const endpoint_types = await app.Database.all(
             `SELECT protocol, endpoint_type_id, name, class, service_image,
                     is_overridable, is_annunciator,
-                    primary_cluster_id, primary_attribute_id, headline_caption
+                    primary_cluster_id, primary_attribute_id, headline_caption, service_rank
                FROM endpoint_type_dict ORDER BY protocol, name`);
         const type_clusters = await app.Database.all(
             `SELECT protocol, endpoint_type_id, cluster_id
@@ -365,6 +365,9 @@ export function catalogHandlers(app) {
                 }
                 if (!HEADLINE_CAPTIONS.includes(et.headline_caption ?? 'auto')) {
                     fail(`Invalid headline_caption "${et.headline_caption}" for ${et.protocol}/${et.endpoint_type_id}`);
+                }
+                if (!SERVICE_RANKS.includes(et.service_rank ?? SERVICE_RANK_DEFAULT)) {
+                    fail(`Invalid service_rank "${et.service_rank}" for ${et.protocol}/${et.endpoint_type_id}`);
                 }
                 // Headline cluster: none, or one of the clusters this type
                 // actually has — a headline on a cluster the device does not
@@ -460,12 +463,14 @@ export function catalogHandlers(app) {
                         `UPDATE endpoint_type_dict
                             SET service_image = ?,
                                 is_overridable = ?, is_annunciator = ?,
-                                primary_cluster_id = ?, primary_attribute_id = ?, headline_caption = ?
+                                primary_cluster_id = ?, primary_attribute_id = ?, headline_caption = ?,
+                                service_rank = ?
                           WHERE protocol = ? AND endpoint_type_id = ?`,
                         [et.service_image || null,
                          b01(et.is_overridable), b01(et.is_annunciator),
                          primaryOf(et.protocol, et.endpoint_type_id),
                          et.primary_attribute_id ?? 0, et.headline_caption ?? 'auto',
+                         et.service_rank ?? SERVICE_RANK_DEFAULT,
                          et.protocol, et.endpoint_type_id]);
                 }
                 for (const a of attributes) {
