@@ -122,6 +122,11 @@ So a run is **two passes**:
    - **Database.** The server writes a consistent snapshot of its own database
      (§4.3) to a staging file. The root script puts it on the clone in place of
      the live-copied file, and deletes the clone's `-wal` / `-shm`.
+   - **`config.json`.** ★ The copy pass runs before an adopted disk has an
+     id, so a first copy's `config.json` has no `backup.target`, and a system
+     booted from it cannot tell it is running from its backup. Found on the
+     remote Pi, 2026-10-06: no banner until a second backup. Settling it after
+     the target is written fixes every copy, including the first.
    - **Protocol state.** Each adapter that holds on-disk state that must be
      quiesced does so for the length of one small rsync (§4.2). For Matter that
      means stopping matterjs-server, rsyncing `matter_data/`, starting it again,

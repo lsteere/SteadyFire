@@ -54,6 +54,7 @@ import { LOG_EVENT, ORIGIN, featureOn, BACKUP_TIME_SPEC_DEFAULT, BACKUP_OVERDUE_
 import { parseSpec }       from '../../../shared/TimeSpec.js';
 import { SLUG }            from '../../../shared/Brand.js';
 import { fileURLToPath }   from 'url';
+import { CONFIG_PATH }     from '../Config.js';
 
 // How many past runs the Backup card lists, and health() reads.
 const _HISTORY_LIMIT = 10;
@@ -391,8 +392,15 @@ export class Backup {
             const { snapshot, source } = await this.App.Database.snapshotTo(snapshot_path);
             const Specs_ = (await Promise.all(this.App.Adapters.map(Adapter => Adapter.backupSettle())))
                 .filter(Boolean);
+            // ★ config.json is settled too. The copy pass ran before an adopted
+            // disk HAD an id, so without this a disk's first copy carries no
+            // backup.target — and a system booted from it cannot tell it is
+            // running from its backup (found on the remote Pi, 2026-10-06: no
+            // banner until a second backup). Its REAL path: on a release
+            // install it is reached through a symlink, which settle refuses.
             const args = [
                 ptuuid, '--db', snapshot, source,
+                '--path', fs.realpathSync(CONFIG_PATH),
                 ...Specs_.flatMap(Spec => Spec.paths.flatMap(p => ['--path', p])),
                 ...Specs_.flatMap(Spec => Spec.exclude.flatMap(n => ['--exclude', n])),
             ];
