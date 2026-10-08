@@ -11,9 +11,16 @@
 // rebuilds the service object; the server reads only the shape rule, to refuse
 // a list the client could never evaluate.
 //
-// A row is { image_state, cluster_id, attribute_id, comparison_operator,
-// internal_value, threshold_value }. A row with no attribute is the DEFAULT: it
-// always holds, and it may only stand last, since nothing after it is reached.
+// A row is { image_state, subject, cluster_id, attribute_id,
+// comparison_operator, internal_value, threshold_value }. `subject` says what
+// it tests (migration 3038):
+//   'attribute'  one of the service's attributes — or, with no attribute, the
+//                DEFAULT: it always holds, and may only stand last, since
+//                nothing after it is reached.
+//   'level'      the service's WORST Range level, 0–5, held in internal_value
+//                and compared with 'gte' (design/Ranges_Design.md §1.5). A
+//                service with no band in force has no worst level, and no level
+//                row holds.
 // ============================================================================
 
 import { matchesCondition, COMPARISON_OPERATORS, isRangeOperator } from './Severity.js';
@@ -22,7 +29,10 @@ import { matchesCondition, COMPARISON_OPERATORS, isRangeOperator } from './Sever
 // a hyphen can never be part of one.
 export const IMAGE_STATE_RE = /^[a-z0-9_]+$/;
 
-export const isDefaultImageRow = (Row_) => Row_?.attribute_id == null;
+export const IMAGE_SUBJECT = Object.freeze({ ATTRIBUTE: 'attribute', LEVEL: 'level' });
+
+export const isLevelImageRow   = (Row_) => Row_?.subject === IMAGE_SUBJECT.LEVEL;
+export const isDefaultImageRow = (Row_) => !isLevelImageRow(Row_) && Row_?.attribute_id == null;
 
 /**
  * The variant a service wears right now.
@@ -40,13 +50,19 @@ export const isDefaultImageRow = (Row_) => Row_?.attribute_id == null;
  * @param {object[]|null} rows          - the type's rows, in sort order
  * @param {object[]|null} primary_attrs - the service's live attribute list
  * @param {boolean}       online
+ * @param {number|null}   worst_level   - the service's worst Range level, or
+ *                                        null when no band is in force
  * @returns {string}
  */
-export function pickImageState(rows, primary_attrs, online) {
+export function pickImageState(rows, primary_attrs, online, worst_level = null) {
     if (!online) return 'cold';
     if (!rows?.length) return 'hot';
     for (const Row_ of rows) {
         if (isDefaultImageRow(Row_)) return Row_.image_state;
+        if (isLevelImageRow(Row_)) {
+            if (worst_level != null && worst_level >= Number(Row_.internal_value)) return Row_.image_state;
+            continue;
+        }
         const Attr_ = (primary_attrs ?? []).find(a =>
             a.cluster_id === Row_.cluster_id && a.attribute_id === Row_.attribute_id);
         if (Attr_ && matchesCondition(Row_, Attr_.value)) return Row_.image_state;
@@ -101,6 +117,13 @@ export function imageStatesProblem(rows) {
         }
         if (isDefaultImageRow(Row_)) {
             if (i !== rows.length - 1) return 'the default image state must be last';
+            continue;
+        }
+        if (isLevelImageRow(Row_)) {
+            const level = Number(Row_.internal_value);
+            if (!(Number.isInteger(level) && level >= 0 && level <= 5)) {
+                return 'a worst-level image state needs a level from 0 to 5';
+            }
             continue;
         }
         if (!Number.isInteger(Row_.cluster_id) || !Number.isInteger(Row_.attribute_id)) {

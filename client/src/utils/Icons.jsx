@@ -139,6 +139,8 @@ const _SYSTEM_SVGS = import.meta.glob('../../images/icons/system/*.svg', { eager
 // Icon key → system filename (no extension). Comments flag the few where the
 // file is a deliberate variant of the glyph the key name implies.
 const _FILE_MAP = {
+    // A Range: bands over a reading, read off like a dial.
+    Gauge:               'gauge',
     // Action / UI glyphs
     EllipsisVertical:    'ellipsis-vertical',
     Logs:                'logs',
@@ -346,6 +348,7 @@ export const DeveloperIcon        = (props) => <Glyph d={_d('HardHat')} {...prop
 // Curve entity, a schedule that drives a level, and borrowing it here would put
 // a thing the user can edit on a card that only reports.
 export const SensorHistoryIcon    = (props) => <Glyph d={_d('ChartSpline')} {...props} />;
+export const RangeIcon            = (props) => <Glyph d={_d('Gauge')} {...props} />;
 export const InfoIcon             = (props) => <Glyph d={_d('Info')} {...props} />;
 export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...props} />;
 export const SystemMonitorIcon    = (props) => <Glyph d={_d('Activity')} {...props} />;

@@ -77,6 +77,10 @@
     --palette-red-dark:     rgba(198, 40, 40, 1);
     --palette-red-darker:   rgba(183, 28, 28, 1);
     --palette-red-border:   rgba(244, 60, 60, 0.45);
+    /* Two steps of the band ramp (--band-2, --band-4) that no other red sits
+       near: lightness about 67 and 22, between the reds above. */
+    --palette-red-soft:     rgba(240, 138, 138, 1);
+    --palette-red-deep:     rgba(109, 20, 20, 1);
 
     /* Blue */
     --palette-blue-bright:  rgba(0, 140, 255, 1);
@@ -268,9 +272,32 @@
        a card now, every reading once Ranges land. The fill is the band's LEVEL,
        not a severity — level 0 is the app's own neutral chip, and levels 1–5
        (phase 2) are a light→dark red LIGHTNESS ramp, readable without hue.
-       Level 0 points at Layer 2 tokens, so it follows the theme with them. */
-    --band-0-bg:         var(--surface2);
-    --band-0-ink:        var(--text);
+       The no-Range chip points at Layer 2 tokens, so it follows the theme.
+
+       ★ LARGE, EVEN STEPS OF LIGHTNESS, by request: about 87 → 67 → 44 → 22 → 0
+       (CIE L*), ending at BLACK. Five reds of similar lightness would be five
+       shades nobody can tell apart at tag size — red/green impaired or not. The
+       ramp is the same in both themes: on a dark card the light end stands out
+       and black needs the tag's outline, which every tag wears for that reason.
+       Ink flips to white from level 3, where dark ink stops reading. */
+    /* A reading with no Range — or in no band right now — is the app's own
+       neutral chip. Level 0, Good, is WHITE (by request): a Range that says
+       "all is well" reads differently from no Range at all. */
+    --band-none-bg:      var(--surface2);
+    --band-none-ink:     var(--text);
+    --band-0-bg:         var(--palette-white);
+    --band-0-ink:        var(--palette-gray-900);
+    --band-1-bg:         var(--palette-red-light2);
+    --band-1-ink:        var(--palette-gray-900);
+    --band-2-bg:         var(--palette-red-soft);
+    --band-2-ink:        var(--palette-gray-900);
+    --band-3-bg:         var(--palette-red-dark);
+    --band-3-ink:        var(--palette-white);
+    --band-4-bg:         var(--palette-red-deep);
+    --band-4-ink:        var(--palette-white);
+    --band-5-bg:         var(--palette-black);
+    --band-5-ink:        var(--palette-white);
+    --band-edge:         var(--border);
 
     /* Not applicable — outside the ramp entirely. "No severity applies" is a
        different statement from "severity 0", and the two must stay visually
@@ -2283,12 +2310,25 @@ header h1 {
    (`row wrap gap-xs`): a sensor with many readings wraps and grows its card
    rather than hiding any. */
 .reading-tag {
-    background: var(--band-0-bg);
-    color: var(--band-0-ink);
+    --tag-bg:  var(--band-none-bg);
+    --tag-ink: var(--band-none-ink);
+    background: var(--tag-bg);
+    color: var(--tag-ink);
+    box-shadow: inset 0 0 0 1px var(--band-edge);
     border-radius: var(--radius-sm);
     padding: 0 var(--space-sm);
     overflow-wrap: anywhere;
 }
+/* A tag that is a choice — the Range editor's level picker. Chosen is said in
+   the label (a ✓) and by a heavier outline, never by the fill alone. */
+button.reading-tag { border: none; font: inherit; cursor: pointer; }
+.reading-tag[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--text-bright); }
+.reading-tag[data-level="0"] { --tag-bg: var(--band-0-bg); --tag-ink: var(--band-0-ink); }
+.reading-tag[data-level="1"] { --tag-bg: var(--band-1-bg); --tag-ink: var(--band-1-ink); }
+.reading-tag[data-level="2"] { --tag-bg: var(--band-2-bg); --tag-ink: var(--band-2-ink); }
+.reading-tag[data-level="3"] { --tag-bg: var(--band-3-bg); --tag-ink: var(--band-3-ink); }
+.reading-tag[data-level="4"] { --tag-bg: var(--band-4-bg); --tag-ink: var(--band-4-ink); }
+.reading-tag[data-level="5"] { --tag-bg: var(--band-5-bg); --tag-ink: var(--band-5-ink); }
 
 /* ── Device-family icon rung ───────────────────────────────────────────────
    A device / group / kit card carries more glyphs than any other card in the

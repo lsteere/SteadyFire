@@ -14,13 +14,13 @@ import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import { useSubscribeClusterState }    from '../context/ClusterStateContext.js';
 import { useSeverity }                 from '../context/SeverityContext.jsx';
 import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
-import { serviceTimestampLabel, primaryAttrText, formatDate } from '../utils/display.js';
+import { serviceTimestampLabel, formatDate } from '../utils/display.js';
 import { commandLabel } from '../utils/args.js';
-import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, infoBadgeAttrs, supportsOnOffActions, telemetryChartLabel } from '../utils/attributes.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, tagReadings, supportsOnOffActions, telemetryChartLabel } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason, disableTarget } from '../utils/helpers.js';
-import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon } from '../parts/deviceComponents.jsx';
+import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon, ReadingTags } from '../parts/deviceComponents.jsx';
 import Header                          from '../parts/header.jsx';
 import BottomSheet, { ADD_LOCATION, locationOptions }  from '../parts/bottomSheet.jsx';
 import EventLogSection                 from '../parts/eventLogSection.jsx';
@@ -45,6 +45,7 @@ import DisabledBanner               from '../parts/disabledBanner.jsx';
 import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import RepairSection            from '../parts/repairSection.jsx';
 import CalcReadingsSection      from '../parts/calcReadingsSection.jsx';
+import ReadingRangesSection     from '../parts/readingRangesSection.jsx';
 import { controlFor }                from '../controls/index.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
@@ -159,6 +160,8 @@ export default function ServiceDetailPage({
     favorites,
     onToggleFavorite,
     showToast,
+    ranges = [],
+    onOpenRangeEdit,
 }) {
     const { user, settings } = useUser();
     const { t } = useT();
@@ -724,8 +727,17 @@ export default function ServiceDetailPage({
     //
     // Their charts join the service's own, with the backfilled span marked
     // approximate (Calc._backfill).
-    const calcReadings = (devices || []).find(d => d.device_cid === device?.device_cid)?.calc_readings
-                      ?? device?.calc_readings ?? [];
+    const liveDevice   = (devices || []).find(d => d.device_cid === device?.device_cid) ?? device;
+    const calcReadings = liveDevice?.calc_readings ?? [];
+    // Every reading on the page that can wear a Range — the scoped service's
+    // (or every service's) readings, then the device's calculated ones. From the
+    // live list too: BAND_CHANGED patches it, never this page's copy.
+    const rangeReadings = [
+        ...(liveDevice?.services || [])
+            .filter(s => !serviceScoped || s.endpoint_cid === activeEp)
+            .flatMap(s => (s.primary_attrs || []).filter(a => a.is_telemetry && !a.is_utility)),
+        ...calcReadings,
+    ];
     const calcCharts = calcReadings.map(c => ({
         target_cid: c.calc_cid,
         label:      c.name,
@@ -1165,10 +1177,11 @@ export default function ServiceDetailPage({
                             // the device's first-seen ("Added …") when it has no
                             // recorded change — never a sibling attribute's time.
                             const lastChanged = serviceTimestampLabel(primaryAttr, svc.date_commissioned, settings, t);
-                            // Info badges — whitelisted descriptor attributes
-                            // (attribute_dict.display_in_ui, e.g. PowerMode AC/DC)
-                            // rendered as small pills under the hero image.
-                            const badgeAttrs = infoBadgeAttrs(svc.primary_attrs);
+                            // The service's chips — the SAME rule and the same
+                            // tags as its card (tagReadings). Read from the App's
+                            // live list, which BAND_CHANGED and CALC_CHANGED patch;
+                            // this page's own copy hears neither.
+                            const liveSvc = liveDevice?.services?.find(s => s.endpoint_cid === svc.endpoint_cid) ?? svc;
                             return (
                                 <div key={svc.endpoint_cid} className={styles.serviceColumn}>
                                     <ServiceArtwork online={online}>
@@ -1197,15 +1210,7 @@ export default function ServiceDetailPage({
                                         )}
                                     </ServiceArtwork>
 
-                                    {badgeAttrs.length > 0 && (
-                                        <div className="row">
-                                            {badgeAttrs.map(b => (
-                                                <span key={`${b.cluster_cid}.${b.attribute_id}`} className="count-badge">
-                                                    {primaryAttrText(b, settings)}
-                                                </span>
-                                            ))}
-                                        </div>
-                                    )}
+                                    <ReadingTags readings={tagReadings(liveSvc)} />
 
                                     {lastChanged && (
                                         <span className="font-md dim">
@@ -1652,6 +1657,12 @@ export default function ServiceDetailPage({
                     <CalcReadingsSection host={device} readings={calcReadings} send={send} />
                 )}
 
+                {/* Ranges — which Range each reading wears. */}
+                {!isGroup && !device?.is_kit && (
+                    <ReadingRangesSection readings={rangeReadings} ranges={ranges} send={send}
+                                          showToast={showToast} onOpenRangeEdit={onOpenRangeEdit} />
+                )}
+
                 {/* Sensor history — telemetry charts for numeric sensor attrs */}
                 <TelemetrySection attrs={telemetryAttrs} send={send} />
 
@@ -1661,7 +1672,12 @@ export default function ServiceDetailPage({
                     show. */}
                 <EventLogSection
                     send={send}
-                    cids={(scopedServices || []).map(s => s.endpoint_cid).filter(Boolean)}
+                    cids={[
+                        ...(scopedServices || []).map(s => s.endpoint_cid).filter(Boolean),
+                        // A calculated reading's band changes are logged against
+                        // its own cid, which no endpoint prefix reaches.
+                        ...calcReadings.map(c => c.calc_cid),
+                    ]}
                     resetKey={activeEp ?? device_cid ?? node_cid ?? null}
                 />
 

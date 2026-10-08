@@ -81,6 +81,7 @@ import { Calendar }          from './classes/managers/Calendar.js';
 import { ScheduleAllow }    from './classes/managers/ScheduleAllow.js';
 import { Curve }             from './classes/managers/Curve.js';
 import { Calc }              from './classes/managers/Calc.js';
+import { Range }             from './classes/managers/Range.js';
 import { Device }            from './classes/managers/Device.js';
 import { UserService }       from './classes/managers/UserService.js';
 import { HealthMonitor }      from './classes/managers/HealthMonitor.js';
@@ -303,6 +304,7 @@ class AutoServer {
         this.ScheduleAllow   = null;   // Allow definitions + predicate (managers/ScheduleAllow.js)
         this.Curve           = null;   // reusable time-curve definitions + lookup (managers/Curve.js)
         this.Calc            = null;   // calculated readings: dew point, dew gap (managers/Calc.js)
+        this.Range           = null;   // Ranges: bands over readings, and which band each is in (managers/Range.js)
         this.ScheduleDoEngine = null;  // Do-source arming (routine/ScheduleDoEngine.js)
         this.CurveFollower   = null;   // clock-driven level-curve re-assertion (routine/CurveFollower.js)
         this.EventLog        = null;
@@ -403,6 +405,10 @@ class AutoServer {
             // sync's attribute reports already feed them.
             this.Calc     = new Calc(this);
             await this.Calc.load();
+            // Ranges: loaded with the calculated readings they may be worn by;
+            // put in their bands once the adapters have synced (below).
+            this.Range    = new Range(this);
+            await this.Range.load();
             this.Device   = new Device(this);
             // Auto-name deriver. Reads through DeviceService/Group/Mode/Location
             // (via cidName), so it is constructed after them; it holds no state
@@ -555,6 +561,10 @@ class AutoServer {
             // are possible" and "the rules are in memory" is a window in which
             // a lock is unguarded. Keep this ahead of everything that commands.
             await this.DeviceService.loadInterlocks();
+
+            // Every reading wearing a Range, put in its band now that the index
+            // holds current values. Silent — the server started, nothing changed.
+            await this.Range.start();
 
             // Arm the curve follower now that both the device index and each
             // service's curve assignment are loaded — it re-asserts a service's

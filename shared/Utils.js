@@ -388,6 +388,7 @@ export function hardwareName(Identity_) {
 const _ENTITY_SOURCES = {
     [ENTITY.CALC]:     (app, cid)       => app?.Calc?.CALCS?.[cid]?.name,
     [ENTITY.CURVE]:    (app, cid)       => app?.Curve?.CURVES?.[cid]?.name,
+    [ENTITY.RANGE]:    (app, cid)       => app?.Range?.RANGES?.[cid]?.name,
     [ENTITY.GROUP]:    (app, cid)       => app?.Group?.GROUPS?.[cid]?.name,
     [ENTITY.KIT]:      (app, cid)       => app?.Kit?.getKit?.(cid)?.name,
     // Mode's accessor is getModeById, not getById — the optional call made the

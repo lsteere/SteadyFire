@@ -77,6 +77,8 @@ const ServiceBehaviorsPage = lazyPage(() => import('./pages/pageServiceBehaviors
 const ScheduleManagerPage  = lazyPage(() => import('./pages/pageSchedules.jsx'));
 const ScheduleAllowEditPage = lazyPage(() => import('./pages/pageScheduleAllowEdit.jsx'));
 const CurveEditPage        = lazyPage(() => import('./pages/pageCurveEdit.jsx'));
+const RangesPage           = lazyPage(() => import('./pages/pageRanges.jsx'));
+const RangeEditPage        = lazyPage(() => import('./pages/pageRangeEdit.jsx'));
 const SpecialDatesPage     = lazyPage(() => import('./pages/pageSpecialDates.jsx'));
 const UserSettingsPage     = lazyPage(() => import('./pages/pageUserSettings.jsx'));
 const AccountPage          = lazyPage(() => import('./pages/pageAccount.jsx'));
@@ -93,7 +95,7 @@ const UserEditPage         = lazyPage(() => import('./pages/pageUserEdit.jsx'));
 const ModeEditPage         = lazyPage(() => import('./pages/pageModeEdit.jsx'));
 const NotesPage            = lazyPage(() => import('./pages/pageNotes.jsx'));
 
-import { applyClusterStateToDevices, applyCalcValueToDevices } from './utils/clusterState.js';
+import { applyClusterStateToDevices, applyCalcValueToDevices, applyBandToDevices } from './utils/clusterState.js';
 import { nodeCidOf, firstServiceEpFilter, containerHoldsDevice } from './utils/helpers.js';
 import { useNavStack } from './hooks/useNavStack.js';
 import { readCache, writeCache, clearCache, readConnectedBefore, markConnectedBefore } from './utils/appCache.js';
@@ -291,6 +293,9 @@ export default function App() {
     // ---- Domain data -------------------------------------------------------
     const [devices,       setDevices]       = useState(() => readCache('devices',   []));
     const [groups,        setGroups]        = useState(() => readCache('groups',    []));
+    // The Range library — one copy, read by the Ranges page and every reading's
+    // Range picker, refetched on RANGES_CHANGED.
+    const [ranges,        setRanges]        = useState([]);
     const [locations,     setLocations]     = useState(() => readCache('locations', []));
     // location_id of the most recently created location, so a device's location
     // picker can auto-select it after the user returns from the location editor.
@@ -587,6 +592,12 @@ export default function App() {
         fetchInto(COMMANDS.WATCH_GET_ALL, 'watches', setWatches);
     }
 
+    // The Range library, behind the same kind of gate.
+    function refetchRanges(who = userRef.current) {
+        if (!canRun(who, COMMANDS.RANGE_GET_ALL)) return;
+        fetchInto(COMMANDS.RANGE_GET_ALL, 'ranges', setRanges);
+    }
+
     const handleEvent = useCallback((event, data) => {
         if (
             event === EVENTS.DEVICE_ADDED ||
@@ -809,6 +820,10 @@ export default function App() {
             setDiscoveryTick(t => t + 1);
         } else if (event === EVENTS.CALC_CHANGED) {
             setDevices(prev => applyCalcValueToDevices(prev, data));
+        } else if (event === EVENTS.BAND_CHANGED) {
+            setDevices(prev => applyBandToDevices(prev, data));
+        } else if (event === EVENTS.RANGES_CHANGED) {
+            refetchRanges();
         } else if (event === EVENTS.CLUSTER_STATE_CHANGE) {
             // Update card display values and detail screens simultaneously
             const parsed = parseId(data.attribute_cid);
@@ -855,6 +870,7 @@ export default function App() {
         fetchInto(COMMANDS.LOCATION_GET_ALL, 'locations', setLocations);
         fetchInto(COMMANDS.ROUTINE_GET_ALL, 'routines', setRoutines);
         refetchWatches(authed_user);
+        refetchRanges(authed_user);
     }
 
     function onConnected() {
@@ -1009,6 +1025,12 @@ export default function App() {
     const openSchedulesManager      = () => pushPage({ page: 'schedules' });
     const openScheduleEdit          = (opts = null) => pushPage({ page: 'schedule_edit', schedule: opts?.schedule ?? null, _editKey: Date.now() });
     const openCurveEdit             = (opts = null) => pushPage({ page: 'curve_edit', curve: opts?.curve ?? null, _editKey: Date.now() });
+    const openRangesManager         = () => pushPage({ page: 'ranges' });
+    // `preset` and `attachTo` come from a reading's Range picker ("＋ New range…").
+    const openRangeEdit             = (opts = null) => pushPage({
+        page: 'range_edit', range: opts?.range ?? null, preset: opts?.preset ?? null,
+        attachTo: opts?.attachTo ?? null, _editKey: Date.now(),
+    });
     const openSpecialDates          = () => pushPage({ page: 'special_dates' });
     const openRoutineManager        = () => pushPage({ page: 'routine' });
     const openRoutineEdit           = (routine_cid = null, opts = {}) => pushPage({ page: 'routine_edit', routine_cid, ...opts });
@@ -1065,6 +1087,11 @@ export default function App() {
             // A switched-off On Select / On Deselect row; its owner is the mode.
             const mode = (modes || []).find(m => m.mode_cid === cid);
             if (mode) openModeEdit(mode);
+            return;
+        }
+        if (type_id === ENTITY.RANGE) {
+            const range = (ranges || []).find(r => r.range_cid === cid);
+            if (range) openRangeEdit({ range });
             return;
         }
         if (type_id === ENTITY.CALC) {
@@ -1331,6 +1358,7 @@ export default function App() {
         onLocationManager:   guardedNav(openLocationManager,   'location'),
         onWatchesManager:    guardedNav(openWatchesManager,    'watches'),
         onSchedulesManager:  guardedNav(openSchedulesManager,  'schedules'),
+        onRangesManager:     guardedNav(openRangesManager,     'ranges'),
         onRoutineManager:    guardedNav(openRoutineManager,    'routine'),
         onSettingsManager:   guardedNav(openSettingsManager,   'settings'),
         onAccount:           guardedNav(openAccount,           'account'),
@@ -1527,6 +1555,8 @@ export default function App() {
                         onOpenServiceBehaviors={openServiceBehaviors}
                         onOpenGroup={g => openDeviceOrService(null, null, g.cluster_group_cid)}
                         onOpenKit={k => openDeviceOrService(null, null, k.device_cid)}
+                        ranges={ranges}
+                        onOpenRangeEdit={openRangeEdit}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
                         showToast={showToast}
@@ -1744,6 +1774,36 @@ export default function App() {
                         send={send}
                         showToast={showToast}
                         onSaved={saved => { if (saved) setLastCreatedCurveId(saved.curve_cid); }}
+                        onClose={popPage}
+                        navGuardRef={navGuardRef}
+                        active={active}
+                    />
+                );
+
+            case 'ranges':
+                return (
+                    <RangesPage
+                        open
+                        send={send}
+                        showToast={showToast}
+                        devices={devices}
+                        ranges={ranges}
+                        onRangesChange={setRanges}
+                        onOpenRangeEdit={openRangeEdit}
+                        onClose={popPage}
+                    />
+                );
+
+            case 'range_edit':
+                return (
+                    <RangeEditPage
+                        open
+                        initialRange={d.range ?? null}
+                        preset={d.preset ?? null}
+                        attachTo={d.attachTo ?? null}
+                        devices={devices}
+                        send={send}
+                        showToast={showToast}
                         onClose={popPage}
                         navGuardRef={navGuardRef}
                         active={active}

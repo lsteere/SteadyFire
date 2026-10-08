@@ -47,7 +47,7 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, FavoriteButton } from '../utils/Icons.jsx';
-import { EndpointIcon, DeviceBadges, ServiceArtwork, ReadingTags } from './deviceComponents.jsx';
+import { EndpointIcon, DeviceBadges, ServiceArtwork } from './deviceComponents.jsx';
 import { controlFor } from '../controls/index.js';
 import { FallbackBoundary } from './errorBoundary.jsx';
 import { useT } from '../context/I18nContext.jsx';
@@ -168,7 +168,9 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                     </div>
                 )}
 
-                <ReadingTags readings={svc.calc_readings} />
+                {/* No reading chips on a card (user decision 2026-10-07): they are
+                    the service PAGE's. The worst band still shows under the
+                    picture (EndpointIcon). */}
 
                 {/* The toggle sits in the SAME fixed .icon-slot as the favorite/drag
                     icons above it, so the two are centered on one vertical line. The

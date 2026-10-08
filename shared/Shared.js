@@ -194,6 +194,17 @@ export const COMMANDS = {
     CALC_UPDATE:            'calc.update',
     CALC_DELETE:            'calc.delete',
 
+    // Ranges (design/Ranges_Design.md). A Range is written whole — its bands
+    // replaced wholesale, as image rules are. attach puts one Range (or none)
+    // on a list of readings in one trip.
+    RANGE_GET_ALL:          'range.getAll',
+    RANGE_GET:              'range.get',
+    RANGE_CREATE:           'range.create',
+    RANGE_UPDATE:           'range.update',
+    RANGE_DELETE:           'range.delete',
+    RANGE_DUPLICATE:        'range.duplicate',
+    RANGE_ATTACH:           'range.attach',
+
     // Calendar (regional holidays + user special dates)
     CALENDAR_GET_ALL:       'calendar.getAll',
     CALENDAR_ADD_CUSTOM:    'calendar.addCustom',
@@ -490,6 +501,14 @@ export const EVENTS = {
     // { calc_cid, value } — value in system units, null when it cannot be read.
     CALC_CHANGED:              'calc.changed',
 
+    // A reading moved into another band (or out of every band). Patched onto the
+    // reading's projection the way CALC_CHANGED is.
+    // { value_cid, range_cid, band_id, level, name } — all null when it is in
+    // no band (offline, or its Range was taken off).
+    BAND_CHANGED:              'band.changed',
+    // The Range library changed (created, edited, deleted). Clients refetch it.
+    RANGES_CHANGED:            'range.listChanged',
+
     // Notification inbox — a new app notification posted / an inbox row acked
     NOTIFICATION_POSTED:       'notification.posted',
     NOTIFICATION_ACKED:        'notification.acked',
@@ -599,6 +618,11 @@ export const LOG_EVENT = Object.freeze({
     // checks. No target_cid: it is the house's, not a device's. Read back by
     // App.Backup for the last good backup and the Backup card's history.
     BACKUP:           'backup',
+    // A reading moved between bands of its Range. target_cid is the reading
+    // (an attribute cid or a calculated reading's cid); old_value / new_value
+    // are the band NAMES; metadata = { range_cid, band_id, level, value,
+    // by_edit? }.
+    BAND:             'band',
 });
 
 // The link a Repeat's finished row adds to a cause or effect chain (EventLog

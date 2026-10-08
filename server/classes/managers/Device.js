@@ -706,6 +706,12 @@ export class Device {
                 display_in_ui:       !!attrDef.display_in_ui && has_reported,
                 value_category:      attrDef.value_category ?? null,
                 type:                attrDef.type ?? null,
+                // The unit the reading is in (the DEVICE's, where it chooses),
+                // so a Range picker can fit a Range to it without a round trip.
+                unit:                this.App.ValueResolver?.unitOf(attrDef, cl.cluster_cid) ?? null,
+                // The band its Range puts it in right now — decided by the
+                // server alone (App.Range); BAND_CHANGED patches it live.
+                band:                this.App.Range?.bandOf(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`) ?? null,
                 precision:           attrDef.precision ?? null,
                 min_value:           attrDef.min_value ?? null,
                 max_value:           attrDef.max_value ?? null,

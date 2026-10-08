@@ -944,7 +944,7 @@ const EVENT_SUBJECT = Object.freeze({
     // An endpoint owns everything beneath it — cluster, attribute, event.
     endpoint: Object.freeze({
         match: 'prefix',
-        types: [LOG_EVENT.ATTRIBUTE_CHANGE, LOG_EVENT.OVERRIDE_HOLD, LOG_EVENT.CLUSTER_EVENT],
+        types: [LOG_EVENT.ATTRIBUTE_CHANGE, LOG_EVENT.OVERRIDE_HOLD, LOG_EVENT.CLUSTER_EVENT, LOG_EVENT.BAND],
     }),
     node: Object.freeze({
         match: 'exact',
@@ -953,6 +953,12 @@ const EVENT_SUBJECT = Object.freeze({
     [ENTITY.MODE]: Object.freeze({
         match: 'exact',
         types: [LOG_EVENT.MODE_CHANGE],
+    }),
+    // A calculated reading has no endpoint above it; its band changes are
+    // recorded against its own cid.
+    [ENTITY.CALC]: Object.freeze({
+        match: 'exact',
+        types: [LOG_EVENT.BAND],
     }),
 });
 

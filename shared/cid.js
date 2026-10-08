@@ -44,6 +44,7 @@ export const ENTITY = Object.freeze({
     MODE:         'Mode',
     NOTE:         'Note',
     NOTIF_LOG:    'NotifLog',
+    RANGE:        'Range',     // a reusable set of bands over a reading (range_)
     ROUTINE:      'Rout',
     SCHEDULE_ALLOW: 'SchAllow', // the reusable predicate that gates a watch
     SEGMENT:      'Seg',       // one segment of an Allow schedule

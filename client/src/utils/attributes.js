@@ -14,6 +14,8 @@
 // ============================================================================
 
 import { formatPascalCase } from '../../../shared/Shared.js';
+import { showsHeadlineCaption } from '../../../shared/ImageStates.js';
+import { worstBand } from '../../../shared/Ranges.js';
 import { kelvinRange } from './color.js';
 
 /**
@@ -240,20 +242,6 @@ export function pickColorControl(primary_attrs) {
     };
 }
 
-/**
- * Info-badge attributes: whitelisted (attribute_dict.display_in_ui) entries
- * that hold a value but earned no other visible role — descriptors like
- * PowerMode (AC/DC). Rendered as small pills on the service detail page. The
- * headline entry is excluded (it's already the big value); identity is NOT —
- * an identity descriptor is exactly what the badge exists to show.
- *
- * @param {object[]} primary_attrs
- * @returns {object[]}
- */
-export function infoBadgeAttrs(primary_attrs) {
-    return (primary_attrs || []).filter(a =>
-        a.display_in_ui && !a.is_primary && a.value != null);
-}
 
 /**
  * Header label for a Sensor History chart. Attribute 0 is a cluster's primary
@@ -280,4 +268,114 @@ export function telemetryChartLabel(a, fallback) {
 export const ONOFF_SYSTEM_NAME = 'OnOff';
 export function supportsOnOffActions(system_name) {
     return system_name === ONOFF_SYSTEM_NAME;
+}
+// ── Readings: what a tag shows and what a Range is fitted to ───────────────
+// A "reading" is a number worth charting: a telemetry attribute a service
+// reports, or a calculated reading. Both carry `band` (App.Range's answer).
+
+/** The cid a reading is known by — what a Range attaches to. */
+export function readingCid(reading) {
+    return reading.calc_cid ?? `${reading.cluster_cid}.${reading.attribute_id}`;
+}
+
+/**
+ * The chips a service's PAGE shows. (It replaced the page's "info badges".
+ * Cards carry no chips — user decision 2026-10-07; the worst band shows under
+ * a card's picture instead.)
+ *
+ *   · what the Device Catalog says to show (display_in_ui) and has a value —
+ *     measurements, and descriptors like PowerMode (AC/DC),
+ *   · plus any reading the user has put a Range on — doing so is asking to
+ *     see it, even where the catalog hid it,
+ *   · minus the headline WHEN it is already printed under the picture — a
+ *     type that does not print it (the air-quality sensor, whose picture
+ *     follows its Ranges) shows its headline as an ordinary chip,
+ *   · then the service's calculated readings.
+ */
+export function tagReadings(svc) {
+    const headline = pickPrimaryAttr(svc?.primary_attrs);
+    const captioned = headline && showsHeadlineCaption(svc, headline);
+    const sent = (svc?.primary_attrs || []).filter(a =>
+        !(a === headline && captioned) && ((a.display_in_ui && a.value != null) || a.band));
+    return [...sent, ...(svc?.calc_readings || [])];
+}
+
+/**
+ * The worst band in force on a service — across every reading it carries and
+ * its calculated readings — or null. What its picture and the word under the
+ * picture follow (design/Ranges_Design.md §1.5).
+ */
+export function serviceWorstBand(svc) {
+    return worstBand([...(svc?.primary_attrs || []), ...(svc?.calc_readings || [])]);
+}
+
+/**
+ * A reading's short name for a tag: "CO₂", "Humidity". From i18n
+ * (reading.<cluster name>), falling back to the cluster's name with its
+ * "Measurement" suffix dropped. An attribute other than the cluster's main
+ * reading is named with its own name too. A calculated reading is its name.
+ */
+export function readingLabel(reading, t) {
+    if (reading.calc_cid) return reading.name;
+    const cluster = reading.cluster_system_name ?? '';
+    const key     = `reading.${cluster}`;
+    const said    = t(key);
+    const base    = said !== key
+        ? said
+        : formatPascalCase(cluster.replace(/(Concentration)?Measurement$/, ''));
+    return reading.attribute_id === 0 || !reading.system_name
+        ? base
+        : `${base} ${formatPascalCase(reading.system_name)}`;
+}
+
+/**
+ * What a reading measures, in what unit, of what type — the description
+ * shared/Ranges.js fits a Range against. Mirrors App.Range.readingOf.
+ */
+export function readingDescriptor(reading) {
+    if (reading.calc_cid) return { measures: `calc.${reading.kind}`, unit: '°C', type: reading.type };
+    return { measures: `${reading.cluster_id}.${reading.attribute_id}`, unit: reading.unit ?? null, type: reading.type ?? null };
+}
+
+/**
+ * Every reading in the house that could wear a Range: each real device's
+ * telemetry readings (the headline included — a thermometer's temperature is
+ * the reading most worth banding) and its calculated readings.
+ *
+ * @returns {object[]} readings, each with `device` (its device) beside it
+ */
+export function houseReadings(devices) {
+    const out = [];
+    for (const d of devices || []) {
+        if (d.is_group || d.is_kit) continue;
+        for (const s of d.services || []) {
+            for (const a of s.primary_attrs || []) {
+                if (a.is_telemetry && !a.is_utility) out.push({ ...a, device: d, service: s });
+            }
+        }
+        for (const c of d.calc_readings || []) out.push({ ...c, device: d });
+    }
+    return out;
+}
+
+/**
+ * What a Range can measure, one entry per kind of reading the house has:
+ * { measures, label, descriptor }. A Range's "measures" is chosen from these,
+ * and named by them.
+ */
+export function measuresOptions(devices, t) {
+    const byMeasures = new Map();
+    for (const r of houseReadings(devices)) {
+        const descriptor = readingDescriptor(r);
+        if (byMeasures.has(descriptor.measures)) continue;
+        const label = r.calc_cid ? t(`calc.kind_${r.kind}`) : readingLabel(r, t);
+        byMeasures.set(descriptor.measures, { measures: descriptor.measures, label, descriptor });
+    }
+    return [...byMeasures.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** What a Range's `measures` is, in words — from the house's readings, or the calculated kind. */
+export function measuresLabel(measures, devices, t) {
+    if (measures?.startsWith('calc.')) return t(`calc.kind_${measures.slice(5)}`);
+    return measuresOptions(devices, t).find(o => o.measures === measures)?.label ?? measures;
 }

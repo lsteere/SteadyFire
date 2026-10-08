@@ -33,6 +33,8 @@ const PAGE_COMMAND = {
     schedule_edit:     COMMANDS.SCHEDULE_ALLOW_GET_ALL,
     curves:            COMMANDS.CURVE_GET_ALL,
     curve_edit:        COMMANDS.CURVE_GET_ALL,
+    ranges:            COMMANDS.RANGE_GET_ALL,
+    range_edit:        COMMANDS.RANGE_CREATE,
     special_dates:     COMMANDS.CALENDAR_GET_ALL,
     mode_edit:         COMMANDS.MODE_UPDATE,
     system_monitor:    COMMANDS.SYSTEM_STATUS,

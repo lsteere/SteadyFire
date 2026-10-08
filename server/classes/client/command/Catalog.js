@@ -4,7 +4,7 @@
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, EVENTS, ERRORS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
-import { imageStatesProblem, isDefaultImageRow, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../../shared/ImageStates.js';
+import { imageStatesProblem, isDefaultImageRow, isLevelImageRow, IMAGE_SUBJECT, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../../shared/ImageStates.js';
 
 // ============================================================================
 // CATALOG HANDLERS — Device Catalog editor (dev tools)
@@ -426,7 +426,8 @@ export function catalogHandlers(app) {
                 const problem = imageStatesProblem(is.rows);
                 if (problem) fail(`${Type_.name}: ${problem}`);
                 for (const Row_ of is.rows) {
-                    if (isDefaultImageRow(Row_)) continue;
+                    // A worst-level row tests the service's Ranges, not an attribute.
+                    if (isDefaultImageRow(Row_) || isLevelImageRow(Row_)) continue;
                     if (Row_.cluster_id !== primaryOf(is.protocol, is.endpoint_type_id)
                         || !ATTR?.[is.protocol]?.[Row_.cluster_id]?.[Row_.attribute_id]) {
                         fail(`${Type_.name}: an image state must test an attribute of its primary cluster`);
@@ -442,7 +443,7 @@ export function catalogHandlers(app) {
                 if (resent.has(k)) continue;
                 const now = primaryOf(et.protocol, et.endpoint_type_id);
                 const stale = app.Dictionaries.imageStatesOf(et.protocol, et.endpoint_type_id)
-                    .some(Row_ => !isDefaultImageRow(Row_) && Row_.cluster_id !== now);
+                    .some(Row_ => !isDefaultImageRow(Row_) && !isLevelImageRow(Row_) && Row_.cluster_id !== now);
                 if (stale) {
                     fail(`${ETD[et.protocol][et.endpoint_type_id].name}: its image rules test the old headline cluster — remove them before changing it`);
                 }
@@ -505,18 +506,22 @@ export function catalogHandlers(app) {
                         [is.protocol, is.endpoint_type_id]);
                     for (const [i, Row_] of is.rows.entries()) {
                         const isDefault = isDefaultImageRow(Row_);
+                        const isLevel   = isLevelImageRow(Row_);
+                        // ⚠ 10 placeholders, 10 params — see the note above.
                         await tx.run(
                             `INSERT INTO endpoint_type_image_dict
                                 (protocol, endpoint_type_id, sort, image_state, cluster_id,
-                                 attribute_id, comparison_operator, internal_value, threshold_value)
-                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                 attribute_id, comparison_operator, internal_value, threshold_value,
+                                 subject)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                             [is.protocol, is.endpoint_type_id, i + 1, Row_.image_state,
-                             isDefault ? null : Row_.cluster_id,
-                             isDefault ? null : Row_.attribute_id,
-                             isDefault ? 'eq' : Row_.comparison_operator,
+                             isDefault || isLevel ? null : Row_.cluster_id,
+                             isDefault || isLevel ? null : Row_.attribute_id,
+                             isDefault ? 'eq' : isLevel ? 'gte' : Row_.comparison_operator,
                              isDefault ? null : String(Row_.internal_value),
-                             isDefault || Row_.threshold_value == null || Row_.threshold_value === ''
-                                 ? null : String(Row_.threshold_value)]);
+                             isDefault || isLevel || Row_.threshold_value == null || Row_.threshold_value === ''
+                                 ? null : String(Row_.threshold_value),
+                             isLevel ? IMAGE_SUBJECT.LEVEL : IMAGE_SUBJECT.ATTRIBUTE]);
                     }
                 }
             });

@@ -195,6 +195,7 @@ const AUTHORITIES = Object.freeze({
     routine:  { table: 'routine',        column: 'routine_cid'       },
     curve:    { table: 'curve',          column: 'curve_cid'         },
     calc:     { table: 'calc_reading',   column: 'calc_cid'          },
+    range:    { table: 'range_',         column: 'range_cid'         },
     mode:     { table: 'mode',           column: 'mode_cid'          },
     schedule_allow: { table: 'schedule_allow', column: 'schedule_allow_cid' },
 });
@@ -208,6 +209,7 @@ const _AUTHORITY_BY_PREFIX = Object.freeze({
     [ENTITY.ROUTINE]: 'routine',
     [ENTITY.CURVE]:          'curve',
     [ENTITY.CALC]:           'calc',
+    [ENTITY.RANGE]:          'range',
     [ENTITY.MODE]:           'mode',
     [ENTITY.SCHEDULE_ALLOW]: 'schedule_allow',
 });
@@ -448,6 +450,31 @@ export const CID_REFERENCES = Object.freeze([
       on_remap: 'block',
       used_by: { lens: 'watches', kind: 'calc_input', owner: 'calc_cid' },
       note: 'calculated reading whose input service is gone — it reads as no reading' },
+
+    // ---- Ranges -----------------------------------------------------------
+    // Which reading wears which Range. The reading going away (a service
+    // removed, a calculated reading deleted) takes the attachment with it.
+    // ★ A 'watches' edge: a Range READS the reading, so the service's page
+    //   lists it beside the interlocks and the calculated readings.
+    // A Range on a freshly paired stranger is a setting: cleared, and named.
+    { table: 'range_attach', column: 'value_cid', keys: ['value_cid'],
+      policy: 'delete',   accepts: ['endpoint', 'calc'],
+      on_remap: 'clear',
+      used_by: { lens: 'watches', kind: 'range', owner: 'range_cid' },
+      note: 'Range on a reading that is gone' },
+
+    { table: 'range_attach', column: 'range_cid', keys: ['value_cid'],
+      policy: 'delete',   accepts: ['range'],
+      used_by: false,     // structural — the attachment belongs to its Range
+      note: 'attachment of a removed Range' },
+
+    { table: 'range_band', column: 'range_cid', keys: ['range_cid', 'band_id'],
+      policy: 'delete',   accepts: ['range'],
+      used_by: false,     // owned — deleted with its Range
+      note: 'band of a removed Range' },
+
+    { table: 'range_', column: 'range_cid',
+      policy: 'keep', used_by: false, note: 'identity of the Range itself' },
 
     // ---- user state -------------------------------------------------------
     // ★ `endpoint`, not `device`. A real device's favorite is stored at SERVICE
@@ -1098,6 +1125,7 @@ async function _refreshMemory(App, summary) {
         if (summary.has('cluster_group_member')) await App.Group?.loadGroups();
         if (summary.has('kit_member'))           await App.Kit?.loadKits();
         if (summary.has('calc_reading') || summary.has('calc_input')) await App.Calc?.reload();
+        if (summary.has('range_attach') || summary.has('range_band'))  await App.Range?.reload();
 
         if (DEVICE_FACING.some(table => summary.has(table))) {
             App.broadcastEvent?.(EVENTS.DEVICE_LIST_CHANGED, {});

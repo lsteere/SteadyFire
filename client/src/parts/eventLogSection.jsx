@@ -35,12 +35,12 @@
 
 import { useState, useEffect, Fragment } from 'react';
 import { COMMANDS, formatPascalCase, ORIGIN, LOG_EVENT, REPEAT_LINK } from '../../../shared/Shared.js';
-import { parseId } from '../../../shared/cid.js';
+import { parseId, ENTITY } from '../../../shared/cid.js';
 import { formatAttributeValue } from '../utils/display.js';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import { PowerIcon, ForwardIcon, ChevyRightIcon, LogsIcon, UserActionIcon, ButtonIcon, TimerIcon, WatchIcon, ScheduleDoIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, RepeatIcon, HandIcon, EnabledIcon, IssueIcon, FingerprintIcon, KeypadIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { PowerIcon, ForwardIcon, ChevyRightIcon, LogsIcon, UserActionIcon, ButtonIcon, TimerIcon, WatchIcon, ScheduleDoIcon, ModeIcon, ActionIcon, CurveIcon, SliderIcon, RepeatIcon, HandIcon, EnabledIcon, IssueIcon, FingerprintIcon, KeypadIcon, RangeIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import styles from '../pages/pageDeviceDetail.module.css';
 
 // How the door was opened, as a glyph. The server sends a neutral method token
@@ -398,6 +398,32 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange, 
                                             // attribute that happens to have a value. Leaving a
                                             // mode with nothing replacing it is recorded against
                                             // the mode that ended, so it reads "Away → No mode".
+                                            // A band change reads as the move between two bands
+                                            // of its Range, quoting the value that made it:
+                                            // "Dew point gap : Damp → Pipes sweating (3.4°)".
+                                            // A calculated reading is named by attr_name alone —
+                                            // its cid resolves to no service.
+                                            if (ev.event_type === LOG_EVENT.BAND) {
+                                                const value = ev.band_value != null
+                                                    ? (formatAttributeValue(ev.band_value, ev.attr_type, settings) ?? String(ev.band_value))
+                                                    : null;
+                                                const isCalc = parseId(ev.target_cid ?? '').type_id === ENTITY.CALC;
+                                                return (
+                                                    <EventRow key={ev.event_id} timeStr={timeStr} service={isCalc ? null : svcName}
+                                                        icons={
+                                                            <span className={styles.eventSource} title={t('range.band_changed')}>
+                                                                <RangeIcon size={ICON_SIZE_SM} />
+                                                            </span>
+                                                        }>
+                                                        {ev.cluster_name && `${formatPascalCase(ev.cluster_name)} — `}
+                                                        {isCalc ? ev.attr_name : formatPascalCase(ev.attr_name ?? '')}
+                                                        {' : '}
+                                                        {ev.old_value != null && <span className="dim">{ev.old_value} → </span>}
+                                                        <span className={styles.eventValue}>{ev.new_value}</span>
+                                                        {value && <span className="dim">{` (${value})`}</span>}
+                                                    </EventRow>
+                                                );
+                                            }
                                             if (ev.event_type === LOG_EVENT.MODE_CHANGE) {
                                                 const links = chainLinks({ cause: ev.cause, effect: ev.effect,
                                                                            initiated_by: ev.initiated_by, t });

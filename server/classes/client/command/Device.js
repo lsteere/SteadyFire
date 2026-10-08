@@ -679,6 +679,12 @@ export function deviceHandlers(app) {
                     };
                 }
                 if (!ev.target_cid) return ev;
+                // A band change reads "Pipes sweating → Condensing", quoting the
+                // value that moved it — the reading's own type formats it.
+                const band = ev.event_type === LOG_EVENT.BAND
+                    ? { band_value: parseJsonObject(ev.metadata)?.value ?? null } : {};
+                const Calc_ = app.Calc?.getById(ev.target_cid);
+                if (Calc_) return { ...ev, ...band, attr_name: Calc_.name, attr_type: Calc_.type };
                 const { protocol, cluster_id, attribute_id, depth } = parseId(ev.target_cid);
                 if (depth < 6) return ev;
                 if (isNaN(cluster_id) || isNaN(attribute_id)) return ev;
@@ -692,7 +698,7 @@ export function deviceHandlers(app) {
                 const cluster_name = app.Dictionaries?.isSharedAttributeName(protocol, cluster_id, attribute_id)
                     ? (app.Dictionaries.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? null)
                     : null;
-                return { ...ev, attr_name, attr_type, display_value, cluster_name };
+                return { ...ev, ...band, attr_name, attr_type, display_value, cluster_name };
             });
 
             // A rating ("Low → High") quotes the reading that decided it. The

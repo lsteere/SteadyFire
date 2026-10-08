@@ -599,6 +599,8 @@ export class Event {
         // because those decide what a change may FIRE — a calculated reading is a
         // reading, and it stays honest the way the card does.
         this.app.Calc?.onInput(target_cid);
+        // …and the band this reading is in, before any watch below reads it.
+        this.app.Range?.onValue(target_cid);
 
         // event_id anchors the audit chain — watch/routine rows link back via
         // parent_event_id. Always mint it and build the entry so the anchor is

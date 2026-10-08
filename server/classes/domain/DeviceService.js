@@ -2146,6 +2146,26 @@ export class DeviceService {
      * @param {string} target_cid - attribute cid
      * @returns {{value: *}|{unknown: 'offline'|'out_of_service'|'not_reporting'}}
      */
+    /**
+     * An attribute's current value as a number, or null when it has none — never
+     * reported, offline (an offline node's clusters are dropped from the index),
+     * or not a number. For READINGS: a calculated reading's input and a Range's
+     * value. Deliberately not readConditionValue, which also refuses a muted
+     * service — a reading on a device switched out of service is still true, and
+     * the card stays honest about it.
+     *
+     * @param {string} attribute_cid  cluster_cid.attribute_id
+     * @returns {number|null}
+     */
+    readNumber(attribute_cid) {
+        const { cluster_cid, attribute_id } = parseId(attribute_cid);
+        if (!cluster_cid || attribute_id == null) return null;
+        const raw = this.CLUSTERS[cluster_cid]?.getAttribute(attribute_id);
+        if (raw == null || raw === '') return null;
+        const n = Number(raw);
+        return Number.isFinite(n) ? n : null;
+    }
+
     readConditionValue(target_cid) {
         if (!target_cid) return { unknown: 'not_reporting' };
         if (!this.isTargetAvailable(target_cid)) return { unknown: 'offline' };

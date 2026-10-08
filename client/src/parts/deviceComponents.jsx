@@ -13,6 +13,7 @@ import { parseId, baseCid } from '../../../shared/cid.js';
 import { pickImageState, showsHeadlineCaption } from '../../../shared/ImageStates.js';
 import { primaryAttrText, isHotValue, formatAttributeValue } from '../utils/display.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
+import { readingCid, readingLabel, serviceWorstBand } from '../utils/attributes.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -110,7 +111,7 @@ export const CARD_ICON_HEIGHT = 45;
 export function useServiceImage(svc, online) {
     const [, bumpMissing] = useState(0);   // re-render when an image URL is marked missing
 
-    const state    = pickImageState(svc?.image_states, svc?.primary_attrs, online);
+    const state    = pickImageState(svc?.image_states, svc?.primary_attrs, online, serviceWorstBand(svc)?.level ?? null);
     const suffixes = state === 'hot' || state === 'cold' ? [state] : [state, 'hot'];
 
     // Resolve EXACT image URLs per variant and key the missing-image cache by
@@ -233,6 +234,7 @@ export function ServiceArtwork({ online = true, children }) {
 
 export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeight = CARD_ICON_HEIGHT, online, showValue = false }) {
     const { settings } = useUser();
+    const { t } = useT();
 
     // Variant resolution and the 404 cache live in useServiceImage, shared with
     // every custom control. The value text below follows primaryAttr (the
@@ -259,6 +261,15 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
         ? primaryAttrText(primaryAttr, settings)
         : '';
 
+    // The worst band in force, printed once under the picture as a chip in its
+    // own shade (design/Ranges_Design.md §1.5). Two readings tied at that level
+    // are named, so the word says which reading it is about.
+    const worst = showValue && online ? serviceWorstBand(svc) : null;
+    const worstText = worst
+        ? (worst.readings.length > 1 ? `${readingLabel(worst.readings[0], t)} · ${worst.name}` : worst.name)
+        : '';
+    const stacked = !!caption || !!worst;
+
     return (
         <div
             className={showText ? 'endpoint-text-wrap' : 'endpoint-icon-wrap'}
@@ -269,7 +280,7 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
             style={{
                 ...(toggleable ? { cursor: 'pointer' } : {}),
                 ...(custom && !showText ? { height: iconHeight + 16 } : {}),
-                ...(caption ? { flexDirection: 'column', height: 'auto', gap: 'var(--space-xs)' } : {}),
+                ...(stacked ? { flexDirection: 'column', height: 'auto', gap: 'var(--space-xs)' } : {}),
             }}
         >
             {showText
@@ -292,26 +303,43 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
                 <span className={`${isHotValue(primaryAttr) ? 'primary-value' : 'dim'} font-md`}
                       style={{ textAlign: 'center' }}>{caption}</span>
             }
+            {worst &&
+                <span className="reading-tag font-sm" data-level={worst.level}>{worstText}</span>
+            }
         </div>
     );
 }
 
-// ReadingTags — a service's readings as chips under its value line: today its
-// calculated readings (svc.calc_readings), every reading once Ranges land.
-// Unshaded (level 0) until a Range puts a reading in a band. A reading that
-// cannot be read right now — an input offline or gone — says so rather than
-// dropping out, so the card does not change shape when a sensor goes dark.
+// ReadingTags — readings as chips: a short name and the value, filled by the
+// LEVEL of the band its Range puts it in (data-level → --band-N-bg/-ink). No
+// band word on the tag (design/Ranges_Design.md §1.4): the shade says it.
+// A descriptor that is not a measurement ("AC") is its value alone — its name
+// would add nothing. Which chips a service shows is tagReadings' question.
+// A reading with no Range, or in no band right now, is the neutral chip. One
+// that cannot be read says so rather than dropping out, so the card does not
+// change shape when a sensor goes dark.
 export function ReadingTags({ readings }) {
     const { settings } = useUser();
     const { t } = useT();
     if (!readings?.length) return null;
     return (
         <div className="row wrap gap-xs mt-xs">
-            {readings.map(r => (
-                <span key={r.calc_cid} className="reading-tag font-sm">
-                    {r.name} {formatAttributeValue(r.value, r.type, settings, 1) ?? t('calc.no_reading')}
-                </span>
-            ))}
+            {readings.map(r => {
+                const value = r.calc_cid
+                    ? formatAttributeValue(r.value, r.type, settings, 1)
+                    : primaryAttrText(r, settings);
+                // Named when it is a measurement, or the catalog gives it a
+                // reading name ("Device rating"); a bare descriptor ("AC") is not.
+                const named = !!r.calc_cid || !!r.is_telemetry || !!r.band
+                    || t(`reading.${r.cluster_system_name}`) !== `reading.${r.cluster_system_name}`;
+                const level = r.band?.band_id != null ? r.band.level : undefined;
+                return (
+                    <span key={readingCid(r)} className="reading-tag font-sm" data-level={level}
+                          title={r.band?.name ?? undefined}>
+                        {named && `${readingLabel(r, t)} `}{value || t('calc.no_reading')}
+                    </span>
+                );
+            })}
         </div>
     );
 }

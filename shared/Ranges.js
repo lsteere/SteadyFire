@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// RANGES — the band rule
+// ============================================================================
+// A Range is a named set of bands over a reading (design/Ranges_Design.md §3).
+// This is the ONE rule for which band a value is in, shared by the server,
+// which decides the live band, and the client, which only draws (the editor's
+// preview, and later the chart's band lines). The client never decides a live
+// band: settle and dwell depend on history it does not have.
+//
+// A Range_ here is { measures, unit, settle, bands: [{ band_id, sort, name,
+// level, lower_bound, dwell_seconds }] }, bands in any order.
+// ============================================================================
+
+/** Levels run 0 (normal) to 5, named after Matter's six air-quality words. */
+export const LEVELS = Object.freeze([0, 1, 2, 3, 4, 5]);
+
+/** The bands in value order: the open-bottomed band first. */
+export function sortedBands(Range_) {
+    return [...(Range_?.bands || [])].sort((a, b) => a.sort - b.sort);
+}
+
+/**
+ * The band a value is in, with SETTLE applied.
+ *
+ * Moving up into a band happens at its lower edge. Moving back down needs the
+ * value to fall `settle` below the edge of the band it is in — so a reading
+ * hovering on a boundary enters the band once and stays, instead of flapping.
+ * Every band at or below the current one has its edge lowered by settle; every
+ * band above it keeps its real edge.
+ *
+ * A null value is in no band — never the first one.
+ *
+ * @param {object}      Range_
+ * @param {number|null} value            - already in the Range's unit
+ * @param {number|null} current_band_id  - the band it is in now, if any
+ * @returns {number|null} band_id
+ */
+export function bandForValue(Range_, value, current_band_id = null) {
+    if (!Number.isFinite(value)) return null;
+    const bands = sortedBands(Range_);
+    if (bands.length === 0) return null;
+    const settle  = Number(Range_.settle) || 0;
+    const current = bands.findIndex(b => b.band_id === current_band_id);
+
+    let found = bands[0].band_id;
+    for (let i = 1; i < bands.length; i++) {
+        const edge = bands[i].lower_bound - (current >= 0 && i <= current ? settle : 0);
+        if (value >= edge) found = bands[i].band_id;
+    }
+    return found;
+}
+
+/** One band of a Range by id, or null. */
+export function bandById(Range_, band_id) {
+    return (Range_?.bands || []).find(b => b.band_id === band_id) ?? null;
+}
+
+/** The highest level among these bands; null when there are none. */
+export function worstLevel(Bands_) {
+    let worst = null;
+    for (const B_ of Bands_ || []) {
+        if (B_ && Number.isFinite(B_.level) && (worst == null || B_.level > worst)) worst = B_.level;
+    }
+    return worst;
+}
+
+// ── What a reading measures, in what unit ──────────────────────────────────
+// A reading is described by { measures, unit, type }: '1029.0' / '%' / null
+// for a humidity, 'calc.dew_gap' / '°C' / 'temperature_delta' for a gap. Every
+// value travels in the SYSTEM's units, so a temperature is °C.
+
+/** The two value types whose unit is the user's choice of °C or °F. */
+export function isTemperatureKind(type) {
+    return type === 'temperature' || type === 'temperature_delta';
+}
+
+/** The units a Range on this reading may be written in. */
+export function unitsFor(reading) {
+    if (isTemperatureKind(reading?.type)) return ['°C', '°F'];
+    return reading?.unit ? [reading.unit] : [];
+}
+
+/**
+ * A value in the system's unit, converted into the Range's unit. Null when it
+ * cannot be converted — never graded in the wrong unit.
+ *
+ * A temperature is affine (°F = °C × 9/5 + 32); a temperature DIFFERENCE is
+ * only scaled (×9/5). Every other reading must already be in the Range's unit
+ * until unit conversion lands (phase 2d).
+ */
+export function toRangeUnit(value, reading, range_unit) {
+    if (!Number.isFinite(value)) return null;
+    if (isTemperatureKind(reading?.type)) {
+        if (range_unit === '°C') return value;
+        if (range_unit === '°F') return reading.type === 'temperature' ? value * 9 / 5 + 32 : value * 9 / 5;
+        return null;
+    }
+    return range_unit == null || range_unit === reading?.unit ? value : null;
+}
+
+/**
+ * Why this Range cannot be worn by this reading — an i18n key — or null when
+ * it fits. Said by name, never silently skipped.
+ */
+export function attachProblem(Range_, reading) {
+    if (!Range_ || !reading) return 'range.problem_unknown';
+    if (Range_.measures !== reading.measures) return 'range.problem_measures';
+    if (!unitsFor(reading).includes(Range_.unit ?? reading.unit)) return 'range.problem_unit';
+    return null;
+}
+
+/**
+ * What is wrong with a Range as written — an i18n key — or null. The save
+ * refuses with the same key the editor shows.
+ */
+export function rangeProblem(Range_) {
+    if (!Range_?.name?.trim()) return 'range.problem_name';
+    if (!Range_.measures) return 'range.problem_no_measures';
+    const bands = sortedBands(Range_);
+    if (bands.length < 2) return 'range.problem_two_bands';
+    if (!(Number(Range_.settle) >= 0)) return 'range.problem_settle';
+    const ids = new Set();
+    for (let i = 0; i < bands.length; i++) {
+        const B_ = bands[i];
+        if (!B_.name?.trim()) return 'range.problem_band_name';
+        if (!LEVELS.includes(B_.level)) return 'range.problem_level';
+        // A band not yet saved has no id; the server mints one.
+        if (B_.band_id != null) {
+            if (ids.has(B_.band_id)) return 'range.problem_band_id';
+            ids.add(B_.band_id);
+        }
+        if (B_.dwell_seconds != null && !(Number.isInteger(B_.dwell_seconds) && B_.dwell_seconds > 0)) {
+            return 'range.problem_dwell';
+        }
+        if (i === 0) continue;
+        if (!Number.isFinite(B_.lower_bound)) return 'range.problem_bound';
+        // The first band has no lower edge, so order starts at the second.
+        if (i > 1 && B_.lower_bound <= bands[i - 1].lower_bound) return 'range.problem_order';
+    }
+    return null;
+}
+
+/**
+ * The worst band in force among these readings — each carrying `band`, as the
+ * device projection ships it — or null when none is in a band. `readings` are
+ * the ones AT that level, so a tie can be named ("CO₂ · Poor").
+ *
+ * The picture is chosen from `level` (ImageStates level rows), and its word is
+ * printed under the picture.
+ */
+export function worstBand(readings) {
+    let level = null;
+    for (const r of readings || []) {
+        if (r?.band?.band_id != null && (level == null || r.band.level > level)) level = r.band.level;
+    }
+    if (level == null) return null;
+    const at = (readings || []).filter(r => r?.band?.band_id != null && r.band.level === level);
+    return { level, name: at[0].band.name, readings: at };
+}

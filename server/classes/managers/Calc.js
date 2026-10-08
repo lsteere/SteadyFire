@@ -89,7 +89,7 @@ export class Calc {
         if (!Calc_) return null;
         const values = {};
         for (const [role, source_cid] of Object.entries(Calc_.inputs)) {
-            values[role] = this._readInput(source_cid);
+            values[role] = this.App.DeviceService?.readNumber(source_cid) ?? null;
         }
         return computeCalc(Calc_.kind, values);
     }
@@ -113,15 +113,8 @@ export class Calc {
         const value = this.valueOf(calc_cid);
         if (value != null) this.App.TelemetryLog?.record({ target_cid: calc_cid, value });
         this.App.broadcastEvent?.(EVENTS.CALC_CHANGED, { calc_cid, value });
-    }
-
-    _readInput(source_cid) {
-        const { cluster_cid, attribute_id } = parseId(source_cid);
-        if (!cluster_cid || attribute_id == null) return null;
-        const raw = this.App.DeviceService?.getCluster(cluster_cid)?.getAttribute(attribute_id);
-        if (raw == null || raw === '') return null;
-        const n = Number(raw);
-        return Number.isFinite(n) ? n : null;
+        // A calculated reading wears a Range like a sent one does.
+        this.App.Range?.onValue(calc_cid);
     }
 
     // ========================================================================
@@ -142,6 +135,7 @@ export class Calc {
             inputs:       Object.entries(Calc_.inputs).map(([role, source_cid]) => ({ role, source_cid })),
             created_at:   Calc_.created_at,
             value:        this.valueOf(calc_cid),
+            band:         this.App.Range?.bandOf(calc_cid) ?? null,
         };
     }
 
@@ -269,6 +263,7 @@ export class Calc {
         for (const source_cid of Object.values(Calc_.inputs)) {
             this.BY_SOURCE.get(source_cid)?.delete(calc_cid);
         }
+        await this.App.Range?.forget(calc_cid);
         clearTimeout(this._pending.get(calc_cid));
         this._pending.delete(calc_cid);
         delete this.CALCS[calc_cid];

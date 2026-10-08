@@ -29,6 +29,9 @@
 //   labelKey — i18n key. The bar shows icons only, but it still needs this for
 //              the tooltip and the accessible name.
 //   Icon     — the component, not an element: the callers size and place it.
+//   bar      — false keeps a destination OUT of the bottom bar (hamburger
+//              only). The bar holds the places visited daily; the Range library
+//              is set up once and revisited rarely.
 //
 // ⚠ THERE IS NO `command` FIELD, AND ADDING ONE WOULD BE A THIRD COPY. Whether
 // a user may open a page is already answered once, by PAGE_COMMAND in
@@ -44,6 +47,7 @@ import {
     WatchIcon,
     ScheduleIcon,
     NotesIcon,
+    RangeIcon,
 } from './Icons.jsx';
 import { pageAllowed } from './pageAccess.js';
 
@@ -54,12 +58,18 @@ export const NAV_DESTINATIONS = [
     { page: 'routine',   navKey: 'onRoutineManager',   labelKey: 'menu.routines',   Icon: ActionIcon   },
     { page: 'watches',   navKey: 'onWatchesManager',   labelKey: 'menu.watches',    Icon: WatchIcon    },
     { page: 'schedules', navKey: 'onSchedulesManager', labelKey: 'menu.schedules',  Icon: ScheduleIcon },
+    { page: 'ranges',    navKey: 'onRangesManager',    labelKey: 'menu.ranges',     Icon: RangeIcon,   bar: false },
     { page: 'notes',     navKey: 'onNotes',            labelKey: 'menu.notes',      Icon: NotesIcon    },
 ];
 
 /** The rows this user may actually open — the same answer the route guard gives. */
 export function visibleDestinations(user) {
     return NAV_DESTINATIONS.filter(d => pageAllowed(user, d));
+}
+
+/** The rows the bottom bar shows: the visible ones it is not kept out of. */
+export function barDestinations(user) {
+    return visibleDestinations(user).filter(d => d.bar !== false);
 }
 
 /** Is this page key one of the top-level destinations? */

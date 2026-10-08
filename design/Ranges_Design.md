@@ -1,7 +1,10 @@
 # Ranges — Design
 
 Status: **IN PROGRESS — phase 1 built 2026-10-07** (calculated readings: dew
-point and dew point gap, migration 3036). Drafted 2026-10-05, revised the same
+point and dew point gap, migration 3036, `74e6740`); **phase 2a built
+2026-10-07** (reading ranges with settle and dwell, the library, the picker,
+shaded tags, band rows in the event log; migration 3037); **phase 2b built
+2026-10-07** (the picture follows the worst level; migration 3038). Drafted 2026-10-05, revised the same
 day after five rounds of review, and again 2026-10-06 (the picture is a
 level → image map on the device type, not an image per band; calculated readings
 can live on a stitched kit, §5.5). §13 was settled 2026-10-07; the decisions
@@ -130,11 +133,13 @@ the worst band's word is printed once, under the picture (§1.5).
  CO₂ 1,240 ppm        PM2.5 6 µg/m³        Dew gap 1.8°
 ```
 
-- **Every tag shows on the card** (decided 2026-10-07, "and see how well it
-  works"), as well as on the service page. The chart labels its bands with their
+- **Tags are on the service page only** (decided 2026-10-07, reversing "every
+  tag on the card" after trying it: it did not work). A card shows the worst
+  band's word under its picture and no tags. The chart labels its bands with their
   words, so the word is one tap away without crowding the tag.
 
-- **Shade = level.** Level 0 is neutral (the app's own tag colours). Levels 1–5
+- **Shade = level.** Level 0 (Good) is **white** (decided 2026-10-07); a reading
+  with no Range, or in no band right now, keeps the app's neutral chip. Levels 1–5
   are **red, from light to dark**. The user is red/green colour-impaired but
   reads lightness reliably; this is a **lightness ramp**, the same property that
   made the shipped severity palette readable. Hue never carries the meaning.
@@ -190,7 +195,10 @@ Air Quality Sensor (type 44) — Image states
 
 ### 1.6 Where Ranges live
 
-- **A Ranges library**, beside Curves: the same list → card → editor shape.
+- **A Ranges library**, its own page, reached from the **hamburger menu only**
+  (decided 2026-10-07: not a Schedules tab — a Range has nothing to do with
+  time — and not in the bottom bar, which is for places visited daily). The
+  same list → card → editor shape as Curves.
   List row: name, what it measures, "used by 4".
 - **On the service or device page**, each reading has a **Range** picker
   ("None ▸"): pick one, or "＋ New range…" (the add-from-picker pattern).
@@ -583,6 +591,14 @@ BAND_MAP    value_cid → { band_id, entered_at, pending: { band_id, since } | n
 
 Memory-only. Rebuilt at boot (§6.4), never persisted.
 
+★ **A dwell survives a restart** (decided 2026-10-07): at boot, and whenever a
+reading comes back from no band, the wait is rebuilt from raw telemetry — the
+newest rows first, back to the first that is out of the band. Raw telemetry
+keeps about 14 days, so a longer wait is timed from the oldest row on file.
+While it waits, a reading sits in the band it would be in counting only bands
+that need no waiting (the lowest such band, when the waiting band is the
+bottom one).
+
 ### 6.2 Reading ranges
 
 `onValue(value_cid, value)` is called from `Event` (before `Watch`, so a watch
@@ -845,8 +861,20 @@ Each ships alone and leaves the app consistent.
 
 1. **Calculated readings: dew point and dew point gap**, with backfill.
    Readings, tags (unshaded) and charts only. Useful on the crawl space on day
-   one.
-2. **Reading ranges.** Tables, `unit_dict`, conversion, level map, medium
+   one. ✅ `74e6740`.
+2. **Reading ranges**, split 2026-10-07 into four steps that each ship alone:
+   **2a** tables, `shared/Ranges.js`, `App.Range` (settle, dwell), band event
+   rows, `BAND_CHANGED`, the library, editor and per-reading picker, shaded
+   tags on every reading (the headline excepted), exact-unit attach (°C/°F
+   convert) — ✅ built; **2b** the picture (level subject, type 44 off cluster
+   91, the worst band's word under it) — ✅ built: the word is a chip in its own
+   shade; type 44's caption is 'never' and its rating is an ordinary chip
+   ("Device rating"); the catalog editor offers "Worst range level" as a row's
+   subject; the card and the service page show the SAME chips (tagReadings —
+   catalog display_in_ui, plus anything wearing a Range, minus a captioned
+   headline), replacing the page's old info badges; **2c** band lines on charts; **2d** full
+   unit conversion, medium, level-only sensors, starter Ranges. The original
+   phase 2 list: Tables, `unit_dict`, conversion, level map, medium
    check, settle + dwell, shaded tags, chart rules, worst-of picture, `band`
    event rows. Air-quality type rules move off cluster 91. Starter Ranges (§9).
 3. **Time ranges.** Timed state, edge timers, boot/late recovery, live counter.

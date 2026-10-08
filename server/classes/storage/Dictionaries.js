@@ -171,6 +171,7 @@ export class Dictionaries {
             .sort((a, b) => a.sort - b.sort)
             .map(R_ => ({
                 image_state:         R_.image_state,
+                subject:             R_.subject ?? 'attribute',
                 cluster_id:          R_.cluster_id ?? null,
                 attribute_id:        R_.attribute_id ?? null,
                 comparison_operator: R_.comparison_operator,

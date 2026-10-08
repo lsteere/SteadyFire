@@ -120,3 +120,37 @@ export function applyCalcValueToDevices(devices, { calc_cid, value }) {
         return { ...device, calc_readings, services: servicesChanged ? services : device.services };
     });
 }
+
+// Updates the device list when a reading changes band (EVENTS.BAND_CHANGED).
+// The band rides on the reading itself — a primary_attrs entry, keyed by its
+// attribute cid, or a calculated reading — wherever that reading appears.
+// `band` is null when the reading wears no Range; a Range with the reading in
+// no band right now (offline) keeps its range_cid with a null band_id.
+export function applyBandToDevices(devices, data) {
+    const { value_cid } = data;
+    const band = data.range_cid
+        ? { range_cid: data.range_cid, range_name: data.range_name, band_id: data.band_id,
+            name: data.name, level: data.level }
+        : null;
+    const patchAttrs = attrs => {
+        if (!attrs?.some(a => `${a.cluster_cid}.${a.attribute_id}` === value_cid)) return attrs;
+        return attrs.map(a => `${a.cluster_cid}.${a.attribute_id}` === value_cid ? { ...a, band } : a);
+    };
+    const patchCalcs = list => {
+        if (!list?.some(c => c.calc_cid === value_cid)) return list;
+        return list.map(c => c.calc_cid === value_cid ? { ...c, band } : c);
+    };
+    return devices.map(device => {
+        const calc_readings = patchCalcs(device.calc_readings);
+        let servicesChanged = false;
+        const services = (device.services || []).map(svc => {
+            const primary_attrs = patchAttrs(svc.primary_attrs);
+            const svc_calcs     = patchCalcs(svc.calc_readings);
+            if (primary_attrs === svc.primary_attrs && svc_calcs === svc.calc_readings) return svc;
+            servicesChanged = true;
+            return { ...svc, primary_attrs, calc_readings: svc_calcs };
+        });
+        if (calc_readings === device.calc_readings && !servicesChanged) return device;
+        return { ...device, calc_readings, services: servicesChanged ? services : device.services };
+    });
+}

@@ -29,7 +29,8 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { COMPARISONS, isRangeOperator } from '../../../shared/Severity.js';
-import { isDefaultImageRow, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../shared/ImageStates.js';
+import { isDefaultImageRow, isLevelImageRow, IMAGE_SUBJECT, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../shared/ImageStates.js';
+import { LEVELS } from '../../../shared/Ranges.js';
 import { SaveIcon, AddIcon, DeleteIcon, DragIcon, serviceImageVariants } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import Page               from '../parts/page.jsx';
@@ -176,6 +177,19 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, prim
     const variantOpts = (variants.length ? variants : ['cold', 'hot']).map(v => ({ value: v, label: v }));
     const opOpts = COMPARISONS.map(C_ => ({ value: C_.op, label: t(C_.i18n) }));
     const attrName = (id) => attrOpts.find(o => o.attribute_id === id)?.name ?? String(id);
+    // What a row tests: one of the primary cluster's attributes, or — first in
+    // the list — the service's WORST Range level (migration 3038).
+    const WORST = '__worst_level__';
+    const subjectOpts = [
+        { value: WORST, label: t('devicecatalog.image_state_worst_level') },
+        ...attrOpts.map(o => ({ value: o.attribute_id, label: `${o.attribute_id} — ${o.name}` })),
+    ];
+    const levelOpts = LEVELS.map(l => ({ value: String(l), label: t(`range.level_${l}`) }));
+    const setSubject = (i, v) => patchCond(i, v === WORST
+        ? { subject: IMAGE_SUBJECT.LEVEL, cluster_id: null, attribute_id: null,
+            comparison_operator: 'gte', internal_value: '1', threshold_value: null }
+        : { subject: IMAGE_SUBJECT.ATTRIBUTE, cluster_id: primary_cluster_id, attribute_id: v,
+            comparison_operator: 'eq', internal_value: values[v]?.[0] ?? '', threshold_value: null });
 
     const commit = (nextConds, nextDefault = fallback) =>
         onChange(nextDefault ? [...nextConds, nextDefault] : nextConds);
@@ -194,7 +208,8 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, prim
         const first = attrOpts[0];
         if (!first) return;
         commit([...conds, {
-            image_state: 'hot', cluster_id: primary_cluster_id, attribute_id: first.attribute_id,
+            image_state: 'hot', subject: IMAGE_SUBJECT.ATTRIBUTE,
+            cluster_id: primary_cluster_id, attribute_id: first.attribute_id,
             comparison_operator: 'eq', internal_value: values[first.attribute_id]?.[0] ?? '',
             threshold_value: null,
         }]);
@@ -223,7 +238,8 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, prim
             </span></div>
 
             {conds.map((r, i) => {
-                const range = isRangeOperator(r.comparison_operator);
+                const level = isLevelImageRow(r);
+                const range = !level && isRangeOperator(r.comparison_operator);
                 const choices = values[r.attribute_id] ?? null;
                 const op = COMPARISONS.find(C_ => C_.op === r.comparison_operator);
                 return (
@@ -237,21 +253,26 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, prim
                                     onPointerCancel={drag.onPointerCancel}><DragIcon /></span>
                             )}
                             <span className="font-sm name">
-                                {`${r.image_state} — ${attrName(r.attribute_id)} ${op ? t(op.i18n) : ''} `
-                                    + `${r.internal_value ?? ''}${range ? `–${r.threshold_value ?? ''}` : ''}`}
+                                {level
+                                    ? `${r.image_state} — ${t('devicecatalog.image_state_worst_level')} ≥ ${t(`range.level_${r.internal_value}`)}`
+                                    : `${r.image_state} — ${attrName(r.attribute_id)} ${op ? t(op.i18n) : ''} `
+                                        + `${r.internal_value ?? ''}${range ? `–${r.threshold_value ?? ''}` : ''}`}
                             </span>
                             <button className="btn btn-icon btn-icon--small" title={t('common.remove')}
                                 onClick={() => commit(conds.filter((_, j) => j !== i))}><DeleteIcon /></button>
                         </div>
                         {sheetField(t('devicecatalog.image_state_image'), variantOpts, r.image_state,
                             v => patchCond(i, { image_state: v }))}
-                        {sheetField(t('devicecatalog.image_state_attribute'),
-                            attrOpts.map(o => ({ value: o.attribute_id, label: `${o.attribute_id} — ${o.name}` })),
-                            r.attribute_id,
-                            v => patchCond(i, { attribute_id: v, internal_value: values[v]?.[0] ?? '' }))}
-                        {sheetField(t('devicecatalog.image_state_comparison'), opOpts, r.comparison_operator,
-                            v => patchCond(i, { comparison_operator: v }))}
-                        {choices && !range
+                        {sheetField(t('devicecatalog.image_state_attribute'), subjectOpts,
+                            level ? WORST : r.attribute_id, v => setSubject(i, v))}
+                        {/* A worst-level row is always "at least": the level
+                            and everything worse. */}
+                        {level
+                            ? sheetField(t('devicecatalog.image_state_at_least'), levelOpts, String(r.internal_value),
+                                v => patchCond(i, { internal_value: v }))
+                            : sheetField(t('devicecatalog.image_state_comparison'), opOpts, r.comparison_operator,
+                                v => patchCond(i, { comparison_operator: v }))}
+                        {level ? null : choices && !range
                             ? sheetField(t('devicecatalog.image_state_value'),
                                 choices.map(v => ({ value: v, label: v })), r.internal_value,
                                 v => patchCond(i, { internal_value: v }))
