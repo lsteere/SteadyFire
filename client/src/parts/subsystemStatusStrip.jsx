@@ -67,6 +67,8 @@
 //
 // Props:
 //   open            — whether the parent page is visible
+//   afterServiceStatus — a host page's own card, drawn right after Service
+//                     Status (the System Monitor's Backup). Home passes none.
 //   onlyWhenNeeded  — each card renders only if it is surfacing something, and
 //                     the whole block (header included) disappears when none
 //                     are. Home passes it (it draws the strip at all only for
@@ -94,7 +96,7 @@
 //                     the bridge is, and nothing writes that fact down anywhere.
 //                     ★ EXCEPT a broken row carrying `fix`: nothing inside that
 //                     record is wrong, so its editor is the one page that cannot
-//                     repair it. Those go to the named Server Config card
+//                     repair it. Those go to the named System Settings card
 //                     instead, via NavContext (see openFix below).
 
 import { useState, useEffect, Fragment } from 'react';
@@ -175,7 +177,7 @@ function SubsystemIcon({ subKey, detail }) {
 export default function SubsystemStatusStrip({
     open, send, onOpenSubsystem, subsystems = null,
     inventory = null, onOpenCid = null, firmware = null,
-    onlyWhenNeeded = false, showTitle = true,
+    onlyWhenNeeded = false, showTitle = true, afterServiceStatus = null,
 }) {
     const { t } = useT();
     // Where a row goes when its repair is a SERVER SETTING rather than an edit to
@@ -183,8 +185,8 @@ export default function SubsystemStatusStrip({
     // the card reaches the same destination the same way, and routing them
     // through one handler is what stops the card and the Monitor sending the user
     // to two different places for one fault.
-    // Null — so the row renders inert — for a user who cannot open Server
-    // Config: the Monitor is open to `read`, and pushPage refuses silently.
+    // Null — so the row renders inert — for a user who cannot open System
+    // Settings: the Monitor is open to `read`, and pushPage refuses silently.
     const { user } = useUser();
     const NavFix_ = useNav()?.onServerConfigSection ?? null;
     const openFix = pageAllowed(user, { page: 'server_config' }) ? NavFix_ : null;
@@ -336,8 +338,8 @@ export default function SubsystemStatusStrip({
     // are written down.
     //
     // ★ A card that filters ITSELF is the whole reason the mode arrives here
-    // rather than on Home. The header below belongs to the set, the Server
-    // Config copy renders the same three cards from the same file, and a caller
+    // rather than on Home. The header below belongs to the set, the System
+    // Monitor page renders the same cards from the same file, and a caller
     // that picked cards for us would own half of a composition it cannot see.
     //
     // While `subsystems` is still null the arrays are empty, so nothing needs
@@ -451,6 +453,8 @@ export default function SubsystemStatusStrip({
                     </div>
                 </CollapseCard>
             )}
+
+            {afterServiceStatus}
 
             {/* ── Firmware ───────────────────────────────────────────────────
                 ★ ITS OWN CARD, NOT A FOURTH SECTION OF SERVICE STATUS. That

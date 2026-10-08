@@ -36,7 +36,7 @@ const TOKEN_KEY = 'auto_token';
 
 // Connect to the same origin the PWA was served from, so the socket always
 // follows wherever the server is reachable — no baked-in port to drift when
-// pwaPort is changed in Server Config, and it rides a single HTTPS origin
+// pwaPort is changed in System Settings, and it rides a single HTTPS origin
 // (e.g. a Tailscale/reverse-proxy 443 endpoint) without mixed-content issues.
 // In Vite dev the app is served from a different origin than the server, so
 // fall back to the explicit dev port from CONFIG.

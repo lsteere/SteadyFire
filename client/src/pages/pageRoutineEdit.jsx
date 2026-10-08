@@ -99,7 +99,7 @@ const ACTION_TYPE_OPTIONS = [
     'command', 'delay', 'run_routine', 'notify', 'set_mode', BLOCK.IF, BLOCK.REPEAT, STOP_WITH_ERROR,
 ];
 
-// The Server Config > Features switch that offers each advanced type. Stop with
+// The System Settings > Features switch that offers each advanced type. Stop with
 // Error rides with Run Another Routine: failing a caller only means something
 // when a routine has one.
 const FEATURE_OF_TYPE = {
@@ -2904,7 +2904,7 @@ export default function RoutineEditPage({
                 options={[
                     // Pinned at the top and offered FIRST, because "the default
                     // speaker" is the answer most announcements want: set the
-                    // house's default once in Server Config and every routine
+                    // house's default once in System Settings and every routine
                     // that names this follows it.
                     { value: TARGET.SPEAKER, label: t('routineedit.annunciator_default'), atTop: true },
                     ...annunciators.map(a => ({ value: a.cid, label: a.label })),

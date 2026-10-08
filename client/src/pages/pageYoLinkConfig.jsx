@@ -7,7 +7,7 @@
 // YoLink protocol adapter configuration — enable toggle, User Access
 // Credentials (UAID + Secret Key), and the cloud API / MQTT endpoints.
 //
-// Reached from the Server Config page via the Protocol Adapters card, mirroring
+// Reached from the System Settings page via the Protocol Adapters card, mirroring
 // pageMatterConfig.jsx. Every field lives under config.yolink, which is a
 // RESTART_KEY — saving any change restarts the server so the adapter reconnects.
 //

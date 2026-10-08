@@ -1375,7 +1375,7 @@ export default function App() {
     // than handed out separately, so display.js and every other reader keep
     // their one signature. They are server facts and updateSetting cannot write
     // them — USER_UPDATE ignores keys it does not own, and the only editor is
-    // Server Config.
+    // System Settings.
     const userValue = {
         user,
         settings:       { ...(user?.settings ?? {}), ...(site ?? {}) },
@@ -1873,6 +1873,7 @@ export default function App() {
                         onClose={popPage}
                         onOpenSubsystem={openSubsystem}
                         onOpenCid={navigateToCid}
+                        focus={d.focus ?? null}
                         active={active}
                     />
                 );

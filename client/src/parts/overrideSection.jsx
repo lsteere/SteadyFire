@@ -31,7 +31,7 @@
 //
 //   • what a manual change DOES (the mode): off, an indefinite latch until they
 //     switch it back, or a timed window. Off unless chosen — there is no
-//     house-wide default to inherit (it was removed: it sat on Server Config's
+//     house-wide default to inherit (it was removed: it sat on System Settings's
 //     Advanced card, took minutes only, and was 0 on every install).
 //   • the hold indicator — another on/off service switched on for as long as
 //     the hold lasts (a night light, say), so the pause is visible in the room.

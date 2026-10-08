@@ -10,7 +10,7 @@
 // the image-state rules), attribute_dict (per attribute:
 // behaviour flags), cluster_command_dict (per command: suppress_routine) and
 // cluster_event_dict (per event: suppress_watch, log_changes).
-// Pushed from Server Config; the route guard keys it to catalog.get (dev.tools).
+// Pushed from System Settings; the route guard keys it to catalog.get (dev.tools).
 //
 // Fully BUFFERED like the Security Policy editor: edits land in local state and
 // nothing is sent until the header Save, which submits ONLY the changed rows

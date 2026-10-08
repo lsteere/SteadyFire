@@ -141,7 +141,7 @@ export function reachesNobody(channels, Facts = {}) {
  * Which SERVER SETTING a step's silence points at, or null when nothing is
  * missing — one of 'speaker', 'tts', 'email'.
  *
- * ★ The token is a Server Config CARD, not a channel, because that is what the
+ * ★ The token is a System Settings CARD, not a channel, because that is what the
  * answer is FOR: Broken.js turns it into `broken.no_<gap>`, REASON_FIX turns
  * that into the card, and the Monitor gathers every record stopped by the same
  * unset thing under its name. A reason nobody can act on is just a complaint.

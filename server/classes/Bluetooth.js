@@ -14,7 +14,7 @@
 // wrong, under a heading that said Bluetooth and meant Matter. Splitting the
 // question needs somewhere for the host half to live.
 //
-// Two callers, one answer: the Server Config adapter picker and HealthMonitor.
+// Two callers, one answer: the System Settings adapter picker and HealthMonitor.
 // They used to ask separately, which is how a configured adapter could go on
 // pointing at a radio that had been unplugged.
 // ============================================================================

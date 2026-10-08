@@ -487,7 +487,7 @@ export class Notification {
      *
      * That is a deliberate retreat from two previous designs, both of which
      * overrode the user's own alert from somewhere they could not see:
-     *   · `config.severity_routing` — a grid of checkboxes on Server Config that
+     *   · `config.severity_routing` — a grid of checkboxes on System Settings that
      *     masked out channels the alert declared.
      *   · A hardcoded constant that did the same thing with no way to change it
      *     at all, which was worse.

@@ -4,7 +4,7 @@
 // ============================================================================
 // useFeature.js
 // ============================================================================
-// Is this advanced feature OFFERED in the editors? (Server Config > Features)
+// Is this advanced feature OFFERED in the editors? (System Settings > Features)
 //
 // ★ It answers whether to OFFER, never whether to SHOW. Each caller still shows
 // a record already using the feature — see FEATURES in shared/Shared.js.

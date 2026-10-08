@@ -137,7 +137,7 @@ export const PORT_KEYS = ['port', 'pwaPort'];
  *
  * ★★ THE SAME BUG SHAPE AS THE YOLINK SECRET, from a different card. Both
  * ports are RESTART_KEYS fed by an unconstrained number input, so typing 80 into
- * Server Config persisted a config the server cannot boot: an unprivileged
+ * System Settings persisted a config the server cannot boot: an unprivileged
  * process cannot bind a privileged port, `start()` rejects, initialize() throws,
  * and under `Restart=always` that is a relaunch every 5 seconds forever — with
  * the UI that would undo it served by the process that will not start.
@@ -299,8 +299,8 @@ export function applyTimezone(zone, { warn = console.warn } = {}) {
  * True when the command line or the environment is forcing DEBUG logging on.
  *
  * ★ ONE computation, read in two places: Server.js ORs it with the
- * `logging.debug` setting at boot, and SYSTEM_CONFIG_GET ships it so the Server
- * Config page can disable its toggle and say what is overriding it. Written out
+ * `logging.debug` setting at boot, and SYSTEM_CONFIG_GET ships it so the System
+ * Settings page can disable its toggle and say what is overriding it. Written out
  * twice it would drift, and the drift is invisible — the page would show a live
  * switch that the next restart ignores.
  *

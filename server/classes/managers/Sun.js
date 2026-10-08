@@ -10,7 +10,7 @@
 // math: no network calls, no third-party packages.
 //
 // Home coordinates come from config.location.{latitude,longitude}, set on the
-// Server Config page. Until they are set, sun-relative specs resolve to null
+// System Settings page. Until they are set, sun-relative specs resolve to null
 // and callers skip them (fixed-time specs always work).
 //
 // Time spec — the shared vocabulary between client and server:

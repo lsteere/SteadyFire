@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// backupCard.jsx — Server Config: bootable backups to a removable disk
+// backupCard.jsx — System Monitor: bootable backups to a removable disk
 // ============================================================================
 // design/Backup_Design.md §6. Everything here is a view of App.Backup; every
 // rule that protects a disk lives in the root script, not in this card.
@@ -166,7 +166,19 @@ export default function BackupCard({ open, send, focus }) {
 
     return (
         <Gate run={COMMANDS.SYSTEM_BACKUP_STATUS}>
-        <CollapseCard title={t('serverconfig.backup')} persistKey="serverconfig.backup" focus={focus}>
+        <CollapseCard title={t('serverconfig.backup')} persistKey="serverconfig.backup" focus={focus}
+            summaryBelow summaryOpen summary={Target_ && (
+                <span className="col gap-xs">
+                    <span>
+                        {status.last_good_at
+                            ? t('serverconfig.backup_last_good', { when: formatDateTime(status.last_good_at, settings) })
+                            : t('serverconfig.backup_never')}
+                    </span>
+                    {status.next_at && (
+                        <span>{t('serverconfig.backup_next', { when: formatDateTime(status.next_at, settings) })}</span>
+                    )}
+                </span>
+            )}>
             <div className="drawer-item font-md dim">{t('serverconfig.backup_hint')}</div>
 
             {status && !status.db_supported && (
@@ -193,12 +205,9 @@ export default function BackupCard({ open, send, focus }) {
                         <span className="font-md dim">{formatBytes(Target_.size)}</span>
                     </div>
 
+                    {/* Last good and next run are the card's headline, so they
+                        ride its header (summaryOpen) rather than this body. */}
                     <div className="drawer-item drawer-item--stack">
-                        <span className="font-md">
-                            {status.last_good_at
-                                ? t('serverconfig.backup_last_good', { when: formatDateTime(status.last_good_at, settings) })
-                                : t('serverconfig.backup_never')}
-                        </span>
                         {Last_ && !Last_.ok && (
                             <span className="font-md text-danger">
                                 {t('serverconfig.backup_last_failed', {
@@ -216,17 +225,16 @@ export default function BackupCard({ open, send, focus }) {
                                 onChange={spec => spec && editSchedule({ spec })} />
                             <DayChips value={schedule.mask}
                                 onToggle={bit => editSchedule({ mask: schedule.mask ^ bit })} />
-                            {status.next_at && !schedDirty && (
-                                <span className="font-md dim">
-                                    {t('serverconfig.backup_next', { when: formatDateTime(status.next_at, settings) })}
-                                </span>
-                            )}
                             {!status.next_at && !schedDirty && !status.restored && (
                                 <span className="font-md text-warning">{t('serverconfig.backup_unscheduled')}</span>
                             )}
-                            {/* A clock time with no time picked yet would never fire. */}
-                            <SaveRow dirty={schedDirty && !(schedule.spec.type === 'fixed' && !schedule.spec.time)}
-                                saving={schedSaving} onSave={saveSchedule} />
+                            {/* A clock time with no time picked yet would never fire.
+                                The schedule is a config key, so saving it is
+                                SYSTEM_CONFIG_SET's capability, not the card's. */}
+                            <Gate run={COMMANDS.SYSTEM_CONFIG_SET}>
+                                <SaveRow dirty={schedDirty && !(schedule.spec.type === 'fixed' && !schedule.spec.time)}
+                                    saving={schedSaving} onSave={saveSchedule} />
+                            </Gate>
                         </div>
                     )}
 

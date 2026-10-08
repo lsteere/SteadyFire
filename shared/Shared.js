@@ -344,7 +344,7 @@ export const COMMANDS = {
 export const DISCLAIMER_VERSION = '1';
 
 // How long a swipe-delete that has no confirm dialog waits, under a Cancel bar,
-// before it acts. config.swipe_cancel_seconds overrides it (Server Config >
+// before it acts. config.swipe_cancel_seconds overrides it (System Settings >
 // Advanced); this is the answer when the key is absent. Shared because the
 // client needs the same fallback before its first USER_AUTH — notes work
 // offline, and a missing value must not read as "delete instantly".
@@ -352,7 +352,7 @@ export const SWIPE_CANCEL_SECONDS_DEFAULT = 3;
 
 // How long past what it declares a routine step may run before it "looks
 // stuck", when config.routines.stuck_minutes says nothing (Routine.reportStuckRuns).
-// Shared so Server Admin > Advanced shows the same fallback the engine uses.
+// Shared so System Settings > Advanced shows the same fallback the engine uses.
 export const STUCK_MINUTES_DEFAULT = 10;
 
 // When a bootable backup runs, when config.backup.time_spec says nothing: 3 AM
@@ -362,7 +362,7 @@ export const STUCK_MINUTES_DEFAULT = 10;
 export const BACKUP_TIME_SPEC_DEFAULT = Object.freeze({ type: 'fixed', time: '03:00' });
 
 // How many days each log table keeps, when config.retention_days says nothing
-// (Server Config > Data Retention). Keyed by table — the Maintenance sweep owns
+// (System Settings > Data Retention). Keyed by table — the Maintenance sweep owns
 // which column dates each one. Shared so the card shows the fallback the sweep
 // uses.
 export const RETENTION_DAYS_DEFAULT = Object.freeze({
@@ -388,7 +388,7 @@ export function retentionDays(retentionConfig) {
 // before the command counts as confirmed; moving off it inside the window fails
 // the command. A lock can report Locked before the bolt moves and reverse when
 // it jams (an ULTRALOQ Bolt reversed ~3.4s after its first report).
-// config.state_verification_hold_seconds overrides it (Server Config > Advanced).
+// config.state_verification_hold_seconds overrides it (System Settings > Advanced).
 export const STATE_VERIFY_HOLD_SECONDS_DEFAULT = 8;
 
 // The safety cap on a pairing. The protocol's own reply is the answer and is
@@ -399,8 +399,8 @@ export const STATE_VERIFY_HOLD_SECONDS_DEFAULT = 8;
 // the server never made — which is what its old blanket 60s timeout did.
 export const COMMISSION_TIMEOUT_MS = 15 * 60_000;
 
-// The advanced editor features a house can switch off (config.features, Server
-// Config > Features), so a new user is not offered what they do not need yet.
+// The advanced editor features a house can switch off (config.features, System
+// Settings > Features), so a new user is not offered what they do not need yet.
 // ★ A switch hides the OFFER only. A record already using the feature still
 // shows it, still runs it, and can still edit or delete it — hiding it would
 // silently change what the house does (an interlock is fail-closed safety).
@@ -469,7 +469,7 @@ export const EVENTS = {
     // disagree.
     //
     // What remains is genuinely a client event: the adapter's own reported
-    // details changed and the Server Config screen has to redraw them.
+    // details changed and the System Settings screen has to redraw them.
     ADAPTER_INFO_UPDATED:   'adapter.infoUpdated',
 
     // Discovery (protocol-agnostic — commissionable set changed; payload empty,

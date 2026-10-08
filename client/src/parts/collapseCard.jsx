@@ -19,6 +19,9 @@
 //   summaryBelow    — render that summary on its own line UNDER the title rather
 //                     than beside it, for a summary too substantial to sit in the
 //                     title's margin (the System Monitor's three readings)
+//   summaryOpen     — keep the summary while expanded too, for one that is the
+//                     card's headline facts rather than a stand-in for its body
+//                     (Backup's last and next run)
 //   expanded        — controlled open state (omit for uncontrolled)
 //   defaultExpanded — initial open state when uncontrolled (default false)
 //   persistKey      — when set (uncontrolled), the open state is saved to and
@@ -98,7 +101,7 @@ export function useCollapsed(persistKey, defaultExpanded = false) {
     return [open, toggle, set];
 }
 
-export default function CollapseCard({ title, summary, summaryBelow = false, expanded, defaultExpanded = false, persistKey, focus = null, onToggle, headerLeft, titleIcon, help, headerRight, children }) {
+export default function CollapseCard({ title, summary, summaryBelow = false, summaryOpen = false, expanded, defaultExpanded = false, persistKey, focus = null, onToggle, headerLeft, titleIcon, help, headerRight, children }) {
     const isControlled = expanded !== undefined;
     const [internalOpen, toggleInternal, setInternalOpen] = useCollapsed(persistKey, defaultExpanded);
     const open = isControlled ? expanded : internalOpen;
@@ -120,6 +123,7 @@ export default function CollapseCard({ title, summary, summaryBelow = false, exp
     // count pill, a number, a chosen icon's name. `summaryBelow` is for the one
     // that is not: a summary of its own that would crowd the title off a phone,
     // or read as a subtitle when it is a reading in its own right.
+    const showSummary = !!summary && (summaryOpen || !open);
     const titleLine = (
         <>
             {headerLeft}
@@ -127,7 +131,7 @@ export default function CollapseCard({ title, summary, summaryBelow = false, exp
             {titleIcon}
             <span className="font-lg dim">{title}</span>
             {help}
-            {!open && !summaryBelow && summary && <span className="font-md dim">{summary}</span>}
+            {!summaryBelow && showSummary && <span className="font-md dim">{summary}</span>}
             {open && headerRight}
         </>
     );
@@ -142,7 +146,7 @@ export default function CollapseCard({ title, summary, summaryBelow = false, exp
             <div className={`card-header--sticky pointer ${summaryBelow ? 'col gap-xs' : 'row'}`}
                  onClick={cardActivate(toggle)}>
                 {summaryBelow ? <div className="row">{titleLine}</div> : titleLine}
-                {summaryBelow && !open && summary && <span className="font-md dim">{summary}</span>}
+                {summaryBelow && showSummary && <span className="font-md dim">{summary}</span>}
             </div>
             {open && children}
         </div>

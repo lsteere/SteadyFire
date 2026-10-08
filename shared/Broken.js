@@ -60,7 +60,7 @@ import { isEnabled } from './Utils.js';
 import { blockStructure } from './RoutineBlocks.js';
 
 /**
- * Reasons whose repair is NOT inside the record, and the Server Config card
+ * Reasons whose repair is NOT inside the record, and the System Settings card
  * that holds it.
  *
  * ★ Every other reason is fixed where it is read: a watch with no source needs

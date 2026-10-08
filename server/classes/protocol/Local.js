@@ -497,7 +497,7 @@ export class Local extends ProtocolAdapter {
      *
      * The alternative — a fixed row in cluster_command_arg_dict — cannot be
      * honest here: leaving Volume alone sends nothing, and nothing resolves to
-     * the CONFIGURED default, which the user edits in Server Config. A wheel
+     * the CONFIGURED default, which the user edits in System Settings. A wheel
      * parked on a constant would drift from the speaker the moment they did.
      *
      * Repeat is the opposite case and is left to the dictionary: its resting

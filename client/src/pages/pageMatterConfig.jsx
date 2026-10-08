@@ -7,7 +7,7 @@
 // Matter protocol adapter configuration — server URL, commissioning credentials
 // (Thread dataset, Wi-Fi).
 //
-// Reached from the Server Config page via the Protocol Adapters card.
+// Reached from the System Settings page via the Protocol Adapters card.
 //
 // Props:
 //   open        — whether the page is visible

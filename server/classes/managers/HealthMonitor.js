@@ -8,7 +8,7 @@
 // alerts (Notification.fireSystem) on confirmed up→down and down→up
 // transitions. Mounted on App.Health.
 //
-// This is the SINGLE source of truth for subsystem health: the Server Config
+// This is the SINGLE source of truth for subsystem health: the System Settings
 // status strip reads getStatus() from here, so a dot on screen can never
 // disagree with the alert that fired for the same subsystem.
 //
@@ -333,7 +333,7 @@ export class HealthMonitor {
     }
 
     // ========================================================================
-    // STATUS SURFACE (read by SYSTEM_STATUS → Server Config strip)
+    // STATUS SURFACE (read by SYSTEM_STATUS → System Settings strip)
     // ========================================================================
 
     // Ordered subsystem states for the UI. Derives a display state from the

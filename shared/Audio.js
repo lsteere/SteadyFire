@@ -275,7 +275,7 @@ export function outputEndpointId(output_id) {
  *
  * Lives here rather than beside the exec that produces the text because the
  * PARSE is the part that can be wrong, and shared/ is what the test suite can
- * load. Two callers need the answer — the Server Config picker offering devices
+ * load. Two callers need the answer — the System Settings picker offering devices
  * to add, and the Local adapter deciding which of the configured ones are still
  * plugged in — and a second regex would be a second set of speakers.
  *

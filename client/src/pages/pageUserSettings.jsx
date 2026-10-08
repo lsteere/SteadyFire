@@ -209,7 +209,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
                         engines read the process clock, so this row could only
                         restyle timestamps — and did, producing a Do that said
                         "8:00 PM" beside its own event log entry saying 11:00 PM.
-                        One house, one clock; it is now Server Config → Home
+                        One house, one clock; it is now System Settings → Home
                         Location, beside the coordinates that answer the same
                         question for sunset. The two rows above stay because
                         12h-vs-24h and MDY-vs-DMY really are reading

@@ -4,14 +4,17 @@
 // ============================================================================
 // pageSystemMonitor.jsx
 // ============================================================================
-// What this server is and how it is faring: the System card (version, schema,
-// RAM, disk, source link) over the System Monitor's cards. Nothing here is a
-// setting — those stay on Server Config, which this was split from along the
-// line that page already drew between what REPORTS and what is edited.
+// The machine itself: what this server is, how it is faring, and its upkeep —
+// the System card (version, schema, RAM, disk, source link), the Monitor's
+// cards, Power and Backup. How the HOUSE behaves is System Settings; this page
+// is the box it runs on. Backup carries its own schedule and disk choice, and
+// they live here anyway: one backup is one card, and splitting its status from
+// its settings would put one thing on two pages.
 //
 // Gated on system.status (`read`), not on admin: Home already shows the same
 // Monitor to those users, and the AGPL s13 source link is owed to every remote
-// user. Access control is enforced in App.jsx — no role check needed here.
+// user. Power and Backup hide themselves from anyone who cannot run them.
+// Access control is enforced in App.jsx — no role check needed here.
 //
 // Props:
 //   open             — whether the page is visible
@@ -20,11 +23,15 @@
 //   onOpenSubsystem  — a Monitor icon tapped (routes via subsystemRoutes.js)
 //   onOpenCid        — an inventory row tapped
 //   active           — this page is the top of the stack (gates the poll)
+//   focus            — deep-link section ('backup'), armed once on push
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import Page                    from '../parts/page.jsx';
 import SubsystemStatusStrip    from '../parts/subsystemStatusStrip.jsx';
+import PowerCard               from '../parts/powerCard.jsx';
+import BackupCard              from '../parts/backupCard.jsx';
+import { subsystemRoute }      from '../utils/subsystemRoutes.js';
 import { useSystemStatus }     from '../hooks/useSystemStatus.js';
 import { formatBytes }         from '../utils/display.js';
 import { useT }                from '../context/I18nContext.jsx';
@@ -97,8 +104,20 @@ function DeviceCounts({ rows }) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem, onOpenCid, active }) {
+export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem, onOpenCid, focus = null, active }) {
     const { t } = useT();
+
+    // Deep-link focus, as on System Settings. The `focus` prop arms a section
+    // once, when the page is pushed; an icon on THIS page that routes here
+    // re-arms it with a fresh token instead of pushing a second Monitor.
+    const focusSeq = useRef(0);
+    const [focusKey, setFocusKey] = useState(focus ? `${focus}#0` : null);
+    const focusTokenFor = (section) => (focusKey?.startsWith(`${section}#`) ? focusKey : null);
+    const handleOpenSubsystem = (key) => {
+        const Route_ = subsystemRoute(key);
+        if (Route_?.page === 'system_monitor') setFocusKey(`${Route_.focus}#${++focusSeq.current}`);
+        else onOpenSubsystem?.(key);
+    };
 
     // The Monitor's tick. The strip renders most of it; the System card reads
     // `host` (RAM and disk) from the same answer, so both update together.
@@ -178,10 +197,17 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                     subsystems={systemStatus ? (systemStatus.subsystems || []) : null}
                     inventory={systemStatus?.inventory || null}
                     firmware={systemStatus?.firmware || null}
-                    onOpenSubsystem={onOpenSubsystem}
+                    onOpenSubsystem={handleOpenSubsystem}
                     onOpenCid={onOpenCid}
                     showTitle={false}
+                    afterServiceStatus={
+                        /* ── Backup ── bootable copy to a removable disk ── */
+                        <BackupCard open={open} send={send} focus={focusTokenFor('backup')} />
+                    }
                 />
+
+                {/* ── Power ── restart, reboot, shut down ─────────────────── */}
+                <PowerCard open={open} send={send} />
             </main>
         </Page>
     );

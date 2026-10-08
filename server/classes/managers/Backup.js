@@ -271,7 +271,7 @@ export class Backup {
     // PUBLIC API
     // ========================================================================
 
-    /** Switched on in Server Config → Features. Off means no backups at all. */
+    /** Switched on in System Settings → Features. Off means no backups at all. */
     get enabled() {
         return featureOn(this.App.config?.features, 'backup');
     }
@@ -537,7 +537,7 @@ export class Backup {
 
     _requireStartable() {
         this._requireIdle();
-        if (!this.enabled) throw this._error('disabled', 'Backups are switched off in Server Config → Features.');
+        if (!this.enabled) throw this._error('disabled', 'Backups are switched off in System Settings → Features.');
         if (!this.App.Database?.can_snapshot) {
             throw this._error('unsupported', 'This database cannot be included in a bootable backup.');
         }

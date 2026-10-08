@@ -49,7 +49,7 @@
 // two targets with no way to tell them apart.
 //
 // So the sentence NAMES where to go instead of going there: "Home location not
-// set in Server Admin" is a complete instruction. The System Monitor's Broken
+// set in System Settings" is a complete instruction. The System Monitor's Broken
 // list is where such a row is actually clickable, and it shows this same
 // sentence — one key, so the two can never word it differently.
 //

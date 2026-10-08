@@ -78,7 +78,7 @@
 //                    badges (e.g. subsystem status pips), disclosure carets,
 //                    dense event-log glyphs.
 //   • ICON_SIZE_LG — emphasized standalone icons that need to read at a glance,
-//                    e.g. the Server Config subsystem-status row.
+//                    e.g. the System Settings subsystem-status row.
 // Only the service/device-type artwork (getServiceIcon / getEndpointIcon) sits
 // outside this set — those are photographic-style images, not UI glyphs.
 import { useT } from '../context/I18nContext.jsx';

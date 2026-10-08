@@ -108,7 +108,7 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
 // disabling them, so a tap can move them.
 //
 // ⚠ The chips SHRINK, they are never a fixed width. Seven fixed 38px chips plus
-// gaps need ~314px, and inside a padded card on a phone (Server Config's Backup
+// gaps need ~314px, and inside a padded card on a phone (the System Monitor's Backup
 // schedule) that ran off the right edge. Each chip STARTS at 38px (basis, never
 // grows) and gives way evenly only when the row is narrower, so a wide editor
 // looks exactly as it did.

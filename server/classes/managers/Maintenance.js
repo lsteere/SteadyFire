@@ -13,7 +13,7 @@
 // WHAT is swept — which tables, which column dates a row, which rows are never
 // aged out — is schema knowledge, so it is the _LOG_TABLES constant below and
 // changes with the code. HOW LONG each keeps is the house's choice:
-// config.retention_days (Server Config > Data Retention), read at every sweep,
+// config.retention_days (System Settings > Data Retention), read at every sweep,
 // so an edit applies at the next one with no reload.
 //
 // Config (config.json "maintenance", all optional):

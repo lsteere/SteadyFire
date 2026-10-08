@@ -23,8 +23,6 @@ import { RestartBadge, SectionError, SaveRow, CommandFixBox, sudoersSetupCmd } f
 import BottomSheet             from '../parts/bottomSheet.jsx';
 import SwipeRow           from '../parts/swipeRow.jsx';
 import CollapseCard            from '../parts/collapseCard.jsx';
-import BackupCard              from '../parts/backupCard.jsx';
-import ModalConfirm            from '../parts/modalConfirm.jsx';
 import Gate                    from '../parts/gate.jsx';
 import PasswordInput           from '../parts/passwordInput.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
@@ -52,48 +50,6 @@ const GEO_AVAILABLE =
     typeof window !== 'undefined' &&
     window.isSecureContext &&
     !!navigator.geolocation;
-
-// The three power actions, in ascending order of how hard they are to undo:
-// restart drops a socket, reboot takes the machine away for a minute, shutdown
-// ends it until a person is physically present. `word` is set only on the last
-// one — it makes ModalConfirm demand the word be typed, which is friction worth
-// spending exactly where a mis-tap costs a walk to the Pi and nowhere else.
-//
-// One table because the three differ only in these fields; three copies of the
-// same button/confirm/status plumbing is how they drift apart.
-const POWER_ACTIONS = [
-    {
-        action:  'restart',
-        command: COMMANDS.SYSTEM_RESTART,
-        label:   'serverconfig.power_restart',
-        desc:    'serverconfig.power_restart_desc',
-        title:   'serverconfig.power_restart_title',
-        body:    'serverconfig.power_restart_body',
-        done:    'serverconfig.power_restarting',
-        danger:  false,
-    },
-    {
-        action:  'reboot',
-        command: COMMANDS.SYSTEM_REBOOT,
-        label:   'serverconfig.power_reboot',
-        desc:    'serverconfig.power_reboot_desc',
-        title:   'serverconfig.power_reboot_title',
-        body:    'serverconfig.power_reboot_body',
-        done:    'serverconfig.power_rebooting',
-        danger:  true,
-    },
-    {
-        action:  'shutdown',
-        command: COMMANDS.SYSTEM_SHUTDOWN,
-        label:   'serverconfig.power_shutdown',
-        desc:    'serverconfig.power_shutdown_desc',
-        title:   'serverconfig.power_shutdown_title',
-        body:    'serverconfig.power_shutdown_body',
-        done:    'serverconfig.power_off',
-        danger:  true,
-        word:    'serverconfig.power_shutdown_word',
-    },
-];
 
 // ---- Helpers ----------------------------------------------------------------
 
@@ -357,15 +313,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [btGaps,     setBtGaps]     = useState([]);
     const [btPermErr,  setBtPermErr]  = useState(false);
 
-    // The repair line for any PERMISSION_DENIED — Bluetooth apply, reboot or
-    // shutdown. See sudoersSetupCmd for why the rule comes from the server.
+    // The repair line for a Bluetooth PERMISSION_DENIED. See sudoersSetupCmd
+    // for why the rule comes from the server.
     const sudoSetupCmd = sudoersSetupCmd(sudoersRule, osUser);
-
-    // Power — restart the server, reboot or shut down the machine.
-    const [powerConfirm, setPowerConfirm] = useState(null); // 'restart' | 'reboot' | 'shutdown' | null
-    const [powerStatus,  setPowerStatus]  = useState(null); // action that was accepted
-    const [powerError,   setPowerError]   = useState('');
-    const [powerPermErr, setPowerPermErr] = useState(false);
 
     // Email test
     const [emailTestStatus, setEmailTestStatus] = useState(null); // null | 'sending' | 'ok' | 'error'
@@ -414,7 +364,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         setNetworkRestarting(false);
         setLocationRestarting(false);
         setBtAdapters(null); setBtError(''); setBtSetupErr(false); setBtPermErr(false);
-        setPowerConfirm(null); setPowerStatus(null); setPowerError(''); setPowerPermErr(false);
         send(COMMANDS.SYSTEM_BT_INFO_GET)
             .then(r => {
                 setBtAdapters(r.adapters || []);
@@ -598,25 +547,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
             }
         } finally {
             setBtSaving(false);
-        }
-    }
-
-    // ---- Power --------------------------------------------------------------
-
-    // Success here means "accepted and permitted", not "finished" — the server
-    // is about to stop answering, so there is no completion to wait for. The
-    // buttons stay disabled afterwards rather than resetting: re-arming a
-    // shutdown button on a page whose server is already going down would only
-    // ever produce a confusing failure.
-    async function runPower(spec) {
-        setPowerConfirm(null);
-        setPowerError(''); setPowerPermErr(false);
-        try {
-            await send(spec.command);
-            setPowerStatus(spec);
-        } catch (e) {
-            if (e.message === 'PERMISSION_DENIED') setPowerPermErr(true);
-            else setPowerError(e.message || t('serverconfig.power_failed'));
         }
     }
 
@@ -1066,51 +996,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
                 {!loading && !loadError && (
                 <>
-
-                {/* ── Power ────────────────────────────────────────────────── */}
-                {/* Collapsed like the rest, so a shutdown button is never one
-                    stray tap away — it takes opening the card first, and then
-                    the confirm. */}
-                {POWER_ACTIONS.some(p => canRun(user, p.command)) && (
-                <CollapseCard title={t('serverconfig.power')} persistKey="serverconfig.power">
-
-                    <div className="drawer-item font-md dim">
-                        {t('serverconfig.power_hint')}
-                    </div>
-
-                    {POWER_ACTIONS.map(spec => (
-                        <Gate key={spec.action} run={spec.command}>
-                            <div className="drawer-item drawer-item--stack">
-                                <button
-                                    className={`btn ${spec.danger ? 'btn-danger' : 'btn-secondary'} font-md py-xs px-lg`}
-                                    style={{ alignSelf: 'flex-start' }}
-                                    onClick={() => setPowerConfirm(spec)}
-                                    disabled={!!powerStatus}
-                                >
-                                    {t(spec.label)}
-                                </button>
-                                <span className="font-md dim">{t(spec.desc)}</span>
-                            </div>
-                        </Gate>
-                    ))}
-
-                    <div className="col py-md px-lg">
-                        {powerStatus && (
-                            <span className="text-warning font-md">{t(powerStatus.done)}</span>
-                        )}
-                        <SectionError msg={powerError} />
-                        {powerPermErr && (
-                            <CommandFixBox
-                                msg={t('serverconfig.power_perm_denied')}
-                                commands={[sudoSetupCmd]}
-                            />
-                        )}
-                    </div>
-                </CollapseCard>
-                )}
-
-                {/* ── Backup ── bootable copy to a removable disk ─────────── */}
-                <BackupCard open={open} send={send} focus={focusTokenFor('backup')} />
 
                 {/* ── Developer ─────────────────────────────────────────────
                     ★ Gated on the CAPABILITY, not on whether two particular
@@ -2121,19 +2006,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 onSelect={addScannedDevice}
                 onClose={() => setScanSheetOpen(false)}
                 showCancel
-            />
-
-            {/* Power confirmation. Shutdown additionally requires the word to be
-                typed — see POWER_ACTIONS. */}
-            <ModalConfirm
-                open={!!powerConfirm}
-                title={powerConfirm ? t(powerConfirm.title) : ''}
-                body={powerConfirm ? t(powerConfirm.body) : ''}
-                confirmLabel={powerConfirm ? t(powerConfirm.label) : ''}
-                danger={powerConfirm?.danger ?? true}
-                confirmWord={powerConfirm?.word ? t(powerConfirm.word) : undefined}
-                onConfirm={() => runPower(powerConfirm)}
-                onCancel={() => setPowerConfirm(null)}
             />
 
             {/* Discard unsaved changes — owned by useDirtyNavGuard */}

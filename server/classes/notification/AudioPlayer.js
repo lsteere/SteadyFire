@@ -125,7 +125,7 @@ export class AudioPlayer {
      * Every playback device ALSA currently reports.
      *
      * This object owns the host's sound hardware, so it is also the one that
-     * answers what hardware there IS. Two callers ask: the Server Config picker
+     * answers what hardware there IS. Two callers ask: the System Settings picker
      * listing devices a user can add, and the Local adapter checking that the
      * ones already configured are still plugged in.
      *
@@ -718,8 +718,8 @@ export class AudioPlayer {
      * ★ THE VOICE GOES ON THE WIRE AS A NAME, NOT A PATH. `piper_model` is an
      * absolute .onnx path because that is what the config and the voice picker
      * have always held, but the service resolves voices by name against its own
-     * --data-dir. That indirection is what lets the voice be changed in Server
-     * Config and take effect on the next sentence: the service lazily loads and
+     * --data-dir. That indirection is what lets the voice be changed in System
+     * Settings and take effect on the next sentence: the service lazily loads and
      * caches whatever name it is asked for, so nothing has to be restarted.
      */
     async _synthesize(text, model_path) {

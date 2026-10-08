@@ -225,7 +225,7 @@ if (missing.length > 0) {
 // DEBUG FLAG
 // ============================================================================
 // DEBUG-level logging is ON if ANY of three say so: the `logging.debug` setting
-// (the Server Config page's toggle), the `--debug` argument, or DEBUG=1 in the
+// (the System Settings page's toggle), the `--debug` argument, or DEBUG=1 in the
 // environment. Off by default so production logs stay clean.
 //
 // ★ The environment can only force it ON, never off. The setting is the switch

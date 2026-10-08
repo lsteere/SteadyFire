@@ -5,7 +5,7 @@
 // pageSecurityPolicy.jsx
 // ============================================================================
 // Developer editor for the authorization policy (authz_role / authz_role_grant
-// / authz_command). Pushed from Server Config; the route guard keys it to
+// / authz_command). Pushed from System Settings; the route guard keys it to
 // authz.get (dev.tools).
 //
 // Fully BUFFERED: every edit lands in local state and nothing is sent until

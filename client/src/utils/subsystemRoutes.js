@@ -9,7 +9,7 @@
 // App.jsx carried a switch of destinations, and a subsystem was only actually
 // reachable if somebody remembered to edit both. Two of the eight didn't get
 // that — `local_audio` was flagged tappable with no app-level destination, so it
-// worked on Server Config (which then intercepted its own sections) and did nothing at
+// worked on System Settings (which then intercepted its own sections) and did nothing at
 // all from Home; `email` had neither, so its icon was inert everywhere. Neither
 // is a typo anybody could see at the edit site, which is why the flag is now
 // DERIVED from this table (`hasSubsystemRoute`) and cannot disagree with it.
@@ -20,6 +20,9 @@
 //   page  — the page key App.jsx pushes
 //   focus — the section within it to scroll to and expand, where the page has
 //           sections. Deep-link tokens, read by useFocusTarget.
+//   run   — a command the user must also be able to run, for a section that
+//           hides itself on a page the user CAN open (Backup on the Monitor,
+//           which is open to `read`). Stripped before the row reaches pushPage.
 //
 // ⚠ A SUBSYSTEM WITH NOWHERE TO GO BELONGS IN `_NO_ROUTE`, NOT LEFT OUT. Network
 // and Database are diagnostics with no page to configure them, and that is a
@@ -27,6 +30,7 @@
 // that every subsystem the server can report has been considered here, which is
 // the check that would have caught `email` on the day it was added.
 
+import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { pageAllowed } from './pageAccess.js';
 
 /** Subsystem key → the page tapping its icon opens. */
@@ -46,8 +50,9 @@ export const SUBSYSTEM_ROUTE = {
     // most often tapped by somebody who wants to set SMTP up for the first time.
     email:         { page: 'server_config', focus: 'email' },
     // Every backup reason (overdue, failing, disk missing) is explained, and
-    // repaired, on the Backup card.
-    backup:        { page: 'server_config', focus: 'backup' },
+    // repaired, on the Backup card — which hides itself from `read` users on a
+    // page they can otherwise open, hence `run`.
+    backup:        { page: 'system_monitor', focus: 'backup', run: COMMANDS.SYSTEM_BACKUP_STATUS },
 };
 
 /**
@@ -61,7 +66,10 @@ export const _NO_ROUTE = ['network', 'database'];
 
 /** Where this subsystem's icon goes, or null if it goes nowhere. */
 export function subsystemRoute(key) {
-    return SUBSYSTEM_ROUTE[key] ?? null;
+    const Route_ = SUBSYSTEM_ROUTE[key];
+    if (!Route_) return null;
+    const { run, ...descriptor } = Route_;
+    return descriptor;
 }
 
 /**
@@ -74,5 +82,5 @@ export function subsystemRoute(key) {
  */
 export function hasSubsystemRoute(key, user) {
     const Route_ = SUBSYSTEM_ROUTE[key];
-    return !!Route_ && pageAllowed(user, Route_);
+    return !!Route_ && pageAllowed(user, Route_) && (!Route_.run || canRun(user, Route_.run));
 }
