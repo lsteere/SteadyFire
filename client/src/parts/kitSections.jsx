@@ -39,7 +39,7 @@ import NameInput from './nameInput.jsx';
 const AUTO = '__auto';
 
 /** The kit as one service: picture and chips. */
-export function KitSummary({ kit, send }) {
+export function KitSummary({ kit, send, onTapReading = null }) {
     const svc = kit?.services?.[0];
     if (!svc) return null;
     const online        = kit.status === 1;
@@ -59,7 +59,7 @@ export function KitSummary({ kit, send }) {
                         <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} iconHeight={80} showValue />
                     )}
                 </ServiceArtwork>
-                <ReadingTags readings={tagReadings(svc)} />
+                <ReadingTags readings={tagReadings(svc)} onTap={onTapReading} />
             </div>
         </div>
     );

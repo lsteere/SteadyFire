@@ -941,7 +941,10 @@ Each ships alone and leaves the app consistent.
    None ▸" on chart titles for readings without one; the device page's Ranges
    card goes). The picker and the kit page are one surface, "the page that
    shows a host's readings", so they are built once. Order after it: 2c, 2d,
-   3, 4, 5.
+   3, 4, 5. ✅ Steps 1–4 `ae70eb7` (migrations 3040, 3041); steps 5 ("Combine
+   into a kit" on the calc card) and 6 (rangePicker.jsx: a chip, or the
+   chart's "Range: … ›" line for a reading with no chip, opens one sheet; the
+   Ranges card is gone) built after.
 3. **Time ranges.** Timed state, edge timers, boot/late recovery, live counter.
 4. **Watches move onto bands.** Band sources, reminders, deletion of hold +
    numeric comparisons, conversion (§11). One step, because removing hold first

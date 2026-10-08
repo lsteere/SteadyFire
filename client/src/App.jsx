@@ -1520,6 +1520,9 @@ export default function App() {
                         onOpenGroupBehaviors={openGroupBehaviors}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
+                        ranges={ranges}
+                        onOpenRangeEdit={openRangeEdit}
+                        showToast={showToast}
                     />
                 );
 

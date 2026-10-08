@@ -318,7 +318,10 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
 // A reading with no Range, or in no band right now, is the neutral chip. One
 // that cannot be read says so rather than dropping out, so the card does not
 // change shape when a sensor goes dark.
-export function ReadingTags({ readings }) {
+//
+// `onTap` (a page only — never a card) makes each chip the place its Range is
+// chosen (rangePicker.jsx).
+export function ReadingTags({ readings, onTap = null }) {
     const { settings } = useUser();
     const { t } = useT();
     if (!readings?.length) return null;
@@ -334,8 +337,10 @@ export function ReadingTags({ readings }) {
                     || t(`reading.${r.cluster_system_name}`) !== `reading.${r.cluster_system_name}`;
                 const level = r.band?.band_id != null ? r.band.level : undefined;
                 return (
-                    <span key={readingCid(r)} className="reading-tag font-sm" data-level={level}
-                          title={r.band?.name ?? undefined}>
+                    <span key={readingCid(r)} className={`reading-tag font-sm${onTap ? ' pointer' : ''}`} data-level={level}
+                          title={r.band?.name ?? undefined}
+                          role={onTap ? 'button' : undefined}
+                          onClick={onTap ? e => { e.stopPropagation(); onTap(r); } : undefined}>
                         {/* A kit member's reading wears its label in the kit
                             when it has one — two temperatures are told apart by
                             what each is ("Pipe", "Air"). */}

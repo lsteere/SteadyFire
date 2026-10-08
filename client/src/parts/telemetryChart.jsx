@@ -257,7 +257,16 @@ export function TelemetrySection({ attrs, send }) {
                              paddingTop: 'var(--space-lg)',
                              borderTop:  '1px solid var(--border)',
                          }}>
-                        <div className="font-md dim mb-xs">{a.label}</div>
+                        <div className="row mb-xs">
+                            <span className="font-md dim flex-1">{a.label}</span>
+                            {/* The Range of a reading with no chip is chosen
+                                here (rangePicker.jsx withRangeLines). */}
+                            {a.pickRange && (
+                                <button className="btn-bare font-sm text-accent" onClick={a.pickRange}>
+                                    {t('range.chart_line', { name: a.range_name ?? t('range.none_chosen') })}
+                                </button>
+                            )}
+                        </div>
                         <div className="font-sm dim mb-xs">{svcLine}</div>
                         <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type}
                                         rangeKey={rangeKey} send={send} />

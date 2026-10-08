@@ -30,7 +30,7 @@ import { useLabel } from '../context/LabelContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { useSubscribeClusterState } from '../context/ClusterStateContext.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel, calcChartAttrs } from '../utils/attributes.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel, calcChartAttrs, tagReadings, readingCid } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { isContainer, memberCidOf } from '../utils/helpers.js';
@@ -45,6 +45,7 @@ import EventLogSection from '../parts/eventLogSection.jsx';
 import CollapseCard from '../parts/collapseCard.jsx';
 import CalcReadingsSection from '../parts/calcReadingsSection.jsx';
 import { KitSummary, KitSettingsCard } from '../parts/kitSections.jsx';
+import { useRangePicker, withRangeLines } from '../parts/rangePicker.jsx';
 import { useUser } from '../context/UserContext.js';
 import { AddIcon, DragIcon, SaveIcon, FavoriteButton, serviceImageKey } from '../utils/Icons.jsx';
 import { ServiceOptionIcon, DeviceKindIcon } from '../parts/deviceComponents.jsx';
@@ -54,11 +55,14 @@ export default function ContainerDetailPage({
     watches = [], routines = [], groups = [], modes = [], navGuardRef,
     onClose, onOpenService, onOpenGroupBehaviors,
     favorites, onToggleFavorite,
+    ranges = [], onOpenRangeEdit, showToast,
 }) {
     const { t } = useT();
     const { service: labelService } = useLabel();
     const { forDevice } = useSeverity();
     const { settings } = useUser();
+    // A kit reading's Range is chosen on its chip or chart (rangePicker.jsx).
+    const Ranges_ = useRangePicker({ ranges, send, showToast, onOpenRangeEdit });
 
     const [device,  setDevice]  = useState(null);
     const [loading, setLoading] = useState(false);
@@ -258,7 +262,8 @@ export default function ContainerDetailPage({
     // across all member endpoints (a kit's: its one service, labelled by member,
     // plus its calculated readings); the event log tabs per member.
     const kitReadings = liveKit?.services?.[0]?.calc_readings ?? [];
-    const telemetryAttrs = [
+    const kitSvc      = liveKit?.services?.[0] ?? null;
+    const telemetryAttrs = withRangeLines([
         ...(isKit ? (liveKit?.services || []) : (device?.services || [])).flatMap(s =>
             (s.primary_attrs || [])
                 .filter(a => a.is_telemetry && a.cluster_cid && a.attribute_id != null)
@@ -268,7 +273,8 @@ export default function ContainerDetailPage({
                     type:       a.type ?? null,
                 }))),
         ...calcChartAttrs(kitReadings, t, settings),
-    ];
+    ], [...(kitSvc?.primary_attrs || []), ...kitReadings],
+       new Set(tagReadings(kitSvc).map(readingCid)), isKit ? Ranges_.pick : null);
 
     // ---- Rename -----------------------------------------------------------
     // Buffered: the new name is held on the local device and only written on Save.
@@ -565,7 +571,7 @@ export default function ContainerDetailPage({
 
                     {/* The kit as one service — its picture and its chips.
                         The SAVED kit: a buffered edit shows here after Save. */}
-                    {isKit && liveKit && <KitSummary kit={liveKit} send={send} />}
+                    {isKit && liveKit && <KitSummary kit={liveKit} send={send} onTapReading={Ranges_.pick} />}
 
                     {/* Member list — add/remove/reorder. Collapsible, open by
                         default; the count rides beside the title while closed. */}
@@ -723,6 +729,8 @@ export default function ContainerDetailPage({
                 onClose={commitMembers}
                 onCancel={() => { setPendingMembers([]); setMemberSheet(false); }}
             />
+
+            {Ranges_.sheet}
 
             {/* Discard unsaved changes — owned by useDirtyNavGuard */}
             {dirtyModal}
