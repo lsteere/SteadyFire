@@ -14,9 +14,9 @@ import { useSubscribeTimerEvents }     from '../context/TimerEventsContext.js';
 import { useSubscribeClusterState }    from '../context/ClusterStateContext.js';
 import { useSeverity }                 from '../context/SeverityContext.jsx';
 import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
-import { serviceTimestampLabel, formatDate } from '../utils/display.js';
+import { serviceTimestampLabel } from '../utils/display.js';
 import { commandLabel } from '../utils/args.js';
-import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, tagReadings, supportsOnOffActions, telemetryChartLabel } from '../utils/attributes.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, tagReadings, supportsOnOffActions, telemetryChartLabel, calcChartAttrs } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason, disableTarget } from '../utils/helpers.js';
@@ -714,10 +714,8 @@ export default function ServiceDetailPage({
         ? [...nodeTelemetryAttrs, { target_cid: device.mesh_signal_cid, label: t('detail.mesh_signal'), unit: 'dBm', type: null }]
         : nodeTelemetryAttrs;
     const nodeChartCids      = new Set(nodeTelemetryAttrs.map(a => a.target_cid));
-    // Calculated readings belong to the DEVICE — their inputs are its own
-    // readings, often on two services (a YoLink sensor's temperature and
-    // humidity) — so every tab lists all of them. Scoping them to the service
-    // whose card wears the tag hid a new reading on the tab it was made from.
+    // Calculated readings belong to a SERVICE (or a kit) — the one this tab
+    // shows. A reading on two services lives on a kit, never on the device.
     //
     // ★ READ FROM THE APP'S LIST, NOT THIS PAGE'S COPY. `device` here is fetched
     // once and patched only by this page's own saves and cluster changes; a
@@ -728,9 +726,10 @@ export default function ServiceDetailPage({
     // Their charts join the service's own, with the backfilled span marked
     // approximate (Calc._backfill).
     const liveDevice   = (devices || []).find(d => d.device_cid === device?.device_cid) ?? device;
-    const calcReadings = liveDevice?.calc_readings ?? [];
+    const liveService  = liveDevice?.services?.find(s => s.endpoint_cid === targetService?.endpoint_cid) ?? null;
+    const calcReadings = liveService?.calc_readings ?? [];
     // Every reading on the page that can wear a Range — the scoped service's
-    // (or every service's) readings, then the device's calculated ones. From the
+    // (or every service's) readings, then the service's calculated ones. From the
     // live list too: BAND_CHANGED patches it, never this page's copy.
     const rangeReadings = [
         ...(liveDevice?.services || [])
@@ -738,12 +737,7 @@ export default function ServiceDetailPage({
             .flatMap(s => (s.primary_attrs || []).filter(a => a.is_telemetry && !a.is_utility)),
         ...calcReadings,
     ];
-    const calcCharts = calcReadings.map(c => ({
-        target_cid: c.calc_cid,
-        label:      c.name,
-        type:       c.type,
-        note:       t('calc.approx_before', { date: formatDate(c.created_at, settings) }),
-    }));
+    const calcCharts = calcChartAttrs(calcReadings, t, settings);
     const telemetryAttrs = [
         ...scopedServices
             .flatMap(s => (s.primary_attrs || []).filter(chartable).map(toChart))
@@ -1651,10 +1645,12 @@ export default function ServiceDetailPage({
                 })()}
 
                 {/* Calculated readings — dew point and the like, computed from
-                    readings devices send. Not for groups: a group has no
-                    readings of its own to compute from. */}
-                {!isGroup && !device?.is_kit && (
-                    <CalcReadingsSection host={device} readings={calcReadings} send={send} />
+                    the readings THIS service sends. Not for groups: a group
+                    has no readings of its own to compute from. */}
+                {!isGroup && !device?.is_kit && liveService && (
+                    <CalcReadingsSection host_cid={liveService.endpoint_cid}
+                                         device={{ ...liveDevice, services: [liveService] }}
+                                         readings={calcReadings} send={send} />
                 )}
 
                 {/* Ranges — which Range each reading wears. */}

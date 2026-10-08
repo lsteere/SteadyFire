@@ -112,6 +112,7 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
                 onControl={() => onControl(device.node_cid, ep_filter, group_cid)}
                 onProperties={() => onProperties(device.node_cid, ep_filter, group_cid)}
                 onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
+                onOpenKit={(kit_cid) => onControl(null, null, kit_cid)}
                 favorites={favorites}
                 onToggleFavorite={onToggleFavorite}
             />

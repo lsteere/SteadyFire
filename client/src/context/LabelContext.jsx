@@ -18,6 +18,12 @@
 //
 // The resolver closures are rebuilt only when device/location *identity*
 // changes — not on every live state tick — so labels stay cheap.
+//
+// ★ A KIT MEMBER IS NAMED THROUGH ITS KIT — "Crawl space → Air RH", in the
+// kit's location — wherever a service is named: pickers, watch and routine
+// text, event subjects. What is stored is still the member's cid
+// (design/Ranges_Design.md §5.5); only the name goes through the kit. The
+// server's cidName does the same for logs and alerts.
 
 import { createContext, useContext, useMemo } from 'react';
 import { deviceLabel, serviceLabel, resolveLabel, deviceFromCid } from '../utils/labels.js';
@@ -32,11 +38,25 @@ export function LabelProvider({ devices = [], locations = [], children }) {
     // changes (cid, base label, location). Live state ticks don't touch it, so
     // label consumers don't re-render on every device update.
     const sig =
-        devices.map(d => `${d.device_cid}~${deviceLabel(d)}~${d.location_id}`).join('|') +
+        devices.map(d => `${d.device_cid}~${deviceLabel(d)}~${d.location_id}`
+            + (d.is_kit ? '~' + (d.members || []).map(m => `${m.endpoint_cid}=${m.label ?? ''}`).join(',') : '')).join('|') +
         '#' +
         locations.map(l => `${l.location_id}~${l.parent_id}~${l.name}`).join('|');
 
     const value = useMemo(() => {
+        const kitsById = new Map(devices.filter(d => d.is_kit).map(d => [d.device_cid, d]));
+
+        // A service's identity for labelling: its own, or — absorbed into a
+        // kit — the kit's name and location with its label in the kit.
+        function serviceIdentity(s, parent) {
+            const Kit_ = s.kit_cid ? kitsById.get(s.kit_cid) : null;
+            if (Kit_) {
+                const part = Kit_.members?.find(m => m.endpoint_cid === s.endpoint_cid)?.label || serviceLabel(s);
+                return { baseLabel: `${deviceLabel(Kit_)} → ${part}`, location_id: Kit_.location_id ?? null, key: s.endpoint_cid };
+            }
+            return { baseLabel: serviceLabel(s), location_id: s.location_id ?? parent?.location_id ?? null, key: s.endpoint_cid };
+        }
+
         // Device peer universe (the set each device is disambiguated within).
         const devEntries = devices.map(d => ({
             baseLabel:   deviceLabel(d),
@@ -54,11 +74,7 @@ export function LabelProvider({ devices = [], locations = [], children }) {
             if (isContainer(d)) continue;
             for (const s of (d.services || [])) {
                 if (!s.endpoint_cid) continue;
-                svcEntries.push({
-                    baseLabel:   serviceLabel(s),
-                    location_id: s.location_id ?? d.location_id ?? null,
-                    key:         s.endpoint_cid,
-                });
+                svcEntries.push(serviceIdentity(s, d));
             }
         }
         // Location-aware label for any composite CID (cluster/endpoint/attr).
@@ -90,10 +106,7 @@ export function LabelProvider({ devices = [], locations = [], children }) {
             if (!d) return { label: cid ?? '', location: '', qualified: cid ?? '' };
             const endpoint_cid = parseId(key).endpoint_cid;
             const svc = (d.services || []).find(s => s.endpoint_cid === endpoint_cid);
-            if (svc) return resolveLabel(
-                { baseLabel: serviceLabel(svc), location_id: svc.location_id ?? d.location_id ?? null, key: svc.endpoint_cid },
-                svcEntries, locations, opts,
-            );
+            if (svc) return resolveLabel(serviceIdentity(svc, d), svcEntries, locations, opts);
             return resolveLabel(
                 { baseLabel: deviceLabel(d), location_id: d.location_id ?? null, key: d.device_cid },
                 devEntries, locations, opts,
@@ -111,10 +124,7 @@ export function LabelProvider({ devices = [], locations = [], children }) {
             },
             service(s, parent, opts) {
                 if (!s) return EMPTY;
-                return resolveLabel(
-                    { baseLabel: serviceLabel(s), location_id: s.location_id ?? parent?.location_id ?? null, key: s.endpoint_cid },
-                    svcEntries, locations, opts,
-                );
+                return resolveLabel(serviceIdentity(s, parent), svcEntries, locations, opts);
             },
             fromCid,
 

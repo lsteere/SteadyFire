@@ -412,21 +412,32 @@ export class Device {
      * the only one this returns. Same rule Disableable already applies to its
      * inventory rows.
      *
-     * @returns {Promise<{service_name: ?string, device_name: ?string, location: ?string}>}
+     * ★ A KIT MEMBER IS NAMED THROUGH ITS KIT — the kit's name, its label in
+     * the kit, and the kit's location (its own, else the member device's) — so
+     * an alert about the crawl-space humidity reads the way its card does.
+     *
+     * @returns {Promise<{service_name: ?string, device_name: ?string, location: ?string,
+     *                    kit_name: ?string, kit_label: ?string}>}
      */
     async identityForEndpoint(endpoint_cid) {
         const row = await this.App.Database.get(
-            `SELECT ds.name AS service_name, d.name AS device_name, l.name AS location
+            `SELECT ds.name AS service_name, d.name AS device_name, l.name AS location,
+                    k.name AS kit_name, km.label AS kit_label, kl.name AS kit_location
                FROM device_service ds
-               JOIN device d        ON d.device_cid  = ds.device_cid
-               LEFT JOIN location l ON l.location_id = d.location_id
+               JOIN device d          ON d.device_cid   = ds.device_cid
+               LEFT JOIN location l   ON l.location_id  = d.location_id
+               LEFT JOIN kit_member km ON km.endpoint_cid = ds.endpoint_cid
+               LEFT JOIN kit k        ON k.kit_cid      = km.kit_cid
+               LEFT JOIN location kl  ON kl.location_id = k.location_id
               WHERE ds.endpoint_cid = ? LIMIT 1`,
             [endpoint_cid]
         );
         return {
             service_name: customName(row?.service_name),
             device_name:  customName(row?.device_name),
-            location:     row?.location ?? null,
+            location:     (row?.kit_name ? row?.kit_location : null) ?? row?.location ?? null,
+            kit_name:     row?.kit_name ?? null,
+            kit_label:    row?.kit_label ?? null,
         };
     }
 
@@ -987,6 +998,10 @@ export class Device {
             // up testing a boolean against 0 and silently reading every disabled
             // service as enabled.
             enabled:                 enabledFlag(s.enabled),
+            // The kit this service is absorbed into, or null. Its card shows
+            // through the kit's; its settings stay here, on its own page.
+            kit_cid:                 this.App.Kit?.kitOf(s.endpoint_cid)?.kit_cid ?? null,
+            kit_name:                this.App.Kit?.kitOf(s.endpoint_cid)?.name ?? null,
         };
 
         // Endpoint not yet in the in-memory index (mid-sync / removed) — return
@@ -1006,7 +1021,7 @@ export class Device {
                 // Present anyway: the field's absence and its null must not be
                 // two different things to a client.
                 service_image_default: null,
-                calc_readings:      this.App.Calc?.forService(s.endpoint_cid) ?? [],
+                calc_readings:      this.App.Calc?.forHost(s.endpoint_cid) ?? [],
                 ...override,
             };
         }
@@ -1050,9 +1065,9 @@ export class Device {
             // one; `service_image_default` below is the type's image, or null.
             icon_name:              dict_type_name,
             primary_attrs:          this.buildPrimaryAttrs(ep, attrDict),
-            // Calculated readings whose tag this card wears — the ones whose
-            // display input (the temperature, for dew point) is on this service.
-            calc_readings:          this.App.Calc?.forService(ep.endpoint_cid) ?? [],
+            // The calculated readings this service hosts (a reading on two
+            // services lives on a kit instead — Calc.js).
+            calc_readings:          this.App.Calc?.forHost(ep.endpoint_cid) ?? [],
             has_watch_attrs,
             has_commands,
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
@@ -1245,10 +1260,6 @@ export class Device {
             mesh_signal_cid:      is_thread && this.App.TelemetryLog?.hasReported(this.App.DeviceService.meshSignalCid(dev.node_cid))
                                   ? this.App.DeviceService.meshSignalCid(dev.node_cid) : null,
             battery:              node ? this.App.DeviceService.getBatteryLevel(dev.node_cid, protocol) : null,
-            // Calculated readings this device's page lists. A reading's TAG rides
-            // on a service instead (services[].calc_readings); this is the list
-            // its record is managed from.
-            calc_readings:        this.App.Calc?.forHost(dev.device_cid) ?? [],
             services,
         };
     }
@@ -1356,23 +1367,19 @@ export class Device {
     }
 
     /**
-     * Build a device-shaped POJO for a container — a Group or a Kit.
+     * Build a device-shaped POJO for a GROUP.
      *
-     * A container's members live on real devices elsewhere. We surface the
-     * container to the client as a synthetic "device" whose services ARE those
-     * members, so the existing multi-service device card and detail page render
-     * it with no container-specific layout. Member services are pulled straight
-     * from the already-assembled `devices` list (getAll output), so live values,
-     * icons and last_changed flow through with zero re-query.
+     * A group's members live on real devices elsewhere. We surface the group to
+     * the client as a synthetic "device" whose services ARE those members, so
+     * the existing multi-service device card and detail page render it with no
+     * group-specific layout. Member services are pulled straight from the
+     * already-assembled `devices` list (getAll output), so live values, icons
+     * and last_changed flow through with zero re-query.
      *
-     * ★★ ONE BUILDER, BECAUSE THE PROJECTION IS THE POINT. buildGroupDevice and
-     * buildKitDevice were ~85% the same code: the same endpoint index, the same
-     * eight per-member chrome fields, the same ten-field container POJO, the
-     * same "never skip a broken member in silence" rule and the same comment
-     * explaining it. What a Group and a Kit MEAN differs sharply — homogeneous
-     * and targetable versus heterogeneous and display-only — but what they LOOK
-     * LIKE to the client is deliberately identical, and a device POJO has one
-     * shape here by decision. Two builders could only ever diverge from that.
+     * ★ Kits used to share this builder, when a kit was a card of its members'
+     * cards. A kit is ONE service now (buildKitDevice) — the two stopped
+     * looking alike, which was the whole reason for one builder. `kind` stays a
+     * parameter so the POJO's flag and the log line keep saying what they are.
      *
      * @param {object}   Container   - { name, members: [member_cid] } plus its own cid
      * @param {object[]} devices     - assembled device list from getAll()
@@ -1384,13 +1391,7 @@ export class Device {
      * @returns {object} device-shaped POJO
      */
     _buildContainerDevice(Container, devices, { device_cid, kind, endpointOf, annotate }) {
-        // endpoint_cid → { svc, dev } from the live device list.
-        const byEndpoint = new Map();
-        for (const dev of devices) {
-            for (const svc of (dev.services || [])) {
-                if (svc.endpoint_cid) byEndpoint.set(svc.endpoint_cid, { svc, dev });
-            }
-        }
+        const byEndpoint = _servicesByEndpoint(devices);
 
         const services = [];
 
@@ -1488,20 +1489,148 @@ export class Device {
     }
 
     /**
-     * A Kit as a device. Members are ENDPOINTS (whole service leaves) rather
-     * than clusters, and a Kit is a "dumb" co-location: no shared cluster type
-     * and no collective control, so there is nothing to annotate a member with.
+     * A Kit as a device: ONE synthesized service surfacing every member's
+     * readings, events and controls as if they were one service
+     * (design/Ranges_Design.md §5.5).
      *
-     * @param {object}   kit     - { kit_cid, name, members: [endpoint_cid] }
+     * ★★ REFERENCES, NOT COPIES OF MEANING. Each member attribute keeps its own
+     * cluster_cid, so a control on the kit commands the member, a Range on it is
+     * the member's Range, and the live patches that key on cluster_cid reach the
+     * kit's copy like any other. Each is marked with the member it came from
+     * (`member_endpoint_cid`) and that member's kit label, NULL = its own name.
+     *
+     * What is the kit's own: its name, location (NULL = the first member's),
+     * headline (NULL = the first member's), the type it looks like (NULL = the
+     * headline member's), and its calculated readings — beside which the
+     * members' own calculated readings are shown, since their cards are
+     * absorbed into this one.
+     *
+     * A power button only when exactly ONE member can be switched: with two,
+     * the card cannot know which was meant, and the page shows each member's
+     * controls under its label instead.
+     *
+     * @param {object}   Kit_    - App.Kit item
      * @param {object[]} devices - assembled device list from getAll()
-     * @returns {object} device-shaped POJO with is_kit: true
+     * @returns {object} device-shaped POJO with is_kit: true and one service
      */
-    buildKitDevice(kit, devices) {
-        return this._buildContainerDevice(kit, devices, {
-            device_cid: kit.kit_cid,
-            kind:       'kit',
-            endpointOf: (endpoint_cid) => endpoint_cid,
-        });
+    buildKitDevice(Kit_, devices) {
+        const byEndpoint = _servicesByEndpoint(devices);
+
+        const parts = [];
+        for (const endpoint_cid of (Kit_.members || [])) {
+            const found = byEndpoint.get(endpoint_cid);
+            if (!found) {
+                // Never in silence — see _buildContainerDevice.
+                log(this.App, 'WARN', 'Device',
+                    `Kit "${Kit_.name}" has an unresolvable member — ${endpoint_cid}`);
+                continue;
+            }
+            parts.push({ ...found, label: Kit_.labels?.[endpoint_cid] ?? null });
+        }
+        const first = parts[0] ?? null;
+
+        // The headline: the one chosen, else the first member's own (its
+        // is_primary flag survives; every other member's is cleared).
+        const headline_cid = Kit_.headline_cid ?? null;
+
+        // The type it looks like: chosen, else the headline member's.
+        const headline_part = (headline_cid
+            && parts.find(p => headline_cid.startsWith(p.svc.endpoint_cid + '.'))) || first;
+        const look_protocol = Kit_.look_like_protocol ?? headline_part?.dev.protocol ?? null;
+        const look_type_id  = Kit_.look_like_type_id  ?? headline_part?.svc.endpoint_type_id ?? null;
+        const Type_ = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[look_protocol]?.[look_type_id] ?? null;
+
+        // ★ THE MEMBER IT LOOKS LIKE GOES FIRST. A type's artwork control reads
+        // its reading by name (a thermometer takes the first MeasuredValue), so
+        // a humidity member listed ahead of the temperature one would put the
+        // humidity in the thermometer. The headline is a flag, not a position,
+        // so the order costs it nothing.
+        const look_part = parts.find(p => p.dev.protocol === look_protocol
+            && p.svc.endpoint_type_id === look_type_id) ?? headline_part;
+        const ordered = look_part ? [look_part, ...parts.filter(p => p !== look_part)] : parts;
+
+        const primary_attrs = ordered.flatMap(({ svc, label }) =>
+            (svc.primary_attrs || []).map(a => ({
+                ...a,
+                is_primary: headline_cid
+                    ? `${a.cluster_cid}.${a.attribute_id}` === headline_cid
+                    : svc === first.svc && !!a.is_primary,
+                member_endpoint_cid: svc.endpoint_cid,
+                member_label:        label,
+            })));
+
+        const switchable = parts.filter(p => p.svc.on_off_cluster_cid);
+
+        const service = {
+            endpoint_cid:           Kit_.kit_cid,
+            endpoint_id:            null,
+            endpoint_type_id:       look_type_id,
+            endpoint_type_name:     Type_?.name ?? null,
+            endpoint_type_category: headline_part?.svc.endpoint_type_category ?? null,
+            name:                   Kit_.name,
+            provided_name:          null,
+            available:              parts.some(p => p.svc.available !== false),
+            icon_name:              Type_?.name ?? null,
+            primary_attrs,
+            calc_readings:          [
+                ...(this.App.Calc?.forHost(Kit_.kit_cid) ?? []),
+                ...parts.flatMap(p => p.svc.calc_readings || []),
+            ],
+            has_watch_attrs:        parts.some(p => p.svc.has_watch_attrs),
+            has_commands:           parts.some(p => p.svc.has_commands),
+            on_off_cluster_cid:     switchable.length === 1 ? switchable[0].svc.on_off_cluster_cid : null,
+            service_image:          null,
+            service_image_default:  Type_?.service_image ?? null,
+            image_states:           this.App.Dictionaries?.imageStatesOf(look_protocol, look_type_id) ?? [],
+            headline_caption:       Type_?.headline_caption ?? 'auto',
+            headline_cid,
+            look_like:              look_protocol && look_type_id != null
+                                    ? { protocol: look_protocol, type_id: look_type_id,
+                                        chosen: Kit_.look_like_type_id != null }
+                                    : null,
+            // Settings belong to each member's own service page (behind its
+            // device page), never to the kit.
+            is_overridable:          false,
+            is_annunciator:          false,
+            user_override_seconds:   null,
+            override_engages_hold:   false,
+            override_indicator_cid:  null,
+            override_indicator_type: 'cluster',
+            has_interlock:           parts.some(p => p.svc.has_interlock),
+            level_curve_cid:         null,
+            level_curve_name:        null,
+            state_verification:      false,
+            enabled:                 1,
+            kit_cid:                 null,
+        };
+
+        return {
+            device_cid:           Kit_.kit_cid,
+            name:                 Kit_.name,
+            is_kit:               true,
+            node_cid:             null,
+            bridge_cid:           null,
+            primary_endpoint_cid: Kit_.kit_cid,
+            protocol:             null,
+            location_id:          Kit_.location_id ?? first?.dev.location_id ?? null,
+            // The kit's OWN choice, NULL while it follows its first member — the
+            // editor needs to tell the two apart, which location_id cannot.
+            kit_location_id:      Kit_.location_id ?? null,
+            // Online while any member answers; the card says how many do not.
+            status:               containerStatus(parts.map(p => ({ status: p.dev.status }))),
+            offline_members:      parts.filter(p => p.dev.status !== 1).length,
+            importance:           inheritResponse(parts.map(p => p.dev.importance ?? 'notify')),
+            enabled:              1,
+            // Who is in it, in order — references only. A member's live state is
+            // read from its own device in the list, never from a copy here.
+            members:              parts.map(p => ({
+                endpoint_cid: p.svc.endpoint_cid,
+                device_cid:   p.dev.device_cid,
+                node_cid:     p.dev.node_cid,
+                label:        p.label,
+            })),
+            services:             [service],
+        };
     }
 
 
@@ -1593,4 +1722,18 @@ export class Device {
             attr.last_changed = byAttr.get(`${attr.cluster_cid}.${attr.attribute_id}`) ?? null;
         }
     }
+}
+
+// endpoint_cid → { svc, dev } over the assembled device list — what a group or a
+// kit resolves its members against. Real devices only: a container's services
+// are not members of anything.
+function _servicesByEndpoint(devices) {
+    const byEndpoint = new Map();
+    for (const dev of devices || []) {
+        if (dev.is_group || dev.is_kit) continue;
+        for (const svc of (dev.services || [])) {
+            if (svc.endpoint_cid) byEndpoint.set(svc.endpoint_cid, { svc, dev });
+        }
+    }
+    return byEndpoint;
 }

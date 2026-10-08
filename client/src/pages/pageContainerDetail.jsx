@@ -9,11 +9,16 @@
 // real device's do; this page is their home. Reached by tapping a group/kit
 // header, or on creation (auto-opens the member picker).
 //
-// Group and Kit are both member-containers (member list + add/remove/reorder).
-// They differ in member identity (group = cluster_cid, kit = endpoint_cid) and
-// in that a group is an operational subject (fan-out command target, so it has
-// Behaviors) while a kit is a "dumb" bundle. Real devices are handled entirely
-// by the device page (pageDeviceDetail).
+// Group and Kit share the member editor (member list + add/remove/reorder,
+// buffered, written on Save). They differ in member identity (group =
+// cluster_cid, kit = endpoint_cid) and in what they ARE:
+//   • a GROUP fans one command out to like services — it has Behaviors, and
+//     its members ride in `device.services` as copies;
+//   • a KIT is ONE virtual service (design/Ranges_Design.md §5.5) — its single
+//     service is the kit itself, its members are REFERENCES in
+//     `device.members`, resolved live against the device list, and it has its
+//     own settings (kitSections.jsx) and calculated readings.
+// Real devices are handled entirely by the device page (pageDeviceDetail).
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -25,7 +30,7 @@ import { useLabel } from '../context/LabelContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { useSubscribeClusterState } from '../context/ClusterStateContext.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel } from '../utils/attributes.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel, calcChartAttrs } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { isContainer, memberCidOf } from '../utils/helpers.js';
@@ -37,6 +42,10 @@ import SwipeRow from '../parts/swipeRow.jsx';
 import BehaviorsSection from '../parts/behaviorsSection.jsx';
 import { TelemetrySection } from '../parts/telemetryChart.jsx';
 import EventLogSection from '../parts/eventLogSection.jsx';
+import CollapseCard from '../parts/collapseCard.jsx';
+import CalcReadingsSection from '../parts/calcReadingsSection.jsx';
+import { KitSummary, KitSettingsCard } from '../parts/kitSections.jsx';
+import { useUser } from '../context/UserContext.js';
 import { AddIcon, DragIcon, SaveIcon, FavoriteButton, serviceImageKey } from '../utils/Icons.jsx';
 import { ServiceOptionIcon, DeviceKindIcon } from '../parts/deviceComponents.jsx';
 
@@ -49,6 +58,7 @@ export default function ContainerDetailPage({
     const { t } = useT();
     const { service: labelService } = useLabel();
     const { forDevice } = useSeverity();
+    const { settings } = useUser();
 
     const [device,  setDevice]  = useState(null);
     const [loading, setLoading] = useState(false);
@@ -72,6 +82,7 @@ export default function ContainerDetailPage({
     const [saving,      setSaving]      = useState(false);
     const origMembersRef = useRef([]);    // member ids at load (order-significant)
     const origNameRef    = useRef('');    // label at load
+    const origKitRef     = useRef('');    // kit settings + member labels at load (JSON)
     const deviceRef      = useRef(null);  // latest device for guard closures
     const keptRef        = useRef(false); // deferred-new container saved at least once
     // Holds the navigation continuation (`proceed`) while the discard modal is
@@ -79,6 +90,16 @@ export default function ContainerDetailPage({
     // popping back once.
 
     const isKit = device?.is_kit === true;
+    // Where this container keeps its members: a kit's are references in
+    // `members`, a group's are the service copies in `services`.
+    const listKey = isKit ? 'members' : 'services';
+
+    // A kit's own settings, buffered like the rest (kitSections.jsx).
+    const [kitEdit, setKitEdit] = useState({ location_id: null, look_like: null, headline_cid: null });
+    const kitSnapshot = (dev, edit) => JSON.stringify({
+        edit,
+        labels: (dev?.members || []).map(m => [m.endpoint_cid, m.label ?? null]),
+    });
 
     // ---- Load -------------------------------------------------------------
     useEffect(() => {
@@ -90,11 +111,15 @@ export default function ContainerDetailPage({
         // part of creation. Nothing is written until Save (no placeholder flash).
         if (newGroup && !device_cid) {
             const kit = newKind === 'kit';
-            setDevice({
+            const fresh = {
                 device_cid: null, name: '', is_group: !kit, is_kit: kit,
-                services: [], status: containerStatus([]), node_cid: null, bridge_cid: null,
+                services: [], members: [], status: containerStatus([]), node_cid: null, bridge_cid: null,
                 location_id: null, protocol: null, cluster_system_name: null,
-            });
+            };
+            const edit = { location_id: null, look_like: null, headline_cid: null };
+            setDevice(fresh);
+            setKitEdit(edit);
+            origKitRef.current     = kitSnapshot(fresh, edit);
             origMembersRef.current = [];
             origNameRef.current    = '';
             keptRef.current        = false;
@@ -113,9 +138,21 @@ export default function ContainerDetailPage({
                 // Baseline for dirty-tracking + the save diff (raw name, not the
                 // display label whose empty-name fallback would read as a change).
                 const kit = res.device?.is_kit === true;
-                origMembersRef.current = (res.device?.services || [])
-                    .map(s => kit ? s.endpoint_cid : s.member_cluster_cid).filter(Boolean);
+                origMembersRef.current = kit
+                    ? (res.device?.members || []).map(m => m.endpoint_cid)
+                    : (res.device?.services || []).map(s => s.member_cluster_cid).filter(Boolean);
                 origNameRef.current = res.device?.name ?? '';
+                if (kit) {
+                    const svc  = res.device.services?.[0];
+                    const edit = {
+                        location_id:  res.device.kit_location_id ?? null,
+                        look_like:    svc?.look_like?.chosen
+                                      ? { protocol: svc.look_like.protocol, type_id: svc.look_like.type_id } : null,
+                        headline_cid: svc?.headline_cid ?? null,
+                    };
+                    setKitEdit(edit);
+                    origKitRef.current = kitSnapshot(res.device, edit);
+                }
             })
             .catch(e => setError(e.message))
             .finally(() => setLoading(false));
@@ -136,13 +173,14 @@ export default function ContainerDetailPage({
     // Dirty = member set/order differs from the load snapshot, or the name was
     // edited. Computed in render (drives the header Save icon) and mirrored
     // into refs every render so the nav-guard closure always sees current state.
-    const curMemberIds = (device?.services || [])
+    const curMemberIds = (device?.[listKey] || [])
         .map(s => memberCidOf(device, s))
         .filter(Boolean);
     const isDirty = !!device && (
         curMemberIds.length !== origMembersRef.current.length
         || curMemberIds.some((id, i) => id !== origMembersRef.current[i])
         || (device.name ?? '') !== origNameRef.current
+        || (isKit && kitSnapshot(device, kitEdit) !== origKitRef.current)
     );
     useEffect(() => {
         deviceRef.current = device;
@@ -177,7 +215,37 @@ export default function ContainerDetailPage({
 
     const online = device?.status === 1;
 
-    const services = (device?.services || [])
+    // A kit member, resolved LIVE from the device list: its service and the
+    // device it sits on. A kit holds references, never copies.
+    function resolveMember(endpoint_cid) {
+        for (const d of (devices || [])) {
+            if (isContainer(d)) continue;
+            const svc = (d.services || []).find(s => s.endpoint_cid === endpoint_cid);
+            if (svc) return { svc, dev: d };
+        }
+        return null;
+    }
+    // The saved kit, from the App's live list (BAND_CHANGED and CALC_CHANGED
+    // patch it; this page's copy hears neither).
+    const liveKit = isKit ? (devices || []).find(d => d.device_cid === device?.device_cid) ?? null : null;
+
+    // One row per member: a group's are its service copies; a kit's are its
+    // references, each dressed with its live service and the device's chrome
+    // (the same fields the server gives a group member).
+    const services = (isKit
+        ? (device?.members || []).map(m => {
+            const found = resolveMember(m.endpoint_cid);
+            if (!found) return null;
+            const { svc, dev } = found;
+            return {
+                ...svc, kit_label: m.label ?? null,
+                location_id: dev.location_id ?? null, status: dev.status, protocol: dev.protocol ?? null,
+                is_thread: dev.is_thread ?? null, repeater_role: dev.repeater_role ?? null,
+                battery: dev.battery ?? null, wifi_rssi: dev.wifi_rssi ?? null, mesh_rssi: dev.mesh_rssi ?? null,
+                offline_since: dev.offline_since ?? null, importance: dev.importance,
+            };
+        }).filter(Boolean)
+        : (device?.services || []))
         .filter(svc => svc.endpoint_type_name)
         .map(svc => ({
             svc,
@@ -187,15 +255,20 @@ export default function ContainerDetailPage({
         }));
 
     // Read-only observability sections. Sensor history aggregates telemetry
-    // across all member endpoints; the event log tabs per member.
-    const telemetryAttrs = (device?.services || []).flatMap(s =>
-        (s.primary_attrs || [])
-            .filter(a => a.is_telemetry && a.cluster_cid && a.attribute_id != null)
-            .map(a => ({
-                target_cid: `${a.cluster_cid}.${a.attribute_id}`,
-                label:      telemetryChartLabel(a, t('detail.sensor_fallback')),
-                type:       a.type ?? null,
-            })));
+    // across all member endpoints (a kit's: its one service, labelled by member,
+    // plus its calculated readings); the event log tabs per member.
+    const kitReadings = liveKit?.services?.[0]?.calc_readings ?? [];
+    const telemetryAttrs = [
+        ...(isKit ? (liveKit?.services || []) : (device?.services || [])).flatMap(s =>
+            (s.primary_attrs || [])
+                .filter(a => a.is_telemetry && a.cluster_cid && a.attribute_id != null)
+                .map(a => ({
+                    target_cid: `${a.cluster_cid}.${a.attribute_id}`,
+                    label:      a.member_label ?? telemetryChartLabel(a, t('detail.sensor_fallback')),
+                    type:       a.type ?? null,
+                }))),
+        ...calcChartAttrs(kitReadings, t, settings),
+    ];
 
     // ---- Rename -----------------------------------------------------------
     // Buffered: the new name is held on the local device and only written on Save.
@@ -209,23 +282,25 @@ export default function ContainerDetailPage({
     // ---- Members ----------------------------------------------------------
     // Member identity differs by container kind: a group member is a cluster_cid,
     // a kit member is the whole endpoint (endpoint_cid).
-    const memberIdOf = (svc) => isKit ? svc.endpoint_cid : svc.member_cluster_cid;
+    const memberIdOf = (row) => memberCidOf(device, row);
 
     async function openMemberPicker(dev = device) {
         setPendingMembers([]);
         setMemberSheet(true);
         setMemberError('');
         if (isKit || dev?.is_kit) {
-            // Kit candidates = every real-device service not already a member.
-            // Heterogeneous, so no cluster-type filter. Built client-side from the
+            // Kit candidates = every real-device service not already a member
+            // and not already in ANOTHER kit (one kit per service). Any
+            // combination, so no cluster-type filter. Built client-side from the
             // already-loaded device list (no server round-trip needed).
-            const existing = new Set((dev?.services || []).map(s => s.endpoint_cid));
+            const existing = new Set((dev?.members || []).map(m => m.endpoint_cid));
             const cands = [];
             for (const d of (devices || [])) {
                 if (isContainer(d)) continue;
                 for (const s of (d.services || [])) {
                     if (!s.endpoint_type_name || s.icon_name === 'Aggregator') continue;
                     if (existing.has(s.endpoint_cid)) continue;
+                    if (s.kit_cid && s.kit_cid !== dev?.device_cid) continue;
                     cands.push({ endpoint_cid: s.endpoint_cid, service_name: serviceLabel(s), device_name: deviceLabel(d) });
                 }
             }
@@ -256,6 +331,8 @@ export default function ContainerDetailPage({
     function buildMember(member_id) {
         const c = candidates.find(x => (isKit ? x.endpoint_cid : x.cluster_cid) === member_id);
         if (!c) return null;
+        // A kit member is a reference; the row resolves it live.
+        if (isKit) return { endpoint_cid: c.endpoint_cid, label: null };
         const parent = (devices || []).find(d => (d.services || []).some(s => s.endpoint_cid === c.endpoint_cid));
         const base   = parent?.services.find(s => s.endpoint_cid === c.endpoint_cid);
         if (!base) return null;
@@ -277,8 +354,9 @@ export default function ContainerDetailPage({
     // empty one is not offline — containerStatus() in shared/Utils.js is that
     // rule, and the server builds the saved projection with the same call. Keeps
     // the page + hero from reading offline while members are buffered.
-    const withStatus = (dev, services) =>
-        ({ ...dev, services, status: containerStatus(services) });
+    const withStatus = (dev, rows) => isKit
+        ? { ...dev, members: rows }
+        : { ...dev, services: rows, status: containerStatus(rows) };
 
     function togglePendingMember(member_id) {
         setPendingMembers(prev => prev.includes(member_id) ? prev.filter(c => c !== member_id) : [...prev, member_id]);
@@ -294,14 +372,19 @@ export default function ContainerDetailPage({
         setMemberError(members.length === ids.length ? '' : t('detail.add_members_failed'));
         setDevice(prev => {
             if (!prev) return prev;
-            const existing = new Set((prev.services || []).map(memberIdOf));
+            const existing = new Set((prev[listKey] || []).map(memberIdOf));
             const fresh    = members.filter(m => !existing.has(memberIdOf(m)));
-            return withStatus(prev, [...(prev.services || []), ...fresh]);
+            return withStatus(prev, [...(prev[listKey] || []), ...fresh]);
         });
     }
     // Buffered remove — drop the member locally; persisted on Save.
     function handleRemoveMember(member_id) {
-        setDevice(prev => prev && withStatus(prev, (prev.services || []).filter(s => memberIdOf(s) !== member_id)));
+        setDevice(prev => prev && withStatus(prev, (prev[listKey] || []).filter(s => memberIdOf(s) !== member_id)));
+    }
+    // Buffered label — a kit member's name inside the kit; persisted on Save.
+    function setMemberLabel(endpoint_cid, label) {
+        setDevice(prev => prev && { ...prev,
+            members: (prev.members || []).map(m => m.endpoint_cid === endpoint_cid ? { ...m, label } : m) });
     }
 
     // Silently delete a container that was created this cycle (discard / clean
@@ -321,7 +404,7 @@ export default function ContainerDetailPage({
     async function flush() {
         let dcid      = device.device_cid;
         const name    = (device.name ?? '').trim();
-        const curIds  = (device.services || []).map(memberIdOf).filter(Boolean);
+        const curIds  = (device[listKey] || []).map(memberIdOf).filter(Boolean);
         const origIds = origMembersRef.current;
 
         if (!dcid) {
@@ -354,9 +437,24 @@ export default function ContainerDetailPage({
             else       await send(COMMANDS.GROUP_REORDER_MEMBERS, { cluster_group_cid: dcid, member_order: curIds });
         }
         // Rename only an EXISTING container — a new one was created with its name.
-        if (device.device_cid && name && name !== origNameRef.current) {
-            if (isKit) await send(COMMANDS.KIT_UPDATE,   { kit_cid: dcid, name });
-            else       await send(COMMANDS.GROUP_UPDATE, { cluster_group_cid: dcid, name });
+        const renamed = device.device_cid && name && name !== origNameRef.current;
+        if (isKit) {
+            // The kit's own settings and its members' labels, in one write.
+            const labels = {};
+            const before = new Map(JSON.parse(origKitRef.current || '{}').labels ?? []);
+            for (const m of (device.members || [])) {
+                if ((m.label ?? null) !== (before.get(m.endpoint_cid) ?? null)) labels[m.endpoint_cid] = m.label ?? null;
+            }
+            const changed = kitSnapshot(device, kitEdit) !== origKitRef.current;
+            if (renamed || changed) {
+                await send(COMMANDS.KIT_UPDATE, {
+                    kit_cid: dcid,
+                    ...(renamed ? { name } : {}),
+                    ...(changed ? { ...kitEdit, labels } : {}),
+                });
+            }
+        } else if (renamed) {
+            await send(COMMANDS.GROUP_UPDATE, { cluster_group_cid: dcid, name });
         }
     }
 
@@ -371,6 +469,7 @@ export default function ContainerDetailPage({
             origMembersRef.current = curMemberIds;
             const name = (device.name ?? '').trim();
             if (name) origNameRef.current = name;
+            if (isKit) origKitRef.current = kitSnapshot(device, kitEdit);
             keptRef.current = true;
         } catch (e) {
             setMemberError(e.message || t('detail.add_members_failed'));
@@ -380,16 +479,16 @@ export default function ContainerDetailPage({
     }
 
 
-    // Drag-to-reorder members — buffered: reorder device.services locally; the
+    // Drag-to-reorder members — buffered: reorder the member list locally; the
     // final order is persisted on Save.
     function reorderMembers(from, to) {
         setDevice(prev => {
             if (!prev) return prev;
-            const svcs = [...(prev.services || [])];
-            if (from < 0 || to < 0 || from >= svcs.length || to >= svcs.length) return prev;
-            const [moved] = svcs.splice(from, 1);
-            svcs.splice(to, 0, moved);
-            return { ...prev, services: svcs };
+            const rows = [...(prev[listKey] || [])];
+            if (from < 0 || to < 0 || from >= rows.length || to >= rows.length) return prev;
+            const [moved] = rows.splice(from, 1);
+            rows.splice(to, 0, moved);
+            return { ...prev, [listKey]: rows };
         });
     }
     const memberDrag = useDragReorder('group-member-row', reorderMembers);
@@ -464,14 +563,24 @@ export default function ContainerDetailPage({
 
                 <main className="card-grid">
 
-                    {/* Member list — add/remove/reorder. */}
-                    <div className="card">
-                        <div className="drawer-item card-header--sticky" style={{ gap: 'var(--space-sm)' }}>
-                            <span className="font-lg dim">{t('detail.members')}</span>
-                            <button className="btn btn-icon btn-icon--small" onClick={() => openMemberPicker()} title={t('detail.add_member')}>
+                    {/* The kit as one service — its picture and its chips.
+                        The SAVED kit: a buffered edit shows here after Save. */}
+                    {isKit && liveKit && <KitSummary kit={liveKit} send={send} />}
+
+                    {/* Member list — add/remove/reorder. Collapsible, open by
+                        default; the count rides beside the title while closed. */}
+                    <CollapseCard
+                        title={t('detail.members')}
+                        summary={<span className="count-badge">{services.length}</span>}
+                        defaultExpanded={true}
+                        persistKey={isKit ? 'kit-members' : 'group-members'}
+                        headerRight={(
+                            <button className="btn btn-icon btn-icon--small ml-auto" title={t('detail.add_member')}
+                                    onClick={e => { e.stopPropagation(); openMemberPicker(); }}>
                                 <AddIcon />
                             </button>
-                        </div>
+                        )}
+                    >
                         {services.length === 0 && <p className="detail-empty py-sm px-0">—</p>}
                         {services.map(({ svc, primaryAttr, onOffAttr, levelAttr }, i) => {
                             const card = (
@@ -485,7 +594,9 @@ export default function ContainerDetailPage({
                                     send={send}
                                     onOpen={onOpenService ? () => onOpenService(svc) : null}
                                     standalone={{
-                                        label:        serviceLabel(svc),
+                                        // A kit member reads by its label in the
+                                        // kit, when it has one.
+                                        label:        svc.kit_label || serviceLabel(svc),
                                         locationName: locationPathFull(svc.location_id, locations) || null,
                                         protocol:     svc.protocol,
                                         isThread:     svc.is_thread,
@@ -526,12 +637,37 @@ export default function ContainerDetailPage({
                             </div>
                             );
                         })}
-                    </div>
+                    </CollapseCard>
+
+                    {/* A kit's own settings and its calculated readings. The
+                        readings read the SAVED members (the server checks inputs
+                        against them), so they wait for a saved kit. */}
+                    {isKit && (
+                        <KitSettingsCard
+                            kit={liveKit}
+                            members={device.members}
+                            resolve={resolveMember}
+                            locations={locations}
+                            value={kitEdit}
+                            onChange={patch => setKitEdit(prev => ({ ...prev, ...patch }))}
+                            onLabel={setMemberLabel}
+                        />
+                    )}
+                    {isKit && liveKit && (
+                        <CalcReadingsSection
+                            host_cid={liveKit.device_cid}
+                            device={{ ...liveKit, services: (liveKit.members || [])
+                                .map(m => resolveMember(m.endpoint_cid)?.svc).filter(Boolean) }}
+                            readings={kitReadings}
+                            send={send}
+                        />
+                    )}
 
                     {/* Behaviors are group-only — a group is an operational subject
-                        (fan-out command target); a kit is a "dumb" bundle and never
-                        acts as one. A group has no per-service page to delegate to,
-                        so its behaviors live here on the group's own page. */}
+                        (fan-out command target). A kit's members keep their own
+                        behaviors on their own pages, where watches on them live.
+                        A group has no per-service page to delegate to, so its
+                        behaviors live here on the group's own page. */}
                     {isGroup && (
                         <BehaviorsSection
                             device={device}
@@ -546,10 +682,13 @@ export default function ContainerDetailPage({
 
                     {/* Read-only observability — sensor history + event log. Both
                         self-gate (TelemetrySection hides when there are no telemetry
-                        members), so they don't make a kit an operational subject. */}
+                        members). A kit's events are its members' and its
+                        calculated readings' — it logs nothing of its own. */}
                     <TelemetrySection attrs={telemetryAttrs} send={send} />
                     <EventLogSection send={send} resetKey={device_cid ?? null}
-                        cids={(device?.services || []).map(s => s.endpoint_cid).filter(Boolean)} />
+                        cids={isKit
+                            ? [...(device?.members || []).map(m => m.endpoint_cid), ...kitReadings.map(c => c.calc_cid)]
+                            : (device?.services || []).map(s => s.endpoint_cid).filter(Boolean)} />
 
                     {memberError && <p className="status-error">{memberError}</p>}
                 </main>

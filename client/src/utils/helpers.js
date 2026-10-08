@@ -90,8 +90,8 @@ export function memberCidOf(container, svc) {
  * Does any group or kit in this list carry a service of the device a
  * DEVICE_UPDATED names?
  *
- * A container is a SERVER-BUILT projection: each member row is a COPY of the
- * real service plus its parent device's chrome — name, location, response,
+ * A container is a SERVER-BUILT projection: each member row (a kit: each
+ * member's readings) is a COPY of the real service plus its parent device's chrome — name, location, response,
  * badges — taken when device.getAll assembled the list, and the container's own
  * status and response are rolled up from those copies. Patching the real device
  * in place cannot reach any of it, and re-deriving it here would be a second
@@ -121,8 +121,10 @@ export function containerHoldsDevice(devices, data) {
 
     if (touched.size === 0) return false;
 
+    // A group's members are its services; a kit's are listed in `members` (its
+    // one service is the kit itself).
     return (devices || []).some(d =>
-        isContainer(d) && (d.services || []).some(s => touched.has(s.endpoint_cid)));
+        isContainer(d) && ((d.is_kit ? d.members : d.services) || []).some(s => touched.has(s.endpoint_cid)));
 }
 
 // Is anything about this device offline? A device card shows an Offline label

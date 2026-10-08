@@ -62,6 +62,37 @@ export class FavoriteService {
     }
 
     /**
+     * Move every user's favourite of one cid onto another, keeping its place
+     * in their order — a service absorbed into a kit takes its star with it,
+     * so nothing silently leaves anybody's Home. A user who already has the
+     * target just loses the old one.
+     *
+     * @param {string} from_cid
+     * @param {string} to_cid
+     * @returns {Promise<number>} how many favourites moved or merged
+     */
+    async transfer(from_cid, to_cid) {
+        const rows = await this.app.Database.all(
+            `SELECT user_id FROM user_favorites WHERE cid = ?`, [from_cid]);
+        await this.app.Database.transaction(async (tx) => {
+            for (const { user_id } of rows) {
+                const has = await tx.get(
+                    `SELECT 1 FROM user_favorites WHERE user_id = ? AND cid = ?`, [user_id, to_cid]);
+                if (has) {
+                    await tx.run(`DELETE FROM user_favorites WHERE user_id = ? AND cid = ?`, [user_id, from_cid]);
+                } else {
+                    await tx.run(`UPDATE user_favorites SET cid = ? WHERE user_id = ? AND cid = ?`,
+                                 [to_cid, user_id, from_cid]);
+                }
+            }
+        });
+        if (rows.length) {
+            log(this.app, 'INFO', 'FavoriteService', `${rows.length} favourite(s) moved: ${from_cid} → ${to_cid}`);
+        }
+        return rows.length;
+    }
+
+    /**
      * Remove a favorite. Silently succeeds if it does not exist.
      * @param {string} user_id
      * @param {string} cid

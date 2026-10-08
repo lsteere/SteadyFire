@@ -336,7 +336,10 @@ export function ReadingTags({ readings }) {
                 return (
                     <span key={readingCid(r)} className="reading-tag font-sm" data-level={level}
                           title={r.band?.name ?? undefined}>
-                        {named && `${readingLabel(r, t)} `}{value || t('calc.no_reading')}
+                        {/* A kit member's reading wears its label in the kit
+                            when it has one — two temperatures are told apart by
+                            what each is ("Pipe", "Air"). */}
+                        {named && `${r.member_label ?? readingLabel(r, t)} `}{value || t('calc.no_reading')}
                     </span>
                 );
             })}

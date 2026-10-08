@@ -99,16 +99,14 @@ export function applyClusterStateToDevices(devices, data, parsed) {
 }
 
 // Updates the device list when a calculated reading's value changes
-// (EVENTS.CALC_CHANGED). One reading rides in two places — the host device's
-// list and the card of the service its tag belongs to — so both are patched.
-// Devices that hold neither keep their identity.
+// (EVENTS.CALC_CHANGED). A reading rides on the service that hosts it.
+// Devices that hold none keep their identity.
 export function applyCalcValueToDevices(devices, { calc_cid, value }) {
     const patch = list => {
         if (!list?.some(c => c.calc_cid === calc_cid)) return list;
         return list.map(c => c.calc_cid === calc_cid ? { ...c, value } : c);
     };
     return devices.map(device => {
-        const calc_readings = patch(device.calc_readings);
         let servicesChanged = false;
         const services = (device.services || []).map(svc => {
             const next = patch(svc.calc_readings);
@@ -116,8 +114,7 @@ export function applyCalcValueToDevices(devices, { calc_cid, value }) {
             servicesChanged = true;
             return { ...svc, calc_readings: next };
         });
-        if (calc_readings === device.calc_readings && !servicesChanged) return device;
-        return { ...device, calc_readings, services: servicesChanged ? services : device.services };
+        return servicesChanged ? { ...device, services } : device;
     });
 }
 
@@ -141,7 +138,6 @@ export function applyBandToDevices(devices, data) {
         return list.map(c => c.calc_cid === value_cid ? { ...c, band } : c);
     };
     return devices.map(device => {
-        const calc_readings = patchCalcs(device.calc_readings);
         let servicesChanged = false;
         const services = (device.services || []).map(svc => {
             const primary_attrs = patchAttrs(svc.primary_attrs);
@@ -150,7 +146,6 @@ export function applyBandToDevices(devices, data) {
             servicesChanged = true;
             return { ...svc, primary_attrs, calc_readings: svc_calcs };
         });
-        if (calc_readings === device.calc_readings && !servicesChanged) return device;
-        return { ...device, calc_readings, services: servicesChanged ? services : device.services };
+        return servicesChanged ? { ...device, services } : device;
     });
 }

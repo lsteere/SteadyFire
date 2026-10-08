@@ -407,8 +407,8 @@ export const CID_REFERENCES = Object.freeze([
       used_by: false,     // owned — the membership row belongs to the group
       note: 'membership of a removed group' },
 
-    // ★ A kit is COMPOSITION, not usage: it co-locates dissimilar services on
-    //   one card and neither drives nor reads them, so it is not a behavior edge
+    // ★ A kit is COMPOSITION, not usage: it presents its members as one
+    //   service and decides nothing about them, so it is not a behavior edge
     //   and does not belong in either lens. It is still something a person needs
     //   to see, which is what the Kit Membership card on the device page is for
     //   — the same standing as group membership, one card down.
@@ -419,6 +419,14 @@ export const CID_REFERENCES = Object.freeze([
       used_by: { shown_by: 'Kit Membership card on the device page' },
       note: 'kit member whose service is gone' },
 
+    // The reading a kit's card shows first. A display choice: gone → the
+    // default (the first member's headline) takes over.
+    { table: 'kit', column: 'headline_cid', keys: ['kit_cid'],
+      policy: 'null_out', accepts: ['endpoint', 'calc'],
+      on_remap: 'clear',
+      used_by: { shown_by: 'the kit card — its headline' },
+      note: 'kit headline on a removed reading' },
+
     { table: 'kit_member', column: 'kit_cid',
       keys: ['kit_cid', 'endpoint_cid'],
       policy: 'delete',   accepts: ['kit'],
@@ -426,11 +434,14 @@ export const CID_REFERENCES = Object.freeze([
       note: 'membership of a removed kit' },
 
     // ---- calculated readings ----------------------------------------------
-    // A reading belongs to the device whose page lists it, and goes with it.
+    // A reading belongs to the service or kit that hosts it, and goes with it.
+    // ★ on_remap 'block': a reading hosted on the incoming service reads that
+    //   service's own inputs, which calc_input.source_cid already blocks on.
     { table: 'calc_reading', column: 'host_cid', keys: ['calc_cid'],
-      policy: 'delete',   accepts: ['device'],
+      policy: 'delete',   accepts: ['endpoint', 'kit'],
+      on_remap: 'block',
       used_by: false,     // structural: listed on its host's page
-      note: 'calculated reading on a removed device' },
+      note: 'calculated reading on a removed service or kit' },
 
     { table: 'calc_reading', column: 'calc_cid',
       policy: 'keep', used_by: false, note: 'identity of the calculated reading itself' },
@@ -1123,7 +1134,7 @@ async function _refreshMemory(App, summary) {
 
     try {
         if (summary.has('cluster_group_member')) await App.Group?.loadGroups();
-        if (summary.has('kit_member'))           await App.Kit?.loadKits();
+        if (summary.has('kit_member') || summary.has('kit')) await App.Kit?.loadKits();
         if (summary.has('calc_reading') || summary.has('calc_input')) await App.Calc?.reload();
         if (summary.has('range_attach') || summary.has('range_band'))  await App.Range?.reload();
 

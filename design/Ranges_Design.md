@@ -478,13 +478,20 @@ offers:
 | **Condensation margin** | a **surface** temperature + an air temperature + a humidity | surface temperature − dew point. **≤ 0 means water is forming on that surface now** |
 | **Swing** | any reading + a period (6 h / 24 h / 7 d) | highest − lowest over the period |
 
-Inputs are chosen from the **host's own readings** (decided 2026-10-07). They
-may span the host's services (the crawl-space sensor reports temperature and
-humidity on two), but never another device: a reading belongs to the device it
-is built on, and one that needs two devices (a pipe probe on one, the air
-sensor on another) belongs on a **stitched kit**, which is a host of its own
-(§5.5). The server refuses an input from anywhere else. A picker step with only
-one choice is not asked.
+Inputs are chosen from the **host's own services**. **The host is a SERVICE or
+a stitched kit, never a device** (revised 2026-10-07; phase 1 hosted on the
+device). A service's calc reads that service's own attributes; a kit's calc
+reads any of its members. One that needs two services, on the same device or
+on two (the YoLink crawl-space sensor reports temperature and humidity on two;
+a pipe probe and the air sensor sit on two devices), belongs on a **stitched
+kit** (§5.5). The server refuses an input from anywhere else. A picker step
+with only one choice is not asked.
+
+*Why not the device:* a device does not read, services do. Device-hosting let a
+calc span services, and then needed a rule (`display_role`) to pick which
+service wore it: a hidden, unnamed composition beside the explicit one that
+kits are. When the inputs a kind needs sit on two services, the picker offers
+to combine them into a kit instead.
 
 A calculated reading then behaves **exactly like a sent reading**: a tag, a
 chart, a Range, bands, events, watches. Its chart opens with history already
@@ -497,7 +504,7 @@ CREATE TABLE calc_reading (
     calc_cid         text PRIMARY KEY,       -- "Calc.<uuid>"
     name             text NOT NULL,          -- "Crawl space dew gap"
     kind             text NOT NULL,          -- 'dew_point' | 'dew_gap' | 'margin' | 'swing'
-    host_cid         text NOT NULL,          -- whose page shows it: a Device cid now, a Kit cid once stitched kits exist
+    host_cid         text NOT NULL,          -- whose page shows it: a service (endpoint) cid or a Kit cid (2e; phase 1 stored a Device cid)
     window_seconds   integer,                -- swing only
     created_at       text
 );
@@ -547,33 +554,85 @@ formula is not linear), and the chart says so for the backfilled span.
 
 As built (phase 1), the tag of a device-hosted reading rides on the card of its
 **display input**'s service, the temperature for dew point and gap
-(`CALC_KINDS.display_role`; both read in degrees, decided 2026-10-07), until stitched kits give it a card of its own. A
+(`CALC_KINDS.display_role`; both read in degrees, decided 2026-10-07), until stitched kits give it a card of its own.
+**2e deletes `display_role`**: a calc shows where its host shows. A
 reading whose input service is deleted is kept and reads as no reading; the
 Broken inventory names it (CidReferences: `calc_input.source_cid` is `keep`).
 
 ### 5.5 Stitched kits: the one engine, a second host
 
-Agreed 2026-10-06. Stitched kits (the device-systems project, not yet built)
-will present a kit as **one service whose attributes are its members'
-readings**, exactly as the air-quality sensor shows CO₂, PM2.5, temperature and
-humidity on one service. The kit's attributes are **references** to member
-attribute cids, never copies.
+Agreed 2026-10-06; definition and edges settled 2026-10-07. Built in **phase
+2e** (§12), the slice of the device-systems project that Ranges needs. Guarded
+composed commands (garage), composite identity (door + lock) and fan-in stay in
+that project.
 
-What that means here:
+**What a stitched kit is:** a user combines services, from the same device or
+from several, into **one virtual service** that surfaces their attributes,
+events and controls as if they were one service, exactly as the air-quality
+sensor shows CO₂, PM2.5, temperature and humidity on one. The kit's attributes
+are **references** to member cids, never copies.
 
-- **One calculation engine.** The device-systems design's "derived attribute"
-  is **this** calculated reading with `host_cid` = the kit. A kit type that
-  declares "dew point from its temperature and humidity" only causes that calc
-  to be created on the kit. It never gets an engine of its own.
-- **Ranges stay on the member's cid.** A humidity Range is the same whether the
-  reading is seen through the kit or on the sensor. Telemetry and history never
-  move.
-- **The kit's picture** comes from the device type it chooses to look like:
-  that type's artwork and its level → image map (§1.5), evaluated over the
-  worst level of every reading the kit shows, including its own calcs.
-- **Until kits exist**, a calc lives on a device and shows as a tag on that
-  device's card and page, with no picture. That is the crawl space's phase-1
-  state (§10).
+- **One kind of kit** (decided 2026-10-07). This REPLACES today's kit (one
+  card holding its members' cards, no integration) in place: same `kit` /
+  `kit_member` tables, extended (member label, look-like type, headline), and
+  existing kits become this kit with no user step. Two kinds would ask a
+  question only an engineer could answer. The UI word stays **Kit**. Groups
+  share `MemberContainer` and `_buildContainerDevice` with kits and must keep
+  working unchanged when the kit side moves to the one-service projection.
+- **Any combination of services** (decided). Almost everything a kit does
+  comes from its members: readings, events, controls, Ranges, and calcs, which
+  are offered whenever the inputs exist (dew point is a CALC KIND, never a kit
+  type). A **kit type** is optional, added on top of a kit, and only for intent
+  the members cannot show: garage's guarded Open/Close over a blind toggle,
+  door + lock's three pictures. Types are the device-systems project, after
+  Ranges; 2e builds kits without types.
+- **Duplicate controls** (two On/Off members) show as two toggles, labelled by
+  the same rule as duplicate readings; the kit never guesses which member.
+- **Headline:** the first member's headline by default, changeable in the kit
+  editor.
+- **Only what it creates is the kit's own:** its name, location, picture
+  choice and its calcs. Every attribute and event stays owned by its member:
+  telemetry, `event_log` rows and Ranges stay on the member's cid and never
+  move. A humidity Range is the same whether seen through the kit or not.
+- **Controls union** (decided): a member's commands appear on the kit by the
+  same capability rule that picks any service's controls.
+- **It is a service everywhere a service is:** card, page, chips, charts,
+  watch sources, routine Ifs and targets, favourites. The `is_kit` bar in the
+  pickers goes.
+- **References store the MEMBER's cid** (decided, option A). A watch, If,
+  action or Range on "Crawl space → Humidity" stores the member attribute cid;
+  `cidName` displays it through the kit. Engines are untouched, and removing a
+  member or the kit breaks nothing. ⚠ A swapped member is NOT followed: a
+  kit-level cid that re-points on swap would be Replace (removed, migration
+  2085) through a side door. If ever wanted, decided as its own question.
+- **One kit per service**, refused on save. Groups stay the tool for "the same
+  service in many collections" (fan-out commands, unchanged by kits).
+- **Absorbed members** (decided, option a): members leave the Devices list,
+  Home and the watch/routine pickers; the kit stands in. A member's service
+  page survives behind its **device page only**, marked "Part of *kit* ▸",
+  keeping its settings (override, verification). A favourited member becomes
+  a favourite of the kit. The kit's location defaults to the first member's.
+  Deleting a kit returns its members as ordinary cards.
+- **Same attribute twice** (air temperature + pipe probe): each reference
+  carries a label, the member's service name by default, editable.
+- **Offline:** the kit has no online state of its own. A dropped member's
+  readings read as unavailable on the kit and the rest work; the card says
+  "1 of 2 offline".
+- **No kits of kits** — refused; it is a hierarchy.
+- **One calculation engine.** The device-systems "derived attribute" is
+  **this** calculated reading with `host_cid` = the kit (§5.1). A later kit
+  type that declares "dew point from its temperature and humidity" only causes
+  that calc to be created. It never gets an engine of its own.
+- **The kit's picture** comes from the device type it chooses to look like
+  (optional; none = generic art): that type's artwork and level → image map
+  (§1.5), over the worst level of every reading the kit shows, its calcs
+  included.
+- **Same-device siblings:** when a calc kind's inputs sit on two services, the
+  calc picker offers "Combine them into one service?" (§5.1). That is the path
+  a YoLink temperature/humidity sensor takes to a dew point.
+- **The phase-1 calcs** (two, dev box only, both device-hosted across the
+  crawl-space sensor's two services) are recreated on the kit through the UI;
+  backfill restores their history. No migration moves them.
 
 ---
 
@@ -815,9 +874,9 @@ and puddle on the floor, which matches what the house has seen.
 
 **Setup with this spec:**
 
-1. Calculated reading *Crawl space dew gap* (kind `dew_gap`): temperature =
-   service 1, humidity = service 2. Its chart opens with June–October drawn
-   (§5.4).
+1. Combine services 1 and 2 into one *Crawl space* service (a stitched kit,
+   §5.5), then add calculated reading *Crawl space dew gap* (kind `dew_gap`) on
+   it. Its chart opens with June–October drawn (§5.4).
 2. Attach *Dew point gap* (§9.4). The tag reads
    `Dew gap 1.8 °F · Condensing`, dark red, all summer.
 3. Attach *Humidity* to service 2. *Wet* (> 80%, dwell 24 h) would have been
@@ -831,11 +890,9 @@ and puddle on the floor, which matches what the house has seen.
 6. Optional confirmation: a leak sensor on the crawl-space floor under the
    worst pipe sees the puddle directly (the house's leak sensors are all at
    sinks and appliances today).
-7. When stitched kits exist: the sensor's two services become one *Crawl space*
-   service (offered automatically, since they are one device). The dew gap moves
-   onto it as an attribute, and the kit's picture follows the worst level of
-   temperature, humidity and dew gap (§5.5). Condensation artwork has to be
-   drawn first; until then it can wear an existing type's art.
+7. The kit's picture follows the worst level of temperature, humidity and dew
+   gap (§5.5). Condensation artwork has to be drawn first; until then it wears
+   an existing type's art.
 
 ---
 
@@ -877,21 +934,25 @@ Each ships alone and leaves the app consistent.
    phase 2 list: Tables, `unit_dict`, conversion, level map, medium
    check, settle + dwell, shaded tags, chart rules, worst-of picture, `band`
    event rows. Air-quality type rules move off cluster 91. Starter Ranges (§9).
+   **2e — stitched kits as one service, done NEXT, before 2c** (decided
+   2026-10-07): the kit as a virtual service (§5.5), calc host = service or
+   kit (§5.1, `display_role` deleted), "Combine them?" from the calc picker,
+   and the parked chip-tap Range picker (tap a chip to set its Range; "Range:
+   None ▸" on chart titles for readings without one; the device page's Ranges
+   card goes). The picker and the kit page are one surface, "the page that
+   shows a host's readings", so they are built once. Order after it: 2c, 2d,
+   3, 4, 5.
 3. **Time ranges.** Timed state, edge timers, boot/late recovery, live counter.
 4. **Watches move onto bands.** Band sources, reminders, deletion of hold +
    numeric comparisons, conversion (§11). One step, because removing hold first
    would strand those watches.
-5. **Swing.** (Condensation margin moves after stitched kits: its surface
-   probe is almost always a different device from the air sensor, and a
-   reading's inputs come from its host only, §5.1.)
+5. **Swing, and the condensation margin** (possible once 2e exists: its
+   surface probe is almost always a different device from the air sensor, so
+   it is hosted on a kit, §5.1).
 6. *Optional:* routine Ifs may test a band.
 
-**Next project: stitched kits** (device-systems design). A kit becomes one
-service whose attributes reference its members' readings; calculated readings
-move onto the kit (`host_cid`), and the kit wears a device type's artwork and
-level → image map. That gives the crawl space one card and a picture, and
-makes the condensation margin possible (a kit can host readings from a pipe
-probe and an air sensor on two devices).
+**After Ranges:** the rest of the device-systems project — guarded composed
+commands (garage), composite identity (door + lock), fan-in.
 
 ---
 
@@ -923,10 +984,11 @@ probe and an air sensor on two devices).
 12. **Group attachment** ("every member of *Exterior doors* wears this,
     including ones added later"). ★ Deferred: it is the same snapshot problem as
     the parked group-source exclusions, to be solved once for both.
-13. **Order: Ranges first, stitched kits after.** ★ Ranges (phases 1–5) first,
-    so the crawl space gets its dew-gap tag and watches now; stitched kits next,
-    for the combined card and picture — and for the condensation margin, which
-    needs readings from two devices.
+13. **Order.** ~~Ranges first, stitched kits after.~~ **Revised 2026-10-07:**
+    the kit-as-one-service slice is phase **2e**, next, because the calc host
+    rule (service or kit, never device) cannot tighten without it, and the
+    chip-tap Range picker and the kit page are one surface. The rest of the
+    device-systems project still follows Ranges.
 
 ---
 

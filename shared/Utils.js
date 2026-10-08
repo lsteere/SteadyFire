@@ -489,6 +489,7 @@ export async function cidName(app, cid) {
     const segments = [];
     let identity;   // the device's own name, qualified with its location below
     let location;   // resolved alongside identity — see the note below
+    let member;     // a kit member's own part, after the kit's name
 
     // --- Identity segment: service type (endpoint) or node/fabric label ---
     if (depth >= 4) {
@@ -502,6 +503,12 @@ export async function cidName(app, cid) {
         const Identity = await app?.Device?.identityForEndpoint?.(endpoint_cid) ?? {};
         identity = Identity.service_name || endpointIdentity(app, Endpoint);
         location = Identity.location;
+        // A kit member reads as its kit, then its part: "Crawl space (Crawl
+        // Space) - Air RH". The kit is what its card shows.
+        if (Identity.kit_name) {
+            member   = Identity.kit_label || identity;
+            identity = Identity.kit_name;
+        }
     } else if (depth === 3) {
         if (!DS?.getNode?.(node_cid)) return cid;
         // A node self-labels from its first REPRESENTATIVE service's type —
@@ -542,6 +549,7 @@ export async function cidName(app, cid) {
     // "The Door Sensor has been left Open" was a real alert on a house with five
     // of them.
     segments.push(qualifyLabel(identity, location));
+    if (member) segments.push(member);
 
     // --- Cluster segment (raw dictionary name) ---
     if (depth >= 5) {

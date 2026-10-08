@@ -81,7 +81,8 @@ export const CONTROL_REGISTRY = {
  */
 export function controlFor(svc) {
     if (!svc?.endpoint_cid || svc.endpoint_type_id == null) return null;
-    const { protocol } = parseId(svc.endpoint_cid);
+    // A kit's cid names no protocol; it wears the type it looks like.
+    const protocol = svc.look_like?.protocol ?? parseId(svc.endpoint_cid).protocol;
     if (!protocol) return null;
     return CONTROL_REGISTRY[`${protocol}.${svc.endpoint_type_id}`] ?? null;
 }

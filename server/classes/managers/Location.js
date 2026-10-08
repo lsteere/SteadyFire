@@ -125,6 +125,14 @@ export class Location {
             );
         }
 
+        // A kit placed here falls back to its first member's location.
+        await this.App.Database.run(
+            `UPDATE kit SET location_id = NULL WHERE location_id = ?`, [location_id]
+        );
+        for (const Kit_ of Object.values(this.App.Kit?.getAllKits() ?? {})) {
+            if (Kit_.location_id === location_id) Kit_.location_id = null;
+        }
+
         await this.App.Database.run(
             `DELETE FROM location WHERE location_id = ?`, [location_id]
         );

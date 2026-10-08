@@ -56,22 +56,18 @@ export function dewGap(temperature_c, humidity_pct) {
 /**
  * The kinds a calculated reading can be. `roles` are its inputs in the order
  * the sheet asks for them; each names the attribute `type` it accepts.
- * `display_role` is the input whose service card wears the reading's tag —
- * the temperature for both kinds, because both read in degrees.
  */
 export const CALC_KINDS = Object.freeze({
     dew_point: {
         type:         'temperature',
         roles:        [{ role: 'temperature', attr_type: 'temperature' },
                        { role: 'humidity',    attr_type: 'humidity' }],
-        display_role: 'temperature',
         compute:      ({ temperature, humidity }) => dewPoint(temperature, humidity),
     },
     dew_gap: {
         type:         'temperature_delta',
         roles:        [{ role: 'temperature', attr_type: 'temperature' },
                        { role: 'humidity',    attr_type: 'humidity' }],
-        display_role: 'temperature',
         compute:      ({ temperature, humidity }) => dewGap(temperature, humidity),
     },
 });

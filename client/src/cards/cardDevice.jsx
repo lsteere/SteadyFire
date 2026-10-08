@@ -18,7 +18,7 @@ import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js'
 import { serviceOnline, cardActivate, isContainer } from '../utils/helpers.js';
 import { headerSwipeFor, standaloneSwipeFor, memberSwipeFor } from '../utils/deviceGestures.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
-import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon } from '../utils/Icons.jsx';
+import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon, ForwardIcon } from '../utils/Icons.jsx';
 import { DeviceBadges }             from '../parts/deviceComponents.jsx';
 import ServiceCard                 from '../parts/serviceCard.jsx';
 import SwipeRow                    from '../parts/swipeRow.jsx';
@@ -109,7 +109,7 @@ import { isEnabled } from '../../../shared/Utils.js';
 // spans). Remove the handle and they fight: one drag arms both.
 // ============================================================================
 
-export default function DeviceSummary({ device, send, locations, onControl, onProperties, favorites, onToggleFavorite, onOpenService = null, dragHandle = null, serviceCid = null, swipe = null }) {
+export default function DeviceSummary({ device, send, locations, onControl, onProperties, favorites, onToggleFavorite, onOpenService = null, onOpenKit = null, dragHandle = null, serviceCid = null, swipe = null }) {
 
     const { t } = useT();
     const { forDevice } = useSeverity();
@@ -135,11 +135,13 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
             return { svc, primaryAttr, onOffAttr, levelAttr };
         });
 
-    // A group or kit is a member-container: members are foreign service leaves
+    // A GROUP is a member-container: members are foreign service leaves
     // rendered standalone with their own per-device chrome (status / location /
-    // badges), and the container shows no per-service stars. Neither has a
-    // collective on/off — groups' is deferred, and a kit is a viewport rather
-    // than a controllable unit — so power lives on the service rows either way.
+    // badges), and the container shows no per-service stars. It has no
+    // collective on/off, so power lives on the service rows.
+    //
+    // A KIT is not — it is ONE service (design/Ranges_Design.md §5.5), drawn
+    // below as one standalone card, never as a card of its members' cards.
     const isMemberContainer = isContainer(device);
 
     // ── Gesture wiring (see the block above the component) ──────────────────
@@ -215,6 +217,50 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     // star is gone (migration 2081), so gating here would leave a one-service
     // device with no way to be favourited at all.
     const showRowStar  = !isMemberContainer && !!onToggleFavorite;
+
+    // ★ A KIT IS ONE CARD: its one service, standalone, under the kit's own name,
+    // location and star. Its slide is the header's (delete; no out-of-service of
+    // its own — that lives on each member). A member that is offline is said in
+    // words, since the kit stays online while any member answers.
+    if (device.is_kit) {
+        const svc = device.services?.[0];
+        if (!svc) return null;
+        const kitSwipe = headerSwipeFor(device, swipe);
+        // Power only from the ONE member the server named (on_off_cluster_cid is
+        // null when two can switch): with two, the card cannot know which was
+        // meant, and the kit's page shows each member's own.
+        const switchMember = (svc.primary_attrs || []).find(a => a.cluster_cid === svc.on_off_cluster_cid)?.member_endpoint_cid;
+        const switchAttrs  = (svc.primary_attrs || []).filter(a => switchMember && a.member_endpoint_cid === switchMember);
+        return (
+            <SwipeRow
+                style={{ display: 'flex', flexDirection: 'column', width: '100%' }}
+                disabled={!kitSwipe}
+                onDelete={kitSwipe?.onDelete}
+                undo={false}
+                onBlockedDisable={kitSwipe?.onBlockedDisable}
+            >
+                <ServiceCard
+                    svc={svc}
+                    primaryAttr={pickPrimaryAttr(svc.primary_attrs)}
+                    onOffAttr={svc.on_off_cluster_cid ? pickToggleAttr(switchAttrs) : null}
+                    levelAttr={svc.on_off_cluster_cid ? pickLevelAttr(switchAttrs) : null}
+                    online={online}
+                    send={send}
+                    onOpen={onControl ? () => onControl() : null}
+                    favorite={onToggleFavorite ? { cid: device.device_cid, favorites, onToggle: onToggleFavorite } : null}
+                    standalone={{
+                        label:        deviceLabel(device),
+                        locationName,
+                        note:         online && device.offline_members > 0
+                                      ? t('devices.kit_members_offline', { count: device.offline_members, total: device.members?.length ?? 0 })
+                                      : null,
+                        tier:         device.importance,
+                        dragHandle,
+                    }}
+                />
+            </SwipeRow>
+        );
+    }
 
     // serviceCid → render ONE service of this device as a STANDALONE card: the
     // service shown outside its native device container (a per-service favorite
@@ -372,6 +418,24 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     The device header has none to compete with. */}
                 <div>
                     {services.map(({ svc, primaryAttr, onOffAttr, levelAttr }, i) => {
+                      // ★ ABSORBED INTO A KIT: the service shows through the
+                      // kit's card, so here it is one line that goes there. The
+                      // device keeps its place — battery, offline and Remove are
+                      // the hardware's.
+                      if (svc.kit_cid) return (
+                        <div key={svc.endpoint_cid}>
+                            {i > 0 && <div className="drawer-divider" />}
+                            <div className={rowClass(i) + ' row gap-sm pointer'}
+                                 onClick={cardActivate(onOpenKit ? e => { e.stopPropagation(); onOpenKit(svc.kit_cid); } : null)}>
+                                <KitIcon />
+                                <span className="flex-1 font-md">
+                                    {serviceLabel(svc)}
+                                    <span className="dim"> · {t('devices.part_of_kit', { name: svc.kit_name ?? '' })}</span>
+                                </span>
+                                {onOpenKit && <ForwardIcon />}
+                            </div>
+                        </div>
+                      );
                       const rowSwipe = showRowSwipe ? rowSwipeFor(svc) : null;
                       return (
                         <div key={svc.endpoint_cid}>

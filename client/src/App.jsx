@@ -612,6 +612,9 @@ export default function App() {
             // Group membership changes also broadcast DEVICE_LIST_CHANGED — keep
             // the raw groups list (used by home, watches, routines) in sync too.
             fetchInto(COMMANDS.GROUP_GET_ALL, 'groups', setGroups);
+            // A service joining a kit takes its favourites with it, server-side
+            // and for every user (FavoriteService.transfer).
+            if (data?.favorites) refetchFavorites(userRef.current?.user_id);
         } else if (event === EVENTS.REMAP_OFFERED) {
             // Carries only the cids — whether the offer still STANDS is derived
             // and can expire before the user answers, so it is re-asked at the
@@ -848,14 +851,18 @@ export default function App() {
     // the same tick hasn't landed yet) so policy-gated fetches can consult
     // canRun: a plain user's session skips the authoring lists it is not
     // allowed to read instead of firing guaranteed-FORBIDDEN requests.
-    function loadAuthenticatedData(authed_user) {
-        const user_id = authed_user.user_id;
+    function refetchFavorites(user_id) {
+        if (!user_id) return;
         send(COMMANDS.FAVORITE_GET_ALL, { user_id })
             .then(result => {
                 setFavorites(new Set(result.cids));
                 setFavoritesOrder(result.cids);
             })
             .catch(() => {});
+    }
+
+    function loadAuthenticatedData(authed_user) {
+        refetchFavorites(authed_user.user_id);
         send(COMMANDS.DEVICE_GET_ALL)
             .then(result => setDevices(result.devices || []))
             .catch(() => showToast(t('app.load_devices_failed')));
@@ -1096,9 +1103,11 @@ export default function App() {
         }
         if (type_id === ENTITY.CALC) {
             // From the Broken inventory: a calculated reading that lost an
-            // input. Its record is managed on its host device's page.
-            const host = (devices || []).find(d => (d.calc_readings || []).some(c => c.calc_cid === cid));
-            if (host?.node_cid) openDeviceOrService(host.node_cid, null);
+            // input. Its record is managed on its host service's page.
+            for (const d of devices || []) {
+                const svc = (d.services || []).find(s => (s.calc_readings || []).some(c => c.calc_cid === cid));
+                if (svc) { if (d.node_cid) openDeviceOrService(d.node_cid, svc.endpoint_cid); break; }
+            }
             return;
         }
         if (type_id === ENTITY.CURVE) {

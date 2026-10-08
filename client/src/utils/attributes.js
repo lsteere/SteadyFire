@@ -17,6 +17,7 @@ import { formatPascalCase } from '../../../shared/Shared.js';
 import { showsHeadlineCaption } from '../../../shared/ImageStates.js';
 import { worstBand } from '../../../shared/Ranges.js';
 import { kelvinRange } from './color.js';
+import { formatDate } from './display.js';
 
 /**
  * Pick the primary state attribute from a service's primary_attrs.
@@ -262,6 +263,19 @@ export function telemetryChartLabel(a, fallback) {
     return [cluster, attr].filter(Boolean).join(' · ') || fallback;
 }
 
+/**
+ * Calculated readings as Sensor History charts, the backfilled span marked
+ * approximate (Calc._backfill). One mapping for every page that draws them.
+ */
+export function calcChartAttrs(readings, t, settings) {
+    return (readings || []).map(c => ({
+        target_cid: c.calc_cid,
+        label:      c.name,
+        type:       c.type,
+        note:       t('calc.approx_before', { date: formatDate(c.created_at, settings) }),
+    }));
+}
+
 // Single source of truth for "is this target controllable via Turn On / Turn Off?".
 // Consumed by the device timer card and the watches editor (pageDeviceDetail.jsx,
 // covering both individual services and groups) so the rule lives in one place.
@@ -352,8 +366,8 @@ export function houseReadings(devices) {
             for (const a of s.primary_attrs || []) {
                 if (a.is_telemetry && !a.is_utility) out.push({ ...a, device: d, service: s });
             }
+            for (const c of s.calc_readings || []) out.push({ ...c, device: d, service: s });
         }
-        for (const c of d.calc_readings || []) out.push({ ...c, device: d });
     }
     return out;
 }

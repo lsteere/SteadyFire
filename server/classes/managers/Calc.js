@@ -10,6 +10,13 @@
 // The formulas and the kinds live in shared/Calc.js; this class owns the
 // records, the live value and the history backfill.
 //
+// ★★ THE HOST IS A SERVICE OR A KIT, NEVER A DEVICE. A device does not read,
+// its services do. Hosting on the device let one reading span two services —
+// a composition nobody chose, with a rule to pick which service wore it. A
+// reading that needs two services needs them combined into a kit, which is
+// the explicit version of the same thing (§5.5). A reading shows wherever its
+// host shows.
+//
 // ★ THE VALUE IS READ, NOT KEPT. valueOf() computes from the inputs' current
 // state in the DeviceService index every time it is asked, so there is no
 // cached copy to go stale. An offline node's clusters are dropped from that
@@ -143,29 +150,12 @@ export class Calc {
         return this.pojo(calc_cid);
     }
 
-    /** Readings listed on a device's page. */
+    /** Readings a service or a kit hosts — the ones it shows. */
     forHost(host_cid) {
         return Object.values(this.CALCS)
             .filter(c => c.host_cid === host_cid)
             .map(c => this.pojo(c.calc_cid))
             .sort((a, b) => a.name.localeCompare(b.name));
-    }
-
-    /**
-     * Readings whose tag a service's card wears: the service of the kind's
-     * display input (the temperature, for dew point and gap).
-     */
-    forService(endpoint_cid) {
-        return Object.values(this.CALCS)
-            .filter(c => this._displayEndpoint(c) === endpoint_cid)
-            .map(c => this.pojo(c.calc_cid))
-            .sort((a, b) => a.name.localeCompare(b.name));
-    }
-
-    _displayEndpoint(Calc_) {
-        const role = CALC_KINDS[Calc_.kind]?.display_role;
-        const source_cid = role ? Calc_.inputs[role] : null;
-        return source_cid ? parseId(source_cid).endpoint_cid : null;
     }
 
     // ========================================================================
@@ -176,37 +166,32 @@ export class Calc {
      * @param {object} p
      * @param {string} p.name
      * @param {string} p.kind      a CALC_KINDS key
-     * @param {string} p.host_cid  the device whose page lists it
+     * @param {string} p.host_cid  the service (endpoint cid) or kit that shows it
      * @param {Object<string,string>} p.inputs  role -> attribute cid
      */
     async create({ name, kind, host_cid, inputs }) {
         if (!name?.trim()) throw new Error('A calculated reading needs a name');
         const Kind_ = CALC_KINDS[kind];
         if (!Kind_) throw new Error(`Unknown calculated reading kind: ${kind}`);
-        const host = await this.App.Database.get(
-            `SELECT device_cid FROM device WHERE device_cid = ?`, [host_cid]);
-        if (!host) throw new Error(`No such device: ${host_cid}`);
+        const host_services = await this._hostServices(host_cid);
+        if (!host_services) throw new Error(`No such service or kit: ${host_cid}`);
         for (const { role, attr_type } of Kind_.roles) {
             const source_cid = inputs?.[role];
             if (!source_cid) throw new Error(`Missing the ${role} reading`);
             if (this._attrType(source_cid) !== attr_type) {
                 throw new Error(`The ${role} reading must be a ${attr_type} reading`);
             }
-            // ★ THE HOST'S OWN READINGS ONLY. A reading belongs to the device
-            // it is built on; one that needs two devices belongs on a stitched
-            // kit, which is a host of its own (design/Ranges_Design.md §5.5).
-            const owner = await this.App.Database.get(
-                `SELECT device_cid FROM device_service WHERE endpoint_cid = ?`,
-                [parseId(source_cid).endpoint_cid]);
-            if (owner?.device_cid !== host_cid) {
-                throw new Error(`The ${role} reading must be one of this device's own readings`);
+            // ★ THE HOST'S OWN SERVICES ONLY — the service itself, or a kit's
+            // members. Readings on two services belong on a kit.
+            if (!host_services.includes(parseId(source_cid).endpoint_cid)) {
+                throw new Error(`The ${role} reading must be one of this service's own readings`);
             }
         }
 
         // The same kind on the same inputs is the same reading twice.
         const duplicate = Object.values(this.CALCS).some(c =>
             c.kind === kind && Kind_.roles.every(({ role }) => c.inputs[role] === inputs[role]));
-        if (duplicate) throw new Error('This device already has that calculated reading');
+        if (duplicate) throw new Error('That calculated reading already exists');
 
         const calc_cid   = buildCid(ENTITY.CALC);
         const created_at = new Date().toISOString();
@@ -289,6 +274,18 @@ export class Calc {
     _index(calc_cid, source_cid) {
         if (!this.BY_SOURCE.has(source_cid)) this.BY_SOURCE.set(source_cid, new Set());
         this.BY_SOURCE.get(source_cid).add(calc_cid);
+    }
+
+    /**
+     * The services a host may read from — [itself] for a service, its members
+     * for a kit — or null when the host does not exist.
+     */
+    async _hostServices(host_cid) {
+        const Kit_ = this.App.Kit?.getKit(host_cid);
+        if (Kit_) return [...Kit_.members];
+        const row = await this.App.Database.get(
+            `SELECT endpoint_cid FROM device_service WHERE endpoint_cid = ?`, [host_cid]);
+        return row ? [host_cid] : null;
     }
 
     _attrType(source_cid) {

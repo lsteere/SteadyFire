@@ -659,9 +659,10 @@ export default function ServiceBehaviorsPage({
         // Most owners are another SERVICE; a routine's If step is owned by the
         // routine, which is named from the routine list and opens its editor.
         // A calculated reading is owned by its record, named from its host
-        // device's list; it has no page of its own to open.
+        // service's list; it has no page of its own to open.
         const Routine_ = routines.find(r => r.routine_cid === u.owner_cid);
-        const Calc_    = Routine_ ? null : devices.flatMap(d => d.calc_readings || []).find(c => c.calc_cid === u.owner_cid);
+        const Calc_    = Routine_ ? null : devices.flatMap(d => (d.services || []).flatMap(s => s.calc_readings || []))
+                                                   .find(c => c.calc_cid === u.owner_cid);
         const Owner    = Routine_ || Calc_ ? null : ownerService(u.owner_cid);
         const name     = Routine_ ? Routine_.name : Calc_ ? Calc_.name : fromCid(u.owner_cid).qualified;
         const onTap    = Routine_

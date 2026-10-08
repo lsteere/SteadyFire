@@ -2,18 +2,18 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// calcReadingsSection.jsx — the device page's "Calculated readings" card
+// calcReadingsSection.jsx — a service's "Calculated readings" card
 // ============================================================================
 // A calculated reading is a value no device sends, computed from readings that
 // devices do send: dew point and dew point gap from a temperature and a
 // humidity (design/Ranges_Design.md §5). This card lists every reading the
-// device hosts, on every tab, and adds new ones through a short walk of sheets:
-// what kind → each input reading → a name.
+// host shows, and adds new ones through a short walk of sheets: what kind →
+// each input reading → a name.
 //
-// ★ INPUTS COME FROM THE HOST DEVICE ONLY. A reading belongs to the device it
-// is built on; one that needs two devices belongs on a stitched kit, which is a
-// host of its own (design/Ranges_Design.md §5.5). The server refuses anything
-// else. A step with only one choice is not asked.
+// ★ THE HOST IS A SERVICE OR A KIT, AND INPUTS COME FROM ITS OWN SERVICES — the
+// service itself, or the kit's members. A reading that needs two services needs
+// them combined into a kit (design/Ranges_Design.md §5.5). The server refuses
+// anything else. A step with only one choice is not asked.
 //
 // Inputs are not editable afterwards. The reading's history was computed from
 // them, so a different input is a different reading: delete it and add another.
@@ -46,7 +46,13 @@ function readingOf(svc, attr_type) {
     return a ? `${a.cluster_cid}.${a.attribute_id}` : null;
 }
 
-export default function CalcReadingsSection({ host, readings, send }) {
+/**
+ * @param {string}   host_cid - the service's endpoint cid, or the kit's cid
+ * @param {object}   device   - device-shaped, its `services` being exactly the
+ *                              services the host may read from
+ * @param {object[]} readings - the readings the host shows
+ */
+export default function CalcReadingsSection({ host_cid, device, readings, send }) {
     const { t }        = useT();
     const { user, settings } = useUser();
     const { service: labelService } = useLabel();
@@ -64,7 +70,7 @@ export default function CalcReadingsSection({ host, readings, send }) {
     const canRename = canRun(user, COMMANDS.CALC_UPDATE);
     const canDelete = canRun(user, COMMANDS.CALC_DELETE);
 
-    if (!host?.device_cid) return null;
+    if (!host_cid || !device) return null;
 
     const kindLabel = k => t(`calc.kind_${k}`);
     const Kind_     = kind ? CALC_KINDS[kind] : null;
@@ -73,12 +79,12 @@ export default function CalcReadingsSection({ host, readings, send }) {
     // The host's services that offer a reading of this type. The value is the
     // ATTRIBUTE cid, which is what an input stores. serviceRows over the host
     // alone, so the rows are labelled exactly as every other service picklist.
-    const optionsFor = attr_type => serviceRows([host], {
+    const optionsFor = attr_type => serviceRows([device], {
         label:    labelService,
         imageKey: serviceImageKey,
         include:  s => readingOf(s, attr_type) != null,
     }).map(row => {
-        const svc = host.services.find(s => s.endpoint_cid === row.endpoint_cid);
+        const svc = device.services.find(s => s.endpoint_cid === row.endpoint_cid);
         return { ...deviceOrGroupOption(row), value: readingOf(svc, attr_type) };
     });
 
@@ -88,7 +94,7 @@ export default function CalcReadingsSection({ host, readings, send }) {
 
     // Can the walk still reach a combination of kind `k` that is not already
     // calculated, given the roles picked so far? Enumerated, because the sets
-    // are one device's readings — a handful at most.
+    // are one host's readings — a handful at most.
     function hasFree(k, i, picked) {
         const roles = CALC_KINDS[k].roles;
         if (i === roles.length) return !exists(k, picked);
@@ -103,7 +109,7 @@ export default function CalcReadingsSection({ host, readings, send }) {
             .filter(o => hasFree(k, i + 1, { ...picked, [roles[i].role]: o.value }));
     }
 
-    // A kind is offered only while this device has a combination of readings
+    // A kind is offered only while this host has a combination of readings
     // it is not already calculated from. The server refuses a duplicate too.
     const kinds = Object.keys(CALC_KINDS).filter(k => hasFree(k, 0, {}));
     const offerAdd = canAdd && kinds.length > 0;
@@ -115,7 +121,7 @@ export default function CalcReadingsSection({ host, readings, send }) {
         setStep(STEP.NONE); setKind(null); setRole(0); setInputs({}); setName(''); setError(null);
     }
 
-    // Move the walk on from role `from`, filling every role this device has
+    // Move the walk on from role `from`, filling every role this host has
     // only one reading for without asking, then stopping at the first real
     // choice — or at the name, when there is none.
     function advance(k, from, picked) {
@@ -138,7 +144,7 @@ export default function CalcReadingsSection({ host, readings, send }) {
     async function create() {
         setBusy(true); setError(null);
         try {
-            await send(COMMANDS.CALC_CREATE, { name, kind, host_cid: host.device_cid, inputs });
+            await send(COMMANDS.CALC_CREATE, { name, kind, host_cid, inputs });
             cancel();
         } catch (e) {
             setError(e?.message || t('calc.create_failed'));

@@ -37,7 +37,7 @@
 //   `online` is THIS SERVICE's reachability; `deviceOnline` is its device's, and
 //   an embedded leaf needs both to know whether the header above it has already
 //   reported the outage. See announceOffline.
-//   <ServiceCard … standalone={{ label, locationName, protocol, isThread,
+//   <ServiceCard … standalone={{ label, locationName, note, protocol, isThread,
 //       wifiRssi, meshRssi, battery, offlineSince, dragHandle }} />
 
 import { serviceTimestampLabel } from '../utils/display.js';
@@ -158,6 +158,9 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                 </div>
 
                 {sa?.locationName && <div className="dim font-md text-left">{sa.locationName}</div>}
+                {/* A fact about the card's parts the header cannot state — a
+                    kit with one of its members offline. */}
+                {sa?.note && <div className="dim font-md text-left">{sa.note}</div>}
 
                 {saysOffline ? (
                     <OfflineLabel since={sa?.offlineSince} />

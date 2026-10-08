@@ -10,9 +10,13 @@
 // same omission from the other direction.
 //
 // ★ A KIT IS NOT A BEHAVIOR, WHICH IS WHY THIS IS HERE AND NOT ON THE BEHAVIORS
-// PAGE. A kit co-locates DISSIMILAR services on one card — it neither drives nor
-// reads its members, so it belongs to what the service IS, beside its groups,
-// rather than to the two lenses that explain what acts on it. The cid reference
+// PAGE. A kit presents its members as ONE service — it decides nothing about
+// them, so it belongs to what the service IS, beside its groups, rather than to
+// the two lenses that explain what acts on it.
+//
+// ★ ONE KIT PER SERVICE. A service in a kit is absorbed into the kit's card, so
+// this card is where its own page says "Part of …" and links there; nothing
+// else is offered until it leaves. The cid reference
 // registry records that decision next to kit_member.endpoint_cid, and it is the
 // reason that column is `shown_by` this card instead of being rendered by the
 // reverse behavior walk.
@@ -54,7 +58,7 @@ export default function KitMembershipPicker({ endpoint_cid, devices, send, onOpe
     // Switched off with none to join: the card would be empty and offer nothing.
     if (!canCreate && allKits.length === 0) return null;
     const mine    = allKits.filter(k =>
-        (k.services || []).some(s => s.endpoint_cid === endpoint_cid));
+        (k.members || []).some(m => m.endpoint_cid === endpoint_cid));
 
     return (
         <MembershipPicker
@@ -71,13 +75,13 @@ export default function KitMembershipPicker({ endpoint_cid, devices, send, onOpe
                 removeConfirm:   name => t('kits.remove_confirm', { name }),
             }}
             mine={mine}
-            options={allKits}
+            options={mine.length ? mine : allKits}
             keyOf={k => k.device_cid}
             nameOf={k => k.name}
             onOpenRow={onOpenKit}
             add={k => send(COMMANDS.KIT_ADD_MEMBER,    { kit_cid: k.device_cid, endpoint_cid })}
             remove={k => send(COMMANDS.KIT_REMOVE_MEMBER, { kit_cid: k.device_cid, endpoint_cid })}
-            create={canCreate ? async (name) => {
+            create={canCreate && mine.length === 0 ? async (name) => {
                 const { kit } = await send(COMMANDS.KIT_CREATE, { name });
                 await send(COMMANDS.KIT_ADD_MEMBER, { kit_cid: kit.kit_cid, endpoint_cid });
             } : undefined}
