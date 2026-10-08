@@ -11,7 +11,6 @@
 // member, and a watch on "Crawl space → Humidity" stores the member's cid.
 //
 // What belongs to the kit itself is only what it creates:
-//   - its name, and a label per member (two members carrying the same reading)
 //   - its location; NULL = the first member's device location
 //   - the device type it looks like (artwork + image rules); NULL = the
 //     headline member's type
@@ -47,7 +46,7 @@ export class Kit extends MemberContainer {
 
     async loadKits()             { return this.load(); }
 
-    /** The shared load, then the kit's own columns and its members' labels. */
+    /** The shared load, then the kit's own columns. */
     async load() {
         await super.load();
         const rows = await this.app.Database.all(
@@ -56,21 +55,10 @@ export class Kit extends MemberContainer {
             const Kit_ = this.ITEMS[r.kit_cid];
             if (Kit_) Object.assign(Kit_, _extras(r));
         }
-        const labels = await this.app.Database.all(
-            `SELECT kit_cid, endpoint_cid, label FROM kit_member WHERE label IS NOT NULL`);
-        for (const r of labels) {
-            const Kit_ = this.ITEMS[r.kit_cid];
-            if (Kit_) Kit_.labels[r.endpoint_cid] = r.label;
-        }
     }
 
     async create(kit_cid, name) {
         return Object.assign(await super.create(kit_cid, name), _extras({}));
-    }
-
-    async removeMember(kit_cid, endpoint_cid) {
-        await super.removeMember(kit_cid, endpoint_cid);
-        if (this.ITEMS[kit_cid]) delete this.ITEMS[kit_cid].labels[endpoint_cid];
     }
 
     /**
@@ -83,9 +71,8 @@ export class Kit extends MemberContainer {
      * @param {?string} [Change_.location_id]
      * @param {?{protocol: string, type_id: number}} [Change_.look_like]
      * @param {?string} [Change_.headline_cid]
-     * @param {Object<string, ?string>} [Change_.labels] - endpoint_cid → label
      */
-    async updateKit(kit_cid, { name, location_id, look_like, headline_cid, labels } = {}) {
+    async updateKit(kit_cid, { name, location_id, look_like, headline_cid } = {}) {
         const Kit_ = this._require(kit_cid);
         if (name !== undefined) await this.rename(kit_cid, name);
         if (location_id !== undefined) {
@@ -107,15 +94,6 @@ export class Kit extends MemberContainer {
                 `UPDATE kit SET headline_cid = ? WHERE kit_cid = ?`, [headline_cid ?? null, kit_cid]);
             Kit_.headline_cid = headline_cid ?? null;
         }
-        for (const [endpoint_cid, label] of Object.entries(labels ?? {})) {
-            if (!Kit_.members.includes(endpoint_cid)) continue;
-            const text = label?.trim() || null;
-            await this.app.Database.run(
-                `UPDATE kit_member SET label = ? WHERE kit_cid = ? AND endpoint_cid = ?`,
-                [text, kit_cid, endpoint_cid]);
-            if (text) Kit_.labels[endpoint_cid] = text;
-            else      delete Kit_.labels[endpoint_cid];
-        }
         return Kit_;
     }
 
@@ -123,6 +101,7 @@ export class Kit extends MemberContainer {
     kitOf(endpoint_cid) {
         return this.containing(endpoint_cid)[0] ?? null;
     }
+
     getKit(kit_cid)              { return this.get(kit_cid); }
     getAllKits()                 { return this.getAll(); }
 
@@ -133,7 +112,6 @@ export class Kit extends MemberContainer {
 // The kit's own columns, defaulted — the shape every Kit_ carries.
 function _extras(row) {
     return {
-        labels:             {},
         location_id:        row.location_id        ?? null,
         look_like_protocol: row.look_like_protocol ?? null,
         look_like_type_id:  row.look_like_type_id  ?? null,

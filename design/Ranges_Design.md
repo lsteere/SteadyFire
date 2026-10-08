@@ -574,7 +574,7 @@ are **references** to member cids, never copies.
 
 - **One kind of kit** (decided 2026-10-07). This REPLACES today's kit (one
   card holding its members' cards, no integration) in place: same `kit` /
-  `kit_member` tables, extended (member label, look-like type, headline), and
+  `kit_member` tables, extended (look-like type, headline, location), and
   existing kits become this kit with no user step. Two kinds would ask a
   question only an engineer could answer. The UI word stays **Kit**. Groups
   share `MemberContainer` and `_buildContainerDevice` with kits and must keep
@@ -586,12 +586,12 @@ are **references** to member cids, never copies.
   the members cannot show: garage's guarded Open/Close over a blind toggle,
   door + lock's three pictures. Types are the device-systems project, after
   Ranges; 2e builds kits without types.
-- **Duplicate controls** (two On/Off members) show as two toggles, labelled by
-  the same rule as duplicate readings; the kit never guesses which member.
+- **Duplicate controls** (two On/Off members) show as two toggles, each on
+  its member's own card under its own name; the kit never guesses which member.
 - **Headline:** the first member's headline by default, changeable in the kit
   editor.
 - **Only what it creates is the kit's own:** its name, location, picture
-  choice and its calcs. Every attribute and event stays owned by its member:
+  choice, headline and its calcs. Every attribute and event stays owned by its member:
   telemetry, `event_log` rows and Ranges stay on the member's cid and never
   move. A humidity Range is the same whether seen through the kit or not.
 - **Controls union** (decided): a member's commands appear on the kit by the
@@ -613,8 +613,11 @@ are **references** to member cids, never copies.
   keeping its settings (override, verification). A favourited member becomes
   a favourite of the kit. The kit's location defaults to the first member's.
   Deleting a kit returns its members as ordinary cards.
-- **Same attribute twice** (air temperature + pipe probe): each reference
-  carries a label, the member's service name by default, editable.
+- **Same attribute twice** (air temperature + pipe probe): those readings are
+  named by their member's own service name, and only those. ★ **No member
+  labels** — added in 3040, removed in 3042 (decided 2026-10-08): a label was a
+  second name for a service that already has one, renamed on its device page
+  and shown through the kit everywhere. Do not re-propose.
 - **Offline:** the kit has no online state of its own. A dropped member's
   readings read as unavailable on the kit and the rest work; the card says
   "1 of 2 offline".
@@ -944,7 +947,11 @@ Each ships alone and leaves the app consistent.
    3, 4, 5. ✅ Steps 1–4 `ae70eb7` (migrations 3040, 3041); steps 5 ("Combine
    into a kit" on the calc card) and 6 (rangePicker.jsx: a chip, or the
    chart's "Range: … ›" line for a reading with no chip, opens one sheet; the
-   Ranges card is gone) built after.
+   Ranges card is gone) built after `b2307dc`.
+   **2c built**: each band edge a dashed rule (converted from the Range's unit
+   by shared/Ranges.js fromRangeUnit), each band named at the right of its
+   visible stretch; the scale widens to the nearest edge above and below the
+   data, at most one data-span out.
 3. **Time ranges.** Timed state, edge timers, boot/late recovery, live counter.
 4. **Watches move onto bands.** Band sources, reminders, deletion of hold +
    numeric comparisons, conversion (§11). One step, because removing hold first

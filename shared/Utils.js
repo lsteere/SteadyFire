@@ -503,10 +503,10 @@ export async function cidName(app, cid) {
         const Identity = await app?.Device?.identityForEndpoint?.(endpoint_cid) ?? {};
         identity = Identity.service_name || endpointIdentity(app, Endpoint);
         location = Identity.location;
-        // A kit member reads as its kit, then its part: "Crawl space (Crawl
-        // Space) - Air RH". The kit is what its card shows.
+        // A kit member reads as its kit, then its own name: "Crawl space
+        // (Crawl Space) - Humidity Sensor". The kit is what its card shows.
         if (Identity.kit_name) {
-            member   = Identity.kit_label || identity;
+            member   = identity;
             identity = Identity.kit_name;
         }
     } else if (depth === 3) {

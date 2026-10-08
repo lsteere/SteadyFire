@@ -11,6 +11,13 @@
 //
 // TelemetrySection is the device-page integration: an expandable list of the
 // device's telemetry attributes, each opening its own chart on demand.
+//
+// A reading that wears a Range draws its band EDGES as dashed rules, each band
+// named at the right of its stretch (design/Ranges_Design.md §1.8), converted
+// from the Range's unit back to the reading's (shared/Ranges.js). The scale
+// widens to take in the nearest edge above and below the data, but only one
+// data-span out — far enough to show how close the next band is, never so far
+// that the history flattens into a line.
 // ============================================================================
 
 import { useState, useEffect } from 'react';
@@ -20,6 +27,7 @@ import { useT } from '../context/I18nContext.jsx';
 import { useUser }        from '../context/UserContext.js';
 import { useLabel }       from '../context/LabelContext.jsx';
 import { formatTime, formatAttributeValue, isTemperatureType, tempUnitLabel } from '../utils/display.js';
+import { sortedBands, fromRangeUnit } from '../../../shared/Ranges.js';
 
 const RANGES = [
     { key: '24h',  label: '24h',  ms: 24   * 3600e3 },
@@ -72,7 +80,7 @@ function fmtNum(v) {
     return Math.abs(v) >= 100 ? Math.round(v).toString() : (Math.round(v * 10) / 10).toString();
 }
 
-function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
+function TelemetryChart({ target_cid, unit, type, rangeKey, send, range = null, reading = null }) {
     const { t } = useT();
     const { settings } = useUser();
 
@@ -116,6 +124,20 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
     }
     if (!Number.isFinite(yMin)) { yMin = 0; yMax = 1; }
     if (yMin === yMax) { yMax = yMin + 1; }
+
+    // The Range's band edges, in the reading's (system) unit. Each edge is the
+    // lower bound of the band above it; the first band has none.
+    const bands = range ? sortedBands(range) : [];
+    const edges = bands.slice(1)
+        .map(b => ({ v: fromRangeUnit(b.lower_bound, reading, range.unit ?? reading?.unit), band: b }))
+        .filter(e => Number.isFinite(e.v));
+    if (edges.length && n) {
+        const span  = yMax - yMin;
+        const above = edges.filter(e => e.v > yMax).sort((a, b) => a.v - b.v)[0];
+        const below = edges.filter(e => e.v < yMin).sort((a, b) => b.v - a.v)[0];
+        if (above && above.v - yMax <= span) yMax = above.v;
+        if (below && yMin - below.v <= span) yMin = below.v;
+    }
 
     const plotW = W - PAD.left - PAD.right;
     const plotH = H - PAD.top - PAD.bottom;
@@ -167,6 +189,24 @@ function TelemetryChart({ target_cid, unit, type, rangeKey, send }) {
                         <text x={0} y={PAD.top + plotH + 40} textAnchor="start"
                               fontSize="18" fill="currentColor" fillOpacity="0.7">{dispUnit}</text>
                     )}
+                    {/* The Range's band edges and each band's name, at the
+                        right of the stretch it holds on screen (when there is
+                        room for the word). */}
+                    {edges.filter(e => e.v >= yMin && e.v <= yMax).map(e => (
+                        <line key={`edge-${e.band.band_id}`} x1={PAD.left} y1={y(e.v)} x2={W - PAD.right} y2={y(e.v)}
+                              stroke="currentColor" strokeOpacity="0.45" strokeDasharray="8 6" />
+                    ))}
+                    {bands.map((b, i) => {
+                        const lo = i === 0 ? -Infinity : edges.find(e => e.band.band_id === b.band_id)?.v;
+                        const hi = i + 1 < bands.length ? edges.find(e => e.band.band_id === bands[i + 1].band_id)?.v : Infinity;
+                        if (lo == null || hi == null) return null;
+                        const top = Math.min(hi, yMax), bottom = Math.max(lo, yMin);
+                        if (top <= bottom || y(bottom) - y(top) < 24) return null;
+                        return (
+                            <text key={`band-${b.band_id}`} x={W - PAD.right - 4} y={y(top) + 20} textAnchor="end"
+                                  fontSize="18" fill="currentColor" fillOpacity="0.6">{b.name}</text>
+                        );
+                    })}
                     {/* min–max band + avg line */}
                     <path d={bandPath} style={{ fill: 'var(--chart-series)' }} fillOpacity="0.22" stroke="none" />
                     <path d={avgPath} fill="none" style={{ stroke: 'var(--chart-series)' }} strokeWidth="1.5" />
@@ -260,7 +300,7 @@ export function TelemetrySection({ attrs, send }) {
                         <div className="row mb-xs">
                             <span className="font-md dim flex-1">{a.label}</span>
                             {/* The Range of a reading with no chip is chosen
-                                here (rangePicker.jsx withRangeLines). */}
+                                here (rangePicker.jsx withRanges). */}
                             {a.pickRange && (
                                 <button className="btn-bare font-sm text-accent" onClick={a.pickRange}>
                                     {t('range.chart_line', { name: a.range_name ?? t('range.none_chosen') })}
@@ -269,7 +309,8 @@ export function TelemetrySection({ attrs, send }) {
                         </div>
                         <div className="font-sm dim mb-xs">{svcLine}</div>
                         <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type}
-                                        rangeKey={rangeKey} send={send} />
+                                        rangeKey={rangeKey} send={send}
+                                        range={a.range ?? null} reading={a.reading ?? null} />
                     </div>
                 );
             })}

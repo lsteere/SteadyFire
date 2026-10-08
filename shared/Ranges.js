@@ -7,7 +7,7 @@
 // A Range is a named set of bands over a reading (design/Ranges_Design.md §3).
 // This is the ONE rule for which band a value is in, shared by the server,
 // which decides the live band, and the client, which only draws (the editor's
-// preview, and later the chart's band lines). The client never decides a live
+// preview, and the chart's band lines). The client never decides a live
 // band: settle and dwell depend on history it does not have.
 //
 // A Range_ here is { measures, unit, settle, bands: [{ band_id, sort, name,
@@ -96,6 +96,20 @@ export function toRangeUnit(value, reading, range_unit) {
     if (isTemperatureKind(reading?.type)) {
         if (range_unit === '°C') return value;
         if (range_unit === '°F') return reading.type === 'temperature' ? value * 9 / 5 + 32 : value * 9 / 5;
+        return null;
+    }
+    return range_unit == null || range_unit === reading?.unit ? value : null;
+}
+
+/**
+ * The inverse: a value in the Range's unit (a band's edge) back in the
+ * system's unit, where the reading's history is drawn. Null when it cannot be.
+ */
+export function fromRangeUnit(value, reading, range_unit) {
+    if (!Number.isFinite(value)) return null;
+    if (isTemperatureKind(reading?.type)) {
+        if (range_unit === '°C') return value;
+        if (range_unit === '°F') return reading.type === 'temperature' ? (value - 32) * 5 / 9 : value * 5 / 9;
         return null;
     }
     return range_unit == null || range_unit === reading?.unit ? value : null;

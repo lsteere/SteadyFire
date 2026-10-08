@@ -19,8 +19,8 @@
 // The resolver closures are rebuilt only when device/location *identity*
 // changes — not on every live state tick — so labels stay cheap.
 //
-// ★ A KIT MEMBER IS NAMED THROUGH ITS KIT — "Crawl space → Air RH", in the
-// kit's location — wherever a service is named: pickers, watch and routine
+// ★ A KIT MEMBER IS NAMED THROUGH ITS KIT — "Crawl space → Humidity Sensor",
+// in the kit's location — wherever a service is named: pickers, watch and routine
 // text, event subjects. What is stored is still the member's cid
 // (design/Ranges_Design.md §5.5); only the name goes through the kit. The
 // server's cidName does the same for logs and alerts.
@@ -39,7 +39,7 @@ export function LabelProvider({ devices = [], locations = [], children }) {
     // label consumers don't re-render on every device update.
     const sig =
         devices.map(d => `${d.device_cid}~${deviceLabel(d)}~${d.location_id}`
-            + (d.is_kit ? '~' + (d.members || []).map(m => `${m.endpoint_cid}=${m.label ?? ''}`).join(',') : '')).join('|') +
+            + (d.is_kit ? '~' + (d.members || []).map(m => m.endpoint_cid).join(',') : '')).join('|') +
         '#' +
         locations.map(l => `${l.location_id}~${l.parent_id}~${l.name}`).join('|');
 
@@ -47,12 +47,11 @@ export function LabelProvider({ devices = [], locations = [], children }) {
         const kitsById = new Map(devices.filter(d => d.is_kit).map(d => [d.device_cid, d]));
 
         // A service's identity for labelling: its own, or — absorbed into a
-        // kit — the kit's name and location with its label in the kit.
+        // kit — the kit's name and location, then its own name.
         function serviceIdentity(s, parent) {
             const Kit_ = s.kit_cid ? kitsById.get(s.kit_cid) : null;
             if (Kit_) {
-                const part = Kit_.members?.find(m => m.endpoint_cid === s.endpoint_cid)?.label || serviceLabel(s);
-                return { baseLabel: `${deviceLabel(Kit_)} → ${part}`, location_id: Kit_.location_id ?? null, key: s.endpoint_cid };
+                return { baseLabel: `${deviceLabel(Kit_)} → ${serviceLabel(s)}`, location_id: Kit_.location_id ?? null, key: s.endpoint_cid };
             }
             return { baseLabel: serviceLabel(s), location_id: s.location_id ?? parent?.location_id ?? null, key: s.endpoint_cid };
         }

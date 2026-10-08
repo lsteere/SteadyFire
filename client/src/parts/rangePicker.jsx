@@ -88,21 +88,29 @@ export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit }
 }
 
 /**
- * Chart entries for readings that have NO chip on the page, each given its
- * "Range: … ›" line — the only place such a reading's Range can be chosen.
+ * A page's Sensor History entries, given what Ranges add to them:
+ *   · `range` + `reading` — the Range the reading wears, so its chart draws
+ *     the band edges (TelemetryChart), every chart that has one;
+ *   · `pickRange` + `range_name` — the "Range: … ›" line, only on a reading
+ *     with NO chip, since a chip is where the others are chosen.
  *
  * @param {object[]} charts   - TelemetrySection attrs ({ target_cid, … })
  * @param {object[]} readings - the page's live readings (attrs + calculated)
- * @param {Set}      chipped  - cids of the readings that have a chip
- * @param {?Function} pick    - useRangePicker().pick
+ * @param {object}   opts
+ * @param {object[]} opts.ranges  - the Range list (App state)
+ * @param {Set}      opts.chipped - cids of the readings that have a chip
+ * @param {?Function} opts.pick   - useRangePicker().pick (null: no lines)
  */
-export function withRangeLines(charts, readings, chipped, pick) {
-    if (!pick) return charts;
+export function withRanges(charts, readings, { ranges = [], chipped, pick }) {
     return charts.map(c => {
-        const reading = chipped.has(c.target_cid) ? null
-            : (readings || []).find(r => readingCid(r) === c.target_cid);
-        return reading
-            ? { ...c, range_name: reading.band?.range_name ?? null, pickRange: () => pick(reading) }
-            : c;
+        const reading = (readings || []).find(r => readingCid(r) === c.target_cid);
+        if (!reading) return c;
+        const range = reading.band?.range_cid
+            ? ranges.find(R_ => R_.range_cid === reading.band.range_cid) ?? null
+            : null;
+        const out = range ? { ...c, range, reading: readingDescriptor(reading) } : c;
+        return pick && !chipped?.has(c.target_cid)
+            ? { ...out, range_name: reading.band?.range_name ?? null, pickRange: () => pick(reading) }
+            : out;
     });
 }

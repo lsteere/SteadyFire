@@ -22,7 +22,8 @@ import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason, disableTarget } from '../utils/helpers.js';
 import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon, ReadingTags } from '../parts/deviceComponents.jsx';
 import Header                          from '../parts/header.jsx';
-import BottomSheet, { ADD_LOCATION, locationOptions }  from '../parts/bottomSheet.jsx';
+import BottomSheet  from '../parts/bottomSheet.jsx';
+import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
 import EventLogSection                 from '../parts/eventLogSection.jsx';
 import BehaviorsSection                 from '../parts/behaviorsSection.jsx';
 import AccessCodesSection              from '../parts/accessCodesSection.jsx';
@@ -45,7 +46,7 @@ import DisabledBanner               from '../parts/disabledBanner.jsx';
 import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import RepairSection            from '../parts/repairSection.jsx';
 import CalcReadingsSection      from '../parts/calcReadingsSection.jsx';
-import { useRangePicker, withRangeLines } from '../parts/rangePicker.jsx';
+import { useRangePicker, withRanges } from '../parts/rangePicker.jsx';
 import { controlFor }                from '../controls/index.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
@@ -70,8 +71,7 @@ function locationPath(location_id, locations) {
     return parts.length > 0 ? parts.join(' › ') : null;
 }
 
-// Location picker options come from the shared locationOptions() builder in
-// _bottomSheet.jsx; this page adds the "＋ New location…" row (addNew: true).
+// The location sheet is hooks/useLocationPicker.jsx, shared with a kit's page.
 
 // ---- StateCommandControl ----------------------------------------------------
 // One button per state the service's commands can put it in, the current state
@@ -181,15 +181,24 @@ export default function ServiceDetailPage({
 
     const [editingName,       setEditingName]       = useState(false);
     const [nameInput,         setNameInput]         = useState('');
-    const [locationSheetOpen, setLocationSheetOpen] = useState(false);
+    // The location row's sheet (shared with a kit's page). The pick is shown at
+    // once so the reopened sheet highlights it; assignLocation then persists and
+    // reconciles with the server's copy.
+    const Location_ = useLocationPicker({
+        active, value: device?.location_id, locations,
+        onAssign: id => {
+            if (!device) return;
+            setDevice(prev => prev ? { ...prev, location_id: id } : prev);
+            assignLocation(id);
+        },
+        onAddLocation, newLocationId, onConsumeNewLocation,
+    });
     // A reading's Range is chosen where the reading is: its chip, or the Range
     // line on its chart when it has no chip (rangePicker.jsx).
     const Ranges_ = useRangePicker({ ranges, send, showToast, onOpenRangeEdit });
     // Armed when the user taps "New location…" so we only auto-select a location
     // created during *this* round-trip to the editor (baseline = newest id at arm
     // time; a different id on return means something new was created).
-    const [awaitingLoc, setAwaitingLoc] = useState(false);
-    const locBaselineRef = useRef(null);
 
     // Identify (fired from the location icon)
     const [identifying,  setIdentifying]  = useState(false);
@@ -534,23 +543,6 @@ export default function ServiceDetailPage({
 
     // ---- Location picker ----------------------------------------------------
 
-    async function handleLocationSelect(location_id) {
-        if (!device) return;
-        // "New location…" row: open the location editor. The sheet must be closed
-        // here — it portals to <body>, so it would otherwise float on top of the
-        // editor instead of being covered with the rest of the pane. The return
-        // effect reopens it (see below).
-        if (location_id === ADD_LOCATION) {
-            locBaselineRef.current = newLocationId ?? null;
-            setAwaitingLoc(true);
-            setLocationSheetOpen(false);
-            onAddLocation?.();
-            return;
-        }
-        setLocationSheetOpen(false);
-        assignLocation(location_id);
-    }
-
     async function assignLocation(location_id) {
         try {
             const result = await send(COMMANDS.DEVICE_UPDATE, {
@@ -563,24 +555,6 @@ export default function ServiceDetailPage({
         }
     }
 
-    // Returning from the location editor (opened via the "New location…" row):
-    // reopen the picker (it was closed when the editor opened) and, when a
-    // location newer than the arm-time baseline was created, assign it to this
-    // device so it lands highlighted. Backing out without creating anything just
-    // reopens the picker with the previous selection untouched.
-    useEffect(() => {
-        if (!awaitingLoc || !active || !device) return;
-        if (newLocationId != null && newLocationId !== locBaselineRef.current) {
-            // Optimistically reflect the new location so the reopened picker shows
-            // it highlighted (and scrolls to it) right away; assignLocation then
-            // persists and reconciles with the server's copy.
-            setDevice(prev => prev ? { ...prev, location_id: newLocationId } : prev);
-            assignLocation(newLocationId);
-            onConsumeNewLocation?.();
-        }
-        setLocationSheetOpen(true);
-        setAwaitingLoc(false);
-    }, [awaitingLoc, active, newLocationId, device]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ---- Timer helpers ------------------------------------------------------
 
@@ -754,12 +728,12 @@ export default function ServiceDetailPage({
     // A reading with a chip has its Range chosen there; every other one gets
     // the Range line on its chart.
     const chippedCids = new Set(tagReadings(liveService).map(readingCid));
-    const telemetryAttrs = withRangeLines([
+    const telemetryAttrs = withRanges([
         ...scopedServices
             .flatMap(s => (s.primary_attrs || []).filter(chartable).map(toChart))
             .filter(a => !nodeChartCids.has(a.target_cid)),
         ...calcCharts,
-    ], rangeReadings, chippedCids, device?.is_group ? null : Ranges_.pick);
+    ], rangeReadings, { ranges, chipped: chippedCids, pick: device?.is_group ? null : Ranges_.pick });
     const onOffTimerAttr    = supportsOnOffActions(targetPrimaryAttr?.system_name) ? targetPrimaryAttr : null;
     const timerDeviceIsOn  = onOffTimerAttr?.is_active === true;
     // Default to flipping the current state, but honour an explicit user choice
@@ -983,7 +957,7 @@ export default function ServiceDetailPage({
                 <div
                     className={styles.locationRow}
                     style={{ cursor: canRun(user, COMMANDS.DEVICE_UPDATE) ? 'pointer' : 'default' }}
-                    onClick={canRun(user, COMMANDS.DEVICE_UPDATE) ? () => setLocationSheetOpen(true) : undefined}
+                    onClick={canRun(user, COMMANDS.DEVICE_UPDATE) ? Location_.open : undefined}
                 >
                     {/* Identify needs the device on the air, so offline the button
                         renders disabled rather than silently doing nothing. The row
@@ -1055,15 +1029,7 @@ export default function ServiceDetailPage({
                     onClose={() => setDeviceSheetOpen(false)}
                 />
 
-                <BottomSheet
-                    open={locationSheetOpen}
-                    title={t('detail.location')}
-                    options={locationOptions(locations, t, { addNew: true })}
-                    value={device.location_id}
-                    onSelect={handleLocationSelect}
-                    onClose={() => setLocationSheetOpen(false)}
-                    searchable showCancel scrollToActive
-                />
+                {Location_.sheet}
                 <BottomSheet
                     open={offlineSheetOpen}
                     title={t('detail.when_offline')}

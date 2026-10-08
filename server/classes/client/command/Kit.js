@@ -23,18 +23,18 @@ export function kitHandlers(app) {
         },
 
         // Any of: name, location_id, look_like ({ protocol, type_id } or null),
-        // headline_cid (or null), labels ({ endpoint_cid: label|null }). An
-        // absent field is left alone; null resets it to its default.
+        // headline_cid (or null). An absent field is left alone; null resets it
+        // to its default.
         [COMMANDS.KIT_UPDATE]: async (params, user) => {
             requireParams(params, ['kit_cid']);
             if (!app.Kit.getKit(params.kit_cid)) {
                 throw new CommandError(ERRORS.NOT_FOUND, `Kit not found: ${params.kit_cid}`);
             }
-            const { name, location_id, look_like, headline_cid, labels } = params;
+            const { name, location_id, look_like, headline_cid } = params;
             const kit = await app.Kit.updateKit(params.kit_cid,
-                { name, location_id, look_like, headline_cid, labels });
+                { name, location_id, look_like, headline_cid });
             // A rebuild, even for a rename: every member service carries its
-            // kit's name (its "Part of …" line), which an in-place patch of the
+            // kit's name (its "part of …" line), which an in-place patch of the
             // kit alone would leave stale.
             app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
             return { kit };

@@ -341,10 +341,10 @@ export function ReadingTags({ readings, onTap = null }) {
                           title={r.band?.name ?? undefined}
                           role={onTap ? 'button' : undefined}
                           onClick={onTap ? e => { e.stopPropagation(); onTap(r); } : undefined}>
-                        {/* A kit member's reading wears its label in the kit
-                            when it has one — two temperatures are told apart by
-                            what each is ("Pipe", "Air"). */}
-                        {named && `${r.member_label ?? readingLabel(r, t)} `}{value || t('calc.no_reading')}
+                        {/* On a kit, a reading two members share is named by
+                            its member (`member_name`) — two temperatures are told
+                            apart by which service each is. */}
+                        {named && `${r.member_name ?? readingLabel(r, t)} `}{value || t('calc.no_reading')}
                     </span>
                 );
             })}

@@ -24,9 +24,9 @@
 //   - WebSocket transport
 // ============================================================================
 
-import { log, buildCid, customName, hardwareName, qualifyLabel, containerStatus, enabledFlag, isEnabled } from '../../../shared/Utils.js';
+import { log, buildCid, customName, hardwareName, qualifyLabel, containerStatus, enabledFlag, isEnabled, stripAutoName } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
-import { EVENTS, LOG_EVENT } from '../../../shared/Shared.js';
+import { EVENTS, LOG_EVENT, formatPascalCase } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
 import { offeredToWatches } from '../storage/Dictionaries.js';
 import { inheritResponse, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
@@ -412,17 +412,17 @@ export class Device {
      * the only one this returns. Same rule Disableable already applies to its
      * inventory rows.
      *
-     * ★ A KIT MEMBER IS NAMED THROUGH ITS KIT — the kit's name, its label in
-     * the kit, and the kit's location (its own, else the member device's) — so
-     * an alert about the crawl-space humidity reads the way its card does.
+     * ★ A KIT MEMBER IS NAMED THROUGH ITS KIT — the kit's name and location
+     * (its own, else the member device's) before the member's own — so an
+     * alert about the crawl-space humidity reads the way its card does.
      *
      * @returns {Promise<{service_name: ?string, device_name: ?string, location: ?string,
-     *                    kit_name: ?string, kit_label: ?string}>}
+     *                    kit_name: ?string}>}
      */
     async identityForEndpoint(endpoint_cid) {
         const row = await this.App.Database.get(
             `SELECT ds.name AS service_name, d.name AS device_name, l.name AS location,
-                    k.name AS kit_name, km.label AS kit_label, kl.name AS kit_location
+                    k.name AS kit_name, kl.name AS kit_location
                FROM device_service ds
                JOIN device d          ON d.device_cid   = ds.device_cid
                LEFT JOIN location l   ON l.location_id  = d.location_id
@@ -437,7 +437,6 @@ export class Device {
             device_name:  customName(row?.device_name),
             location:     (row?.kit_name ? row?.kit_location : null) ?? row?.location ?? null,
             kit_name:     row?.kit_name ?? null,
-            kit_label:    row?.kit_label ?? null,
         };
     }
 
@@ -1497,7 +1496,7 @@ export class Device {
      * cluster_cid, so a control on the kit commands the member, a Range on it is
      * the member's Range, and the live patches that key on cluster_cid reach the
      * kit's copy like any other. Each is marked with the member it came from
-     * (`member_endpoint_cid`) and that member's kit label, NULL = its own name.
+     * (`member_endpoint_cid`), and named by that member when two share it.
      *
      * What is the kit's own: its name, location (NULL = the first member's),
      * headline (NULL = the first member's), the type it looks like (NULL = the
@@ -1525,7 +1524,7 @@ export class Device {
                     `Kit "${Kit_.name}" has an unresolvable member — ${endpoint_cid}`);
                 continue;
             }
-            parts.push({ ...found, label: Kit_.labels?.[endpoint_cid] ?? null });
+            parts.push(found);
         }
         const first = parts[0] ?? null;
 
@@ -1549,14 +1548,32 @@ export class Device {
             && p.svc.endpoint_type_id === look_type_id) ?? headline_part;
         const ordered = look_part ? [look_part, ...parts.filter(p => p !== look_part)] : parts;
 
-        const primary_attrs = ordered.flatMap(({ svc, label }) =>
+        // ★ A READING TWO MEMBERS SHARE is named by its member (an air
+        // thermometer and a pipe probe both read Temperature). The member's own
+        // service name does it — renamed on its device page, one name
+        // everywhere — so a kit needs no labels of its own (migration 3042).
+        const seen = new Map();
+        for (const { svc } of ordered) {
+            for (const a of svc.primary_attrs || []) {
+                const key = `${parseId(a.cluster_cid ?? '').cluster_id}.${a.attribute_id}`;
+                seen.set(key, (seen.get(key) ?? 0) + 1);
+            }
+        }
+        const shared = a => seen.get(`${parseId(a.cluster_cid ?? '').cluster_id}.${a.attribute_id}`) > 1;
+        const memberName = svc => stripAutoName(svc.name)
+            || formatPascalCase(svc.endpoint_type_name ?? '') || null;
+
+        const primary_attrs = ordered.flatMap(({ svc }) =>
             (svc.primary_attrs || []).map(a => ({
                 ...a,
                 is_primary: headline_cid
                     ? `${a.cluster_cid}.${a.attribute_id}` === headline_cid
                     : svc === first.svc && !!a.is_primary,
                 member_endpoint_cid: svc.endpoint_cid,
-                member_label:        label,
+                member_name:         shared(a) ? memberName(svc) : null,
+                // This member's own headline, whatever the kit's is — so the
+                // kit page can chip it (tagReadings).
+                member_headline:     !!a.is_primary,
             })));
 
         const switchable = parts.filter(p => p.svc.on_off_cluster_cid);
@@ -1627,7 +1644,6 @@ export class Device {
                 endpoint_cid: p.svc.endpoint_cid,
                 device_cid:   p.dev.device_cid,
                 node_cid:     p.dev.node_cid,
-                label:        p.label,
             })),
             services:             [service],
         };

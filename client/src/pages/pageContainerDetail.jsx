@@ -45,9 +45,11 @@ import EventLogSection from '../parts/eventLogSection.jsx';
 import CollapseCard from '../parts/collapseCard.jsx';
 import CalcReadingsSection from '../parts/calcReadingsSection.jsx';
 import { KitSummary, KitSettingsCard } from '../parts/kitSections.jsx';
-import { useRangePicker, withRangeLines } from '../parts/rangePicker.jsx';
+import { useRangePicker, withRanges } from '../parts/rangePicker.jsx';
+import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
+import heroStyles from './pageDeviceDetail.module.css';
 import { useUser } from '../context/UserContext.js';
-import { AddIcon, DragIcon, SaveIcon, FavoriteButton, serviceImageKey } from '../utils/Icons.jsx';
+import { AddIcon, DragIcon, SaveIcon, FavoriteButton, LocationIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { ServiceOptionIcon, DeviceKindIcon } from '../parts/deviceComponents.jsx';
 
 export default function ContainerDetailPage({
@@ -56,6 +58,7 @@ export default function ContainerDetailPage({
     onClose, onOpenService, onOpenGroupBehaviors,
     favorites, onToggleFavorite,
     ranges = [], onOpenRangeEdit, showToast,
+    onAddLocation, newLocationId, onConsumeNewLocation,
 }) {
     const { t } = useT();
     const { service: labelService } = useLabel();
@@ -86,7 +89,7 @@ export default function ContainerDetailPage({
     const [saving,      setSaving]      = useState(false);
     const origMembersRef = useRef([]);    // member ids at load (order-significant)
     const origNameRef    = useRef('');    // label at load
-    const origKitRef     = useRef('');    // kit settings + member labels at load (JSON)
+    const origKitRef     = useRef('');    // kit settings at load (JSON)
     const deviceRef      = useRef(null);  // latest device for guard closures
     const keptRef        = useRef(false); // deferred-new container saved at least once
     // Holds the navigation continuation (`proceed`) while the discard modal is
@@ -100,10 +103,16 @@ export default function ContainerDetailPage({
 
     // A kit's own settings, buffered like the rest (kitSections.jsx).
     const [kitEdit, setKitEdit] = useState({ location_id: null, look_like: null, headline_cid: null });
-    const kitSnapshot = (dev, edit) => JSON.stringify({
-        edit,
-        labels: (dev?.members || []).map(m => [m.endpoint_cid, m.label ?? null]),
+    // A kit's location, picked from its location row exactly as a device's is
+    // (useLocationPicker) — buffered with the rest. The empty choice follows
+    // the first member.
+    const Location_ = useLocationPicker({
+        active, value: kitEdit.location_id, locations,
+        onAssign: id => setKitEdit(prev => ({ ...prev, location_id: id ?? null })),
+        onAddLocation, newLocationId, onConsumeNewLocation,
+        nullLabel: t('kit.location_auto'),
     });
+    const kitSnapshot = (_dev, edit) => JSON.stringify(edit);
 
     // ---- Load -------------------------------------------------------------
     useEffect(() => {
@@ -242,7 +251,7 @@ export default function ContainerDetailPage({
             if (!found) return null;
             const { svc, dev } = found;
             return {
-                ...svc, kit_label: m.label ?? null,
+                ...svc,
                 location_id: dev.location_id ?? null, status: dev.status, protocol: dev.protocol ?? null,
                 is_thread: dev.is_thread ?? null, repeater_role: dev.repeater_role ?? null,
                 battery: dev.battery ?? null, wifi_rssi: dev.wifi_rssi ?? null, mesh_rssi: dev.mesh_rssi ?? null,
@@ -263,18 +272,18 @@ export default function ContainerDetailPage({
     // plus its calculated readings); the event log tabs per member.
     const kitReadings = liveKit?.services?.[0]?.calc_readings ?? [];
     const kitSvc      = liveKit?.services?.[0] ?? null;
-    const telemetryAttrs = withRangeLines([
+    const telemetryAttrs = withRanges([
         ...(isKit ? (liveKit?.services || []) : (device?.services || [])).flatMap(s =>
             (s.primary_attrs || [])
                 .filter(a => a.is_telemetry && a.cluster_cid && a.attribute_id != null)
                 .map(a => ({
                     target_cid: `${a.cluster_cid}.${a.attribute_id}`,
-                    label:      a.member_label ?? telemetryChartLabel(a, t('detail.sensor_fallback')),
+                    label:      [a.member_name, telemetryChartLabel(a, t('detail.sensor_fallback'))].filter(Boolean).join(' · '),
                     type:       a.type ?? null,
                 }))),
         ...calcChartAttrs(kitReadings, t, settings),
     ], [...(kitSvc?.primary_attrs || []), ...kitReadings],
-       new Set(tagReadings(kitSvc).map(readingCid)), isKit ? Ranges_.pick : null);
+       { ranges, chipped: new Set(tagReadings(kitSvc).map(readingCid)), pick: isKit ? Ranges_.pick : null });
 
     // ---- Rename -----------------------------------------------------------
     // Buffered: the new name is held on the local device and only written on Save.
@@ -338,7 +347,7 @@ export default function ContainerDetailPage({
         const c = candidates.find(x => (isKit ? x.endpoint_cid : x.cluster_cid) === member_id);
         if (!c) return null;
         // A kit member is a reference; the row resolves it live.
-        if (isKit) return { endpoint_cid: c.endpoint_cid, label: null };
+        if (isKit) return { endpoint_cid: c.endpoint_cid };
         const parent = (devices || []).find(d => (d.services || []).some(s => s.endpoint_cid === c.endpoint_cid));
         const base   = parent?.services.find(s => s.endpoint_cid === c.endpoint_cid);
         if (!base) return null;
@@ -387,11 +396,7 @@ export default function ContainerDetailPage({
     function handleRemoveMember(member_id) {
         setDevice(prev => prev && withStatus(prev, (prev[listKey] || []).filter(s => memberIdOf(s) !== member_id)));
     }
-    // Buffered label — a kit member's name inside the kit; persisted on Save.
-    function setMemberLabel(endpoint_cid, label) {
-        setDevice(prev => prev && { ...prev,
-            members: (prev.members || []).map(m => m.endpoint_cid === endpoint_cid ? { ...m, label } : m) });
-    }
+
 
     // Silently delete a container that was created this cycle (discard / clean
     // back-out with nothing kept). Groups this new have no references, so a
@@ -445,18 +450,13 @@ export default function ContainerDetailPage({
         // Rename only an EXISTING container — a new one was created with its name.
         const renamed = device.device_cid && name && name !== origNameRef.current;
         if (isKit) {
-            // The kit's own settings and its members' labels, in one write.
-            const labels = {};
-            const before = new Map(JSON.parse(origKitRef.current || '{}').labels ?? []);
-            for (const m of (device.members || [])) {
-                if ((m.label ?? null) !== (before.get(m.endpoint_cid) ?? null)) labels[m.endpoint_cid] = m.label ?? null;
-            }
+            // The kit's own settings, in one write.
             const changed = kitSnapshot(device, kitEdit) !== origKitRef.current;
             if (renamed || changed) {
                 await send(COMMANDS.KIT_UPDATE, {
                     kit_cid: dcid,
                     ...(renamed ? { name } : {}),
-                    ...(changed ? { ...kitEdit, labels } : {}),
+                    ...(changed ? kitEdit : {}),
                 });
             }
         } else if (renamed) {
@@ -567,11 +567,28 @@ export default function ContainerDetailPage({
                     showEditControls={!newGroup}
                 />
 
-                <main className="card-grid">
+                {/* Where it is — the device page's location row, in the same
+                    place under the name: the chosen location, else the first
+                    member's. */}
+                {isKit && (() => {
+                    const firstDev = resolveMember(device.members?.[0]?.endpoint_cid)?.dev;
+                    const path = locationPathFull(kitEdit.location_id ?? firstDev?.location_id ?? null, locations);
+                    return (
+                        <div className={heroStyles.locationRow} onClick={Location_.open}>
+                            <LocationIcon className="btn btn-icon" tone="muted" />
+                            <div className="row grow gap-lg">
+                                <span className="font-lg dim">{path || t('detail.not_assigned')}</span>
+                            </div>
+                        </div>
+                    );
+                })()}
 
-                    {/* The kit as one service — its picture and its chips.
-                        The SAVED kit: a buffered edit shows here after Save. */}
-                    {isKit && liveKit && <KitSummary kit={liveKit} send={send} onTapReading={Ranges_.pick} />}
+                {/* The kit as one service — its picture and its chips, as a
+                    one-service device page's hero (above the cards, on none).
+                    The SAVED kit: a buffered edit shows here after Save. */}
+                {isKit && liveKit && <KitSummary kit={liveKit} send={send} onTapReading={Ranges_.pick} />}
+
+                <main className="card-grid">
 
                     {/* Member list — add/remove/reorder. Collapsible, open by
                         default; the count rides beside the title while closed. */}
@@ -600,9 +617,7 @@ export default function ContainerDetailPage({
                                     send={send}
                                     onOpen={onOpenService ? () => onOpenService(svc) : null}
                                     standalone={{
-                                        // A kit member reads by its label in the
-                                        // kit, when it has one.
-                                        label:        svc.kit_label || serviceLabel(svc),
+                                        label:        serviceLabel(svc),
                                         locationName: locationPathFull(svc.location_id, locations) || null,
                                         protocol:     svc.protocol,
                                         isThread:     svc.is_thread,
@@ -653,17 +668,19 @@ export default function ContainerDetailPage({
                             kit={liveKit}
                             members={device.members}
                             resolve={resolveMember}
-                            locations={locations}
                             value={kitEdit}
                             onChange={patch => setKitEdit(prev => ({ ...prev, ...patch }))}
-                            onLabel={setMemberLabel}
                         />
                     )}
                     {isKit && liveKit && (
                         <CalcReadingsSection
                             host_cid={liveKit.device_cid}
-                            device={{ ...liveKit, services: (liveKit.members || [])
-                                .map(m => resolveMember(m.endpoint_cid)?.svc).filter(Boolean) }}
+                            // The members as a plain device-shaped set: the
+                            // kit's own flag would make every service picklist
+                            // (serviceRows) skip it as a container.
+                            device={{ device_cid: liveKit.device_cid, location_id: liveKit.location_id,
+                                      services: (liveKit.members || [])
+                                          .map(m => resolveMember(m.endpoint_cid)?.svc).filter(Boolean) }}
                             readings={kitReadings}
                             send={send}
                         />
@@ -731,6 +748,7 @@ export default function ContainerDetailPage({
             />
 
             {Ranges_.sheet}
+            {Location_.sheet}
 
             {/* Discard unsaved changes — owned by useDirtyNavGuard */}
             {dirtyModal}

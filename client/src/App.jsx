@@ -1523,6 +1523,9 @@ export default function App() {
                         ranges={ranges}
                         onOpenRangeEdit={openRangeEdit}
                         showToast={showToast}
+                        onAddLocation={openLocationManager}
+                        newLocationId={lastCreatedLocationId}
+                        onConsumeNewLocation={() => setLastCreatedLocationId(null)}
                     />
                 );
 
