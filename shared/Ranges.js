@@ -116,6 +116,17 @@ export function fromRangeUnit(value, reading, range_unit) {
 }
 
 /**
+ * A number written in one of a reading's units, rewritten in another — what
+ * the editor does to every edge when the unit is switched, so 10 °C becomes
+ * 50 °F rather than 10 °F. A DIFFERENCE (settle; any value of a gap) is only
+ * scaled. Null when it cannot be converted.
+ */
+export function convertRangeUnit(value, reading, from_unit, to_unit, { difference = false } = {}) {
+    const R_ = difference && isTemperatureKind(reading?.type) ? { ...reading, type: 'temperature_delta' } : reading;
+    return toRangeUnit(fromRangeUnit(value, R_, from_unit), R_, to_unit);
+}
+
+/**
  * Why this Range cannot be worn by this reading — an i18n key — or null when
  * it fits. Said by name, never silently skipped.
  */

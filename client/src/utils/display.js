@@ -70,6 +70,14 @@ export function primaryAttrText(primaryAttr, settings) {
         : (primaryAttr.display_value ?? String(primaryAttr.value ?? ''))).trim();
 }
 
+// A reading's value as its chip prints it: a calculated reading by its type, a
+// sent one as its attribute formats ("21.5 °C", "48 %").
+export function readingValueText(reading, settings) {
+    return reading?.calc_cid
+        ? formatAttributeValue(reading.value, reading.type, settings, 1)
+        : primaryAttrText(reading, settings);
+}
+
 // Should this attribute's value render in the active ("hot") color on a card?
 // True when the attribute is explicitly hot (hot_value === 1) OR when it has no
 // hot/cold concept at all (hot_value == null) — i.e. telemetry/measurement

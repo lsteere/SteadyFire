@@ -359,15 +359,23 @@ export function readingDescriptor(reading) {
 /**
  * Every reading in the house that could wear a Range: each real device's
  * telemetry readings (the headline included — a thermometer's temperature is
- * the reading most worth banding) and its calculated readings.
+ * the reading most worth banding) and its calculated readings, plus the
+ * calculated readings a KIT hosts. A kit's other readings are its members',
+ * already listed under their own devices, so each reading is listed once.
  *
- * @returns {object[]} readings, each with `device` (its device) beside it
+ * @returns {object[]} readings, each with `device` and `service` beside it
  */
 export function houseReadings(devices) {
     const out = [];
     for (const d of devices || []) {
-        if (d.is_group || d.is_kit) continue;
+        if (d.is_group) continue;
         for (const s of d.services || []) {
+            if (d.is_kit) {
+                for (const c of s.calc_readings || []) {
+                    if (c.host_cid === s.endpoint_cid) out.push({ ...c, device: d, service: s });
+                }
+                continue;
+            }
             for (const a of s.primary_attrs || []) {
                 if (a.is_telemetry && !a.is_utility) out.push({ ...a, device: d, service: s });
             }

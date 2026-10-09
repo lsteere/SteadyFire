@@ -11,7 +11,7 @@ import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBad
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
 import { pickImageState, showsHeadlineCaption } from '../../../shared/ImageStates.js';
-import { primaryAttrText, isHotValue, formatAttributeValue } from '../utils/display.js';
+import { primaryAttrText, isHotValue, readingValueText } from '../utils/display.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
 import { readingCid, readingLabel, serviceWorstBand } from '../utils/attributes.js';
 import { useUser } from '../context/UserContext.js';
@@ -328,9 +328,7 @@ export function ReadingTags({ readings, onTap = null }) {
     return (
         <div className="row wrap gap-xs mt-xs">
             {readings.map(r => {
-                const value = r.calc_cid
-                    ? formatAttributeValue(r.value, r.type, settings, 1)
-                    : primaryAttrText(r, settings);
+                const value = readingValueText(r, settings);
                 // Named when it is a measurement, or the catalog gives it a
                 // reading name ("Device rating"); a bare descriptor ("AC") is not.
                 const named = !!r.calc_cid || !!r.is_telemetry || !!r.band

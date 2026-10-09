@@ -4,67 +4,97 @@
 // ============================================================================
 // pageRangeEdit.jsx
 // ============================================================================
-// Full-screen editor for one Range: its name, what it measures, the unit its
-// numbers are in, how far a reading must fall back before it leaves a band
-// (settle), and its bands — each a name, a level 0–5, the value it starts at,
-// and optionally how long a reading must stay before it counts (dwell).
+// Full-screen editor for one Range, top to bottom: its name, what it measures
+// and the unit its numbers are in; its bands — each a name, a level 0–5, the
+// value it starts at, and optionally how long a reading must stay before it
+// counts (dwell) — each band laid out as where it ENDS (the first "Below:",
+// the next "800 to below:", the last open), Must stay, Level, then its name,
+// which is its level's word until the user names it; the readings that use
+// it; then settle and a description.
 //
-// What a Range measures is chosen once, when it is made: the readings wearing
-// it were fitted to it. Opened from a reading's Range picker ("＋ New range…")
-// it arrives with that reading's measure and unit already chosen, and the save
-// puts it on that reading in the same trip (attach_to).
+// What a Range measures is chosen once, when it is made: the readings using it
+// were fitted to it. Opened from a reading's Range picker ("＋ New range…") it
+// arrives with that reading's measure and unit already chosen, and that reading
+// already in "Used by".
+//
+// ★ THE PREVIEW. Each band states its span ("1,000 – 1,400 ppm"), and each
+// reading in "Used by" shows the band its value falls in under the bands AS
+// TYPED — shared/Ranges.js bandForValue, settle included, dwell not: the
+// client draws, it never decides a live band.
+//
+// ★ "USED BY" IS SAVED WITH THE REST. The whole list goes with the save
+// (range.update value_cids / range.create attach_to), so the bands and who
+// uses them never land half-saved. For a Range already saved, the list comes
+// from the server (range.get), not the device list: a reading the device list
+// is missing for a moment must not fall off on the next save.
+//
+// ★ SWITCHING °C/°F CONVERTS every edge and the settle — the numbers keep
+// their meaning, they do not keep their digits.
 //
 // The rule the save refuses with is shared/Ranges.js rangeProblem — the editor
 // asks it first, so a Range that cannot be saved says so here, in the same
 // words.
 // ============================================================================
 
-import { useState, useRef } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
+import { Fragment, useState, useRef, useEffect } from 'react';
+import { COMMANDS, canRun, formatDurationHMS } from '../../../shared/Shared.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
-import { LEVELS, unitsFor, rangeProblem, sortedBands } from '../../../shared/Ranges.js';
+import {
+    LEVELS, unitsFor, rangeProblem, sortedBands, bandForValue, toRangeUnit,
+    convertRangeUnit, attachProblem,
+} from '../../../shared/Ranges.js';
 import { SaveIcon, AddIcon, DeleteIcon, ForwardIcon } from '../utils/Icons.jsx';
-import Page         from '../parts/page.jsx';
-import NameInput    from '../parts/nameInput.jsx';
-import BottomSheet  from '../parts/bottomSheet.jsx';
+import Page           from '../parts/page.jsx';
+import NameInput      from '../parts/nameInput.jsx';
+import BottomSheet    from '../parts/bottomSheet.jsx';
+import DurationPicker from '../parts/durationPicker.jsx';
+import SwipeRow       from '../parts/swipeRow.jsx';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { measuresOptions, measuresLabel } from '../utils/attributes.js';
-import { useT }    from '../context/I18nContext.jsx';
-import { useUser } from '../context/UserContext.js';
+import { measuresOptions, measuresLabel, houseReadings, readingCid, readingDescriptor } from '../utils/attributes.js';
+import { readingValueText } from '../utils/display.js';
+import { useT }     from '../context/I18nContext.jsx';
+import { useUser }  from '../context/UserContext.js';
+import { useLabel } from '../context/LabelContext.jsx';
 
-// A band as the form holds it: numbers as the strings being typed.
+// A dwell long enough for "above 60% for two days": the engine rebuilds a wait
+// from up to 14 days of raw telemetry, so a week is well inside it.
+const MAX_DWELL_HOURS = 168;
+
+// A band as the form holds it: the starting value as the string being typed.
 function bandForm(B_, i) {
     return {
-        key:         `b${B_?.band_id ?? i}-${i}`,
-        band_id:     B_?.band_id ?? null,
-        name:        B_?.name ?? '',
-        level:       B_?.level ?? 0,
-        lower_bound: B_?.lower_bound != null ? String(B_.lower_bound) : '',
-        dwell_hours: B_?.dwell_seconds ? String(+(B_.dwell_seconds / 3600).toFixed(2)) : '',
+        key:           `b${B_?.band_id ?? 'new'}-${i}-${Math.random().toString(36).slice(2, 7)}`,
+        band_id:       B_?.band_id ?? null,
+        name:          B_?.name ?? '',
+        level:         B_?.level ?? 0,
+        lower_bound:   B_?.lower_bound != null ? String(B_.lower_bound) : '',
+        dwell_seconds: B_?.dwell_seconds || null,
     };
 }
 
 // A band as the server takes it.
 function bandWire(F_, i) {
-    const hours = parseFloat(F_.dwell_hours);
     return {
         band_id:       F_.band_id,
         sort:          i + 1,
         name:          F_.name.trim(),
         level:         F_.level,
         lower_bound:   i === 0 ? null : parseFloat(F_.lower_bound),
-        dwell_seconds: Number.isFinite(hours) && hours > 0 ? Math.round(hours * 3600) : null,
+        dwell_seconds: F_.dwell_seconds || null,
     };
 }
 
 function rangeSig(name, measures, unit, settle, description, bands) {
     return JSON.stringify([name.trim(), measures, unit, settle, description.trim(),
-        bands.map(b => [b.name, b.level, b.lower_bound, b.dwell_hours])]);
+        bands.map(b => [b.name, b.level, b.lower_bound, b.dwell_seconds])]);
 }
 
+// One decimal is as fine as a band edge is ever written.
+const round1 = v => String(+v.toFixed(1));
+
 // Every kind of reading a Range can measure: the house's readings, plus each
-// calculated kind, so a Range can be made before the reading that will wear it.
+// calculated kind, so a Range can be made before the reading that will use it.
 function measureChoices(devices, t) {
     const out = measuresOptions(devices, t);
     for (const [kind, K_] of Object.entries(CALC_KINDS)) {
@@ -77,12 +107,14 @@ function measureChoices(devices, t) {
 
 export default function RangeEditPage({
     open, initialRange = null, preset = null, attachTo = null,
-    devices = [], send, showToast, onSaved, onClose, navGuardRef, active,
+    devices = [], ranges = [], send, showToast, onSaved, onClose, navGuardRef, active,
 }) {
-    const { t }        = useT();
-    const { settings } = useUser();
-    const isNew        = !initialRange?.range_cid;
-    const range_cid    = initialRange?.range_cid ?? null;
+    const { t }              = useT();
+    const { settings, user } = useUser();
+    const Label              = useLabel();
+    const isNew              = !initialRange?.range_cid;
+    const range_cid          = initialRange?.range_cid ?? null;
+    const canAttach          = canRun(user, COMMANDS.RANGE_ATTACH);
 
     const choices = measureChoices(devices, t);
     const initialMeasures = initialRange?.measures ?? preset?.measures ?? null;
@@ -99,24 +131,134 @@ export default function RangeEditPage({
     const [unit,        setUnit]        = useState(initialRange?.unit ?? (initialMeasures ? defaultUnit(initialMeasures) : null));
     const [settle,      setSettle]      = useState(initialRange?.settle ? String(initialRange.settle) : '');
     const [description, setDescription] = useState(initialRange?.description ?? '');
+    // A band is named after its level until the user names it otherwise.
+    const levelWord = level => t(`range.level_${level}`);
     const [bands,       setBands]       = useState(() => initialRange
         ? sortedBands(initialRange).map(bandForm)
-        : [bandForm({ name: t('range.default_band_normal'), level: 0 }, 0), bandForm({ name: '', level: 3 }, 1)]);
+        : [bandForm({ name: levelWord(0), level: 0 }, 0), bandForm({ name: levelWord(3), level: 3 }, 1)]);
+    // The readings that use it: null until a saved Range's list has arrived.
+    const [wearers,     setWearers]     = useState(isNew ? (attachTo ?? []) : null);
     const [measuresOpen, setMeasuresOpen] = useState(false);
+    const [levelFor,    setLevelFor]    = useState(null);   // band index whose level sheet is open
+    const [dwellFor,    setDwellFor]    = useState(null);   // band index whose dwell sheet is open
+    const [addOpen,     setAddOpen]     = useState(false);
+    const addSnapshot = useRef(null);                   // the list as it was when "Add" opened
     const [saving,      setSaving]      = useState(false);
-    const [saveError,   setSaveError]   = useState(null);
+    const [focusEnd,    setFocusEnd]    = useState(null);   // key of a band whose end input wants the cursor
 
-    const loadedSig = useRef(rangeSig(name, measures, unit, settle, description, bands));
-    const isDirty = open && rangeSig(name, measures, unit, settle, description, bands) !== loadedSig.current;
+    const loadedSig     = useRef(rangeSig(name, measures, unit, settle, description, bands));
+    const loadedWearers = useRef(JSON.stringify(wearers));
+    useEffect(() => {
+        if (isNew || !open) return;
+        let live = true;
+        send(COMMANDS.RANGE_GET, { range_cid })
+            .then(res => {
+                if (!live) return;
+                const cids = res.range?.value_cids ?? [];
+                loadedWearers.current = JSON.stringify(cids);
+                setWearers(cids);
+            })
+            .catch(e => showToast?.(e?.message || t('range.problem_unknown')));
+        return () => { live = false; };
+    }, [range_cid, open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const isDirty = open && (rangeSig(name, measures, unit, settle, description, bands) !== loadedSig.current
+        || JSON.stringify(wearers) !== loadedWearers.current);
     const { dirtyModal } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
         bodyKey: 'range.discard_body',
     });
 
-    const units = measures ? unitsFor(descriptorOf(measures)) : [];
+    const descriptor = measures ? descriptorOf(measures) : null;
+    const units      = descriptor ? unitsFor(descriptor) : [];
 
     function setBand(i, patch) {
         setBands(prev => prev.map((b, j) => j === i ? { ...b, ...patch } : b));
+    }
+
+    // A new level renames a band still called by its old level's word (or
+    // nothing); a name the user typed is theirs and stays.
+    function setLevel(i, level) {
+        setBands(prev => prev.map((b, j) => {
+            if (j !== i) return b;
+            const named = b.name.trim() && b.name.trim() !== levelWord(b.level);
+            return { ...b, level, name: named ? b.name : levelWord(level) };
+        }));
+    }
+
+    // Insert a band after band i: it splits band i, taking over band i's old
+    // end, and band i's end is left empty — the cursor goes there, since the
+    // split point is the one number the user has to give.
+    function insertAfter(i) {
+        setFocusEnd(bands[i].key);
+        setBands(prev => {
+            const level = prev[i].level;
+            const added = bandForm({ name: levelWord(level), level }, prev.length);
+            return [...prev.slice(0, i + 1), added, ...prev.slice(i + 1)];
+        });
+    }
+    useEffect(() => {
+        if (!focusEnd) return;
+        document.querySelector(`[data-end-of="${focusEnd}"]`)?.focus();
+        setFocusEnd(null);
+    }, [focusEnd]);
+
+    // Switching the unit rewrites every number in it, so each keeps its meaning.
+    function switchUnit(next) {
+        if (next === unit) return;
+        const convert = (s, difference) => {
+            const v = parseFloat(s);
+            if (!Number.isFinite(v)) return s;
+            const out = convertRangeUnit(v, descriptor, unit, next, { difference });
+            return out == null ? s : round1(out);
+        };
+        setBands(prev => prev.map(b => ({ ...b, lower_bound: convert(b.lower_bound, false) })));
+        setSettle(prev => convert(prev, true));
+        setUnit(next);
+    }
+
+    // ── The preview ─────────────────────────────────────────────────────────
+    // The bands as typed, in the shape bandForValue takes. A band not yet saved
+    // has no id, so each is known here by its place.
+    const previewRange = {
+        settle: parseFloat(settle) || 0,
+        bands:  bands.map((b, i) => ({
+            band_id: i, sort: i + 1, name: b.name, level: b.level,
+            lower_bound: i === 0 ? null : parseFloat(b.lower_bound),
+        })),
+    };
+    const previewBand = reading => {
+        const value = toRangeUnit(reading?.value, readingDescriptor(reading), unit);
+        // Settle counts from the band it is in now, when that band is still here.
+        const now = reading.band?.range_cid === range_cid
+            ? bands.findIndex(b => b.band_id != null && b.band_id === reading.band.band_id)
+            : -1;
+        const i = bandForValue(previewRange, value, now >= 0 ? now : null);
+        return i == null ? null : { name: bands[i].name || t('range.band_name_placeholder'), level: bands[i].level };
+    };
+    // The last band has no end: it is everything from its start up.
+    const openTop = () => {
+        const from = parseFloat(bands.at(-1).lower_bound);
+        return t('range.span_above', { from: Number.isFinite(from) ? from : '…', unit: unit ?? '' });
+    };
+
+    // ── Used by ─────────────────────────────────────────────────────────────
+    const readings   = houseReadings(devices);
+    const readingOf  = cid => readings.find(r => readingCid(r) === cid) ?? null;
+    const placeName  = r => (r.device?.is_kit ? Label.device(r.device) : Label.service(r.service, r.device)).qualified;
+    const wearerName = cid => {
+        const r = readingOf(cid);
+        if (!r) return Label.fromCid(cid).qualified;
+        return r.calc_cid ? `${r.name} · ${placeName(r)}` : placeName(r);
+    };
+    // What "Add readings" offers: every reading this Range fits.
+    const fitting = measures
+        ? readings.filter(r => !attachProblem({ measures, unit }, readingDescriptor(r)))
+        : [];
+    const rangeName = cid => ranges.find(R_ => R_.range_cid === cid)?.name ?? null;
+
+    function toggleWearer(cid) {
+        setWearers(prev => prev.includes(cid) ? prev.filter(c => c !== cid) : [...prev, cid]);
     }
 
     async function handleSave() {
@@ -127,21 +269,22 @@ export default function RangeEditPage({
             bands: bands.map(bandWire),
         };
         const problem = rangeProblem(Range_);
-        if (problem) { setSaveError(t(problem)); return; }
+        if (problem) { showToast?.(t(problem)); return; }
 
+        // "Used by" goes only when it is known and the user may change it.
+        const sendWearers = canAttach && wearers != null;
         setSaving(true);
-        setSaveError(null);
         try {
             const res = isNew
-                ? await send(COMMANDS.RANGE_CREATE, { ...Range_, attach_to: attachTo ?? undefined })
-                : await send(COMMANDS.RANGE_UPDATE, { range_cid, ...Range_ });
+                ? await send(COMMANDS.RANGE_CREATE, { ...Range_, attach_to: sendWearers && wearers.length ? wearers : undefined })
+                : await send(COMMANDS.RANGE_UPDATE, { range_cid, ...Range_, value_cids: sendWearers ? wearers : undefined });
             onSaved?.(res.range);
             if (navGuardRef) navGuardRef.current = null;
             onClose();
         } catch (e) {
             // A refusal from the rule arrives as its i18n key.
             const msg = e?.message ?? '';
-            setSaveError(msg.startsWith('range.') ? t(msg) : (msg || t('common.save_failed')));
+            showToast?.(msg.startsWith('range.') ? t(msg) : (msg || t('common.save_failed')));
         } finally {
             setSaving(false);
         }
@@ -181,16 +324,143 @@ export default function RangeEditPage({
                                 <span className="row gap-xs">
                                     {units.map(u => (
                                         <button key={u} className={`btn ${unit === u ? 'btn-primary' : 'btn-secondary'}`}
-                                                aria-pressed={unit === u} onClick={() => setUnit(u)}>{u}</button>
+                                                aria-pressed={unit === u} onClick={() => switchUnit(u)}>{u}</button>
                                     ))}
                                 </span>
                             </div>
                         )}
+                    </div>
 
+                    {/* The bands, lowest first. Each is set by its end; the last
+                        has none — it is everything from its start up. */}
+                    <div className="separator-line">
+                        <div className="drawer-item font-md dim">{t('range.bands_hint')}</div>
+                        {bands.map((b, i) => (
+                            <Fragment key={b.key}>
+                            {/* Each band is a card that slides left to delete, like a
+                                record anywhere else; held by its labels, since its
+                                inputs and buttons answer their own taps. A Range keeps
+                                two bands, so the last two still slide but say why. */}
+                            <SwipeRow className="card col gap-sm"
+                                undo={bands.length > 2}
+                                onDelete={bands.length > 2
+                                    ? () => setBands(prev => prev.filter(x => x.key !== b.key))
+                                    : () => showToast?.(t('range.problem_two_bands'))}>
+                                {/* Each band sets where it ENDS, which is where the next one
+                                    starts — so the input is the next band's lower_bound.
+                                    The words never wrap; the input gives up the width. */}
+                                {i < bands.length - 1
+                                    ? (
+                                        <label className="row gap-sm">
+                                            <span className="font-lg dim shrink-0">{i === 0
+                                                ? t('range.end_below')
+                                                : t('range.end_from', { from: bands[i].lower_bound || '…' })}</span>
+                                            <input type="number" inputMode="decimal" className="name-edit font-md grow"
+                                                   data-end-of={b.key}
+                                                   value={bands[i + 1].lower_bound}
+                                                   onChange={e => setBand(i + 1, { lower_bound: e.target.value })} />
+                                            {unit && <span className="font-lg dim shrink-0">{unit}</span>}
+                                        </label>
+                                    )
+                                    : <span className="font-lg dim">{openTop()}</span>}
+                                <div className="row gap-sm">
+                                    <span className="font-sm dim shrink-0">{t('range.dwell_label')}</span>
+                                    {/* name-edit: the inline field's padding, so it sits as
+                                        snug as the band name under it. */}
+                                    <button className="sheet-trigger name-edit" onClick={() => setDwellFor(i)}>
+                                        <span className={b.dwell_seconds ? undefined : 'sheet-trigger-placeholder'}>
+                                            {b.dwell_seconds ? formatDurationHMS(b.dwell_seconds) : t('range.dwell_none')}
+                                        </span>
+                                        <span className="sheet-trigger-arrow">▾</span>
+                                    </button>
+                                </div>
+                                <div className="row gap-sm">
+                                    <span className="font-sm dim shrink-0">{t('range.level_label')}</span>
+                                    <button className="reading-tag font-sm" data-level={b.level}
+                                            onClick={() => setLevelFor(i)}>
+                                        {levelWord(b.level)} ▾
+                                    </button>
+                                </div>
+                                <div className="row">
+                                    <span className="font-sm dim shrink-0">{t('range.band_name_label')}</span>
+                                    <NameInput size="md" value={b.name} placeholder={t('range.band_name_placeholder')}
+                                               onChange={name => setBand(i, { name })} />
+                                </div>
+                            </SwipeRow>
+                            {/* Between two bands: insert one here, splitting the band above. */}
+                            {i < bands.length - 1 && (
+                                <div className="row px-md">
+                                    <button className="btn btn-icon" title={t('range.insert_band')}
+                                            onClick={() => insertAfter(i)}>
+                                        <AddIcon />
+                                    </button>
+                                </div>
+                            )}
+                            </Fragment>
+                        ))}
+                        <div className="drawer-item pointer"
+                             onClick={() => setBands(prev => {
+                                 const level = Math.min(5, (prev.at(-1)?.level ?? 0) + 1);
+                                 return [...prev, bandForm({ name: levelWord(level), level }, prev.length)];
+                             })}>
+                            <AddIcon />{t('range.add_band')}
+                        </div>
+                    </div>
+
+                    {/* Used by — each reading with the band it falls in under the
+                        bands as typed. */}
+                    <div className="separator-line">
+                        <div className="drawer-item font-md dim">{t('range.used_by_label')}</div>
+                        {wearers == null
+                            ? <p className="status-loading">{t('common.loading')}</p>
+                            : (
+                                <>
+                                    {wearers.length === 0 && (
+                                        <p className="font-sm dim px-md">{t('range.used_by_none')}</p>
+                                    )}
+                                    {wearers.length > 0 && (
+                                        <p className="font-sm dim px-md">{t('range.used_by_hint')}</p>
+                                    )}
+                                    {wearers.map(cid => {
+                                        const r    = readingOf(cid);
+                                        const band = r ? previewBand(r) : null;
+                                        const text = r ? readingValueText(r, settings) : '';
+                                        return (
+                                            <div key={cid} className="drawer-item drawer-item--spread">
+                                                <span className="flex-1">{wearerName(cid)}</span>
+                                                <span className="row gap-xs">
+                                                    <span className="reading-tag font-sm"
+                                                          data-level={band ? band.level : undefined}>
+                                                        {text || t('calc.no_reading')}{band ? ` · ${band.name}` : ''}
+                                                    </span>
+                                                    {canAttach && (
+                                                        <button className="btn btn-icon" title={t('range.remove_reading')}
+                                                                onClick={() => toggleWearer(cid)}>
+                                                            <DeleteIcon />
+                                                        </button>
+                                                    )}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                    {canAttach && measures && (
+                                        <div className="drawer-item pointer"
+                                             onClick={() => { addSnapshot.current = wearers; setAddOpen(true); }}>
+                                            <AddIcon />{t('range.used_by_add')}
+                                        </div>
+                                    )}
+                                </>
+                            )}
+                    </div>
+
+                    <div className="separator-line">
                         <div className="field">
-                            <label className="font-sm dim">{t('range.settle_label', { unit: unit ?? '' })}</label>
-                            <input type="number" inputMode="decimal" value={settle} placeholder="0"
-                                   onChange={e => setSettle(e.target.value)} />
+                            <label className="row gap-sm">
+                                <span className="font-sm dim shrink-0">{t('range.settle_label', { unit: unit ?? '' })}</span>
+                                <input type="number" inputMode="decimal" className="name-edit font-md grow"
+                                       value={settle} placeholder="0"
+                                       onChange={e => setSettle(e.target.value)} />
+                            </label>
                             <span className="font-sm dim">{t('range.settle_hint')}</span>
                         </div>
 
@@ -200,58 +470,6 @@ export default function RangeEditPage({
                                    onChange={e => setDescription(e.target.value)} />
                         </div>
                     </div>
-
-                    {/* The bands, lowest first. The first has no starting value:
-                        it is everything below the second. */}
-                    <div className="separator-line">
-                        <div className="drawer-item font-md dim">{t('range.bands_hint')}</div>
-                        {bands.map((b, i) => (
-                            <div key={b.key} className="col gap-sm px-md pb-md">
-                                <div className="row">
-                                    <input type="text" className="flex-1" value={b.name}
-                                           placeholder={t('range.band_name_placeholder')}
-                                           onChange={e => setBand(i, { name: e.target.value })} />
-                                    {bands.length > 2 && (
-                                        <button className="btn btn-icon" title={t('range.remove_band')}
-                                                onClick={() => setBands(prev => prev.filter((_, j) => j !== i))}>
-                                            <DeleteIcon />
-                                        </button>
-                                    )}
-                                </div>
-                                <div className="row wrap gap-xs">
-                                    {LEVELS.map(level => (
-                                        <button key={level} className="reading-tag font-sm" data-level={level}
-                                                aria-pressed={b.level === level}
-                                                onClick={() => setBand(i, { level })}>
-                                            {b.level === level ? '✓ ' : ''}{t(`range.level_${level}`)}
-                                        </button>
-                                    ))}
-                                </div>
-                                <div className="row wrap gap-md">
-                                    {i === 0
-                                        ? <span className="font-sm dim">{t('range.first_band_hint')}</span>
-                                        : (
-                                            <label className="field">
-                                                <span className="font-sm dim">{t('range.from_label', { unit: unit ?? '' })}</span>
-                                                <input type="number" inputMode="decimal" value={b.lower_bound}
-                                                       onChange={e => setBand(i, { lower_bound: e.target.value })} />
-                                            </label>
-                                        )}
-                                    <label className="field">
-                                        <span className="font-sm dim">{t('range.dwell_label')}</span>
-                                        <input type="number" inputMode="decimal" value={b.dwell_hours} placeholder="0"
-                                               onChange={e => setBand(i, { dwell_hours: e.target.value })} />
-                                    </label>
-                                </div>
-                            </div>
-                        ))}
-                        <div className="drawer-item pointer"
-                             onClick={() => setBands(prev => [...prev, bandForm({ name: '', level: Math.min(5, (prev.at(-1)?.level ?? 0) + 1) }, prev.length)])}>
-                            <AddIcon />{t('range.add_band')}
-                        </div>
-                    </div>
-
-                    {saveError && <p className="status-error">{saveError}</p>}
 
                     {!isNew && (
                         <EditorFooter
@@ -278,8 +496,55 @@ export default function RangeEditPage({
                 options={choices.map(c => ({ value: c.measures, label: c.label }))}
                 value={measures}
                 searchable
-                onSelect={m => { setMeasures(m); setUnit(defaultUnit(m)); }}
+                onSelect={m => { setMeasures(m); setUnit(defaultUnit(m)); setWearers([]); }}
                 onClose={() => setMeasuresOpen(false)}
+            />
+
+            {/* Each level drawn as the shade it gives a tag. */}
+            <BottomSheet
+                open={levelFor != null}
+                title={t('range.level_label')}
+                options={LEVELS.map(level => ({
+                    value: level,
+                    label: <span className="reading-tag" data-level={level}>{levelWord(level)}</span>,
+                }))}
+                value={levelFor != null ? bands[levelFor]?.level : null}
+                onSelect={level => setLevel(levelFor, level)}
+                onClose={() => setLevelFor(null)}
+            />
+
+            {/* Must stay: applied as the wheels turn; zero is no wait. */}
+            <BottomSheet
+                open={dwellFor != null}
+                title={t('range.dwell_label')}
+                onClose={() => setDwellFor(null)}
+            >
+                {dwellFor != null && bands[dwellFor] && (
+                    <div className="col gap-sm px-md pb-md">
+                        <span className="font-sm dim">{t('range.dwell_hint')}</span>
+                        <DurationPicker value={bands[dwellFor].dwell_seconds ?? 0} maxHours={MAX_DWELL_HOURS}
+                                        onChange={s => setBand(dwellFor, { dwell_seconds: s > 0 ? s : null })} />
+                    </div>
+                )}
+            </BottomSheet>
+
+            <BottomSheet
+                open={addOpen}
+                title={t('range.used_by_add')}
+                multiSelect
+                searchable
+                options={fitting.map(r => {
+                    const cid   = readingCid(r);
+                    const other = r.band?.range_cid && r.band.range_cid !== range_cid ? rangeName(r.band.range_cid) : null;
+                    return {
+                        value: cid,
+                        label: other ? `${wearerName(cid)} · ${t('range.now_on', { name: other })}` : wearerName(cid),
+                    };
+                })}
+                values={wearers ?? []}
+                onSelect={toggleWearer}
+                onClose={() => setAddOpen(false)}
+                onCancel={() => { setWearers(addSnapshot.current); setAddOpen(false); }}
             />
 
             {dirtyModal}

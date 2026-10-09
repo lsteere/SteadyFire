@@ -2319,10 +2319,9 @@ header h1 {
     padding: 0 var(--space-sm);
     overflow-wrap: anywhere;
 }
-/* A tag that is a choice — the Range editor's level picker. Chosen is said in
-   the label (a ✓) and by a heavier outline, never by the fill alone. */
+/* A tag that is a button — a reading's chip that opens its Range picker, and a
+   band's level in the Range editor, which opens the six shaded levels. */
 button.reading-tag { border: none; font: inherit; cursor: pointer; }
-.reading-tag[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--text-bright); }
 .reading-tag[data-level="0"] { --tag-bg: var(--band-0-bg); --tag-ink: var(--band-0-ink); }
 .reading-tag[data-level="1"] { --tag-bg: var(--band-1-bg); --tag-ink: var(--band-1-ink); }
 .reading-tag[data-level="2"] { --tag-bg: var(--band-2-bg); --tag-ink: var(--band-2-ink); }

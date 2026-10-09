@@ -23,6 +23,15 @@ async function _refusable(fn) {
     }
 }
 
+// Putting a Range on readings is range.attach's capability, not the editor's:
+// a create or update that carries readings asks it too.
+function _requireAttach(app, user) {
+    const cap = app.Authz.requiredCap(COMMANDS.RANGE_ATTACH);
+    if (!user?.caps?.has(cap)) {
+        throw new CommandError(ERRORS.FORBIDDEN, `Putting a range on readings requires the "${cap}" capability`);
+    }
+}
+
 // What the delete dialog names: the service for a sent reading, the calculated
 // reading's own name for a calculated one.
 async function _readingName(app, value_cid) {
@@ -44,8 +53,9 @@ export function rangeHandlers(app) {
             return { range };
         },
 
-        [COMMANDS.RANGE_CREATE]: async (params, _user) => {
+        [COMMANDS.RANGE_CREATE]: async (params, user) => {
             requireParams(params, ['name', 'measures', 'bands']);
+            if (params.attach_to?.length) _requireAttach(app, user);
             const range = await _refusable(() => app.Range.create(params));
             // "＋ New range…" from a reading's picker: put it on that reading in
             // the same trip, so the new Range is not left attached to nothing.
@@ -55,8 +65,15 @@ export function rangeHandlers(app) {
             return { range: app.Range.getById(range.range_cid) };
         },
 
-        [COMMANDS.RANGE_UPDATE]: async (params, _user) => {
+        // `value_cids`, when sent, is the whole "Used by" list after the save.
+        [COMMANDS.RANGE_UPDATE]: async (params, user) => {
             requireParams(params, ['range_cid', 'name', 'bands']);
+            if (params.value_cids !== undefined) {
+                if (!Array.isArray(params.value_cids)) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, 'value_cids must be a list');
+                }
+                _requireAttach(app, user);
+            }
             return { range: await _refusable(() => app.Range.update(params.range_cid, params)) };
         },
 

@@ -101,7 +101,10 @@ state it times.
 
 **Dwell.** Any reading band can say "only after it stays there for…".
 "Crawl space humidity above 60% for 48 hours" is a reading band with a 48-hour
-dwell. This covers the half of today's hold watches that time a *numeric*
+dwell. ★ A wait counts **at this band or beyond**, in the direction the value
+moves (decided 2026-10-08): above 50% for a day is Damp however many bands
+above 50 it crossed, and a two-sided Range waits the same way on both sides
+(§6.2). This covers the half of today's hold watches that time a *numeric*
 condition. Time ranges cover the other half.
 
 ### 1.3 Level: the one scale every Range shares
@@ -648,18 +651,23 @@ are **references** to member cids, never copies.
 ```
 RANGE_MAP   range_cid → { ...range_, bands, level_map }
 ATTACH_MAP  value_cid → range_cid
-BAND_MAP    value_cid → { band_id, entered_at, pending: { band_id, since } | null, state_since }
+BAND_MAP    value_cid → { band_id, entered_at, machine }   (machine: §6.2's runs per edge)
 ```
 
 Memory-only. Rebuilt at boot (§6.4), never persisted.
 
-★ **A dwell survives a restart** (decided 2026-10-07): at boot, and whenever a
-reading comes back from no band, the wait is rebuilt from raw telemetry — the
-newest rows first, back to the first that is out of the band. Raw telemetry
-keeps about 14 days, so a longer wait is timed from the oldest row on file.
-While it waits, a reading sits in the band it would be in counting only bands
-that need no waiting (the lowest such band, when the waiting band is the
-bottom one).
+★ **A dwell survives a restart** (decided 2026-10-07; replay decided
+2026-10-08): at boot, at attach, after a Range edit, and whenever a reading
+comes back from no band, its raw telemetry is **replayed** oldest-first through
+§6.2's rule — so the band is the one it has earned, and a wait in progress keeps
+the time already served. Raw telemetry keeps about 14 days, so a longer wait is
+timed from the oldest row on file. A reading with less history than its first
+wait is in no band until it earns one. (The earlier "sit in the nearest band
+that needs no wait" left a Range whose every band waits with NO band at all —
+and, since nothing was broadcast, a page that never heard the Range went on.)
+
+★ **Attach always broadcasts** `BAND_CHANGED` with the Range, band or not: a
+reading still waiting for its first band wears the Range all the same.
 
 ### 6.2 Reading ranges
 
@@ -667,12 +675,18 @@ bottom one).
 fired by the same change sees the new band) and from `App.Calc`.
 
 1. Convert to the Range's unit (§4.1). No number but a level → `bandForLevel`.
-2. Candidate = `bandForValue(range, value, current.band_id)`.
-3. Same as current → clear `pending`, done.
-4. Candidate has `dwell_seconds` → set `pending`, arm a one-shot (`Timer`'s
-   generic countdown, key `range:<value_cid>`). Leaving the candidate cancels it.
-   Expiry → commit.
-5. No dwell → commit.
+2. Update the runs: for each edge (a band's start), when the current unbroken
+   run **at or above** it began, and when the run **below it, less settle**,
+   began. A value on the other side breaks the run.
+3. **Up:** a band above the current one is earned once its edge's above-run has
+   lasted the band's wait. **Down:** a band below is earned once the next
+   band's below-run has lasted the band's wait. The furthest earned band in the
+   direction of travel wins; with no band yet, only up applies, from below the
+   first (whose run is "seen at all").
+4. Arm one countdown (`range:<value_cid>`) for the next moment a band would be
+   earned if the value holds still — a steady reading sends no new value.
+5. A band with no wait is earned at once, which makes this `bandForValue`
+   exactly; a Range with no waits needs no history at all.
 
 ### 6.3 Time ranges
 

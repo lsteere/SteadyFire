@@ -1817,6 +1817,7 @@ export default function App() {
                         preset={d.preset ?? null}
                         attachTo={d.attachTo ?? null}
                         devices={devices}
+                        ranges={ranges}
                         send={send}
                         showToast={showToast}
                         onClose={popPage}
