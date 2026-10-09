@@ -674,7 +674,7 @@
   "range.measures_pick": "Elegir…",
   "range.unit_label": "Unidad",
   "range.settle_label": "Margen de salida ({unit})",
-  "range.settle_hint": "Cuánto debe bajar una lectura por debajo del inicio de una franja antes de salir de ella, para que no oscile en el límite.",
+  "range.settle_hint": "Cuánto debe bajar una lectura por debajo del inicio de una franja antes de salir de ella, para que no oscile en el límite. No se usa cuando la franja inferior tiene un tiempo de permanencia: la espera ya lo hace.",
   "range.description_placeholder": "De dónde salen estos números",
   "range.bands_hint": "Franjas, de menor a mayor. Cada una termina donde empieza la siguiente.",
   "range.band_name_placeholder": "Nombre de la franja",

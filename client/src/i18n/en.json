@@ -673,7 +673,7 @@
   "range.measures_pick": "Choose…",
   "range.unit_label": "Unit",
   "range.settle_label": "Settle ({unit})",
-  "range.settle_hint": "How far a reading must fall back below a band’s start before it leaves the band, so it does not flip back and forth on the line.",
+  "range.settle_hint": "How far a reading must fall back below a band’s start before it leaves the band, so it does not flip back and forth on the line. Not used where the band below has a Must stay — the wait already does this.",
   "range.description_placeholder": "Where these numbers come from",
   "range.bands_hint": "Bands, lowest first. Each ends where the next one starts.",
   "range.band_name_placeholder": "Band name",

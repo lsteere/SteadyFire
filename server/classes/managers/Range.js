@@ -43,7 +43,7 @@ import { ENTITY, parseId } from '../../../shared/cid.js';
 import { EVENTS, LOG_EVENT, ORIGIN } from '../../../shared/Shared.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
 import {
-    bandForValue, bandById, sortedBands, toRangeUnit, attachProblem, rangeProblem,
+    bandForValue, bandById, sortedBands, toRangeUnit, attachProblem, rangeProblem, settleBelow,
 } from '../../../shared/Ranges.js';
 
 const _countdownKey = value_cid => `range:${value_cid}`;
@@ -550,7 +550,8 @@ async function _writeAttach(tx, value_cids, range_cid) {
  *
  * Going up, a band is earned once the reading has stayed at or above that
  * band's start for its wait; going down, once it has stayed below the next
- * band's start, less settle, for its wait. "Above 50% for a day" is Damp
+ * band's start for its wait — less settle only when it has no wait
+ * (settleBelow: the two kinds of hysteresis never stack). "Above 50% for a day" is Damp
  * however many bands above 50 the reading crossed meanwhile — a reading
  * wobbling across 60 does not restart the wait for 50, which under a wait per
  * exact band kept a damp room in Good for days. The furthest band earned in
@@ -572,13 +573,12 @@ function _waits(Range_) {
 
 /** One value at time t: extend or break each edge's runs. */
 function _observe(Range_, M_, value, t) {
-    const bands  = sortedBands(Range_);
-    const settle = Number(Range_.settle) || 0;
+    const bands = sortedBands(Range_);
     if (M_.first == null) M_.first = t;
     for (let e = 1; e < bands.length; e++) {
         const edge = bands[e].lower_bound;
         M_.above[e] = value >= edge ? (M_.above[e] ?? t) : null;
-        M_.below[e] = value < edge - settle ? (M_.below[e] ?? t) : null;
+        M_.below[e] = value < edge - settleBelow(Range_, e) ? (M_.below[e] ?? t) : null;
     }
 }
 

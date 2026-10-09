@@ -219,6 +219,10 @@ boundary; moving back down needs the value to fall *Settle* below it. With
 25 ppm, CO₂ hovering at 990–1010 enters *Moderate* once at 1000 and stays until
 it drops below 975. Every surface reads the settled band, so flapping is fixed
 once. Settle also gives a dehumidifier watch its on/off gap for free.
+★ **Settle never stacks with a wait** (decided 2026-10-08): moving down into a
+band that has a wait counts time below the real edge, not the settled one — a
+band is left the way it is entered. Stacked, a crawl space at 65–69% stayed in
+"70% or more for a day" for four days (`settleBelow`, shared/Ranges.js).
 
 ### 1.8 Everywhere it shows
 
@@ -727,8 +731,8 @@ fired by the same change sees the new band) and from `App.Calc`.
 
 1. Convert to the Range's unit (§4.1). No number but a level → `bandForLevel`.
 2. Update the runs: for each edge (a band's start), when the current unbroken
-   run **at or above** it began, and when the run **below it, less settle**,
-   began. A value on the other side breaks the run.
+   run **at or above** it began, and when the run **below it** began — less
+   settle only when the band below has no wait (`settleBelow`). A value on the other side breaks the run.
 3. **Up:** a band above the current one is earned once its edge's above-run has
    lasted the band's wait. **Down:** a band below is earned once the next
    band's below-run has lasted the band's wait. The furthest earned band in the

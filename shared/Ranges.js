@@ -23,13 +23,30 @@ export function sortedBands(Range_) {
 }
 
 /**
+ * How far below edge `i` (the start of band i) a value must fall to move DOWN
+ * into band i − 1: the Range's settle — or nothing, when band i − 1 has a wait.
+ *
+ * ★ SETTLE AND A WAIT ARE BOTH HYSTERESIS, AND THEY MUST NOT STACK. A band with
+ * a wait is left the way it is entered: that long on the far side of its real
+ * edge. Stacked, "70% or more for a day" took a day at or above 70 to enter and
+ * a day below 65 to leave, so a crawl space sitting at 65–69% stayed in it for
+ * days (2026-10-08). Settle is for bands with no wait, where it is the only
+ * thing that stops a reading flapping on a boundary.
+ */
+export function settleBelow(Range_, i) {
+    const bands = sortedBands(Range_);
+    return bands[i - 1]?.dwell_seconds ? 0 : (Number(Range_?.settle) || 0);
+}
+
+/**
  * The band a value is in, with SETTLE applied.
  *
  * Moving up into a band happens at its lower edge. Moving back down needs the
  * value to fall `settle` below the edge of the band it is in — so a reading
  * hovering on a boundary enters the band once and stays, instead of flapping.
- * Every band at or below the current one has its edge lowered by settle; every
- * band above it keeps its real edge.
+ * Every band at or below the current one has its edge lowered by settle (except
+ * where the band below waits — settleBelow); every band above it keeps its
+ * real edge.
  *
  * A null value is in no band — never the first one.
  *
@@ -42,12 +59,11 @@ export function bandForValue(Range_, value, current_band_id = null) {
     if (!Number.isFinite(value)) return null;
     const bands = sortedBands(Range_);
     if (bands.length === 0) return null;
-    const settle  = Number(Range_.settle) || 0;
     const current = bands.findIndex(b => b.band_id === current_band_id);
 
     let found = bands[0].band_id;
     for (let i = 1; i < bands.length; i++) {
-        const edge = bands[i].lower_bound - (current >= 0 && i <= current ? settle : 0);
+        const edge = bands[i].lower_bound - (current >= 0 && i <= current ? settleBelow(Range_, i) : 0);
         if (value >= edge) found = bands[i].band_id;
     }
     return found;
