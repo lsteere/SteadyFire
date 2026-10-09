@@ -8,18 +8,19 @@
 // §5.5). Its page (pageContainerDetail) shares the member editor with groups;
 // these are the two things a group has no use for:
 //
-//   KitSummary       — the kit as one service: its picture, its chips (the
-//                      same tags its readings wear anywhere — tagReadings) and
+//   KitSummary       — the kit as one service: its picture, its chips (its
+//                      placements, as on any service — utils/placements.js) and
 //                      when its headline last changed, laid out as a
 //                      single-service device page's hero, not on a card
-//   KitSettingsCard  — what belongs to the kit itself: what it looks like and
-//                      which reading is its headline. (Where it is sits on the
+//   KitSettingsCard  — what belongs to the kit itself: what it looks like.
+//                      What it shows under its picture is a placement, like
+//                      any service's. (Where it is sits on the
 //                      page's location row, as a device's does —
 //                      useLocationPicker.) A member has no name in the kit
 //                      other than its own (migration 3042).
 //
 // Every setting has a default choice, which is what NULL means on the server:
-// the headline member's type, the first member's headline. A row shows what is
+// the first member's type. A row shows what is
 // in force either way; choosing the default again resets the setting rather
 // than pinning today's answer.
 //
@@ -30,7 +31,8 @@
 import { useState } from 'react';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { useT } from '../context/I18nContext.jsx';
-import { tagReadings, pickPrimaryAttr, telemetryChartLabel } from '../utils/attributes.js';
+import { pickPrimaryAttr } from '../utils/attributes.js';
+import { placements } from '../utils/placements.js';
 import { serviceLabel } from '../utils/labels.js';
 import { serviceImageKey, ForwardIcon } from '../utils/Icons.jsx';
 import { ServiceArtwork, EndpointIcon, ReadingTags, ServiceOptionIcon } from './deviceComponents.jsx';
@@ -70,7 +72,7 @@ export function KitSummary({ kit, send, onTapReading = null }) {
                         <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} iconHeight={80} showValue />
                     )}
                 </ServiceArtwork>
-                <ReadingTags readings={tagReadings(svc)} onTap={onTapReading} />
+                <ReadingTags items={placements(svc, { pictureSlot: !CustomControl }).chips} onTap={onTapReading} />
                 {lastChanged && <span className="font-md dim">{lastChanged}</span>}
             </div>
         </div>
@@ -81,18 +83,16 @@ export function KitSummary({ kit, send, onTapReading = null }) {
  * @param {object}   kit       - the saved kit device (App list), for its readings
  * @param {object[]} members   - the working member list: [{ endpoint_cid }]
  * @param {Function} resolve   - endpoint_cid → { svc, dev } | null (live)
- * @param {object}   value     - { look_like, headline_cid }
+ * @param {object}   value     - { look_like }
  * @param {Function} onChange  - (patch) → void
  */
 export function KitSettingsCard({ kit, members, resolve, value, onChange }) {
     const { t } = useT();
-    const [sheet, setSheet] = useState(null);   // 'look' | 'headline'
+    const [sheet, setSheet] = useState(null);   // 'look'
 
     const parts = (members || [])
         .map(m => ({ ...m, ...(resolve(m.endpoint_cid) ?? {}) }))
         .filter(p => p.svc);
-    const first = parts[0] ?? null;
-    const partName = p => serviceLabel(p.svc);
 
     // ---- Looks like: the members' own types ------------------------------
     const typeKey = (protocol, type_id) => `${protocol}:${type_id}`;
@@ -114,30 +114,11 @@ export function KitSettingsCard({ kit, members, resolve, value, onChange }) {
         })),
     ];
 
-    // ---- Headline: any reading the kit shows -----------------------------
-    const readings = (kit?.services?.[0]?.primary_attrs || []).filter(a => !a.is_utility && a.cluster_cid);
-    const readingCid = a => `${a.cluster_cid}.${a.attribute_id}`;
-    const readingName = a => {
-        const part = parts.find(p => p.endpoint_cid === a.member_endpoint_cid);
-        const what = telemetryChartLabel(a, t('detail.sensor_fallback'));
-        return part ? `${partName(part)} · ${what}` : what;
-    };
-    const chosenReading = value.headline_cid ? readings.find(a => readingCid(a) === value.headline_cid) : null;
-    const autoReading   = first ? pickPrimaryAttr(first.svc.primary_attrs) : null;
-    const headlineText  = chosenReading
-        ? readingName(chosenReading)
-        : (autoReading ? readingName({ ...autoReading, member_endpoint_cid: first.endpoint_cid }) : '—');
-    const headlineOptions = [
-        { value: AUTO, label: t('kit.headline_auto') },
-        ...readings.map(a => ({ value: readingCid(a), label: readingName(a) })),
-    ];
-
     function pick(kind, v) {
         if (kind === 'look') {
             const p = v === AUTO ? null : types.get(v);
             onChange({ look_like: p ? { protocol: p.dev.protocol, type_id: p.svc.endpoint_type_id } : null });
         }
-        if (kind === 'headline') onChange({ headline_cid: v === AUTO ? null : v });
         setSheet(null);
     }
 
@@ -155,17 +136,12 @@ export function KitSettingsCard({ kit, members, resolve, value, onChange }) {
         <>
         <CollapseCard title={t('kit.settings_title')} defaultExpanded={false} persistKey="kit-settings">
             {row('look', t('kit.look_like'), lookText, () => setSheet('look'))}
-            <div className="drawer-divider" />
-            {row('headline', t('kit.headline'), headlineText, () => setSheet('headline'))}
         </CollapseCard>
 
         <BottomSheet open={sheet === 'look'} title={t('kit.look_like')}
             options={lookOptions}
             value={value.look_like ? typeKey(value.look_like.protocol, value.look_like.type_id) : AUTO}
             onSelect={v => pick('look', v)} onClose={() => setSheet(null)} />
-        <BottomSheet open={sheet === 'headline'} title={t('kit.headline')}
-            options={headlineOptions} value={value.headline_cid ?? AUTO}
-            onSelect={v => pick('headline', v)} onClose={() => setSheet(null)} />
 
         </>
     );

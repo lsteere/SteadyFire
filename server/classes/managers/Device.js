@@ -1021,6 +1021,7 @@ export class Device {
                 // two different things to a client.
                 service_image_default: null,
                 calc_readings:      this.App.Calc?.forHost(s.endpoint_cid) ?? [],
+                placements:         this.App.Placement?.forHost(s.endpoint_cid) ?? {},
                 ...override,
             };
         }
@@ -1067,6 +1068,9 @@ export class Device {
             // The calculated readings this service hosts (a reading on two
             // services lives on a kit instead — Calc.js).
             calc_readings:          this.App.Calc?.forHost(ep.endpoint_cid) ?? [],
+            // What a person chose for where each reading shows; the client's
+            // resolver fills in the catalog's defaults (utils/placements.js).
+            placements:             this.App.Placement?.forHost(ep.endpoint_cid) ?? {},
             has_watch_attrs,
             has_commands,
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
@@ -1078,8 +1082,9 @@ export class Device {
             // which live changes patch in place, so a variant decided here
             // would go stale at the first state change.
             image_states:           this.App.Dictionaries?.imageStatesOf(ep.protocol, ep.endpoint_type_id) ?? [],
-            // Whether the card prints the headline under the picture
-            // (migration 3031; shared/ImageStates.js showsHeadlineCaption).
+            // Whether the type prints its headline under the picture — the
+            // DEFAULT for what sits there (migration 3031; shared/ImageStates.js
+            // typeCaptionsHeadline, read by client/src/utils/placements.js).
             headline_caption:       dict_type_entry?.headline_caption ?? 'auto',
             // Two more type-level flags (migration 2032), shipped off the same
             // dict entry so the client never re-derives them:
@@ -1499,10 +1504,9 @@ export class Device {
      * (`member_endpoint_cid`), and named by that member when two share it.
      *
      * What is the kit's own: its name, location (NULL = the first member's),
-     * headline (NULL = the first member's), the type it looks like (NULL = the
-     * headline member's), and its calculated readings — beside which the
-     * members' own calculated readings are shown, since their cards are
-     * absorbed into this one.
+     * the type it looks like (NULL = the first member's), its placements, and
+     * its calculated readings — beside which the members' own calculated
+     * readings are shown, since their cards are absorbed into this one.
      *
      * A power button only when exactly ONE member can be switched: with two,
      * the card cannot know which was meant, and the page shows each member's
@@ -1528,15 +1532,9 @@ export class Device {
         }
         const first = parts[0] ?? null;
 
-        // The headline: the one chosen, else the first member's own (its
-        // is_primary flag survives; every other member's is cleared).
-        const headline_cid = Kit_.headline_cid ?? null;
-
-        // The type it looks like: chosen, else the headline member's.
-        const headline_part = (headline_cid
-            && parts.find(p => headline_cid.startsWith(p.svc.endpoint_cid + '.'))) || first;
-        const look_protocol = Kit_.look_like_protocol ?? headline_part?.dev.protocol ?? null;
-        const look_type_id  = Kit_.look_like_type_id  ?? headline_part?.svc.endpoint_type_id ?? null;
+        // The type it looks like: chosen, else the first member's.
+        const look_protocol = Kit_.look_like_protocol ?? first?.dev.protocol ?? null;
+        const look_type_id  = Kit_.look_like_type_id  ?? first?.svc.endpoint_type_id ?? null;
         const Type_ = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[look_protocol]?.[look_type_id] ?? null;
 
         // ★ THE MEMBER IT LOOKS LIKE GOES FIRST. A type's artwork control reads
@@ -1544,8 +1542,13 @@ export class Device {
         // a humidity member listed ahead of the temperature one would put the
         // humidity in the thermometer. The headline is a flag, not a position,
         // so the order costs it nothing.
+        //
+        // ★ AND ITS HEADLINE IS THE KIT'S. The headline is what a service is
+        // ABOUT — the reading its type's image rules test, its "last changed" —
+        // so it belongs to the member whose type the kit wears. What is shown
+        // under the picture is a separate, chosen thing (placements).
         const look_part = parts.find(p => p.dev.protocol === look_protocol
-            && p.svc.endpoint_type_id === look_type_id) ?? headline_part;
+            && p.svc.endpoint_type_id === look_type_id) ?? first;
         const ordered = look_part ? [look_part, ...parts.filter(p => p !== look_part)] : parts;
 
         // ★ A READING TWO MEMBERS SHARE is named by its member (an air
@@ -1566,13 +1569,11 @@ export class Device {
         const primary_attrs = ordered.flatMap(({ svc }) =>
             (svc.primary_attrs || []).map(a => ({
                 ...a,
-                is_primary: headline_cid
-                    ? `${a.cluster_cid}.${a.attribute_id}` === headline_cid
-                    : svc === first.svc && !!a.is_primary,
+                is_primary:          svc === look_part.svc && !!a.is_primary,
                 member_endpoint_cid: svc.endpoint_cid,
                 member_name:         shared(a) ? memberName(svc) : null,
-                // This member's own headline, whatever the kit's is — so the
-                // kit page can chip it (tagReadings).
+                // This member's own headline, whatever the kit's is — a chip
+                // by default (utils/placements.js).
                 member_headline:     !!a.is_primary,
             })));
 
@@ -1583,7 +1584,7 @@ export class Device {
             endpoint_id:            null,
             endpoint_type_id:       look_type_id,
             endpoint_type_name:     Type_?.name ?? null,
-            endpoint_type_category: headline_part?.svc.endpoint_type_category ?? null,
+            endpoint_type_category: look_part?.svc.endpoint_type_category ?? null,
             name:                   Kit_.name,
             provided_name:          null,
             available:              parts.some(p => p.svc.available !== false),
@@ -1600,7 +1601,7 @@ export class Device {
             service_image_default:  Type_?.service_image ?? null,
             image_states:           this.App.Dictionaries?.imageStatesOf(look_protocol, look_type_id) ?? [],
             headline_caption:       Type_?.headline_caption ?? 'auto',
-            headline_cid,
+            placements:             this.App.Placement?.forHost(Kit_.kit_cid) ?? {},
             look_like:              look_protocol && look_type_id != null
                                     ? { protocol: look_protocol, type_id: look_type_id,
                                         chosen: Kit_.look_like_type_id != null }

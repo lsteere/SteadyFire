@@ -419,13 +419,20 @@ export const CID_REFERENCES = Object.freeze([
       used_by: { shown_by: 'Kit Membership card on the device page' },
       note: 'kit member whose service is gone' },
 
-    // The reading a kit's card shows first. A display choice: gone → the
-    // default (the first member's headline) takes over.
-    { table: 'kit', column: 'headline_cid', keys: ['kit_cid'],
-      policy: 'null_out', accepts: ['endpoint', 'calc'],
+    // Where a reading shows on a service or kit (migration 3043). A display
+    // choice: gone → the catalog's default takes over. 'level' (the worst
+    // level) names no cid, so the sweep passes it by.
+    { table: 'reading_placement', column: 'host_cid', keys: ['host_cid', 'item_key'],
+      policy: 'delete',   accepts: ['endpoint', 'kit'],
       on_remap: 'clear',
-      used_by: { shown_by: 'the kit card — its headline' },
-      note: 'kit headline on a removed reading' },
+      used_by: false,     // the service's own settings, shown on its own page
+      note: 'placement on a removed service or kit' },
+
+    { table: 'reading_placement', column: 'item_key', keys: ['host_cid', 'item_key'],
+      policy: 'delete',   accepts: ['endpoint', 'calc'],
+      on_remap: 'clear',
+      used_by: false,     // as above — a kit member's reading is placed on the kit's own page
+      note: 'placement of a reading that is gone' },
 
     { table: 'kit_member', column: 'kit_cid',
       keys: ['kit_cid', 'endpoint_cid'],
@@ -1130,13 +1137,15 @@ async function _applyPolicy(App, Reference, row) {
  * a member that is no longer in the table — the exact split this fixes.
  */
 async function _refreshMemory(App, summary) {
-    const DEVICE_FACING = ['device', 'device_service', 'cluster_group_member', 'kit_member', 'user_favorites'];
+    const DEVICE_FACING = ['device', 'device_service', 'cluster_group_member', 'kit_member', 'user_favorites',
+                           'reading_placement'];
 
     try {
         if (summary.has('cluster_group_member')) await App.Group?.loadGroups();
         if (summary.has('kit_member') || summary.has('kit')) await App.Kit?.loadKits();
         if (summary.has('calc_reading') || summary.has('calc_input')) await App.Calc?.reload();
         if (summary.has('range_attach') || summary.has('range_band'))  await App.Range?.reload();
+        if (summary.has('reading_placement')) await App.Placement?.reload();
 
         if (DEVICE_FACING.some(table => summary.has(table))) {
             App.broadcastEvent?.(EVENTS.DEVICE_LIST_CHANGED, {});

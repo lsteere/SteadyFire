@@ -560,6 +560,7 @@ export class RemapService {
         // of which cid feeds which reading is in memory.
         await this.App.Calc?.reload();
         await this.App.Range?.reload();
+        await this.App.Placement?.reload();
 
         await this.App.AutoName?.refreshAll();
 

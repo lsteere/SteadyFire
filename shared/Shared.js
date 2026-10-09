@@ -205,6 +205,11 @@ export const COMMANDS = {
     RANGE_DUPLICATE:        'range.duplicate',
     RANGE_ATTACH:           'range.attach',
 
+    // Where a reading shows on a service or kit — under the picture, as a chip,
+    // or hidden (design/Ranges_Design.md §5.6). `placement: null` returns it to
+    // the catalog's default.
+    READING_SET_PLACEMENT:  'reading.setPlacement',
+
     // Calendar (regional holidays + user special dates)
     CALENDAR_GET_ALL:       'calendar.getAll',
     CALENDAR_ADD_CUSTOM:    'calendar.addCustom',
@@ -508,6 +513,9 @@ export const EVENTS = {
     BAND_CHANGED:              'band.changed',
     // The Range library changed (created, edited, deleted). Clients refetch it.
     RANGES_CHANGED:            'range.listChanged',
+    // A service's or kit's placements changed. { host_cid, placements } — the
+    // whole override map, patched onto that service's projection.
+    PLACEMENTS_CHANGED:        'reading.placementsChanged',
 
     // Notification inbox — a new app notification posted / an inbox row acked
     NOTIFICATION_POSTED:       'notification.posted',

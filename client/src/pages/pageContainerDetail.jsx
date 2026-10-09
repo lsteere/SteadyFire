@@ -30,7 +30,9 @@ import { useLabel } from '../context/LabelContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { useSubscribeClusterState } from '../context/ClusterStateContext.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel, calcChartAttrs, tagReadings, readingCid } from '../utils/attributes.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel, calcChartAttrs } from '../utils/attributes.js';
+import { placements } from '../utils/placements.js';
+import { controlFor } from '../controls/index.js';
 import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { isContainer, memberCidOf } from '../utils/helpers.js';
@@ -102,7 +104,7 @@ export default function ContainerDetailPage({
     const listKey = isKit ? 'members' : 'services';
 
     // A kit's own settings, buffered like the rest (kitSections.jsx).
-    const [kitEdit, setKitEdit] = useState({ location_id: null, look_like: null, headline_cid: null });
+    const [kitEdit, setKitEdit] = useState({ location_id: null, look_like: null });
     // A kit's location, picked from its location row exactly as a device's is
     // (useLocationPicker) — buffered with the rest. The empty choice follows
     // the first member.
@@ -129,7 +131,7 @@ export default function ContainerDetailPage({
                 services: [], members: [], status: containerStatus([]), node_cid: null, bridge_cid: null,
                 location_id: null, protocol: null, cluster_system_name: null,
             };
-            const edit = { location_id: null, look_like: null, headline_cid: null };
+            const edit = { location_id: null, look_like: null };
             setDevice(fresh);
             setKitEdit(edit);
             origKitRef.current     = kitSnapshot(fresh, edit);
@@ -161,7 +163,6 @@ export default function ContainerDetailPage({
                         location_id:  res.device.kit_location_id ?? null,
                         look_like:    svc?.look_like?.chosen
                                       ? { protocol: svc.look_like.protocol, type_id: svc.look_like.type_id } : null,
-                        headline_cid: svc?.headline_cid ?? null,
                     };
                     setKitEdit(edit);
                     origKitRef.current = kitSnapshot(res.device, edit);
@@ -283,7 +284,10 @@ export default function ContainerDetailPage({
                 }))),
         ...calcChartAttrs(kitReadings, t, settings),
     ], [...(kitSvc?.primary_attrs || []), ...kitReadings],
-       { ranges, chipped: new Set(tagReadings(kitSvc).map(readingCid)), pick: isKit ? Ranges_.pick : null });
+       { ranges,
+         chipped: new Set(placements(kitSvc, { pictureSlot: !controlFor(kitSvc ?? {}) })
+             .chips.filter(c => c.kind === 'reading').map(c => c.key)),
+         pick: isKit ? Ranges_.pick : null });
 
     // ---- Rename -----------------------------------------------------------
     // Buffered: the new name is held on the local device and only written on Save.

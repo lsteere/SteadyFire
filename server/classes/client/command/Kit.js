@@ -22,17 +22,16 @@ export function kitHandlers(app) {
             return { kit };
         },
 
-        // Any of: name, location_id, look_like ({ protocol, type_id } or null),
-        // headline_cid (or null). An absent field is left alone; null resets it
-        // to its default.
+        // Any of: name, location_id, look_like ({ protocol, type_id } or null).
+        // An absent field is left alone; null resets it to its default. What
+        // the kit shows under its picture is a placement (reading.setPlacement).
         [COMMANDS.KIT_UPDATE]: async (params, user) => {
             requireParams(params, ['kit_cid']);
             if (!app.Kit.getKit(params.kit_cid)) {
                 throw new CommandError(ERRORS.NOT_FOUND, `Kit not found: ${params.kit_cid}`);
             }
-            const { name, location_id, look_like, headline_cid } = params;
-            const kit = await app.Kit.updateKit(params.kit_cid,
-                { name, location_id, look_like, headline_cid });
+            const { name, location_id, look_like } = params;
+            const kit = await app.Kit.updateKit(params.kit_cid, { name, location_id, look_like });
             // A rebuild, even for a rename: every member service carries its
             // kit's name (its "part of …" line), which an in-place patch of the
             // kit alone would leave stale.

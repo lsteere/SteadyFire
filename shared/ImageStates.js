@@ -89,18 +89,21 @@ export const SERVICE_RANKS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 export const SERVICE_RANK_DEFAULT = 50;
 
 /**
- * Does this service's card print its headline under the picture?
+ * Does this service's TYPE put its headline under the picture by default?
+ * The catalog's answer (endpoint_type_dict.headline_caption) — a default the
+ * service's own placements may override (client/src/utils/placements.js). Asked
+ * of the type, not the value: a reading that is momentarily empty does not move.
  *
- * @param {object}      svc         - the service POJO (image_states, headline_caption)
- * @param {object|null} primaryAttr - the headline attribute, live
+ * @param {object}      svc      - the service POJO (image_states, headline_caption)
+ * @param {object|null} headline - the headline attribute
  * @returns {boolean}
  */
-export function showsHeadlineCaption(svc, primaryAttr) {
-    if (primaryAttr?.value == null) return false;
+export function typeCaptionsHeadline(svc, headline) {
+    if (!headline) return false;
     switch (svc?.headline_caption ?? 'auto') {
         case 'always': return true;
         case 'never':  return false;
-        default:       return !svc?.image_states?.length && primaryAttr.hot_value == null;
+        default:       return !svc?.image_states?.length && headline.hot_value == null;
     }
 }
 

@@ -16,7 +16,7 @@ import { useSeverity }                 from '../context/SeverityContext.jsx';
 import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
 import { serviceTimestampLabel } from '../utils/display.js';
 import { commandLabel } from '../utils/args.js';
-import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, tagReadings, supportsOnOffActions, telemetryChartLabel, calcChartAttrs, readingCid } from '../utils/attributes.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, supportsOnOffActions, telemetryChartLabel, calcChartAttrs } from '../utils/attributes.js';
 import { deviceLabel, serviceLabel } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason, disableTarget } from '../utils/helpers.js';
@@ -48,6 +48,7 @@ import RepairSection            from '../parts/repairSection.jsx';
 import CalcReadingsSection      from '../parts/calcReadingsSection.jsx';
 import { useRangePicker, withRanges } from '../parts/rangePicker.jsx';
 import { controlFor }                from '../controls/index.js';
+import { placements }                from '../utils/placements.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildHoldCountdowns, formatCountdown } from '../parts/activeTimerCard.jsx';
@@ -727,7 +728,8 @@ export default function ServiceDetailPage({
     const calcCharts = calcChartAttrs(calcReadings, t, settings);
     // A reading with a chip has its Range chosen there; every other one gets
     // the Range line on its chart.
-    const chippedCids = new Set(tagReadings(liveService).map(readingCid));
+    const chippedCids = new Set(placements(liveService, { pictureSlot: !controlFor(liveService ?? {}) })
+        .chips.filter(c => c.kind === 'reading').map(c => c.key));
     const telemetryAttrs = withRanges([
         ...scopedServices
             .flatMap(s => (s.primary_attrs || []).filter(chartable).map(toChart))
@@ -1153,10 +1155,11 @@ export default function ServiceDetailPage({
                             // the device's first-seen ("Added …") when it has no
                             // recorded change — never a sibling attribute's time.
                             const lastChanged = serviceTimestampLabel(primaryAttr, svc.date_commissioned, settings, t);
-                            // The service's chips — the SAME rule and the same
-                            // tags as its card (tagReadings). Read from the App's
-                            // live list, which BAND_CHANGED and CALC_CHANGED patch;
-                            // this page's own copy hears neither.
+                            // The service's chips — its placements, the one rule
+                            // every surface asks (utils/placements.js). Read from the App's
+                            // live list, which BAND_CHANGED, CALC_CHANGED and
+                            // PLACEMENTS_CHANGED patch; this page's own copy hears
+                            // none of them — so the picture reads it too.
                             const liveSvc = liveDevice?.services?.find(s => s.endpoint_cid === svc.endpoint_cid) ?? svc;
                             return (
                                 <div key={svc.endpoint_cid} className={styles.serviceColumn}>
@@ -1167,7 +1170,7 @@ export default function ServiceDetailPage({
                                                the whole page. */
                                             <FallbackBoundary
                                                 label={svc.endpoint_cid}
-                                                fallback={<EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} iconHeight={150} showValue />}>
+                                                fallback={<EndpointIcon svc={liveSvc} primaryAttr={primaryAttr} online={online} iconHeight={150} showValue />}>
                                                 <CustomControl
                                                     service={svc}
                                                     online={online}
@@ -1177,7 +1180,7 @@ export default function ServiceDetailPage({
                                             </FallbackBoundary>
                                         ) : (
                                             <EndpointIcon
-                                                svc={svc}
+                                                svc={liveSvc}
                                                 primaryAttr={primaryAttr}
                                                 iconHeight={80}
                                                 online={online}
@@ -1186,7 +1189,8 @@ export default function ServiceDetailPage({
                                         )}
                                     </ServiceArtwork>
 
-                                    <ReadingTags readings={tagReadings(liveSvc)} onTap={!isGroup ? Ranges_.pick : null} />
+                                    <ReadingTags items={placements(liveSvc, { pictureSlot: !CustomControl }).chips}
+                                                 onTap={!isGroup ? Ranges_.pick : null} />
 
                                     {lastChanged && (
                                         <span className="font-md dim">

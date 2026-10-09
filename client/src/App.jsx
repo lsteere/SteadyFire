@@ -95,7 +95,7 @@ const UserEditPage         = lazyPage(() => import('./pages/pageUserEdit.jsx'));
 const ModeEditPage         = lazyPage(() => import('./pages/pageModeEdit.jsx'));
 const NotesPage            = lazyPage(() => import('./pages/pageNotes.jsx'));
 
-import { applyClusterStateToDevices, applyCalcValueToDevices, applyBandToDevices } from './utils/clusterState.js';
+import { applyClusterStateToDevices, applyCalcValueToDevices, applyBandToDevices, applyPlacementsToDevices } from './utils/clusterState.js';
 import { nodeCidOf, firstServiceEpFilter, containerHoldsDevice } from './utils/helpers.js';
 import { useNavStack } from './hooks/useNavStack.js';
 import { readCache, writeCache, clearCache, readConnectedBefore, markConnectedBefore } from './utils/appCache.js';
@@ -825,6 +825,8 @@ export default function App() {
             setDevices(prev => applyCalcValueToDevices(prev, data));
         } else if (event === EVENTS.BAND_CHANGED) {
             setDevices(prev => applyBandToDevices(prev, data));
+        } else if (event === EVENTS.PLACEMENTS_CHANGED) {
+            setDevices(prev => applyPlacementsToDevices(prev, data));
         } else if (event === EVENTS.RANGES_CHANGED) {
             refetchRanges();
         } else if (event === EVENTS.CLUSTER_STATE_CHANGE) {

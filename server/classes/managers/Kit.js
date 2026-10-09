@@ -12,11 +12,11 @@
 //
 // What belongs to the kit itself is only what it creates:
 //   - its location; NULL = the first member's device location
-//   - the device type it looks like (artwork + image rules); NULL = the
-//     headline member's type
-//   - its headline reading (an attribute or calculated reading cid); NULL =
-//     the first member's headline
+//   - the device type it looks like (artwork, image rules, and so its
+//     headline); NULL = the first member's type
 //   - its calculated readings (Calc, host_cid = the kit)
+// What it shows under its picture is a placement, like any service's
+// (App.Placement, host_cid = the kit).
 //
 // ★ ONE KIT PER SERVICE (migration 3040's unique index). Kits are flat: a kit
 // never holds a kit.
@@ -50,7 +50,7 @@ export class Kit extends MemberContainer {
     async load() {
         await super.load();
         const rows = await this.app.Database.all(
-            `SELECT kit_cid, location_id, look_like_protocol, look_like_type_id, headline_cid FROM kit`);
+            `SELECT kit_cid, location_id, look_like_protocol, look_like_type_id FROM kit`);
         for (const r of rows) {
             const Kit_ = this.ITEMS[r.kit_cid];
             if (Kit_) Object.assign(Kit_, _extras(r));
@@ -70,9 +70,8 @@ export class Kit extends MemberContainer {
      * @param {string}  [Change_.name]
      * @param {?string} [Change_.location_id]
      * @param {?{protocol: string, type_id: number}} [Change_.look_like]
-     * @param {?string} [Change_.headline_cid]
      */
-    async updateKit(kit_cid, { name, location_id, look_like, headline_cid } = {}) {
+    async updateKit(kit_cid, { name, location_id, look_like } = {}) {
         const Kit_ = this._require(kit_cid);
         if (name !== undefined) await this.rename(kit_cid, name);
         if (location_id !== undefined) {
@@ -88,11 +87,6 @@ export class Kit extends MemberContainer {
                 [protocol, type_id, kit_cid]);
             Kit_.look_like_protocol = protocol;
             Kit_.look_like_type_id  = type_id;
-        }
-        if (headline_cid !== undefined) {
-            await this.app.Database.run(
-                `UPDATE kit SET headline_cid = ? WHERE kit_cid = ?`, [headline_cid ?? null, kit_cid]);
-            Kit_.headline_cid = headline_cid ?? null;
         }
         return Kit_;
     }
@@ -115,6 +109,5 @@ function _extras(row) {
         location_id:        row.location_id        ?? null,
         look_like_protocol: row.look_like_protocol ?? null,
         look_like_type_id:  row.look_like_type_id  ?? null,
-        headline_cid:       row.headline_cid       ?? null,
     };
 }

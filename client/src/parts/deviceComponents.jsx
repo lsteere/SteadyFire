@@ -10,10 +10,11 @@ import { useState } from 'react';
 import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleDoIcon, KIND_ICONS, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
-import { pickImageState, showsHeadlineCaption } from '../../../shared/ImageStates.js';
+import { pickImageState } from '../../../shared/ImageStates.js';
 import { primaryAttrText, isHotValue, readingValueText } from '../utils/display.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
 import { readingCid, readingLabel, serviceWorstBand } from '../utils/attributes.js';
+import { placements } from '../utils/placements.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -252,23 +253,16 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
     // no value to show yet. primaryAttrText is the shared value-formatting helper.
     const valueText = showText ? primaryAttrText(primaryAttr, settings) : '';
 
-    // When an image IS present, the headline reading has nowhere to show.
-    // `showValue` opts the caller into a caption line rendered directly BELOW
-    // the image, formatted by the same shared helper so the card and the
-    // service page read identically. Whether the type wants one is its
-    // catalog's choice — showsHeadlineCaption (shared/ImageStates.js).
-    const caption = (showValue && !showText && showsHeadlineCaption(svc, primaryAttr))
-        ? primaryAttrText(primaryAttr, settings)
-        : '';
-
-    // The worst band in force, printed once under the picture as a chip in its
-    // own shade (design/Ranges_Design.md §1.5). Two readings tied at that level
-    // are named, so the word says which reading it is about.
-    const worst = showValue && online ? serviceWorstBand(svc) : null;
-    const worstText = worst
-        ? (worst.readings.length > 1 ? `${readingLabel(worst.readings[0], t)} · ${worst.name}` : worst.name)
-        : '';
-    const stacked = !!caption || !!worst;
+    // What sits under the picture is the service's PLACEMENT (utils/placements.js):
+    // a reading, the worst level, or nothing — one slot, the card and the page
+    // alike. `showValue` opts the caller into it.
+    const picture  = showValue && !showText ? placements(svc).picture : null;
+    const captionAttr = picture?.kind === 'reading' ? picture.reading : null;
+    const caption  = captionAttr ? primaryAttrText(captionAttr, settings) : '';
+    // The worst level reads in the system's own words (Good … Extremely poor),
+    // never a band's own name and never the reading behind it.
+    const level    = picture?.kind === 'level' && online ? picture.level : null;
+    const stacked  = !!caption || level != null;
 
     return (
         <div
@@ -300,11 +294,11 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
                 <span className="endpoint-icon-overlay primary-value font-lg">{overlayText}</span>
             }
             {caption &&
-                <span className={`${isHotValue(primaryAttr) ? 'primary-value' : 'dim'} font-md`}
+                <span className={`${isHotValue(captionAttr) ? 'primary-value' : 'dim'} font-md`}
                       style={{ textAlign: 'center' }}>{caption}</span>
             }
-            {worst &&
-                <span className="reading-tag font-sm" data-level={worst.level}>{worstText}</span>
+            {level != null &&
+                <span className="reading-tag font-sm" data-level={level}>{t(`range.level_${level}`)}</span>
             }
         </div>
     );
@@ -314,20 +308,31 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
 // LEVEL of the band its Range puts it in (data-level → --band-N-bg/-ink). No
 // band word on the tag (design/Ranges_Design.md §1.4): the shade says it.
 // A descriptor that is not a measurement ("AC") is its value alone — its name
-// would add nothing. Which chips a service shows is tagReadings' question.
+// would add nothing. Which chips a service shows is its placements' question
+// (utils/placements.js); `items` is that answer's chips. The worst level is a
+// chip too when placed as one ("Overall · Poor").
 // A reading with no Range, or in no band right now, is the neutral chip. One
 // that cannot be read says so rather than dropping out, so the card does not
 // change shape when a sensor goes dark.
 //
 // `onTap` (a page only — never a card) makes each chip the place its Range is
 // chosen (rangePicker.jsx).
-export function ReadingTags({ readings, onTap = null }) {
+export function ReadingTags({ items, onTap = null }) {
     const { settings } = useUser();
     const { t } = useT();
-    if (!readings?.length) return null;
+    if (!items?.length) return null;
     return (
         <div className="row wrap gap-xs mt-xs">
-            {readings.map(r => {
+            {items.map(it => {
+                if (it.kind === 'level') {
+                    if (it.level == null) return null;
+                    return (
+                        <span key={it.key} className="reading-tag font-sm" data-level={it.level}>
+                            {t('range.overall')} · {t(`range.level_${it.level}`)}
+                        </span>
+                    );
+                }
+                const r = it.reading;
                 const value = readingValueText(r, settings);
                 // Named when it is a measurement, or the catalog gives it a
                 // reading name ("Device rating"); a bare descriptor ("AC") is not.

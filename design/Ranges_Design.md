@@ -640,6 +640,48 @@ are **references** to member cids, never copies.
   crawl-space sensor's two services) are recreated on the kit through the UI;
   backfill restores their history. No migration moves them.
 
+### 5.6 Where a reading shows: placements (decided 2026-10-08)
+
+★★ **One system.** Every reading a service or kit could show — and the
+**worst level** across its Ranges — has a placement: **under the picture**,
+**chip**, or **hidden**. At most one item sits under the picture, or none. The
+card, the service page and the kit page all ask one resolver,
+`placements(svc)` (`client/src/utils/placements.js`); it replaced
+`tagReadings`, the headline caption check, the worst-band block and the kit's
+member-headline chip rule.
+
+★★ **What a service IS stays separate from what it SHOWS.** The catalog
+headline (`primary_attribute_id`) keeps deciding what the type's image rules
+test, the "last changed" time and the level-slider rule, and is not movable per
+service. A kit's headline is its look-like member's.
+
+- **Defaults from the catalog; only choices are stored.** Under the picture:
+  the headline when its type prints it (`headline_caption`), else the worst
+  level when a reading wears a Range, else nothing. A chip: a calculated
+  reading, a reading wearing a Range, one the catalog shows (`display_in_ui`)
+  with a value, a kit member's headline, and a default a choice pushed out
+  from under the picture. Hidden: the rest, and the level when not under the
+  picture. `reading_placement (host_cid, item_key, placement)` (migration
+  3043) holds only overrides, so a catalog change reaches every untouched
+  service. `kit.headline_cid` moved into it and was dropped.
+- **The worst level reads in the system's words** (Good … Extremely poor),
+  shaded — never a band's own name, never the reading behind it. As a chip:
+  "Overall · Poor".
+- **Display only.** A hidden reading still wears its Range, still darkens the
+  picture, still charts.
+- **Per service, house-wide; applied at once** (`reading.setPlacement`,
+  `device.manage`; `EVENTS.PLACEMENTS_CHANGED` patches the projection).
+- **Custom layouts** (the thermostat) own their picture: no picture slot, and
+  the headline their art shows is hidden by default.
+- The device's own air-quality rating stays a chip by default — without it a
+  sensor shows nothing until Ranges are attached.
+
+Still to build: every value as a chip (the picture slot drawn as a larger chip,
+the Temperature Sensor caption, the no-picture case; the Light Sensor custom
+control retired), and the **Readings sheet** — opened by tapping the picture
+or any chip — for placements, Ranges and calculated readings, which retires the
+calculated-readings card.
+
 ---
 
 ## 6. The engine: `App.Range`

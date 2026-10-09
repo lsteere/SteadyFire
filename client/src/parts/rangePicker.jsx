@@ -16,7 +16,7 @@
 // Picking attaches at once; there is nothing else to confirm.
 //
 //   const Ranges_ = useRangePicker({ ranges, send, showToast, onOpenRangeEdit });
-//   <ReadingTags readings={…} onTap={Ranges_.pick} />   …   {Ranges_.sheet}
+//   <ReadingTags items={placements(svc).chips} onTap={Ranges_.pick} />   …   {Ranges_.sheet}
 //
 // `pick` is null for a user who may not attach, so a chip stays a plain chip.
 // ============================================================================

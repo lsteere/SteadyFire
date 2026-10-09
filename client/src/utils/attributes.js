@@ -14,7 +14,6 @@
 // ============================================================================
 
 import { formatPascalCase } from '../../../shared/Shared.js';
-import { showsHeadlineCaption } from '../../../shared/ImageStates.js';
 import { worstBand } from '../../../shared/Ranges.js';
 import { kelvinRange } from './color.js';
 import { formatDate } from './display.js';
@@ -290,33 +289,6 @@ export function supportsOnOffActions(system_name) {
 /** The cid a reading is known by — what a Range attaches to. */
 export function readingCid(reading) {
     return reading.calc_cid ?? `${reading.cluster_cid}.${reading.attribute_id}`;
-}
-
-/**
- * The chips a service's PAGE shows. (It replaced the page's "info badges".
- * Cards carry no chips — user decision 2026-10-07; the worst band shows under
- * a card's picture instead.)
- *
- *   · what the Device Catalog says to show (display_in_ui) and has a value —
- *     measurements, and descriptors like PowerMode (AC/DC),
- *   · plus any reading the user has put a Range on — doing so is asking to
- *     see it, even where the catalog hid it,
- *   · minus the headline WHEN it is already printed under the picture — a
- *     type that does not print it (the air-quality sensor, whose picture
- *     follows its Ranges) shows its headline as an ordinary chip,
- *   · on a KIT, every member's own headline (`member_headline`) — only one
- *     headline can sit under a picture, and a member's main reading is often
- *     one the catalog keeps off the chips because its own card captions it
- *     (a YoLink thermometer), so without this it would show nowhere,
- *   · then the service's calculated readings.
- */
-export function tagReadings(svc) {
-    const headline = pickPrimaryAttr(svc?.primary_attrs);
-    const captioned = headline && showsHeadlineCaption(svc, headline);
-    const sent = (svc?.primary_attrs || []).filter(a =>
-        !(a === headline && captioned)
-        && ((a.display_in_ui && a.value != null) || a.band || (a.member_headline && a.value != null)));
-    return [...sent, ...(svc?.calc_readings || [])];
 }
 
 /**

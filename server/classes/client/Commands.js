@@ -34,6 +34,7 @@ import { scheduleAllowHandlers } from './command/ScheduleAllow.js';
 import { curveHandlers }        from './command/Curve.js';
 import { calcHandlers }         from './command/Calc.js';
 import { rangeHandlers }        from './command/Range.js';
+import { placementHandlers }    from './command/Placement.js';
 import { interlockHandlers }    from './command/Interlock.js';
 import { credentialHandlers }   from './command/Credential.js';
 import { calendarHandlers }     from './command/Calendar.js';
@@ -83,6 +84,7 @@ export class Commands {
         this.register(curveHandlers(this.app));
         this.register(calcHandlers(this.app));
         this.register(rangeHandlers(this.app));
+        this.register(placementHandlers(this.app));
         this.register(interlockHandlers(this.app));
         this.register(credentialHandlers(this.app));
         this.register(calendarHandlers(this.app));
