@@ -36,7 +36,7 @@ import { placements } from '../utils/placements.js';
 import { serviceLabel } from '../utils/labels.js';
 import { serviceImageKey, ForwardIcon } from '../utils/Icons.jsx';
 import { ServiceArtwork, EndpointIcon, ReadingTags, ServiceOptionIcon } from './deviceComponents.jsx';
-import { controlFor } from '../controls/index.js';
+import { controlFor, hasPictureSlot } from '../controls/index.js';
 import { FallbackBoundary } from './errorBoundary.jsx';
 import { useUser } from '../context/UserContext.js';
 import { serviceTimestampLabel } from '../utils/display.js';
@@ -65,14 +65,14 @@ export function KitSummary({ kit, send, onTapReading = null }) {
                     {CustomControl ? (
                         <FallbackBoundary
                             label={svc.endpoint_cid}
-                            fallback={<EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} iconHeight={80} showValue />}>
+                            fallback={<EndpointIcon svc={svc} online={online} iconHeight={80} showValue />}>
                             <CustomControl service={svc} online={online} variant="detail" send={send} />
                         </FallbackBoundary>
                     ) : (
-                        <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} iconHeight={80} showValue />
+                        <EndpointIcon svc={svc} online={online} iconHeight={80} showValue />
                     )}
                 </ServiceArtwork>
-                <ReadingTags items={placements(svc, { pictureSlot: !CustomControl }).chips} onTap={onTapReading} />
+                <ReadingTags items={placements(svc, { pictureSlot: hasPictureSlot(svc) }).chips} onTap={onTapReading} />
                 {lastChanged && <span className="font-md dim">{lastChanged}</span>}
             </div>
         </div>

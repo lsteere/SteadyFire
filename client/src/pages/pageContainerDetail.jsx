@@ -32,7 +32,7 @@ import { useSubscribeClusterState } from '../context/ClusterStateContext.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel, calcChartAttrs } from '../utils/attributes.js';
 import { placements } from '../utils/placements.js';
-import { controlFor } from '../controls/index.js';
+import { hasPictureSlot } from '../controls/index.js';
 import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { isContainer, memberCidOf } from '../utils/helpers.js';
@@ -285,7 +285,7 @@ export default function ContainerDetailPage({
         ...calcChartAttrs(kitReadings, t, settings),
     ], [...(kitSvc?.primary_attrs || []), ...kitReadings],
        { ranges,
-         chipped: new Set(placements(kitSvc, { pictureSlot: !controlFor(kitSvc ?? {}) })
+         chipped: new Set(placements(kitSvc, { pictureSlot: hasPictureSlot(kitSvc) })
              .chips.filter(c => c.kind === 'reading').map(c => c.key)),
          pick: isKit ? Ranges_.pick : null });
 

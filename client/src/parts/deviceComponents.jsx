@@ -11,7 +11,7 @@ import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBad
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
 import { pickImageState } from '../../../shared/ImageStates.js';
-import { primaryAttrText, isHotValue, readingValueText } from '../utils/display.js';
+import { readingValueText } from '../utils/display.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
 import { readingCid, readingLabel, serviceWorstBand } from '../utils/attributes.js';
 import { placements } from '../utils/placements.js';
@@ -233,36 +233,22 @@ export function ServiceArtwork({ online = true, children }) {
     );
 }
 
-export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeight = CARD_ICON_HEIGHT, online, showValue = false }) {
-    const { settings } = useUser();
-    const { t } = useT();
-
+export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICON_HEIGHT, online, showValue = false }) {
     // Variant resolution and the 404 cache live in useServiceImage, shared with
-    // every custom control. The value text below follows primaryAttr (the
-    // headline reading), which is a separate axis from the image. When all
-    // variants are missing we fall through to the text rendering.
+    // every custom control. When all variants are missing we fall through to
+    // the text rendering.
     const { src, onError } = useServiceImage(svc, online);
     const showText         = !src;
 
     const toggleable = !!onToggle && !showText;
     const custom     = iconHeight !== CARD_ICON_HEIGHT;
 
-    // No device-type image available → show the service's attribute value(s) in
-    // place of the image (e.g. "72°", "45%", "Open"), colored hot/cold like the
-    // rest of the card. Falls back to the endpoint-type label only when there is
-    // no value to show yet. primaryAttrText is the shared value-formatting helper.
-    const valueText = showText ? primaryAttrText(primaryAttr, settings) : '';
-
-    // What sits under the picture is the service's PLACEMENT (utils/placements.js):
-    // a reading, the worst level, or nothing — one slot, the card and the page
-    // alike. `showValue` opts the caller into it.
-    const picture  = showValue && !showText ? placements(svc).picture : null;
-    const captionAttr = picture?.kind === 'reading' ? picture.reading : null;
-    const caption  = captionAttr ? primaryAttrText(captionAttr, settings) : '';
-    // The worst level reads in the system's own words (Good … Extremely poor),
-    // never a band's own name and never the reading behind it.
-    const level    = picture?.kind === 'level' && online ? picture.level : null;
-    const stacked  = !!caption || level != null;
+    // What sits under the picture is the service's PLACEMENT (utils/placements.js),
+    // drawn as a chip (PictureChip) — one slot, the card and the page alike.
+    // `showValue` opts the caller into it. With no image, that chip stands in
+    // the picture's place; the type's name only when there is nothing to show.
+    const picture = showValue ? placements(svc).picture : null;
+    const stacked = !showText && !!picture;
 
     return (
         <div
@@ -278,9 +264,8 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
             }}
         >
             {showText
-                ? (valueText
-                    ? <span className={`${isHotValue(primaryAttr) ? 'primary-value' : 'dim'} font-md`}
-                            style={{ textAlign: 'center', wordBreak: 'break-word' }}>{valueText}</span>
+                ? (picture
+                    ? <PictureChip svc={svc} online={online} />
                     : <span className="font-sm dim text-right">{formatPascalCase(svc.endpoint_type_name)}</span>)
                 : <img
                     src={src}
@@ -293,14 +278,33 @@ export function EndpointIcon({ svc, primaryAttr, onToggle, overlayText, iconHeig
             {!showText && overlayText &&
                 <span className="endpoint-icon-overlay primary-value font-lg">{overlayText}</span>
             }
-            {caption &&
-                <span className={`${isHotValue(captionAttr) ? 'primary-value' : 'dim'} font-md`}
-                      style={{ textAlign: 'center' }}>{caption}</span>
-            }
-            {level != null &&
-                <span className="reading-tag font-sm" data-level={level}>{t(`range.level_${level}`)}</span>
-            }
+            {stacked && <PictureChip svc={svc} online={online} />}
         </div>
+    );
+}
+
+// PictureChip — what sits under a service's picture, as a chip one size larger
+// than the chips below it, so it still reads as the main value: the placed
+// reading's value in its band's shade, or the worst level in the system's own
+// words (Good … Extremely poor) — never a band's own name, never the reading
+// behind it. Nothing when nothing is placed there, or it has nothing to say.
+// Shared by EndpointIcon and any custom control that draws only the picture
+// (the thermometer), so every slot under a picture is the same chip.
+export function PictureChip({ svc, online = true }) {
+    const { settings } = useUser();
+    const { t } = useT();
+    const picture = placements(svc).picture;
+    if (!picture) return null;
+    if (picture.kind === 'level') {
+        if (!online || picture.level == null) return null;
+        return <span className="reading-tag font-md" data-level={picture.level}>{t(`range.level_${picture.level}`)}</span>;
+    }
+    const r    = picture.reading;
+    const text = readingValueText(r, settings);
+    if (!text) return null;
+    return (
+        <span className="reading-tag font-md" data-level={r.band?.band_id != null ? r.band.level : undefined}
+              title={r.band?.name ?? undefined}>{text}</span>
     );
 }
 

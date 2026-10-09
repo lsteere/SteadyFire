@@ -25,10 +25,8 @@
 // Props: service, online, send, variant ('card' | 'detail'), iconHeight?
 
 import { useState, useEffect } from 'react';
-import { useUser }             from '../context/UserContext.js';
-import { primaryAttrText } from '../utils/display.js';
 import { COMMANDS }            from '../../../shared/Shared.js';
-import { CARD_ICON_HEIGHT }    from '../parts/deviceComponents.jsx';
+import { CARD_ICON_HEIGHT, PictureChip } from '../parts/deviceComponents.jsx';
 import { createRequestCache }  from '../utils/requestCache.js';
 
 // ⚠ ONE range request per reading, not one per CARD. Every temperature card
@@ -71,7 +69,6 @@ function mercuryPath(topY) {
 }
 
 export default function TemperatureSensorControl({ service, online, variant = 'detail', iconHeight, send }) {
-    const { settings } = useUser();
     const [range, setRange] = useState(null);   // { lo, hi } in °C, or null until loaded
 
     const isDetail = variant !== 'card';
@@ -107,7 +104,6 @@ export default function TemperatureSensorControl({ service, online, variant = 'd
 
     const height  = iconHeight ?? (isDetail ? 95 : CARD_ICON_HEIGHT);
     const width   = Math.round(height * (SVG_W / SVG_H));
-    const caption = attr && attr.value != null ? primaryAttrText(attr, settings) : '';
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-xs)', padding: isDetail ? '12px 0 16px' : 0 }}>
@@ -148,9 +144,9 @@ export default function TemperatureSensorControl({ service, online, variant = 'd
                 ))}
             </svg>
 
-            {caption && (
-                <span className="primary-value font-md" style={{ textAlign: 'center' }}>{caption}</span>
-            )}
+            {/* What sits under the picture is the service's placement, the
+                same chip as under any picture (PictureChip). */}
+            <PictureChip svc={service} online={online} />
         </div>
     );
 }

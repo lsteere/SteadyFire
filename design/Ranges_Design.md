@@ -671,15 +671,19 @@ service. A kit's headline is its look-like member's.
   picture, still charts.
 - **Per service, house-wide; applied at once** (`reading.setPlacement`,
   `device.manage`; `EVENTS.PLACEMENTS_CHANGED` patches the projection).
-- **Custom layouts** (the thermostat) own their picture: no picture slot, and
-  the headline their art shows is hidden by default.
+- **Every value is a chip.** What sits under the picture is a chip one size
+  larger than the rest (`PictureChip`), shaded by its band; a service with no
+  image shows it in the picture's place. The Light Sensor's custom control was
+  retired (lux is an ordinary reading); the thermometer's art keeps its
+  drawing and puts the same chip under it.
+- **Custom layouts that draw their own readings** (the thermostat — the only
+  one, `OWNS_PICTURE_SLOT` in `controls/index.js`) own the slot: no picture
+  item, and the headline their art shows is hidden by default.
 - The device's own air-quality rating stays a chip by default — without it a
   sensor shows nothing until Ranges are attached.
 
-Still to build: every value as a chip (the picture slot drawn as a larger chip,
-the Temperature Sensor caption, the no-picture case; the Light Sensor custom
-control retired), and the **Readings sheet** — opened by tapping the picture
-or any chip — for placements, Ranges and calculated readings, which retires the
+Still to build: the **Readings sheet** — opened by tapping the picture or any
+chip — for placements, Ranges and calculated readings, which retires the
 calculated-readings card.
 
 ---

@@ -56,12 +56,10 @@
 import { parseId } from '../../../shared/cid.js';
 
 import Thermostat        from './_Thermostat.jsx';
-import LightSensor       from './_LightSensor.jsx';
 import TemperatureSensor from './_TemperatureSensor.jsx';
 
 export const CONTROL_REGISTRY = {
     'Matter.769': Thermostat,
-    'Matter.262': LightSensor,
     // Type 770 is served by both protocols and both spell it the same way —
     // which is exactly the coincidence the old name key was relying on.
     'Matter.770': TemperatureSensor,
@@ -85,4 +83,21 @@ export function controlFor(svc) {
     const protocol = svc.look_like?.protocol ?? parseId(svc.endpoint_cid).protocol;
     if (!protocol) return null;
     return CONTROL_REGISTRY[`${protocol}.${svc.endpoint_type_id}`] ?? null;
+}
+
+// The controls that draw the service's readings THEMSELVES — the thermostat's
+// dial carries its temperatures and setpoints — and so own the slot under the
+// picture. Every other control draws only a picture (the thermometer) and
+// puts the ordinary picture chip under it (PictureChip).
+const OWNS_PICTURE_SLOT = new Set([Thermostat]);
+
+/**
+ * Does this service have the standard slot under its picture? What the
+ * placements resolver is told (utils/placements.js `pictureSlot`).
+ *
+ * @param {object|null} svc - service POJO
+ * @returns {boolean}
+ */
+export function hasPictureSlot(svc) {
+    return !OWNS_PICTURE_SLOT.has(controlFor(svc));
 }

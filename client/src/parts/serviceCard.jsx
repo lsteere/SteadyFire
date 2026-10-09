@@ -124,10 +124,10 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                     {CustomControl
                         ? <FallbackBoundary
                               label={svc.endpoint_cid}
-                              fallback={<EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} showValue />}>
+                              fallback={<EndpointIcon svc={svc} online={online} showValue />}>
                               <CustomControl service={svc} online={online} variant="card" send={send} />
                           </FallbackBoundary>
-                        : <EndpointIcon svc={svc} primaryAttr={primaryAttr} online={online} showValue />}
+                        : <EndpointIcon svc={svc} online={online} showValue />}
                 </ServiceArtwork>
             </div>
 

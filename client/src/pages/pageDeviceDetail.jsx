@@ -47,7 +47,7 @@ import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey
 import RepairSection            from '../parts/repairSection.jsx';
 import CalcReadingsSection      from '../parts/calcReadingsSection.jsx';
 import { useRangePicker, withRanges } from '../parts/rangePicker.jsx';
-import { controlFor }                from '../controls/index.js';
+import { controlFor, hasPictureSlot } from '../controls/index.js';
 import { placements }                from '../utils/placements.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
@@ -728,7 +728,7 @@ export default function ServiceDetailPage({
     const calcCharts = calcChartAttrs(calcReadings, t, settings);
     // A reading with a chip has its Range chosen there; every other one gets
     // the Range line on its chart.
-    const chippedCids = new Set(placements(liveService, { pictureSlot: !controlFor(liveService ?? {}) })
+    const chippedCids = new Set(placements(liveService, { pictureSlot: hasPictureSlot(liveService) })
         .chips.filter(c => c.kind === 'reading').map(c => c.key));
     const telemetryAttrs = withRanges([
         ...scopedServices
@@ -1170,7 +1170,7 @@ export default function ServiceDetailPage({
                                                the whole page. */
                                             <FallbackBoundary
                                                 label={svc.endpoint_cid}
-                                                fallback={<EndpointIcon svc={liveSvc} primaryAttr={primaryAttr} online={online} iconHeight={150} showValue />}>
+                                                fallback={<EndpointIcon svc={liveSvc} online={online} iconHeight={150} showValue />}>
                                                 <CustomControl
                                                     service={svc}
                                                     online={online}
@@ -1181,7 +1181,6 @@ export default function ServiceDetailPage({
                                         ) : (
                                             <EndpointIcon
                                                 svc={liveSvc}
-                                                primaryAttr={primaryAttr}
                                                 iconHeight={80}
                                                 online={online}
                                                 showValue
@@ -1189,7 +1188,7 @@ export default function ServiceDetailPage({
                                         )}
                                     </ServiceArtwork>
 
-                                    <ReadingTags items={placements(liveSvc, { pictureSlot: !CustomControl }).chips}
+                                    <ReadingTags items={placements(liveSvc, { pictureSlot: hasPictureSlot(liveSvc) }).chips}
                                                  onTap={!isGroup ? Ranges_.pick : null} />
 
                                     {lastChanged && (
