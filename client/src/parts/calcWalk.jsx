@@ -2,13 +2,14 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// calcReadingsSection.jsx — a service's "Calculated readings" card
+// calcWalk.jsx — adding, renaming and removing a host's calculated readings
 // ============================================================================
 // A calculated reading is a value no device sends, computed from readings that
 // devices do send: dew point and dew point gap from a temperature and a
-// humidity (design/Ranges_Design.md §5). This card lists every reading the
-// host shows, and adds new ones through a short walk of sheets: what kind →
-// each input reading → a name.
+// humidity (design/Ranges_Design.md §5). They are listed, placed and given
+// Ranges in the Readings sheet (readingsSheet.jsx), which uses this hook for
+// the rest: a short walk of sheets to add one (what kind → each input reading
+// → a name), a rename, a delete, and "combine into a kit".
 //
 // ★ THE HOST IS A SERVICE OR A KIT, AND INPUTS COME FROM ITS OWN SERVICES — the
 // service itself, or the kit's members. A reading that needs two services needs
@@ -17,13 +18,16 @@
 //
 // ★ "COMBINE THEM?" When this service cannot make a reading alone but it can
 // together with its device's other services (a YoLink sensor reports
-// temperature and humidity on two), the card says so and offers to combine
-// them into a kit — the only way that reading can exist. `siblings` are those
-// other services, already free of any kit; `onCombine` does the combining.
+// temperature and humidity on two), it is offered to combine them into a kit —
+// the only way that reading can exist. `siblings` are those other services,
+// already free of any kit; `onCombine` does the combining.
 //
 // Inputs are not editable afterwards. The reading's history was computed from
 // them, so a different input is a different reading: delete it and add another.
-// A tap renames.
+//
+//   const Calc_ = useCalcWalk({ host_cid, device, readings, send, siblings, onCombine });
+//   Calc_.offerAdd && <button onClick={Calc_.startAdd}>…   …   {Calc_.sheets}
+//   Calc_.active — a sheet of the walk is open (the Readings sheet steps aside)
 // ============================================================================
 
 import { useState } from 'react';
@@ -31,12 +35,8 @@ import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useFeature } from '../hooks/useFeature.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
 import { serviceRows } from '../utils/labels.js';
-import { formatAttributeValue } from '../utils/display.js';
 import BottomSheet  from './bottomSheet.jsx';
-import SwipeRow     from './swipeRow.jsx';
-import CollapseCard from './collapseCard.jsx';
-import HelpButton, { HelpBody } from './helpBody.jsx';
-import { AddIcon, serviceImageKey } from '../utils/Icons.jsx';
+import { serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption } from './deviceComponents.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
@@ -54,16 +54,19 @@ function readingOf(svc, attr_type) {
 }
 
 /**
- * @param {string}   host_cid - the service's endpoint cid, or the kit's cid
- * @param {object}   device   - device-shaped, its `services` being exactly the
- *                              services the host may read from
- * @param {object[]} readings - the readings the host shows
- * @param {object[]} [siblings]  - the device's other services, none in a kit
- * @param {Function} [onCombine] - (services) → Promise; combines them into a kit
+ * @param {object}   opts
+ * @param {?string}  opts.host_cid  - the service's endpoint cid, or the kit's cid;
+ *                                    null where nothing can host one (a group)
+ * @param {?object}  opts.device    - device-shaped, its `services` being exactly
+ *                                    the services the host may read from
+ * @param {object[]} opts.readings  - the calculated readings the host shows
+ * @param {Function} opts.send
+ * @param {object[]} [opts.siblings]  - the device's other services, none in a kit
+ * @param {Function} [opts.onCombine] - (services) → Promise; combines them into a kit
  */
-export default function CalcReadingsSection({ host_cid, device, readings, send, siblings = [], onCombine = null }) {
-    const { t }        = useT();
-    const { user, settings } = useUser();
+export function useCalcWalk({ host_cid, device, readings = [], send, siblings = [], onCombine = null }) {
+    const { t }    = useT();
+    const { user } = useUser();
     const { service: labelService } = useLabel();
 
     const [step,    setStep]    = useState(STEP.NONE);
@@ -81,11 +84,10 @@ export default function CalcReadingsSection({ host_cid, device, readings, send, 
     const kitsOn    = useFeature('kits');
     const canCombine = !!onCombine && kitsOn && canAdd && canRun(user, COMMANDS.KIT_CREATE);
 
-    if (!host_cid || !device) return null;
-
     const kindLabel = k => t(`calc.kind_${k}`);
     const Kind_     = kind ? CALC_KINDS[kind] : null;
     const Role_     = Kind_?.roles[role] ?? null;
+    const hosted    = !!host_cid && !!device;
 
     // The host's services that offer a reading of this type. The value is the
     // ATTRIBUTE cid, which is what an input stores. serviceRows over the host
@@ -124,21 +126,19 @@ export default function CalcReadingsSection({ host_cid, device, readings, send, 
 
     // A kind is offered only while this host has a combination of readings
     // it is not already calculated from. The server refuses a duplicate too.
-    const kinds = Object.keys(CALC_KINDS).filter(k => hasFree(k, 0, {}));
-    const offerAdd = canAdd && kinds.length > 0;
+    const kinds    = hosted ? Object.keys(CALC_KINDS).filter(k => hasFree(k, 0, {})) : [];
+    const offerAdd = hosted && canAdd && kinds.length > 0;
 
     // What this service could make together with its device's other services,
     // when it can make nothing alone — and which services that takes.
-    const wide = { ...device, services: [...device.services, ...siblings] };
-    const combineKinds = canCombine && kinds.length === 0 && siblings.length > 0
+    const wide = hosted ? { ...device, services: [...device.services, ...siblings] } : null;
+    const combineKinds = hosted && canCombine && kinds.length === 0 && siblings.length > 0
         ? Object.keys(CALC_KINDS).filter(k => hasFree(k, 0, {}, wide))
         : [];
     const combineWith = [...new Set(combineKinds.flatMap(k => CALC_KINDS[k].roles
         .flatMap(r => optionsFor(r.attr_type, wide).map(o => o.endpoint_cid))))];
     const offerCombine = combineKinds.length > 0
         && combineWith.some(cid => siblings.some(s => s.endpoint_cid === cid));
-
-    if (!offerAdd && !offerCombine && !(readings?.length)) return null;
 
     const inputOptions = Role_ ? optionsAt(kind, role, inputs) : [];
 
@@ -206,63 +206,8 @@ export default function CalcReadingsSection({ host_cid, device, readings, send, 
         catch (e) { setError(e?.message || t('calc.delete_failed')); }
     }
 
-    return (
+    const sheets = (
         <>
-        <CollapseCard
-            title={t('calc.title')}
-            defaultExpanded={true}
-            persistKey="calc-readings"
-            help={
-                <HelpButton title={t('calc.title')}>
-                    <HelpBody lead={t('help.calc.lead')} />
-                </HelpButton>
-            }
-            headerRight={offerAdd && (
-                <button className="btn btn-icon btn-icon--small ml-auto" title={t('calc.add')}
-                        onClick={e => { e.stopPropagation(); cancel(); setStep(STEP.KIND); }}>
-                    <AddIcon />
-                </button>
-            )}
-        >
-            <div className="px-md">
-                {!readings?.length && !offerCombine && <p className="detail-empty">{t('calc.empty')}</p>}
-
-                {offerCombine && (
-                    <div className="col gap-sm py-sm">
-                        <p className="font-md">
-                            {t('calc.combine_lead', { kinds: combineKinds.map(kindLabel).join(', ') })}
-                        </p>
-                        <button className="btn btn-secondary" disabled={busy} onClick={combine}>
-                            {busy ? t('common.loading') : t('calc.combine_button')}
-                        </button>
-                    </div>
-                )}
-
-                {(readings || []).map(r => (
-                    <SwipeRow key={r.calc_cid} className="item-row item-row--compact"
-                              onDelete={canDelete ? () => remove(r.calc_cid) : undefined}>
-                        <div className={`item-header${canRename ? ' pointer' : ''}`}
-                             onClick={canRename ? () => { setError(null); setName(r.name); setRenaming(r); } : undefined}>
-                            <span className="font-md flex-1">{r.name}</span>
-                            <span className="font-md">
-                                {formatAttributeValue(r.value, r.type, settings, 1) ?? t('calc.no_reading')}
-                            </span>
-                            {/* What this kind of reading means — the number alone
-                                does not say whether small is good or bad. */}
-                            <HelpButton title={kindLabel(r.kind)}>
-                                <HelpBody lead={t(`calc.info_${r.kind}`)} />
-                            </HelpButton>
-                        </div>
-                        {/* The kind, only when the name does not already say it
-                            — the default name IS the kind's words. */}
-                        {r.name !== kindLabel(r.kind) && <div className="font-sm dim">{kindLabel(r.kind)}</div>}
-                    </SwipeRow>
-                ))}
-
-                {error && step === STEP.NONE && !renaming && <p className="detail-empty">{error}</p>}
-            </div>
-        </CollapseCard>
-
             {/* ⚠ Every sheet in the walk dismisses through onCancel and leaves
                 onClose a no-op: BottomSheet calls onSelect and then onClose in
                 the same click, so a step advanced in onSelect and cleared in
@@ -313,4 +258,16 @@ export default function CalcReadingsSection({ host_cid, device, readings, send, 
             </BottomSheet>
         </>
     );
+
+    return {
+        offerAdd, offerCombine, combineKinds, canRename, canDelete, busy,
+        // An error from a step taken outside the walk (combine, delete) — the
+        // walk's own sheets show theirs.
+        error: step === STEP.NONE && !renaming ? error : null,
+        kindLabel,
+        active:      step !== STEP.NONE || !!renaming,
+        startAdd:    () => { cancel(); setStep(STEP.KIND); },
+        startRename: r => { setError(null); setName(r.name); setRenaming(r); },
+        combine, remove, sheets,
+    };
 }

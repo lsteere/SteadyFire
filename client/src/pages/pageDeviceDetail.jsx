@@ -45,8 +45,8 @@ import { AutoField }                from '../parts/autoNameFields.jsx';
 import DisabledBanner               from '../parts/disabledBanner.jsx';
 import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import RepairSection            from '../parts/repairSection.jsx';
-import CalcReadingsSection      from '../parts/calcReadingsSection.jsx';
-import { useRangePicker, withRanges } from '../parts/rangePicker.jsx';
+import ReadingsSheet, { useReadingsOpener } from '../parts/readingsSheet.jsx';
+import { withRanges }           from '../parts/rangePicker.jsx';
 import { controlFor, hasPictureSlot } from '../controls/index.js';
 import { placements }                from '../utils/placements.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
@@ -196,7 +196,9 @@ export default function ServiceDetailPage({
     });
     // A reading's Range is chosen where the reading is: its chip, or the Range
     // line on its chart when it has no chip (rangePicker.jsx).
-    const Ranges_ = useRangePicker({ ranges, send, showToast, onOpenRangeEdit });
+    // The Readings sheet — opened from the picture, any chip, or a chart's
+    // "Range: ›" line (readingsSheet.jsx).
+    const Readings_ = useReadingsOpener();
     // Armed when the user taps "New location…" so we only auto-select a location
     // created during *this* round-trip to the editor (baseline = newest id at arm
     // time; a different id on return means something new was created).
@@ -735,7 +737,7 @@ export default function ServiceDetailPage({
             .flatMap(s => (s.primary_attrs || []).filter(chartable).map(toChart))
             .filter(a => !nodeChartCids.has(a.target_cid)),
         ...calcCharts,
-    ], rangeReadings, { ranges, chipped: chippedCids, pick: device?.is_group ? null : Ranges_.pick });
+    ], rangeReadings, { ranges, chipped: chippedCids, pick: device?.is_group ? null : Readings_.pick });
     const onOffTimerAttr    = supportsOnOffActions(targetPrimaryAttr?.system_name) ? targetPrimaryAttr : null;
     const timerDeviceIsOn  = onOffTimerAttr?.is_active === true;
     // Default to flipping the current state, but honour an explicit user choice
@@ -1163,7 +1165,11 @@ export default function ServiceDetailPage({
                             const liveSvc = liveDevice?.services?.find(s => s.endpoint_cid === svc.endpoint_cid) ?? svc;
                             return (
                                 <div key={svc.endpoint_cid} className={styles.serviceColumn}>
-                                    <ServiceArtwork online={online}>
+                                    {/* The picture opens the Readings sheet — except a
+                                        layout that owns its picture (the thermostat's
+                                        dial answers its own taps). */}
+                                    <ServiceArtwork online={online}
+                                        onTap={!isGroup && hasPictureSlot(liveSvc) ? () => Readings_.open() : null}>
                                         {CustomControl ? (
                                             /* Contained, so a throw in the hero
                                                control costs the artwork and not
@@ -1189,7 +1195,7 @@ export default function ServiceDetailPage({
                                     </ServiceArtwork>
 
                                     <ReadingTags items={placements(liveSvc, { pictureSlot: hasPictureSlot(liveSvc) }).chips}
-                                                 onTap={!isGroup ? Ranges_.pick : null} />
+                                                 onTap={!isGroup ? it => Readings_.open(it.key) : null} />
 
                                     {lastChanged && (
                                         <span className="font-md dim">
@@ -1629,19 +1635,24 @@ export default function ServiceDetailPage({
                     );
                 })()}
 
-                {/* Calculated readings — dew point and the like, computed from
-                    the readings THIS service sends. Not for groups: a group
-                    has no readings of its own to compute from. */}
-                {!isGroup && !device?.is_kit && liveService && (
-                    <CalcReadingsSection host_cid={liveService.endpoint_cid}
-                                         device={{ ...liveDevice, services: [liveService] }}
-                                         readings={calcReadings} send={send}
-                                         siblings={liveService.kit_cid ? [] : (liveDevice?.services || [])
-                                             .filter(s => s.endpoint_cid !== liveService.endpoint_cid && !s.kit_cid)}
-                                         onCombine={combineIntoKit} />
+                {/* The Readings sheet: where each reading shows, its Range,
+                    and calculated readings — dew point and the like, computed
+                    from the readings THIS service sends. Not for groups: a
+                    group has no readings of its own. */}
+                {!isGroup && liveService && (
+                    <ReadingsSheet
+                        at={Readings_.at} onClose={Readings_.close}
+                        svc={liveService} pictureSlot={hasPictureSlot(liveService)}
+                        ranges={ranges} send={send} showToast={showToast} onOpenRangeEdit={onOpenRangeEdit}
+                        calc={device?.is_kit ? null : {
+                            host_cid: liveService.endpoint_cid,
+                            device:   { ...liveDevice, services: [liveService] },
+                            readings: calcReadings,
+                            siblings: liveService.kit_cid ? [] : (liveDevice?.services || [])
+                                .filter(s => s.endpoint_cid !== liveService.endpoint_cid && !s.kit_cid),
+                            onCombine: combineIntoKit,
+                        }} />
                 )}
-
-                {Ranges_.sheet}
 
                 {/* Sensor history — telemetry charts for numeric sensor attrs */}
                 <TelemetrySection attrs={telemetryAttrs} send={send} />

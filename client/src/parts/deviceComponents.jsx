@@ -223,10 +223,14 @@ export function getWatchIcon(watch, groupImageByCid, serviceImageByEp) {
 // device we can no longer reach says nothing about the state it is in now.
 // Every artwork call site wraps in this, so the band can never be present on one
 // surface and missing on another.
-export function ServiceArtwork({ online = true, children }) {
+//
+// `onTap` (a page only) makes the picture open the Readings sheet.
+export function ServiceArtwork({ online = true, onTap = null, children }) {
     const { t } = useT();
     return (
-        <span className="artwork">
+        <span className={`artwork${onTap ? ' pointer' : ''}`}
+              role={onTap ? 'button' : undefined}
+              onClick={onTap ? () => onTap() : undefined}>
             {children}
             {!online && <span className="artwork-band font-xs">{t('status.state_unknown')}</span>}
         </span>
@@ -319,7 +323,8 @@ export function PictureChip({ svc, online = true }) {
 // that cannot be read says so rather than dropping out, so the card does not
 // change shape when a sensor goes dark.
 //
-// `onTap` (a page only — never a card) makes each chip the place its Range is
+// `onTap(item)` (a page only — never a card) makes each chip open the Readings
+// sheet at that item (readingsSheet.jsx), which is where its Range is
 // chosen (rangePicker.jsx).
 export function ReadingTags({ items, onTap = null }) {
     const { settings } = useUser();
@@ -331,7 +336,9 @@ export function ReadingTags({ items, onTap = null }) {
                 if (it.kind === 'level') {
                     if (it.level == null) return null;
                     return (
-                        <span key={it.key} className="reading-tag font-sm" data-level={it.level}>
+                        <span key={it.key} className={`reading-tag font-sm${onTap ? ' pointer' : ''}`} data-level={it.level}
+                              role={onTap ? 'button' : undefined}
+                              onClick={onTap ? e => { e.stopPropagation(); onTap(it); } : undefined}>
                             {t('range.overall')} · {t(`range.level_${it.level}`)}
                         </span>
                     );
@@ -347,7 +354,7 @@ export function ReadingTags({ items, onTap = null }) {
                     <span key={readingCid(r)} className={`reading-tag font-sm${onTap ? ' pointer' : ''}`} data-level={level}
                           title={r.band?.name ?? undefined}
                           role={onTap ? 'button' : undefined}
-                          onClick={onTap ? e => { e.stopPropagation(); onTap(r); } : undefined}>
+                          onClick={onTap ? e => { e.stopPropagation(); onTap(it); } : undefined}>
                         {/* On a kit, a reading two members share is named by
                             its member (`member_name`) — two temperatures are told
                             apart by which service each is. */}

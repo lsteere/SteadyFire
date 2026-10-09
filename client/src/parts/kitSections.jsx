@@ -49,7 +49,9 @@ import CollapseCard from './collapseCard.jsx';
 const AUTO = '__auto';
 
 /** The kit as one service: picture, chips and last change, as a page hero. */
-export function KitSummary({ kit, send, onTapReading = null }) {
+// `onOpenReadings(key)` opens the Readings sheet — from the picture (at the
+// top) or a chip (at its reading).
+export function KitSummary({ kit, send, onOpenReadings = null }) {
     const { t }        = useT();
     const { settings } = useUser();
     const svc = kit?.services?.[0];
@@ -61,7 +63,8 @@ export function KitSummary({ kit, send, onTapReading = null }) {
     return (
         <div className={heroStyles.servicesSection}>
             <div className={heroStyles.serviceColumn}>
-                <ServiceArtwork online={online}>
+                <ServiceArtwork online={online}
+                    onTap={onOpenReadings && hasPictureSlot(svc) ? () => onOpenReadings(null) : null}>
                     {CustomControl ? (
                         <FallbackBoundary
                             label={svc.endpoint_cid}
@@ -72,7 +75,8 @@ export function KitSummary({ kit, send, onTapReading = null }) {
                         <EndpointIcon svc={svc} online={online} iconHeight={80} showValue />
                     )}
                 </ServiceArtwork>
-                <ReadingTags items={placements(svc, { pictureSlot: hasPictureSlot(svc) }).chips} onTap={onTapReading} />
+                <ReadingTags items={placements(svc, { pictureSlot: hasPictureSlot(svc) }).chips}
+                             onTap={onOpenReadings ? it => onOpenReadings(it.key) : null} />
                 {lastChanged && <span className="font-md dim">{lastChanged}</span>}
             </div>
         </div>

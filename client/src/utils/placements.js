@@ -40,6 +40,7 @@ import { pickPrimaryAttr, readingCid, serviceWorstBand } from './attributes.js';
  * @property {object}  [reading]  - the reading (kind 'reading')
  * @property {?number} [level]    - the worst level in force (kind 'level'), null when none
  * @property {string}  placement  - 'picture' | 'chip' | 'hidden'
+ * @property {string}  default    - where it would be with no choice made
  * @property {boolean} chosen     - a person chose it, rather than the default
  */
 
@@ -47,7 +48,9 @@ import { pickPrimaryAttr, readingCid, serviceWorstBand } from './attributes.js';
  * @param {object}  svc
  * @param {object}  [opts]
  * @param {boolean} [opts.pictureSlot=true] - false for a custom layout
- * @returns {{ picture: ?PlacedItem, chips: PlacedItem[], items: PlacedItem[] }}
+ * @returns {{ picture: ?PlacedItem, chips: PlacedItem[], items: PlacedItem[],
+ *             defaultPicture: ?string }} defaultPicture: the key the catalog
+ *             puts under the picture, whatever has been chosen
  */
 export function placements(svc, { pictureSlot = true } = {}) {
     const chosen    = svc?.placements ?? {};
@@ -80,7 +83,11 @@ export function placements(svc, { pictureSlot = true } = {}) {
 
     for (const it of items) {
         const own = chosen[it.key];
-        it.chosen = own != null;
+        it.chosen  = own != null;
+        // Where it sits with nothing chosen — what a choice equal to it should
+        // be stored as: nothing at all.
+        it.default = it.key === defaultPicture ? PLACEMENT.PICTURE
+            : _default(it, { defaultPicture: null, headlineKey, captioned, pictureSlot });
         if (it.key === pictureKey)                               it.placement = PLACEMENT.PICTURE;
         else if (own === PLACEMENT.CHIP || own === PLACEMENT.HIDDEN) it.placement = own;
         else                                                     it.placement = _default(it, { defaultPicture, headlineKey, captioned, pictureSlot });
@@ -90,6 +97,7 @@ export function placements(svc, { pictureSlot = true } = {}) {
         picture: items.find(i => i.placement === PLACEMENT.PICTURE) ?? null,
         chips:   items.filter(i => i.placement === PLACEMENT.CHIP),
         items,
+        defaultPicture,
     };
 }
 

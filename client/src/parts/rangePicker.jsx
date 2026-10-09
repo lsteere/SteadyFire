@@ -19,6 +19,11 @@
 //   <ReadingTags items={placements(svc).chips} onTap={Ranges_.pick} />   …   {Ranges_.sheet}
 //
 // `pick` is null for a user who may not attach, so a chip stays a plain chip.
+//
+// `onDone(reason)` hears the sheet close: 'new' when "＋ New range…" opened the
+// editor (anything that opened this picker should get out of its way), null
+// otherwise. The Readings sheet steps aside while this one is open and comes
+// back on it (readingsSheet.jsx).
 // ============================================================================
 
 import { useState } from 'react';
@@ -32,7 +37,7 @@ import { useUser } from '../context/UserContext.js';
 const NONE = '__none__';
 const NEW  = '__new__';
 
-export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit }) {
+export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit, onDone = null }) {
     const { t }    = useT();
     const { user } = useUser();
     const [picking, setPicking] = useState(null);   // the reading whose Range is being chosen
@@ -69,12 +74,13 @@ export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit }
                 const reading = picking;
                 setPicking(null);
                 if (v === NEW) {
+                    onDone?.('new');
                     onOpenRangeEdit?.({ preset: readingDescriptor(reading), attachTo: [readingCid(reading)] });
                     return;
                 }
                 attach(reading, v === NONE ? null : v);
             }}
-            onClose={() => setPicking(null)}
+            onClose={() => { setPicking(null); onDone?.(null); }}
         />
     );
 

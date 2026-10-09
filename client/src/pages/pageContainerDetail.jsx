@@ -45,9 +45,9 @@ import BehaviorsSection from '../parts/behaviorsSection.jsx';
 import { TelemetrySection } from '../parts/telemetryChart.jsx';
 import EventLogSection from '../parts/eventLogSection.jsx';
 import CollapseCard from '../parts/collapseCard.jsx';
-import CalcReadingsSection from '../parts/calcReadingsSection.jsx';
+import ReadingsSheet, { useReadingsOpener } from '../parts/readingsSheet.jsx';
 import { KitSummary, KitSettingsCard } from '../parts/kitSections.jsx';
-import { useRangePicker, withRanges } from '../parts/rangePicker.jsx';
+import { withRanges } from '../parts/rangePicker.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
 import heroStyles from './pageDeviceDetail.module.css';
 import { useUser } from '../context/UserContext.js';
@@ -67,7 +67,9 @@ export default function ContainerDetailPage({
     const { forDevice } = useSeverity();
     const { settings } = useUser();
     // A kit reading's Range is chosen on its chip or chart (rangePicker.jsx).
-    const Ranges_ = useRangePicker({ ranges, send, showToast, onOpenRangeEdit });
+    // The Readings sheet — the kit's picture, its chips and its charts' "Range: ›"
+    // lines open it (readingsSheet.jsx).
+    const Readings_ = useReadingsOpener();
 
     const [device,  setDevice]  = useState(null);
     const [loading, setLoading] = useState(false);
@@ -287,7 +289,7 @@ export default function ContainerDetailPage({
        { ranges,
          chipped: new Set(placements(kitSvc, { pictureSlot: hasPictureSlot(kitSvc) })
              .chips.filter(c => c.kind === 'reading').map(c => c.key)),
-         pick: isKit ? Ranges_.pick : null });
+         pick: isKit ? Readings_.pick : null });
 
     // ---- Rename -----------------------------------------------------------
     // Buffered: the new name is held on the local device and only written on Save.
@@ -590,7 +592,7 @@ export default function ContainerDetailPage({
                 {/* The kit as one service — its picture and its chips, as a
                     one-service device page's hero (above the cards, on none).
                     The SAVED kit: a buffered edit shows here after Save. */}
-                {isKit && liveKit && <KitSummary kit={liveKit} send={send} onTapReading={Ranges_.pick} />}
+                {isKit && liveKit && <KitSummary kit={liveKit} send={send} onOpenReadings={Readings_.open} />}
 
                 <main className="card-grid">
 
@@ -676,19 +678,6 @@ export default function ContainerDetailPage({
                             onChange={patch => setKitEdit(prev => ({ ...prev, ...patch }))}
                         />
                     )}
-                    {isKit && liveKit && (
-                        <CalcReadingsSection
-                            host_cid={liveKit.device_cid}
-                            // The members as a plain device-shaped set: the
-                            // kit's own flag would make every service picklist
-                            // (serviceRows) skip it as a container.
-                            device={{ device_cid: liveKit.device_cid, location_id: liveKit.location_id,
-                                      services: (liveKit.members || [])
-                                          .map(m => resolveMember(m.endpoint_cid)?.svc).filter(Boolean) }}
-                            readings={kitReadings}
-                            send={send}
-                        />
-                    )}
 
                     {/* Behaviors are group-only — a group is an operational subject
                         (fan-out command target). A kit's members keep their own
@@ -751,7 +740,22 @@ export default function ContainerDetailPage({
                 onCancel={() => { setPendingMembers([]); setMemberSheet(false); }}
             />
 
-            {Ranges_.sheet}
+            {isKit && liveKit?.services?.[0] && (
+                <ReadingsSheet
+                    at={Readings_.at} onClose={Readings_.close}
+                    svc={liveKit.services[0]} pictureSlot={hasPictureSlot(liveKit.services[0])}
+                    ranges={ranges} send={send} showToast={showToast} onOpenRangeEdit={onOpenRangeEdit}
+                    calc={{
+                        host_cid: liveKit.device_cid,
+                        // The members as a plain device-shaped set: the kit's
+                        // own flag would make every service picklist
+                        // (serviceRows) skip it as a container.
+                        device: { device_cid: liveKit.device_cid, location_id: liveKit.location_id,
+                                  services: (liveKit.members || [])
+                                      .map(m => resolveMember(m.endpoint_cid)?.svc).filter(Boolean) },
+                        readings: kitReadings,
+                    }} />
+            )}
             {Location_.sheet}
 
             {/* Discard unsaved changes — owned by useDirtyNavGuard */}

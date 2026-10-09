@@ -682,9 +682,14 @@ service. A kit's headline is its look-like member's.
 - The device's own air-quality rating stays a chip by default — without it a
   sensor shows nothing until Ranges are attached.
 
-Still to build: the **Readings sheet** — opened by tapping the picture or any
-chip — for placements, Ranges and calculated readings, which retires the
-calculated-readings card.
+- **The Readings sheet** (`parts/readingsSheet.jsx`) is the one place to
+  manage it: tap the picture (except a layout that owns it) or any chip, or a
+  chart's "Range: ›" line, and it lists every reading with the tapped one
+  marked — "Under the picture" (Automatic / any reading / Worst level /
+  Nothing), shown/hidden per row, "Range: X ›", and calculated readings
+  (rename, ⓘ, slide to delete, "＋ Calculated reading…", combine into a kit,
+  via `useCalcWalk`). It steps aside while a sheet of its own is open. The
+  calculated-readings card and the kit's Headline row are gone.
 
 ---
 
