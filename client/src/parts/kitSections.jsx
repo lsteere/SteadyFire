@@ -45,13 +45,12 @@ import { serviceTimestampLabel } from '../utils/display.js';
 import heroStyles from '../pages/pageDeviceDetail.module.css';
 import BottomSheet from './bottomSheet.jsx';
 import CollapseCard from './collapseCard.jsx';
+import { ReadingsRow } from './readingsSheet.jsx';
 
 const AUTO = '__auto';
 
 /** The kit as one service: picture, chips and last change, as a page hero. */
-// `onOpenReadings(key)` opens the Readings sheet — from the picture (at the
-// top) or a chip (at its reading).
-export function KitSummary({ kit, send, onOpenReadings = null }) {
+export function KitSummary({ kit, send }) {
     const { t }        = useT();
     const { settings } = useUser();
     const svc = kit?.services?.[0];
@@ -63,8 +62,7 @@ export function KitSummary({ kit, send, onOpenReadings = null }) {
     return (
         <div className={heroStyles.servicesSection}>
             <div className={heroStyles.serviceColumn}>
-                <ServiceArtwork online={online}
-                    onTap={onOpenReadings && hasPictureSlot(svc) ? () => onOpenReadings(null) : null}>
+                <ServiceArtwork online={online}>
                     {CustomControl ? (
                         <FallbackBoundary
                             label={svc.endpoint_cid}
@@ -75,8 +73,7 @@ export function KitSummary({ kit, send, onOpenReadings = null }) {
                         <EndpointIcon svc={svc} online={online} iconHeight={80} showValue />
                     )}
                 </ServiceArtwork>
-                <ReadingTags items={placements(svc, { pictureSlot: hasPictureSlot(svc) }).chips}
-                             onTap={onOpenReadings ? it => onOpenReadings(it.key) : null} />
+                <ReadingTags items={placements(svc, { pictureSlot: hasPictureSlot(svc) }).chips} />
                 {lastChanged && <span className="font-md dim">{lastChanged}</span>}
             </div>
         </div>
@@ -89,8 +86,11 @@ export function KitSummary({ kit, send, onOpenReadings = null }) {
  * @param {Function} resolve   - endpoint_cid → { svc, dev } | null (live)
  * @param {object}   value     - { look_like }
  * @param {Function} onChange  - (patch) → void
+ * @param {Function} onOpenReadings - opens the Readings sheet. It applies at
+ *                   once, like everywhere else, so it is not part of the
+ *                   buffered edit the rest of this card is.
  */
-export function KitSettingsCard({ kit, members, resolve, value, onChange }) {
+export function KitSettingsCard({ kit, members, resolve, value, onChange, onOpenReadings }) {
     const { t } = useT();
     const [sheet, setSheet] = useState(null);   // 'look'
 
@@ -140,6 +140,13 @@ export function KitSettingsCard({ kit, members, resolve, value, onChange }) {
         <>
         <CollapseCard title={t('kit.settings_title')} defaultExpanded={false} persistKey="kit-settings">
             {row('look', t('kit.look_like'), lookText, () => setSheet('look'))}
+            {kit?.services?.[0] && (
+                <>
+                <div className="drawer-divider" />
+                <ReadingsRow svc={kit.services[0]} pictureSlot={hasPictureSlot(kit.services[0])}
+                             onOpen={onOpenReadings} />
+                </>
+            )}
         </CollapseCard>
 
         <BottomSheet open={sheet === 'look'} title={t('kit.look_like')}

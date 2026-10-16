@@ -299,12 +299,10 @@ export function TelemetrySection({ attrs, send }) {
                          }}>
                         <div className="row mb-xs">
                             <span className="font-md dim flex-1">{a.label}</span>
-                            {/* The Range of a reading with no chip is chosen
-                                here (rangePicker.jsx withRanges). */}
-                            {a.pickRange && (
-                                <button className="btn-bare font-sm text-accent" onClick={a.pickRange}>
-                                    {t('range.chart_line', { name: a.range_name ?? t('range.none_chosen') })}
-                                </button>
+                            {/* The Range its band lines come from (rangePicker.jsx
+                                withRanges) — chosen in the Readings sheet. */}
+                            {a.range_name && (
+                                <span className="font-sm dim">{t('range.chart_line', { name: a.range_name })}</span>
                             )}
                         </div>
                         <div className="font-sm dim mb-xs">{svcLine}</div>

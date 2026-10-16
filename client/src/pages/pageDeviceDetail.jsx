@@ -45,7 +45,7 @@ import { AutoField }                from '../parts/autoNameFields.jsx';
 import DisabledBanner               from '../parts/disabledBanner.jsx';
 import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import RepairSection            from '../parts/repairSection.jsx';
-import ReadingsSheet, { useReadingsOpener } from '../parts/readingsSheet.jsx';
+import ReadingsSheet, { ReadingsRow } from '../parts/readingsSheet.jsx';
 import { withRanges }           from '../parts/rangePicker.jsx';
 import { controlFor, hasPictureSlot } from '../controls/index.js';
 import { placements }                from '../utils/placements.js';
@@ -194,11 +194,9 @@ export default function ServiceDetailPage({
         },
         onAddLocation, newLocationId, onConsumeNewLocation,
     });
-    // A reading's Range is chosen where the reading is: its chip, or the Range
-    // line on its chart when it has no chip (rangePicker.jsx).
-    // The Readings sheet — opened from the picture, any chip, or a chart's
-    // "Range: ›" line (readingsSheet.jsx).
-    const Readings_ = useReadingsOpener();
+    // The Readings sheet — where each reading shows, its Range, calculated
+    // readings — opened from Service Settings (readingsSheet.jsx).
+    const [readingsOpen, setReadingsOpen] = useState(false);
     // Armed when the user taps "New location…" so we only auto-select a location
     // created during *this* round-trip to the editor (baseline = newest id at arm
     // time; a different id on return means something new was created).
@@ -728,16 +726,12 @@ export default function ServiceDetailPage({
         ...calcReadings,
     ];
     const calcCharts = calcChartAttrs(calcReadings, t, settings);
-    // A reading with a chip has its Range chosen there; every other one gets
-    // the Range line on its chart.
-    const chippedCids = new Set(placements(liveService, { pictureSlot: hasPictureSlot(liveService) })
-        .chips.filter(c => c.kind === 'reading').map(c => c.key));
     const telemetryAttrs = withRanges([
         ...scopedServices
             .flatMap(s => (s.primary_attrs || []).filter(chartable).map(toChart))
             .filter(a => !nodeChartCids.has(a.target_cid)),
         ...calcCharts,
-    ], rangeReadings, { ranges, chipped: chippedCids, pick: device?.is_group ? null : Readings_.pick });
+    ], rangeReadings, ranges);
     const onOffTimerAttr    = supportsOnOffActions(targetPrimaryAttr?.system_name) ? targetPrimaryAttr : null;
     const timerDeviceIsOn  = onOffTimerAttr?.is_active === true;
     // Default to flipping the current state, but honour an explicit user choice
@@ -1165,11 +1159,7 @@ export default function ServiceDetailPage({
                             const liveSvc = liveDevice?.services?.find(s => s.endpoint_cid === svc.endpoint_cid) ?? svc;
                             return (
                                 <div key={svc.endpoint_cid} className={styles.serviceColumn}>
-                                    {/* The picture opens the Readings sheet — except a
-                                        layout that owns its picture (the thermostat's
-                                        dial answers its own taps). */}
-                                    <ServiceArtwork online={online}
-                                        onTap={!isGroup && hasPictureSlot(liveSvc) ? () => Readings_.open() : null}>
+                                    <ServiceArtwork online={online}>
                                         {CustomControl ? (
                                             /* Contained, so a throw in the hero
                                                control costs the artwork and not
@@ -1194,8 +1184,7 @@ export default function ServiceDetailPage({
                                         )}
                                     </ServiceArtwork>
 
-                                    <ReadingTags items={placements(liveSvc, { pictureSlot: hasPictureSlot(liveSvc) }).chips}
-                                                 onTap={!isGroup ? it => Readings_.open(it.key) : null} />
+                                    <ReadingTags items={placements(liveSvc, { pictureSlot: hasPictureSlot(liveSvc) }).chips} />
 
                                     {lastChanged && (
                                         <span className="font-md dim">
@@ -1539,11 +1528,15 @@ export default function ServiceDetailPage({
                     />
                 )}
                 {/* Service Settings — what we verify after commanding this service,
-                    and what it looks like. Both DEVICE_UPDATE's. The offline tier
+                    what it looks like, and its readings. Verification and the
+                    image are DEVICE_UPDATE's; the Readings row shows to everyone
+                    (the sheet is read-only without device.manage), so a viewer
+                    can still see which Range grades a reading. The offline tier
                     is the NODE's, so it lives under the header gear; User Override
                     and Safety Interlocks are cards on the service's behaviors
                     page. Not shown for groups, nor when no row applies. */}
-                {!isGroup && canRun(user, COMMANDS.DEVICE_UPDATE) && (() => {
+                {!isGroup && (() => {
+                    const canEdit = canRun(user, COMMANDS.DEVICE_UPDATE);
                     // State verification is offered per service whose state is
                     // reached by a COMMAND that lands on a concrete value — a
                     // toggle (On/Off) or a state command (Lock/Unlock). Those are
@@ -1553,8 +1546,11 @@ export default function ServiceDetailPage({
                     // construction. Gating on the toggle alone excluded the lock —
                     // LockState is a DlLockState enum, not a mapped boolean — which
                     // is the one service the feature was built for.
-                    const verifiableSvcs = serviceRows.filter(r => r.onOffAttr || r.stateAttr).map(r => r.svc);
-                    if (verifiableSvcs.length === 0 && !canPickServiceImage) return null;
+                    const verifiableSvcs = canEdit ? serviceRows.filter(r => r.onOffAttr || r.stateAttr).map(r => r.svc) : [];
+                    const showImage   = canEdit && canPickServiceImage;
+                    const hasReadings = !!liveService
+                        && placements(liveService, { pictureSlot: hasPictureSlot(liveService) }).items.length > 0;
+                    if (verifiableSvcs.length === 0 && !showImage && !hasReadings) return null;
                     return (
                         <>
                         <CollapseCard
@@ -1567,6 +1563,7 @@ export default function ServiceDetailPage({
                                     <HelpBody lead={t('help.settings.lead')}>
                                         <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
                                         <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
+                                        <HelpItem term={t('readings.title')}            desc={t('help.settings.readings')} />
                                     </HelpBody>
                                 </HelpButton>
                             }
@@ -1601,7 +1598,7 @@ export default function ServiceDetailPage({
                                 Only shown when viewing a single service (scoped by
                                 ep_filter), and never for a type a custom control
                                 renders — see canPickServiceImage. */}
-                            {canPickServiceImage && (
+                            {showImage && (
                                 <>
                                 {verifiableSvcs.length > 0 && <div className="drawer-divider" />}
                                 <div
@@ -1614,6 +1611,16 @@ export default function ServiceDetailPage({
                                         <ForwardIcon />
                                     </span>
                                 </div>
+                                </>
+                            )}
+
+                            {/* Readings — where each shows, its Range, calculated
+                                readings: the Readings sheet. */}
+                            {hasReadings && (
+                                <>
+                                {(verifiableSvcs.length > 0 || showImage) && <div className="drawer-divider" />}
+                                <ReadingsRow svc={liveService} pictureSlot={hasPictureSlot(liveService)}
+                                             onOpen={() => setReadingsOpen(true)} />
                                 </>
                             )}
 
@@ -1641,7 +1648,7 @@ export default function ServiceDetailPage({
                     group has no readings of its own. */}
                 {!isGroup && liveService && (
                     <ReadingsSheet
-                        at={Readings_.at} onClose={Readings_.close}
+                        open={readingsOpen} onClose={() => setReadingsOpen(false)}
                         svc={liveService} pictureSlot={hasPictureSlot(liveService)}
                         ranges={ranges} send={send} showToast={showToast} onOpenRangeEdit={onOpenRangeEdit}
                         calc={device?.is_kit ? null : {

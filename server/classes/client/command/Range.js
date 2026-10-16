@@ -4,7 +4,7 @@
 import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { cidName } from '../../../../shared/Utils.js';
-import { ENTITY, parseId } from '../../../../shared/cid.js';
+import { ENTITY, parseId, baseCid } from '../../../../shared/cid.js';
 import { RangeProblem } from '../../managers/Range.js';
 
 // ============================================================================
@@ -35,6 +35,12 @@ function _requireAttach(app, user) {
 // What the delete dialog names: the service for a sent reading, the calculated
 // reading's own name for a calculated one.
 async function _readingName(app, value_cid) {
+    // A group's reading ("Group.<uuid>:0") is named as the group.
+    const group_cid = baseCid(value_cid);
+    if (parseId(group_cid).type_id === ENTITY.GROUP) {
+        const n = app.Group?.getGroup(group_cid)?.members?.length ?? 0;
+        return `${await cidName(app, group_cid)} (${n})`;
+    }
     const { type_id, endpoint_cid } = parseId(value_cid);
     return cidName(app, type_id === ENTITY.CALC ? value_cid : endpoint_cid);
 }
@@ -100,7 +106,10 @@ export function rangeHandlers(app) {
             if (!Array.isArray(params.value_cids)) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'value_cids must be a list');
             }
-            await _refusable(() => app.Range.attach(params.value_cids, params.range_cid ?? null));
+            // No Range + `timed_value`: take off only the time Range timing that
+            // state — a door's Open Range, leaving its Closed one.
+            await _refusable(() => app.Range.attach(params.value_cids, params.range_cid ?? null,
+                params.timed_value ?? null));
             return { value_cids: params.value_cids, range_cid: params.range_cid ?? null };
         },
 

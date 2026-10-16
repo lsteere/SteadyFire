@@ -12,6 +12,7 @@ import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, baseCid } from '../../../shared/cid.js';
 import { pickImageState } from '../../../shared/ImageStates.js';
 import { readingValueText } from '../utils/display.js';
+import { useMinuteTick } from '../hooks/useMinuteTick.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
 import { readingCid, readingLabel, serviceWorstBand } from '../utils/attributes.js';
 import { placements } from '../utils/placements.js';
@@ -223,14 +224,10 @@ export function getWatchIcon(watch, groupImageByCid, serviceImageByEp) {
 // device we can no longer reach says nothing about the state it is in now.
 // Every artwork call site wraps in this, so the band can never be present on one
 // surface and missing on another.
-//
-// `onTap` (a page only) makes the picture open the Readings sheet.
-export function ServiceArtwork({ online = true, onTap = null, children }) {
+export function ServiceArtwork({ online = true, children }) {
     const { t } = useT();
     return (
-        <span className={`artwork${onTap ? ' pointer' : ''}`}
-              role={onTap ? 'button' : undefined}
-              onClick={onTap ? () => onTap() : undefined}>
+        <span className="artwork">
             {children}
             {!online && <span className="artwork-band font-xs">{t('status.state_unknown')}</span>}
         </span>
@@ -298,6 +295,7 @@ export function PictureChip({ svc, online = true }) {
     const { settings } = useUser();
     const { t } = useT();
     const picture = placements(svc).picture;
+    useMinuteTick(!!picture?.reading?.band?.since);
     if (!picture) return null;
     if (picture.kind === 'level') {
         if (!online || picture.level == null) return null;
@@ -323,12 +321,12 @@ export function PictureChip({ svc, online = true }) {
 // that cannot be read says so rather than dropping out, so the card does not
 // change shape when a sensor goes dark.
 //
-// `onTap(item)` (a page only — never a card) makes each chip open the Readings
-// sheet at that item (readingsSheet.jsx), which is where its Range is
-// chosen (rangePicker.jsx).
-export function ReadingTags({ items, onTap = null }) {
+// A chip is a display, never a control: where it shows and its Range are set
+// in the Readings sheet, from Service Settings (readingsSheet.jsx).
+export function ReadingTags({ items }) {
     const { settings } = useUser();
     const { t } = useT();
+    useMinuteTick(!!items?.some(it => it.reading?.band?.since));
     if (!items?.length) return null;
     return (
         <div className="row wrap gap-xs mt-xs">
@@ -336,9 +334,7 @@ export function ReadingTags({ items, onTap = null }) {
                 if (it.kind === 'level') {
                     if (it.level == null) return null;
                     return (
-                        <span key={it.key} className={`reading-tag font-sm${onTap ? ' pointer' : ''}`} data-level={it.level}
-                              role={onTap ? 'button' : undefined}
-                              onClick={onTap ? e => { e.stopPropagation(); onTap(it); } : undefined}>
+                        <span key={it.key} className="reading-tag font-sm" data-level={it.level}>
                             {t('range.overall')} · {t(`range.level_${it.level}`)}
                         </span>
                     );
@@ -351,10 +347,8 @@ export function ReadingTags({ items, onTap = null }) {
                     || t(`reading.${r.cluster_system_name}`) !== `reading.${r.cluster_system_name}`;
                 const level = r.band?.band_id != null ? r.band.level : undefined;
                 return (
-                    <span key={readingCid(r)} className={`reading-tag font-sm${onTap ? ' pointer' : ''}`} data-level={level}
-                          title={r.band?.name ?? undefined}
-                          role={onTap ? 'button' : undefined}
-                          onClick={onTap ? e => { e.stopPropagation(); onTap(it); } : undefined}>
+                    <span key={readingCid(r)} className="reading-tag font-sm" data-level={level}
+                          title={r.band?.name ?? undefined}>
                         {/* On a kit, a reading two members share is named by
                             its member (`member_name`) — two temperatures are told
                             apart by which service each is. */}

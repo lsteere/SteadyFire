@@ -25,7 +25,7 @@
 // ============================================================================
 
 import { log, buildCid, customName, hardwareName, qualifyLabel, containerStatus, enabledFlag, isEnabled, stripAutoName } from '../../../shared/Utils.js';
-import { parseId, ENTITY } from '../../../shared/cid.js';
+import { parseId, ENTITY, withAttrSuffix } from '../../../shared/cid.js';
 import { EVENTS, LOG_EVENT, formatPascalCase } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
 import { offeredToWatches } from '../storage/Dictionaries.js';
@@ -722,6 +722,12 @@ export class Device {
                 // The band its Range puts it in right now — decided by the
                 // server alone (App.Range); BAND_CHANGED patches it live.
                 band:                this.App.Range?.bandOf(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`) ?? null,
+                // The states a time Range could time on it — the HEADLINE only
+                // (a door's Open, a light's On): what a service is about is what
+                // is worth timing. Null when it is not a timeable state.
+                states:              in_primary_cluster && (attrDef.attribute_id ?? 0) === headline_attr_id
+                    ? this.App.DeviceService.timedStates(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`)
+                    : null,
                 precision:           attrDef.precision ?? null,
                 min_value:           attrDef.min_value ?? null,
                 max_value:           attrDef.max_value ?? null,
@@ -1489,7 +1495,41 @@ export class Device {
         });
 
         Device_.cluster_system_name = cluster_system_name;
+        Device_.group_reading = this._groupReading(group, Device_.services);
         return Device_;
+    }
+
+    /**
+     * The reading a group's members share — their headline — as the group's
+     * Readings sheet sets its Ranges on: "Group.<uuid>:<attr_id>", fitted by
+     * App.Range to what EVERY member can be (only the states all of them have).
+     * Null for an empty group, or one whose members share no reading.
+     *
+     * @param {object}   group
+     * @param {object[]} services - the group's member services, as projected
+     */
+    _groupReading(group, services) {
+        const first = services[0];
+        const attr  = (first?.primary_attrs || [])
+            .find(a => a.cluster_cid === first.member_cluster_cid && a.is_primary);
+        if (!attr) return null;
+        const value_cid = withAttrSuffix(group.cluster_group_cid, attr.attribute_id);
+        const reading   = this.App.Range?.readingOf(value_cid);
+        if (!reading) return null;
+        return {
+            value_cid,
+            cluster_id:          attr.cluster_id,
+            attribute_id:        attr.attribute_id,
+            cluster_system_name: attr.cluster_system_name,
+            system_name:         attr.system_name,
+            type:                reading.type,
+            unit:                reading.unit,
+            // Nothing every member shares is nothing to time.
+            states:              reading.states?.length ? reading.states : null,
+            is_telemetry:        services.every(s => (s.primary_attrs || [])
+                .some(a => a.cluster_cid === s.member_cluster_cid && a.is_primary && a.is_telemetry)),
+            band:                this.App.Range?.bandOf(value_cid) ?? null,
+        };
     }
 
     /**

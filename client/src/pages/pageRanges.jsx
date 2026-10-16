@@ -23,13 +23,12 @@ import Page        from '../parts/page.jsx';
 import CardRange   from '../cards/cardRange.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { useDeleteConfirm, ImpactList } from '../parts/editorFooter.jsx';
-import { measuresLabel } from '../utils/attributes.js';
+import { rangeSubject } from '../utils/attributes.js';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function RangesPage({ open, onClose, send, showToast, devices = [], ranges = [], onRangesChange, onOpenRangeEdit }) {
     const { t } = useT();
 
-    const labelOf = m => measuresLabel(m, devices, t);
 
     const { requestDelete, confirmModal } = useDeleteConfirm({
         send,
@@ -61,7 +60,7 @@ export default function RangesPage({ open, onClose, send, showToast, devices = [
                     <div key={range.range_cid} className="card">
                         <CardRange
                             range={range}
-                            measuresLabel={labelOf(range.measures)}
+                            measuresLabel={rangeSubject(range, devices, t)}
                             send={send}
                             onOpenEdit={r => onOpenRangeEdit?.({ range: r })}
                             onDelete={r => requestDelete(r)}

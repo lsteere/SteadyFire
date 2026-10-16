@@ -11,7 +11,7 @@
 //
 // Props:
 //   range              — { range_cid, name, measures, unit, bands, used_by, description }
-//   measuresLabel      — what it measures, in words ("Humidity")
+//   measuresLabel      — what it measures or times, in words ("Humidity", "Times Open")
 //   send               — server comms
 //   onOpenEdit(range)  — open the editor
 //   onDelete(range)    — request the delete confirm in the parent

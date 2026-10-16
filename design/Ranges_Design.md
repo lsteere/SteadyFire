@@ -687,9 +687,14 @@ service. A kit's headline is its look-like member's.
   sensor shows nothing until Ranges are attached.
 
 - **The Readings sheet** (`parts/readingsSheet.jsx`) is the one place to
-  manage it: tap the picture (except a layout that owns it) or any chip, or a
-  chart's "Range: ›" line, and it lists every reading with the tapped one
-  marked — "Under the picture" (Automatic / any reading / Worst level /
+  manage it, opened from ONE row — "Readings ›" (`ReadingsRow`, with a summary
+  like "3 shown · 2 with ranges") in **Service Settings** on a service page and
+  **Kit Settings** on a kit page. ★ Moved there 2026-10-16 (user decision):
+  settings live in settings. The picture, chips and chart "Range: … ›" lines
+  used to open it and nothing said they could be tapped; they are display only
+  now, and a chart wearing a Range carries a plain "Range: X" label. The row
+  shows to everyone; the sheet is read-only without device.manage. It lists
+  every reading — "Under the picture" (Automatic / any reading / Worst level /
   Nothing), shown/hidden per row, "Range: X ›", and calculated readings
   (rename, ⓘ, slide to delete, "＋ Calculated reading…", combine into a kit,
   via `useCalcWalk`). It steps aside while a sheet of its own is open. The
@@ -745,11 +750,42 @@ fired by the same change sees the new band) and from `App.Calc`.
 
 ### 6.3 Time ranges
 
-- **Into `timed_value`** → `state_since = now`, first band, arm the next edge.
-- **Out of it** → cancel, band `null`, commit (logged, so the log shows how long).
-- **Edge expiry** → commit the next band, arm the next edge.
+✅ Built (migration 3044). Decided with the user 2026-10-15:
+
+- **Into `timed_value`** → `since = now`, first band, arm the next edge.
+- **Out of it** → cancel, band `null`. ★ **Not logged** — the one rule holds:
+  only a move between two real bands is a band row. The state's own change
+  ("Closed") is the record; the length of an opening is Phase 4's `{duration}`.
+- **Edge expiry** → commit the next band, arm the next edge. The row quotes
+  `elapsed_seconds` ("Open → Left open (10m)").
+- The band is `bandForValue` of the seconds elapsed: a time Range has no unit,
+  no settle and no waits; its `lower_bound`s are whole seconds.
+- **What can be timed:** a service's HEADLINE when it is a named state
+  (`value_category = 'mapped'`) whose changes are logged (`isTimeable`). Its
+  states are its own type's words (`DeviceService.timedStates`): a contact
+  sensor's BooleanState is Open/Closed, a leak sensor's is Leak Detected, so a
+  Range timing Open never fits a leak sensor (`range.problem_state`).
+- **Live counter:** the band carries `since`; the reading's chip (usually the
+  caption under the picture) reads "Open · 23m", shaded by level, no band word,
+  re-rendered each minute (`useMinuteTick`).
+- **Editor:** one page; the kind ("Measures a reading" / "Times a state") and
+  the state are chosen once. Edges are durations; no Must stay, no settle.
 
 Only the **next** edge is ever armed: one timer per reading.
+
+★★ **One time Range PER STATE** (migration 3045, decided 2026-10-16). A door
+can wear an Open Range and a Closed Range at once — `range_attach` is keyed by
+(reading, Range). The rule: one READING Range per reading, one TIME Range per
+reading per timed state; putting a second on Open replaces the first
+(`Range._sameSlot`). A door is in one state at a time, so exactly one of its
+time Ranges can be **in force** (`Range._inForce`, from the state it is in): the
+reading still has one `band`, whose `range_cid` is the Range in force (null in a
+state nothing times), and `band.time_ranges` lists which Range times which
+state, whatever state it is in. Moving from the Open Range to the Closed one is
+not a band row — the state change is. The Readings sheet has a line per state
+("Open · Range: Left open ›", "Closed · Range: None ›"), always all of them;
+each picks only Ranges that time that state, and "None" takes off only that
+one (`range.attach` with `timed_value`).
 
 ### 6.4 Boot and reconnect
 
@@ -762,7 +798,15 @@ Only the **next** edge is ever armed: one timer per reading.
 - ⚠ Needs the timed attribute **logged** (`log_changes = 1`). The editor offers
   only logged states for a time range; if `last_changed` is still missing, time
   from boot and say so in the server log.
-- **Offline** → band `null`, timers cancelled, no event.
+- **Offline** → band `null`, timers cancelled, no event. ★ Driven by
+  `Range.refreshNode`, called from `SyncService` when a node goes offline and
+  once it is re-indexed back online — a door that stays open sends no value to
+  say so. This also takes a READING Range's band off an offline sensor, which
+  before only happened at its next value.
+- ★ **Late is boot and back-online only** (`recover`). Attaching a Range to a
+  door already open 20 minutes is not a missed crossing — the Range was not
+  there. A late crossing already in the log (same Range and band since the
+  state began) is not logged twice.
 
 ### 6.5 Commit: one function, every path
 
@@ -1022,6 +1066,9 @@ Each ships alone and leaves the app consistent.
    visible stretch; the scale widens to the nearest edge above and below the
    data, at most one data-span out.
 3. **Time ranges.** Timed state, edge timers, boot/late recovery, live counter.
+   ✅ Built 2026-10-15 (migration 3044, §6.3). Measured first on the remote Pi:
+   3 hold sources, all one watch timing a door's Open; 0 numeric — so §11's
+   "no converter" applies when Phase 4 lands.
 4. **Watches move onto bands.** Band sources, reminders, deletion of hold +
    numeric comparisons, conversion (§11). One step, because removing hold first
    would strand those watches.
@@ -1060,9 +1107,20 @@ commands (garage), composite identity (door + lock), fan-in.
 10. **Swing periods.** ★ Fixed choices: 6 h / 24 h / 7 d to start, kept as data
     (a dictionary table) so they can be changed later by a migration alone.
 11. **Library location.** ★ Beside Curves.
-12. **Group attachment** ("every member of *Exterior doors* wears this,
-    including ones added later"). ★ Deferred: it is the same snapshot problem as
-    the parked group-source exclusions, to be solved once for both.
+12. **Group attachment** — ✅ **built 2026-10-16** (user decisions, all five
+    as recommended). The GROUP wears the Range, stored against its reading
+    `Group.<uuid>:<attr_id>` (the shape a group watch source uses), and every
+    member inherits it LIVE: a member added later wears it, one taken out
+    stops (`Range.groupChanged`, from `Group.addMember`/`removeMember`). A
+    member's OWN Range for the same slot wins; its sheet names an inherited
+    one "(from All Door Sensors)". A Range fits a group only when it fits
+    every member — only the states all of them have (`Range.readingOf` on a
+    group). Set from Group Settings › Readings (`GroupRangesSheet`, Range lines
+    only — no picture, no calculated readings). The library counts a group as
+    one wearer, "All Door Sensors (3)". No per-member opt-out: take it out of
+    the group, or give it its own. The deleted group's attachments go with
+    the cid sweep (`range_attach.value_cid` accepts `group`). This is what
+    Phase 4's group watch sources will follow.
 13. **Order.** ~~Ranges first, stitched kits after.~~ **Revised 2026-10-07:**
     the kit-as-one-service slice is phase **2e**, next, because the calc host
     rule (service or kit, never device) cannot tighten without it, and the

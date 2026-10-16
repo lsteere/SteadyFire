@@ -680,9 +680,14 @@ export function deviceHandlers(app) {
                 }
                 if (!ev.target_cid) return ev;
                 // A band change reads "Pipes sweating → Condensing", quoting the
-                // value that moved it — the reading's own type formats it.
-                const band = ev.event_type === LOG_EVENT.BAND
-                    ? { band_value: parseJsonObject(ev.metadata)?.value ?? null } : {};
+                // value that moved it — the reading's own type formats it — or,
+                // for a time Range, how long the state had lasted, and whether
+                // the crossing was only seen at a restart.
+                const Meta_ = ev.event_type === LOG_EVENT.BAND ? parseJsonObject(ev.metadata) : null;
+                const band = Meta_
+                    ? { band_value: Meta_.value ?? null, band_elapsed: Meta_.elapsed_seconds ?? null,
+                        band_late: !!Meta_.late }
+                    : {};
                 const Calc_ = app.Calc?.getById(ev.target_cid);
                 if (Calc_) return { ...ev, ...band, attr_name: Calc_.name, attr_type: Calc_.type };
                 const { protocol, cluster_id, attribute_id, depth } = parseId(ev.target_cid);

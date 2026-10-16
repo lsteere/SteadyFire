@@ -27,6 +27,7 @@ import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Inter
 import { log, buildCid, markReported, cidName, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { ENTITY, parseId, nodeCidOf, splitAttrSuffix, buildId, TARGET } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
+import { isTimeable } from '../../../shared/Ranges.js';
 
 // How long a verified command waits for the device's state-change echo before it
 // declares the command unconfirmed. Must stay under the origin-stamp TTL (15s in
@@ -2164,6 +2165,41 @@ export class DeviceService {
         if (raw == null || raw === '') return null;
         const n = Number(raw);
         return Number.isFinite(n) ? n : null;
+    }
+
+    /**
+     * readNumber's sibling for a STATE: the internal value ('Open', 'Motion') as
+     * a string, or null when there is none. What a time Range times.
+     *
+     * @param {string} attribute_cid  cluster_cid.attribute_id
+     * @returns {string|null}
+     */
+    readState(attribute_cid) {
+        const { cluster_cid, attribute_id } = parseId(attribute_cid);
+        if (!cluster_cid || attribute_id == null) return null;
+        const raw = this.CLUSTERS[cluster_cid]?.getAttribute(attribute_id);
+        return raw == null || raw === '' ? null : String(raw);
+    }
+
+    /**
+     * The states a time Range could time on this attribute — its internal
+     * values for THIS service's type (a contact sensor's BooleanState says
+     * Open/Closed, a leak sensor's says Leak Detected) — or null when it is not
+     * timeable (shared/Ranges.js isTimeable). The device projection ships it and
+     * App.Range fits a Range against it, so the two cannot disagree.
+     *
+     * @param {string} attribute_cid  cluster_cid.attribute_id
+     * @returns {string[]|null}
+     */
+    timedStates(attribute_cid) {
+        const { protocol, cluster_id, attribute_id, endpoint_cid } = parseId(attribute_cid);
+        const Dict    = this.app.Dictionaries;
+        const AttrDef = Dict?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
+        if (!isTimeable(AttrDef)) return null;
+        const endpoint_type_id = this.getEndpoint(endpoint_cid)?.endpoint_type_id ?? 0;
+        const rows   = Dict.adapterValues(protocol, cluster_id, attribute_id, endpoint_type_id);
+        const states = [...new Set(Object.values(rows).map(r => r?.internal_value).filter(v => v != null).map(String))];
+        return states.length ? states : null;
     }
 
     readConditionValue(target_cid) {

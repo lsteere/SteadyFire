@@ -475,13 +475,17 @@ export const CID_REFERENCES = Object.freeze([
     // ★ A 'watches' edge: a Range READS the reading, so the service's page
     //   lists it beside the interlocks and the calculated readings.
     // A Range on a freshly paired stranger is a setting: cleared, and named.
-    { table: 'range_attach', column: 'value_cid', keys: ['value_cid'],
-      policy: 'delete',   accepts: ['endpoint', 'calc'],
+    // Keyed by both columns: a state reading wears one time Range per state
+    // (migration 3045), so the reading alone no longer names one row.
+    // A GROUP wears a Range for its members ("Group.<uuid>:<attr_id>"): the
+    // group deleted takes it with it.
+    { table: 'range_attach', column: 'value_cid', keys: ['value_cid', 'range_cid'],
+      policy: 'delete',   accepts: ['endpoint', 'calc', 'group'],
       on_remap: 'clear',
       used_by: { lens: 'watches', kind: 'range', owner: 'range_cid' },
       note: 'Range on a reading that is gone' },
 
-    { table: 'range_attach', column: 'range_cid', keys: ['value_cid'],
+    { table: 'range_attach', column: 'range_cid', keys: ['value_cid', 'range_cid'],
       policy: 'delete',   accepts: ['range'],
       used_by: false,     // structural — the attachment belongs to its Range
       note: 'attachment of a removed Range' },

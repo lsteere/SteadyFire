@@ -31,7 +31,6 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 import { useSubscribeClusterState } from '../context/ClusterStateContext.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel, calcChartAttrs } from '../utils/attributes.js';
-import { placements } from '../utils/placements.js';
 import { hasPictureSlot } from '../controls/index.js';
 import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
@@ -45,7 +44,7 @@ import BehaviorsSection from '../parts/behaviorsSection.jsx';
 import { TelemetrySection } from '../parts/telemetryChart.jsx';
 import EventLogSection from '../parts/eventLogSection.jsx';
 import CollapseCard from '../parts/collapseCard.jsx';
-import ReadingsSheet, { useReadingsOpener } from '../parts/readingsSheet.jsx';
+import ReadingsSheet, { GroupRangesRow, GroupRangesSheet } from '../parts/readingsSheet.jsx';
 import { KitSummary, KitSettingsCard } from '../parts/kitSections.jsx';
 import { withRanges } from '../parts/rangePicker.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
@@ -66,10 +65,9 @@ export default function ContainerDetailPage({
     const { service: labelService } = useLabel();
     const { forDevice } = useSeverity();
     const { settings } = useUser();
-    // A kit reading's Range is chosen on its chip or chart (rangePicker.jsx).
-    // The Readings sheet — the kit's picture, its chips and its charts' "Range: ›"
-    // lines open it (readingsSheet.jsx).
-    const Readings_ = useReadingsOpener();
+    // The Readings sheet — where each reading shows, its Range, calculated
+    // readings — opened from Kit Settings (readingsSheet.jsx).
+    const [readingsOpen, setReadingsOpen] = useState(false);
 
     const [device,  setDevice]  = useState(null);
     const [loading, setLoading] = useState(false);
@@ -244,6 +242,8 @@ export default function ContainerDetailPage({
     // The saved kit, from the App's live list (BAND_CHANGED and CALC_CHANGED
     // patch it; this page's copy hears neither).
     const liveKit = isKit ? (devices || []).find(d => d.device_cid === device?.device_cid) ?? null : null;
+    // A group's live entry: BAND_CHANGED patches its group_reading there.
+    const liveGroup = device?.is_group ? (devices || []).find(d => d.device_cid === device?.device_cid) ?? null : null;
 
     // One row per member: a group's are its service copies; a kit's are its
     // references, each dressed with its live service and the device's chrome
@@ -285,11 +285,7 @@ export default function ContainerDetailPage({
                     type:       a.type ?? null,
                 }))),
         ...calcChartAttrs(kitReadings, t, settings),
-    ], [...(kitSvc?.primary_attrs || []), ...kitReadings],
-       { ranges,
-         chipped: new Set(placements(kitSvc, { pictureSlot: hasPictureSlot(kitSvc) })
-             .chips.filter(c => c.kind === 'reading').map(c => c.key)),
-         pick: isKit ? Readings_.pick : null });
+    ], [...(kitSvc?.primary_attrs || []), ...kitReadings], ranges);
 
     // ---- Rename -----------------------------------------------------------
     // Buffered: the new name is held on the local device and only written on Save.
@@ -592,7 +588,7 @@ export default function ContainerDetailPage({
                 {/* The kit as one service — its picture and its chips, as a
                     one-service device page's hero (above the cards, on none).
                     The SAVED kit: a buffered edit shows here after Save. */}
-                {isKit && liveKit && <KitSummary kit={liveKit} send={send} onOpenReadings={Readings_.open} />}
+                {isKit && liveKit && <KitSummary kit={liveKit} send={send} />}
 
                 <main className="card-grid">
 
@@ -676,7 +672,17 @@ export default function ContainerDetailPage({
                             resolve={resolveMember}
                             value={kitEdit}
                             onChange={patch => setKitEdit(prev => ({ ...prev, ...patch }))}
+                            onOpenReadings={() => setReadingsOpen(true)}
                         />
+                    )}
+
+                    {/* A group's settings: the Ranges it wears for its members
+                        (readingsSheet.jsx GroupRangesSheet). Applied at once,
+                        like everywhere else. */}
+                    {isGroup && liveGroup?.group_reading && (
+                        <CollapseCard title={t('group.settings_title')} defaultExpanded={false} persistKey="group-settings">
+                            <GroupRangesRow group={liveGroup} onOpen={() => setReadingsOpen(true)} />
+                        </CollapseCard>
                     )}
 
                     {/* Behaviors are group-only — a group is an operational subject
@@ -740,9 +746,14 @@ export default function ContainerDetailPage({
                 onCancel={() => { setPendingMembers([]); setMemberSheet(false); }}
             />
 
+            {isGroup && liveGroup && (
+                <GroupRangesSheet open={readingsOpen} onClose={() => setReadingsOpen(false)}
+                    group={liveGroup} ranges={ranges} send={send} showToast={showToast}
+                    onOpenRangeEdit={onOpenRangeEdit} />
+            )}
             {isKit && liveKit?.services?.[0] && (
                 <ReadingsSheet
-                    at={Readings_.at} onClose={Readings_.close}
+                    open={readingsOpen} onClose={() => setReadingsOpen(false)}
                     svc={liveKit.services[0]} pictureSlot={hasPictureSlot(liveKit.services[0])}
                     ranges={ranges} send={send} showToast={showToast} onOpenRangeEdit={onOpenRangeEdit}
                     calc={{

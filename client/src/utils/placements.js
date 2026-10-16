@@ -57,12 +57,14 @@ export function placements(svc, { pictureSlot = true } = {}) {
     const headline  = pickPrimaryAttr(svc?.primary_attrs);
     const captioned = typeCaptionsHeadline(svc, headline);
     const all       = [...(svc?.primary_attrs || []), ...(svc?.calc_readings || [])];
-    const wearsRange = all.some(r => r?.band?.range_cid);
+    // `band` is there whenever a reading wears a Range — on a door wearing only
+    // an Open Range, even while it is Closed and none is in force.
+    const wearsRange = all.some(r => r?.band);
 
     const items = [
         ...(svc?.primary_attrs || [])
             .filter(a => a.cluster_cid && !a.is_utility
-                && (a.is_telemetry || a.display_in_ui || a.band || a.member_headline
+                && (a.is_telemetry || a.display_in_ui || a.band || a.states || a.member_headline
                     || (a === headline && captioned)))
             .map(a => ({ key: readingCid(a), kind: 'reading', reading: a })),
         ...(svc?.calc_readings || []).map(c => ({ key: c.calc_cid, kind: 'reading', reading: c })),

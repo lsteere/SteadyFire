@@ -4,9 +4,9 @@
 // ============================================================================
 // readingsSheet.jsx — every reading a service or kit could show, in one place
 // ============================================================================
-// Tap the picture or any chip on a service or kit page (or a chart's
-// "Range: ›" line) and this sheet lists EVERY reading the service could show,
-// with the one tapped marked and scrolled to (design/Ranges_Design.md §5.6):
+// Opened from the "Readings ›" row (ReadingsRow) in Service Settings on a
+// service page, or Kit Settings on a kit page. This sheet lists EVERY reading
+// the service could show (design/Ranges_Design.md §5.6):
 //
 //   · Under the picture — what sits there: Automatic, any reading, the worst
 //     level, or nothing (absent on a layout that owns its picture),
@@ -25,18 +25,21 @@
 // one is open and comes back when it closes (bottomSheet.jsx chains badly when
 // two are stacked — reference_bottomsheet_chaining).
 //
-// Without device.manage the list is read-only: values and Ranges, no switches.
+// ★ SETTINGS LIVE IN SETTINGS (user decision, 2026-10-16). The picture, the
+// chips and the charts' Range lines used to open this sheet, and nothing on the
+// page said they could be tapped. One way in now: the row. The row shows to
+// everyone; without device.manage the list is read-only — values and Ranges,
+// no switches.
 //
-// A component, opened by a page-level opener: the page's hooks run before it
-// knows its live service, so the sheet takes the service as a prop instead.
+// A component, opened by page state: the page's hooks run before it knows its
+// live service, so the sheet takes the service as a prop instead.
 //
-//   const Readings_ = useReadingsOpener();
-//   <ReadingTags items={…} onTap={it => Readings_.open(it.key)} />
-//   <ReadingsSheet at={Readings_.at} onClose={Readings_.close} svc={…} … />
+//   <ReadingsRow svc={…} onOpen={() => setReadingsOpen(true)} />
+//   <ReadingsSheet open={readingsOpen} onClose={() => setReadingsOpen(false)} svc={…} … />
 // ============================================================================
 
-import { useState, useEffect, useRef } from 'react';
-import { COMMANDS, canRun } from '../../../shared/Shared.js';
+import { useState, useEffect } from 'react';
+import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { PLACEMENT } from '../../../shared/Placements.js';
 import BottomSheet from './bottomSheet.jsx';
 import SwipeRow    from './swipeRow.jsx';
@@ -45,34 +48,137 @@ import { useRangePicker } from './rangePicker.jsx';
 import { useCalcWalk }    from './calcWalk.jsx';
 import { AddIcon, ForwardIcon } from '../utils/Icons.jsx';
 import { placements } from '../utils/placements.js';
-import { readingCid, readingLabel } from '../utils/attributes.js';
+import { readingLabel, canWearRange, rangeTiming } from '../utils/attributes.js';
+import { useMinuteTick } from '../hooks/useMinuteTick.js';
 import { readingValueText } from '../utils/display.js';
 import { useT }    from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
+import { useLabel } from '../context/LabelContext.jsx';
 
 const AUTO = '__auto';
 const NONE = '__none';
 
 /**
- * Where a page's Readings sheet is: closed (`at` null) or open at a reading's
- * key (`at.key`, null for the top). Each open is a new object, so opening at
- * the same reading again still brings it into view.
+ * The row a settings card opens the sheet from, saying what is there now:
+ * "Readings  3 shown · 2 with ranges ›". Nothing when the service has no
+ * reading to show.
+ *
+ * @param {object}   props
+ * @param {?object}  props.svc          - the LIVE service (a kit's one service)
+ * @param {boolean}  [props.pictureSlot]
+ * @param {Function} props.onOpen
  */
-export function useReadingsOpener() {
-    const [at, setAt] = useState(null);
-    return {
-        at,
-        open:  key => setAt({ key: key ?? null }),
-        // The chart's "Range: ›" line, for a reading with no chip: the sheet,
-        // at that reading.
-        pick:  reading => setAt({ key: readingCid(reading) }),
-        close: () => setAt(null),
-    };
+export function ReadingsRow({ svc, pictureSlot = true, onOpen }) {
+    const { t } = useT();
+    const items = svc ? placements(svc, { pictureSlot }).items : [];
+    if (items.length === 0) return null;
+    const shown  = items.filter(it => it.placement !== PLACEMENT.HIDDEN).length;
+    const ranged = items.filter(it => it.reading?.band).length;
+    return (
+        <div className="drawer-item drawer-item--spread pointer" onClick={onOpen}>
+            <span className="dim">{t('readings.title')}</span>
+            <span className="row">
+                <span className="font-md text-right">
+                    {t('readings.summary_shown', { count: shown })}
+                    {ranged > 0 && ` · ${t('readings.summary_ranges', { count: ranged })}`}
+                </span>
+                <ForwardIcon />
+            </span>
+        </div>
+    );
+}
+
+/**
+ * A reading's Range lines: one for a measurement ("Range: Indoor CO₂ ›"), one
+ * per state for a state ("Open · Range: Left open ›", "Closed · Range: None ›"),
+ * every state whatever it is in now. A Range a GROUP puts on it says so —
+ * "(from All Door Sensors)" — and choosing one here gives it its own, which
+ * wins. Shared by the Readings sheet and a group's sheet.
+ *
+ * @param {object}    props
+ * @param {object}    props.reading
+ * @param {?Function} props.pick    - useRangePicker().pick; null: read-only lines
+ * @param {Function}  [props.onPick] - before the picker opens (the sheet steps aside)
+ */
+export function RangeLines({ reading, pick, onPick }) {
+    const { t }       = useT();
+    const { fromCid } = useLabel();
+    return (reading.states ?? [null]).map(state => {
+        const held = state != null ? rangeTiming(reading, state) : reading.band;
+        const name = held?.range_name
+            ? held.group_cid
+                ? `${held.range_name} (${t('range.from_group', { name: fromCid(held.group_cid).label })})`
+                : held.range_name
+            : t('range.none_chosen');
+        const text = t(state != null ? 'range.state_line' : 'range.chart_line',
+            { state: formatPascalCase(state ?? ''), name });
+        return pick
+            ? <button key={state ?? '-'} className="btn btn-secondary font-sm"
+                      onClick={() => { onPick?.(); pick(reading, state); }}>
+                  {text} ›
+              </button>
+            : <span key={state ?? '-'} className="font-sm dim">{text}</span>;
+    });
+}
+
+/**
+ * A group's settings row and sheet: the Ranges the GROUP wears, which every
+ * member wears with it — including members added later — unless a member has
+ * its own for the same slot. Only the Range lines: a group has no picture and
+ * no calculated readings of its own. `group.group_reading` is what all its
+ * members share (Device.js _groupReading).
+ */
+export function GroupRangesRow({ group, onOpen }) {
+    const { t } = useT();
+    const r = group?.group_reading;
+    if (!canWearRange(r)) return null;
+    const names = [...new Set([r.band?.range_name, ...(r.band?.time_ranges ?? []).map(x => x.range_name)]
+        .filter(Boolean))];
+    return (
+        <div className="drawer-item drawer-item--spread pointer" onClick={onOpen}>
+            <span className="dim">{t('readings.title')}</span>
+            <span className="row">
+                <span className="font-md text-right">{names.length ? names.join(', ') : t('range.none_chosen')}</span>
+                <ForwardIcon />
+            </span>
+        </div>
+    );
+}
+
+export function GroupRangesSheet({ open, onClose, group, ranges, send, showToast, onOpenRangeEdit }) {
+    const { t } = useT();
+    const [picking, setPicking] = useState(false);
+    const Ranges_ = useRangePicker({
+        ranges, send, showToast, onOpenRangeEdit,
+        onDone: reason => { if (reason === 'new') onClose(); setPicking(false); },
+    });
+    useEffect(() => { setPicking(false); }, [open]);
+    const r = group?.group_reading;
+    return (
+        <>
+            <BottomSheet open={!!open && !picking} title={t('readings.title')} onClose={onClose}>
+                <div className="col">
+                    <p className="font-sm dim px-md">{t('readings.group_hint')}</p>
+                    {canWearRange(r)
+                        ? (
+                            <div className="drawer-item drawer-item--stack">
+                                <span className="font-md">{readingLabel(r, t)}</span>
+                                <div className="row wrap gap-sm">
+                                    <RangeLines reading={r} pick={Ranges_.pick} onPick={() => setPicking(true)} />
+                                </div>
+                            </div>
+                        )
+                        : <p className="detail-empty px-md">{t('readings.group_none')}</p>}
+                </div>
+            </BottomSheet>
+            {Ranges_.sheet}
+        </>
+    );
 }
 
 /**
  * @param {object}   props
- * @param {?object}  props.at          - useReadingsOpener().at
+ * @param {boolean}  props.open
  * @param {Function} props.onClose
  * @param {?object}  props.svc         - the LIVE service (a kit's one service)
  * @param {boolean}  [props.pictureSlot] - false for a layout that owns its picture
@@ -83,16 +189,14 @@ export function useReadingsOpener() {
  * @param {?object}  [props.calc]      - useCalcWalk's options, or null where the
  *                                       host can have no calculated readings
  */
-export default function ReadingsSheet({ at, onClose, svc, pictureSlot = true, ranges, send, showToast, onOpenRangeEdit, calc = null }) {
+export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, ranges, send, showToast, onOpenRangeEdit, calc = null }) {
     const { t }              = useT();
     const { user, settings } = useUser();
     const [sub,    setSub]   = useState(null);   // 'picture' | 'range' — a sheet of its own is open
-    const listRef = useRef(null);
-    const isOpen  = !!at;
-    const focus   = at?.key ?? null;
+    const isOpen  = !!open;
 
     // Every open starts at the list, not inside a sheet left open last time.
-    useEffect(() => { setSub(null); }, [at]);
+    useEffect(() => { setSub(null); }, [open]);
 
     const canPlace = canRun(user, COMMANDS.READING_SET_PLACEMENT);
     const Ranges_  = useRangePicker({
@@ -108,12 +212,7 @@ export default function ReadingsSheet({ at, onClose, svc, pictureSlot = true, ra
 
     const P_ = svc ? placements(svc, { pictureSlot }) : { items: [], picture: null, defaultPicture: null };
     const host_cid = svc?.endpoint_cid ?? null;
-
-    // The tapped row, brought into view once the sheet has laid out.
-    useEffect(() => {
-        if (!isOpen || sub || Calc_.active || !focus) return;
-        listRef.current?.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'nearest' });
-    }, [at, sub, Calc_.active]); // eslint-disable-line react-hooks/exhaustive-deps
+    useMinuteTick(isOpen && P_.items.some(it => it.reading?.band?.since));
 
     async function place(item_key, placement) {
         try {
@@ -184,12 +283,11 @@ export default function ReadingsSheet({ at, onClose, svc, pictureSlot = true, ra
         const r      = it.reading;
         const isCalc = !!r?.calc_cid;
         const shown  = it.placement !== PLACEMENT.HIDDEN;
-        const rangeable = !!r && (isCalc || r.is_telemetry || r.band);
+        const rangeable = canWearRange(r);
         return (
             <SwipeRow key={it.key} disabled={!isCalc || !Calc_.canDelete}
                       onDelete={isCalc ? () => Calc_.remove(r.calc_cid) : undefined}
-                      className={`drawer-item drawer-item--stack${it.key === focus ? ' active' : ''}`}
-                      data-key={it.key}>
+                      className="drawer-item drawer-item--stack">
                 <div className="row w-full">
                     <span className={`font-md grow${isCalc && Calc_.canRename ? ' pointer' : ''}`}
                           onClick={isCalc && Calc_.canRename ? () => Calc_.startRename(r) : undefined}>
@@ -211,14 +309,7 @@ export default function ReadingsSheet({ at, onClose, svc, pictureSlot = true, ra
                 {(rangeable || isCalc) && (
                     <div className="row wrap gap-sm">
                         {rangeable && (
-                            Ranges_.pick
-                                ? <button className="btn btn-secondary font-sm"
-                                          onClick={() => { setSub('range'); Ranges_.pick(r); }}>
-                                      {t('range.chart_line', { name: r.band?.range_name ?? t('range.none_chosen') })} ›
-                                  </button>
-                                : <span className="font-sm dim">
-                                      {t('range.chart_line', { name: r.band?.range_name ?? t('range.none_chosen') })}
-                                  </span>
+                            <RangeLines reading={r} pick={Ranges_.pick} onPick={() => setSub('range')} />
                         )}
                         {/* The kind, only when the name does not already say it
                             — the default name IS the kind's words — and what
@@ -242,7 +333,7 @@ export default function ReadingsSheet({ at, onClose, svc, pictureSlot = true, ra
         <>
             <BottomSheet open={isOpen && !sub && !Calc_.active} title={t('readings.title')}
                          onClose={onClose}>
-                <div ref={listRef} className="col">
+                <div className="col">
                     {pictureSlot && P_.items.length > 0 && (
                         <div className={`drawer-item drawer-item--spread${canPlace ? ' pointer' : ''}`}
                              onClick={canPlace ? () => setSub('picture') : undefined}>

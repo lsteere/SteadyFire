@@ -1057,6 +1057,9 @@ export class SyncService {
             // complete.
             if (wasOffline) {
                 this.App.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
+                // Its readings back in their bands: a door that stayed open sends
+                // no value to say so.
+                await this.App.Range?.refreshNode(Node.node_cid);
             }
 
             // A node that has just appeared for the first time may be a device
@@ -1362,6 +1365,8 @@ export class SyncService {
         // last-known, not current, and a gate reading them would act on a state
         // nobody can confirm. The restore path re-indexes them.
         this.App.DeviceService.removeClustersByNode(node_cid);
+        // …so its readings are in no band, and a time Range stops counting.
+        await this.App.Range?.refreshNode(node_cid);
 
         await this._announceNodeStatus(node_cid, 2, 'offline', importance);
     }

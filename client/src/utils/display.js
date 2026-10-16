@@ -71,11 +71,15 @@ export function primaryAttrText(primaryAttr, settings) {
 }
 
 // A reading's value as its chip prints it: a calculated reading by its type, a
-// sent one as its attribute formats ("21.5 °C", "48 %").
+// sent one as its attribute formats ("21.5 °C", "48 %"). A state a time Range
+// is timing also says how long it has lasted ("Open · 23m") — a caller that
+// shows it re-renders with useMinuteTick.
 export function readingValueText(reading, settings) {
-    return reading?.calc_cid
+    const text = reading?.calc_cid
         ? formatAttributeValue(reading.value, reading.type, settings, 1)
         : primaryAttrText(reading, settings);
+    const since = reading?.band?.since;
+    return since && text ? `${text} · ${formatElapsedSince(since)}` : text;
 }
 
 // Should this attribute's value render in the active ("hot") color on a card?
@@ -216,12 +220,13 @@ export function serviceTimestampLabel(primaryAttr, firstSeen, settings, t) {
     return added ? t('device.added_on', { date: added }) : null;
 }
 
-// Compact elapsed-since label ("just now" / "5m" / "2h" / "3d") for an
-// offline_since timestamp. Returns null when no timestamp.
+// Compact elapsed-since label ("<1m" / "5m" / "2h" / "3d") for a timestamp:
+// an outage, a hold, a timed state. Returns null when no timestamp. Symbols
+// rather than words, so it needs no translation.
 export function formatElapsedSince(since) {
     if (!since) return null;
     const ms = Date.now() - new Date(since).getTime();
-    if (ms < 60000) return 'just now';
+    if (ms < 60000) return '<1m';
     const m = Math.floor(ms / 60000);
     if (m < 60) return `${m}m`;
     const h = Math.floor(m / 60);

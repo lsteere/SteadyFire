@@ -34,7 +34,7 @@
 // reports, and an empty card teaches the user their app is broken.
 
 import { useState, useEffect, Fragment } from 'react';
-import { COMMANDS, formatPascalCase, ORIGIN, LOG_EVENT, REPEAT_LINK } from '../../../shared/Shared.js';
+import { COMMANDS, formatPascalCase, ORIGIN, LOG_EVENT, REPEAT_LINK, formatDurationHMS } from '../../../shared/Shared.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { formatAttributeValue } from '../utils/display.js';
 import { useUser } from '../context/UserContext.js';
@@ -404,9 +404,15 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange, 
                                             // A calculated reading is named by attr_name alone —
                                             // its cid resolves to no service.
                                             if (ev.event_type === LOG_EVENT.BAND) {
-                                                const value = ev.band_value != null
+                                                // A time Range quotes how long the state had lasted
+                                                // ("Open → Left open (10m)"), and a crossing first
+                                                // seen at a restart says so.
+                                                const value = ev.band_elapsed != null
+                                                    ? formatDurationHMS(ev.band_elapsed)
+                                                    : ev.band_value != null
                                                     ? (formatAttributeValue(ev.band_value, ev.attr_type, settings) ?? String(ev.band_value))
                                                     : null;
+                                                const quote = [value, ev.band_late ? t('range.band_late') : null].filter(Boolean).join(' · ');
                                                 const isCalc = parseId(ev.target_cid ?? '').type_id === ENTITY.CALC;
                                                 return (
                                                     <EventRow key={ev.event_id} timeStr={timeStr} service={isCalc ? null : svcName}
@@ -420,7 +426,7 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange, 
                                                         {' : '}
                                                         {ev.old_value != null && <span className="dim">{ev.old_value} → </span>}
                                                         <span className={styles.eventValue}>{ev.new_value}</span>
-                                                        {value && <span className="dim">{` (${value})`}</span>}
+                                                        {quote && <span className="dim">{` (${quote})`}</span>}
                                                     </EventRow>
                                                 );
                                             }

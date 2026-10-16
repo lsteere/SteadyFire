@@ -79,4 +79,18 @@ export class Group extends MemberContainer {
     async deleteGroup(cluster_group_cid) {
         return this.remove(cluster_group_cid);
     }
+
+    // ========================================================================
+    // MEMBERSHIP — a group's Ranges reach whoever is in it NOW (App.Range)
+    // ========================================================================
+
+    async addMember(cluster_group_cid, cluster_cid) {
+        await super.addMember(cluster_group_cid, cluster_cid);
+        await this.app.Range?.groupChanged(cluster_group_cid, cluster_cid);
+    }
+
+    async removeMember(cluster_group_cid, cluster_cid) {
+        await super.removeMember(cluster_group_cid, cluster_cid);
+        await this.app.Range?.groupChanged(cluster_group_cid, cluster_cid);
+    }
 }

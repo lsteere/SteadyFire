@@ -122,12 +122,14 @@ export function applyCalcValueToDevices(devices, { calc_cid, value }) {
 // The band rides on the reading itself — a primary_attrs entry, keyed by its
 // attribute cid, or a calculated reading — wherever that reading appears.
 // `band` is null when the reading wears no Range; a Range with the reading in
-// no band right now (offline) keeps its range_cid with a null band_id.
+// no band right now (offline) keeps its range_cid with a null band_id, and a
+// door wearing only an Open Range keeps its time_ranges while it is Closed.
 export function applyBandToDevices(devices, data) {
     const { value_cid } = data;
-    const band = data.range_cid
+    const band = data.range_cid || data.time_ranges?.length
         ? { range_cid: data.range_cid, range_name: data.range_name, band_id: data.band_id,
-            name: data.name, level: data.level }
+            name: data.name, level: data.level, since: data.since ?? null,
+            group_cid: data.group_cid ?? null, time_ranges: data.time_ranges ?? [] }
         : null;
     const patchAttrs = attrs => {
         if (!attrs?.some(a => `${a.cluster_cid}.${a.attribute_id}` === value_cid)) return attrs;
@@ -146,7 +148,11 @@ export function applyBandToDevices(devices, data) {
             servicesChanged = true;
             return { ...svc, primary_attrs, calc_readings: svc_calcs };
         });
-        return servicesChanged ? { ...device, services } : device;
+        // A group's own reading ("Group.<uuid>:0") — what the group wears.
+        const group_reading = device.group_reading?.value_cid === value_cid
+            ? { ...device.group_reading, band } : device.group_reading;
+        if (!servicesChanged && group_reading === device.group_reading) return device;
+        return { ...device, services, group_reading };
     });
 }
 
