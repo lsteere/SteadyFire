@@ -421,8 +421,9 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                       // ★ ABSORBED INTO A KIT: the service shows through the
                       // kit's card, so here it is one line that goes there. The
                       // device keeps its place — battery, offline and Remove are
-                      // the hardware's.
-                      if (svc.kit_cid) return (
+                      // the hardware's. A group card is not absorbed: it
+                      // commands every member, so each keeps its control.
+                      if (svc.kit_cid && !isMemberContainer) return (
                         <div key={svc.endpoint_cid}>
                             {i > 0 && <div className="drawer-divider" />}
                             <div className={rowClass(i) + ' row gap-sm pointer'}
