@@ -151,7 +151,7 @@ export function watchRunsFiredBy(watch, epCids, memberGroupCids) {
     const runs = new Map();
     for (const s of (watch.sources || [])) {
         if (!sourceWatchesEndpoint(s, epCids)
-            && !(memberGroupCids || []).some(g => sourceWatchesGroup(s, g))) continue;
+            && !(memberGroupCids || []).includes(sourceGroupCid(s))) continue;
         for (const r of (s.run || [])) {
             if (r.kind !== 'routine' || !r.action_cid) continue;
             const run = routineRun(r.action_cid, r.params);
