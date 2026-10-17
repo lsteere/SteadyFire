@@ -44,7 +44,8 @@ import BehaviorsSection from '../parts/behaviorsSection.jsx';
 import { TelemetrySection } from '../parts/telemetryChart.jsx';
 import EventLogSection from '../parts/eventLogSection.jsx';
 import CollapseCard from '../parts/collapseCard.jsx';
-import ReadingsSheet, { GroupRangesRow, GroupRangesSheet } from '../parts/readingsSheet.jsx';
+import ReadingsSheet, { GroupRanges } from '../parts/readingsSheet.jsx';
+import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { KitSummary, KitSettingsCard } from '../parts/kitSections.jsx';
 import { withRanges } from '../parts/rangePicker.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
@@ -676,12 +677,18 @@ export default function ContainerDetailPage({
                         />
                     )}
 
-                    {/* A group's settings: the Ranges it wears for its members
-                        (readingsSheet.jsx GroupRangesSheet). Applied at once,
-                        like everywhere else. */}
+                    {/* A group's settings: the Ranges it wears for its members,
+                        on the card itself (readingsSheet.jsx GroupRanges).
+                        Applied at once, like everywhere else. */}
                     {isGroup && liveGroup?.group_reading && (
-                        <CollapseCard title={t('group.settings_title')} defaultExpanded={false} persistKey="group-settings">
-                            <GroupRangesRow group={liveGroup} onOpen={() => setReadingsOpen(true)} />
+                        <CollapseCard title={t('group.settings_title')} defaultExpanded={false} persistKey="group-settings"
+                            help={
+                                <HelpButton title={t('group.settings_title')}>
+                                    <HelpBody lead={t('readings.group_hint')} />
+                                </HelpButton>
+                            }>
+                            <GroupRanges group={liveGroup} ranges={ranges} send={send} showToast={showToast}
+                                onOpenRangeEdit={onOpenRangeEdit} />
                         </CollapseCard>
                     )}
 
@@ -746,11 +753,6 @@ export default function ContainerDetailPage({
                 onCancel={() => { setPendingMembers([]); setMemberSheet(false); }}
             />
 
-            {isGroup && liveGroup && (
-                <GroupRangesSheet open={readingsOpen} onClose={() => setReadingsOpen(false)}
-                    group={liveGroup} ranges={ranges} send={send} showToast={showToast}
-                    onOpenRangeEdit={onOpenRangeEdit} />
-            )}
             {isKit && liveKit?.services?.[0] && (
                 <ReadingsSheet
                     open={readingsOpen} onClose={() => setReadingsOpen(false)}

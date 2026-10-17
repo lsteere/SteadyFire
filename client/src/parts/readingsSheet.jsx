@@ -93,7 +93,7 @@ export function ReadingsRow({ svc, pictureSlot = true, onOpen }) {
  * per state for a state ("Open · Range: Left open ›", "Closed · Range: None ›"),
  * every state whatever it is in now. A Range a GROUP puts on it says so —
  * "(from All Door Sensors)" — and choosing one here gives it its own, which
- * wins. Shared by the Readings sheet and a group's sheet.
+ * wins. Shared by the Readings sheet and a group's settings card.
  *
  * @param {object}    props
  * @param {object}    props.reading
@@ -122,55 +122,26 @@ export function RangeLines({ reading, pick, onPick }) {
 }
 
 /**
- * A group's settings row and sheet: the Ranges the GROUP wears, which every
- * member wears with it — including members added later — unless a member has
- * its own for the same slot. Only the Range lines: a group has no picture and
- * no calculated readings of its own. `group.group_reading` is what all its
- * members share (Device.js _groupReading).
+ * A group's Range lines, drawn straight on its settings card: the Ranges the
+ * GROUP wears, which every member wears with it — including members added
+ * later — unless a member has its own for the same slot. No sheet of its own:
+ * a group has no picture and no calculated readings, so all there is to show
+ * is the lines, and a line opens the Range picker. `group.group_reading` is
+ * what all its members share (Device.js _groupReading).
  */
-export function GroupRangesRow({ group, onOpen }) {
+export function GroupRanges({ group, ranges, send, showToast, onOpenRangeEdit }) {
     const { t } = useT();
+    const Ranges_ = useRangePicker({ ranges, send, showToast, onOpenRangeEdit });
     const r = group?.group_reading;
-    if (!canWearRange(r)) return null;
-    const names = [...new Set([r.band?.range_name, ...(r.band?.time_ranges ?? []).map(x => x.range_name)]
-        .filter(Boolean))];
-    return (
-        <div className="drawer-item drawer-item--spread pointer" onClick={onOpen}>
-            <span className="dim">{t('readings.title')}</span>
-            <span className="row">
-                <span className="font-md text-right">{names.length ? names.join(', ') : t('range.none_chosen')}</span>
-                <ForwardIcon />
-            </span>
-        </div>
-    );
-}
-
-export function GroupRangesSheet({ open, onClose, group, ranges, send, showToast, onOpenRangeEdit }) {
-    const { t } = useT();
-    const [picking, setPicking] = useState(false);
-    const Ranges_ = useRangePicker({
-        ranges, send, showToast, onOpenRangeEdit,
-        onDone: reason => { if (reason === 'new') onClose(); setPicking(false); },
-    });
-    useEffect(() => { setPicking(false); }, [open]);
-    const r = group?.group_reading;
+    if (!canWearRange(r)) return <p className="detail-empty px-md">{t('readings.group_none')}</p>;
     return (
         <>
-            <BottomSheet open={!!open && !picking} title={t('readings.title')} onClose={onClose}>
-                <div className="col">
-                    <p className="font-sm dim px-md">{t('readings.group_hint')}</p>
-                    {canWearRange(r)
-                        ? (
-                            <div className="drawer-item drawer-item--stack">
-                                <span className="font-md">{readingLabel(r, t)}</span>
-                                <div className="row wrap gap-sm">
-                                    <RangeLines reading={r} pick={Ranges_.pick} onPick={() => setPicking(true)} />
-                                </div>
-                            </div>
-                        )
-                        : <p className="detail-empty px-md">{t('readings.group_none')}</p>}
+            <div className="drawer-item drawer-item--stack">
+                <span className="font-md">{readingLabel(r, t)}</span>
+                <div className="row wrap gap-sm">
+                    <RangeLines reading={r} pick={Ranges_.pick} />
                 </div>
-            </BottomSheet>
+            </div>
             {Ranges_.sheet}
         </>
     );
