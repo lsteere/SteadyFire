@@ -4,7 +4,9 @@
 // ============================================================================
 // _membershipPicker.jsx — "which containers is this service in?"
 // ============================================================================
-// The card behind both _groupMembershipPicker and _kitMembershipPicker: the
+// The card behind _groupMembershipPicker (a kit picker shared it until the
+// service page's Kits card retired; a kit's members are managed on the kit's
+// own page now, and a member's page only says "Part of …"): the
 // list of containers a service belongs to, a multi-select sheet to join or
 // leave several at once, an inline "＋ New …" naming row, and a confirm before
 // leaving one by swipe. Both had written all of that out, down to a comment
@@ -12,7 +14,7 @@
 // somebody had remembered to edit both.
 //
 // What a CONTAINER KIND still decides is passed in, and it is exactly the list
-// the kit picker's header already called out:
+// the kit picker's header called out:
 //   • which containers exist and which ones hold this service (`options`, `mine`)
 //   • what a member IS — a group takes one matching CLUSTER of the service, a
 //     kit takes the endpoint itself — which is why `add`/`remove` take the

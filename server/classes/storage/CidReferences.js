@@ -410,13 +410,13 @@ export const CID_REFERENCES = Object.freeze([
     // ★ A kit is COMPOSITION, not usage: it presents its members as one
     //   service and decides nothing about them, so it is not a behavior edge
     //   and does not belong in either lens. It is still something a person needs
-    //   to see, which is what the Kit Membership card on the device page is for
-    //   — the same standing as group membership, one card down.
+    //   to see: a member's device page says "Part of …" above its picture and
+    //   links to the kit, whose own page lists and edits its members.
     { table: 'kit_member', column: 'endpoint_cid',
       keys: ['kit_cid', 'endpoint_cid'],
       policy: 'delete',   accepts: ['endpoint'],
       on_remap: 'block',
-      used_by: { shown_by: 'Kit Membership card on the device page' },
+      used_by: { shown_by: 'the "Part of …" line above the picture on the device page' },
       note: 'kit member whose service is gone' },
 
     // Where a reading shows on a service or kit (migration 3043). A display

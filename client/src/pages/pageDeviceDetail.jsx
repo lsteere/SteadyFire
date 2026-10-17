@@ -28,7 +28,6 @@ import EventLogSection                 from '../parts/eventLogSection.jsx';
 import BehaviorsSection                 from '../parts/behaviorsSection.jsx';
 import AccessCodesSection              from '../parts/accessCodesSection.jsx';
 import GroupMembershipPicker             from '../parts/groupMembershipPicker.jsx';
-import KitMembershipPicker               from '../parts/kitMembershipPicker.jsx';
 import ServiceImagePicker               from '../parts/serviceImagePicker.jsx';
 import { LevelSlider }               from '../parts/levelSlider.jsx';
 import ModePicker                    from '../parts/modePicker.jsx';
@@ -37,7 +36,7 @@ import TelemetryChart, { TelemetrySection, RangeButtons } from '../parts/telemet
 import MeshPath from '../parts/meshPath.jsx';
 import DurationPicker                  from '../parts/durationPicker.jsx';
 import styles                          from './pageDeviceDetail.module.css';
-import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton } from '../utils/Icons.jsx';
+import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, KitIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton } from '../utils/Icons.jsx';
 import CollapseCard                 from '../parts/collapseCard.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import PageHero                     from '../parts/pageHero.jsx';
@@ -1159,6 +1158,18 @@ export default function ServiceDetailPage({
                             const liveSvc = liveDevice?.services?.find(s => s.endpoint_cid === svc.endpoint_cid) ?? svc;
                             return (
                                 <div key={svc.endpoint_cid} className={styles.serviceColumn}>
+                                    {/* ABSORBED INTO A KIT: the service shows
+                                        through the kit's card, so its own page
+                                        says so above the picture and goes there.
+                                        Joining and leaving are the kit page's. */}
+                                    {!device?.is_kit && liveSvc.kit_cid && (
+                                        <div className="row gap-sm pointer font-md"
+                                             onClick={onOpenKit ? () => onOpenKit({ device_cid: liveSvc.kit_cid }) : undefined}>
+                                            <KitIcon />
+                                            <span>{t('detail.part_of_kit', { name: liveSvc.kit_name ?? '' })}</span>
+                                            {onOpenKit && <ForwardIcon />}
+                                        </div>
+                                    )}
                                     <ServiceArtwork online={online}>
                                         {CustomControl ? (
                                             /* Contained, so a throw in the hero
@@ -1690,20 +1701,6 @@ export default function ServiceDetailPage({
                         send={send}
                         onGroupsChange={onGroupsChange}
                         onOpenGroup={onOpenGroup}
-                    />
-                )}
-                {/* Kits — the same card one below, for the looser container. A
-                    kit takes any service regardless of cluster type, so it is
-                    offered wherever a scoped service exists, on its own command
-                    gate rather than riding the group one: the two containers are
-                    separately authorized and a card must never be shown on the
-                    strength of a permission the server will not honour. */}
-                {!isGroup && targetService?.endpoint_cid && canRun(user, COMMANDS.KIT_ADD_MEMBER) && (
-                    <KitMembershipPicker
-                        endpoint_cid={targetService.endpoint_cid}
-                        devices={devices}
-                        send={send}
-                        onOpenKit={onOpenKit}
                     />
                 )}
                 {/* (Sibling services now live in the horizontal tab strip under the
