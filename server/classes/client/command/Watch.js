@@ -120,6 +120,9 @@ export function watchHandlers(app) {
         return await Promise.all(sourceRows.map(async s => ({
             ...s,
             display_value: await resolveSourceDisplayValue(app, s),
+            // A band When's band, for the editor to word in its own language;
+            // null when it names none the Ranges hold.
+            ...(s.target_type === 'band' ? { band: app.Watch.bandOfSource(s) } : {}),
             fields:        [...(fieldsBySource.get(s.source_cid)?.values() ?? [])],
             next_fire_at:  s.fire_mode === 'schedule_do'
                 ? (app.ScheduleDoEngine?.nextFireForSource(s.source_cid) ?? null)
@@ -201,8 +204,10 @@ export function watchHandlers(app) {
 
     // Insert a watch's sources, each with a server-assigned surrogate source_cid
     // and its own per-source fire_mode:
-    //   'change'      — device condition, fires on the rising edge (default)
-    //   'hold'        — device condition held N seconds (hold_* params)
+    //   'change'      — a device condition, fires on the rising edge (default).
+    //                   A STATE is compared for equality; a READING is watched
+    //                   by its bands (target_type 'band', range_cid + band_id,
+    //                   'eq' or 'gte'), with optional reminders.
     //   'schedule_do' — a clock edge: an inline moment (target_type='moment',
     //                   time_spec=<TimeSpec JSON>). An Allow schedule is a gating
     //                   modifier, never a fire source.
@@ -218,10 +223,11 @@ export function watchHandlers(app) {
         for (let i = 0; i < (sources?.length ?? 0); i++) {
             const s          = sources[i];
             const source_cid = buildCid(ENTITY.WATCH_SOURCE);
-            const fire_mode  = ['change', 'hold', 'schedule_do'].includes(s.fire_mode) ? s.fire_mode : 'change';
-            const isHold     = fire_mode === 'hold';
+            refuseRetiredSource(s);
+            const fire_mode  = s.fire_mode === 'schedule_do' ? 'schedule_do' : 'change';
             const isSchedule = fire_mode === 'schedule_do';
             const isEvent    = s.target_type === 'event';
+            const isBand     = s.target_type === 'band';
 
             // ★★ FAIL CLOSED: an event source is only created by a caller that
             // STATES its conditions, and the `fields` key is that statement —
@@ -232,7 +238,9 @@ export function watchHandlers(app) {
             // watch for "unlocked by a person" firing on a thumbturn. One
             // chokepoint, so create and update cannot disagree.
             if (isEvent && !Array.isArray(s.fields)) continue;
-            const holdInt    = (v) => isHold && v != null ? parseInt(v, 10) : null;
+            // Reminders belong to a band source alone: "while it stays" needs
+            // a band to stay in.
+            const remindInt  = (v) => isBand && v != null ? (parseInt(v, 10) || null) : null;
             const time_spec  = s.time_spec == null ? null
                 : (typeof s.time_spec === 'string' ? s.time_spec : JSON.stringify(s.time_spec));
 
@@ -240,7 +248,7 @@ export function watchHandlers(app) {
                 `INSERT INTO watch_source
                        (source_cid, watch_cid, target_cid, target_type, internal_value,
                         enabled, created_at, evaluation_order, comparison_operator, threshold_value,
-                        fire_mode, hold_duration_seconds, recurring_interval_minutes, max_repeats,
+                        range_cid, fire_mode, recurring_interval_minutes, max_repeats,
                         time_spec)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
@@ -252,10 +260,10 @@ export function watchHandlers(app) {
                     now, positions?.get(s) ?? i + 1,
                     isSchedule ? null : (s.comparison_operator ?? 'eq'),
                     s.threshold_value ?? null,
+                    isBand ? (s.range_cid ?? null) : null,
                     fire_mode,
-                    holdInt(s.hold_duration_seconds),
-                    holdInt(s.recurring_interval_minutes),
-                    holdInt(s.max_repeats),
+                    remindInt(s.recurring_interval_minutes),
+                    remindInt(s.recurring_interval_minutes) ? remindInt(s.max_repeats) : null,
                     isSchedule ? time_spec : null,
                 ]
             );
@@ -316,6 +324,11 @@ export function watchHandlers(app) {
     async function enrichWatch(watch, ctx = null) {
         const needLocation = ctx?.needLocation ?? (await app.Sun?.watchesNeedingLocation()) ?? new Set();
         watch.needs_home_location = needLocation.has(watch.watch_cid) ? 1 : 0;
+        // A band When naming no band the Ranges hold — read by shared/Broken.js
+        // the same way, decided here for the same reason: it is a fact about
+        // the Ranges, not about the record.
+        const needBand = ctx?.needBand ?? (await app.Watch.watchesNeedingBand());
+        watch.needs_band = needBand.has(watch.watch_cid) ? 1 : 0;
 
         await attachWatchMods(watch, ctx?.modeMap ?? null);
         await attachScheduleTimes(watch);
@@ -329,9 +342,9 @@ export function watchHandlers(app) {
         watch.unavailable_cids = await unavailableCids(
             app, watch.sources.map(s => s.target_cid), ctx?.unavailable ?? null);
 
-        // Live hold-countdown state (source_cid/member/started_at/fire_at) so the
-        // card can render running countdowns; empty if none held.
-        watch.active_holds = app.Timer?.getActiveHolds?.(watch.watch_cid) ?? [];
+        // Armed reminders (source_cid/member_cid/started_at/fire_at) so the card
+        // and Home can show the next one; empty when none is armed.
+        watch.active_reminders = app.Timer?.getActiveReminders?.(watch.watch_cid) ?? [];
         return watch;
     }
 
@@ -344,6 +357,7 @@ export function watchHandlers(app) {
         return {
             modeMap:      new Map(allModes.map(m => [m.mode_cid, m.name])),
             needLocation: (await app.Sun?.watchesNeedingLocation()) ?? new Set(),
+            needBand:     await app.Watch.watchesNeedingBand(),
             unavailable:  await buildUnavailableContext(app),
         };
     }
@@ -407,11 +421,39 @@ export function watchHandlers(app) {
         }
     }
 
+    // ★ A READING IS WATCHED BY ITS BANDS (migration 3046). A hold or a
+    // numeric comparison on a device source is refused, not reinterpreted: read
+    // as a plain change it would fire the instant the door opened, where the
+    // watch was written to wait. An out-of-date client is the only sender.
+    function refuseRetiredSource(s) {
+        const device = s.target_type === 'cluster' || s.target_type === 'group' || s.target_type == null;
+        if (s.fire_mode === 'hold' || (device && (s.comparison_operator ?? 'eq') !== 'eq')) {
+            throw new CommandError(ERRORS.INVALID_REQUEST,
+                'This app is out of date — reload it and save again.');
+        }
+        if (s.target_type === 'band' && !['eq', 'gte'].includes(s.comparison_operator ?? 'eq')) {
+            throw new CommandError(ERRORS.INVALID_REQUEST,
+                `A band watch enters a band or worse, not "${s.comparison_operator}".`);
+        }
+    }
+
     function refuseWatchLevelRun(params) {
         if (params.actions !== undefined || params.routine_cids !== undefined) {
             throw new CommandError(ERRORS.INVALID_REQUEST,
                 'This app is out of date — reload it and save again.');
         }
+    }
+
+    // ★ WHAT A READING CAN BE WATCHED FOR IS THE BANDS IT WEARS, so the picker
+    // is handed the Ranges per reading — its own and its groups', the engine's
+    // answer (Range.wornRanges), not a second resolution here.
+    function wornRanges(attrs) {
+        const out = {};
+        for (const cid of new Set(attrs.map(a => a.attribute_cid))) {
+            const list = app.Range?.wornRanges(cid) ?? [];
+            if (list.length) out[cid] = list;
+        }
+        return out;
     }
 
     // Named, because `duplicate` below is create fed by get — the two handlers
@@ -489,13 +531,29 @@ export function watchHandlers(app) {
             const attrs = _buildWatchAttrs(rows,
                 row => buildId(endpoint_cid, row.cluster_id, row.attribute_id));
 
+            // The calculated readings this service shows (dew point, dew point
+            // gap) are readings of it too, and are watched the same way — by
+            // the bands of their Range.
+            for (const Calc_ of app.Calc?.forHost(endpoint_cid) ?? []) {
+                attrs.push({
+                    attribute_cid:  Calc_.calc_cid,
+                    calc_cid:       Calc_.calc_cid,
+                    attribute_id:   null,
+                    cluster_name:   null,
+                    attribute_name: Calc_.name,
+                    internal_value: null,
+                    display_name:   null,
+                    value_category: 'numeric',
+                });
+            }
+
             // Events ride the same round trip as the attributes: they are the
             // other half of one question — "what about this service can be
             // watched" — and a second command would mean a second load path in
             // the editor for the same picker.
             const events = _buildWatchEvents(app, endpoint_cid, protocol, epClusters);
 
-            return { attrs, events };
+            return { attrs, events, ranges: wornRanges(attrs) };
         },
 
         // What a GROUP can be watched for.
@@ -575,7 +633,8 @@ export function watchHandlers(app) {
             const attrs = _buildWatchAttrs(Shared_,
                 row => `${params.cluster_group_cid}:${row.attribute_id}`);
 
-            return { attrs };
+            // The group's own Ranges — the ones every member inherits.
+            return { attrs, ranges: wornRanges(attrs) };
         },
 
         // Create a watch. watch_cid is a server-assigned UUIDv7.
@@ -594,7 +653,7 @@ export function watchHandlers(app) {
                 await app.Database.transaction(async (tx) => {
 
                     // A watch is name + enabled + source_logic + modifiers. Fire
-                    // semantics (change/hold/schedule) live per source, not here.
+                    // semantics (change/band/schedule) live per source, not here.
                     // A marked or blank field is stored as a bare marker and
                     // filled in by AutoName after the transaction commits — the
                     // sources it derives from are written below, so there is
@@ -770,9 +829,9 @@ export function watchHandlers(app) {
                 await refuseEachAcrossDevices(tx, watch_cid);
             });
 
-            // Clear any in-progress hold countdowns — config/sources/enabled may
-            // have changed. They re-arm on the next rising edge with fresh config.
-            app.Timer?.cancelHoldsForWatch?.(watch_cid);
+            // Clear any armed reminders — sources/enabled may have changed. They
+            // re-arm on the next band entered, with the fresh config.
+            app.Timer?.cancelRemindersForWatch?.(watch_cid);
 
             // Recompute the armed occurrence — covers enable/disable, edited
             // fire times, and switches to/from the schedule type.
@@ -837,7 +896,7 @@ export function watchHandlers(app) {
                 await tx.run(`DELETE FROM watch          WHERE watch_cid = ?`, [watch_cid]);
             });
 
-            app.Timer?.cancelHoldsForWatch?.(watch_cid);
+            app.Timer?.cancelRemindersForWatch?.(watch_cid);
             app.ScheduleDoEngine?.cancel(watch_cid);
 
             return { watch_cid };
@@ -858,22 +917,22 @@ export function watchHandlers(app) {
                 'UPDATE watch SET enabled=? WHERE watch_cid=?', [enabled, watch_cid]
             );
 
-            // A disabled watch must not keep an in-progress hold countdown
-            // alive; a schedule arms/disarms with its enabled state.
-            app.Timer?.cancelHoldsForWatch?.(watch_cid);
+            // A disabled watch must not keep a reminder armed; a schedule
+            // arms/disarms with its enabled state.
+            app.Timer?.cancelRemindersForWatch?.(watch_cid);
             await app.ScheduleDoEngine?.rearm(watch_cid);
 
             return { watch_cid, enabled };
         },
 
-        // Cancel an in-progress hold-watch countdown. The watch stays active and
-        // re-arms on the next rising edge — same semantics as cancelling a watch.
-        [COMMANDS.WATCH_HOLD_CANCEL]: async (params, user) => {
+        // Stop a watch's reminders — "I know, the garage is open". The watch
+        // stays active and reminds again the next time the band is entered.
+        [COMMANDS.WATCH_REMINDER_CANCEL]: async (params, user) => {
             requireParams(params, ['watch_cid']);
-            // Cancel across all of the watch's hold sources, optionally narrowed
-            // to one member (a watch may now hold several sources independently).
-            app.Timer?.cancelHoldsForWatch?.(params.watch_cid, params.member_cluster_cid ?? null);
-            return { watch_cid: params.watch_cid, member_cluster_cid: params.member_cluster_cid ?? null };
+            // Across all of the watch's sources, optionally narrowed to one
+            // reading (a group watch reminds per member).
+            app.Timer?.cancelRemindersForWatch?.(params.watch_cid, params.member_cid ?? null);
+            return { watch_cid: params.watch_cid, member_cid: params.member_cid ?? null };
         },
 
         // ⚠ A COPY IS MADE WHERE THE RECORD LIVES. The card used to read the

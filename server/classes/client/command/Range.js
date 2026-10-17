@@ -28,7 +28,7 @@ async function _refusable(fn) {
 function _requireAttach(app, user) {
     const cap = app.Authz.requiredCap(COMMANDS.RANGE_ATTACH);
     if (!user?.caps?.has(cap)) {
-        throw new CommandError(ERRORS.FORBIDDEN, `Putting a range on readings requires the "${cap}" capability`);
+        throw new CommandError(ERRORS.FORBIDDEN, `Putting a range on attributes requires the "${cap}" capability`);
     }
 }
 
@@ -43,6 +43,12 @@ async function _readingName(app, value_cid) {
     }
     const { type_id, endpoint_cid } = parseId(value_cid);
     return cidName(app, type_id === ENTITY.CALC ? value_cid : endpoint_cid);
+}
+
+// The watches that fire on these bands of a Range have new words to say (a
+// renamed band) or none at all (a deleted one): their derived names follow.
+async function _renameWatches(app, watches) {
+    for (const w of watches) await app.AutoName?.refresh(ENTITY.WATCH, w.watch_cid);
 }
 
 export function rangeHandlers(app) {
@@ -72,6 +78,11 @@ export function rangeHandlers(app) {
         },
 
         // `value_cids`, when sent, is the whole "Used by" list after the save.
+        //
+        // ★ A BAND A WATCH FIRES ON IS NOT TAKEN OUT SILENTLY. Without
+        // `confirmed`, a save that drops one answers { confirm_required,
+        // watches } and changes nothing; the editor names them, and the save
+        // that follows leaves each of those Whens needing a band.
         [COMMANDS.RANGE_UPDATE]: async (params, user) => {
             requireParams(params, ['range_cid', 'name', 'bands']);
             if (params.value_cids !== undefined) {
@@ -80,7 +91,15 @@ export function rangeHandlers(app) {
                 }
                 _requireAttach(app, user);
             }
-            return { range: await _refusable(() => app.Range.update(params.range_cid, params)) };
+            const kept    = new Set((params.bands ?? []).map(b => b.band_id).filter(Number.isInteger));
+            const dropped = (app.Range.getById(params.range_cid)?.bands ?? [])
+                .map(b => b.band_id).filter(id => !kept.has(id));
+            const losing  = dropped.length ? await app.Watch.watchesOnRange(params.range_cid, dropped) : [];
+            if (losing.length && !params.confirmed) return { confirm_required: true, watches: losing };
+
+            const range = await _refusable(() => app.Range.update(params.range_cid, params));
+            await _renameWatches(app, await app.Watch.watchesOnRange(params.range_cid));
+            return { range };
         },
 
         [COMMANDS.RANGE_DUPLICATE]: async (params, _user) => {
@@ -91,13 +110,17 @@ export function rangeHandlers(app) {
         [COMMANDS.RANGE_DELETE]: async (params, _user) => {
             requireParams(params, ['range_cid']);
             const force = params.force ?? true;
+            // The watches that fire on its bands are named too: deleted, each
+            // of those Whens needs a band chosen again (§1.10).
+            const watches = await app.Watch.watchesOnRange(params.range_cid);
             if (!force) {
                 const worn = app.Range.wornBy(params.range_cid);
                 const readings = [];
                 for (const value_cid of worn) readings.push({ value_cid, name: await _readingName(app, value_cid) });
-                return { confirm_required: worn.length > 0, readings };
+                return { confirm_required: worn.length > 0 || watches.length > 0, readings, watches };
             }
             await app.Range.delete(params.range_cid);
+            await _renameWatches(app, watches);
             return { range_cid: params.range_cid };
         },
 

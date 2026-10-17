@@ -107,9 +107,9 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
-import { parseId, baseCid, isAttrSuffixOf } from '../../../shared/cid.js';
+import { parseId } from '../../../shared/cid.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
-import { watchFireMode, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, routineChecksSubject, groupBySharedParents, expandRuns, pruneRunsToActing, reachableRoutineCids, watchRunsFiredBy, runActsOnSubject } from '../utils/behavior.js';
+import { watchFireMode, sourceGroupCid, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, routineChecksSubject, groupBySharedParents, expandRuns, pruneRunsToActing, reachableRoutineCids, watchRunsFiredBy, runActsOnSubject } from '../utils/behavior.js';
 import { paramValueLabel } from '../utils/args.js';
 import { pickLevelAttr } from '../utils/attributes.js';
 import { deviceFromCid, compareLabels } from '../utils/labels.js';
@@ -466,8 +466,8 @@ export default function ServiceBehaviorsPage({
     function compatibleGroupsFor(tg) {
         const out = [];
         for (const s of (tg.sources || [])) {
-            if (s.target_type !== 'group' || !s.target_cid) continue;
-            const group_cid = baseCid(s.target_cid);
+            const group_cid = sourceGroupCid(s);
+            if (!group_cid) continue;
             if (out.some(o => o.group.cluster_group_cid === group_cid)) continue;
             const group = (groups || []).find(g => g.cluster_group_cid === group_cid);
             if (!group) continue;
@@ -475,8 +475,7 @@ export default function ServiceBehaviorsPage({
             if (!groupClusterId || !svcClusterIds.has(groupClusterId)) continue;
             const cluster_cid = `${endpoint_cid}.${groupClusterId}`;
             if ((group.members || []).includes(cluster_cid)) continue;  // already in
-            const count = watches.filter(t => (t.sources || []).some(x =>
-                x.target_type === 'group' && isAttrSuffixOf(x.target_cid || '', group_cid))).length;
+            const count = watches.filter(t => watchWatchesGroup(t, group_cid)).length;
             out.push({ group, cluster_cid, count });
         }
         return out;

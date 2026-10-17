@@ -51,7 +51,7 @@ import { controlFor, hasPictureSlot } from '../controls/index.js';
 import { placements }                from '../utils/placements.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
-import ActiveTimerCard, { buildHoldCountdowns, formatCountdown } from '../parts/activeTimerCard.jsx';
+import ActiveTimerCard, { buildReminders, formatCountdown } from '../parts/activeTimerCard.jsx';
 import OfflineLabel                 from '../parts/offlineLabel.jsx';
 import { isEnabled, stripAutoName } from '../../../shared/Utils.js';
 
@@ -617,9 +617,9 @@ export default function ServiceDetailPage({
         } catch { }
     }
 
-    async function handleHoldCancel(watch_cid, member_cluster_cid) {
+    async function handleReminderCancel(watch_cid, member_cid) {
         try {
-            await send(COMMANDS.WATCH_HOLD_CANCEL, { watch_cid, member_cluster_cid });
+            await send(COMMANDS.WATCH_REMINDER_CANCEL, { watch_cid, member_cid });
         } catch { }
     }
 
@@ -748,12 +748,12 @@ export default function ServiceDetailPage({
     });
     const adhocTimer  = deviceTimers.find(t => t.timer_type === 'adhoc') ?? null;
 
-    // Hold-watch countdowns and manual (toggle) holds for THIS device — the same
-    // rows the home Active Timers card builds, filtered to this device by cid
-    // prefix. member_cluster_cid / cluster_cid sit under the endpoint, so the
-    // shared devicePrefix (node- or endpoint-scoped) matches them directly.
-    const deviceHolds = devicePrefix
-        ? buildHoldCountdowns(watches, routines).filter(h => h.member_cluster_cid?.startsWith(devicePrefix))
+    // Watch reminders and manual (toggle) holds for THIS device — the same rows
+    // the home Active Timers card builds, filtered to this device by cid
+    // prefix. member_cid / cluster_cid sit under the endpoint, so the shared
+    // devicePrefix (node- or endpoint-scoped) matches them directly.
+    const deviceReminders = devicePrefix
+        ? buildReminders(watches, routines).filter(h => h.member_cid?.startsWith(devicePrefix))
         : [];
     const deviceManualHolds = devicePrefix
         ? manualHolds.filter(mh => mh.cluster_cid?.startsWith(devicePrefix))
@@ -1461,15 +1461,15 @@ export default function ServiceDetailPage({
                     device: adhoc/override timers, hold-watch countdowns, and
                     manual holds. Navigation is disabled (devices=[]) since we're
                     already on this device. */}
-                {(deviceTimers.length > 0 || deviceHolds.length > 0 || deviceManualHolds.length > 0) && (
+                {(deviceTimers.length > 0 || deviceReminders.length > 0 || deviceManualHolds.length > 0) && (
                     <ActiveTimerCard
                         timers={deviceTimers}
-                        holds={deviceHolds}
+                        reminders={deviceReminders}
                         manualHolds={deviceManualHolds}
                         devices={[]}
                         groups={groups}
                         onCancel={handleCancelTimer}
-                        onCancelHold={handleHoldCancel}
+                        onCancelReminder={handleReminderCancel}
                         onReleaseHold={handleReleaseHold}
                         onNavigate={() => {}}
                     />

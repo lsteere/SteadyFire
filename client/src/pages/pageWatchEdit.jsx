@@ -13,10 +13,16 @@
 //
 // There is no in-editor type toggle: the editor mode is INFERRED from context.
 // On a new watch the entry-point `intent` decides ('condition' = watch a device
-// changing, with per-source change/hold; 'do' = run on a schedule, shown as
-// a Time→Run grid); on edit it is derived from the saved sources' fire_mode.
-// Owns: name, source condition(s) with per-source fire mode + hold, the Do grid,
-// mode modifier, Allow gating modifier, and what each When runs.
+// changing; 'do' = run on a schedule, shown as a Time→Run grid); on edit it is
+// derived from the saved sources' fire_mode.
+// Owns: name, source condition(s), the Do grid, mode modifier, Allow gating
+// modifier, and what each When runs.
+//
+// ★ A READING IS WATCHED BY ITS BANDS (design/Ranges_Design.md §1.9). A state
+// is still "changes to Open"; a number is offered only as the bands of the
+// Range it wears ("enters Pipes sweating", "…or worse"), and "stayed open 10
+// minutes" is a time Range's band, listed under the states. No Range: it says
+// so, and offers "＋ New range…". Reminders ride on a band When.
 //
 // ★ ANY / ALL / EACH, chosen by the tabs at the top of the When section, is
 // the watch's KIND and decides the layout (source_logic 'or' / 'and' / 'each'):
@@ -25,7 +31,7 @@
 //              every When has its own Run nested under it. Adding one is a
 //              device pick that opens the multi-select straight away (one
 //              When per tick, each given its Run afterwards). Anything the
-//              sheet can't list (a threshold, a hold) is set by editing a When.
+//              sheet can't list (a band, a reminder) is set by editing a When.
 // Storage is the same for all three (migration 3009): every source carries its
 // own `run`, and ANY/ALL keep their one Run as identical copies on each. Mixing
 // the two — some Whens sharing, some not — is deliberately not offered.
@@ -51,9 +57,9 @@
 // ============================================================================
 
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { COMMANDS, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
-import { parseId, baseCid, splitAttrSuffix, subjectCidOf, subjectsOf } from '../../../shared/cid.js';
-import { watchFireMode, routinesControlEndpoint, findAtomicCommandRoutine,
+import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
+import { parseId, splitAttrSuffix, subjectCidOf, subjectsOf, ENTITY } from '../../../shared/cid.js';
+import { watchFireMode, sourceGroupCid, routinesControlEndpoint, findAtomicCommandRoutine,
          quickCommandRows } from '../utils/behavior.js';
 import { qualifyLabel, serviceRows, comparisonWords, eventFieldValueLabel, eventFieldValuesText } from '../utils/labels.js';
 import { isRangeOperator, comparisonText } from '../../../shared/Severity.js';
@@ -75,8 +81,9 @@ import RoutineList from '../parts/routineList.jsx';
 import RunPreview  from '../parts/runPreview.jsx';
 import { actionsFromLinked, linkedFromAction, linkedSig } from '../parts/routineLink.js';
 import SwipeRow       from '../parts/swipeRow.jsx';
-import DurationPicker      from '../parts/durationPicker.jsx';
 import NumericCondition    from '../parts/numericCondition.jsx';
+import { sortedBands, isTimeRange } from '../../../shared/Ranges.js';
+import { houseReadings, readingCid, readingDescriptor, readingLabel } from '../utils/attributes.js';
 import ScheduleAllowPicker      from '../parts/scheduleAllowPicker.jsx';
 import ScheduleDoGrid from '../parts/scheduleDoGrid.jsx';
 import { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError,
@@ -105,7 +112,7 @@ function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows,
         mode,
         sources:  (sources || []).map(s => [s.target_cid, s.internal_value, s.comparison_operator ?? 'eq', s.threshold_value ?? null,
                                              (s.fields ?? []).map(f => [f.field_id, f.comparison_operator ?? 'eq', f.threshold_value ?? null, [...(f.values ?? [])].sort()]),
-                                             s.fire_mode ?? 'change', s.hold_duration_seconds ?? null, s.recurring_interval_minutes ?? null, s.max_repeats ?? null,
+                                             s.range_cid ?? null, s.recurring_interval_minutes ?? null, s.max_repeats ?? null,
                                              enabledFlag(s.enabled), linkedSig(s.run)]),
         logic:    sourceLogic,
         modes:    (modeRows || []).map(m => [m.cid, enabledFlag(m.enabled)]).sort((a, b) => a[0] < b[0] ? -1 : 1),
@@ -148,16 +155,23 @@ function existingBulkKey(s) {
             return bulkEventKey(s.target_cid, fields[0].values[0]);
         return null;
     }
-    if ((s.comparison_operator ?? 'eq') !== 'eq') return null;
+    if (s.target_type === 'band' || (s.comparison_operator ?? 'eq') !== 'eq') return null;
     return bulkAttrKey(s.target_cid, s.internal_value);
 }
+
+// A band in the value sheet: "band|<range_cid>|<band_id>" — a state's value is
+// never spelled that way.
+const BAND_PICK = 'band|';
+const bandPickKey = (range_cid, band_id) => `${BAND_PICK}${range_cid}|${band_id}`;
+
+
 
 export default function WatchEditPage({
     open,
     initialWatch = null,
     presetSource = null,
     // Creation intent from the entry point (no in-editor type toggle): 'condition'
-    // (watch a device changing — change/hold sources) or 'do' (run on a
+    // (watch a device changing) or 'do' (run on a
     // schedule). On edit the mode is inferred from the saved sources instead.
     intent = 'condition',
     // "Add to existing" entry: open an EXISTING watch with the add-source form
@@ -189,6 +203,8 @@ export default function WatchEditPage({
     // Schedule modifier picker "＋ New schedule…" flow (from App). onOpenSchedule
     // makes a listed Allow schedule tappable, exactly as onOpenMode does above.
     onCreateSchedule, onOpenSchedule, newScheduleId, onConsumeNewSchedule,
+    // "＋ New range…" for a reading with none (App's openRangeEdit).
+    onOpenRangeEdit,
 }) {
     const { t } = useT();
     const { fromCid, service: labelService } = useLabel();
@@ -250,7 +266,7 @@ export default function WatchEditPage({
     // time this editor opens while the rows it keyed are still in state.
     const nextSourceKey = () => newKey('sk');
 
-    // The source list is device-only (change/hold); a schedule source is surfaced
+    // The source list is device-only; a schedule source is surfaced
     // through the "Fires on" picker, so it's filtered out here. Each carries its
     // own `run`.
     const [editSources, setEditSources] = useState(
@@ -272,7 +288,7 @@ export default function WatchEditPage({
     const sharedRun = sourceLogic !== 'each';
 
     // ── Editor mode (inferred from context — no in-editor type toggle) ────────
-    // 'condition' = watch a device changing (change/hold sources); 'do' =
+    // 'condition' = watch a device changing; 'do' =
     // run on a schedule (schedule sources rendered as a Time→Run grid). On a NEW
     // watch the entry-point `intent` decides; on EDIT the saved sources decide.
     const [editorMode] = useState(
@@ -354,13 +370,14 @@ export default function WatchEditPage({
         return { routine_cid: res.routine_cid, name };
     }
 
-    // Per-source fire mode + hold fields live in the source FORM now (a watch can
-    // hold several sources independently): 'change' fires on the rising edge,
-    // 'hold' fires after the condition has been held for the duration.
-    const [pickerFireMode,     setPickerFireMode]     = useState('change');
-    const [pickerHoldDuration, setPickerHoldDuration] = useState(0);
-    const [pickerHoldInterval, setPickerHoldInterval] = useState('');
-    const [pickerHoldMax,      setPickerHoldMax]      = useState('');
+    // A band When: the band picked ({ range_cid, band_id }, or null for a
+    // state), whether it fires on that band alone ('eq') or on it or worse
+    // ('gte'), and its reminders — "remind every N min while it stays", at
+    // most N times in all.
+    const [pickerBand,         setPickerBand]         = useState(null);
+    const [pickerBandOp,       setPickerBandOp]       = useState('eq');
+    const [pickerRemindEvery,  setPickerRemindEvery]  = useState('');
+    const [pickerRemindMax,    setPickerRemindMax]    = useState('');
     // The open form's Run — this When's own, while each When has one.
     const [pickerRun,          setPickerRun]          = useState([]);
 
@@ -369,10 +386,11 @@ export default function WatchEditPage({
     const [pickerEpCid,          setPickerEpCid]          = useState('');
     const [pickerAttrCid,        setPickerAttrCid]        = useState('');
     const [pickerValue,          setPickerValue]          = useState('');
-    const [pickerOperator,       setPickerOperator]       = useState('eq');
-    const [pickerNumericValue,   setPickerNumericValue]   = useState('');
-    const [pickerNumericValueHi, setPickerNumericValueHi] = useState('');
     const [endpointAttrs,        setEndpointAttrs]        = useState([]);
+    // The Ranges each reading wears — its own and its groups' — keyed by the
+    // attribute cid (or the calculated reading's), from the server.
+    const [endpointRanges,       setEndpointRanges]       = useState({});
+    const [groupRanges,          setGroupRanges]          = useState({});
     const [attrsLoading,         setAttrsLoading]         = useState(false);
     const [pickerGroupCid,       setPickerGroupCid]       = useState('');
     const [groupAttrs,           setGroupAttrs]           = useState([]);
@@ -424,7 +442,7 @@ export default function WatchEditPage({
     const [fieldSheetId,     setFieldSheetId]     = useState(null);
     const [valueSheetOpen,    setValueSheetOpen]    = useState(false);
     const [modeSheetOpen,     setModeSheetOpen]     = useState(false);
-    const [fireModeSheetOpen, setFireModeSheetOpen] = useState(false);
+    const [bandOpSheetOpen,   setBandOpSheetOpen]   = useState(false);
     // "Choose several": the buffered picks in the open sheet, committed on
     // Done (one new When each) and discarded on Cancel.
     const [bulkSheetOpen, setBulkSheetOpen] = useState(false);
@@ -459,8 +477,8 @@ export default function WatchEditPage({
                 try {
                     const result = await send(COMMANDS.WATCH_GET, { watch_cid: watch.watch_cid });
                     const full = result.watch;
-                    // The source list holds DEVICE sources (change/hold) each
-                    // carrying its own fire_mode + hold params and its own Run
+                    // The source list holds DEVICE sources, each carrying its
+                    // own band and reminders when it has them, and its own Run
                     // (through RoutineList's converter — hand-copying the fields
                     // is what once dropped `params` and made a saved routine
                     // value read "?" on reopen); schedule sources become Do-grid
@@ -526,13 +544,19 @@ export default function WatchEditPage({
         include:  s => s.has_watch_attrs,
     });
 
+    // An attribute row named the way the card, its chips and the Attributes
+    // sheet name it — "CO₂", "Humidity" — not by the catalog's cluster and
+    // attribute names ("Carbon Dioxide Concentration Measurement — Measured
+    // Value"). One name per attribute, wherever it is shown.
+    const attrRowLabel = a => a.calc_cid
+        ? a.attribute_name
+        : readingLabel({ cluster_system_name: a.cluster_name, attribute_id: a.attribute_id,
+                         system_name: a.attribute_name }, t);
+
     const seenAttrCids = new Set();
     const attrOptions  = endpointAttrs
         .filter(a => { if (seenAttrCids.has(a.attribute_cid)) return false; seenAttrCids.add(a.attribute_cid); return true; })
-        .map(a => ({
-            value: a.attribute_cid,
-            label: a.cluster_name ? `${formatPascalCase(a.cluster_name)} — ${formatPascalCase(a.attribute_name)}` : formatPascalCase(a.attribute_name),
-        }));
+        .map(a => ({ value: a.attribute_cid, label: attrRowLabel(a) }));
     // ★ ONE PICKER, TWO KINDS. "What does this watch read" is a single question,
     // so an event sits in the same list as the attributes rather than behind a
     // mode switch the user would have to find first. What CHANGES is below the
@@ -548,6 +572,23 @@ export default function WatchEditPage({
         .filter(a => a.attribute_cid === pickerAttrCid)
         .map(a => ({ value: a.internal_value, label: a.display_name || a.internal_value }));
     const selectedAttrCategory = endpointAttrs.find(a => a.attribute_cid === pickerAttrCid)?.value_category ?? 'discrete';
+
+    // The Ranges the picked reading wears, and the band picked from one.
+    const readingRanges = (sourceType === 'group' ? groupRanges : endpointRanges)[pickerAttrCid] ?? [];
+    const pickedRange   = pickerBand ? readingRanges.find(R_ => R_.range_cid === pickerBand.range_cid) ?? null : null;
+    const pickedBand    = pickedRange ? pickedRange.bands.find(b => b.band_id === pickerBand.band_id) ?? null : null;
+    // "…or worse" only means something when the Range has a worse band.
+    const canWorse      = !!pickedBand && pickedRange.bands.some(b => b.level > pickedBand.level);
+
+    // A band as a When reads: its name — a time Range's with the state it
+    // times ("Open · Left open long") — and "…or worse" for 'gte'. `Band_` is
+    // the server's projection (source.band) or one built here; null names no
+    // band at all.
+    function bandWords(Band_, op) {
+        if (!Band_) return t('watchedit.no_band');
+        const name = Band_.timed_value ? `${formatPascalCase(Band_.timed_value)} · ${Band_.name}` : Band_.name;
+        return op === 'gte' ? t('watchedit.band_or_worse', { band: name }) : name;
+    }
 
     // ⚠ NEVER PRINT A CID ON SCREEN. The picker's options are ATTRIBUTES, so a
     // source the editor has no picker for — an EVENT source, whose target is
@@ -573,6 +614,7 @@ export default function WatchEditPage({
             const result = await send(COMMANDS.WATCH_GET_GROUP_ATTRS, { cluster_group_cid });
             const rows = result.attrs || [];
             setGroupAttrs(rows);
+            setGroupRanges(result.ranges || {});
             const seen = new Set();
             const uniqueAttrs = rows.filter(a => !seen.has(a.attribute_cid) && seen.add(a.attribute_cid));
             if (uniqueAttrs.length === 1) setPickerAttrCid(uniqueAttrs[0].attribute_cid);
@@ -591,6 +633,7 @@ export default function WatchEditPage({
             const rows = result.attrs || [];
             setEndpointAttrs(rows);
             setEndpointEvents(result.events || []);
+            setEndpointRanges(result.ranges || {});
             return rows;
         } catch { return []; }
         finally { setAttrsLoading(false); }
@@ -609,16 +652,15 @@ export default function WatchEditPage({
         setPickerEpCid('');
         setPickerAttrCid('');
         setPickerValue('');
-        setPickerOperator('eq');
-        setPickerNumericValue('');
-        setPickerNumericValueHi('');
         setEndpointAttrs([]);
+        setEndpointRanges({});
         setPickerGroupCid('');
         setGroupAttrs([]);
-        setPickerFireMode('change');
-        setPickerHoldDuration(0);
-        setPickerHoldInterval('');
-        setPickerHoldMax('');
+        setGroupRanges({});
+        setPickerBand(null);
+        setPickerBandOp('eq');
+        setPickerRemindEvery('');
+        setPickerRemindMax('');
         setPickerRun([]);
     }
 
@@ -656,9 +698,7 @@ export default function WatchEditPage({
         setPickerEpCid(endpoint_cid);
         setPickerAttrCid('');
         setPickerValue('');
-        setPickerOperator('eq');
-        setPickerNumericValue('');
-        setPickerNumericValueHi('');
+        setPickerBand(null);
         const rows = await loadEndpointAttrs(endpoint_cid);
         autoSelectAttr(rows);
     }
@@ -670,23 +710,21 @@ export default function WatchEditPage({
         // not field 0 of MultiPressComplete.
         setPickerFields({});
         setPickerNumFields({});
-        setPickerOperator('eq');
-        setPickerNumericValue('');
-        setPickerNumericValueHi('');
+        setPickerBand(null);
         setSaveError(null);
     }
 
-    function onValueChange(internal_value) {
-        setPickerValue(internal_value);
+    // The value sheet holds states and bands: a band is "band|<range>|<id>".
+    function onValueChange(value) {
+        if (value.startsWith(BAND_PICK)) {
+            const [range_cid, band_id] = value.slice(BAND_PICK.length).split('|');
+            setPickerBand({ range_cid, band_id: Number(band_id) });
+            setPickerValue('');
+        } else {
+            setPickerBand(null);
+            setPickerValue(value);
+        }
         setSaveError(null);
-    }
-
-    // The attribute's comparison, from NumericCondition (which already clears
-    // the upper bound when the condition stops being a range).
-    function onNumericChange({ op, lo, hi }) {
-        setPickerOperator(op);
-        setPickerNumericValue(lo);
-        setPickerNumericValueHi(hi);
     }
 
     // ── Source CRUD ───────────────────────────────────────────────────────────
@@ -717,30 +755,32 @@ export default function WatchEditPage({
         setClosingSourceIndex(null);
         setSourceForm({ mode: 'edit', index });
 
-        // Per-source fire mode + hold params (independent of the device/group pick).
-        setPickerFireMode(source.fire_mode === 'hold' ? 'hold' : 'change');
-        setPickerHoldDuration(source.hold_duration_seconds ?? 0);
-        setPickerHoldInterval(source.recurring_interval_minutes != null ? String(source.recurring_interval_minutes) : '');
-        setPickerHoldMax(source.max_repeats != null ? String(source.max_repeats) : '');
+        // A band When's band and reminders (independent of the device/group
+        // pick). One with no band yet (a hold converted by migration 3046)
+        // opens with the value unpicked.
+        const isBand = source.target_type === 'band';
+        setPickerBand(isBand && source.range_cid
+            ? { range_cid: source.range_cid, band_id: Number(source.internal_value) } : null);
+        setPickerBandOp(source.comparison_operator === 'gte' ? 'gte' : 'eq');
+        setPickerRemindEvery(source.recurring_interval_minutes != null ? String(source.recurring_interval_minutes) : '');
+        setPickerRemindMax(source.max_repeats != null ? String(source.max_repeats) : '');
         setPickerRun(source.run ?? []);
 
-        if (source.target_type === 'group') {
-            const group_cid = baseCid(source.target_cid);
+        const group_cid = sourceGroupCid(source);
+        if (group_cid) {
             setPickerGroupCid(group_cid);
             await loadGroupAttrs(group_cid);
             setPickerAttrCid(source.target_cid);
-            setPickerValue(source.internal_value || '');
-            setPickerOperator(source.comparison_operator ?? 'eq');
-            setPickerNumericValue(source.internal_value ?? '');
-            setPickerNumericValueHi(source.threshold_value ?? '');
+            setPickerValue(isBand ? '' : (source.internal_value || ''));
             return;
         }
 
-        const { node_cid, endpoint_cid } = parseId(source.target_cid);
+        // A calculated reading is picked through the service that shows it.
+        const { node_cid, endpoint_cid } = parseId(calcHostOf(source.target_cid) ?? source.target_cid);
         setPickerNodeCid(node_cid || '');
         setPickerEpCid(endpoint_cid || '');
         setPickerAttrCid(source.target_cid || '');
-        setPickerValue(source.target_type === 'event' ? '' : (source.internal_value || ''));
+        setPickerValue(source.target_type === 'event' || isBand ? '' : (source.internal_value || ''));
         setPickerFields(Object.fromEntries(
             (source.fields ?? []).filter(f => !f.numeric).map(f => [f.field_id, f.values ?? []])
         ));
@@ -751,27 +791,18 @@ export default function WatchEditPage({
         ));
 
         if (endpoint_cid) await loadEndpointAttrs(endpoint_cid, true);
-
-        setPickerOperator(source.comparison_operator ?? 'eq');
-        setPickerNumericValue(source.internal_value ?? '');
-        setPickerNumericValueHi(source.threshold_value ?? '');
     }
 
-    // Per-source fire mode + hold params from the form (folded into every built
-    // source). A 'change' source clears the hold params; a 'hold' source carries
-    // duration + optional repeat/max.
-    function holdFieldsFromForm() {
-        if (pickerFireMode !== 'hold') {
-            return { fire_mode: 'change', hold_duration_seconds: null, recurring_interval_minutes: null, max_repeats: null };
-        }
-        const interval = pickerHoldInterval ? (parseInt(pickerHoldInterval, 10) || null) : null;
-        return {
-            fire_mode:                  'hold',
-            hold_duration_seconds:      Math.floor(pickerHoldDuration) || 0,
-            recurring_interval_minutes: interval,
-            max_repeats:                interval && pickerHoldMax ? (parseInt(pickerHoldMax, 10) || null) : null,
-        };
+    // The service a calculated reading is shown on, or null for any other cid.
+    function calcHostOf(cid) {
+        if (parseId(cid ?? '').type_id !== ENTITY.CALC) return null;
+        return houseReadings(devices).find(r => r.calc_cid === cid)?.service?.endpoint_cid ?? null;
     }
+
+    // What every source the form builds carries besides its condition: no
+    // reminders unless it is a band When (they need a band to stay in).
+    const NO_BAND = { range_cid: null, band: null, fire_mode: 'change',
+                      recurring_interval_minutes: null, max_repeats: null };
 
     // Build a source POJO from the current picker state (no list/state mutation).
     function buildSourceFromForm() {
@@ -800,32 +831,39 @@ export default function WatchEditPage({
                             : { field_id: f.field_id, values: [] };
                     })
                     .filter(f => f.values.length > 0),
-                fire_mode: 'change', hold_duration_seconds: null,
-                recurring_interval_minutes: null, max_repeats: null,
+                ...NO_BAND,
+            };
+        }
+        // A band of the reading's Range — the reading's own, a group's, or a
+        // calculated reading's (target_cid is whichever was picked).
+        if (pickerBand) {
+            const op    = canWorse ? pickerBandOp : 'eq';
+            const band  = pickedBand ? {
+                range_cid: pickedRange.range_cid, range_name: pickedRange.name, band_id: pickedBand.band_id,
+                name: pickedBand.name, level: pickedBand.level, timed_value: pickedRange.timed_value ?? null,
+            } : null;
+            const every = pickerRemindEvery ? (parseInt(pickerRemindEvery, 10) || null) : null;
+            return {
+                target_cid, target_type: 'band',
+                range_cid:           pickerBand.range_cid,
+                internal_value:      String(pickerBand.band_id),
+                comparison_operator: op,
+                threshold_value:     null,
+                band,
+                display_value:       bandWords(band, op),
+                fire_mode:           'change',
+                recurring_interval_minutes: every,
+                max_repeats:         every && pickerRemindMax ? (parseInt(pickerRemindMax, 10) || null) : null,
             };
         }
         const activeAttrs = sourceType === 'group' ? groupAttrs : endpointAttrs;
-        const activeAttrCategory = activeAttrs.find(a => a.attribute_cid === target_cid)?.value_category ?? 'discrete';
-
-        if (activeAttrCategory === 'numeric') {
-            return {
-                target_cid, target_type: sourceType,
-                internal_value:      pickerNumericValue,
-                comparison_operator: pickerOperator,
-                threshold_value:     isRangeOperator(pickerOperator) ? pickerNumericValueHi : null,
-                // The same words the server projects (resolveSourceDisplayValue),
-                // so the row reads the same before and after a reload.
-                display_value:       comparisonText(pickerOperator, pickerNumericValue, pickerNumericValueHi, comparisonWords(t)),
-                ...holdFieldsFromForm(),
-            };
-        }
         return {
             target_cid, target_type: sourceType,
             internal_value:      pickerValue,
             comparison_operator: 'eq',
             threshold_value:     null,
             display_value:       activeAttrs.find(a => a.attribute_cid === target_cid && a.internal_value === pickerValue)?.display_name ?? pickerValue,
-            ...holdFieldsFromForm(),
+            ...NO_BAND,
         };
     }
 
@@ -975,10 +1013,12 @@ export default function WatchEditPage({
                 ? `${formatPascalCase(f.name ?? '')} ${comparisonText(f.comparison_operator ?? 'eq', f.values?.[0], f.threshold_value, comparisonWords(t))}`.trim()
                 : eventFieldValuesText(f, f.values, t))
             .filter(Boolean).join(' · ');
-        const shown = source.display_value ?? source.internal_value ?? '?';
+        const shown = source.target_type === 'band'
+            ? bandWords(source.band ?? null, source.comparison_operator)
+            : (source.display_value ?? source.internal_value ?? '?');
         const value = fieldText ? `${shown} · ${fieldText}` : shown;
-        if (source.target_type === 'group') {
-            const group_cid = baseCid(source.target_cid);
+        const group_cid = sourceGroupCid(source);
+        if (group_cid) {
             const group     = groups.find(g => g.cluster_group_cid === group_cid);
             return `${t('watchedit.group_prefix')}${group?.name ?? group_cid ?? '?'} → ${value}`;
         }
@@ -995,13 +1035,14 @@ export default function WatchEditPage({
     // group sources, otherwise the service's type image. Built through the shared
     // deviceOrGroupOption so the row and the picker never diverge.
     function sourceIcon(source) {
-        if (source.target_type === 'group') {
-            const group_cid = baseCid(source.target_cid);
+        const group_cid = sourceGroupCid(source);
+        if (group_cid) {
             return deviceOrGroupOption({ is_group: true, cluster_group_cid: group_cid, name: '',
                 image_key: groupImageByCid.get(group_cid) ?? null }).icon;
         }
-        // target_cid is attribute-level — trim to the endpoint to find the service.
-        const { endpoint_cid } = parseId(source.target_cid);
+        // target_cid is attribute-level — trim to the endpoint to find the
+        // service; a calculated reading wears its host service's icon.
+        const endpoint_cid = calcHostOf(source.target_cid) ?? parseId(source.target_cid).endpoint_cid;
         const svc = watchServices.find(s => s.endpoint_cid === endpoint_cid);
         return deviceOrGroupOption({ endpoint_cid, name: '',
             image_key: svc?.image_key ?? null }).icon;
@@ -1011,7 +1052,7 @@ export default function WatchEditPage({
     // confirm names exactly these, and detachSource copies exactly these.
     function detachTarget(index) {
         const source = editSources[index];
-        if (!source || source.target_type !== 'group') return null;
+        if (!source || !sourceGroupCid(source)) return null;
         const { cid: group_cid, attribute_id } = splitAttrSuffix(source.target_cid);
         const group = groups.find(g => g.cluster_group_cid === group_cid);
         return { source, group, attr_id: attribute_id ?? '', members: group?.members ?? [] };
@@ -1029,16 +1070,18 @@ export default function WatchEditPage({
         const target = detachTarget(index);
         if (!target || target.members.length === 0) return;
         const { source, attr_id, members } = target;
+        // A band When stays one — on each member's reading, in the same Range.
         const individuals = members.map(cluster_cid => ({
             _key:                       nextSourceKey(),
-            target_type:                'cluster',
+            target_type:                source.target_type === 'band' ? 'band' : 'cluster',
             target_cid:                 `${cluster_cid}.${attr_id}`,
             internal_value:             source.internal_value ?? null,
             comparison_operator:        source.comparison_operator ?? 'eq',
             threshold_value:            source.threshold_value ?? null,
             display_value:              source.display_value ?? source.internal_value ?? null,
-            fire_mode:                  source.fire_mode ?? 'change',
-            hold_duration_seconds:      source.hold_duration_seconds ?? null,
+            range_cid:                  source.range_cid ?? null,
+            band:                       source.band ?? null,
+            fire_mode:                  'change',
             recurring_interval_minutes: source.recurring_interval_minutes ?? null,
             max_repeats:                source.max_repeats ?? null,
             enabled:                    1,
@@ -1094,9 +1137,7 @@ export default function WatchEditPage({
             setEndpointAttrs([]);
             setPickerAttrCid('');
             setPickerValue('');
-            setPickerOperator('eq');
-            setPickerNumericValue('');
-            setPickerNumericValueHi('');
+            setPickerBand(null);
             setPickerGroupCid(value);
             await loadGroupAttrs(value);
         } else {
@@ -1109,10 +1150,7 @@ export default function WatchEditPage({
     const groupAttrSeenCids = new Set();
     const groupAttrOptions = groupAttrs
         .filter(a => { if (groupAttrSeenCids.has(a.attribute_cid)) return false; groupAttrSeenCids.add(a.attribute_cid); return true; })
-        .map(a => ({
-            value: a.attribute_cid,
-            label: a.cluster_name ? `${formatPascalCase(a.cluster_name)} — ${formatPascalCase(a.attribute_name)}` : formatPascalCase(a.attribute_name),
-        }));
+        .map(a => ({ value: a.attribute_cid, label: attrRowLabel(a) }));
     const groupValueOptions = groupAttrs
         .filter(a => a.attribute_cid === pickerAttrCid)
         .map(a => ({ value: a.internal_value, label: a.display_name || a.internal_value }));
@@ -1124,9 +1162,8 @@ export default function WatchEditPage({
     // each value of an event that has ONE field (a fob's Initial Press × button),
     // or the event itself when it has none. Each tick becomes its own When, so a
     // fob's eight presses or a switch's On and Off are one sheet instead of
-    // eight trips through the form. Numeric attributes need a threshold and an
-    // event with several fields would need every combination, so those stay in
-    // the form. What the watch already has is left out.
+    // eight trips through the form. A reading's bands and an event with several
+    // fields stay in the form. What the watch already has is left out.
     const bulkOptions = (() => {
         if (sourceForm?.mode !== 'add') return [];
         const have  = new Set(editSources.map(existingBulkKey).filter(Boolean));
@@ -1141,10 +1178,7 @@ export default function WatchEditPage({
         for (const [attribute_cid, rows] of byAttr) {
             const picks = rows.filter(a => !have.has(bulkAttrKey(attribute_cid, a.internal_value)));
             if (picks.length === 0) continue;
-            const first = rows[0];
-            out.push({ header: true, label: first.cluster_name
-                ? `${formatPascalCase(first.cluster_name)} — ${formatPascalCase(first.attribute_name)}`
-                : formatPascalCase(first.attribute_name) });
+            out.push({ header: true, label: attrRowLabel(rows[0]) });
             for (const a of picks) {
                 out.push({
                     value: bulkAttrKey(attribute_cid, a.internal_value),
@@ -1191,8 +1225,8 @@ export default function WatchEditPage({
 
     // ★ Adding under EACH, the form is ONLY the device picker: the pick opens
     // the sheet above, and each ticked When gets its Run on its own row. A
-    // threshold or a hold is set by editing a When afterwards. The single form
-    // (attribute, value, hold, Run) comes back only when the device offers
+    // band or a reminder is set by editing a When afterwards. The single form
+    // (attribute, value, band, Run) comes back only when the device offers
     // nothing the sheet can list (numeric-only) — otherwise a dead end.
     const pickedSubject  = sourceType === 'group' ? !!pickerGroupCid : !!pickerEpCid;
     const subjectLoading = sourceType === 'group' ? groupAttrsLoading : attrsLoading;
@@ -1214,8 +1248,7 @@ export default function WatchEditPage({
         if (picked.length === 0) return;
         setEditSources(prev => [...prev, ...picked.map(o => ({
             ...o.make(),
-            fire_mode: 'change', hold_duration_seconds: null,
-            recurring_interval_minutes: null, max_repeats: null,
+            ...NO_BAND,
             enabled: 1, _key: nextSourceKey(), run: newSourceRun(prev),
         }))]);
         setSourceForm(null);
@@ -1242,6 +1275,47 @@ export default function WatchEditPage({
     // watch keeps its toggle and so keeps its blank.
     const canSave = !saving && (!isScheduleDo || nameValue.trim() !== '');
 
+    // What the Value sheet offers for the picked attribute: its states (a
+    // door's Open, Closed), then each of its Ranges under the Range's own name,
+    // with its bands — a time Range's from the second band on, since entering
+    // its first IS the state change listed above it ("Open: under 10 min" is
+    // "changes to Open"). The word "Range" shows exactly where one is used.
+    const activeCategory = sourceType === 'group' ? selectedGroupAttrCategory : selectedAttrCategory;
+    const stateOptions   = activeCategory === 'discrete'
+        ? (sourceType === 'group' ? groupValueOptions : valueOptions) : [];
+    const bandOptions    = readingRanges.flatMap(R_ => {
+        const bands = sortedBands(R_);
+        const picks = (isTimeRange(R_) ? bands.slice(1) : bands).map(b => ({
+            value: bandPickKey(R_.range_cid, b.band_id),
+            label: isTimeRange(R_) ? `${formatPascalCase(R_.timed_value)} · ${b.name}` : b.name,
+        }));
+        return picks.length ? [{ header: true, label: t('watchedit.range_header', { name: R_.name }) }, ...picks] : [];
+    });
+    const valueSheetOptions = [...stateOptions, ...bandOptions];
+    const pickedValueKey   = pickerBand ? bandPickKey(pickerBand.range_cid, pickerBand.band_id) : pickerValue;
+    const pickedValueLabel = valueSheetOptions.find(o => !o.header && o.value === pickedValueKey)?.label
+        ?? (pickerBand ? t('watchedit.no_band') : pickerValue);
+    // A number with no Range of its own kind has nothing to be watched for.
+    const needsRange = activeCategory === 'numeric' && !readingRanges.some(R_ => !isTimeRange(R_));
+    const bandOpText = op => t(op === 'gte' ? 'watchedit.band_enters_or_worse' : 'watchedit.band_enters',
+        { band: pickedBand?.name ?? '' });
+
+    // "＋ New range…" for a service's reading with none: the Range editor,
+    // preset to this reading and putting the new Range on it. Back here, the
+    // reading's Ranges are read again so its bands can be picked.
+    const newRangeReading = sourceType === 'cluster' && pickerAttrCid
+        ? houseReadings(devices).find(r => readingCid(r) === pickerAttrCid) ?? null : null;
+    const [awaitingRange, setAwaitingRange] = useState(false);
+    function openNewRange() {
+        setAwaitingRange(true);
+        onOpenRangeEdit?.({ preset: readingDescriptor(newRangeReading), attachTo: [pickerAttrCid] });
+    }
+    useEffect(() => {
+        if (!awaitingRange || !active) return;
+        setAwaitingRange(false);
+        if (pickerEpCid) loadEndpointAttrs(pickerEpCid, true);
+    }, [awaitingRange, active]); // eslint-disable-line react-hooks/exhaustive-deps
+
     const canSaveSource = (() => {
         if (!pickerAttrCid) return false;
         if (selectedEvent) {
@@ -1249,26 +1323,13 @@ export default function WatchEditPage({
             return Object.values(pickerNumFields).every(c => !c?.op
                 || (String(c.lo ?? '').trim() !== '' && (!isRangeOperator(c.op) || String(c.hi ?? '').trim() !== '')));
         }
-        // A hold source needs a real duration.
-        if (pickerFireMode === 'hold' && !(Math.floor(pickerHoldDuration) >= 1)) return false;
-        const activeAttrs = sourceType === 'group' ? groupAttrs : endpointAttrs;
-        const category = activeAttrs.find(a => a.attribute_cid === pickerAttrCid)?.value_category ?? selectedAttrCategory;
-        if (category === 'numeric') {
-            if (!pickerOperator || !pickerNumericValue.trim()) return false;
-            if (isRangeOperator(pickerOperator) && !pickerNumericValueHi.trim()) return false;
-            return true;
-        }
+        // A band must still be in its Range; a number is watched only by its
+        // bands, so with none picked there is nothing to save.
+        if (pickerBand) return !!pickedBand;
+        if (activeCategory === 'numeric') return false;
         return !!pickerValue;
     })();
 
-    // The chosen value's display text ("Open", "is above 72") — baked into the
-    // fire-timing option labels and their picklist. A comparison is already a
-    // phrase ("it is above 72"), so it takes its own sentences: "changes to
-    // is above 72" is what dropping it into the value's sentence would say.
-    const fireValueText = pickerAttrCid ? (buildSourceFromForm().display_value ?? pickerValue ?? '') : '';
-    const fireIsComparison = (sourceType === 'group' ? selectedGroupAttrCategory : selectedAttrCategory) === 'numeric';
-    const fireText = (fire_mode) =>
-        t(`watchedit.fire_${fire_mode}${fireIsComparison ? '_cond' : ''}`, { value: fireValueText });
 
     // ── Enable / disable ──────────────────────────────────────────────────────
     // Writes through immediately (same command the card slide/menu uses) rather
@@ -1310,8 +1371,9 @@ export default function WatchEditPage({
             if (problem) { setSaveError(t(problem)); return; }
             sources = scheduleDoRowsToSources(scheduleDoRows);
         } else {
-            // Condition watch — device sources, each with its own fire_mode/hold
-            // and its own Run. Under ALL every source carries the first one's,
+            // Condition watch — device sources, each with its own band and
+            // reminders when it has them, and its own Run. Under ALL every
+            // source carries the first one's,
             // so the stored copies cannot drift apart whatever path edited them.
             const shared = sharedRun ? (workingSources[0]?.run ?? []) : null;
             sources = workingSources.map(s => ({
@@ -1325,10 +1387,10 @@ export default function WatchEditPage({
                 // conditions, so a source that matches every occurrence is
                 // never written by a caller that simply did not know to ask.
                 ...(s.target_type === 'event' ? { fields: s.fields ?? [] } : {}),
-                fire_mode:                  s.fire_mode === 'hold' ? 'hold' : 'change',
-                hold_duration_seconds:      s.fire_mode === 'hold' ? (s.hold_duration_seconds ?? 0) : null,
-                recurring_interval_minutes: s.fire_mode === 'hold' ? (s.recurring_interval_minutes ?? null) : null,
-                max_repeats:                s.fire_mode === 'hold' ? (s.max_repeats ?? null) : null,
+                range_cid:                  s.target_type === 'band' ? (s.range_cid ?? null) : null,
+                fire_mode:                  'change',
+                recurring_interval_minutes: s.target_type === 'band' ? (s.recurring_interval_minutes ?? null) : null,
+                max_repeats:                s.target_type === 'band' ? (s.max_repeats ?? null) : null,
                 enabled:                    enabledFlag(s.enabled),
                 actions:                    actionsFromLinked(shared ?? s.run),
             }));
@@ -1418,13 +1480,6 @@ export default function WatchEditPage({
     function renderSourceForm() {
         const isNewSource = sourceForm?.mode === 'add';
 
-        // The fire-timing picker only appears once a value is chosen (so the
-        // option text "…changes to {value}" is complete).
-        const activeCat = sourceType === 'group' ? selectedGroupAttrCategory : selectedAttrCategory;
-        const condValueChosen = activeCat === 'numeric'
-            ? (!!pickerNumericValue && (!isRangeOperator(pickerOperator) || !!pickerNumericValueHi))
-            : !!pickerValue;
-
         return (
             <div className="editor-form">
                 <h4 className="mb-sm">{isNewSource ? t('watchedit.add_condition') : t('watchedit.edit_condition')}</h4>
@@ -1477,22 +1532,6 @@ export default function WatchEditPage({
                             </div>
                         )}
 
-                        {pickerAttrCid && selectedGroupAttrCategory === 'discrete' && groupValueOptions.length > 0 && (
-                            <div className="field">
-                                <label className="dim">{t('common.value')}</label>
-                                <button className="sheet-trigger" onClick={() => setValueSheetOpen(true)}>
-                                    {pickerValue
-                                        ? <span>{groupValueOptions.find(o => o.value === pickerValue)?.label ?? pickerValue}</span>
-                                        : <span className="sheet-trigger-placeholder">{t('common.select_value')}</span>}
-                                    <span className="sheet-trigger-arrow">▾</span>
-                                </button>
-                            </div>
-                        )}
-
-                        {pickerAttrCid && selectedGroupAttrCategory === 'numeric' && (
-                            <NumericCondition op={pickerOperator} lo={pickerNumericValue} hi={pickerNumericValueHi}
-                                onChange={onNumericChange} />
-                        )}
                     </>
                 )}
 
@@ -1541,57 +1580,62 @@ export default function WatchEditPage({
                         </div>
                     ))}
 
-                    {pickerAttrCid && !selectedEvent && selectedAttrCategory === 'discrete' && valueOptions.length > 0 && (
-                        <div className="field">
-                            <label className="dim">{t('common.value')}</label>
-                            <button className="sheet-trigger" onClick={() => setValueSheetOpen(true)}>
-                                {pickerValue
-                                    ? <span>{valueOptions.find(o => o.value === pickerValue)?.label ?? pickerValue}</span>
-                                    : <span className="sheet-trigger-placeholder">{t('common.select_value')}</span>}
-                                <span className="sheet-trigger-arrow">▾</span>
-                            </button>
-                        </div>
-                    )}
-
-                    {pickerAttrCid && !selectedEvent && selectedAttrCategory === 'numeric' && (
-                        <NumericCondition op={pickerOperator} lo={pickerNumericValue} hi={pickerNumericValueHi}
-                            onChange={onNumericChange} />
-                    )}
                     </>
                 )}
 
-                {/* Per-source fire mode: fires the moment it changes, or after it
-                    has stayed this way for a duration (hold). */}
-                {!bulkOnlyForm && pickerAttrCid && !selectedEvent && condValueChosen && (
+                {/* The value: a state, or a band of one of the reading's
+                    Ranges — one list, the states first. */}
+                {!bulkOnlyForm && pickerAttrCid && !selectedEvent && valueSheetOptions.length > 0 && (
                     <div className="field">
-                        <label className="dim">{t('watchedit.when_happens')}</label>
-                        <button className="sheet-trigger" onClick={() => setFireModeSheetOpen(true)}>
-                            <span>{fireText(pickerFireMode === 'hold' ? 'hold' : 'change')}</span>
+                        <label className="dim">{t('common.value')}</label>
+                        <button className="sheet-trigger" onClick={() => setValueSheetOpen(true)}>
+                            {pickedValueKey
+                                ? <span>{pickedValueLabel}</span>
+                                : <span className="sheet-trigger-placeholder">{t('common.select_value')}</span>}
                             <span className="sheet-trigger-arrow">▾</span>
                         </button>
-                        {pickerFireMode === 'hold' && (
-                            <>
-                                <label className="font-sm dim">{fireIsComparison
-                                    ? t('watchedit.stays_cond_for')
-                                    : t('watchedit.stays_true_for', { value: fireValueText })}</label>
-                                <DurationPicker value={pickerHoldDuration} onChange={setPickerHoldDuration} />
-                                <div className="field">
-                                    <label className="font-sm dim">{t('watchedit.repeat_every')}</label>
-                                    <input className="name-edit" type="number" min="1" step="1"
-                                        placeholder={t('watchedit.repeat_placeholder')}
-                                        value={pickerHoldInterval} onChange={e => setPickerHoldInterval(e.target.value)} style={{ width: 180 }} />
-                                </div>
-                                {pickerHoldInterval && (
-                                    <div className="field">
-                                        <label className="font-sm dim">{t('watchedit.max_fires')}</label>
-                                        <input className="name-edit" type="number" min="1" step="1"
-                                            placeholder={t('watchedit.unlimited')}
-                                            value={pickerHoldMax} onChange={e => setPickerHoldMax(e.target.value)} style={{ width: 180 }} />
-                                    </div>
-                                )}
-                            </>
+                    </div>
+                )}
+
+                {/* A number is watched by its bands: with no Range, say so. */}
+                {!bulkOnlyForm && pickerAttrCid && !selectedEvent && needsRange && (
+                    <div className="field">
+                        <span className="font-sm dim">{t('watchedit.no_range')}</span>
+                        {newRangeReading && onOpenRangeEdit && (
+                            <button className="btn font-md text-accent" onClick={openNewRange}>
+                                {t('watchedit.new_range')}</button>
                         )}
                     </div>
+                )}
+
+                {/* A band When: that band alone, or it or worse; and reminders
+                    while it stays. */}
+                {!bulkOnlyForm && pickedBand && (
+                    <>
+                        {canWorse && (
+                            <div className="field">
+                                <label className="dim">{t('watchedit.when_happens')}</label>
+                                <button className="sheet-trigger" onClick={() => setBandOpSheetOpen(true)}>
+                                    <span>{bandOpText(pickerBandOp)}</span>
+                                    <span className="sheet-trigger-arrow">▾</span>
+                                </button>
+                            </div>
+                        )}
+                        <div className="field">
+                            <label className="font-sm dim">{t('watchedit.remind_every')}</label>
+                            <input className="name-edit" type="number" min="1" step="1"
+                                placeholder={t('watchedit.remind_placeholder')}
+                                value={pickerRemindEvery} onChange={e => setPickerRemindEvery(e.target.value)} style={{ width: 180 }} />
+                        </div>
+                        {pickerRemindEvery && (
+                            <div className="field">
+                                <label className="font-sm dim">{t('watchedit.remind_max')}</label>
+                                <input className="name-edit" type="number" min="1" step="1"
+                                    placeholder={t('watchedit.unlimited')}
+                                    value={pickerRemindMax} onChange={e => setPickerRemindMax(e.target.value)} style={{ width: 180 }} />
+                            </div>
+                        )}
+                    </>
                 )}
 
                 {/* This When's own Run. Under ANY/ALL there is one Run for
@@ -1618,7 +1662,7 @@ export default function WatchEditPage({
                 )}
 
                 <div className="row-actions form-actions">
-                    {sourceForm?.mode === 'edit' && editSources[sourceForm.index]?.target_type === 'group' && (
+                    {sourceForm?.mode === 'edit' && sourceGroupCid(editSources[sourceForm.index] ?? {}) && (
                         <div className="row mr-auto">
                             <button className="btn font-md text-accent"
                                 onClick={() => setDetachIndex(sourceForm.index)}>{t('watchedit.detach_group')}</button>
@@ -1811,7 +1855,7 @@ export default function WatchEditPage({
                                                     onClick={() => {
                                                         if (isEditing) { cancelSourceForm(); }
                                                         else if (!sourceForm) { setClosingSourceIndex(null); openEditSourceForm(index); }
-                                                    }}>{index + 1}: {sourceIcon(source)}{sourceSummary(source)}{source.fire_mode === 'hold' ? ` ${t('watchedit.stays_badge', { dur: formatDurationHMS(Math.floor(source.hold_duration_seconds || 0)) })}` : ''}</span>
+                                                    }}>{index + 1}: {sourceIcon(source)}{sourceSummary(source)}{source.target_type === 'band' && source.recurring_interval_minutes ? ` ${t('watchedit.reminds_badge', { min: source.recurring_interval_minutes })}` : ''}</span>
                                                 <div className="row-actions">
                                                     {editSources.length > 1 && !sourceForm && (
                                                         <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')}
@@ -1825,6 +1869,13 @@ export default function WatchEditPage({
                                             {srcBroken && (
                                                 <div className="pl-xs">
                                                     <span className="font-sm text-attention">{t('common.broken_missing', { refs: source.target_cid })}</span>
+                                                </div>
+                                            )}
+                                            {/* A band When naming no band: none chosen yet,
+                                                or its Range or band since removed. */}
+                                            {source.target_type === 'band' && !source.band && (
+                                                <div className="pl-xs">
+                                                    <span className="font-sm text-attention">{t('watchedit.band_missing')}</span>
                                                 </div>
                                             )}
                                             {/* What this When runs, beneath it — the same
@@ -1979,7 +2030,7 @@ export default function WatchEditPage({
                 onSelect={v => onSourceChange(v)} onClose={() => setDeviceSheetOpen(false)} searchable />
             <BottomSheet open={attrSheetOpen} title={t('watchedit.sheet_attr')}
                 options={sourceType === 'group' ? groupAttrOptions : [...attrOptions, ...eventOptions]} value={pickerAttrCid}
-                onSelect={v => { if (sourceType === 'group') { setPickerAttrCid(v); setAttrSheetOpen(false); } else onAttrChange(v); }}
+                onSelect={v => { onAttrChange(v); if (sourceType === 'group') setAttrSheetOpen(false); }}
                 onClose={() => setAttrSheetOpen(false)} />
             {/* One field's alternatives. Multi-select because the values in a
                 field are an OR-set; dismissing keeps what was ticked, so there
@@ -2001,17 +2052,17 @@ export default function WatchEditPage({
                 })}
                 onClose={() => setFieldSheetId(null)} onCancel={() => setFieldSheetId(null)} />
             <BottomSheet open={valueSheetOpen} title={t('watchedit.sheet_value')}
-                options={sourceType === 'group' ? groupValueOptions : valueOptions} value={pickerValue}
-                onSelect={v => { if (sourceType === 'group') { setPickerValue(v); setValueSheetOpen(false); } else onValueChange(v); }}
+                options={valueSheetOptions} value={pickedValueKey}
+                onSelect={v => { onValueChange(v); setValueSheetOpen(false); }}
                 onClose={() => setValueSheetOpen(false)} />
-            <BottomSheet open={fireModeSheetOpen} title={t('watchedit.when_happens')}
+            <BottomSheet open={bandOpSheetOpen} title={t('watchedit.when_happens')}
                 options={[
-                    { value: 'change', label: fireText('change') },
-                    { value: 'hold',   label: fireText('hold') },
+                    { value: 'eq',  label: bandOpText('eq') },
+                    { value: 'gte', label: bandOpText('gte') },
                 ]}
-                value={pickerFireMode}
-                onSelect={v => { setPickerFireMode(v); setFireModeSheetOpen(false); }}
-                onClose={() => setFireModeSheetOpen(false)} />
+                value={pickerBandOp}
+                onSelect={v => { setPickerBandOp(v); setBandOpSheetOpen(false); }}
+                onClose={() => setBandOpSheetOpen(false)} />
             <BottomSheet open={modeSheetOpen} title={t('watchedit.mode_sheet_title')}
                 options={[
                     ...(modes || []).map(m => ({ value: m.mode_cid, label: m.name, icon: <ModeGlyph mode={m} /> })),

@@ -33,25 +33,26 @@ export function formatCountdown(fire_at, t) {
     return `${secs}s`;
 }
 
-// ── buildHoldCountdowns ──────────────────────────────────────────────────────
-// Flattens watches' active hold-source countdowns into a flat list. Each row
-// names the routine(s) the watch will run, not the watch itself.
-export function buildHoldCountdowns(watches, routines) {
+// ── buildReminders ───────────────────────────────────────────────────────────
+// Flattens watches' armed reminders into a flat list. Each row names the
+// routine(s) the watch will run, not the watch itself. member_cid is the
+// READING that fired — an attribute cid, or a calculated reading.
+export function buildReminders(watches, routines) {
     const routineNameByCid = new Map((routines || []).map(r => [r.routine_cid, r.name]));
     const out = [];
     for (const tg of (watches || [])) {
-        // Any watch with running hold-source countdowns contributes; a watch
-        // without active_holds simply adds nothing (no type check needed).
+        // Any watch with an armed reminder contributes; a watch without
+        // active_reminders simply adds nothing (no type check needed).
         const routineNames = (tg.routine_cids || [])
             .map(rc => routineNameByCid.get(rc))
             .filter(Boolean)
             .join(', ');
-        for (const h of (tg.active_holds || [])) {
+        for (const h of (tg.active_reminders || [])) {
             out.push({
-                watch_cid:        tg.watch_cid,
-                member_cluster_cid: h.member_cluster_cid,
-                fire_at:            h.fire_at,
-                name:               routineNames || tg.name,
+                watch_cid:  tg.watch_cid,
+                member_cid: h.member_cid,
+                fire_at:    h.fire_at,
+                name:       routineNames || tg.name,
             });
         }
     }
@@ -62,7 +63,7 @@ export function buildHoldCountdowns(watches, routines) {
 // Renders the active timer dashboard card. Receives the timer list and
 // callbacks for cancel and navigation.
 
-export default function ActiveTimerCard({ timers, holds, manualHolds, devices, groups, onCancel, onCancelHold, onReleaseHold, onNavigate }) {
+export default function ActiveTimerCard({ timers, reminders, manualHolds, devices, groups, onCancel, onCancelReminder, onReleaseHold, onNavigate }) {
     const { t } = useT();
     const { fromCid } = useLabel();
     const { user } = useUser();
@@ -104,17 +105,18 @@ export default function ActiveTimerCard({ timers, holds, manualHolds, devices, g
                 command:  COMMANDS.TIMER_CANCEL,
             };
         }),
-        ...(holds || []).map(hd => {
-            const endpoint_cid = hd.member_cluster_cid ? parseId(hd.member_cluster_cid).endpoint_cid : undefined;
+        ...(reminders || []).map(rm => {
+            // A calculated reading has no endpoint, so nothing to go to.
+            const endpoint_cid = rm.member_cid ? parseId(rm.member_cid).endpoint_cid : undefined;
             const navDevice    = endpoint_cid ? navDeviceForEndpoint(endpoint_cid) : null;
-            const deviceName   = hd.member_cluster_cid ? fromCid(hd.member_cluster_cid).qualified : null;
+            const deviceName   = rm.member_cid ? fromCid(rm.member_cid).qualified : null;
             return {
-                key:      `${hd.watch_cid}:${hd.member_cluster_cid}`,
-                title:    deviceName || hd.name,
-                subtitle: t('home.hold_subtitle', { name: hd.name, time: formatCountdown(hd.fire_at, t) }),
+                key:      `${rm.watch_cid}:${rm.member_cid}`,
+                title:    deviceName || rm.name,
+                subtitle: t('home.reminder_subtitle', { name: rm.name, time: formatCountdown(rm.fire_at, t) }),
                 navCid:   navDevice ? navDevice.node_cid : null,
-                onCancel: () => onCancelHold(hd.watch_cid, hd.member_cluster_cid),
-                command:  COMMANDS.WATCH_HOLD_CANCEL,
+                onCancel: () => onCancelReminder(rm.watch_cid, rm.member_cid),
+                command:  COMMANDS.WATCH_REMINDER_CANCEL,
             };
         }),
         // Manual (toggle) holds: indefinite, so they count UP from when engaged

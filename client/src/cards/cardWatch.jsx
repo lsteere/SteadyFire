@@ -39,16 +39,7 @@ import EditableCard from '../parts/editableCard.jsx';
 import ReasonLine   from '../parts/reasonLine.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
-
-// Human-readable countdown to a hold watch's next fire time.
-function formatHoldCountdown(fireMs, t) {
-    const ms = fireMs - Date.now();
-    if (ms <= 0) return t('home.firing');
-    const s = Math.ceil(ms / 1000);
-    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-    const time = h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m ${sec}s` : `${sec}s`;
-    return t('watch.counting_down', { time });
-}
+import { formatCountdown } from '../parts/activeTimerCard.jsx';
 
 export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, onNavigate = null, showMenu = true, devices = null, routines = null, onDelete, onUpdate, onDuplicate }) {
     const { settings } = useUser();
@@ -74,16 +65,16 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
         onDuplicate?.({ ...created, _key: `dup-${created.watch_cid}` });
     }
 
-    // ── Live hold countdown (active_holds comes from WATCH_GET_ALL) ──────────
-    const activeHolds = watch.active_holds || [];
+    // ── Next reminder (active_reminders comes from WATCH_GET_ALL) ─────────────
+    const activeReminders = watch.active_reminders || [];
     const [, setCountdownTick] = useState(0);
     useEffect(() => {
-        if (activeHolds.length === 0) return;
+        if (activeReminders.length === 0) return;
         const id = setInterval(() => setCountdownTick(t => t + 1), 1000);
         return () => clearInterval(id);
-    }, [activeHolds.length]);
-    const soonestFireMs = activeHolds.length
-        ? Math.min(...activeHolds.map(h => new Date(h.fire_at).getTime()))
+    }, [activeReminders.length]);
+    const soonestFireMs = activeReminders.length
+        ? Math.min(...activeReminders.map(h => new Date(h.fire_at).getTime()))
         : null;
 
     // ── Render ────────────────────────────────────────────────────────────────
@@ -146,7 +137,9 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
                 </div>
             )}
             {soonestFireMs && (
-                <div className="font-sm text-accent">{formatHoldCountdown(soonestFireMs, t)}</div>
+                <div className="font-sm text-accent">{soonestFireMs > Date.now()
+                    ? t('watch.reminds_in', { time: formatCountdown(soonestFireMs, t) })
+                    : t('home.firing')}</div>
             )}
             {nextFire && (
                 <div className="font-sm text-accent">{t('watch.next', { time: nextFire })}</div>

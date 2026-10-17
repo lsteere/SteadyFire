@@ -14,7 +14,7 @@
 // reachability question here goes through.
 // ============================================================================
 
-import { isAttrSuffixOf, baseCid, TARGET } from '../../../shared/cid.js';
+import { baseCid, splitAttrSuffix, parseId, ENTITY, TARGET } from '../../../shared/cid.js';
 import { BLOCK } from '../../../shared/RoutineBlocks.js';
 import { isEnabled } from '../../../shared/Utils.js';
 import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
@@ -24,8 +24,7 @@ import { formatPascalCase } from '../../../shared/Shared.js';
 // The watch's overall "type" derived from its sources' per-source fire_mode.
 // (The server dissolved the watch-level watch_type into per-source fire_mode;
 // this is the client's single point of truth for the legacy single-type view —
-// 'hold' if any source holds, 'schedule_do' if all sources are clock-driven,
-// else 'change'. Mixed watches read as their dominant device behaviour.)
+// 'schedule_do' if all sources are clock-driven, else 'change'.)
 //
 // The Watch-vs-Schedule half is DELEGATED to shared/WatchKind.js rather than
 // restated here. It used to be spelled out inline, and a second copy in the
@@ -34,7 +33,6 @@ import { formatPascalCase } from '../../../shared/Shared.js';
 // has exactly one implementation on either side of the wire.
 export function watchFireMode(watch) {
     const sources = watch?.sources || [];
-    if (sources.some(s => s.fire_mode === 'hold')) return 'hold';
     if (watchKindOf(sources) === WATCH_KIND.SCHEDULE) return SCHEDULE_FIRE_MODE;
     return 'change';
 }
@@ -69,33 +67,40 @@ export function watchKindLabelKey(watch) {
 // Both are pure matchers over already-loaded watches/routines/groups so the
 // device page and the manager page share one definition of each relationship.
 
-// True if `watch` has a device source (change/hold) reading any of `epCids`.
-// Do sources have no device target, so they never match here. This is the
-// "When this changes" lens.
+// True if `watch` has a device source reading any of `epCids`. Do sources have
+// no device target, so they never match here. This is the "When this changes"
+// lens.
 //
-// ★ BOTH device source kinds count: an attribute condition (target_type
-// 'cluster') and a cluster EVENT ('event'). Testing for 'cluster' alone made a
-// lock watched on its Lock Operation event invisible on the lock's own
-// Behaviors page — and an event is the only way to watch some things at all, so
-// the lens was blind exactly where it was the only answer. Group sources are
-// the other lens (watchWatchesGroup) and the clock is 'moment'.
+// ★ EVERY device source kind counts: an attribute condition (target_type
+// 'cluster'), a cluster EVENT ('event') and a BAND of a reading's Range
+// ('band'). Testing for 'cluster' alone made a lock watched on its Lock
+// Operation event invisible on the lock's own Behaviors page — and an event is
+// the only way to watch some things at all, so the lens was blind exactly where
+// it was the only answer. Group sources are the other lens (watchWatchesGroup)
+// and the clock is 'moment'.
 export function watchWatchesEndpoint(watch, epCids) {
     return (watch.sources || []).some(s => sourceWatchesEndpoint(s, epCids));
 }
 function sourceWatchesEndpoint(s, epCids) {
     return (s.fire_mode ?? 'change') !== 'schedule_do'
-        && ['cluster', 'event'].includes(s.target_type ?? 'cluster')
+        && ['cluster', 'event', 'band'].includes(s.target_type ?? 'cluster')
         && epCids.some(ep => (s.target_cid || '').startsWith(ep + '.'));
 }
 
-// True if `watch` has a group source covering `cluster_group_cid` (group
-// sources target `cluster_group_cid:attribute_id` — see isAttrSuffixOf, which
-// matches the bare form too rather than requiring the colon to be present).
+// True if `watch` has a source on a group covering `cluster_group_cid`.
 export function watchWatchesGroup(watch, cluster_group_cid) {
-    return (watch.sources || []).some(s => sourceWatchesGroup(s, cluster_group_cid));
+    return (watch.sources || []).some(s => sourceGroupCid(s) === cluster_group_cid);
 }
-function sourceWatchesGroup(s, cluster_group_cid) {
-    return s.target_type === 'group' && isAttrSuffixOf(s.target_cid || '', cluster_group_cid);
+
+// The group a watch source watches — a group source, or a band source on a
+// group's reading — or null. Both target "<cluster_group_cid>:<attribute_id>";
+// a group source may also be stored bare (baseCid takes either), a band
+// source never is.
+export function sourceGroupCid(s) {
+    if (s?.target_type === 'group') return baseCid(s.target_cid ?? '') || null;
+    if (s?.target_type !== 'band') return null;
+    const { cid, attribute_id } = splitAttrSuffix(s.target_cid ?? '');
+    return attribute_id != null && parseId(cid).type_id === ENTITY.GROUP ? cid : null;
 }
 
 // ── What an owner RUNS ───────────────────────────────────────────────────────

@@ -31,7 +31,7 @@ export function calcHandlers(app) {
         [COMMANDS.CALC_UPDATE]: async (params, _user) => {
             requireParams(params, ['calc_cid', 'name']);
             if (!app.Calc.getById(params.calc_cid)) {
-                throw new CommandError(ERRORS.NOT_FOUND, `Calculated reading not found: ${params.calc_cid}`);
+                throw new CommandError(ERRORS.NOT_FOUND, `Calculated attribute not found: ${params.calc_cid}`);
             }
             return { calc: await app.Calc.rename(params.calc_cid, params.name) };
         },

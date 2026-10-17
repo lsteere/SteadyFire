@@ -13,13 +13,13 @@
 //        drift. On fire it sends a direct command to its target, then removes
 //        itself. Persisted in the `timer` table.
 //
-//   2. Hold countdown scheduler (generic)
-//        Watch.js owns ALL condition/edge evaluation for hold sources
-//        (fire_mode='hold'). When a source's condition becomes true Watch
-//        calls startHold(); when it becomes false Watch calls cancelHold().
-//        On expiry Timer invokes the onFire callback Watch supplied (which
-//        runs the watch's modifiers + routines and decides whether to re-arm).
-//        Hold countdowns are in-memory only — there is no `timer` table row.
+//   2. Reminder scheduler (generic)
+//        A band watch's "remind every N min while it stays". Watch.js owns
+//        every condition: it arms startReminder() after a fire, and supplies
+//        the onFire callback (modifiers, routines, the next reminder) and a
+//        stillDue predicate pruneReminders() asks when the reading's band
+//        moves. Reminders are in-memory only — there is no `timer` table row;
+//        Watch.resumeReminders re-arms them after a restart.
 //
 //   3. Generic one-shot countdowns
 //        Absolute-time countdowns with no DB row and no broadcasts — the caller
@@ -34,11 +34,11 @@
 //
 // Attribute change notification:
 //   Event.onEndpointAttributeChange() calls Timer._onAttributeChange() for the
-//   ad-hoc same-state auto-cancel. Hold edges are driven by Watch, not here.
+//   ad-hoc same-state auto-cancel. Reminders are driven by Watch, not here.
 //
 // Does NOT know about:
 //   - Protocol wire formats (that's the adapter)
-//   - Condition/edge evaluation for holds (that's Watch)
+//   - Condition/edge evaluation for reminders (that's Watch)
 //   - How routines execute (that's Routine)
 // ============================================================================
 
@@ -52,7 +52,7 @@ import { EVENTS, formatDurationHMS } from '../../../shared/Shared.js';
  * How often the engine asks "what is due?".
  *
  * ★★ THERE IS ONE TIMER IN THIS CLASS, AND THIS IS ITS INTERVAL. Every armed
- * thing — an ad-hoc timer, a hold, a schedule countdown — is a map row carrying
+ * thing — an ad-hoc timer, a reminder, a schedule countdown — is a map row carrying
  * an absolute `fire_at`, and the tick fires whatever that time has passed. No
  * per-entry setTimeout exists, so no delay is ever computed from a duration.
  *
@@ -88,13 +88,13 @@ export class Timer {
         // Ad-hoc timers: timer_cid → DB row (fire_at is the schedule)
         this.TIMER_MAP = {};
 
-        // Hold countdowns (generic scheduler): holdKey → entry
-        //   holdKey = `${watch_cid}::${source_cid ?? '_'}::${member_cluster_cid ?? '_'}`
-        //   entry   = { watch_cid, source_cid, member_cluster_cid, started_at,
-        //               fire_at, _onFire }
-        // source_cid is part of the key so one watch can hold several sources
-        // independently (a watch is now a set of per-source fire modes).
-        this.HOLD_MAP = {};
+        // Reminders (generic scheduler): reminderKey → entry
+        //   reminderKey = `${watch_cid}::${source_cid}::${member_cid}`
+        //   entry       = { watch_cid, source_cid, member_cid, started_at,
+        //                   fire_at, _onFire, _stillDue }
+        // member_cid is the READING that fired — a group source reminds per
+        // member, and a watch per source.
+        this.REMINDER_MAP = {};
 
         // Generic one-shot countdowns (no broadcasts, no DB): key → entry
         //   entry = { key, fire_at, _onFire }
@@ -113,8 +113,8 @@ export class Timer {
 
     /**
      * Load all active ad-hoc timers from the database and reconstruct in-memory
-     * state. Hold countdowns are NOT loaded — they live only in memory and are
-     * re-armed by Watch on the next rising edge (V1: no restart resume).
+     * state. Reminders are NOT loaded — they live only in memory, and
+     * Watch.resumeReminders re-arms them once each reading is in its band.
      * Called once by Server.js after DeviceService and Event are ready.
      */
     async load() {
@@ -183,9 +183,8 @@ export class Timer {
             return { success: false, error: 'Missing required fields: timer_type, target_cid, action' };
         }
 
-        // Hold-watches are watches now — created via WATCH_CREATE, not here.
         if (timer_type !== 'adhoc') {
-            return { success: false, error: `Unsupported timer_type "${timer_type}" — hold watches are watches` };
+            return { success: false, error: `Unsupported timer_type "${timer_type}"` };
         }
 
         // One active ad-hoc timer per target (enforced in DB too).
@@ -362,56 +361,57 @@ export class Timer {
     }
 
     // ========================================================================
-    // PUBLIC API — HOLD COUNTDOWN SCHEDULER (generic, driven by Watch)
+    // PUBLIC API — REMINDER SCHEDULER (generic, driven by Watch)
     // ========================================================================
 
-    /** Composite map key for a hold countdown. */
-    _holdKey(watch_cid, source_cid, member_cluster_cid) {
-        return `${watch_cid}::${source_cid ?? '_'}::${member_cluster_cid ?? '_'}`;
+    /** Composite map key for a reminder. */
+    _reminderKey(watch_cid, source_cid, member_cid) {
+        return `${watch_cid}::${source_cid ?? '_'}::${member_cid ?? '_'}`;
     }
 
     /**
-     * Start (or restart) a single-shot hold countdown.
+     * Arm (or re-arm) a band watch's next reminder.
      *
-     * Called by Watch when a hold source's condition becomes true. On expiry
-     * the supplied onFire callback runs; Watch uses it to execute the source's
-     * run-list and decide whether to re-arm (by calling startHold again with the
-     * recurring interval). Timer itself never re-arms — it stays a pure scheduler.
+     * Watch calls this after a fire; on expiry the onFire callback runs, which
+     * re-arms the one after it. Timer itself never re-arms — it stays a pure
+     * scheduler. `stillDue` is Watch's answer to "does the reading's band still
+     * answer this source?", asked by pruneReminders.
      *
      * @param {string}   watch_cid
-     * @param {string}   source_cid          the hold source's surrogate id
-     * @param {string|null} member_cluster_cid  member for group holds, else null
+     * @param {string}   source_cid
+     * @param {string}   member_cid        the reading that fired
      * @param {number}   duration_seconds
-     * @param {Function} onFire  async () => void, invoked when the countdown elapses
+     * @param {Function} onFire    async () => void
+     * @param {Function} stillDue  () => boolean
      * @returns {string} fire_at ISO timestamp
      */
-    startHold(watch_cid, source_cid, member_cluster_cid, duration_seconds, onFire) {
-        const key = this._holdKey(watch_cid, source_cid, member_cluster_cid);
+    startReminder(watch_cid, source_cid, member_cid, duration_seconds, onFire, stillDue) {
+        const key = this._reminderKey(watch_cid, source_cid, member_cid);
 
-        // Replace any in-progress countdown for this key — assigning the new
-        // entry below is the whole of it, with no handle to clear first.
+        // Replace any armed reminder for this key — assigning the new entry
+        // below is the whole of it, with no handle to clear first.
         const duration_ms = Math.max(0, (duration_seconds ?? 0) * 1000);
         const started_at  = new Date().toISOString();
         const fire_at     = new Date(Date.now() + duration_ms).toISOString();
 
-        const entry = {
+        this.REMINDER_MAP[key] = {
             watch_cid,
-            source_cid:         source_cid ?? null,
-            member_cluster_cid: member_cluster_cid ?? null,
+            source_cid: source_cid ?? null,
+            member_cid: member_cid ?? null,
             started_at,
             fire_at,
-            _onFire: onFire,
+            _onFire:   onFire,
+            _stillDue: stillDue,
         };
-        this.HOLD_MAP[key] = entry;
         this._ensureTick();
 
         log(this.app, 'INFO', 'Timer',
-            `Hold countdown started for ${key} — fires in ${formatDurationHMS(duration_seconds ?? 0)}`);
+            `Reminder armed for ${key} — fires in ${formatDurationHMS(duration_seconds ?? 0)}`);
 
-        this.app.broadcastEvent(EVENTS.WATCH_HOLD_STARTED, {
+        this.app.broadcastEvent(EVENTS.WATCH_REMINDER_STARTED, {
             watch_cid,
-            source_cid:         source_cid ?? null,
-            member_cluster_cid: member_cluster_cid ?? null,
+            source_cid: source_cid ?? null,
+            member_cid: member_cid ?? null,
             fire_at,
         });
 
@@ -419,95 +419,111 @@ export class Timer {
     }
 
     /**
-     * Fire a hold countdown: remove the slot first (so onFire can cleanly
-     * re-arm), broadcast WATCH_HOLD_FIRED, then run the callback.
+     * Fire a reminder: remove the slot first (so onFire can cleanly re-arm),
+     * broadcast WATCH_REMINDER_FIRED, then run the callback.
      *
      * @param {string} key
      */
-    async _fireHold(key) {
-        const entry = this.HOLD_MAP[key];
+    async _fireReminder(key) {
+        const entry = this.REMINDER_MAP[key];
         if (!entry) return;
 
-        delete this.HOLD_MAP[key];
+        delete this.REMINDER_MAP[key];
 
-        this.app.broadcastEvent(EVENTS.WATCH_HOLD_FIRED, {
-            watch_cid:        entry.watch_cid,
-            source_cid:         entry.source_cid,
-            member_cluster_cid: entry.member_cluster_cid,
+        this.app.broadcastEvent(EVENTS.WATCH_REMINDER_FIRED, {
+            watch_cid:  entry.watch_cid,
+            source_cid: entry.source_cid,
+            member_cid: entry.member_cid,
         });
 
         try {
             await entry._onFire?.();
         } catch (error) {
             log(this.app, 'ERROR', 'Timer',
-                `Hold countdown ${key} onFire failed: ${error.message}`);
+                `Reminder ${key} onFire failed: ${error.message}`);
         }
     }
 
     /**
-     * Cancel an in-progress hold countdown (the source's condition went false).
+     * Cancel one armed reminder.
      *
-     * @param {string}   watch_cid
-     * @param {string}   source_cid
-     * @param {string|null} member_cluster_cid
-     * @returns {boolean} true if a countdown was active and cleared
+     * @returns {boolean} true if one was armed and cleared
      */
-    cancelHold(watch_cid, source_cid, member_cluster_cid) {
-        const key   = this._holdKey(watch_cid, source_cid, member_cluster_cid);
-        const entry = this.HOLD_MAP[key];
+    cancelReminder(watch_cid, source_cid, member_cid) {
+        const key   = this._reminderKey(watch_cid, source_cid, member_cid);
+        const entry = this.REMINDER_MAP[key];
         if (!entry) return false;
 
-        delete this.HOLD_MAP[key];
+        delete this.REMINDER_MAP[key];
 
-        log(this.app, 'INFO', 'Timer', `Hold countdown cleared for ${key}`);
+        log(this.app, 'INFO', 'Timer', `Reminder cleared for ${key}`);
 
-        this.app.broadcastEvent(EVENTS.WATCH_HOLD_CLEARED, {
+        this.app.broadcastEvent(EVENTS.WATCH_REMINDER_CLEARED, {
             watch_cid,
-            source_cid:         source_cid ?? null,
-            member_cluster_cid: member_cluster_cid ?? null,
+            source_cid: source_cid ?? null,
+            member_cid: member_cid ?? null,
         });
 
         return true;
     }
 
     /**
-     * Cancel in-progress hold countdowns for a watch, optionally narrowed to a
-     * single member. Used when a watch is deleted/disabled/edited (no member) or
-     * the user manually cancels one member's countdown (member given). Clears
-     * across all of the watch's hold sources.
+     * Cancel a watch's armed reminders, optionally narrowed to one reading.
+     * Used when a watch is deleted/disabled/edited (no member) or a person
+     * cancels one reading's reminders (member given).
      *
-     * @param {string} watch_cid
-     * @param {string|null} [member_cluster_cid]  narrow to one member if given
+     * @param {string}      watch_cid
+     * @param {string|null} [member_cid]
      */
-    cancelHoldsForWatch(watch_cid, member_cluster_cid = null) {
-        for (const entry of Object.values(this.HOLD_MAP)) {
+    cancelRemindersForWatch(watch_cid, member_cid = null) {
+        for (const entry of Object.values(this.REMINDER_MAP)) {
             if (entry.watch_cid !== watch_cid) continue;
-            if (member_cluster_cid && entry.member_cluster_cid !== member_cluster_cid) continue;
-            this.cancelHold(watch_cid, entry.source_cid, entry.member_cluster_cid);
+            if (member_cid && entry.member_cid !== member_cid) continue;
+            this.cancelReminder(watch_cid, entry.source_cid, entry.member_cid);
         }
     }
 
     /**
-     * Return the active hold countdowns for a watch, for client projection.
+     * A reading's band moved: every reminder on it whose source the new band
+     * no longer answers is cancelled.
+     *
+     * @param {string} member_cid
+     */
+    pruneReminders(member_cid) {
+        for (const entry of Object.values(this.REMINDER_MAP)) {
+            if (entry.member_cid !== member_cid) continue;
+            let due = false;
+            try { due = !!entry._stillDue?.(); } catch { /* unanswerable: not due */ }
+            if (!due) this.cancelReminder(entry.watch_cid, entry.source_cid, entry.member_cid);
+        }
+    }
+
+    /** Is a reminder armed for this source and reading? */
+    hasReminder(watch_cid, source_cid, member_cid) {
+        return !!this.REMINDER_MAP[this._reminderKey(watch_cid, source_cid, member_cid)];
+    }
+
+    /**
+     * A watch's armed reminders, for client projection.
      *
      * @param {string} watch_cid
-     * @returns {Array<{source_cid: string|null, member_cluster_cid: string|null, started_at: string, fire_at: string}>}
+     * @returns {Array<{source_cid: string|null, member_cid: string|null, started_at: string, fire_at: string}>}
      */
-    getActiveHolds(watch_cid) {
-        return Object.values(this.HOLD_MAP)
+    getActiveReminders(watch_cid) {
+        return Object.values(this.REMINDER_MAP)
             .filter(e => e.watch_cid === watch_cid)
             .map(e => ({
-                source_cid:         e.source_cid,
-                member_cluster_cid: e.member_cluster_cid,
-                started_at:         e.started_at,
-                fire_at:            e.fire_at,
+                source_cid: e.source_cid,
+                member_cid: e.member_cid,
+                started_at: e.started_at,
+                fire_at:    e.fire_at,
             }));
     }
 
     // ========================================================================
     // PUBLIC API — GENERIC ONE-SHOT COUNTDOWNS (driven by Schedule)
     // ========================================================================
-    // Pure scheduling, like holds, but with no event broadcasts or DB rows —
+    // Pure scheduling, like reminders, but with no event broadcasts or DB rows —
     // the caller owns all semantics. Replaces any existing countdown for the
     // same key.
 
@@ -584,7 +600,7 @@ export class Timer {
         clearInterval(this._tick);
         this._tick = null;
         this.TIMER_MAP     = {};
-        this.HOLD_MAP      = {};
+        this.REMINDER_MAP  = {};
         this.COUNTDOWN_MAP = {};
         log(this.app, 'INFO', 'Timer', 'Timer engine stopped');
     }
@@ -628,7 +644,7 @@ export class Timer {
     /**
      * Start the tick if it is not already running. Idempotent, and called from
      * every path that arms something, so nothing depends on load() having run
-     * first — a hold armed by a watch during boot ticks like anything else.
+     * first — a reminder armed by a watch during boot ticks like anything else.
      */
     _ensureTick() {
         if (this._tick) return;
@@ -669,7 +685,7 @@ export class Timer {
         };
 
         fireDue(this.TIMER_MAP,     (cid) => this._fireTimer(cid));
-        fireDue(this.HOLD_MAP,      (key) => this._fireHold(key));
+        fireDue(this.REMINDER_MAP,  (key) => this._fireReminder(key));
         fireDue(this.COUNTDOWN_MAP, (key) => this._fireCountdown(key));
     }
 
@@ -822,7 +838,7 @@ export class Timer {
      * Evaluate active ad-hoc timers against an incoming attribute change.
      * Called by Event.onEndpointAttributeChange() after state has updated.
      *
-     * Hold-watch edges are NOT handled here — Watch drives those.
+     * Reminders are NOT handled here — Watch drives those.
      *
      * @param {string} attribute_cid - Full attribute-level composite ID (depth 6)
      * @param {*}      old_value     - Previous attribute value (unused; kept for call parity)

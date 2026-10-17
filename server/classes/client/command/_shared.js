@@ -625,6 +625,9 @@ export function _buildWatchAttrs(rows, cidFor) {
     );
     return rows.map(row => ({
         attribute_cid:  cidFor(row),
+        // The id rides along so a picker can name the row the way every other
+        // surface names the attribute (the client's readingLabel).
+        attribute_id:   row.attribute_id,
         cluster_name:   row.cluster_name,
         attribute_name: row.attribute_name,
         internal_value: row.internal_value,
@@ -1580,6 +1583,14 @@ export async function resolveSourceDisplayValue(app, source) {
         const { protocol, cluster_id } = parseId(cid ?? '');
         const Event_ = app.Dictionaries?.CLUSTER_EVENT_DICT?.[protocol]?.[cluster_id]?.[event_id];
         return Event_?.name ? formatPascalCase(Event_.name) : (source.internal_value ?? null);
+    }
+    // A band When reads as its band — a time Range's with the state it times:
+    // "Open · Left open long", "Poor or worse". English, like every stored name.
+    if (source.target_type === 'band') {
+        const Band_ = app.Watch?.bandOfSource(source);
+        if (!Band_) return 'no band chosen';
+        const name = Band_.timed_value ? `${formatPascalCase(Band_.timed_value)} · ${Band_.name}` : Band_.name;
+        return source.comparison_operator === 'gte' ? `${name} or worse` : name;
     }
     if (source.fire_mode === 'schedule_do' ||
         (source.target_type && source.target_type !== 'cluster' && source.target_type !== 'group')) {

@@ -33,7 +33,7 @@ import FirmwareCard from '../parts/firmwareCard.jsx';
 import RestoredBanner from '../parts/restoredBanner.jsx';
 import Gate    from '../parts/gate.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import ActiveTimerCard, { buildHoldCountdowns } from '../parts/activeTimerCard.jsx';
+import ActiveTimerCard, { buildReminders } from '../parts/activeTimerCard.jsx';
 import DiscoverySection from '../parts/discoverySection.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
@@ -206,12 +206,12 @@ export default function HomePage({
         } catch { }
     }
 
-    // ── Active hold-watch countdowns (from watches' active_holds) ─────────────
-    const holdCountdowns = useMemo(() => buildHoldCountdowns(watches, routines), [watches, routines]);
+    // ── Armed watch reminders (from watches' active_reminders) ────────────────
+    const reminders = useMemo(() => buildReminders(watches, routines), [watches, routines]);
 
-    async function handleHoldCancel(watch_cid, member_cluster_cid) {
+    async function handleReminderCancel(watch_cid, member_cid) {
         try {
-            await send(COMMANDS.WATCH_HOLD_CANCEL, { watch_cid, member_cluster_cid });
+            await send(COMMANDS.WATCH_REMINDER_CANCEL, { watch_cid, member_cid });
         } catch { }
     }
 
@@ -628,15 +628,15 @@ export default function HomePage({
             <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onNavigateToCid} />
 
             {/* ── Active Timers + hold-watch countdowns + manual holds ── */}
-            {(activeTimers.length > 0 || holdCountdowns.length > 0 || manualHolds.length > 0) && (
+            {(activeTimers.length > 0 || reminders.length > 0 || manualHolds.length > 0) && (
                 <ActiveTimerCard
                     timers={activeTimers}
-                    holds={holdCountdowns}
+                    reminders={reminders}
                     manualHolds={manualHolds}
                     devices={devices}
                     groups={groups}
                     onCancel={handleTimerCancel}
-                    onCancelHold={handleHoldCancel}
+                    onCancelReminder={handleReminderCancel}
                     onReleaseHold={handleReleaseHold}
                     onNavigate={node_cid => onControl(node_cid)}
                 />

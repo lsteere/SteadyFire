@@ -28,7 +28,7 @@
 import { createContext, useContext, useMemo } from 'react';
 import { deviceLabel, serviceLabel, resolveLabel, deviceFromCid } from '../utils/labels.js';
 import { isContainer } from '../utils/helpers.js';
-import { parseId, baseCid, isProtocolCid } from '../../../shared/cid.js';
+import { parseId, baseCid, isProtocolCid, ENTITY } from '../../../shared/cid.js';
 
 const LabelContext = createContext(null);
 const EMPTY = { label: '', location: '', qualified: '' };
@@ -92,6 +92,22 @@ export function LabelProvider({ devices = [], locations = [], children }) {
         // The ":<attribute_id>" suffix a group source carries is stripped first.
         function fromCid(cid, opts) {
             const key = baseCid(cid);
+            // A CALCULATED reading ("Calc.<uuid>") is named for itself, in the
+            // place its host service is — "Dew point gap (Crawl Space)". It has
+            // no endpoint to walk down to, and a watch can watch it by its bands.
+            if (key && parseId(key).type_id === ENTITY.CALC) {
+                for (const d of devices) {
+                    if (isContainer(d) && !d.is_kit) continue;
+                    for (const s of (d.services || [])) {
+                        const Calc_ = (s.calc_readings || []).find(c => c.calc_cid === key);
+                        if (!Calc_) continue;
+                        const Host_ = serviceIdentity(s, d);
+                        return resolveLabel({ baseLabel: Calc_.name, location_id: Host_.location_id, key },
+                                            [], locations, opts);
+                    }
+                }
+                return { label: cid ?? '', location: '', qualified: cid ?? '' };
+            }
             if (key && !isProtocolCid(key)) {
                 const container = devices.find(d => d.device_cid === key);
                 return container

@@ -9,13 +9,14 @@
 import { useState } from 'react';
 import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleDoIcon, KIND_ICONS, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
-import { parseId, baseCid } from '../../../shared/cid.js';
+import { parseId } from '../../../shared/cid.js';
 import { pickImageState } from '../../../shared/ImageStates.js';
 import { readingValueText } from '../utils/display.js';
 import { useMinuteTick } from '../hooks/useMinuteTick.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
 import { readingCid, readingLabel, serviceWorstBand } from '../utils/attributes.js';
 import { placements } from '../utils/placements.js';
+import { sourceGroupCid } from '../utils/behavior.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -205,8 +206,8 @@ export function ServiceOptionLabel({ image_key, label, isGroup = false }) {
 export function getWatchIcon(watch, groupImageByCid, serviceImageByEp) {
     const src = (watch?.sources || []).find(s => s.target_cid);
     if (!src) return <ScheduleDoIcon />;
-    if (src.target_type === 'group') {
-        const group_cid = baseCid(src.target_cid);
+    const group_cid = sourceGroupCid(src);
+    if (group_cid) {
         return deviceOrGroupOption({ is_group: true, cluster_group_cid: group_cid, name: '',
             image_key: groupImageByCid.get(group_cid) ?? null }).icon;
     }
@@ -286,9 +287,8 @@ export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICO
 
 // PictureChip — what sits under a service's picture, as a chip one size larger
 // than the chips below it, so it still reads as the main value: the placed
-// reading's value in its band's shade, or the worst level in the system's own
-// words (Good … Extremely poor) — never a band's own name, never the reading
-// behind it. Nothing when nothing is placed there, or it has nothing to say.
+// reading's value in its band's shade, or the worst band — by its own name, in
+// its level's shade (a level is a number and says nothing on its own). Nothing when nothing is placed there, or it has nothing to say.
 // Shared by EndpointIcon and any custom control that draws only the picture
 // (the thermometer), so every slot under a picture is the same chip.
 export function PictureChip({ svc, online = true }) {
@@ -299,7 +299,7 @@ export function PictureChip({ svc, online = true }) {
     if (!picture) return null;
     if (picture.kind === 'level') {
         if (!online || picture.level == null) return null;
-        return <span className="reading-tag font-md" data-level={picture.level}>{t(`range.level_${picture.level}`)}</span>;
+        return <span className="reading-tag font-md" data-level={picture.level}>{picture.band_name}</span>;
     }
     const r    = picture.reading;
     const text = readingValueText(r, settings);
@@ -316,7 +316,7 @@ export function PictureChip({ svc, online = true }) {
 // A descriptor that is not a measurement ("AC") is its value alone — its name
 // would add nothing. Which chips a service shows is its placements' question
 // (utils/placements.js); `items` is that answer's chips. The worst level is a
-// chip too when placed as one ("Overall · Poor").
+// chip too when placed as one ("Overall · Left Open") — the worst band's name.
 // A reading with no Range, or in no band right now, is the neutral chip. One
 // that cannot be read says so rather than dropping out, so the card does not
 // change shape when a sensor goes dark.
@@ -335,7 +335,7 @@ export function ReadingTags({ items }) {
                     if (it.level == null) return null;
                     return (
                         <span key={it.key} className="reading-tag font-sm" data-level={it.level}>
-                            {t('range.overall')} · {t(`range.level_${it.level}`)}
+                            {t('range.overall')} · {it.band_name}
                         </span>
                     );
                 }

@@ -582,11 +582,20 @@ export const CID_REFERENCES = Object.freeze([
     // to resolve it to. The routine half of the same deletion WAS caught, by the
     // entry above — the asymmetry is what made it read as "only groups break".
     { table: 'watch_source',   column: 'target_cid', keys: ['watch_cid'],
-      policy: 'flag', accepts: ['endpoint', 'group'],
+      policy: 'flag', accepts: ['endpoint', 'group', 'calc'],
       on_remap: 'block',
       used_by: { shown_by: 'behaviors Watches lens' },
       flag_table: 'watch', flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'watch source aimed at something removed' },
+
+    // A band When's Range. KEPT, not flagged: a deleted Range (or a band taken
+    // out of one) leaves that When naming no band, which Watch.watchesNeedingBand
+    // reports as `needs_band` — the watch's other Whens still fire, and the fix
+    // is one pick in the editor. Flagging would retire the whole watch.
+    { table: 'watch_source',   column: 'range_cid', keys: ['watch_cid'],
+      policy: 'keep', accepts: ['range'],
+      used_by: { shown_by: 'the Range delete confirm — watches that fire on its bands' },
+      note: 'band When on a Range that was removed — reported as needs_band' },
 
     // The gating half of the same watch: delete a Mode or a Schedule and every
     // watch that gated on it is pointing at something gone. An OR-set, so which

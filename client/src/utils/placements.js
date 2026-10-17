@@ -33,12 +33,20 @@ import { PLACEMENT, LEVEL_ITEM } from '../../../shared/Placements.js';
 import { typeCaptionsHeadline } from '../../../shared/ImageStates.js';
 import { pickPrimaryAttr, readingCid, serviceWorstBand } from './attributes.js';
 
+// The worst level as an item: its level for the shade, the band's name for
+// the words. A level is a number (0–5) and says nothing by itself; "Left Open"
+// and "Pipes sweating" do.
+const levelItem = Worst_ => ({ key: LEVEL_ITEM, kind: 'level',
+                               level: Worst_?.level ?? null, band_name: Worst_?.name ?? null });
+
 /**
  * @typedef {object} PlacedItem
  * @property {string}  key        - the reading's cid, or 'level'
  * @property {string}  kind       - 'reading' | 'level'
  * @property {object}  [reading]  - the reading (kind 'reading')
  * @property {?number} [level]    - the worst level in force (kind 'level'), null when none
+ * @property {?string} [band_name] - the band at that level, by its own name — what the
+ *                                  chip says; the level is only its shade
  * @property {string}  placement  - 'picture' | 'chip' | 'hidden'
  * @property {string}  default    - where it would be with no choice made
  * @property {boolean} chosen     - a person chose it, rather than the default
@@ -68,7 +76,7 @@ export function placements(svc, { pictureSlot = true } = {}) {
                     || (a === headline && captioned)))
             .map(a => ({ key: readingCid(a), kind: 'reading', reading: a })),
         ...(svc?.calc_readings || []).map(c => ({ key: c.calc_cid, kind: 'reading', reading: c })),
-        ...(wearsRange ? [{ key: LEVEL_ITEM, kind: 'level', level: serviceWorstBand(svc)?.level ?? null }] : []),
+        ...(wearsRange ? [levelItem(serviceWorstBand(svc))] : []),
     ];
 
     const headlineKey   = headline ? readingCid(headline) : null;

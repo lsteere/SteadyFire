@@ -300,6 +300,14 @@ export function recordSituations(record, devices, routines) {
         // run at all. The more total failure claims the reason line.
         if (record.needs_home_location === 1 || record.needs_home_location === true)
             return _doesNothing('broken.no_home_location', response);
+
+        // A band When that names no band the Ranges hold: none chosen yet (a
+        // hold or a numeric comparison converted by migration 3046), its Range
+        // deleted, or its band taken out of the Range. It can never fire, and
+        // the fix is in the watch — choose a band. Server-decided, like the
+        // location above: it is a fact about the Ranges, not the record.
+        if (record.needs_band === 1 || record.needs_band === true)
+            return _doesNothing('watch.broken_needs_band', response);
     } else if (record.routine_cid) {
         const actionCount = record.action_count ?? (record.actions || []).length;
         if (actionCount === 0) return _doesNothing('cardroutine.broken_no_action', response);

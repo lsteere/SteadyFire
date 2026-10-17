@@ -57,6 +57,7 @@ import BottomSheet    from '../parts/bottomSheet.jsx';
 import DurationPicker from '../parts/durationPicker.jsx';
 import SwipeRow       from '../parts/swipeRow.jsx';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
+import ModalConfirm   from '../parts/modalConfirm.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import {
     measuresOptions, measuresLabel, stateOptions, houseReadings, readingCid, readingDescriptor, rangeTiming,
@@ -157,11 +158,14 @@ export default function RangeEditPage({
         ?? (initialMeasures && initialKind === RANGE_KIND.READING ? defaultUnit(initialMeasures) : null));
     const [settle,      setSettle]      = useState(initialRange?.settle ? String(initialRange.settle) : '');
     const [description, setDescription] = useState(initialRange?.description ?? '');
-    // A band is named after its level until the user names it otherwise.
-    const levelWord = level => t(`range.level_${level}`);
+    // ★ A LEVEL IS A NUMBER, 0 (normal) to 5 (worst), and a band is NAMED by
+    // the user — a new band starts blank, and saving asks for a name. The
+    // level words (Good … Extremely poor) were air-quality words; on a door
+    // "Left Open" read as "Poor", and a band left at its default was named by
+    // the very word its level showed.
     const [bands,       setBands]       = useState(() => initialRange
         ? sortedBands(initialRange).map(bandForm)
-        : [bandForm({ name: levelWord(0), level: 0 }, 0), bandForm({ name: levelWord(3), level: 3 }, 1)]);
+        : [bandForm({ name: '', level: 0 }, 0), bandForm({ name: '', level: 3 }, 1)]);
     // The readings that use it: null until a saved Range's list has arrived.
     const [wearers,     setWearers]     = useState(isNew ? (attachTo ?? []) : null);
     const [measuresOpen, setMeasuresOpen] = useState(false);
@@ -217,14 +221,8 @@ export default function RangeEditPage({
         setBands(prev => prev.map((b, j) => j === i ? { ...b, ...patch } : b));
     }
 
-    // A new level renames a band still called by its old level's word (or
-    // nothing); a name the user typed is theirs and stays.
     function setLevel(i, level) {
-        setBands(prev => prev.map((b, j) => {
-            if (j !== i) return b;
-            const named = b.name.trim() && b.name.trim() !== levelWord(b.level);
-            return { ...b, level, name: named ? b.name : levelWord(level) };
-        }));
+        setBand(i, { level });
     }
 
     // Insert a band after band i: it splits band i, taking over band i's old
@@ -234,7 +232,7 @@ export default function RangeEditPage({
         setFocusEnd(bands[i].key);
         setBands(prev => {
             const level = prev[i].level;
-            const added = bandForm({ name: levelWord(level), level }, prev.length);
+            const added = bandForm({ name: '', level }, prev.length);
             return [...prev.slice(0, i + 1), added, ...prev.slice(i + 1)];
         });
     }
@@ -315,7 +313,13 @@ export default function RangeEditPage({
         setWearers(prev => prev.includes(cid) ? prev.filter(c => c !== cid) : [...prev, cid]);
     }
 
-    async function handleSave() {
+    // The watches a save would leave needing a band — the bands they fire on
+    // were taken out. The server answers with them instead of saving; the
+    // save goes ahead only once the user has seen them.
+    const [losing, setLosing] = useState(null);
+
+    async function handleSave(confirmed = false) {
+        setLosing(null);
         const Range_ = {
             kind, name, measures, unit,
             timed_value: time ? timedValue : null,
@@ -332,7 +336,9 @@ export default function RangeEditPage({
         try {
             const res = isNew
                 ? await send(COMMANDS.RANGE_CREATE, { ...Range_, attach_to: sendWearers && wearers.length ? wearers : undefined })
-                : await send(COMMANDS.RANGE_UPDATE, { range_cid, ...Range_, value_cids: sendWearers ? wearers : undefined });
+                : await send(COMMANDS.RANGE_UPDATE, { range_cid, ...Range_, value_cids: sendWearers ? wearers : undefined,
+                                                      confirmed });
+            if (res.confirm_required) { setLosing(res.watches ?? []); return; }
             onSaved?.(res.range);
             if (navGuardRef) navGuardRef.current = null;
             onClose();
@@ -350,10 +356,19 @@ export default function RangeEditPage({
             onClose={onClose}
             actions={
                 <button className="btn btn-icon" title={t('common.save')}
-                    onClick={handleSave} disabled={saving || !isDirty}>
+                    onClick={() => handleSave()} disabled={saving || !isDirty}>
                     {saving ? '…' : <SaveIcon />}
                 </button>
             }>
+            <ModalConfirm
+                open={!!losing}
+                danger={false}
+                title={t('range.bands_in_use_title')}
+                confirmLabel={t('common.save')}
+                body={<ImpactList heading={t('range.bands_in_use')} items={losing} keyOf={x => x.watch_cid} />}
+                onConfirm={() => handleSave(true)}
+                onCancel={() => setLosing(null)}
+            />
             <main className="card-grid">
                 <div className="editor-content">
 
@@ -485,7 +500,7 @@ export default function RangeEditPage({
                                     <span className="font-sm dim shrink-0">{t('range.level_label')}</span>
                                     <button className="reading-tag font-sm" data-level={b.level}
                                             onClick={() => setLevelFor(i)}>
-                                        {levelWord(b.level)} ▾
+                                        {b.level} ▾
                                     </button>
                                 </div>
                                 <div className="row">
@@ -508,7 +523,7 @@ export default function RangeEditPage({
                         <div className="drawer-item pointer"
                              onClick={() => setBands(prev => {
                                  const level = Math.min(5, (prev.at(-1)?.level ?? 0) + 1);
-                                 return [...prev, bandForm({ name: levelWord(level), level }, prev.length)];
+                                 return [...prev, bandForm({ name: '', level }, prev.length)];
                              })}>
                             <AddIcon />{t('range.add_band')}
                         </div>
@@ -592,8 +607,12 @@ export default function RangeEditPage({
                             itemName={name || initialRange?.name}
                             title={t('range.delete_title')}
                             renderImpacts={r => (
-                                <ImpactList heading={t('range.delete_worn_by')}
-                                            items={r.readings} keyOf={x => x.value_cid} />
+                                <>
+                                    <ImpactList heading={t('range.delete_worn_by')}
+                                                items={r.readings} keyOf={x => x.value_cid} />
+                                    <ImpactList heading={t('range.delete_watches')}
+                                                items={r.watches} keyOf={x => x.watch_cid} />
+                                </>
                             )}
                             navGuardRef={navGuardRef}
                             onDeleted={onClose}
@@ -646,10 +665,10 @@ export default function RangeEditPage({
             {/* Each level drawn as the shade it gives a tag. */}
             <BottomSheet
                 open={levelFor != null}
-                title={t('range.level_label')}
+                title={t('range.level_sheet_title')}
                 options={LEVELS.map(level => ({
                     value: level,
-                    label: <span className="reading-tag" data-level={level}>{levelWord(level)}</span>,
+                    label: <span className="reading-tag" data-level={level}>{level}</span>,
                 }))}
                 value={levelFor != null ? bands[levelFor]?.level : null}
                 onSelect={level => setLevel(levelFor, level)}

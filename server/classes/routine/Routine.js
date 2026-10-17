@@ -1655,9 +1655,9 @@ export class Routine {
      * the device it names at execution time.
      *
      * '@watch' — the device that fired this execution. Lets one routine act on
-     * "whatever tripped" rather than a fixed device: a hold watch "if a light is
+     * "whatever tripped" rather than a fixed device: a band watch "if a light is
      * left on, turn IT off" works for every member of a group, scoping to
-     * whichever member held the condition (Watch sets context.source_cluster_cid
+     * whichever member entered the band (Watch sets context.source_cluster_cid
      * per member).
      *
      * '@speaker' — the house's default speaker, right now.

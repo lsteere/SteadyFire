@@ -22,8 +22,28 @@
 // band at all.
 // ============================================================================
 
-/** Levels run 0 (normal) to 5, named after Matter's six air-quality words. */
+/**
+ * Levels run 0 (normal) to 5 (worst) and are shown AS NUMBERS: a level is a
+ * rank — the shade, and which band is worse — never a word. The six words it
+ * once wore were air-quality words, and on any other Range they were wrong.
+ */
 export const LEVELS = Object.freeze([0, 1, 2, 3, 4, 5]);
+
+/**
+ * Does a band answer a band watch's When? `eq` asks for the band itself;
+ * `gte` for the band or any worse — by LEVEL, within the one Range. `Band_` is
+ * { range_cid, band_id, level } (a reading's band now), or null for no band.
+ *
+ * @param {{ range_cid, internal_value, comparison_operator }} Source_
+ */
+export function bandAnswers(Source_, Band_, Range_) {
+    if (!Band_ || !Range_ || Band_.range_cid !== Source_.range_cid) return false;
+    const Want_ = bandById(Range_, Number(Source_.internal_value));
+    if (!Want_) return false;
+    return Source_.comparison_operator === 'gte'
+        ? Band_.level >= Want_.level
+        : Band_.band_id === Want_.band_id;
+}
 
 /** What a Range bands: a reading's value, or how long a state has lasted. */
 export const RANGE_KIND = Object.freeze({ READING: 'reading', TIME: 'time' });
@@ -223,10 +243,10 @@ export function rangeProblem(Range_) {
 /**
  * The worst band in force among these readings — each carrying `band`, as the
  * device projection ships it — or null when none is in a band. `readings` are
- * the ones AT that level, so a tie can be named ("CO₂ · Poor").
+ * the ones AT that level; `name` is the first one's band.
  *
- * The picture is chosen from `level` (ImageStates level rows), and its word is
- * printed under the picture.
+ * The picture is chosen from `level` (ImageStates level rows), and the band's
+ * NAME is printed under the picture, in that level's shade.
  */
 export function worstBand(readings) {
     let level = null;

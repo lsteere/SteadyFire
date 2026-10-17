@@ -184,7 +184,7 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, prim
         { value: WORST, label: t('devicecatalog.image_state_worst_level') },
         ...attrOpts.map(o => ({ value: o.attribute_id, label: `${o.attribute_id} — ${o.name}` })),
     ];
-    const levelOpts = LEVELS.map(l => ({ value: String(l), label: t(`range.level_${l}`) }));
+    const levelOpts = LEVELS.map(l => ({ value: String(l), label: String(l) }));
     const setSubject = (i, v) => patchCond(i, v === WORST
         ? { subject: IMAGE_SUBJECT.LEVEL, cluster_id: null, attribute_id: null,
             comparison_operator: 'gte', internal_value: '1', threshold_value: null }
@@ -254,7 +254,7 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, prim
                             )}
                             <span className="font-sm name">
                                 {level
-                                    ? `${r.image_state} — ${t('devicecatalog.image_state_worst_level')} ≥ ${t(`range.level_${r.internal_value}`)}`
+                                    ? `${r.image_state} — ${t('devicecatalog.image_state_worst_level')} ≥ ${r.internal_value}`
                                     : `${r.image_state} — ${attrName(r.attribute_id)} ${op ? t(op.i18n) : ''} `
                                         + `${r.internal_value ?? ''}${range ? `–${r.threshold_value ?? ''}` : ''}`}
                             </span>

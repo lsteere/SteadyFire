@@ -351,9 +351,13 @@ async function _broken(App) {
     // against. Empty when the location is set, so the loop below costs nothing
     // on a configured box.
     const needLocation = (await App.Sun?.watchesNeedingLocation()) ?? new Set();
+    // Which watches have a band When naming no band — the same answer the
+    // watch card reads (Watch.watchesNeedingBand).
+    const needBand = (await App.Watch?.watchesNeedingBand()) ?? new Set();
 
     for (const watch of watches) {
         watch.needs_home_location = needLocation.has(watch.watch_cid) ? 1 : 0;
+        watch.needs_band          = needBand.has(watch.watch_cid) ? 1 : 0;
         watch.routine_cids     = runsByWatch.get(watch.watch_cid) ?? [];
         // `target_cids` is what a record's INHERITED response is read from — every
         // device it touches, working or not — so it must be supplied even when

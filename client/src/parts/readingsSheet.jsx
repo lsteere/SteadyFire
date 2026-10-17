@@ -268,7 +268,7 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
         if (it.kind === 'level') {
             return it.level == null
                 ? <span className="reading-tag font-sm">{t('calc.no_reading')}</span>
-                : <span className="reading-tag font-sm" data-level={it.level}>{t(`range.level_${it.level}`)}</span>;
+                : <span className="reading-tag font-sm" data-level={it.level}>{it.band_name}</span>;
         }
         const r = it.reading;
         return (

@@ -170,28 +170,28 @@ export class Calc {
      * @param {Object<string,string>} p.inputs  role -> attribute cid
      */
     async create({ name, kind, host_cid, inputs }) {
-        if (!name?.trim()) throw new Error('A calculated reading needs a name');
+        if (!name?.trim()) throw new Error('A calculated attribute needs a name');
         const Kind_ = CALC_KINDS[kind];
-        if (!Kind_) throw new Error(`Unknown calculated reading kind: ${kind}`);
+        if (!Kind_) throw new Error(`Unknown calculated attribute kind: ${kind}`);
         const host_services = await this._hostServices(host_cid);
         if (!host_services) throw new Error(`No such service or kit: ${host_cid}`);
         for (const { role, attr_type } of Kind_.roles) {
             const source_cid = inputs?.[role];
-            if (!source_cid) throw new Error(`Missing the ${role} reading`);
+            if (!source_cid) throw new Error(`Missing the ${role} attribute`);
             if (this._attrType(source_cid) !== attr_type) {
-                throw new Error(`The ${role} reading must be a ${attr_type} reading`);
+                throw new Error(`The ${role} attribute must be a ${attr_type} attribute`);
             }
             // ★ THE HOST'S OWN SERVICES ONLY — the service itself, or a kit's
             // members. Readings on two services belong on a kit.
             if (!host_services.includes(parseId(source_cid).endpoint_cid)) {
-                throw new Error(`The ${role} reading must be one of this service's own readings`);
+                throw new Error(`The ${role} attribute must be one of this service's own attributes`);
             }
         }
 
         // The same kind on the same inputs is the same reading twice.
         const duplicate = Object.values(this.CALCS).some(c =>
             c.kind === kind && Kind_.roles.every(({ role }) => c.inputs[role] === inputs[role]));
-        if (duplicate) throw new Error('That calculated reading already exists');
+        if (duplicate) throw new Error('That calculated attribute already exists');
 
         const calc_cid   = buildCid(ENTITY.CALC);
         const created_at = new Date().toISOString();
@@ -225,8 +225,8 @@ export class Calc {
     }
 
     async rename(calc_cid, name) {
-        if (!this.CALCS[calc_cid]) throw new Error(`Calculated reading not found: ${calc_cid}`);
-        if (!name?.trim()) throw new Error('A calculated reading needs a name');
+        if (!this.CALCS[calc_cid]) throw new Error(`Calculated attribute not found: ${calc_cid}`);
+        if (!name?.trim()) throw new Error('A calculated attribute needs a name');
         await this.App.Database.run(
             `UPDATE calc_reading SET name = ? WHERE calc_cid = ?`, [name.trim(), calc_cid]);
         this.CALCS[calc_cid].name = name.trim();

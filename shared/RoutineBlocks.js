@@ -275,7 +275,7 @@ export function invalidConditionReason(condition) {
 
     switch (condition?.test_kind) {
         case TEST_KIND.ATTRIBUTE:
-            if (!condition.target_cid) return 'A device test must say which reading it checks';
+            if (!condition.target_cid) return 'A device test must say which attribute it checks';
             if (condition.target_type !== 'cluster' && condition.target_type !== 'group') {
                 return 'A device test must name a service or a group';
             }

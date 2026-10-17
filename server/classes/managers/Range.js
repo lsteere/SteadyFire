@@ -116,6 +116,7 @@ export class Range {
     async start() {
         for (const value_cid of this._readings()) {
             await this._establish(value_cid, { silent: true, recover: true });
+            await this.App.Watch?.resumeReminders(value_cid);
         }
     }
 
@@ -143,6 +144,7 @@ export class Range {
             // Called from the sync path: one reading's trouble must not stop it.
             try {
                 await this._establish(value_cid, { silent: true, recover: true });
+                await this.App.Watch?.resumeReminders(value_cid);
             } catch (error) {
                 log(this.App, 'ERROR', 'Range', `Could not re-establish ${value_cid}`, error);
             }
@@ -550,24 +552,72 @@ export class Range {
         const Old_ = old?.band_id != null && old.range_cid === range_cid ? bandById(Range_, old.band_id)
             : late && New_ ? sortedBands(Range_)[sortedBands(Range_).findIndex(b => b.band_id === band_id) - 1] ?? null
             : null;
-        if (silent || !Old_ || !New_ || Old_.band_id === New_.band_id) return;
-        // A time Range quotes how long the state has lasted; a reading Range,
-        // the value in the SYSTEM's unit, like every other logged reading, so the
-        // timeline formats it the way it formats the reading itself.
-        const quote = isTimeRange(Range_)
-            ? { elapsed_seconds: machine?.since != null ? Math.round((Date.now() - machine.since) / 1000) : null }
-            : { value: this._valueNow(value_cid) };
-        this.App.EventLog?.record({
-            event_type:   LOG_EVENT.BAND,
-            source:       'system',
-            target_cid:   value_cid,
-            old_value:    Old_.name,
-            new_value:    New_.name,
-            initiated_by: ORIGIN.DEVICE,
-            metadata:     { range_cid: Range_.range_cid, band_id, level: New_.level, ...quote,
-                            ...(by_edit ? { by_edit: true } : {}),
-                            ...(late ? { late: true } : {}) },
-        });
+        const logged = !silent && !!Old_ && !!New_ && Old_.band_id !== New_.band_id;
+        let event_id = null;
+        if (logged) {
+            // A time Range quotes how long the state has lasted; a reading Range,
+            // the value in the SYSTEM's unit, like every other logged reading, so
+            // the timeline formats it the way it formats the reading itself.
+            const quote = isTimeRange(Range_)
+                ? { elapsed_seconds: machine?.since != null ? Math.round((Date.now() - machine.since) / 1000) : null }
+                : { value: this._valueNow(value_cid) };
+            event_id = buildCid(ENTITY.EVENT);
+            this.App.EventLog?.record({
+                event_id,
+                event_type:   LOG_EVENT.BAND,
+                source:       'system',
+                target_cid:   value_cid,
+                old_value:    Old_.name,
+                new_value:    New_.name,
+                initiated_by: ORIGIN.DEVICE,
+                metadata:     { range_cid: Range_.range_cid, band_id, level: New_.level, ...quote,
+                                ...(by_edit ? { by_edit: true } : {}),
+                                ...(late ? { late: true } : {}) },
+            });
+        }
+
+        // ★ WATCHES FIRE ON EXACTLY THE ROWS LOGGED ABOVE, minus an edit's
+        // (design/Ranges_Design.md §1.10): moving a boundary is not the crawl
+        // space getting wetter, and boot, attach and offline are silent. Told of
+        // EVERY move all the same — a reminder the new band no longer answers
+        // stops here.
+        this.App.Watch?.onBandChange(value_cid, {
+            Range_, Old_, New_,
+            event_id: logged && !by_edit ? event_id : null,
+        })?.catch(error => log(this.App, 'ERROR', 'Range', `Band watches failed for ${value_cid}`, error));
+    }
+
+    /**
+     * The band a reading is in now, in the Range in force — what a band watch
+     * compares. Null when it is in none.
+     */
+    bandNow(value_cid) {
+        const State_ = this.STATE.get(value_cid);
+        const Range_ = this.RANGES[State_?.range_cid] ?? null;
+        const Band_  = Range_ && State_.band_id != null ? bandById(Range_, State_.band_id) : null;
+        return Band_ ? { range_cid: Range_.range_cid, band_id: Band_.band_id, level: Band_.level, name: Band_.name } : null;
+    }
+
+    /**
+     * Since when the reading has been in its band (ms): on a time Range, when
+     * the state it times BEGAN — "open for 23m" — and otherwise when it entered
+     * the band. A restart re-enters a reading Range's band at boot.
+     */
+    bandSince(value_cid) {
+        const State_ = this.STATE.get(value_cid);
+        if (State_?.band_id == null) return null;
+        if (isTimeRange(this.RANGES[State_.range_cid])) return State_.machine?.since ?? null;
+        return State_.entered_at ? new Date(State_.entered_at).getTime() : null;
+    }
+
+    /** A Range as the engine holds it, or null. */
+    rangeOf(range_cid) {
+        return this.RANGES[range_cid] ?? null;
+    }
+
+    /** The Ranges a reading wears — its own, and its groups' — as the client lists them. */
+    wornRanges(value_cid) {
+        return this._worn(value_cid).map(R_ => this._pojo(R_));
     }
 
     /**

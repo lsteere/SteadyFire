@@ -30,7 +30,7 @@ export function placementHandlers(app) {
                 : !!(await app.Database.get(`SELECT 1 FROM device_service WHERE endpoint_cid = ?`, [host_cid]));
             if (!exists) throw new CommandError(ERRORS.NOT_FOUND, `No such service or kit: ${host_cid}`);
             if (!app.Placement.belongsTo(host_cid, item_key)) {
-                throw new CommandError(ERRORS.INVALID_REQUEST, `${item_key} is not a reading of ${host_cid}`);
+                throw new CommandError(ERRORS.INVALID_REQUEST, `${item_key} is not an attribute of ${host_cid}`);
             }
 
             return { host_cid, placements: await app.Placement.set(host_cid, item_key, placement) };

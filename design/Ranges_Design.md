@@ -109,8 +109,19 @@ condition. Time ranges cover the other half.
 
 ### 1.3 Level: the one scale every Range shares
 
-Every band picks a **level from 0 to 5**, named after Matter's six air-quality
-words: **Good · Fair · Moderate · Poor · Very poor · Extremely poor**.
+Every band picks a **level from 0 to 5**, shown as the NUMBER in its shade.
+
+★ **Decided 2026-10-17 (user): levels are numbers, not words.** They were named
+after Matter's six air-quality words (Good … Extremely poor), which were wrong on
+every other Range — a door's "Left Open" read as "Poor" — collided with band
+names (a band was named after its level until typed), and with the device's own
+rating (Low … Critical). Now: the level picker shows 0–5 with the hint "0 is
+normal, 5 the worst"; a new band starts with no name and saving asks for one;
+every chip that showed the worst level's word (under the picture, "Overall",
+the Attributes sheet) shows the worst BAND's name in its shade; the catalog's
+image rules read "≥ 3"; the `{level}` watch token is retired (`{band}` says it).
+Display only — levels were always stored 0–5. Band names saved as level words
+("Good") are now ordinary names.
 
 - **0 is normal.** Anything above 0 has crossed a threshold. Two-sided ranges
   work naturally: humidity's *Too dry* and *Too damp* can both be level 1.
@@ -123,7 +134,7 @@ words: **Good · Fair · Moderate · Poor · Very poor · Extremely poor**.
 
 A band still says which level it is, rather than its position deciding: Ranges
 have different numbers of bands (formaldehyde has three, and its third is level
-3, Poor), so "highest threshold crossed" means highest **level**, never "the
+3), so "highest threshold crossed" means highest **level**, never "the
 fourth boundary".
 
 ### 1.4 Tags: always on, shaded by level
@@ -246,7 +257,7 @@ band is left the way it is entered. Stacked, a crawl space at 65–69% stayed in
 - **Added:** *enters* a band; *enters it or worse* (by level); **Remind every
   N min while it stays**, with the existing "at most N times" cap. Reminders are
   about responding, so they stay on the watch.
-- The run gets `{band}`, `{band_previous}`, `{level}`, `{value}` and
+- The run gets `{band}`, `{band_previous}`, `{value}` and
   `{duration}`, so "Garage door has been open for {duration}" keeps working.
 
 ### 1.10 Edge cases, as the user sees them
@@ -823,33 +834,73 @@ one (`range.attach` with `timed_value`).
 
 ## 7. Watches
 
+✅ **Built 2026-10-16** (migration 3046). Every decision below was the user's
+(review of 2026-10-16, all seven as recommended).
+
 ### 7.1 Band sources
 
-`Watch.onBandChange` matches `target_type = 'band'` on `target_cid` (or group
-membership):
+A band source is `watch_source.target_type = 'band'`: `target_cid` the reading
+(an attribute cid, a calculated reading `Calc.<uuid>`, or a group's
+`Group.<uuid>:<attr>`), `range_cid` the Range (new column — band ids are per
+Range), `internal_value` the band_id, `comparison_operator` `eq` or `gte`.
 
-- `eq` → fires when the new band is the source's band.
-- `gte` → fires when the new level is at or above the source band's level
-  **and** the old one was below it. A rising edge, so *Left open → Left open
-  long* does not re-fire an "or worse" source.
+`Range._commit` → `Watch.onBandChange(value_cid, { Range_, Old_, New_,
+event_id })` on EVERY band move; `event_id` (the band row, now minted in
+`_commit`) is set only for a move that was logged and was not an edit — the
+one rule for what fires: boot, attach and offline are silent, a late crossing
+fires once, an edit fires nothing. A group source fires for any member whose
+band is in the named Range (a member whose own Range wins is in another Range
+and is not covered).
 
-Then modifiers, run-list and context, as `_handleEventWatch` does now.
+- `eq` → fires when the reading enters the source's band.
+- `gte` → fires when the band ANSWERS (level ≥ the source band's level) and
+  the old one did not — `bandAnswers` in shared/Ranges.js. A rising edge, so
+  *Left open → Left open long* does not re-fire an "or worse" source.
+
+Then `_pickFiring` (the ANY/ALL/EACH rule, shared with the attribute path —
+band siblings under ALL are asked through `_isSatisfiedNow`), modifiers,
+audit row (parent = the band row), run-list. Context adds `{band}`,
+`{band_previous}`, `{value}` (the state on
+a time Range, else the number with its unit), `{duration}` (how long the state
+has lasted on a time Range; how long in the band otherwise — re-entered at
+boot for a reading Range).
+
+A band When naming no band the Ranges hold — none chosen (a converted hold),
+its Range deleted, its band taken out — can never fire. That is ONE flag,
+`needs_band` (`Watch.watchesNeedingBand`, server-decided like
+`needs_home_location`), read by Broken.js as "does nothing". The registry KEEPS
+`watch_source.range_cid` rather than flagging the watch dangling: dangling
+would retire the whole watch, while only that When is dead and the fix is one
+pick in the editor. Deleting a Range names the watches on its bands in the
+confirm; a Range save that takes out a band a watch uses asks first
+(`range.update` answers `confirm_required` without `confirmed`).
 
 ### 7.2 Reminders
 
-Today's `_rearmHeldSource` becomes `_armReminder`: same per-source + member key,
-same cap. A band change that no longer satisfies the source cancels it.
-⚠ Keep the **re-arm before the routines run** ordering; the comment in
-`Watch.executeHeldSource` records why ("garage still open" went quiet).
+`_armReminder` (was `_rearmHeldSource`): per source + member READING, same cap
+(max_repeats = total fires counting the first). Armed BEFORE the routines run.
+`Timer.startReminder` carries Watch's `stillDue` predicate; every band move
+calls `Timer.pruneReminders(value_cid)`, so a band the source no longer
+answers — or offline, which is no band — ends them. After a restart or a
+return from offline, `Watch.resumeReminders` re-arms the next reminder for a
+reading still in an answering band, WITHOUT firing; the count starts over.
+`watch.reminder.cancel` (was `watch.hold.cancel`) is "I know, it's open".
 
 ### 7.3 Deleted
 
-- `Watch._handleHoldSource`, `executeHeldSource` (folded into reminders),
-  `_holdAttributeId`, the `fire_mode` filters.
-- `Timer.startHold` / `cancelHold` / `HOLD_MAP` become the reminder map;
-  `cancelHoldsForWatch` keeps its job under a new name.
-- In `pageWatchEdit.jsx`: the fire-mode toggle, hold duration,
-  `holdFieldsFromForm`, and the numeric lo/hi inputs for attribute sources.
+- Hold: `fire_mode = 'hold'`, `hold_duration_seconds` (dropped), `Watch.
+  _handleHoldSource` / `executeHeldSource` / `_holdAttributeId` /
+  `_holdConditionHolds` / `_isFallingEdge`; `Timer.startHold` / `cancelHold` /
+  `HOLD_MAP` / `getActiveHolds` → the reminder map; `WATCH_HOLD_*` events →
+  `WATCH_REMINDER_*`.
+- Numeric comparisons on a device source: refused at save (as "out of date"),
+  like a hold. Event payload fields keep theirs — a field is not a reading.
+- In `pageWatchEdit.jsx`: the fire-mode sheet, hold duration,
+  `holdFieldsFromForm`, the numeric lo/hi inputs for attributes. The Value
+  sheet lists a reading's states, then "How long it stays" (a time Range's
+  bands from the second on — its first IS the state change), or a number's
+  bands; no Range → "＋ New range…" (the Range editor, preset and attaching).
+  A calculated reading is offered as a reading of the service that shows it.
 - `COMPARISONS` **stays**: routine Ifs and interlocks still use it (§13.2).
 
 ---
@@ -1021,6 +1072,13 @@ If both are zero or near it: **no converter**. Such sources are flagged
 `is_dangling` with a reason and re-pointed by hand. A converter nobody runs is
 code to maintain for nothing.
 
+✅ **Done (migration 3046):** every hold source and every numeric device
+comparison becomes a band source with NO band (`range_cid` NULL) — keeping its
+reading, its Run and its reminders — and the watch reports `needs_band` until
+a band is picked. Not `is_dangling`: that means "the target is gone" and would
+retire the whole watch. The remote Pi's one watch (3 hold sources) is the only
+one affected.
+
 If not, per attribute: collect its hold and numeric sources, build one Range
 holding every boundary ("<service> (from watches)"), attach it, re-point each
 source to its band with reminders carried over, and flag what cannot be
@@ -1071,7 +1129,7 @@ Each ships alone and leaves the app consistent.
    "no converter" applies when Phase 4 lands.
 4. **Watches move onto bands.** Band sources, reminders, deletion of hold +
    numeric comparisons, conversion (§11). One step, because removing hold first
-   would strand those watches.
+   would strand those watches. ✅ Built 2026-10-16 (migration 3046, §7).
 5. **Swing, and the condensation margin** (possible once 2e exists: its
    surface probe is almost always a different device from the air sensor, so
    it is hosted on a kit, §5.1).

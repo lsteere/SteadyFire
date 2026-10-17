@@ -226,7 +226,7 @@ export const COMMANDS = {
     WATCH_TOGGLE:             'watch.toggle',
     WATCH_GET_ENDPOINT_ATTRS: 'watch.getEndpointAttrs',
     WATCH_GET_GROUP_ATTRS:   'watch.getGroupAttrs',
-    WATCH_HOLD_CANCEL:       'watch.hold.cancel',
+    WATCH_REMINDER_CANCEL:   'watch.reminder.cancel',
 
     // Routines
     ROUTINE_GET_ALL:         'routine.getAll',
@@ -553,12 +553,12 @@ export const EVENTS = {
     // { cluster_cid, endpoint_cid, active, held_state, held_since }
     OVERRIDE_HOLD_CHANGED:  'override.hold.changed',
 
-    // Hold-source countdowns (fire_mode='hold') — carry { watch_cid,
-    // source_cid, member_cluster_cid }. member_cluster_cid is set only for
-    // per-member group-hold countdowns.
-    WATCH_HOLD_STARTED:   'watch.hold.started',
-    WATCH_HOLD_CLEARED:   'watch.hold.cleared',
-    WATCH_HOLD_FIRED:     'watch.hold.fired',
+    // A band source's reminders ("remind every N min while it stays") — carry
+    // { watch_cid, source_cid, member_cid }. member_cid is the READING that
+    // fired: the attribute cid, the calculated reading, or the group member's.
+    WATCH_REMINDER_STARTED: 'watch.reminder.started',
+    WATCH_REMINDER_CLEARED: 'watch.reminder.cleared',
+    WATCH_REMINDER_FIRED:   'watch.reminder.fired',
 
     // Do sources (fire_mode='schedule_do') — armed/re-armed with the next fire
     // time { watch_cid, source_cid, fire_at }. Sent on startup, after saves,
@@ -931,7 +931,15 @@ export const TEMPLATE_TOKENS = [
     { token: '{source_group_name}',  label: 'Group Name',   description: 'Name of the group (if group watch)' },
     { token: '{source_value}',       label: 'Watch Value', description: 'The value that fired the watch (e.g. On, Off)' },
     { token: '{started_at}',             label: 'Time',          description: 'Timestamp when the watch fired' },
-    { token: '{duration}',               label: 'Hold Duration', description: 'How long the condition was held, for hold watches (e.g. 30m)' },
+    // ★ A BAND WATCH'S OWN TOKENS (design/Ranges_Design.md §1.9). The Range
+    // says what the condition IS, so the message can quote it: "Crawl space is
+    // {band} ({value}) — was {band_previous}". {duration} is how long the state
+    // has lasted on a time Range ("open for 23m"), and how long the reading has
+    // been in its band on any other; it grows with each reminder.
+    { token: '{band}',                   label: 'Band',          description: 'The band a band watch fired on (e.g. Left open long)' },
+    { token: '{band_previous}',          label: 'Previous Band', description: 'The band it came from' },
+    { token: '{value}',                  label: 'Attribute',     description: 'The attribute\'s value when it fired (e.g. 71%)' },
+    { token: '{duration}',               label: 'Duration',      description: 'How long it has been in the band — on a time range, how long the state has lasted (e.g. 23m)' },
     // ★ THE If's OWN TOKENS, and `in_if_block` is why they are marked: they
     // resolve only between an If and its End, so the picker offers them only on
     // a step there (TokenScopeContext). Named after the step, with the same

@@ -764,16 +764,16 @@ export default function App() {
             event === EVENTS.TIMER_FIRED           ||
             event === EVENTS.TIMER_CANCELLED       ||
             event === EVENTS.OVERRIDE_HOLD_CHANGED ||
-            event === EVENTS.WATCH_HOLD_STARTED  ||
-            event === EVENTS.WATCH_HOLD_CLEARED  ||
-            event === EVENTS.WATCH_HOLD_FIRED    ||
+            event === EVENTS.WATCH_REMINDER_STARTED ||
+            event === EVENTS.WATCH_REMINDER_CLEARED ||
+            event === EVENTS.WATCH_REMINDER_FIRED   ||
             event === EVENTS.SCHEDULE_DO_ARMED
         ) {
-            // Hold countdowns and schedule next-fires live on watches — refresh
-            // so countdown lists and "next fire" labels stay current.
-            if (event === EVENTS.WATCH_HOLD_STARTED ||
-                event === EVENTS.WATCH_HOLD_CLEARED ||
-                event === EVENTS.WATCH_HOLD_FIRED   ||
+            // Reminders and schedule next-fires live on watches — refresh so
+            // countdown lists and "next fire" labels stay current.
+            if (event === EVENTS.WATCH_REMINDER_STARTED ||
+                event === EVENTS.WATCH_REMINDER_CLEARED ||
+                event === EVENTS.WATCH_REMINDER_FIRED   ||
                 event === EVENTS.SCHEDULE_DO_ARMED) {
                 refetchWatches();
             }
@@ -829,6 +829,10 @@ export default function App() {
             setDevices(prev => applyPlacementsToDevices(prev, data));
         } else if (event === EVENTS.RANGES_CHANGED) {
             refetchRanges();
+            // A watch fires on a Range's bands: one renamed, or taken out, or
+            // its Range deleted, changes what the watch says and whether it
+            // still has a band to fire on (needs_band).
+            refetchWatches();
         } else if (event === EVENTS.CLUSTER_STATE_CHANGE) {
             // Update card display values and detail screens simultaneously
             const parsed = parseId(data.attribute_cid);
@@ -1714,6 +1718,7 @@ export default function App() {
                         onOpenSchedule={schedule => openScheduleEdit({ schedule })}
                         newScheduleId={lastCreatedScheduleId}
                         onConsumeNewSchedule={() => setLastCreatedScheduleId(null)}
+                        onOpenRangeEdit={openRangeEdit}
                         onSaved={upsertWatch}
                         onClose={popPage}
                         onDeleted={removeWatch}

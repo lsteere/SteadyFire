@@ -10,9 +10,16 @@
 //   3. Build rich context for downstream routine execution
 //   4. Hand off to Routine for each watch that passes
 //
-// Called exclusively by Event.onEndpointAttributeChange() after state has been
-// updated and broadcast. Never called directly by protocol adapters or
-// the command layer.
+// Called by Event.onEndpointAttributeChange() after state has been updated and
+// broadcast, and by Range._commit when a reading moves between bands. Never
+// called directly by protocol adapters or the command layer.
+//
+// ★ A READING IS WATCHED BY ITS BANDS (design/Ranges_Design.md §7). A Range
+// says what a condition IS ("Left open long", "Pipes sweating"); a band source
+// (target_type 'band') says what to DO when a reading enters one — or, with
+// 'gte', enters it or anything worse. There is no hold and no numeric
+// comparison on a reading any more: "stayed open 10 minutes" is a time Range's
+// band, and the threshold lives where every page can read it.
 //
 // Modifier logic:
 //   - AND between modifier types  (mode AND schedule must both pass)
@@ -26,10 +33,11 @@
 // ============================================================================
 
 import { log, buildCid, cidName, isEnabled } from '../../../shared/Utils.js';
-import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, eventTargetCid, ENTITY } from '../../../shared/cid.js';
+import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, withAttrSuffix, eventTargetCid, ENTITY } from '../../../shared/cid.js';
 import { formatDurationHMS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
 import { isScheduleSql } from '../../../shared/WatchKind.js';
+import { bandAnswers, bandById, isTimeRange } from '../../../shared/Ranges.js';
 
 export class Watch {
     constructor(app) {
@@ -71,9 +79,8 @@ export class Watch {
         //              when watches touch the same device; one slow watch delays
         //              the rest.
         //   parallel — all matching watches dispatch concurrently. Independent
-        //              watches don't wait on each other, and a hold watch's
-        //              countdown is scheduled promptly rather than behind other
-        //              watches' actions; watches on the same device may race.
+        //              watches don't wait on each other; watches on the same
+        //              device may race.
         // Either way the return value reports whether ANY watch fired (passed
         // sources + modifiers and ran its actions) — lets the caller anchor a
         // telemetry reading in event_log only when it caused an action.
@@ -86,8 +93,8 @@ export class Watch {
             // routine work, so a follow-up change to the same attribute (e.g.
             // closing a switch right after opening) is processed promptly instead
             // of waiting for every open watch's routine to finish. The
-            // ordering-critical work (state commit, hold start/cancel) all happens
-            // before the routine kickoff, so this is safe.
+            // ordering-critical work (the state commit) all happens before the
+            // routine kickoff, so this is safe.
             // allSettled so one watch's failure can't abort the rest.
             const outcomes = await Promise.allSettled(
                 candidates.map(({ watch, sources }) =>
@@ -118,35 +125,23 @@ export class Watch {
     // ── Event watch handler (original evaluateWatch loop body) ────────────
 
     async _handleEventWatch(watch, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id, detachActions = false) {
-        // A watch is a set of sources, each with its own fire_mode. An incoming
-        // attribute change is dispatched per affected source:
+        // A watch is a set of sources. An incoming attribute change is
+        // dispatched to the device sources it touches:
         //
-        //   hold sources   — don't fire on the rising edge; they start a per-source
-        //                    countdown and fire once the condition has been held
-        //                    for hold_duration_seconds (Timer drives the countdown).
-        //                    Each hold source runs its own countdown independently.
         //   change sources — fire the instant a rising edge passes the watch's
-        //                    source_logic (ANY/ALL/EACH applies among change
-        //                    sources only). Under EACH every source that rose
-        //                    fires, each running its own Run.
+        //                    source_logic (ANY/ALL/EACH). Under EACH every
+        //                    source that rose fires, each running its own Run.
+        //   band sources   — never matched by an attribute change: the band is
+        //                    the Range's to decide, and onBandChange is told.
+        //                    Under ALL they are still ASKED, as siblings.
         //   schedule sources — never matched by a device attribute change; they
         //                    fire through ScheduleDoEngine → fireScheduleSource().
-        const changedHoldSources = sources.filter(s =>
-            s.fire_mode === 'hold' && this._sourceMatchesAttribute(s, attribute_cid));
-        for (const source of changedHoldSources) {
-            await this._handleHoldSource(watch, source, attribute_cid, old_value, new_value);
-        }
-
         const changeSources  = sources.filter(s => s.fire_mode === 'change');
         const firingSources  = this._evaluateSources(watch, changeSources, attribute_cid, old_value, new_value);
 
         if (firingSources.length === 0) {
-            // No change source fired now (a hold edge may still have been handled
-            // above). Stay quiet unless there were change sources to consider.
-            if (changeSources.length > 0) {
-                log(this.app, 'DEBUG', 'Watch',
-                    `Watch "${watch.name}" change sources not met (no rising edge or AND conditions unmet) — skipping`);
-            }
+            log(this.app, 'DEBUG', 'Watch',
+                `Watch "${watch.name}" change sources not met (no rising edge or AND conditions unmet) — skipping`);
             return false;
         }
 
@@ -226,9 +221,11 @@ export class Watch {
         // the location silently left every alert in the house — which is only
         // visible if you know five services here are called "Door Sensor".
         // Resolving it here means the message never depends on that fallback.
-        let source_device_name = endpoint_cid;
+        // A calculated reading has no endpoint: it is named for itself.
+        const name_cid = endpoint_cid ?? attribute_cid;
+        let source_device_name = name_cid;
         try {
-            source_device_name = await cidName(this.app, endpoint_cid);
+            source_device_name = await cidName(this.app, name_cid);
         } catch { /* leave fallback — scrubCids resolves it downstream */ }
 
         // Resolve group name from in-memory index (no DB query needed).
@@ -240,7 +237,7 @@ export class Watch {
             routine_cid:             null,             // set by Routine as each one runs
             origin:                  ORIGIN.WATCH,   // origin actor → recorded as initiated_by
             run_by:            watch.watch_cid,
-            source_cluster_cid:  cluster_cid,
+            source_cluster_cid:  cluster_cid ?? null,
             // A cluster EVENT is addressed at the cluster, so there is no
             // attribute in the cid — null says that, where String(undefined)
             // would have put the word "undefined" into every alert template.
@@ -266,7 +263,10 @@ export class Watch {
      * @returns {string|null}
      */
     _sourceGroupCid(source) {
-        return source.target_type === 'group' ? baseCid(source.target_cid) : null;
+        if (source.target_type === 'group') return baseCid(source.target_cid);
+        // A band source on a group's reading ("Group.<uuid>:<attr>").
+        if (source.target_type === 'band' && attrSuffixOf(source.target_cid) != null) return baseCid(source.target_cid);
+        return null;
     }
 
     // ========================================================================
@@ -288,9 +288,10 @@ export class Watch {
         const candidateWatchCids = new Set();
 
         // 1. Direct cluster source match (existing path)
+        // Not a band source: its reading changing is the Range's to judge.
         const directRows = await this.app.Database.all(
             `SELECT watch_cid FROM watch_source
-             WHERE target_cid = ? AND enabled = 1`,
+             WHERE target_cid = ? AND enabled = 1 AND COALESCE(target_type, '') <> 'band'`,
             [attribute_cid]
         );
         for (const row of directRows) candidateWatchCids.add(row.watch_cid);
@@ -315,10 +316,18 @@ export class Watch {
             for (const row of groupRows) candidateWatchCids.add(row.watch_cid);
         }
 
-        if (candidateWatchCids.size === 0) return [];
+        return await this._loadWatchSources([...candidateWatchCids]);
+    }
 
-        // 3. Load watches + all their sources in one query
-        const cidList      = [...candidateWatchCids];
+    /**
+     * Enabled, non-broken watches among `cidList`, each with ALL its enabled
+     * sources — the ones that did not just change are what ALL logic asks.
+     *
+     * @param {string[]} cidList
+     * @returns {Promise<Array<{watch: object, sources: object[]}>>}
+     */
+    async _loadWatchSources(cidList) {
+        if (cidList.length === 0) return [];
         const placeholders = cidList.map(() => '?').join(', ');
 
         const rows = await this.app.Database.all(
@@ -331,8 +340,8 @@ export class Watch {
                     ts.evaluation_order    AS src_evaluation_order,
                     ts.comparison_operator AS src_comparison_operator,
                     ts.threshold_value     AS src_threshold_value,
+                    ts.range_cid           AS src_range_cid,
                     ts.fire_mode                  AS src_fire_mode,
-                    ts.hold_duration_seconds      AS src_hold_duration_seconds,
                     ts.recurring_interval_minutes AS src_recurring_interval_minutes,
                     ts.max_repeats                AS src_max_repeats
              FROM watch t
@@ -369,8 +378,8 @@ export class Watch {
                 evaluation_order:           row.src_evaluation_order,
                 comparison_operator:        row.src_comparison_operator ?? 'eq',
                 threshold_value:            row.src_threshold_value ?? null,
+                range_cid:                  row.src_range_cid ?? null,
                 fire_mode:                  row.src_fire_mode ?? 'change',
-                hold_duration_seconds:      row.src_hold_duration_seconds      ?? null,
                 recurring_interval_minutes: row.src_recurring_interval_minutes ?? null,
                 max_repeats:                row.src_max_repeats                ?? null,
             });
@@ -401,12 +410,17 @@ export class Watch {
      * @returns {object[]} the firing sources
      */
     _evaluateSources(watch, sources, attribute_cid, old_value, new_value) {
-        const logic = watch.source_logic ?? 'or';
-
         const changedSources = sources.filter(s => this._sourceMatchesAttribute(s, attribute_cid));
-
         const rising = changedSources.filter(s => this._isRisingEdge(s, old_value, new_value));
+        return this._pickFiring(watch, sources, changedSources, rising);
+    }
 
+    /**
+     * The source_logic rule, given which sources a change touched and which of
+     * them rose. One rule for an attribute change and a band change.
+     */
+    _pickFiring(watch, sources, changedSources, rising) {
+        const logic = watch.source_logic ?? 'or';
         if (rising.length === 0) return [];
 
         if (logic === 'each') return rising;
@@ -436,21 +450,6 @@ export class Watch {
     _isRisingEdge(source, old_value, new_value) {
         if (old_value === null || old_value === undefined) return false;
         return !this._checkCondition(source, old_value) && this._checkCondition(source, new_value);
-    }
-
-    /**
-     * Returns true only when the condition transitions from true → false.
-     * Never fires on first report (old_value null). Used by hold watches to
-     * cancel an in-progress countdown when the held condition is released.
-     *
-     * @param {object} source     - watch_source row
-     * @param {*}      old_value  - Previous attribute value
-     * @param {*}      new_value  - Current attribute value
-     * @returns {boolean}
-     */
-    _isFallingEdge(source, old_value, new_value) {
-        if (old_value === null || old_value === undefined) return false;
-        return this._checkCondition(source, old_value) && !this._checkCondition(source, new_value);
     }
 
     /**
@@ -521,172 +520,267 @@ export class Watch {
      * @returns {boolean}
      */
     _isSatisfiedNow(source) {
+        if (source.target_type === 'band') {
+            return this._bandReadings(source).some(value_cid => this._bandAnswersNow(source, value_cid));
+        }
         return this.app.DeviceService.readConditionValues(source.target_cid, source.target_type)
             .some(reading => 'value' in reading && this._checkCondition(source, reading.value));
     }
 
     // ========================================================================
-    // HOLD SOURCES (fire_mode='hold')
+    // BAND SOURCES (target_type='band')
     // ========================================================================
-    // A hold source fires only after its condition has been held for
-    // hold_duration_seconds. Watch owns all edge detection; the generic Timer
-    // scheduler owns the countdown. On the rising edge a countdown starts; on the
-    // falling edge it is cancelled; on expiry executeHeldSource runs the watch's
-    // modifiers + the source's run-list and decides whether to re-arm. A watch
-    // may carry several hold sources — each runs its own countdown independently
-    // (keyed in Timer by source_cid + member).
+    // A band source names a reading (target_cid — an attribute, a calculated
+    // reading, or a group's "Group.<uuid>:<attr>"), a Range (range_cid) and one
+    // of its bands (internal_value = band_id). 'eq' fires when the reading
+    // ENTERS that band; 'gte' when it enters that band or a worse one from
+    // below it — a rising edge by level, so "Left open → Left open long" does
+    // not fire a "Left open or worse" source twice.
     //
-    // Group holds are monitored per member: the firing member's cluster_cid is
-    // part of the countdown key AND the context's source_cluster_cid, so a
-    // routine action targeting '@watch' acts on exactly the member that held.
+    // ★ THE RANGE DECIDES; THE WATCH ONLY LISTENS. Range._commit calls
+    // onBandChange on every band move, with a band event id only for a move it
+    // logged that was not an edit — the one rule for what fires (§1.10): boot,
+    // attach and offline are silent, and a crossing passed while the server was
+    // down is logged late and fires once.
+    //
+    // ★ A GROUP SOURCE fires for any member whose band is in the named Range.
+    // A member whose own Range for the same slot wins over the group's is in a
+    // different Range, and is not covered.
+    //
+    // REMINDERS ("remind every N min while it stays", at most max_repeats fires
+    // in all) are armed per source and per member reading. A band move the
+    // source no longer answers ends them (Timer.pruneReminders) — and so does
+    // the reading going offline, which is no band. A restart or a return from
+    // offline resumes them (resumeReminders) without firing: "remind every 5
+    // minutes" must not go quiet because the server restarted with the garage
+    // still open. The count starts over then — what fired before is not known.
+
+    /** The readings a band source covers: its own, or each group member's. */
+    _bandReadings(source) {
+        const { cid, attribute_id } = splitAttrSuffix(source.target_cid ?? '');
+        if (attribute_id == null || parseId(cid).type_id !== ENTITY.GROUP) return [source.target_cid];
+        return (this.app.Group.getGroup(cid)?.members ?? []).map(cluster_cid => `${cluster_cid}.${attribute_id}`);
+    }
+
+    /** Does the reading's band, right now, answer this source? */
+    _bandAnswersNow(source, value_cid) {
+        return bandAnswers(source, this.app.Range?.bandNow(value_cid) ?? null,
+            this.app.Range?.rangeOf(source.range_cid) ?? null);
+    }
 
     /**
-     * Handle an attribute change for one hold source: start the countdown on a
-     * rising edge, cancel it on a falling edge.
-     *
-     * @param {object} watch        - candidate watch
-     * @param {object} source         - the hold source (with fire_mode='hold' + hold fields)
-     * @param {string} attribute_cid  - the attribute that changed (depth 6)
-     * @param {*}      old_value
-     * @param {*}      new_value
+     * The enabled watches with a band source on this reading — itself, or a
+     * group it is a member of — in this Range, each with all its sources.
      */
-    async _handleHoldSource(watch, source, attribute_cid, old_value, new_value) {
-        // The member that fired — the specific cluster for both cluster and group
-        // sources. Doubles as the per-member countdown key and the '@watch' target.
-        const member_cluster_cid = parseId(attribute_cid).cluster_cid;
-
-        if (this._isRisingEdge(source, old_value, new_value)) {
-            // Don't start the countdown unless the watch's modifiers (mode/time/day/
-            // other-device state) are met right now — otherwise an "On stay" source
-            // counts down even when its conditions are false. The fire-time check in
-            // executeHeldSource stays as a safety net for conditions that change
-            // during the hold.
-            if (!await this._modifiersPass(watch, 'Hold source on',
-                                           'rising edge ignored')) return;
-
-            const duration = source.hold_duration_seconds ?? 0;
-            this.app.Timer.startHold(
-                watch.watch_cid,
-                source.source_cid,
-                member_cluster_cid,
-                duration,
-                () => this.executeHeldSource(watch, source, member_cluster_cid, 0)
-            );
-            log(this.app, 'DEBUG', 'Watch',
-                `Hold source on "${watch.name}" started countdown for ${member_cluster_cid}`);
-            return;
+    async _findBandWatches(value_cid, range_cid) {
+        const targets = [value_cid];
+        const { cluster_cid, attribute_id } = parseId(value_cid);
+        if (cluster_cid && attribute_id != null) {
+            for (const g of this.app.Group.getGroupsContaining(cluster_cid)) {
+                targets.push(withAttrSuffix(g.cluster_group_cid, attribute_id));
+            }
         }
+        const placeholders = targets.map(() => '?').join(', ');
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT watch_cid FROM watch_source
+              WHERE target_type = 'band' AND enabled = 1 AND range_cid = ?
+                AND target_cid IN (${placeholders})`,
+            [range_cid, ...targets]);
+        return this._loadWatchSources(rows.map(r => r.watch_cid));
+    }
 
-        if (this._isFallingEdge(source, old_value, new_value)) {
-            this.app.Timer.cancelHold(watch.watch_cid, source.source_cid, member_cluster_cid);
+    /**
+     * A reading moved between bands (Range._commit). `event_id` is the band row
+     * when this move may fire watches, else null — then only reminders the new
+     * band no longer answers are stopped.
+     *
+     * @returns {Promise<boolean>} whether any watch fired
+     */
+    async onBandChange(value_cid, { Range_, Old_, New_, event_id }) {
+        this.app.Timer?.pruneReminders(value_cid);
+        if (!event_id || !Range_ || !Old_ || !New_) return false;
+
+        const candidates = await this._findBandWatches(value_cid, Range_.range_cid);
+        const was = { range_cid: Range_.range_cid, band_id: Old_.band_id, level: Old_.level };
+        const now = { range_cid: Range_.range_cid, band_id: New_.band_id, level: New_.level };
+
+        let fired = false;
+        for (const { watch, sources } of candidates) {
+            try {
+                const deviceSources = sources.filter(s => s.fire_mode === 'change');
+                const changed = deviceSources.filter(s =>
+                    s.target_type === 'band' && this._bandReadings(s).includes(value_cid));
+                const rising  = changed.filter(s => !bandAnswers(s, was, Range_) && bandAnswers(s, now, Range_));
+                const firing  = this._pickFiring(watch, deviceSources, changed, rising);
+                if (firing.length === 0) continue;
+                if (!await this._modifiersPass(watch, 'Watch', 'skipping')) continue;
+
+                for (const source of firing) {
+                    // ★★ ARMED BEFORE THE ROUTINES RUN, NOT AFTER: the fire
+                    // waits for them, and a routine that never finished would
+                    // end the reminders for good ("garage still open" went quiet
+                    // with the garage still open).
+                    this._armReminder(watch, source, value_cid, 0, Old_.name);
+                    await this._fireBandSource(watch, source, value_cid,
+                        { parent_event_id: event_id, band_previous: Old_.name });
+                }
+                fired = true;
+            } catch (err) {
+                log(this.app, 'ERROR', 'Watch', `Band watch "${watch.name}" failed: ${err?.message ?? err}`);
+            }
+        }
+        return fired;
+    }
+
+    /**
+     * Write the audit row and run a band source's Run, with the band's own
+     * tokens on the context: {band}, {band_previous}, {value}, {duration}.
+     *
+     * @param {object} opts
+     * @param {string} [opts.parent_event_id]  the band row behind a first fire
+     * @param {string} [opts.band_previous]    the band it came from
+     * @param {number} [opts.reminder]         which reminder this is (1, 2, …)
+     */
+    async _fireBandSource(watch, source, value_cid, { parent_event_id = null, band_previous = null, reminder = 0 } = {}) {
+        const Band_  = this.app.Range?.bandNow(value_cid) ?? null;
+        const Range_ = this.app.Range?.rangeOf(source.range_cid) ?? null;
+        const since  = this.app.Range?.bandSince(value_cid) ?? null;
+        const duration_seconds = since != null ? Math.max(0, Math.round((Date.now() - since) / 1000)) : null;
+
+        const watch_event_id = this._recordWatchFire(watch, {
+            parent_event_id,
+            source:     'system',
+            target_cid: value_cid,
+            new_value:  Band_?.name ?? null,
+            metadata:   { range_cid: source.range_cid, band_id: Band_?.band_id ?? null,
+                          ...(reminder ? { reminder } : {}) },
+        });
+
+        const context = {
+            ...await this._buildContext(watch, value_cid, Band_?.name ?? null, 0, null, this._sourceGroupCid(source)),
+            parent_event_id: watch_event_id,
+            band:            Band_?.name ?? null,
+            band_previous,
+            value:           this._readingText(value_cid, Range_),
+            duration_seconds,
+            duration:        duration_seconds != null ? formatDurationHMS(duration_seconds) : null,
+        };
+
+        await this._fireActions(watch, source.source_cid, context, count =>
+            `Watch "${watch.name}" fired ${count} action(s) on ${Band_?.name ?? 'a band'}` +
+            `${reminder ? ` (reminder ${reminder})` : ''} for ${value_cid}`);
+    }
+
+    /**
+     * The reading as a person reads it, for {value}: the state on a time Range
+     * ("Open"), otherwise the number with its unit — in the SYSTEM's units,
+     * like every reading the server writes.
+     */
+    _readingText(value_cid, Range_) {
+        if (isTimeRange(Range_)) return this.app.DeviceService?.readState(value_cid) ?? null;
+        if (parseId(value_cid).type_id === ENTITY.CALC) {
+            const value = this.app.Calc?.valueOf(value_cid);
+            // Every calculated reading is a temperature or a temperature
+            // difference (shared/Calc.js), in °C like a stored attribute.
+            return value == null ? null : `${Number(value).toFixed(1)}°C`;
+        }
+        const value = this.app.DeviceService?.readNumber(value_cid);
+        return value == null ? null : (this.app.ValueResolver?.displayAt(value_cid, value) ?? String(value));
+    }
+
+    /**
+     * Arm the next reminder: the source reminds, the cap is not reached, and
+     * the reading's band still answers it. max_repeats is the TOTAL fires
+     * allowed while it stays (counting the first); null = unlimited.
+     *
+     * @param {number} fire_count  the fire this follows — 0 for the first
+     */
+    _armReminder(watch, source, value_cid, fire_count, band_previous) {
+        const minutes = Number(source.recurring_interval_minutes) || 0;
+        if (minutes <= 0) return;
+        const next = fire_count + 1;
+        if (source.max_repeats != null && next >= source.max_repeats) return;
+        if (!this._bandAnswersNow(source, value_cid)) return;
+        this.app.Timer?.startReminder(watch.watch_cid, source.source_cid, value_cid, minutes * 60,
+            () => this._remind(watch, source, value_cid, next, band_previous),
+            () => this._bandAnswersNow(source, value_cid));
+    }
+
+    /** A reminder came due: arm the next first, then run — modifiers at fire time. */
+    async _remind(watch, source, value_cid, fire_count, band_previous) {
+        this._armReminder(watch, source, value_cid, fire_count, band_previous);
+        // A blocked cycle has already re-armed above — the reading is still in
+        // the band just because this occurrence did not run.
+        if (!await this._modifiersPass(watch, 'Reminder on', 'skipping routines this cycle')) return;
+        await this._fireBandSource(watch, source, value_cid, { band_previous, reminder: fire_count });
+    }
+
+    /**
+     * The reading was put in its band again after a restart or a return from
+     * offline: every source that reminds, and whose band it is still in, gets
+     * its next reminder — without firing now. One already armed (a late
+     * crossing that fired) is left alone.
+     */
+    async resumeReminders(value_cid) {
+        const Band_ = this.app.Range?.bandNow(value_cid);
+        if (!Band_) return;
+        const candidates = await this._findBandWatches(value_cid, Band_.range_cid);
+        for (const { watch, sources } of candidates) {
+            for (const source of sources) {
+                if (source.target_type !== 'band' || !source.recurring_interval_minutes) continue;
+                if (!this._bandReadings(source).includes(value_cid)) continue;
+                if (this.app.Timer?.hasReminder(watch.watch_cid, source.source_cid, value_cid)) continue;
+                this._armReminder(watch, source, value_cid, 0, null);
+            }
         }
     }
 
     /**
-     * Fire a hold source once its countdown has elapsed (the Timer onFire callback).
-     * Re-arms first if the source is recurring, the condition still holds, and
-     * the repeat cap is not yet reached; then evaluates modifiers at fire time
-     * and runs the source's run-list.
+     * Which watches have a band source that names no band the Ranges hold —
+     * none chosen (a hold or numeric source converted by migration 3046), its
+     * Range deleted, or its band taken out of the Range. Such a When can never
+     * fire, and the watch says so (shared/Broken.js `needs_band`).
      *
-     * @param {object} watch             - candidate watch
-     * @param {object} source              - the hold source (with hold fields)
-     * @param {string} member_cluster_cid  - the member that held the condition
-     * @param {number} fire_count          - alerts already fired this episode
+     * @returns {Promise<Set<string>>}
      */
-    async executeHeldSource(watch, source, member_cluster_cid, fire_count) {
-        const attribute_id         = this._holdAttributeId(source);
-        const member_attribute_cid = `${member_cluster_cid}.${attribute_id}`;
-
-        // ★★ RE-ARMED BEFORE THE ROUTINES RUN, NOT AFTER. The fire below waits
-        // for them, so a routine that never finished ended the reminders for
-        // good — "garage still open" went quiet with the garage still open. A
-        // routine that clears the condition itself still ends the episode: its
-        // falling edge cancels the re-armed hold like any other.
-        this._rearmHeldSource(watch, source, member_cluster_cid, fire_count);
-
-        // Modifiers gate whether routines run this cycle (evaluated at fire
-        // time). A blocked cycle has already re-armed above — the episode is
-        // not over just because this occurrence did not run.
-        if (await this._modifiersPass(watch, 'Hold source on', 'skipping routines this cycle')) {
-            const source_group_cid = this._sourceGroupCid(source);
-
-            const watch_event_id = this._recordWatchFire(watch, {
-                source:      'system',
-                target_cid:  member_attribute_cid,
-                new_value:   String(source.internal_value),
-                metadata:    { hold_duration_seconds: source.hold_duration_seconds },
-            });
-
-            const duration_seconds = source.hold_duration_seconds ?? 0;
-            const context = {
-                ...await this._buildContext(watch, member_attribute_cid, source.internal_value, 0, null, source_group_cid),
-                parent_event_id:  watch_event_id,
-                // Hold-specific context for alert templates
-                // ("{source_device_name} has been open for {duration}").
-                duration_seconds,
-                duration:         formatDurationHMS(duration_seconds),
-            };
-
-            await this._fireActions(watch, source.source_cid, context, count =>
-                `Hold source on "${watch.name}" fired ${count} action(s) for ${member_cluster_cid}`);
-        }
+    async watchesNeedingBand() {
+        const rows = await this.app.Database.all(
+            `SELECT watch_cid, range_cid, internal_value FROM watch_source
+              WHERE target_type = 'band' AND enabled = 1`);
+        return new Set(rows.filter(row => !this.bandOfSource(row)).map(row => row.watch_cid));
     }
 
     /**
-     * Arm the next reminder of a recurring hold source: recurring interval set,
-     * condition still holds, cap not reached. max_repeats is the TOTAL fires
-     * allowed per episode (counting this one); null = unlimited.
+     * The band a band source names — { range_cid, range_name, band_id, name,
+     * level, timed_value } — or null when the Ranges hold no such band.
+     * `timed_value` is the state a time Range times ("Open"), else null.
      */
-    _rearmHeldSource(watch, source, member_cluster_cid, fire_count) {
-        const next_count   = fire_count + 1;
-        const cap_reached  = source.max_repeats != null && next_count >= source.max_repeats;
-
-        if (source.recurring_interval_minutes
-            && this._holdConditionHolds(source, member_cluster_cid)
-            && !cap_reached) {
-            const interval_seconds = source.recurring_interval_minutes * 60;
-            this.app.Timer.startHold(
-                watch.watch_cid,
-                source.source_cid,
-                member_cluster_cid,
-                interval_seconds,
-                () => this.executeHeldSource(watch, source, member_cluster_cid, next_count)
-            );
-            log(this.app, 'INFO', 'Watch',
-                `Hold source on "${watch.name}" re-armed for ${member_cluster_cid} — next fire in ${source.recurring_interval_minutes} min`);
-        }
+    bandOfSource(source) {
+        const Range_ = this.app.Range?.rangeOf(source.range_cid);
+        const Band_  = Range_ ? bandById(Range_, Number(source.internal_value)) : null;
+        return Band_ ? { range_cid: Range_.range_cid, range_name: Range_.name, band_id: Band_.band_id,
+                         name: Band_.name, level: Band_.level, timed_value: Range_.timed_value ?? null } : null;
     }
 
     /**
-     * Extract the numeric/string attribute_id segment from a hold source.
-     * Cluster source: last segment of the attribute_cid.
-     * Group source ("group_cid:attribute_id"): the part after the colon.
+     * The watches that fire on a band of this Range — what deleting it, or
+     * taking a band out of it, leaves needing a band. With `band_ids`, only
+     * those using one of them.
      *
-     * @param {object} source - watch_source row
-     * @returns {string}
+     * @returns {Promise<Array<{watch_cid: string, name: string}>>}
      */
-    _holdAttributeId(source) {
-        if (source.target_type === 'group') {
-            return attrSuffixOf(source.target_cid) ?? '';
+    async watchesOnRange(range_cid, band_ids = null) {
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT w.watch_cid, w.name, s.internal_value
+               FROM watch w JOIN watch_source s ON s.watch_cid = w.watch_cid
+              WHERE s.target_type = 'band' AND s.range_cid = ?
+              ORDER BY w.name`, [range_cid]);
+        const seen = new Map();
+        for (const row of rows) {
+            if (band_ids && !band_ids.includes(Number(row.internal_value))) continue;
+            seen.set(row.watch_cid, { watch_cid: row.watch_cid, name: row.name });
         }
-        // Cluster hold sources store the attribute_cid (depth 6) as target_cid.
-        return String(parseId(source.target_cid).attribute_id);
-    }
-
-    /**
-     * Whether a hold source's condition currently holds for a given member,
-     * read from live in-memory state. Used before re-arming a recurring hold so
-     * a falling edge that landed while routines were awaited is honoured instead
-     * of clobbered by an unconditional re-arm.
-     *
-     * @param {object} source             - watch_source row
-     * @param {string} member_cluster_cid - cluster owning the condition attribute
-     * @returns {boolean}
-     */
-    _holdConditionHolds(source, member_cluster_cid) {
-        const attribute_id = Number(this._holdAttributeId(source));
-        const current = this.app.DeviceService.getCluster(member_cluster_cid)?.getAttribute(attribute_id) ?? null;
-        return this._checkCondition(source, current);
+        return [...seen.values()];
     }
 
     // ========================================================================
@@ -696,7 +790,7 @@ export class Watch {
     // occurrence computation and arming (per Do source); it calls this on each
     // fire. Modifiers are evaluated at fire time, so the mode / Allow-schedule
     // modifiers gate which occurrences actually run — one code path with
-    // change/hold sources. A Do source carries its own run-list (the Do-grid
+    // device sources. A Do source carries its own run-list (the Do-grid
     // per-row Run), like every source.
 
     /**
@@ -761,8 +855,8 @@ export class Watch {
     //   is the edge — so there is nothing to compare against and no first-report
     //   suppression to apply.
     //
-    //   No fire_mode. `hold` asks "has this stayed true for N seconds", which an
-    //   instant cannot answer; `recurring` and `schedule_do` are clock-driven.
+    //   No fire_mode. `schedule_do` is clock-driven, and "how long has it
+    //   stayed" is a band of a time Range, which an instant cannot have.
     //   The column is therefore not consulted on this path — the mode is derived
     //   from target_type rather than adding a value that only means "not the
     //   others".
@@ -1221,7 +1315,7 @@ export class Watch {
              FROM watch_source ts
              WHERE ts.watch_cid = watch.watch_cid
                AND ts.target_cid LIKE ?
-               AND ts.target_type = 'cluster'`,
+               AND ts.target_type IN ('cluster', 'band')`,
             [`${node_cid}.%`]
         );
 
@@ -1239,7 +1333,7 @@ export class Watch {
                      ON cgm.cluster_group_cid = ts.target_cid
                      OR ts.target_cid LIKE cgm.cluster_group_cid || ':%'
              WHERE ts.watch_cid = watch.watch_cid
-               AND ts.target_type = 'group'
+               AND ts.target_type IN ('group', 'band')
                AND cgm.cluster_cid LIKE ?`,
             [`${node_cid}.%`]
         );
@@ -1263,9 +1357,9 @@ export class Watch {
     // THE FIRE TAIL — one gate, one audit row, one dispatch
     // ========================================================================
     // Every way a watch can fire ends the same three steps: ask the modifiers,
-    // write the `watch` audit row, run the run-list. There are four ways in —
-    // an attribute change, a hold elapsing, a Do schedule, a cluster event —
-    // and each one had its own copy of all three.
+    // write the `watch` audit row, run the run-list. There are five ways in —
+    // an attribute change, a band change, a reminder, a Do schedule, a cluster
+    // event — and each one had its own copy of all three.
     //
     // ★★ THE GATE IS THE REASON THIS IS FACTORED OUT. A modifier is only as
     // wide as the dispatch path it sits on: a gate added to three of four
@@ -1273,8 +1367,8 @@ export class Watch {
     // about the quarter it missed. Mode and Allow already ride here, and the
     // next one does too, because there is one place to add it.
     //
-    // ⚠ NOT FUSED INTO A SINGLE CALL, deliberately. executeHeldSource re-arms
-    // its countdown whether or not the modifiers passed, and the attribute path
+    // ⚠ NOT FUSED INTO A SINGLE CALL, deliberately. A reminder re-arms its
+    // countdown whether or not the modifiers passed, and the attribute path
     // can detach its actions; a single _fire() would have to grow a flag for
     // each. Three small steps compose; one big one only accumulates parameters.
 
@@ -1282,7 +1376,7 @@ export class Watch {
      * The modifier gate. False means this occurrence does not run.
      *
      * @param {object} watch
-     * @param {string} subject  what is being gated ('Watch', 'Hold source on')
+     * @param {string} subject  what is being gated ('Watch', 'Reminder on')
      * @param {string} skipped  what not running is called, for the log line
      */
     async _modifiersPass(watch, subject, skipped) {

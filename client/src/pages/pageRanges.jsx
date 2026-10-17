@@ -37,8 +37,12 @@ export default function RangesPage({ open, onClose, send, showToast, devices = [
         onError:  showToast,
         onDeleted: range => onRangesChange?.(prev => prev.filter(r => r.range_cid !== range.range_cid)),
         renderImpacts: impacts => (
-            <ImpactList heading={t('range.delete_worn_by')}
-                        items={impacts.readings} keyOf={r => r.value_cid} />
+            <>
+                <ImpactList heading={t('range.delete_worn_by')}
+                            items={impacts.readings} keyOf={r => r.value_cid} />
+                <ImpactList heading={t('range.delete_watches')}
+                            items={impacts.watches} keyOf={w => w.watch_cid} />
+            </>
         ),
     });
 
