@@ -1523,6 +1523,7 @@ export default function App() {
                             ep_filter:  svc.endpoint_cid,
                             device_cid: null,
                         })}
+                        onOpenGroup={g => openDeviceOrService(null, null, g.cluster_group_cid)}
                         onOpenGroupBehaviors={openGroupBehaviors}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}

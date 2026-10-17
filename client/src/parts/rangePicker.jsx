@@ -23,9 +23,14 @@
 // the Range timing Open alone — the list holds only Ranges that time Open,
 // "None" takes off only that one, and "＋ New range…" starts the editor on it.
 //
+// ★ A RANGE A GROUP PUTS ON IT HAS NO "None" HERE. A member can wear its own
+// Range over the group's, but not none: there is nothing of its own to take
+// off, so "None" would send, change nothing and come back unchanged. The row
+// says where the Range is set instead, and opens the group (`onOpenGroup`).
+//
 // `onDone(reason)` hears the sheet close: 'new' when "＋ New range…" opened the
-// editor (anything that opened this picker should get out of its way), null
-// otherwise. The Readings sheet steps aside while this one is open and comes
+// editor and 'group' when the group was opened (anything that opened this
+// picker should get out of its way), null otherwise. The Readings sheet steps aside while this one is open and comes
 // back on it (readingsSheet.jsx).
 // ============================================================================
 
@@ -36,12 +41,15 @@ import BottomSheet, { newItemOption } from './bottomSheet.jsx';
 import { readingCid, readingLabel, readingDescriptor, canWearRange, rangeTiming } from '../utils/attributes.js';
 import { useT }    from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
+import { useLabel } from '../context/LabelContext.jsx';
 
 const NONE = '__none__';
 const NEW  = '__new__';
+const GROUP = '__group__';
 
-export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit, onDone = null }) {
+export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit, onOpenGroup = null, onDone = null }) {
     const { t }    = useT();
+    const { fromCid } = useLabel();
     const { user } = useUser();
     // { reading, timed_value } — the reading whose Range is being chosen, and
     // for a state, which state's.
@@ -55,9 +63,11 @@ export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit, 
         ? ranges.filter(R_ => !attachProblem(R_, readingDescriptor(picking.reading))
             && (timed == null || R_.timed_value === timed))
         : [];
-    const current = !picking ? null
-        : timed != null ? rangeTiming(picking.reading, timed)?.range_cid ?? null
-        : picking.reading.band?.range_cid ?? null;
+    const held = !picking ? null
+        : timed != null ? rangeTiming(picking.reading, timed)
+        : picking.reading.band;
+    const current   = held?.range_cid ?? null;
+    const fromGroup = current ? held.group_cid ?? null : null;
 
     async function attach(reading, range_cid, timed_value) {
         try {
@@ -79,7 +89,9 @@ export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit, 
                 : readingLabel(picking.reading, t)}
             options={[
                 ...newItemOption(NEW, t('noun.range'), canCreate),
-                { value: NONE, label: t('range.none_chosen') },
+                fromGroup
+                    ? { value: GROUP, label: t('range.set_by_group', { name: fromCid(fromGroup).label }), action: true }
+                    : { value: NONE, label: t('range.none_chosen') },
                 ...fitting.map(R_ => ({ value: R_.range_cid, label: R_.name })),
             ]}
             value={current ?? NONE}
@@ -90,6 +102,11 @@ export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit, 
                     onDone?.('new');
                     onOpenRangeEdit?.({ preset: { ...readingDescriptor(reading), timed_value },
                                         attachTo: [readingCid(reading)] });
+                    return;
+                }
+                if (v === GROUP) {
+                    onDone?.('group');
+                    onOpenGroup?.({ cluster_group_cid: fromGroup });
                     return;
                 }
                 attach(reading, v === NONE ? null : v, timed_value);

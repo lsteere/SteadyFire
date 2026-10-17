@@ -1662,6 +1662,7 @@ export default function ServiceDetailPage({
                         open={readingsOpen} onClose={() => setReadingsOpen(false)}
                         svc={liveService} pictureSlot={hasPictureSlot(liveService)}
                         ranges={ranges} send={send} showToast={showToast} onOpenRangeEdit={onOpenRangeEdit}
+                        onOpenGroup={onOpenGroup}
                         calc={device?.is_kit ? null : {
                             host_cid: liveService.endpoint_cid,
                             device:   { ...liveDevice, services: [liveService] },

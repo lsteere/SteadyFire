@@ -186,10 +186,11 @@ export function GroupRangesSheet({ open, onClose, group, ranges, send, showToast
  * @param {Function} props.send
  * @param {Function} props.showToast
  * @param {Function} props.onOpenRangeEdit
+ * @param {Function} [props.onOpenGroup] - opens the group a reading's Range comes from
  * @param {?object}  [props.calc]      - useCalcWalk's options, or null where the
  *                                       host can have no calculated readings
  */
-export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, ranges, send, showToast, onOpenRangeEdit, calc = null }) {
+export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, ranges, send, showToast, onOpenRangeEdit, onOpenGroup, calc = null }) {
     const { t }              = useT();
     const { user, settings } = useUser();
     const [sub,    setSub]   = useState(null);   // 'picture' | 'range' — a sheet of its own is open
@@ -200,8 +201,8 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
 
     const canPlace = canRun(user, COMMANDS.READING_SET_PLACEMENT);
     const Ranges_  = useRangePicker({
-        ranges, send, showToast, onOpenRangeEdit,
-        onDone: reason => { if (reason === 'new') onClose(); setSub(null); },
+        ranges, send, showToast, onOpenRangeEdit, onOpenGroup,
+        onDone: reason => { if (reason) onClose(); setSub(null); },
     });
     const Calc_ = useCalcWalk({
         ...(calc ?? {}), send,

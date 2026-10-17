@@ -703,6 +703,7 @@
   "readings.add_calc": "Atributo calculado…",
   "readings.none": "Este servicio no tiene atributos que mostrar.",
   "group.settings_title": "Ajustes del grupo",
+  "range.set_by_group": "Lo define {name}: cámbialo allí",
   "range.from_group": "de {name}",
   "readings.group_hint": "Un rango aquí lo llevan todos los miembros del grupo, incluidos los que se añadan después. Un miembro con su propio rango para el mismo estado conserva el suyo.",
   "readings.group_none": "Los miembros de este grupo no comparten ningún atributo que un rango pueda calificar.",

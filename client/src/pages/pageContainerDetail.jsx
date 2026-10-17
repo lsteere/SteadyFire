@@ -56,7 +56,7 @@ import { ServiceOptionIcon, DeviceKindIcon } from '../parts/deviceComponents.jsx
 export default function ContainerDetailPage({
     open, active, device_cid, newGroup, newKind, connected, send, devices, locations = [],
     watches = [], routines = [], groups = [], modes = [], navGuardRef,
-    onClose, onOpenService, onOpenGroupBehaviors,
+    onClose, onOpenService, onOpenGroup, onOpenGroupBehaviors,
     favorites, onToggleFavorite,
     ranges = [], onOpenRangeEdit, showToast,
     onAddLocation, newLocationId, onConsumeNewLocation,
@@ -756,6 +756,7 @@ export default function ContainerDetailPage({
                     open={readingsOpen} onClose={() => setReadingsOpen(false)}
                     svc={liveKit.services[0]} pictureSlot={hasPictureSlot(liveKit.services[0])}
                     ranges={ranges} send={send} showToast={showToast} onOpenRangeEdit={onOpenRangeEdit}
+                    onOpenGroup={onOpenGroup}
                     calc={{
                         host_cid: liveKit.device_cid,
                         // The members as a plain device-shaped set: the kit's

@@ -702,6 +702,7 @@
   "readings.add_calc": "Calculated attribute…",
   "readings.none": "This service has no attributes to show.",
   "group.settings_title": "Group Settings",
+  "range.set_by_group": "Set by {name} — change it there",
   "range.from_group": "from {name}",
   "readings.group_hint": "A Range here is worn by every member of the group, including members added later. A member with its own Range for the same state keeps its own.",
   "readings.group_none": "The members of this group share no attribute a Range can grade.",
