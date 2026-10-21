@@ -74,7 +74,7 @@ up". **Groups set defaults** keeps both and is the one chosen here.
 | When offline | No | Node-level: it belongs to the device, not a service |
 | Out of service (`enabled`) | No | A status of one unit, not a preference |
 | Override indicator, held state | No | A specific indicator cid, and runtime state |
-| Brightness curve (`level_curve_cid`) | **Open** (§8) | Curves already have a home on the Schedules page |
+| Brightness curve (`level_curve_cid`) | **Yes** (§8) | Decided 2026-10-20: one rule, no exceptions |
 
 A setting that does not inherit is simply absent from Group Settings. That is
 not an exception to learn: it describes one unit, so a group cannot have it.
@@ -131,7 +131,7 @@ placement, Range — and ends in `DEVICE_LIST_CHANGED`.
 
 ---
 
-## 5. Two groups that disagree — OPEN
+## 5. Two groups that disagree — DECIDED: the member chooses
 
 All Lights says verify, Kitchen Lights says don't. Ranges already hit this
 silently: the first group in `INHERIT` order wins, in no stated order
@@ -176,8 +176,9 @@ Kitchen Lights)".
 
 ---
 
-## 8. Open questions
+## 8. Decided 2026-10-20
 
-1. Two groups that disagree (§5).
-2. Brightness curve: inheritable, or left to the Schedules page?
-3. Service image: include (no exceptions) or leave out (weak case)?
+1. Two groups that disagree (§5): **the member must choose**, flagged in
+   Current Issues.
+2. Brightness curve: **inherits**.
+3. Service image: **inherits** (no exceptions).

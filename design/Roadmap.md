@@ -1,0 +1,300 @@
+# Roadmap — finishing what is open
+
+Status: **DRAFT 2026-10-20, for review before any further code.** All
+decisions D1–D7 answered 2026-10-20. Covers every
+project that is started or designed but not finished, in the order they should
+land, with what each one depends on. The detailed spec for each lives in its
+own design doc; this one says how they fit together.
+
+---
+
+## 0. The shape of it
+
+Five threads are tangled together. They meet at three questions, so those
+questions are settled first:
+
+| Question | Settled by | Threads that depend on it |
+|---|---|---|
+| What does a service's picture show? | Step 2 | Kits, Group Settings (image, placement) |
+| How is "how long has it been open" expressed? | Step 3 | Ranges, watches, Group Settings (Ranges), the remote Pi |
+| What is a kit? | Step 4 | Ranges phase 5, Door + Lock, garage commands |
+
+Group Settings touches all three, so it comes after them.
+
+```
+1 Garage opener ──────────────┐
+2 Under the picture ──────────┤
+3 Time in state ──────────────┼─► 5 Release + remote Pi ─► 6 Ranges phase 5 (swing)
+4 Kit types (needs 1) ────────┘                          ─► 7 Group Settings
+                                                          ─► 8 Garage commands
+```
+
+Step 0 runs alongside: your look at what is already built.
+
+---
+
+## Step 0 — Look at Ranges phase 4 (you, in the UI)
+
+Phase 4 (watches fire on bands, numbered levels, "Attribute" wording) is
+committed but you haven't seen it yet. Steps 3 and 7 both rework parts of it,
+so problems found now are cheaper than problems found after.
+
+Small items to sweep up while you look:
+- Event rows in the Attributes list still read "Cluster — Event".
+- **D2 (yes):** hide a device's own rating (CO₂ LevelValue) from the watch
+  picker while its measured value has a Range attached, but never hide one a
+  watch already uses. Migration: `attribute_dict.rates_attribute_id`, set on
+  the 10 concentration clusters' LevelValue. The same fact names it
+  "CO₂ · Device rating" everywhere.
+- **D3 (yes):** `suppress_watch = 1` on the Peak/Average MeasuredValue
+  attributes (and their windows) of the concentration clusters.
+
+---
+
+## Step 1 — YoLink garage opener is a button, not a state
+
+Small and standalone, and a prerequisite for the Garage Door kit's opener
+role (step 4). Everything YoLink-specific stays in YoLink files.
+
+1. `server/data/yolink/types/GarageDoor.json`: stop mapping `state.state` to
+   OnOff; replace the On/Off commands (both toggle) with one `Toggle`.
+2. `YoLink.resolveCommand`: a type whose definition declares `Toggle` itself
+   sends it unchanged, with nothing to confirm. Today Toggle is turned into
+   On or Off from the fake state.
+3. Catalog, type 61006: replace the image rule "hot when Open" with a cold
+   default (a momentary button rests cold). The headline goes away and the
+   state-verification setting has nothing left to verify.
+4. Check: the "Open Garage Door" and "Close Garage Door" routines already
+   send Toggle, so they keep working. Past On/Off history stays as history.
+
+5. **D1 (yes): a Press button** for any service whose only command is
+   Toggle and which has no state, chosen by capability like every other
+   control. Step 8 adds Open/Close on the kit; Press stays on the opener's
+   own page.
+
+---
+
+## Step 2 — Under the picture shows what the picture shows
+
+Spec: `Ranges_Design.md` §5.6 (to be rewritten).
+
+1. **The picture's subject** comes from the type's image rules: the worst
+   level when the rules test the level (air quality), otherwise the
+   headline. One function, in `shared/ImageStates.js`.
+2. **Under the picture** becomes a switch: that subject, on or off. The
+   catalog's `headline_caption` decides the starting value. Choosing any
+   other attribute goes away; those attributes are still chips.
+3. **Level pictures get a neutral fallback.** The plain artwork shows until a
+   Range is in force. "Good" means level 0 graded by a Range, not "nothing
+   attached". Today the air-quality picture says Good when nothing has graded
+   the air.
+4. The worst level is never placed under a picture whose subject is the
+   headline (a door). It stays available as a chip.
+5. Data: nothing was ever stored as "picture"; the existing chip and hidden
+   choices stay valid. No migration beyond the image-rule change in item 3.
+
+This step does not depend on kits. A kit is a type after step 4, so it gets
+the same rule for free.
+
+---
+
+## Step 3 — Time in state: from time Ranges to an ordinary attribute
+
+New design doc to write: `Time_In_State_Design.md`. It replaces
+`Ranges_Design.md` §6.3.
+
+**Why:** a time Range doesn't fit the engine. A door is in no band most of
+the time, the first band is only there to start counting, half the Range
+editor doesn't apply, it needs one Range per state per attribute, and every
+different time limit needs a separate named Range.
+
+**Direction (D4, decided: option A):** every service whose headline is timeable
+(`attribute_dict.is_timeable`, migration 3047, committed today)
+**automatically** gets one duration attribute per state: "Open for",
+"Closed for", "Locked for". Each is a plain number of seconds, empty while
+the service is in another state. Ranges on it are ordinary measured Ranges,
+with durations as the unit.
+
+What this gives, and why it fits the other threads:
+- **One kind of Range.** `RANGE_KIND.TIME`, `timed_value`, the per-state
+  slots, `_inForce` and `time_ranges` all go away. The next-edge countdown
+  moves to the duration attribute, the one value that changes without being
+  reported.
+- **Groups work unchanged.** Every member of All Door Sensors has "Open
+  for", so a group Range is an ordinary shared-attribute Range. This is why
+  the duration must be automatic and catalog-driven, not a user-created
+  calculated attribute: Group Settings never passes calculated attributes on.
+- **Watches** are band Whens on "Open for", the same as on any measured
+  value. Reminders are unchanged. The remote Pi's "Left Open" watch is
+  pointed once, at "All Door Sensors · Open for · Left open". Node 4's hour
+  becomes its own Range, which wins over the group's.
+- **The chip** reads "Open for · 23m", shaded by its band. The door picture
+  still shows Open or Closed (step 2).
+- **After a restart** the duration is timed from the last logged change, as
+  today; `is_timeable` already requires `log_changes`.
+- **Migration:** time Ranges become measured Ranges on the matching duration
+  attribute. None exist on the dev box, and the remote Pi has never run
+  phase 3, so this is schema cleanup only.
+
+Alternative B: hold comes back to the watch, and Ranges stay values only.
+Simpler, but it loses group inheritance, the shading and the counter chip.
+
+---
+
+## Step 4 — Kit types
+
+New design doc to write: `Kit_Types_Design.md`. It replaces the open parts of
+the device-systems notes and the kit sections of `Ranges_Design.md` §5.5.
+
+**The rule (your decision):** every kit has a type that we define. You pick
+the type, then fill its roles with services. Its picture, headline, chips
+and controls come from the type, exactly as they do for any device. There
+are no untyped kits.
+
+4a. **Schema.** A kit type is a row in `endpoint_type_dict` under the
+    pseudo-protocol `Kit`, the way "Local" holds the Annunciator. Artwork,
+    image rules, `headline_caption`, rank, the catalog editor and the
+    custom-control registry all work unchanged. New tables:
+    - `kit_type_role`: role, eligible clusters, minimum, maximum, sort
+    - `kit.endpoint_type_id`
+    - `kit_member.role`
+
+    "Looks like" is retired; migration drops `look_like_*`.
+
+4b. **The three types.**
+
+    | Type | Roles | Picture |
+    |---|---|---|
+    | Air Quality Sensor | measurement: temperature, humidity, pressure and the 10 concentration clusters, 2 or more, **each at most once** | Yours to configure |
+    | Garage Door | door: contact (69) ×1; opener: a Toggle-able service ×1 | Door artwork, rules on the door role |
+    | Door + Lock | door: contact (69) ×1; lock: DoorLock (257) ×1 | **You configure it** in the Device Catalog, using your own three pictures |
+
+4c. **Headline.** The type's primary cluster, resolved to the member filling
+    that role. For a pool role (Air Quality Sensor), it is the first member present in
+    the role's sort order (temperature, then humidity, and so on).
+
+    Image rules name cluster numbers. Every type's roles use different
+    clusters (Air Quality Sensor allows each measurement once), so the cluster always
+    identifies the member and no role column is needed. That is also why
+    Air Quality Sensor takes each measurement once: dew point is computed from "the"
+    temperature and "the" humidity, and with two temperatures there would be
+    no saying which.
+
+    **You configure every kit type's pictures and image rules** (2026-10-20).
+    The migration creates each type with its roles only, and no artwork or
+    rules are seeded.
+
+4d. **Kit editor.** Pick a type, see its slots, fill each from the service
+    picker filtered to the role. A kit missing a required member (removed,
+    re-paired away) shows "incomplete" in `Broken.js` / Current Issues.
+    One kit per service stays.
+
+4e. **Calculated attributes created by the type.** Air Quality Sensor creates dew point
+    and dew point gap once a temperature and a humidity are both present,
+    and removes them when either leaves. This also closes two Ranges gaps:
+    kit-hosted calculated attributes are not offered in the watch picker,
+    and a Behaviors page does not list watches on calculated attributes.
+
+4f. **Existing kits.** Dev: Air Quality → Air Quality Sensor (its two dew readings
+    carry over), Garage Door → Garage Door. The remote Pi's kits are read
+    (read-only) before the migration is written, so every kit there has a
+    target.
+
+4g. **Catalog editor (Developer Mode):** kit types and their roles can be
+    edited like other types; changes are captured into migrations as usual.
+    This is what lets you configure Door + Lock, and it needs two changes
+    the editor cannot do today:
+    - **Image rules on any role's cluster.** Today a rule may only test the
+      type's primary cluster, and Door + Lock's "locked" tests the lock, not
+      the door.
+    - **Values from the shared vocabulary** (Open, Closed, Locked…). A kit
+      type belongs to no protocol, so its values cannot come from one
+      protocol's catalog rows.
+
+---
+
+## Step 5 — Release, then the remote Pi
+
+The next release ships steps 1–4 together with the 27 commits since
+`v0.5.5-alpha`. **D7 (yes):** release after step 4, not before. If it goes
+out before step 3, the remote's "Left Open" watch arrives with no band
+chosen and has to be pointed twice. If it goes out before step 4, the
+remote's kits are converted twice.
+
+On the remote Pi, after the update:
+1. Point the "Left Open" watch at its band once. Confirm whether node 4's
+   hour is intended.
+2. Build a Door + Lock kit from the real lock and test the three pictures.
+3. Bootable backup step 6: the boot drill (`Backup_Design.md`), including
+   the Thread device check.
+
+---
+
+## Step 6 — Ranges phase 5
+
+Spec: `Ranges_Design.md`.
+- **Swing:** change over a window, from telemetry.
+- **D5: condensation margin DROPPED** (2026-10-20, your decision). A probe on
+  a long pipe reads one point of a surface whose temperature varies along its
+  length, so the margin would be confidently wrong. The dew point gap on the
+  air stays the measure.
+- 2d (unit conversion, starter Ranges, level-only sensors) stays deferred.
+
+---
+
+## Step 7 — Group Settings
+
+Spec: `Group_Settings_Design.md`. Phases unchanged, but with two ordering
+constraints:
+1. State verification: the rule end to end. Independent; it could move
+   earlier if you want it sooner.
+2. User Override duration and service image.
+3. Attribute placement: needs step 2's settled placement rules.
+4. Ranges onto the shared semantics: needs step 3, because time Ranges' slots
+   are gone by then. It also takes two Ranges gaps:
+   - "＋ New range…" works for a single service only.
+   - Detaching a group band When copies the group's Range to each member, so
+     a member whose own Range wins never fires.
+5. Two groups that disagree.
+
+**D6 (decided 2026-10-20):** two groups that disagree → the member must
+choose, flagged in Current Issues. The brightness curve and the service
+image both inherit, so the rule has no exceptions.
+
+---
+
+## Step 8 — Garage composed commands
+
+The Garage Door type gains **Open** and **Close**, each guarded by the door
+role's state and pressing the opener's Toggle. Reuse the interlock's
+condition vocabulary (`matchesCondition`). This replaces your two garage
+routines and puts the button back on the card (see D1).
+
+Fan-in (several sensors feeding one thermostat input) stays out until a need
+shows.
+
+---
+
+## Not in this plan
+
+Parked or undecided; each has its own note:
+- Error surface rework: proposal, undecided.
+- Prove-then-unlock for commands (declared vs reported): deferred by you.
+- Group-source exclusions and Device Data Path: backburner.
+- Ranges 2d.
+- Commission via device broadcast, routine/watch conflict detection, and
+  Zigbee/Z-Wave.
+
+---
+
+## Decisions needed
+
+| # | Question | Needed before | Recommendation |
+|---|---|---|---|
+| D1 | Opener card with no button until step 8, or a Press button now? | Step 1 | **Yes: Press button now** |
+| D2 | Hide a device's own rating from watches while its value has a Range attached? | Step 0 | **Yes** |
+| D3 | Suppress watches on Peak/Average concentration values? | Step 0 | **Yes** |
+| D4 | Time in state: automatic duration attributes (A) or hold on the watch (B)? | Step 3 | **A** |
+| D5 | Condensation margin | Step 6 | **Dropped** |
+| D6 | Group Settings' three open questions | Step 7 | **The member chooses; the curve and the image inherit** |
+| D7 | Release after step 4? | Step 5 | **Yes** |
