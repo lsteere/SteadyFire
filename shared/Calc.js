@@ -59,12 +59,16 @@ export function dewGap(temperature_c, humidity_pct) {
  */
 export const CALC_KINDS = Object.freeze({
     dew_point: {
+        // The name a kit type gives the one it makes (Kit.syncTypeCalcs) —
+        // English, like every stored name; renamed freely after.
+        name:         'Dew point',
         type:         'temperature',
         roles:        [{ role: 'temperature', attr_type: 'temperature' },
                        { role: 'humidity',    attr_type: 'humidity' }],
         compute:      ({ temperature, humidity }) => dewPoint(temperature, humidity),
     },
     dew_gap: {
+        name:         'Dew point gap',
         type:         'temperature_delta',
         roles:        [{ role: 'temperature', attr_type: 'temperature' },
                        { role: 'humidity',    attr_type: 'humidity' }],

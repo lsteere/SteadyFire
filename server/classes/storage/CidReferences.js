@@ -1159,6 +1159,8 @@ async function _refreshMemory(App, summary) {
         if (summary.has('kit_member') || summary.has('kit')) await App.Kit?.loadKits();
         if (summary.has('calc_reading') || summary.has('calc_input')) await App.Calc?.reload();
         if (summary.has('range_attach') || summary.has('range_band'))  await App.Range?.reload();
+        // A kit that lost a member keeps only the calculated attributes it can still make.
+        if (summary.has('kit_member') || summary.has('kit')) await App.Kit?.syncAllTypeCalcs();
         if (summary.has('reading_placement')) await App.Placement?.reload();
 
         if (DEVICE_FACING.some(table => summary.has(table))) {

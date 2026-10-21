@@ -31,6 +31,7 @@ import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
 import { offeredToWatches } from '../storage/Dictionaries.js';
 import { inheritResponse, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
+import { KIT_PROTOCOL, headlineCluster, kitProblem } from '../../../shared/KitTypes.js';
 
 /**
  * THE COLUMNS A SERVICE POJO IS BUILT FROM.
@@ -1020,6 +1021,7 @@ export class Device {
                 has_commands:       false,
                 on_off_cluster_cid: null,
                 press_cluster_cid:  null,
+                headline_cluster_id: null,
                 service_image,
                 // No indexed endpoint, so no type entry to read a default from.
                 // Present anyway: the field's absence and its null must not be
@@ -1079,6 +1081,9 @@ export class Device {
             has_watch_attrs,
             has_commands,
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
+            // The type's headline cluster — what a kit type's roles are filled
+            // by (shared/KitTypes.js), known even while the device is offline.
+            headline_cluster_id:    dict_type_entry?.primary_cluster_id ?? null,
             // An on/off cluster with no state (a garage opener): the service
             // gets a Press button that sends Toggle, not a power switch.
             press_cluster_cid:      this.App.DeviceService.getPressClusterCid(ep.endpoint_cid),
@@ -1591,23 +1596,19 @@ export class Device {
         }
         const first = parts[0] ?? null;
 
-        // The type it looks like: chosen, else the first member's.
-        const look_protocol = Kit_.look_like_protocol ?? first?.dev.protocol ?? null;
-        const look_type_id  = Kit_.look_like_type_id  ?? first?.svc.endpoint_type_id ?? null;
-        const Type_ = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[look_protocol]?.[look_type_id] ?? null;
+        // ★ THE KIT'S TYPE DECIDES (design/Kit_Types_Design.md): its picture,
+        // its image rules and its headline, as any device's type does.
+        const KitType_ = this.App.Kit?.typeOf(Kit_.kit_cid) ?? null;
+        const Type_    = this.App.Dictionaries?.ENDPOINT_TYPE_DICT?.[KIT_PROTOCOL]?.[Kit_.endpoint_type_id] ?? null;
+        const clusters = parts.map(p => p.svc.headline_cluster_id ?? null);
 
-        // ★ THE MEMBER IT LOOKS LIKE GOES FIRST. A type's artwork control reads
-        // its reading by name (a thermometer takes the first MeasuredValue), so
-        // a humidity member listed ahead of the temperature one would put the
-        // humidity in the thermometer. The headline is a flag, not a position,
-        // so the order costs it nothing.
-        //
-        // ★ AND ITS HEADLINE IS THE KIT'S. The headline is what a service is
-        // ABOUT — the reading its type's image rules test, its "last changed" —
-        // so it belongs to the member whose type the kit wears. What is shown
-        // under the picture is a separate, chosen thing (placements).
-        const look_part = parts.find(p => p.dev.protocol === look_protocol
-            && p.svc.endpoint_type_id === look_type_id) ?? first;
+        // ★ THE HEADLINE MEMBER GOES FIRST, AND ITS HEADLINE IS THE KIT'S. The
+        // headline is what a service is ABOUT — the reading the type's image
+        // rules test, its "last changed" — so it is the member the type names
+        // (KitTypes.headlineCluster: the type's own cluster, else the first in
+        // role order). First, because a control reads its reading by name.
+        const head      = headlineCluster(KitType_, clusters.filter(c => c != null));
+        const look_part = parts.find(p => p.svc.headline_cluster_id === head) ?? first;
         const ordered = look_part ? [look_part, ...parts.filter(p => p !== look_part)] : parts;
 
         // ★ A READING TWO MEMBERS SHARE is named by its member (an air
@@ -1638,11 +1639,20 @@ export class Device {
 
         const switchable = parts.filter(p => p.svc.on_off_cluster_cid && !p.svc.press_cluster_cid);
         const pressable  = parts.filter(p => p.svc.press_cluster_cid);
+        // ★ OPERABLE: one member that can only be pressed (an opener) and a
+        // headline that is a TWO-STATE reading (a door) — the kit's toggle is
+        // then kit.operate, the press guarded by and proven on that reading
+        // (Kit.operate is the rule; this answers the same question for the card).
+        const head_attr = look_part?.svc.primary_attrs?.find(a => a.is_primary) ?? null;
+        const operable  = pressable.length === 1 && !!head_attr && look_part !== pressable[0]
+            && new Set(Object.values(this.App.Dictionaries?.adapterValues(
+                parseId(look_part.svc.endpoint_cid).protocol, head_attr.cluster_id, head_attr.attribute_id,
+                look_part.svc.endpoint_type_id) ?? {}).map(R_ => String(R_.internal_value))).size === 2;
 
         const service = {
             endpoint_cid:           Kit_.kit_cid,
             endpoint_id:            null,
-            endpoint_type_id:       look_type_id,
+            endpoint_type_id:       Kit_.endpoint_type_id ?? null,
             endpoint_type_name:     Type_?.name ?? null,
             endpoint_type_category: look_part?.svc.endpoint_type_category ?? null,
             name:                   Kit_.name,
@@ -1658,15 +1668,12 @@ export class Device {
             has_commands:           parts.some(p => p.svc.has_commands),
             on_off_cluster_cid:     switchable.length === 1 ? switchable[0].svc.on_off_cluster_cid : null,
             press_cluster_cid:      pressable.length === 1 ? pressable[0].svc.press_cluster_cid : null,
+            kit_operable:           operable,
             service_image:          null,
             service_image_default:  Type_?.service_image ?? null,
-            image_states:           this.App.Dictionaries?.imageStatesOf(look_protocol, look_type_id) ?? [],
+            image_states:           this.App.Dictionaries?.imageStatesOf(KIT_PROTOCOL, Kit_.endpoint_type_id) ?? [],
             headline_caption:       Type_?.headline_caption ?? 'auto',
             placements:             this.App.Placement?.forHost(Kit_.kit_cid) ?? {},
-            look_like:              look_protocol && look_type_id != null
-                                    ? { protocol: look_protocol, type_id: look_type_id,
-                                        chosen: Kit_.look_like_type_id != null }
-                                    : null,
             // Settings belong to each member's own service page (behind its
             // device page), never to the kit.
             is_overridable:          false,
@@ -1698,6 +1705,9 @@ export class Device {
             // Online while any member answers; the card says how many do not.
             status:               containerStatus(parts.map(p => ({ status: p.dev.status }))),
             offline_members:      parts.filter(p => p.dev.status !== 1).length,
+            // What keeps it from being a whole kit of its type — a member gone
+            // (removed, re-paired away) — or null (Broken.js, Current Issues).
+            kit_problem:          kitProblem(KitType_, clusters.filter(c => c != null)),
             importance:           inheritResponse(parts.map(p => p.dev.importance ?? 'notify')),
             enabled:              1,
             // Who is in it, in order — references only. A member's live state is

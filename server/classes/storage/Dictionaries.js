@@ -12,6 +12,7 @@
 
 import { log } from '../../../shared/Utils.js';
 import { SERVICE_RANK_DEFAULT } from '../../../shared/ImageStates.js';
+import { KIT_PROTOCOL } from '../../../shared/KitTypes.js';
 
 /**
  * May this attribute be offered as a WATCH SOURCE? The one rule, read by every
@@ -80,6 +81,15 @@ export class Dictionaries {
         // Ordered image-state rules per type — read through imageStatesOf().
         await this.loadDictionary('endpoint_type_image_dict',
             ['protocol', 'endpoint_type_id', 'sort']);
+
+        // Kit types: which services fill each role, and the calculated
+        // attributes a type makes — read through kitTypes().
+        await this.loadDictionary('kit_type_role_dict',
+            ['endpoint_type_id', 'role']);
+        await this.loadDictionary('kit_type_role_cluster_dict',
+            ['endpoint_type_id', 'role', 'cluster_id']);
+        await this.loadDictionary('kit_type_calc_dict',
+            ['endpoint_type_id', 'kind']);
 
         await this.loadDictionary('cluster_dict',
             ['protocol', 'cluster_id']);
@@ -166,6 +176,40 @@ export class Dictionaries {
      * @param {number} endpoint_type_id
      * @returns {object[]}
      */
+    /**
+     * Every kit type, as shared/KitTypes.js takes it: the type row's identity
+     * and headline, its roles in order with their eligible clusters in
+     * priority order, and the calculated attributes it makes.
+     *
+     * @returns {object[]}
+     */
+    kitTypes() {
+        return Object.values(this.ENDPOINT_TYPE_DICT?.[KIT_PROTOCOL] ?? {}).map(T_ => {
+            const id = T_.endpoint_type_id;
+            return {
+                endpoint_type_id:   id,
+                name:               T_.name,
+                primary_cluster_id: T_.primary_cluster_id ?? null,
+                roles: Object.values(this.KIT_TYPE_ROLE_DICT?.[id] ?? {})
+                    .sort((a, b) => a.sort - b.sort)
+                    .map(R_ => ({
+                        role:      R_.role,
+                        sort:      R_.sort,
+                        min_count: R_.min_count,
+                        max_count: R_.max_count ?? null,
+                        clusters:  Object.values(this.KIT_TYPE_ROLE_CLUSTER_DICT?.[id]?.[R_.role] ?? {})
+                            .sort((a, b) => a.sort - b.sort).map(C_ => C_.cluster_id),
+                    })),
+                calcs: Object.keys(this.KIT_TYPE_CALC_DICT?.[id] ?? {}),
+            };
+        }).sort((a, b) => a.endpoint_type_id - b.endpoint_type_id);
+    }
+
+    /** One kit type (kitTypes' shape), or null. */
+    kitType(endpoint_type_id) {
+        return this.kitTypes().find(T_ => T_.endpoint_type_id === Number(endpoint_type_id)) ?? null;
+    }
+
     imageStatesOf(protocol, endpoint_type_id) {
         return Object.values(this.ENDPOINT_TYPE_IMAGE_DICT?.[protocol]?.[endpoint_type_id] ?? {})
             .sort((a, b) => a.sort - b.sort)

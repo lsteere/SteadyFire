@@ -149,6 +149,14 @@ Simpler, but it loses group inheritance, the shading and the counter chip.
 
 ## Step 4 — Kit types
 
+✅ **Built 2026-10-20** (migrations 3051, 3052), awaiting commit. Also built in
+this step at the user's direction: the ONE held toggle (step 8 folded in), the
+house hold delay (`config.toggle_hold_ms`), Kit Settings holding the members
+role by role (no Members card on a kit), the kit Developer card, and the
+Attributes sheet's 3-way placement on the picture's subject row. Still open:
+kit calculated attributes in the watch picker / Behaviors page (recommended:
+the kit itself as a watch source — undecided).
+
 New design doc to write: `Kit_Types_Design.md`. It replaces the open parts of
 the device-systems notes and the kit sections of `Ranges_Design.md` §5.5.
 
@@ -269,12 +277,16 @@ image both inherit, so the rule has no exceptions.
 
 ---
 
-## Step 8 — Garage composed commands
+## Step 8 — Garage composed commands — FOLDED INTO STEP 4 (2026-10-20)
 
-The Garage Door type gains **Open** and **Close**, each guarded by the door
-role's state and pressing the opener's Toggle. Reuse the interlock's
-condition vocabulary (`matchesCondition`). This replaces your two garage
-routines and puts the button back on the card (see D1).
+Replaced by ONE toggle (your decision): the same held button a light's on/off
+uses also opens/closes a garage door and locks/unlocks a lock, on cards, device
+pages and kit pages. `utils/attributes.js serviceToggle` is the rule;
+`parts/toggleButton.jsx` draws it. A garage kit's toggle is `kit.operate`
+(migration 3052): the opener pressed, refused while the door's state is
+unknown, proven by the door sensor reaching the other state (60 s). Every
+toggle and every Home tile fires on a HOLD of `config.toggle_hold_ms` (System
+Settings › Advanced, default 600 ms, 0 = tap). No separate Open/Close commands.
 
 Fan-in (several sensors feeding one thermostat input) stays out until a need
 shows.

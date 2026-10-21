@@ -1086,6 +1086,12 @@ export default function App() {
             if ((groups || []).some(g => g.cluster_group_cid === cid)) openDeviceOrService(null, null, cid);
             return;
         }
+        if (type_id === ENTITY.KIT) {
+            // An incomplete kit, from Current Issues: its own page, where its
+            // members are put right.
+            if ((devices || []).some(d => d.is_kit && d.device_cid === cid)) openDeviceOrService(null, null, cid);
+            return;
+        }
         if (type_id === ENTITY.WATCH_SOURCE) {
             // A switched-off Run row hung off ONE time-frame: its owner is the
             // source, not the watch. Resolve back to the record whose editor
@@ -1533,6 +1539,10 @@ export default function App() {
                         onAddLocation={openLocationManager}
                         newLocationId={lastCreatedLocationId}
                         onConsumeNewLocation={() => setLastCreatedLocationId(null)}
+                        onOpenDeviceCatalog={(target) => pushPage({
+                            page: 'device_catalog',
+                            target,
+                        })}
                     />
                 );
 

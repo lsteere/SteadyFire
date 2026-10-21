@@ -390,7 +390,7 @@ class AutoServer {
             this.Group = new Group(this);
             await this.Group.loadGroups();
 
-            // Initialize kit manager and load kits (co-location viewports)
+            // Initialize kit manager and load kits — each of a type (Kit_Types_Design)
             this.Kit = new Kit(this);
             await this.Kit.loadKits();
 
@@ -411,6 +411,9 @@ class AutoServer {
             // put in their bands once the adapters have synced (below).
             this.Range    = new Range(this);
             await this.Range.load();
+            // A kit's calculated attributes come from its type: made or retired
+            // to match its members, once both libraries above are loaded.
+            await this.Kit.syncAllTypeCalcs();
             // Where each reading shows — read by every service the projection builds.
             this.Placement = new Placement(this);
             await this.Placement.load();

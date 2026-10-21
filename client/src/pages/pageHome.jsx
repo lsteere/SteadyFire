@@ -454,12 +454,16 @@ export default function HomePage({
             devices: offlineDevices.map(d => groups.get(d.node_cid)),
             otherRoutines,
             otherWatches,
+            // A kit missing a member its type needs (Kit_Types_Design Q2):
+            // flagged, never dissolved behind the user's back.
+            otherKits: (devices || []).filter(d => d.is_kit && d.kit_problem),
         };
     }, [devices, routines, watches]);
 
     const hasIssues = issueGroups.devices.length > 0
         || issueGroups.otherRoutines.length > 0
-        || issueGroups.otherWatches.length > 0;
+        || issueGroups.otherWatches.length > 0
+        || issueGroups.otherKits.length > 0;
 
     const hasDiscovered = (discovered?.length ?? 0) > 0;
 
@@ -718,15 +722,22 @@ export default function HomePage({
                     {/* Rolls up to the worst thing inside it rather than asserting a
                         level of its own — it used to be hardcoded red no matter
                         what it held. */}
-                    {(issueGroups.otherRoutines.length > 0 || issueGroups.otherWatches.length > 0) && (
+                    {(issueGroups.otherRoutines.length > 0 || issueGroups.otherWatches.length > 0
+                      || issueGroups.otherKits.length > 0) && (
                         <div className="card" data-severity={rollup([
                             ...issueGroups.otherRoutines.map(r => forRecord(r, devices, routines).level),
                             ...issueGroups.otherWatches.map(w => forRecord(w, devices, routines).level),
+                            ...issueGroups.otherKits.map(() => LEVEL.NOTICE),
                         ]) || undefined}>
                             <span className="font-md">{t('home.other_issues')}</span>
                             <div className="drawer-divider" />
                             {issueGroups.otherRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onNavigateToCid} />)}
                             {issueGroups.otherWatches.map(tr => <IssueRow key={tr.watch_cid} kind={t('home.kind_watch')} name={tr.name} cid={tr.watch_cid} onOpen={onNavigateToCid} />)}
+                            {issueGroups.otherKits.map(k => (
+                                <IssueRow key={k.device_cid} kind={t('home.kind_kit')}
+                                          name={`${k.name} — ${t(k.kit_problem.key, { role: k.kit_problem.role ? t(`kit.role_${k.kit_problem.role}`) : '' })}`}
+                                          cid={k.device_cid} onOpen={onNavigateToCid} />
+                            ))}
                         </div>
                     )}
                 </>

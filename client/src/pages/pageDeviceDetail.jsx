@@ -16,7 +16,8 @@ import { useSeverity }                 from '../context/SeverityContext.jsx';
 import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
 import { serviceTimestampLabel } from '../utils/display.js';
 import { commandLabel } from '../utils/args.js';
-import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, supportsOnOffActions, telemetryChartLabel, calcChartAttrs } from '../utils/attributes.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, supportsOnOffActions, telemetryChartLabel, calcChartAttrs, serviceToggle } from '../utils/attributes.js';
+import ToggleButton from '../parts/toggleButton.jsx';
 import { deviceLabel, serviceLabel } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason, disableTarget } from '../utils/helpers.js';
@@ -24,6 +25,8 @@ import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon, ReadingTags
 import Header                          from '../parts/header.jsx';
 import BottomSheet  from '../parts/bottomSheet.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
+import { fetchKitTypes } from '../hooks/useKitTypes.js';
+import { fittingTypes } from '../../../shared/KitTypes.js';
 import EventLogSection                 from '../parts/eventLogSection.jsx';
 import BehaviorsSection                 from '../parts/behaviorsSection.jsx';
 import AccessCodesSection              from '../parts/accessCodesSection.jsx';
@@ -36,7 +39,7 @@ import TelemetryChart, { TelemetrySection, RangeButtons } from '../parts/telemet
 import MeshPath from '../parts/meshPath.jsx';
 import DurationPicker                  from '../parts/durationPicker.jsx';
 import styles                          from './pageDeviceDetail.module.css';
-import { LocationIcon, PowerIcon, TimerIcon, ForwardIcon, KitIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton } from '../utils/Icons.jsx';
+import { LocationIcon, TimerIcon, ForwardIcon, KitIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton } from '../utils/Icons.jsx';
 import CollapseCard                 from '../parts/collapseCard.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import PageHero                     from '../parts/pageHero.jsx';
@@ -629,10 +632,15 @@ export default function ServiceDetailPage({
         } catch { }
     }
 
-    // "Combine them?" from the calc card: a kit named after this device, holding
-    // the services a reading needs, then its page — where the reading is added.
+    // "Combine them?" from the calc walk: a kit named after this device, of the
+    // first TYPE these services make whole (shared/KitTypes.js — temperature +
+    // humidity make an Air Quality Sensor), then its page. Its calculated
+    // attributes come from the type.
     async function combineIntoKit(services) {
-        const { kit } = await send(COMMANDS.KIT_CREATE, { name: stripAutoName(deviceLabel(device)) });
+        const [Type_] = fittingTypes(await fetchKitTypes(send), services.map(s => s.headline_cluster_id));
+        if (!Type_) { showToast?.(t('kit.combine_none')); return; }
+        const { kit } = await send(COMMANDS.KIT_CREATE, { name: stripAutoName(deviceLabel(device)),
+                                                         endpoint_type_id: Type_.endpoint_type_id });
         for (const svc of services) {
             await send(COMMANDS.KIT_ADD_MEMBER, { kit_cid: kit.kit_cid, endpoint_cid: svc.endpoint_cid });
         }
@@ -812,9 +820,8 @@ export default function ServiceDetailPage({
             return { svc, primaryAttr, onOffAttr, levelAttr, stateAttr, modeAttr, color };
         });
 
-    // First OnOff cluster across all services — drives the action-bar power button.
-    const primaryOnOff = serviceRows.find(r => r.onOffAttr)?.onOffAttr ?? null;
-    const isOn         = primaryOnOff?.is_active === true;
+    // The first service with a toggle — drives the action-row button.
+    const toggleSvc = serviceRows.find(r => serviceToggle(r.svc))?.svc ?? null;
 
     // Events are already scoped by the server (per active tab endpoint).
 
@@ -1207,29 +1214,14 @@ export default function ServiceDetailPage({
                                         under the artwork it acts on. Services with an
                                         on/off toggle are excluded by the pick itself —
                                         the power button in the action row is theirs. */}
-                                    {!isGroup && stateAttr && canRun(user, COMMANDS.CLUSTER_TOGGLE) && (
+                                    {/* A two-state one (a lock) is the action row's toggle instead. */}
+                                    {!isGroup && stateAttr && serviceToggle(svc)?.kind !== 'state'
+                                        && canRun(user, COMMANDS.CLUSTER_TOGGLE) && (
                                         <StateCommandControl
                                             stateAttr={stateAttr}
                                             online={online}
                                             send={send}
                                         />
-                                    )}
-
-                                    {/* Press — a cluster that takes commands and
-                                        holds no state (a garage opener). Toggle is
-                                        the only thing it can be sent; there is no
-                                        state to select. */}
-                                    {!isGroup && !onOffAttr && svc.press_cluster_cid && canRun(user, COMMANDS.CLUSTER_TOGGLE) && (
-                                        <button
-                                            className="btn btn-secondary font-sm py-xs px-sm"
-                                            disabled={!online}
-                                            onClick={() => send(COMMANDS.CLUSTER_TOGGLE, {
-                                                cluster_cid: svc.press_cluster_cid,
-                                                command:     'Toggle',
-                                            }).catch(() => {})}
-                                        >
-                                            {t('device.press')}
-                                        </button>
                                     )}
 
                                     {/* Access Codes — directly under the buttons
@@ -1381,14 +1373,10 @@ export default function ServiceDetailPage({
                                 <TimerIcon tone={adhocTimer ? 'accent' : undefined} />
                             </button>
                         )}
-                        {!isGroup && online && primaryOnOff && (
-                            <button
-                                className="btn btn-icon"
-                                title={isOn ? t('device.turn_off') : t('device.turn_on')}
-                                onClick={() => send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: primaryOnOff.cluster_cid, command: 'Toggle' }).catch(() => {})}
-                            >
-                                <PowerIcon tone={isOn ? 'accent-amber' : undefined} />
-                            </button>
+                        {/* The service's one toggle — on/off, lock/unlock, an
+                            opener's press — held to fire (ToggleButton). */}
+                        {!isGroup && toggleSvc && (
+                            <ToggleButton svc={toggleSvc} send={send} online={online} />
                         )}
                     </div>
                 </div>

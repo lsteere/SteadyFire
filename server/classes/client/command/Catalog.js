@@ -5,6 +5,7 @@ import { CommandError, requireParams } from './_shared.js';
 import { COMMANDS, EVENTS, ERRORS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
 import { imageStatesProblem, isDefaultImageRow, isLevelImageRow, IMAGE_SUBJECT, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../../shared/ImageStates.js';
+import { KIT_PROTOCOL } from '../../../../shared/KitTypes.js';
 
 // ============================================================================
 // CATALOG HANDLERS — Device Catalog editor (dev tools)
@@ -263,6 +264,7 @@ export function catalogHandlers(app) {
      * resolver stores.
      */
     function imageValuesOf(Type_) {
+        if (Type_.protocol === KIT_PROTOCOL) return kitImageValuesOf(Type_);
         if (Type_.primary_cluster_id == null) return null;
         const Attrs_ = app.Dictionaries.ATTRIBUTE_DICT?.[Type_.protocol]?.[Type_.primary_cluster_id] ?? {};
         const attrs = [];
@@ -270,9 +272,59 @@ export function catalogHandlers(app) {
             const values = [...new Set(Object.values(app.Dictionaries.adapterValues(
                 Type_.protocol, Type_.primary_cluster_id, attribute_id, Type_.endpoint_type_id))
                 .map(R_ => R_.internal_value))];
-            if (values.length) attrs.push({ attribute_id, values });
+            if (values.length) attrs.push({ cluster_id: Type_.primary_cluster_id, attribute_id, values });
         }
         return { protocol: Type_.protocol, endpoint_type_id: Type_.endpoint_type_id, attrs };
+    }
+
+    /**
+     * A KIT type's rules may test any of its roles' clusters — "locked" tests
+     * the lock on a Door + Lock (design/Kit_Types_Design.md §6). It belongs to
+     * no protocol, so each attribute is every protocol's: named by the first
+     * that has it, its values the union of what each stores — the internal
+     * vocabulary (Open, Locked …) is shared, which is what a rule compares.
+     * Every attribute is listed, a value list or none (typed), since a kit
+     * type has no cluster tree of its own to name them from.
+     *
+     * ★ THE VALUES ARE THOSE OF THE TYPES THAT FILL THE ROLE — every device
+     * type whose headline is this cluster — never the cluster's generic words.
+     * BooleanState is On/Off generically and Open/Closed only on a contact
+     * sensor's type, so the generic list offered a garage door "On".
+     */
+    function kitImageValuesOf(Type_) {
+        const Dict = app.Dictionaries;
+        const attrs = [];
+        for (const cluster_id of ruleClusters(Type_.protocol, Type_.endpoint_type_id)) {
+            const byAttr = new Map();
+            for (const [protocol, Clusters_] of Object.entries(Dict.ATTRIBUTE_DICT ?? {})) {
+                // The types in this protocol a member filling this role can be.
+                const fillers = Object.values(Dict.ENDPOINT_TYPE_DICT?.[protocol] ?? {})
+                    .filter(T_ => T_.primary_cluster_id === cluster_id).map(T_ => T_.endpoint_type_id);
+                for (const [id, Attr_] of Object.entries(Clusters_?.[cluster_id] ?? {})) {
+                    const attribute_id = Number(id);
+                    if (attribute_id >= 65000 || Attr_.is_fixed) continue;
+                    const A_ = byAttr.get(attribute_id) ?? { cluster_id, attribute_id, name: Attr_.name, values: new Set() };
+                    for (const type_id of fillers) {
+                        for (const R_ of Object.values(Dict.adapterValues(protocol, cluster_id, attribute_id, type_id))) {
+                            if (R_.internal_value != null) A_.values.add(R_.internal_value);
+                        }
+                    }
+                    byAttr.set(attribute_id, A_);
+                }
+            }
+            for (const A_ of [...byAttr.values()].sort((a, b) => a.attribute_id - b.attribute_id)) {
+                attrs.push({ ...A_, values: [...A_.values] });
+            }
+        }
+        return { protocol: Type_.protocol, endpoint_type_id: Type_.endpoint_type_id, attrs };
+    }
+
+    /** The clusters a type's image rules may test: a kit type's role clusters, else its primary. */
+    function ruleClusters(protocol, endpoint_type_id, primary = null) {
+        if (protocol === KIT_PROTOCOL) {
+            return (app.Dictionaries.kitType(endpoint_type_id)?.roles ?? []).flatMap(R_ => R_.clusters);
+        }
+        return primary != null ? [primary] : [];
     }
 
     // Snapshot the editable catalog (shared by get and update's return value).
@@ -319,8 +371,10 @@ export function catalogHandlers(app) {
             rows: app.Dictionaries.imageStatesOf(T_.protocol, T_.endpoint_type_id),
         }));
         const image_values = endpoint_types.map(imageValuesOf).filter(Boolean);
+        // Kit types' roles, shown read-only — they change by migration (Q4).
+        const kit_types = app.Dictionaries.kitTypes();
         return { endpoint_types, type_clusters, attributes, commands, events, cluster_names,
-                 cluster_type_counts, image_states, image_values };
+                 cluster_type_counts, image_states, image_values, kit_types };
     }
 
     return {
@@ -382,6 +436,16 @@ export function catalogHandlers(app) {
                 // actually has — a headline on a cluster the device does not
                 // carry would read nothing on every card.
                 const primary_cluster_id = primaryOf(et.protocol, et.endpoint_type_id);
+                // A KIT type's headline is one of its roles' clusters, or none
+                // (the first member in role order) — it has no cluster list.
+                if (et.protocol === KIT_PROTOCOL) {
+                    if (primary_cluster_id != null
+                        && !ruleClusters(et.protocol, et.endpoint_type_id).includes(primary_cluster_id)) {
+                        fail(`Cluster ${primary_cluster_id} is not one of ${ETD[et.protocol][et.endpoint_type_id].name}'s roles`);
+                    }
+                    if ((et.primary_attribute_id ?? 0) !== 0) fail(`A kit type's headline is its cluster's attribute 0`);
+                    continue;
+                }
                 if (primary_cluster_id != null) {
                     if (!Number.isInteger(primary_cluster_id)) {
                         fail(`Invalid primary_cluster_id "${primary_cluster_id}" for ${et.protocol}/${et.endpoint_type_id}`);
@@ -427,7 +491,8 @@ export function catalogHandlers(app) {
             // Image states — a type's WHOLE list, replaced. Conditions name an
             // attribute of the type's primary cluster: those are the only ones
             // a service is guaranteed to carry in primary_attrs, which is all
-            // the client evaluates against.
+            // the client evaluates against. A KIT type's may name any of its
+            // roles' clusters: its one service carries every member's.
             for (const is of image_states) {
                 const Type_ = ETD?.[is?.protocol]?.[is?.endpoint_type_id];
                 if (!Type_) fail(`Unknown endpoint type ${is?.protocol}/${is?.endpoint_type_id} in image_states`);
@@ -437,9 +502,14 @@ export function catalogHandlers(app) {
                 for (const Row_ of is.rows) {
                     // A worst-level row tests the service's Ranges, not an attribute.
                     if (isDefaultImageRow(Row_) || isLevelImageRow(Row_)) continue;
-                    if (Row_.cluster_id !== primaryOf(is.protocol, is.endpoint_type_id)
-                        || !ATTR?.[is.protocol]?.[Row_.cluster_id]?.[Row_.attribute_id]) {
-                        fail(`${Type_.name}: an image state must test an attribute of its primary cluster`);
+                    const kit = is.protocol === KIT_PROTOCOL;
+                    const known = kit
+                        ? Object.values(ATTR ?? {}).some(C_ => C_?.[Row_.cluster_id]?.[Row_.attribute_id])
+                        : !!ATTR?.[is.protocol]?.[Row_.cluster_id]?.[Row_.attribute_id];
+                    if (!ruleClusters(is.protocol, is.endpoint_type_id, primaryOf(is.protocol, is.endpoint_type_id))
+                            .includes(Row_.cluster_id) || !known) {
+                        fail(kit ? `${Type_.name}: an image state must test an attribute of one of its roles`
+                                 : `${Type_.name}: an image state must test an attribute of its primary cluster`);
                     }
                 }
             }
@@ -450,6 +520,7 @@ export function catalogHandlers(app) {
             for (const et of endpoint_types) {
                 const k = etKey(et.protocol, et.endpoint_type_id);
                 if (resent.has(k)) continue;
+                if (et.protocol === KIT_PROTOCOL) continue;   // its rules name roles, not the headline
                 const now = primaryOf(et.protocol, et.endpoint_type_id);
                 const stale = app.Dictionaries.imageStatesOf(et.protocol, et.endpoint_type_id)
                     .some(Row_ => !isDefaultImageRow(Row_) && !isLevelImageRow(Row_) && Row_.cluster_id !== now);

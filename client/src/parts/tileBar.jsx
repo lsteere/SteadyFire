@@ -45,6 +45,7 @@
 import { useState, useEffect } from 'react';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useLongPress }     from '../hooks/useLongPress.js';
+import { useHoldMs }        from '../hooks/useHoldMs.js';
 import { EditIcon, SaveIcon } from '../utils/Icons.jsx';
 import Gate     from './gate.jsx';
 import styles   from './tileBar.module.css';
@@ -59,9 +60,10 @@ import { useT } from '../context/I18nContext.jsx';
 export function Tile({ label, iconUrl, glyph = null, active, changing, off, editMode, onPress, onOpenEditor }) {
     // Called unconditionally — the props are only spread when the tile is
     // pressable, but the hook itself can't sit behind a branch.
-    const longPress = useLongPress(() => onPress?.());
+    const holdMs    = useHoldMs();
+    const longPress = useLongPress(() => onPress?.(), { duration: holdMs });
 
-    const cls = 'tile-btn'
+    const cls = 'tile-btn hold-btn'
         + (active   ? ' active'   : '')
         + (changing ? ' changing' : '')
         + (off      ? ' off'      : '');
@@ -76,7 +78,7 @@ export function Tile({ label, iconUrl, glyph = null, active, changing, off, edit
     );
 
     if (editMode) return <button className={cls} onClick={onOpenEditor}>{inner}</button>;
-    return <button className={cls} {...(onPress ? longPress : {})}>{inner}</button>;
+    return <button className={cls} style={{ '--hold-ms': `${holdMs}ms` }} {...(onPress ? longPress : {})}>{inner}</button>;
 }
 
 // ── TileBar ──────────────────────────────────────────────────────────────────

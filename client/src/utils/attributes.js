@@ -14,6 +14,7 @@
 // ============================================================================
 
 import { formatPascalCase } from '../../../shared/Shared.js';
+import { parseId, ENTITY } from '../../../shared/cid.js';
 import { worstBand, DURATION } from '../../../shared/Ranges.js';
 import { kelvinRange } from './color.js';
 import { formatDate } from './display.js';
@@ -135,6 +136,52 @@ export function pickStateCommandAttr(primary_attrs) {
  */
 export function stateCommandPressable(State_Command_, is_current) {
     return !is_current || !!State_Command_?.is_repeatable;
+}
+
+/**
+ * A service's ONE TOGGLE — what its card's button and its page's action row
+ * flip, held for the house's hold delay (HoldButton) — or null.
+ *
+ *   'operate' — a kit that can only be PRESSED, with a two-state headline (a
+ *               garage door: kit.operate — the opener pressed, guarded by and
+ *               proven on the door sensor). Lit by that headline.
+ *   'power'   — an On/Off it can turn both ways (pickToggleAttr).
+ *   'state'   — a headline COMMANDED between exactly two states (a lock: Lock
+ *               / Unlock). Sends the other state's command; from anywhere else
+ *               ("Not fully locked") the lit one's (Lock).
+ *   'press'   — an on/off that holds no state (an opener on its own): Toggle,
+ *               never lit.
+ *
+ * `active` is the lit look — the hot state (hot = active, project_image_states);
+ * `known` is false while the state it flips from is unknown, which disables it.
+ *
+ * @param {object}  svc
+ */
+export function serviceToggle(svc) {
+    if (!svc) return null;
+    if (svc.kit_operable) {
+        const head = pickPrimaryAttr(svc.primary_attrs);
+        return { kind: 'operate', attr: head, active: head?.hot_value === 1, known: head?.value != null };
+    }
+    // A KIT powers only the ONE member the server named (on_off_cluster_cid is
+    // null when two can switch: the kit could not know which was meant).
+    const kit   = parseId(svc.endpoint_cid ?? '').type_id === ENTITY.KIT;
+    const power = pickToggleAttr(kit
+        ? (svc.primary_attrs || []).filter(a => a.cluster_cid === svc.on_off_cluster_cid)
+        : svc.primary_attrs);
+    if (power) return { kind: 'power', attr: power, cluster_cid: power.cluster_cid, command: 'Toggle',
+                        active: power.is_active === true, known: true };
+    const st = pickStateCommandAttr(svc.primary_attrs);
+    if (st?.state_commands?.length === 2) {
+        const active = st.hot_value === 1;
+        const next   = st.state_commands.find(c => !!c.is_hot === !active)
+            ?? st.state_commands.find(c => String(c.state_value) !== String(st.value));
+        return { kind: 'state', attr: st, cluster_cid: st.cluster_cid, command: next?.command_name ?? null,
+                 active, known: st.value != null && !!next };
+    }
+    if (svc.press_cluster_cid) return { kind: 'press', cluster_cid: svc.press_cluster_cid, command: 'Toggle',
+                                        active: false, known: true };
+    return null;
 }
 
 /**

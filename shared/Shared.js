@@ -291,6 +291,8 @@ export const COMMANDS = {
     KIT_ADD_MEMBER:             'kit.addMember',
     KIT_REMOVE_MEMBER:          'kit.removeMember',
     KIT_REORDER_MEMBERS:        'kit.reorderMembers',
+    KIT_GET_TYPES:              'kit.getTypes',
+    KIT_OPERATE:                'kit.operate',
 
     // Favorites
     FAVORITE_GET_ALL:       'favorite.getAll',
@@ -354,6 +356,10 @@ export const DISCLAIMER_VERSION = '1';
 // client needs the same fallback before its first USER_AUTH — notes work
 // offline, and a missing value must not read as "delete instantly".
 export const SWIPE_CANCEL_SECONDS_DEFAULT = 3;
+// How long a toggle button — on/off, lock/unlock, a garage door — must be HELD
+// before it fires (config.toggle_hold_ms, System Settings › Advanced). One
+// delay for every toggle, so a stray touch never switches anything; 0 = a tap.
+export const TOGGLE_HOLD_MS_DEFAULT = 600;
 
 // How long past what it declares a routine step may run before it "looks
 // stuck", when config.routines.stuck_minutes says nothing (Routine.reportStuckRuns).

@@ -21,7 +21,7 @@
 // Real devices are handled entirely by the device page (pageDeviceDetail).
 
 import { useState, useEffect, useRef } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
+import { COMMANDS, userCan, CAP } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { containerStatus } from '../../../shared/Utils.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -49,9 +49,11 @@ import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { KitSummary, KitSettingsCard } from '../parts/kitSections.jsx';
 import { withRanges } from '../parts/rangePicker.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
+import { useKitTypes } from '../hooks/useKitTypes.js';
+import { memberProblem, kitProblem, roleOf, KIT_PROTOCOL } from '../../../shared/KitTypes.js';
 import heroStyles from './pageDeviceDetail.module.css';
 import { useUser } from '../context/UserContext.js';
-import { AddIcon, DragIcon, SaveIcon, FavoriteButton, LocationIcon, serviceImageKey } from '../utils/Icons.jsx';
+import { AddIcon, DragIcon, SaveIcon, FavoriteButton, LocationIcon, DeveloperIcon, ForwardIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { ServiceOptionIcon, DeviceKindIcon } from '../parts/deviceComponents.jsx';
 
 export default function ContainerDetailPage({
@@ -60,12 +62,12 @@ export default function ContainerDetailPage({
     onClose, onOpenService, onOpenGroup, onOpenGroupBehaviors,
     favorites, onToggleFavorite,
     ranges = [], onOpenRangeEdit, showToast,
-    onAddLocation, newLocationId, onConsumeNewLocation,
+    onAddLocation, newLocationId, onConsumeNewLocation, onOpenDeviceCatalog,
 }) {
     const { t } = useT();
     const { service: labelService } = useLabel();
     const { forDevice } = useSeverity();
-    const { settings } = useUser();
+    const { settings, user } = useUser();
     // The Readings sheet — where each reading shows, its Range, calculated
     // readings — opened from Kit Settings (readingsSheet.jsx).
     const [readingsOpen, setReadingsOpen] = useState(false);
@@ -104,8 +106,11 @@ export default function ContainerDetailPage({
     // `members`, a group's are the service copies in `services`.
     const listKey = isKit ? 'members' : 'services';
 
-    // A kit's own settings, buffered like the rest (kitSections.jsx).
-    const [kitEdit, setKitEdit] = useState({ location_id: null, look_like: null });
+    // A kit's own settings, buffered like the rest (kitSections.jsx). Its type
+    // is chosen once, while the kit is new.
+    const [kitEdit, setKitEdit] = useState({ location_id: null, endpoint_type_id: null });
+    const kitTypes = useKitTypes(send);
+    const KitType_ = kitTypes.find(T_ => T_.endpoint_type_id === kitEdit.endpoint_type_id) ?? null;
     // A kit's location, picked from its location row exactly as a device's is
     // (useLocationPicker) — buffered with the rest. The empty choice follows
     // the first member.
@@ -132,7 +137,7 @@ export default function ContainerDetailPage({
                 services: [], members: [], status: containerStatus([]), node_cid: null, bridge_cid: null,
                 location_id: null, protocol: null, cluster_system_name: null,
             };
-            const edit = { location_id: null, look_like: null };
+            const edit = { location_id: null, endpoint_type_id: null };
             setDevice(fresh);
             setKitEdit(edit);
             origKitRef.current     = kitSnapshot(fresh, edit);
@@ -161,9 +166,8 @@ export default function ContainerDetailPage({
                 if (kit) {
                     const svc  = res.device.services?.[0];
                     const edit = {
-                        location_id:  res.device.kit_location_id ?? null,
-                        look_like:    svc?.look_like?.chosen
-                                      ? { protocol: svc.look_like.protocol, type_id: svc.look_like.type_id } : null,
+                        location_id:      res.device.kit_location_id ?? null,
+                        endpoint_type_id: svc?.endpoint_type_id ?? null,
                     };
                     setKitEdit(edit);
                     origKitRef.current = kitSnapshot(res.device, edit);
@@ -302,15 +306,22 @@ export default function ContainerDetailPage({
     // a kit member is the whole endpoint (endpoint_cid).
     const memberIdOf = (row) => memberCidOf(device, row);
 
-    async function openMemberPicker(dev = device) {
+    // `role` (a kit): only services that fill that role of its type.
+    async function openMemberPicker(dev = device, role = null) {
         setPendingMembers([]);
         setMemberSheet(true);
         setMemberError('');
         if (isKit || dev?.is_kit) {
-            // Kit candidates = every real-device service not already a member
-            // and not already in ANOTHER kit (one kit per service). Any
-            // combination, so no cluster-type filter. Built client-side from the
-            // already-loaded device list (no server round-trip needed).
+            // Kit candidates = every real-device service not already a member,
+            // not already in ANOTHER kit (one kit per service), and that its
+            // TYPE takes: a role for its headline, not already filled
+            // (shared/KitTypes.js). The type comes first. Built client-side from
+            // the already-loaded device list (no server round-trip needed).
+            if (!KitType_) {
+                setMemberSheet(false);
+                setMemberError(t('kit.type_first'));
+                return;
+            }
             const existing = new Set((dev?.members || []).map(m => m.endpoint_cid));
             const cands = [];
             for (const d of (devices || [])) {
@@ -319,6 +330,8 @@ export default function ContainerDetailPage({
                     if (!s.endpoint_type_name || s.icon_name === 'Aggregator') continue;
                     if (existing.has(s.endpoint_cid)) continue;
                     if (s.kit_cid && s.kit_cid !== dev?.device_cid) continue;
+                    if (memberProblem(KitType_, kitClusters(dev?.members), s.headline_cluster_id)) continue;
+                    if (role && roleOf(KitType_, s.headline_cluster_id)?.role !== role) continue;
                     cands.push({ endpoint_cid: s.endpoint_cid, service_name: serviceLabel(s), device_name: deviceLabel(d) });
                 }
             }
@@ -338,6 +351,11 @@ export default function ContainerDetailPage({
             setCandidates((res.candidates || []).filter(c => !set.has(c.cluster_cid)));
         } catch (e) { setMemberError(e.message || t('detail.load_candidates_failed')); }
     }
+    // Each kit member's headline cluster — what the kit type's roles are
+    // filled by (shared/KitTypes.js).
+    const kitClusters = (members) => (members || [])
+        .map(m => resolveMember(m.endpoint_cid)?.svc?.headline_cluster_id)
+        .filter(c => c != null);
     // A group member is a cluster of a specific type (cluster_id = cid's last
     // segment). All members share one type.
     const clusterIdOf = (cid) => (cid ? parseId(cid).cluster_id : null) ?? null;
@@ -386,8 +404,21 @@ export default function ContainerDetailPage({
         const ids = pendingMembers;
         setPendingMembers([]);
         if (ids.length === 0) return;
-        const members = ids.map(buildMember).filter(Boolean);
-        setMemberError(members.length === ids.length ? '' : t('detail.add_members_failed'));
+        let members = ids.map(buildMember).filter(Boolean);
+        let error   = members.length === ids.length ? '' : t('detail.add_members_failed');
+        // A kit takes each pick only while its type still has room for it — two
+        // temperatures picked together are one too many.
+        if (isKit && KitType_) {
+            const have = kitClusters(device?.members);
+            members = members.filter(m => {
+                const c = resolveMember(m.endpoint_cid)?.svc?.headline_cluster_id;
+                const problem = memberProblem(KitType_, have, c);
+                if (problem) { error = t(problem.key, { role: problem.role ? t(`kit.role_${problem.role}`) : '' }); return false; }
+                have.push(c);
+                return true;
+            });
+        }
+        setMemberError(error);
         setDevice(prev => {
             if (!prev) return prev;
             const existing = new Set((prev[listKey] || []).map(memberIdOf));
@@ -424,7 +455,10 @@ export default function ContainerDetailPage({
         if (!dcid) {
             // Create-on-save. A name is required — fall back to the type label.
             const createName = name || (isKit ? t('detail.type_kit') : t('detail.type_group'));
-            if (isKit) { const r = await send(COMMANDS.KIT_CREATE,   { name: createName }); dcid = r.kit.kit_cid; }
+            if (isKit) {
+                const r = await send(COMMANDS.KIT_CREATE, { name: createName, endpoint_type_id: kitEdit.endpoint_type_id });
+                dcid = r.kit.kit_cid;
+            }
             else       { const r = await send(COMMANDS.GROUP_CREATE, { name: createName }); dcid = r.group.cluster_group_cid; }
             // Record the new cid so a retry after a mid-flush error can't create a
             // second container, and origName matches the just-created name.
@@ -459,7 +493,8 @@ export default function ContainerDetailPage({
                 await send(COMMANDS.KIT_UPDATE, {
                     kit_cid: dcid,
                     ...(renamed ? { name } : {}),
-                    ...(changed ? kitEdit : {}),
+                    // The type is the create's; only the location changes after.
+                    ...(changed ? { location_id: kitEdit.location_id } : {}),
                 });
             }
         } else if (renamed) {
@@ -481,7 +516,9 @@ export default function ContainerDetailPage({
             if (isKit) origKitRef.current = kitSnapshot(device, kitEdit);
             keptRef.current = true;
         } catch (e) {
-            setMemberError(e.message || t('detail.add_members_failed'));
+            // The kit-type rule refuses in its own words (an i18n key).
+            const msg = e?.message ?? '';
+            setMemberError(msg.startsWith('kit.') ? t(msg, { role: '' }) : (msg || t('detail.add_members_failed')));
         } finally {
             setSaving(false);
         }
@@ -535,6 +572,10 @@ export default function ContainerDetailPage({
     // lose the signal that something is wrong with it.
     const { level: sevLevel } = forDevice(device);
 
+    // ★ ONLY A WHOLE KIT IS SAVED (Kit_Types_Design Q2): a type chosen, and
+    // every role filled. Kit Settings says what is missing.
+    const kitIncomplete = isKit && (!KitType_ || kitProblem(KitType_, kitClusters(device?.members)));
+
     return (
         <div
             className="drawer-container--fullscreen"
@@ -546,7 +587,7 @@ export default function ContainerDetailPage({
                 actions={<>
                     {device?.device_cid && <FavoriteButton cid={device.device_cid} favorites={favorites} onToggle={onToggleFavorite} />}
                     <button className="btn btn-icon" title={t('common.save')}
-                        onClick={saveNow} disabled={saving || !isDirty}>
+                        onClick={saveNow} disabled={saving || !isDirty || !!kitIncomplete}>
                         {saving ? '…' : <SaveIcon />}
                     </button>
                 </>}
@@ -593,9 +634,38 @@ export default function ContainerDetailPage({
 
                 <main className="card-grid">
 
+                    {/* A kit's own settings — its type first, above the members
+                        it decides — and its calculated readings. The readings
+                        read the SAVED members (the server checks inputs against
+                        them), so they wait for a saved kit. */}
+                    {isKit && (
+                        <KitSettingsCard
+                            kit={liveKit}
+                            members={device.members}
+                            resolve={resolveMember}
+                            value={kitEdit}
+                            types={kitTypes}
+                            isNew={!device.device_cid}
+                            locations={locations}
+                            onAddMember={role => openMemberPicker(device, role)}
+                            onRemoveMember={handleRemoveMember}
+                            onOpenMember={onOpenService ? svc => onOpenService(svc) : undefined}
+                            onChange={patch => {
+                                // A new type starts the members over: they were picked for the old one.
+                                if (patch.endpoint_type_id !== undefined && patch.endpoint_type_id !== kitEdit.endpoint_type_id) {
+                                    setDevice(prev => prev && withStatus(prev, []));
+                                }
+                                setKitEdit(prev => ({ ...prev, ...patch }));
+                            }}
+                            onOpenReadings={() => setReadingsOpen(true)}
+                        />
+                    )}
+
                     {/* Member list — add/remove/reorder. Collapsible, open by
-                        default; the count rides beside the title while closed. */}
-                    <CollapseCard
+                        default; the count rides beside the title while closed.
+                        A GROUP's only: a kit's members are its roles, edited on
+                        Kit Settings above (2026-10-20). */}
+                    {!isKit && <CollapseCard
                         title={t('detail.members')}
                         summary={<span className="count-badge">{services.length}</span>}
                         defaultExpanded={true}
@@ -661,21 +731,7 @@ export default function ContainerDetailPage({
                             </div>
                             );
                         })}
-                    </CollapseCard>
-
-                    {/* A kit's own settings and its calculated readings. The
-                        readings read the SAVED members (the server checks inputs
-                        against them), so they wait for a saved kit. */}
-                    {isKit && (
-                        <KitSettingsCard
-                            kit={liveKit}
-                            members={device.members}
-                            resolve={resolveMember}
-                            value={kitEdit}
-                            onChange={patch => setKitEdit(prev => ({ ...prev, ...patch }))}
-                            onOpenReadings={() => setReadingsOpen(true)}
-                        />
-                    )}
+                    </CollapseCard>}
 
                     {/* A group's settings: the Ranges it wears for its members,
                         on the card itself (readingsSheet.jsx GroupRanges).
@@ -718,6 +774,26 @@ export default function ContainerDetailPage({
                         cids={isKit
                             ? [...(device?.members || []).map(m => m.endpoint_cid), ...kitReadings.map(c => c.calc_cid)]
                             : (device?.services || []).map(s => s.endpoint_cid).filter(Boolean)} />
+
+                    {/* Developer — a kit's type is a type like any device's, so it
+                        has the same jump to it in the Device Catalog (the Kit
+                        tab). Same gate as a device page's: the dev-tools
+                        capability AND the personal Developer Mode toggle. A kit
+                        has no node, so there is no Properties or Control page. */}
+                    {isKit && kitEdit.endpoint_type_id != null
+                        && userCan(user, CAP.DEV_TOOLS) && settings?.developer_mode === 1 && (
+                        <CollapseCard title={t('detail.developer')} titleIcon={<DeveloperIcon />}
+                                      defaultExpanded={false} persistKey="kit-developer">
+                            <div className="drawer-item drawer-item--spread pointer"
+                                 onClick={() => onOpenDeviceCatalog?.({
+                                     protocol:         KIT_PROTOCOL,
+                                     endpoint_type_id: kitEdit.endpoint_type_id,
+                                 })}>
+                                <span>{t('detail.developer_catalog')}</span>
+                                <ForwardIcon />
+                            </div>
+                        </CollapseCard>
+                    )}
 
                     {memberError && <p className="status-error">{memberError}</p>}
                 </main>
@@ -768,6 +844,7 @@ export default function ContainerDetailPage({
                                   services: (liveKit.members || [])
                                       .map(m => resolveMember(m.endpoint_cid)?.svc).filter(Boolean) },
                         readings: kitReadings,
+                        byType: true,
                     }} />
             )}
             {Location_.sheet}

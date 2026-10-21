@@ -946,7 +946,14 @@ export class DeviceService {
         }
 
         const byAttribute = {};
+        const { protocol, cluster_id, endpoint_cid } = parseId(cluster_cid);
+        const endpoint_type_id = this.getEndpoint(endpoint_cid)?.endpoint_type_id ?? 0;
         for (const { cmd, attribute_id, state_value } of Winner_.values()) {
+            // Which state is the "on" one (Locked on a lock) — what a two-state
+            // toggle sends from anywhere else ("Not fully locked" → Lock).
+            const is_hot = Object.values(this.app.Dictionaries.adapterValues(
+                protocol, cluster_id, attribute_id, endpoint_type_id))
+                .some(R_ => String(R_.internal_value) === String(state_value) && R_.hot_value === 1);
             // is_repeatable rides along because the CONTROL needs it as much as
             // the command path does: a button whose state is already current is
             // normally spent, but a repeatable command means "do it again". A
@@ -956,6 +963,7 @@ export class DeviceService {
                 command_name:  cmd.name,
                 state_value,
                 is_repeatable: !!cmd.is_repeatable,
+                is_hot,
             });
         }
         return byAttribute;

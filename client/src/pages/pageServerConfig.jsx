@@ -14,7 +14,7 @@
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useRef, useEffect, useId } from 'react';
-import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
 import { repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
@@ -188,6 +188,7 @@ function advancedFromConfig(c) {
     return {
         session_token_expiry_days:  String(c?.session?.token_expiry_days ?? 90),
         swipe_cancel_seconds:       String(c?.swipe_cancel_seconds ?? SWIPE_CANCEL_SECONDS_DEFAULT),
+        toggle_hold_ms:             String(c?.toggle_hold_ms ?? TOGGLE_HOLD_MS_DEFAULT),
         verify_hold_seconds:        String(c?.state_verification_hold_seconds ?? STATE_VERIFY_HOLD_SECONDS_DEFAULT),
         watch_parallel:             (c?.watches?.execution_mode ?? 'parallel') === 'parallel',
         health_poll_seconds:        String(c?.health?.poll_seconds        ?? 30),
@@ -741,6 +742,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 // Floor at 1: 0 would be a swipe that deletes with no way back.
                 swipe_cancel_seconds:
                     Math.max(1, parseInt(d.swipe_cancel_seconds, 10) || SWIPE_CANCEL_SECONDS_DEFAULT),
+                // 0 is allowed (a tap); capped so a typo cannot make every
+                // toggle in the house unusable.
+                toggle_hold_ms: (() => {
+                    const n = parseInt(d.toggle_hold_ms, 10);
+                    return Number.isFinite(n) && n >= 0 ? Math.min(n, 5000) : TOGGLE_HOLD_MS_DEFAULT;
+                })(),
                 // 0 is allowed: the first matching report confirms the command.
                 state_verification_hold_seconds: (() => {
                     const n = parseInt(d.verify_hold_seconds, 10);
@@ -783,6 +790,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 ...prev,
                 session:                       { ...prev.session, ...patch.session },
                 swipe_cancel_seconds:          patch.swipe_cancel_seconds,
+                toggle_hold_ms:                patch.toggle_hold_ms,
                 state_verification_hold_seconds: patch.state_verification_hold_seconds,
                 watches:                       { ...prev.watches, ...patch.watches },
                 health:                        { ...prev.health, ...patch.health },
@@ -1846,6 +1854,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <FieldInfo labelKey="serverconfig.swipe_cancel" descKey="serverconfig.help_swipe_cancel" />
                         <input type="number" min={1} value={advancedDraft.swipe_cancel_seconds}
                             onChange={e => setAdvancedDraft(p => ({ ...p, swipe_cancel_seconds: e.target.value }))} />
+                    </div>
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.toggle_hold" descKey="serverconfig.help_toggle_hold" />
+                        <input type="number" min={0} max={5000} step={100} value={advancedDraft.toggle_hold_ms}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, toggle_hold_ms: e.target.value }))} />
                     </div>
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.verify_hold" descKey="serverconfig.help_verify_hold" />

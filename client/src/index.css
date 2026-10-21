@@ -2658,8 +2658,17 @@ button.reading-tag { border: none; font: inherit; cursor: pointer; }
     --icon-color: currentColor;
 }
 
-/* Long-press fill-bar: grows from left to right over 600ms while holding */
-.tile-btn::after {
+/* Hold-to-fire fill-bar — EVERY button that fires on a hold (a tile, a
+   toggle): grows left to right over the house's hold delay (--hold-ms, set
+   inline from config.toggle_hold_ms — HoldButton / useLongPress) while held. */
+/* ⚠ :where() — ZERO specificity, so a button's own placement always wins
+   whatever the source order: the card's toggle is pinned absolute at the
+   card's corner (.card-flow-power, earlier in this file), and a plain
+   `.hold-btn { position: relative }` here outranked it by order alone and
+   dropped every card's button into the text flow (2026-10-20). An absolute
+   button is positioned already, which is all the fill-bar needs. */
+:where(.hold-btn) { position: relative; overflow: hidden; }
+.hold-btn::after {
     content: '';
     position: absolute;
     top: 0;
@@ -2670,9 +2679,9 @@ button.reading-tag { border: none; font: inherit; cursor: pointer; }
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     transition: none;
 }
-.tile-btn.pressing::after {
+.hold-btn.pressing::after {
     width: 100%;
-    transition: width 600ms linear;
+    transition: width var(--hold-ms, 600ms) linear;
 }
 
 .tile-btn:hover  { border-color: var(--accent); color: var(--accent); }

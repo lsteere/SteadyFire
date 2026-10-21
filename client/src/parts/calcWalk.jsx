@@ -63,8 +63,11 @@ function readingOf(svc, attr_type) {
  * @param {Function} opts.send
  * @param {object[]} [opts.siblings]  - the device's other services, none in a kit
  * @param {Function} [opts.onCombine] - (services) → Promise; combines them into a kit
+ * @param {boolean}  [opts.byType]  - the host is a KIT: its calculated attributes
+ *                                    are its type's (Kit_Types_Design §5), so none
+ *                                    is added or deleted by hand — only renamed
  */
-export function useCalcWalk({ host_cid, device, readings = [], send, siblings = [], onCombine = null }) {
+export function useCalcWalk({ host_cid, device, readings = [], send, siblings = [], onCombine = null, byType = false }) {
     const { t }    = useT();
     const { user } = useUser();
     const { service: labelService } = useLabel();
@@ -80,7 +83,7 @@ export function useCalcWalk({ host_cid, device, readings = [], send, siblings = 
 
     const canAdd    = canRun(user, COMMANDS.CALC_CREATE);
     const canRename = canRun(user, COMMANDS.CALC_UPDATE);
-    const canDelete = canRun(user, COMMANDS.CALC_DELETE);
+    const canDelete = canRun(user, COMMANDS.CALC_DELETE) && !byType;
     const kitsOn    = useFeature('kits');
     const canCombine = !!onCombine && kitsOn && canAdd && canRun(user, COMMANDS.KIT_CREATE);
 
@@ -127,7 +130,7 @@ export function useCalcWalk({ host_cid, device, readings = [], send, siblings = 
     // A kind is offered only while this host has a combination of readings
     // it is not already calculated from. The server refuses a duplicate too.
     const kinds    = hosted ? Object.keys(CALC_KINDS).filter(k => hasFree(k, 0, {})) : [];
-    const offerAdd = hosted && canAdd && kinds.length > 0;
+    const offerAdd = hosted && canAdd && !byType && kinds.length > 0;
 
     // What this service could make together with its device's other services,
     // when it can make nothing alone — and which services that takes.

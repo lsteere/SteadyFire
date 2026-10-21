@@ -27,6 +27,7 @@ export const CATALOG_TABLES = [
     'cluster_command_arg_dict', 'cluster_event_dict', 'cluster_event_field_dict',
     'cluster_type_def_dict', 'cluster_type_value_dict', 'attribute_dict',
     'endpoint_type_dict', 'endpoint_type_cluster_dict', 'endpoint_type_image_dict',
+    'kit_type_role_dict', 'kit_type_role_cluster_dict', 'kit_type_calc_dict',
     'node_quirk',
 ];
 

@@ -8,11 +8,11 @@
 // service page, or Kit Settings on a kit page. This sheet lists EVERY reading
 // the service could show (design/Ranges_Design.md §5.6):
 //
-//   · Under the picture — a switch for the one thing the picture depicts (its
-//     headline, or the worst level on a level picture); absent on a layout
-//     that owns its picture, or when nothing can sit there,
 //   · per reading — its value as its chip shows it, shown or hidden, and
-//     "Range: X ›" for one that can wear a Range,
+//     "Range: X ›" for one that can wear a Range. The one thing the picture
+//     depicts (its headline, or the worst level on a level picture) has a
+//     third choice on its own row: Under the picture — there is no separate
+//     setting for it (2026-10-20: it said the same thing twice),
 //   · per calculated reading — rename (tap its name), ⓘ, slide left to delete,
 //   · "＋ Calculated reading…", and "combine into a kit" when only that can
 //     make one.
@@ -21,8 +21,8 @@
 // choice equal to the default is stored as no choice at all, so a catalog
 // change still reaches it.
 //
-// ★ ONE SHEET AT A TIME. The Range picker and the calculated-reading walk are
-// sheets of their own; this one steps aside while
+// ★ ONE SHEET AT A TIME. The Range picker, the subject's placement and the
+// calculated-reading walk are sheets of their own; this one steps aside while
 // one is open and comes back when it closes (bottomSheet.jsx chains badly when
 // two are stacked — reference_bottomsheet_chaining).
 //
@@ -164,7 +164,7 @@ export function GroupRanges({ group, ranges, send, showToast, onOpenRangeEdit })
 export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, ranges, send, showToast, onOpenRangeEdit, onOpenGroup, calc = null }) {
     const { t }              = useT();
     const { user, settings } = useUser();
-    const [sub,    setSub]   = useState(null);   // 'range' — a sheet of its own is open
+    const [sub,    setSub]   = useState(null);   // 'range' | 'place' — a sheet of its own is open
     const isOpen  = !!open;
 
     // Every open starts at the list, not inside a sheet left open last time.
@@ -193,28 +193,22 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
             showToast?.(e?.message || t('common.save_failed'));
         }
     }
-    // Shown or hidden; a choice equal to the default is stored as none.
-    const setShown = (it, shown) => {
-        const want = shown ? PLACEMENT.CHIP : PLACEMENT.HIDDEN;
-        place(it.key, want === it.default ? null : want);
-    };
+    // Where it goes; a choice equal to the default is stored as none.
+    const placeAt  = (it, want) => place(it.key, want === it.default ? null : want);
+    const setShown = (it, shown) => placeAt(it, shown ? PLACEMENT.CHIP : PLACEMENT.HIDDEN);
 
     const nameOf = it => it.kind === 'level'
         ? t('readings.level')
         : (it.reading.member_name ?? readingLabel(it.reading, t));
     const byKey  = key => P_.items.find(i => i.key === key) ?? null;
 
-    // ---- Under the picture ------------------------------------------------
-    // One thing may sit there — what the picture depicts — so it is a switch.
-    // Off from a default that put it there leaves it shown, as a chip.
+    // ---- The picture's subject ----------------------------------------------
+    // The one item that may sit under the picture (placements.js) chooses
+    // among three on its own row; every other one is shown or hidden.
     const subjectItem = P_.subject ? byKey(P_.subject) : null;
-    const underOn     = !!P_.picture;
-    function setUnder(on) {
-        const isDefault = P_.subject === P_.defaultPicture;
-        place(P_.subject, on
-            ? (isDefault ? null : PLACEMENT.PICTURE)
-            : (isDefault ? PLACEMENT.CHIP : null));
-    }
+    const placeWords  = { [PLACEMENT.PICTURE]: t('readings.under_picture'),
+                          [PLACEMENT.CHIP]:    t('readings.shown'),
+                          [PLACEMENT.HIDDEN]:  t('readings.hidden') };
 
     // ---- The list ---------------------------------------------------------
     const valueChip = it => {
@@ -247,8 +241,15 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                         {nameOf(it)}
                     </span>
                     {valueChip(it)}
-                    {it.placement === PLACEMENT.PICTURE
-                        ? <span className="font-sm dim shrink-0">{t('readings.under_picture')}</span>
+                    {it.key === P_.subject
+                        ? canPlace
+                            ? (
+                                <button className="sheet-trigger gap-xs font-sm shrink-0" onClick={() => setSub('place')}>
+                                    <span>{placeWords[it.placement]}</span>
+                                    <span className="sheet-trigger-arrow">▾</span>
+                                </button>
+                            )
+                            : <span className="font-sm dim shrink-0">{placeWords[it.placement]}</span>
                         : canPlace
                             ? (
                                 <label className="toggle-switch" title={shown ? t('readings.shown') : t('readings.hidden')}>
@@ -287,25 +288,6 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
             <BottomSheet open={isOpen && !sub && !Calc_.active} title={t('readings.title')}
                          onClose={onClose}>
                 <div className="col">
-                    {subjectItem && (
-                        <div className="drawer-item drawer-item--spread">
-                            <span className="dim">{t('readings.under_picture')}</span>
-                            <span className="row gap-sm">
-                                <span className="font-md text-right">{nameOf(subjectItem)}</span>
-                                {canPlace
-                                    ? (
-                                        <label className="toggle-switch">
-                                            <input type="checkbox" checked={underOn}
-                                                   onChange={e => setUnder(e.target.checked)} />
-                                            <span className="toggle-slider" />
-                                        </label>
-                                    )
-                                    : <span className="font-sm dim shrink-0">{underOn ? t('readings.shown') : t('readings.hidden')}</span>}
-                            </span>
-                        </div>
-                    )}
-                    {subjectItem && <div className="drawer-divider" />}
-
                     {P_.items.length === 0 && <p className="detail-empty px-md">{t('readings.none')}</p>}
                     {P_.items.map(row)}
 
@@ -327,6 +309,14 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                     {Calc_.error && <p className="detail-empty px-md">{Calc_.error}</p>}
                 </div>
             </BottomSheet>
+
+            <BottomSheet open={isOpen && sub === 'place' && !!subjectItem}
+                         title={subjectItem ? nameOf(subjectItem) : ''}
+                         options={[PLACEMENT.PICTURE, PLACEMENT.CHIP, PLACEMENT.HIDDEN]
+                             .map(p => ({ value: p, label: placeWords[p] }))}
+                         value={subjectItem?.placement ?? null}
+                         onSelect={p => { placeAt(subjectItem, p); setSub(null); }}
+                         onClose={() => setSub(null)} />
 
             {Ranges_.sheet}
             {Calc_.sheets}

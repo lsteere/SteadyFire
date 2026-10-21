@@ -2,36 +2,33 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// KIT MANAGER
+// KIT — services combined into one virtual service, of a TYPE we define
 // ============================================================================
-// Manages Kits — services, from one device or several, combined into ONE
-// virtual service that surfaces their readings, events and controls as if they
-// were one (design/Ranges_Design.md §5.5). The kit's attributes are REFERENCES
-// to member cids, never copies: telemetry, events and Ranges stay on the
-// member, and a watch on "Crawl space → Humidity" stores the member's cid.
+// design/Kit_Types_Design.md. Every kit has a type (endpoint_type_dict under
+// the protocol 'Kit'); the type says which services fill it — by their
+// HEADLINE cluster, no two members sharing one — and which calculated
+// attributes it makes while their inputs are present. The rule is
+// shared/KitTypes.js, the same one the editor's pickers use.
 //
-// What belongs to the kit itself is only what it creates:
-//   - its location; NULL = the first member's device location
-//   - the device type it looks like (artwork, image rules, and so its
-//     headline); NULL = the first member's type
-//   - its calculated readings (Calc, host_cid = the kit)
-// What it shows under its picture is a placement, like any service's
-// (App.Placement, host_cid = the kit).
-//
-// ★ ONE KIT PER SERVICE (migration 3040's unique index). Kits are flat: a kit
-// never holds a kit.
-//
-// Distinct from Group: a Group is homogeneous (all members share a cluster
-// type) and FANS OUT one command to many. A Kit is heterogeneous and COMPOSES.
-// The storage is MemberContainer's and shared with Group; the extra columns
-// are read here.
-//
-// Does NOT know about:
-// - Protocol-specific anything
-// - how the kit is drawn (Device.buildKitDevice)
+// Membership mechanics are MemberContainer's; what is a kit's own is its type,
+// its location, and keeping its type's calculated attributes in step with its
+// members (syncTypeCalcs).
 // ============================================================================
 
 import { MemberContainer } from './MemberContainer.js';
+import { log } from '../../../shared/Utils.js';
+import { parseId } from '../../../shared/cid.js';
+import { CALC_KINDS } from '../../../shared/Calc.js';
+import { fittingTypes, memberProblem, headlineCluster } from '../../../shared/KitTypes.js';
+import { sweepCidReferences } from '../storage/CidReferences.js';
+
+// A garage door takes 15–30 s to travel; the door sensor's report is the proof.
+const _OPERATE_TIMEOUT_MS = 60000;
+
+/** A refusal whose message is an i18n key — the client says it in its own words. */
+export class KitProblem extends Error {
+    constructor({ key, role = null }) { super(key); this.i18n_key = key; this.role = role; }
+}
 
 export class Kit extends MemberContainer {
     constructor(app) {
@@ -46,32 +43,111 @@ export class Kit extends MemberContainer {
 
     async loadKits()             { return this.load(); }
 
-    /** The shared load, then the kit's own columns. */
+    /** The shared load, then the kit's own columns, then a type for any kit without one. */
     async load() {
         await super.load();
-        const rows = await this.app.Database.all(
-            `SELECT kit_cid, location_id, look_like_protocol, look_like_type_id FROM kit`);
+        const rows = await this.app.Database.all(`SELECT kit_cid, location_id, endpoint_type_id FROM kit`);
         for (const r of rows) {
             const Kit_ = this.ITEMS[r.kit_cid];
             if (Kit_) Object.assign(Kit_, _extras(r));
         }
+        await this._adoptUntyped();
     }
 
-    async create(kit_cid, name) {
-        return Object.assign(await super.create(kit_cid, name), _extras({}));
+    /**
+     * A kit with no type — one made before kit types (migration 3051) — takes
+     * the first type its members make complete. One that fits none is deleted
+     * through the normal path, its references swept, and named in the log: a
+     * kit that is no type of kit is not allowed (2026-10-20).
+     */
+    async _adoptUntyped() {
+        const untyped = Object.values(this.ITEMS).filter(K_ => K_.endpoint_type_id == null);
+        if (untyped.length === 0) return;
+        const Types_ = this.app.Dictionaries.kitTypes();
+        let dropped = 0;
+        for (const Kit_ of untyped) {
+            const [Type_] = fittingTypes(Types_, await this._clustersOf(Kit_.members));
+            if (Type_) {
+                await this.app.Database.run(`UPDATE kit SET endpoint_type_id = ? WHERE kit_cid = ?`,
+                    [Type_.endpoint_type_id, Kit_.kit_cid]);
+                Kit_.endpoint_type_id = Type_.endpoint_type_id;
+                log(this.app, 'INFO', 'Kit', `Kit "${Kit_.name}" is a ${Type_.name}`);
+            } else {
+                await this.remove(Kit_.kit_cid);
+                dropped++;
+                log(this.app, 'WARN', 'Kit',
+                    `Kit "${Kit_.name}" fits no kit type and was dissolved — its services are on their own again`);
+            }
+        }
+        if (dropped) await sweepCidReferences(this.app, { reason: 'kit fits no type' });
+    }
+
+    /**
+     * Each service's headline cluster, from its persisted endpoint type — known
+     * for an offline service too. Null for one whose type is unknown.
+     *
+     * @param {string[]} endpoint_cids
+     * @returns {Promise<Array<?number>>}
+     */
+    async _clustersOf(endpoint_cids) {
+        if (endpoint_cids.length === 0) return [];
+        const rows = await this.app.Database.all(
+            `SELECT endpoint_cid, endpoint_type_id FROM device_service
+              WHERE endpoint_cid IN (${endpoint_cids.map(() => '?').join(', ')})`, endpoint_cids);
+        const typeOf = new Map(rows.map(r => [r.endpoint_cid, r.endpoint_type_id]));
+        return endpoint_cids.map(cid => this._headlineCluster(cid, typeOf.get(cid)));
+    }
+
+    _headlineCluster(endpoint_cid, endpoint_type_id) {
+        const { protocol } = parseId(endpoint_cid);
+        return this.app.Dictionaries?.ENDPOINT_TYPE_DICT?.[protocol]?.[endpoint_type_id]?.primary_cluster_id ?? null;
+    }
+
+    /** A kit's type (shared/KitTypes.js shape), or null. */
+    typeOf(kit_cid) {
+        const id = this.ITEMS[kit_cid]?.endpoint_type_id;
+        return id == null ? null : this.app.Dictionaries.kitType(id);
+    }
+
+    async create(kit_cid, name, endpoint_type_id) {
+        if (!this.app.Dictionaries.kitType(endpoint_type_id)) throw new KitProblem({ key: 'kit.problem_no_type' });
+        const Kit_ = await super.create(kit_cid, name);
+        await this.app.Database.run(`UPDATE kit SET endpoint_type_id = ? WHERE kit_cid = ?`,
+            [Number(endpoint_type_id), kit_cid]);
+        return Object.assign(Kit_, _extras({ endpoint_type_id: Number(endpoint_type_id) }));
+    }
+
+    /**
+     * A member joins — refused by name when its headline fills no role of the
+     * type, one already filled, or a role already full. Its type's
+     * calculated attributes follow.
+     */
+    async addMember(kit_cid, endpoint_cid) {
+        const Kit_  = this._require(kit_cid);
+        const Type_ = this.typeOf(kit_cid);
+        const [cluster_id] = await this._clustersOf([endpoint_cid]);
+        const problem = memberProblem(Type_, await this._clustersOf(Kit_.members), cluster_id);
+        if (problem) throw new KitProblem(problem);
+        await super.addMember(kit_cid, endpoint_cid);
+        await this.syncTypeCalcs(kit_cid);
+    }
+
+    async removeMember(kit_cid, endpoint_cid) {
+        await super.removeMember(kit_cid, endpoint_cid);
+        await this.syncTypeCalcs(kit_cid);
     }
 
     /**
      * The kit's own settings. Each field is optional; an absent one is left as
-     * it is, and null resets it to its default.
+     * it is, and null resets it to its default. The type is chosen when the kit
+     * is made and never changes: its members were fitted to it.
      *
      * @param {string} kit_cid
      * @param {object} Change_
      * @param {string}  [Change_.name]
      * @param {?string} [Change_.location_id]
-     * @param {?{protocol: string, type_id: number}} [Change_.look_like]
      */
-    async updateKit(kit_cid, { name, location_id, look_like } = {}) {
+    async updateKit(kit_cid, { name, location_id } = {}) {
         const Kit_ = this._require(kit_cid);
         if (name !== undefined) await this.rename(kit_cid, name);
         if (location_id !== undefined) {
@@ -79,16 +155,136 @@ export class Kit extends MemberContainer {
                 `UPDATE kit SET location_id = ? WHERE kit_cid = ?`, [location_id ?? null, kit_cid]);
             Kit_.location_id = location_id ?? null;
         }
-        if (look_like !== undefined) {
-            const protocol = look_like?.protocol ?? null;
-            const type_id  = look_like?.type_id  ?? null;
-            await this.app.Database.run(
-                `UPDATE kit SET look_like_protocol = ?, look_like_type_id = ? WHERE kit_cid = ?`,
-                [protocol, type_id, kit_cid]);
-            Kit_.look_like_protocol = protocol;
-            Kit_.look_like_type_id  = type_id;
-        }
         return Kit_;
+    }
+
+    // ========================================================================
+    // THE TYPE'S CALCULATED ATTRIBUTES
+    // ========================================================================
+
+    /** Every kit's — at boot, once calculated attributes and Ranges are loaded. */
+    async syncAllTypeCalcs() {
+        for (const kit_cid of Object.keys(this.ITEMS)) await this.syncTypeCalcs(kit_cid);
+    }
+
+    /**
+     * ★ ON A KIT, CALCULATED ATTRIBUTES COME FROM ITS TYPE (Kit_Types_Design
+     * §5). Each kind the type declares exists exactly while a member supplies
+     * every input — the member whose headline attribute is of the input's type
+     * (a temperature, a humidity) — and on those inputs. An existing one on
+     * the same inputs is kept, its name and Ranges with it; anything else the
+     * kit hosts goes.
+     */
+    async syncTypeCalcs(kit_cid) {
+        const Calc = this.app.Calc;
+        const Kit_ = this.ITEMS[kit_cid];
+        if (!Calc?.CALCS || !Kit_) return;
+        const Type_   = this.typeOf(kit_cid);
+        const sources = await this._headlineAttrs(Kit_.members);
+        const hosted  = Object.values(Calc.CALCS).filter(C_ => C_.host_cid === kit_cid);
+        const keep    = new Set();
+
+        for (const kind of Type_?.calcs ?? []) {
+            const Kind_  = CALC_KINDS[kind];
+            if (!Kind_) continue;
+            const inputs = {};
+            for (const { role, attr_type } of Kind_.roles) {
+                const source = sources.find(S_ => S_.type === attr_type);
+                if (source) inputs[role] = source.attribute_cid;
+            }
+            if (Object.keys(inputs).length !== Kind_.roles.length) continue;
+            const same = hosted.find(C_ => C_.kind === kind
+                && Kind_.roles.every(({ role }) => C_.inputs[role] === inputs[role]));
+            if (same) { keep.add(same.calc_cid); continue; }
+            try {
+                const Made_ = await Calc.create({ name: Kind_.name, kind, host_cid: kit_cid, inputs });
+                keep.add(Made_.calc_cid);
+            } catch (error) {
+                log(this.app, 'ERROR', 'Kit', `Could not make ${kind} on kit "${Kit_.name}"`, error);
+            }
+        }
+        for (const C_ of hosted) {
+            if (!keep.has(C_.calc_cid)) await Calc.delete(C_.calc_cid);
+        }
+    }
+
+    /** Each member's headline attribute: { attribute_cid, type } — type from the catalog. */
+    async _headlineAttrs(endpoint_cids) {
+        if (endpoint_cids.length === 0) return [];
+        const rows = await this.app.Database.all(
+            `SELECT endpoint_cid, endpoint_type_id FROM device_service
+              WHERE endpoint_cid IN (${endpoint_cids.map(() => '?').join(', ')})`, endpoint_cids);
+        const Dict = this.app.Dictionaries;
+        return rows.map(r => {
+            const { protocol } = parseId(r.endpoint_cid);
+            const T_ = Dict?.ENDPOINT_TYPE_DICT?.[protocol]?.[r.endpoint_type_id];
+            if (T_?.primary_cluster_id == null) return null;
+            const attribute_id = T_.primary_attribute_id ?? 0;
+            return {
+                attribute_cid: `${r.endpoint_cid}.${T_.primary_cluster_id}.${attribute_id}`,
+                type:          Dict.ATTRIBUTE_DICT?.[protocol]?.[T_.primary_cluster_id]?.[attribute_id]?.type ?? null,
+            };
+        }).filter(Boolean);
+    }
+
+    // ========================================================================
+    // OPERATE — the one toggle of a kit that can only be PRESSED
+    // ========================================================================
+
+    /**
+     * What `operate` would act on: the one member that can only be pressed (a
+     * garage opener — DeviceService.getPressClusterCid) and the kit's
+     * headline when it is a TWO-STATE reading (the door: Open / Closed), with
+     * the two states. Null when the kit is not of that shape. Generic: no role
+     * is named, any kit type shaped so works (design/Kit_Types_Design.md).
+     */
+    async operable(kit_cid) {
+        const Kit_ = this.ITEMS[kit_cid];
+        if (!Kit_) return null;
+        const DS = this.app.DeviceService;
+        const press = Kit_.members.map(m => DS.getPressClusterCid(m)).filter(Boolean);
+        if (press.length !== 1) return null;
+        const heads = await this._headlineAttrs(Kit_.members);
+        const head  = headlineCluster(this.typeOf(kit_cid), heads.map(h => _clusterOf(h.attribute_cid)));
+        const Head_ = heads.find(h => _clusterOf(h.attribute_cid) === head);
+        if (!Head_) return null;
+        const { protocol, cluster_id, attribute_id, endpoint_cid } = parseId(Head_.attribute_cid);
+        const type_id = DS.getEndpoint(endpoint_cid)?.endpoint_type_id ?? 0;
+        const states  = [...new Set(Object.values(this.app.Dictionaries.adapterValues(
+            protocol, cluster_id, attribute_id, type_id)).map(R_ => String(R_.internal_value)))];
+        if (states.length !== 2) return null;
+        return { press_cid: press[0], head_cid: Head_.attribute_cid, states };
+    }
+
+    /**
+     * Press the kit's opener to move its headline to the other state —
+     * REFUSED while that state is unknown (offline, never reported): a blind
+     * press of a momentary switch might open what the user meant to close. The
+     * proof is the headline reaching the other state, not the press's ack.
+     *
+     * @returns {Promise<{ state: string }>} the state it reached
+     */
+    async operate(kit_cid, source, context = null) {
+        const Op_ = await this.operable(kit_cid);
+        if (!Op_) throw new KitProblem({ key: 'kit.problem_not_operable' });
+        const DS  = this.app.DeviceService;
+        const now = DS.readState(Op_.head_cid);
+        if (now == null || !DS.isTargetAvailable(Op_.head_cid)) throw new KitProblem({ key: 'kit.problem_state_unknown' });
+        const want = Op_.states.find(s => s !== now);
+        const { cluster_cid, attribute_id } = parseId(Op_.head_cid);
+        const proof = this.app.Event.awaitStateVerification(cluster_cid, attribute_id, want, _OPERATE_TIMEOUT_MS);
+        try {
+            await DS.processClusterCommand(Op_.press_cid, 'Toggle', null, source, context);
+        } catch (error) {
+            this.app.Event.clearVerifyWaiter(cluster_cid, attribute_id);
+            throw error;
+        }
+        const outcome = await proof;
+        if (outcome.result !== 'verified') {
+            throw new Error(`${this.ITEMS[kit_cid]?.name ?? 'The kit'} did not reach ${want} — `
+                + `no report within ${_OPERATE_TIMEOUT_MS / 1000} seconds`);
+        }
+        return { state: want };
     }
 
     /** The kit a service belongs to, or null. There is at most one. */
@@ -99,15 +295,17 @@ export class Kit extends MemberContainer {
     getKit(kit_cid)              { return this.get(kit_cid); }
     getAllKits()                 { return this.getAll(); }
 
-    async createKit(kit_cid, name)       { return this.create(kit_cid, name); }
+    async createKit(kit_cid, name, endpoint_type_id) { return this.create(kit_cid, name, endpoint_type_id); }
     async deleteKit(kit_cid)             { return this.remove(kit_cid); }
 }
 
-// The kit's own columns, defaulted — the shape every Kit_ carries.
+function _clusterOf(attribute_cid) {
+    return parseId(attribute_cid).cluster_id;
+}
+
 function _extras(row) {
     return {
-        location_id:        row.location_id        ?? null,
-        look_like_protocol: row.look_like_protocol ?? null,
-        look_like_type_id:  row.look_like_type_id  ?? null,
+        location_id:      row.location_id      ?? null,
+        endpoint_type_id: row.endpoint_type_id ?? null,
     };
 }

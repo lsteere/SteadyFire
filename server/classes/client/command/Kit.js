@@ -1,37 +1,65 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, discardsIfDeleted } from './_shared.js';
+import { CommandError, requireParams, discardsIfDeleted, actingPerson } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
+import { KitProblem } from '../../managers/Kit.js';
+
+// A refusal from the kit-type rule arrives as its i18n key (shared/KitTypes.js).
+async function _refusable(fn) {
+    try { return await fn(); }
+    catch (error) {
+        if (error instanceof KitProblem) throw new CommandError(ERRORS.INVALID_REQUEST, error.i18n_key);
+        throw error;
+    }
+}
 
 // ============================================================================
 // KIT HANDLERS — services combined into one virtual service (Kit.js).
 // Mirrors the group member-management contract, but members are ENDPOINTS
-// (endpoint_cid), any combination is allowed, and a service sits in one kit.
+// (endpoint_cid), a service sits in one kit, and which services may join is
+// the kit's TYPE's to say (design/Kit_Types_Design.md).
 // ============================================================================
 export function kitHandlers(app) {
     return {
 
+        // The kit types and their roles — what the kit editor offers.
+        [COMMANDS.KIT_GET_TYPES]: async () => {
+            return { types: app.Dictionaries.kitTypes() };
+        },
+
+        // The kit's one toggle when it can only be pressed — a garage door:
+        // the opener pressed, guarded by and proven on the door sensor.
+        [COMMANDS.KIT_OPERATE]: async (params, user) => {
+            requireParams(params, ['kit_cid']);
+            if (!app.Kit.getKit(params.kit_cid)) {
+                throw new CommandError(ERRORS.NOT_FOUND, `Kit not found: ${params.kit_cid}`);
+            }
+            const result = await _refusable(() =>
+                app.Kit.operate(params.kit_cid, 'client', { by: actingPerson(user) }));
+            return { kit_cid: params.kit_cid, ...result };
+        },
+
         [COMMANDS.KIT_CREATE]: async (params, user) => {
-            requireParams(params, ['name']);
+            requireParams(params, ['name', 'endpoint_type_id']);
             const cid = buildCid(ENTITY.KIT);
-            const kit = await app.Kit.createKit(cid, params.name);
+            const kit = await _refusable(() => app.Kit.createKit(cid, params.name, params.endpoint_type_id));
             app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
             return { kit };
         },
 
-        // Any of: name, location_id, look_like ({ protocol, type_id } or null).
-        // An absent field is left alone; null resets it to its default. What
-        // the kit shows under its picture is a placement (reading.setPlacement).
+        // Any of: name, location_id. An absent field is left alone; null resets
+        // it to its default. The type never changes. What the kit shows under
+        // its picture is a placement (reading.setPlacement).
         [COMMANDS.KIT_UPDATE]: async (params, user) => {
             requireParams(params, ['kit_cid']);
             if (!app.Kit.getKit(params.kit_cid)) {
                 throw new CommandError(ERRORS.NOT_FOUND, `Kit not found: ${params.kit_cid}`);
             }
-            const { name, location_id, look_like } = params;
-            const kit = await app.Kit.updateKit(params.kit_cid, { name, location_id, look_like });
+            const { name, location_id } = params;
+            const kit = await app.Kit.updateKit(params.kit_cid, { name, location_id });
             // A rebuild, even for a rename: every member service carries its
             // kit's name (its "part of …" line), which an in-place patch of the
             // kit alone would leave stale.
@@ -86,7 +114,7 @@ export function kitHandlers(app) {
                     `That service is already part of the kit "${other.name}"`);
             }
 
-            await app.Kit.addMember(params.kit_cid, params.endpoint_cid);
+            await _refusable(() => app.Kit.addMember(params.kit_cid, params.endpoint_cid));
             // Its card is absorbed into the kit's, so its favourites go too.
             const favorites_moved = await app.Favorites?.transfer(params.endpoint_cid, params.kit_cid) ?? 0;
             app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, favorites_moved ? { favorites: true } : {});
@@ -96,16 +124,8 @@ export function kitHandlers(app) {
         [COMMANDS.KIT_REMOVE_MEMBER]: async (params, user) => {
             requireParams(params, ['kit_cid', 'endpoint_cid']);
 
-            // A calculated reading on the kit that reads this member would be
-            // left reading a service its host no longer has. Named and refused
-            // rather than deleted quietly: the reading has history.
-            const reading = (app.Calc?.forHost(params.kit_cid) ?? []).find(c =>
-                c.inputs.some(i => i.source_cid.startsWith(params.endpoint_cid + '.')));
-            if (reading) {
-                throw new CommandError(ERRORS.CONFLICT,
-                    `"${reading.name}" is calculated from this service. Delete it first.`);
-            }
-
+            // A kit's calculated attributes are its TYPE's: one that read this
+            // member goes with it (Kit.syncTypeCalcs), its history kept.
             await app.Kit.removeMember(params.kit_cid, params.endpoint_cid);
             app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
             return { kit: app.Kit.getKit(params.kit_cid) };

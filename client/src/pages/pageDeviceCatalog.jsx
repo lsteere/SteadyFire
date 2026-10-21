@@ -39,6 +39,8 @@ import ServiceImagePicker from '../parts/serviceImagePicker.jsx';
 import BottomSheet        from '../parts/bottomSheet.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }           from '../context/I18nContext.jsx';
+import { KIT_PROTOCOL }   from '../../../shared/KitTypes.js';
+import { kitRoleLabel }   from '../utils/kitTypes.js';
 // Shared tab-strip styles (same reuse as pageDevices).
 
 // The editable attribute_dict flags, in display order (label via i18n).
@@ -165,31 +167,45 @@ function ClusterSection({ protocol, cid, meta, attrState, toggleAttr, cmdState, 
 // One device type's IMAGE STATES (endpoint_type_image_dict): condition rows in
 // the order they are tried, then the optional default ("Otherwise") pinned last
 // — it always holds, so nothing below it could ever be reached. Conditions test
-// the type's primary-cluster attributes only; the server refuses anything else.
+// the type's primary-cluster attributes — or, on a KIT type, any of its roles'
+// clusters ("locked" tests the lock on a Door + Lock); the server refuses
+// anything else.
 //
-// `values` maps attribute_id → the stored values it can hold (a picklist);
-// an attribute without one is typed. Variants come from the files on disk for
-// the type's image, falling back to hot/cold when it has none.
-function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, primary_cluster_id, sheetField, t }) {
+// `attrOpts` are { cluster_id, attribute_id, name }; `values` maps
+// "cluster.attribute" → the stored values it can hold (a picklist); an
+// attribute without one is typed. Variants come from the files on disk for the
+// type's image, falling back to hot/cold when it has none.
+const _attrKey = (cluster_id, attribute_id) => `${cluster_id}.${attribute_id}`;
+
+function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, sheetField, t }) {
     const conds = rows.filter(r => !isDefaultImageRow(r));
     const fallback = rows.find(isDefaultImageRow) ?? null;
     const variants = serviceImageVariants(image);
     const variantOpts = (variants.length ? variants : ['cold', 'hot']).map(v => ({ value: v, label: v }));
     const opOpts = COMPARISONS.map(C_ => ({ value: C_.op, label: t(C_.i18n) }));
-    const attrName = (id) => attrOpts.find(o => o.attribute_id === id)?.name ?? String(id);
-    // What a row tests: one of the primary cluster's attributes, or — first in
-    // the list — the service's WORST Range level (migration 3038).
+    // More than one cluster (a kit type): name the cluster too.
+    const manyClusters = new Set(attrOpts.map(o => o.cluster_id)).size > 1;
+    const optLabel = o => manyClusters ? `${o.cluster_id}.${o.attribute_id} — ${o.name}` : `${o.attribute_id} — ${o.name}`;
+    const attrName = (r) => attrOpts.find(o => o.cluster_id === r.cluster_id && o.attribute_id === r.attribute_id)?.name
+        ?? _attrKey(r.cluster_id, r.attribute_id);
+    // What a row tests: one of those attributes, or — first in the list — the
+    // service's WORST Range level (migration 3038).
     const WORST = '__worst_level__';
     const subjectOpts = [
         { value: WORST, label: t('devicecatalog.image_state_worst_level') },
-        ...attrOpts.map(o => ({ value: o.attribute_id, label: `${o.attribute_id} — ${o.name}` })),
+        ...attrOpts.map(o => ({ value: _attrKey(o.cluster_id, o.attribute_id), label: optLabel(o) })),
     ];
     const levelOpts = LEVELS.map(l => ({ value: String(l), label: String(l) }));
-    const setSubject = (i, v) => patchCond(i, v === WORST
-        ? { subject: IMAGE_SUBJECT.LEVEL, cluster_id: null, attribute_id: null,
-            comparison_operator: 'gte', internal_value: '1', threshold_value: null }
-        : { subject: IMAGE_SUBJECT.ATTRIBUTE, cluster_id: primary_cluster_id, attribute_id: v,
-            comparison_operator: 'eq', internal_value: values[v]?.[0] ?? '', threshold_value: null });
+    const setSubject = (i, v) => {
+        if (v === WORST) {
+            patchCond(i, { subject: IMAGE_SUBJECT.LEVEL, cluster_id: null, attribute_id: null,
+                           comparison_operator: 'gte', internal_value: '1', threshold_value: null });
+            return;
+        }
+        const [cluster_id, attribute_id] = String(v).split('.').map(Number);
+        patchCond(i, { subject: IMAGE_SUBJECT.ATTRIBUTE, cluster_id, attribute_id,
+                       comparison_operator: 'eq', internal_value: values[v]?.[0] ?? '', threshold_value: null });
+    };
 
     const commit = (nextConds, nextDefault = fallback) =>
         onChange(nextDefault ? [...nextConds, nextDefault] : nextConds);
@@ -209,8 +225,8 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, prim
         if (!first) return;
         commit([...conds, {
             image_state: 'hot', subject: IMAGE_SUBJECT.ATTRIBUTE,
-            cluster_id: primary_cluster_id, attribute_id: first.attribute_id,
-            comparison_operator: 'eq', internal_value: values[first.attribute_id]?.[0] ?? '',
+            cluster_id: first.cluster_id, attribute_id: first.attribute_id,
+            comparison_operator: 'eq', internal_value: values[_attrKey(first.cluster_id, first.attribute_id)]?.[0] ?? '',
             threshold_value: null,
         }]);
     };
@@ -240,7 +256,7 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, prim
             {conds.map((r, i) => {
                 const level = isLevelImageRow(r);
                 const range = !level && isRangeOperator(r.comparison_operator);
-                const choices = values[r.attribute_id] ?? null;
+                const choices = values[_attrKey(r.cluster_id, r.attribute_id)] ?? null;
                 const op = COMPARISONS.find(C_ => C_.op === r.comparison_operator);
                 return (
                     <div key={i} className="pl-sm" {...{ [`data-${dragAttr}`]: i }} style={drag.getRowStyle(i)}>
@@ -255,7 +271,7 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, prim
                             <span className="font-sm name">
                                 {level
                                     ? `${r.image_state} — ${t('devicecatalog.image_state_worst_level')} ≥ ${r.internal_value}`
-                                    : `${r.image_state} — ${attrName(r.attribute_id)} ${op ? t(op.i18n) : ''} `
+                                    : `${r.image_state} — ${attrName(r)} ${op ? t(op.i18n) : ''} `
                                         + `${r.internal_value ?? ''}${range ? `–${r.threshold_value ?? ''}` : ''}`}
                             </span>
                             <button className="btn btn-icon btn-icon--small" title={t('common.remove')}
@@ -264,7 +280,7 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, prim
                         {sheetField(t('devicecatalog.image_state_image'), variantOpts, r.image_state,
                             v => patchCond(i, { image_state: v }))}
                         {sheetField(t('devicecatalog.image_state_attribute'), subjectOpts,
-                            level ? WORST : r.attribute_id, v => setSubject(i, v))}
+                            level ? WORST : _attrKey(r.cluster_id, r.attribute_id), v => setSubject(i, v))}
                         {/* A worst-level row is always "at least": the level
                             and everything worse. */}
                         {level
@@ -367,9 +383,14 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             evt[evtKey(r.protocol, r.cluster_id, r.event_id)] = v;
         }
         for (const r of (cat.image_states || [])) img[etKey(r.protocol, r.endpoint_type_id)] = r.rows;
+        const kitAttrs = {};
         for (const r of (cat.image_values || [])) {
-            imageValues[etKey(r.protocol, r.endpoint_type_id)] =
-                Object.fromEntries(r.attrs.map(a => [a.attribute_id, a.values]));
+            const k = etKey(r.protocol, r.endpoint_type_id);
+            imageValues[k] = Object.fromEntries(r.attrs.filter(a => a.values?.length)
+                .map(a => [_attrKey(a.cluster_id, a.attribute_id), a.values]));
+            // A kit type has no cluster tree of its own: its rule attributes —
+            // every role cluster's, named — come with the values.
+            if (r.protocol === KIT_PROTOCOL) kitAttrs[k] = r.attrs;
         }
 
         // Structure used only for rendering the type→cluster→attribute tree.
@@ -398,7 +419,8 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
         }
 
         setMeta({ clusterName, clusterCount, attrsByCluster, cmdsByCluster, evtsByCluster, typeClusters,
-                  commonClusters, imageValues, types: cat.endpoint_types || [] });
+                  commonClusters, imageValues, kitAttrs, kitTypes: cat.kit_types || [],
+                  types: cat.endpoint_types || [] });
         setEtState(et); setAttrState(attr); setCmdState(cmd); setEvtState(evt); setImgState(img);
         baseline.current = {
             et:   JSON.parse(JSON.stringify(et)),
@@ -536,6 +558,11 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             </button>
         </div>
     );
+
+    // A cluster's name under whichever protocol has it — a kit type's roles
+    // belong to no protocol, and cluster numbers are shared across them.
+    const anyClusterName = (cluster_id) => Object.entries(meta.clusterName)
+        .find(([k]) => k.endsWith(`/${cluster_id}`))?.[1] ?? String(cluster_id);
 
     // Headline cluster — which of the type's own clusters the headline, the
     // image rules and the caption read from. Common clusters (Identify,
@@ -710,20 +737,33 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                                                 {et?.service_image || t('devicecatalog.service_image_none')}
                                             </span>
                                         </div>
-                                        {et?.primary_cluster_id != null && (
+                                        {(et?.primary_cluster_id != null || et?.protocol === KIT_PROTOCOL) && (
                                             <ImageStateList typeKey={k} rows={imgState[k] ?? []}
                                                 onChange={rows => setImgState(prev => ({ ...prev, [k]: rows }))}
                                                 image={et.service_image}
-                                                attrOpts={meta.attrsByCluster[`${et.protocol}/${et.primary_cluster_id}`] ?? []}
+                                                attrOpts={et.protocol === KIT_PROTOCOL
+                                                    ? (meta.kitAttrs[k] ?? [])
+                                                    : (meta.attrsByCluster[`${et.protocol}/${et.primary_cluster_id}`] ?? [])
+                                                        .map(o => ({ ...o, cluster_id: et.primary_cluster_id }))}
                                                 values={meta.imageValues[k] ?? {}}
-                                                primary_cluster_id={et.primary_cluster_id}
                                                 sheetField={sheetField} t={t} />
                                         )}
+
+                                        {/* ── A kit type's roles ── read-only:
+                                            they change by migration. */}
+                                        {et?.protocol === KIT_PROTOCOL && (meta.kitTypes.find(T_ => T_.endpoint_type_id === et.endpoint_type_id)?.roles ?? []).map(R_ => (
+                                            <div key={R_.role} className="drawer-item drawer-item--stack">
+                                                <span className="font-md">{kitRoleLabel(R_, t)}</span>
+                                                <span className="font-sm dim">
+                                                    {R_.clusters.map(c => anyClusterName(c)).join(', ')}
+                                                </span>
+                                            </div>
+                                        ))}
 
                                         {/* ── Headline ── */}
                                         {clusterPicker(k, et)}
                                         {attrPicker(k, et, 'primary_attribute_id')}
-                                        {et?.primary_cluster_id != null && <>
+                                        {(et?.primary_cluster_id != null || et?.protocol === KIT_PROTOCOL) && <>
                                             {sheetField(t('devicecatalog.headline_caption'),
                                                 HEADLINE_CAPTIONS.map(v => ({ value: v, label: t(`devicecatalog.headline_caption_${v}`) })),
                                                 et.headline_caption ?? 'auto',

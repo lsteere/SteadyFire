@@ -31,7 +31,14 @@ export const MOVE_SLOP = 24;
 const GHOST_MS  = 700; // ms — window after a touch during which synthesised mouse events
                        // (the browser's "ghost" mousedown/up) are ignored.
 
-export function useLongPress(callback, { onTap } = {}) {
+/**
+ * @param {Function} callback
+ * @param {object}   [opts]
+ * @param {Function} [opts.onTap]    - a short release that was not a hold
+ * @param {number}   [opts.duration] - ms to hold; the house's hold delay for a
+ *                                     toggle (useHoldMs), else 600
+ */
+export function useLongPress(callback, { onTap, duration = DURATION } = {}) {
     const timerRef    = useRef(null);
     const elementRef  = useRef(null);
     const startPosRef = useRef(null);
@@ -40,6 +47,8 @@ export function useLongPress(callback, { onTap } = {}) {
     callbackRef.current = callback; // always capture latest value
     const onTapRef    = useRef(onTap);
     onTapRef.current  = onTap;
+    const durationRef = useRef(duration);
+    durationRef.current = duration;
 
     const start = useCallback((e) => {
         if (e.type === 'touchstart') {
@@ -65,7 +74,7 @@ export function useLongPress(callback, { onTap } = {}) {
                 elementRef.current = null;
             }
             callbackRef.current();
-        }, DURATION);
+        }, durationRef.current);
     }, []);
 
     const cancel = useCallback(() => {
