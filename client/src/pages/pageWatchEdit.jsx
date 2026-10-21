@@ -83,7 +83,7 @@ import { actionsFromLinked, linkedFromAction, linkedSig } from '../parts/routine
 import SwipeRow       from '../parts/swipeRow.jsx';
 import NumericCondition    from '../parts/numericCondition.jsx';
 import { sortedBands } from '../../../shared/Ranges.js';
-import { houseReadings, readingCid, readingDescriptor, readingLabel, eventLabel } from '../utils/attributes.js';
+import { houseReadings, readingCid, readingDescriptor, readingLabel, eventLabel, durationReadings } from '../utils/attributes.js';
 import ScheduleAllowPicker      from '../parts/scheduleAllowPicker.jsx';
 import ScheduleDoGrid from '../parts/scheduleDoGrid.jsx';
 import { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError,
@@ -542,16 +542,19 @@ export default function WatchEditPage({
         label:    labelService,
         imageKey: serviceImageKey,
         include:  s => s.has_watch_attrs,
+        kits:     true,
     });
 
     // An attribute row named the way the card, its chips and the Attributes
     // sheet name it — "CO₂", "Humidity" — not by the catalog's cluster and
     // attribute names ("Carbon Dioxide Concentration Measurement — Measured
     // Value"). One name per attribute, wherever it is shown.
-    const attrRowLabel = a => a.calc_cid ? a.attribute_name
+    // On a kit, a reading two members share is told apart by the member's own
+    // service name (`member_name`), as the kit's card tells them apart.
+    const attrRowLabel = a => (a.member_name ? `${a.member_name} · ` : '') + (a.calc_cid ? a.attribute_name
         : a.duration_state != null ? readingLabel({ duration_state: a.duration_state }, t)
         : readingLabel({ cluster_system_name: a.cluster_name, attribute_id: a.attribute_id,
-                         system_name: a.attribute_name, rates_attribute_id: a.rates_attribute_id }, t);
+                         system_name: a.attribute_name, rates_attribute_id: a.rates_attribute_id }, t));
 
     const seenAttrCids = new Set();
     const attrOptions  = endpointAttrs
@@ -564,7 +567,7 @@ export default function WatchEditPage({
     // field.
     const eventOptions = endpointEvents.map(e => ({
         value: e.event_cid,
-        label: eventLabel(e.event_name, t),
+        label: (e.member_name ? `${e.member_name} · ` : '') + eventLabel(e.event_name, t),
     }));
     const selectedEvent = endpointEvents.find(e => e.event_cid === pickerAttrCid) ?? null;
 
@@ -775,9 +778,10 @@ export default function WatchEditPage({
             return;
         }
 
-        // A calculated reading is picked through the service that shows it.
-        const { node_cid, endpoint_cid } = parseId(calcHostOf(source.target_cid) ?? source.target_cid);
-        setPickerNodeCid(node_cid || '');
+        // A calculated reading is picked through the service that shows it, and
+        // a kit member's reading through its kit.
+        const endpoint_cid = pickedThrough(calcHostOf(source.target_cid) ?? parseId(source.target_cid).endpoint_cid);
+        setPickerNodeCid(parseId(endpoint_cid ?? '').node_cid || '');
         setPickerEpCid(endpoint_cid || '');
         setPickerAttrCid(source.target_cid || '');
         setPickerValue(source.target_type === 'event' || isBand ? '' : (source.internal_value || ''));
@@ -791,6 +795,31 @@ export default function WatchEditPage({
         ));
 
         if (endpoint_cid) await loadEndpointAttrs(endpoint_cid, true, source.target_cid);
+    }
+
+    // The service a service's readings are PICKED through: a kit's member is
+    // picked through its kit, which stands in for it (design/Ranges_Design.md
+    // §5.5). The stored cid stays the member's.
+    function pickedThrough(endpoint_cid) {
+        return kitOfMember(endpoint_cid)?.device_cid ?? endpoint_cid;
+    }
+    function kitOfMember(endpoint_cid) {
+        if (!endpoint_cid) return null;
+        return (devices || []).find(d => d.is_kit
+            && (d.members || []).some(m => m.endpoint_cid === endpoint_cid)) ?? null;
+    }
+
+    // A reading picked through a kit reads as the kit's — "Air Quality · CO₂"
+    // — or null for any other cid. An event names no reading: the kit alone.
+    function kitReadingLabel(cid) {
+        const kit = kitOfMember(parseId(cid ?? '').endpoint_cid);
+        if (!kit) return null;
+        const svc = kit.services?.[0];
+        const reading = [...(svc?.primary_attrs || []), ...durationReadings(svc)]
+            .find(r => readingCid(r) === cid);
+        const { label, location } = fromCid(kit.device_cid);
+        const named = qualifyLabel(label, location);
+        return reading ? `${named} · ${reading.member_name ?? readingLabel(reading, t)}` : named;
     }
 
     // The service a calculated reading is shown on, or null for any other cid.
@@ -1029,6 +1058,8 @@ export default function WatchEditPage({
         // (<location>)" — service names usually default to the endpoint type, and
         // fromCid is service-first so even a multi-service device names the exact
         // service here (never the device/product name).
+        const kitLabel = kitReadingLabel(source.target_cid);
+        if (kitLabel) return `${kitLabel} → ${value}`;
         const { label, location } = fromCid(source.target_cid);
         return `${qualifyLabel(label, location)} → ${value}`;
     }
@@ -1044,7 +1075,7 @@ export default function WatchEditPage({
         }
         // target_cid is attribute-level — trim to the endpoint to find the
         // service; a calculated reading wears its host service's icon.
-        const endpoint_cid = calcHostOf(source.target_cid) ?? parseId(source.target_cid).endpoint_cid;
+        const endpoint_cid = pickedThrough(calcHostOf(source.target_cid) ?? parseId(source.target_cid).endpoint_cid);
         const svc = watchServices.find(s => s.endpoint_cid === endpoint_cid);
         return deviceOrGroupOption({ endpoint_cid, name: '',
             image_key: svc?.image_key ?? null }).icon;
@@ -1539,7 +1570,7 @@ export default function WatchEditPage({
                     </>
                 )}
 
-                {!bulkOnlyForm && sourceType === 'cluster' && pickerNodeCid && (
+                {!bulkOnlyForm && sourceType === 'cluster' && (pickerNodeCid || pickerEpCid) && (
                     <>
                     {attrsLoading && <span className="status-loading">{t('watchedit.loading_attrs')}</span>}
 

@@ -82,9 +82,30 @@ export function watchWatchesEndpoint(watch, epCids) {
     return (watch.sources || []).some(s => sourceWatchesEndpoint(s, epCids));
 }
 function sourceWatchesEndpoint(s, epCids) {
+    const target = s.target_cid || '';
     return (s.fire_mode ?? 'change') !== 'schedule_do'
         && ['cluster', 'event', 'band'].includes(s.target_type ?? 'cluster')
-        && epCids.some(ep => (s.target_cid || '').startsWith(ep + '.'));
+        // A calculated attribute is its own cid, not one below the service's.
+        && epCids.some(ep => target === ep || target.startsWith(ep + '.'));
+}
+
+/**
+ * The cids a service's watches can read — what its Behaviors lenses are
+ * asked about: the service itself and its calculated attributes; for a KIT,
+ * each member and the kit's calculated attributes (a kit is a service
+ * everywhere a service is, design/Ranges_Design.md §5.5).
+ *
+ * @param {object}   svc     - service POJO
+ * @param {object[]} devices - device list, to find a kit's members
+ * @returns {string[]}
+ */
+export function serviceReadCids(svc, devices) {
+    if (!svc?.endpoint_cid) return [];
+    const kit = (devices || []).find(d => d.is_kit && d.device_cid === svc.endpoint_cid);
+    return [
+        ...(kit ? (kit.members || []).map(m => m.endpoint_cid) : [svc.endpoint_cid]),
+        ...(svc.calc_readings || []).map(c => c.calc_cid),
+    ];
 }
 
 // True if `watch` has a source on a group covering `cluster_group_cid`.

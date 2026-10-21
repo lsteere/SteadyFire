@@ -59,7 +59,7 @@ import { ServiceOptionIcon, DeviceKindIcon } from '../parts/deviceComponents.jsx
 export default function ContainerDetailPage({
     open, active, device_cid, newGroup, newKind, connected, send, devices, locations = [],
     watches = [], routines = [], groups = [], modes = [], navGuardRef,
-    onClose, onOpenService, onOpenGroup, onOpenGroupBehaviors,
+    onClose, onOpenService, onOpenGroup, onOpenGroupBehaviors, onOpenServiceBehaviors,
     favorites, onToggleFavorite,
     ranges = [], onOpenRangeEdit, showToast,
     onAddLocation, newLocationId, onConsumeNewLocation, onOpenDeviceCatalog,
@@ -748,22 +748,21 @@ export default function ContainerDetailPage({
                         </CollapseCard>
                     )}
 
-                    {/* Behaviors are group-only — a group is an operational subject
-                        (fan-out command target). A kit's members keep their own
-                        behaviors on their own pages, where watches on them live.
-                        A group has no per-service page to delegate to, so its
-                        behaviors live here on the group's own page. */}
-                    {isGroup && (
-                        <BehaviorsSection
-                            device={device}
-                            isGroup
-                            watches={watches}
-                            routines={routines}
-                            groups={groups}
-                            modes={modes}
-                            onOpenGroupBehaviors={onOpenGroupBehaviors}
-                        />
-                    )}
+                    {/* A group's behaviors live here — it has no per-service page
+                        to delegate to. A kit is a service everywhere a service is
+                        (design/Ranges_Design.md §5.5), so it has its own: watches
+                        on its members and on its calculated attributes, which no
+                        member's page can list. */}
+                    <BehaviorsSection
+                        device={device}
+                        isGroup={isGroup}
+                        watches={watches}
+                        routines={routines}
+                        groups={groups}
+                        modes={modes}
+                        onOpenGroupBehaviors={onOpenGroupBehaviors}
+                        onOpenServiceBehaviors={onOpenServiceBehaviors}
+                    />
 
                     {/* Read-only observability — sensor history + event log. Both
                         self-gate (TelemetrySection hides when there are no telemetry

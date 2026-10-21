@@ -109,7 +109,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
-import { watchFireMode, sourceGroupCid, watchWatchesEndpoint, watchWatchesGroup, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, routineChecksSubject, groupBySharedParents, expandRuns, pruneRunsToActing, reachableRoutineCids, watchRunsFiredBy, runActsOnSubject } from '../utils/behavior.js';
+import { watchFireMode, sourceGroupCid, watchWatchesEndpoint, watchWatchesGroup, serviceReadCids, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, routineChecksSubject, groupBySharedParents, expandRuns, pruneRunsToActing, reachableRoutineCids, watchRunsFiredBy, runActsOnSubject } from '../utils/behavior.js';
 import { paramValueLabel } from '../utils/args.js';
 import { pickLevelAttr } from '../utils/attributes.js';
 import { deviceFromCid, compareLabels } from '../utils/labels.js';
@@ -154,7 +154,12 @@ export default function ServiceBehaviorsPage({
     const isGroup      = !!group;
     const groupCid     = isGroup ? group.device_cid : null;
     const endpoint_cid = isGroup ? null : (service?.endpoint_cid ?? null);
-    const epCids       = endpoint_cid ? [endpoint_cid] : [];
+    // What its watches can read: the service and its calculated attributes —
+    // or, for a KIT, its members and its own (behavior.js serviceReadCids).
+    const epCids       = isGroup ? [] : serviceReadCids(service, devices);
+    // A kit owns no settings and joins no group (its members do, on their own
+    // pages), so the curve row and "add to group" are not offered for it.
+    const isKitSubject = !isGroup && (devices || []).some(d => d.is_kit && d.device_cid === endpoint_cid);
     // Page subject identity, shown once at the top. The cards below are then just
     // "Watches" / "Controls" — naming the subject in every card title only
     // repeated what the header already says. fullPath gives the explicit
@@ -445,7 +450,7 @@ export default function ServiceBehaviorsPage({
     // this row came from sat behind — don't offer an affordance the server will
     // refuse.
     const levelCurveCid = liveService?.level_curve_cid ?? null;
-    const curveCapable  = !isGroup
+    const curveCapable  = !isGroup && !isKitSubject
         && !!pickLevelAttr(liveService?.primary_attrs)
         && canRun(user, COMMANDS.DEVICE_UPDATE);
 
@@ -465,6 +470,7 @@ export default function ServiceBehaviorsPage({
     // not already a member) — drives the "…or add to group X" alternative.
     function compatibleGroupsFor(tg) {
         const out = [];
+        if (isKitSubject) return out;
         for (const s of (tg.sources || [])) {
             const group_cid = sourceGroupCid(s);
             if (!group_cid) continue;

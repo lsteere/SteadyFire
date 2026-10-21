@@ -8,7 +8,7 @@ import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, 
 } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY, subjectsOf, splitAttrSuffix, durationCid } from '../../../../shared/cid.js';
-import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
+import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
 import { deriveWatchDangling } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
 
@@ -487,6 +487,104 @@ export function watchHandlers(app) {
         }));
     }
 
+    // Calculated attributes (dew point, dew point gap) as watchable rows,
+    // watched — like every number — by the bands of their Range.
+    function calcAttrs(host_cid) {
+        return (app.Calc?.forHost(host_cid) ?? []).map(Calc_ => ({
+            attribute_cid:  Calc_.calc_cid,
+            calc_cid:       Calc_.calc_cid,
+            attribute_id:   null,
+            cluster_name:   null,
+            attribute_name: Calc_.name,
+            internal_value: null,
+            display_name:   null,
+            value_category: 'numeric',
+        }));
+    }
+
+    // What ONE service can be watched for: its attribute+value pairs, its
+    // calculated attributes, its durations and its events.
+    //
+    // Driven from attribute_dict (not cluster_adapter_dict) so every supported
+    // attribute appears, not just those with mapped values, and narrowed to the
+    // attributes the device actually has in the in-memory index.
+    async function serviceWatchables(endpoint_cid, keep_cid) {
+        const { protocol } = parseId(endpoint_cid);
+        const Ep = app.DeviceService.getEndpoint(endpoint_cid);
+        if (!Ep) return { attrs: [], events: [] };
+
+        const epClusters = app.DeviceService.getClustersByEndpoint(endpoint_cid);
+        if (epClusters.length === 0) return { attrs: [], events: [] };
+
+        // What this unit actually exposes, which is not what its type declares.
+        const { cluster_ids, supportedAttrs } = clusterSupport(epClusters);
+
+        // One row per attribute+value combination (mapped → one row per
+        // value; non-mapped → one row with null internal_value).
+        const cidFor = row => buildId(endpoint_cid, row.cluster_id, row.attribute_id);
+        const rows = withoutSupersededRatings(await _resolveEndpointAttrRows(app, {
+            endpoint_type_id: Ep.endpoint_type_id, protocol, cluster_ids, kind: 'watch', supportedAttrs,
+        }), cidFor, keep_cid);
+        const attrs = [..._buildWatchAttrs(rows, cidFor), ...calcAttrs(endpoint_cid)];
+
+        // How long its headline has been in each state — DeviceService.
+        // timedStates answers only for a timeable headline.
+        for (const attribute_cid of new Set(attrs.filter(a => !a.calc_cid).map(a => a.attribute_cid))) {
+            attrs.push(...durationAttrs(attribute_cid, app.DeviceService.timedStates(attribute_cid)));
+        }
+
+        // Events ride the same round trip as the attributes: they are the
+        // other half of one question — "what about this service can be
+        // watched" — and a second command would mean a second load path in
+        // the editor for the same picker.
+        return { attrs, events: _buildWatchEvents(app, endpoint_cid, protocol, epClusters) };
+    }
+
+    // What a KIT can be watched for: every member's, then the kit's own
+    // calculated attributes. ★ Each row keeps its MEMBER's cid (§5.5, option
+    // A) — the reading is the member's, so a watch on it survives the member
+    // leaving the kit. A row two members share (an air thermometer and a pipe
+    // probe both read Temperature) carries the member's own service name, the
+    // way the kit's card names it (managers/Device.js), so the two can be told
+    // apart.
+    async function kitWatchables(kit_cid, keep_cid) {
+        const parts = [];
+        for (const member_cid of app.Kit.getKit(kit_cid).members ?? []) {
+            parts.push({ member_cid, ...(await serviceWatchables(member_cid, keep_cid)) });
+        }
+        // What a row IS within its member: its cid below the member's, or a
+        // calculated attribute's name.
+        const slotOf = (row, member_cid) => {
+            const cid = row.attribute_cid ?? row.event_cid;
+            return cid.startsWith(member_cid + '.') ? cid.slice(member_cid.length) : row.attribute_name;
+        };
+        const counts = new Map();
+        for (const { member_cid, attrs, events } of parts) {
+            for (const slot of new Set([...attrs, ...events].map(r => slotOf(r, member_cid)))) {
+                counts.set(slot, (counts.get(slot) ?? 0) + 1);
+            }
+        }
+        const attrs = [], events = [];
+        for (const { member_cid, attrs: A_, events: E_ } of parts) {
+            const shared = [...A_, ...E_].some(r => counts.get(slotOf(r, member_cid)) > 1);
+            const member_name = shared ? await memberName(member_cid) : null;
+            const name = r => counts.get(slotOf(r, member_cid)) > 1 ? { ...r, member_name } : r;
+            attrs.push(...A_.map(name));
+            events.push(...E_.map(name));
+        }
+        attrs.push(...calcAttrs(kit_cid));
+        return { attrs, events };
+    }
+
+    // A kit member's own service name — a typed one, else what its type and
+    // vendor call it (shared/Utils.js endpointIdentity, cidName's own rule).
+    async function memberName(endpoint_cid) {
+        const Identity_ = await app.Device?.identityForEndpoint?.(endpoint_cid) ?? {};
+        return Identity_.service_name
+            || endpointIdentity(app, app.DeviceService.getEndpoint(endpoint_cid))
+            || null;
+    }
+
     // Named, because `duplicate` below is create fed by get — the two handlers
     // that already know what a watch is made of.
     const handlers = {
@@ -530,66 +628,13 @@ export function watchHandlers(app) {
             return { watch };
         },
 
-        // Returns watchable attribute+value pairs for an endpoint.
-        // Drives from attribute_dict (not cluster_adapter_dict) so all supported
-        // attributes appear, not just those with mapped values.
-        // LEFT JOINs cluster_adapter_dict to add mapped display values where they exist.
-        // Only includes attributes the device actually has in the in-memory index.
+        // What a SERVICE can be watched for — or a KIT, which is a service
+        // everywhere a service is (design/Ranges_Design.md §5.5).
         [COMMANDS.WATCH_GET_ENDPOINT_ATTRS]: async (params, user) => {
             requireParams(params, ['endpoint_cid']);
-
-            const { endpoint_cid } = params;
-            const { protocol }     = parseId(endpoint_cid);
-
-            // Endpoint type comes from the in-memory index (flat DeviceService index)
-            const Ep = app.DeviceService.getEndpoint(endpoint_cid);
-            if (!Ep) return { attrs: [] };
-
-            const { endpoint_type_id } = Ep;
-
-            const epClusters = app.DeviceService.getClustersByEndpoint(endpoint_cid);
-
-            if (epClusters.length === 0) return { attrs: [] };
-
-            // What this unit actually exposes, which is not what its type declares.
-            const { cluster_ids, supportedAttrs } = clusterSupport(epClusters);
-
-            // One row per attribute+value combination (mapped → one row per
-            // value; non-mapped → one row with null internal_value).
-            const cidFor = row => buildId(endpoint_cid, row.cluster_id, row.attribute_id);
-            const rows = withoutSupersededRatings(await _resolveEndpointAttrRows(app, {
-                endpoint_type_id, protocol, cluster_ids, kind: 'watch', supportedAttrs,
-            }), cidFor, params.keep_cid);
-            const attrs = _buildWatchAttrs(rows, cidFor);
-
-            // The calculated readings this service shows (dew point, dew point
-            // gap) are readings of it too, and are watched the same way — by
-            // the bands of their Range.
-            for (const Calc_ of app.Calc?.forHost(endpoint_cid) ?? []) {
-                attrs.push({
-                    attribute_cid:  Calc_.calc_cid,
-                    calc_cid:       Calc_.calc_cid,
-                    attribute_id:   null,
-                    cluster_name:   null,
-                    attribute_name: Calc_.name,
-                    internal_value: null,
-                    display_name:   null,
-                    value_category: 'numeric',
-                });
-            }
-
-            // How long its headline has been in each state — DeviceService.
-            // timedStates answers only for a timeable headline.
-            for (const attribute_cid of new Set(attrs.filter(a => !a.calc_cid).map(a => a.attribute_cid))) {
-                attrs.push(...durationAttrs(attribute_cid, app.DeviceService.timedStates(attribute_cid)));
-            }
-
-            // Events ride the same round trip as the attributes: they are the
-            // other half of one question — "what about this service can be
-            // watched" — and a second command would mean a second load path in
-            // the editor for the same picker.
-            const events = _buildWatchEvents(app, endpoint_cid, protocol, epClusters);
-
+            const { attrs, events } = app.Kit?.getKit(params.endpoint_cid)
+                ? await kitWatchables(params.endpoint_cid, params.keep_cid)
+                : await serviceWatchables(params.endpoint_cid, params.keep_cid);
             return { attrs, events, ranges: wornRanges(attrs) };
         },
 

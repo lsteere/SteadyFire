@@ -251,19 +251,26 @@ export function deviceNameFromCid(cid, devices) {
  * context-bound (useLabel().service), and serviceImageKey lives in Icons.jsx —
  * importing that here would put JSX in a module two tests load under plain node.
  *
+ * `kits` — a picker that can read a kit offers the KIT in place of its members
+ * (design/Ranges_Design.md §5.5: absorbed members leave the pickers and the
+ * kit stands in). Only the watch editor can, so far; elsewhere the members are
+ * still offered and the kit is not.
+ *
  * @param {object[]} devices           - device list (from DEVICE_GET_ALL)
  * @param {object}   resolvers
  * @param {Function} resolvers.label   - useLabel().service
  * @param {Function} resolvers.imageKey- Icons.serviceImageKey
  * @param {Function} [resolvers.include] - (service, device) => boolean
+ * @param {boolean}  [resolvers.kits]  - offer each kit, and not its members
  * @returns {object[]} { node_cid, endpoint_cid, name, location, image_key, endpoint_type_name }
  */
-export function serviceRows(devices, { label, imageKey, include = () => true } = {}) {
+export function serviceRows(devices, { label, imageKey, include = () => true, kits = false } = {}) {
     const out = [];
     for (const d of (devices || [])) {
-        if (d.is_bridge || isContainer(d)) continue;
+        if (d.is_bridge || (isContainer(d) && !(kits && d.is_kit))) continue;
         if (d.status === 3) continue;   // removed — gone from the fabric
         for (const s of (d.services || [])) {
+            if (kits && s.kit_cid) continue;
             if (!include(s, d)) continue;
             const { label: name, location } = label(s, d, { fullPath: true });
             out.push({

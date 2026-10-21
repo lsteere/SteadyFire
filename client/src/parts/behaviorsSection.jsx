@@ -43,7 +43,7 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { subjectBehaviorCounts } from '../utils/behavior.js';
+import { subjectBehaviorCounts, serviceReadCids } from '../utils/behavior.js';
 import { serviceLabel } from '../utils/labels.js';
 import CollapseCard from './collapseCard.jsx';
 import { ChevyRightIcon, WatchIcon, ScheduleDoIcon, CurveIcon, ActionIcon, HandIcon, LockIcon, usedByIcon, ICON_SIZE } from '../utils/Icons.jsx';
@@ -143,7 +143,9 @@ export default function BehaviorsSection({ device, send, active, watches = [], r
     // ★ The groups those services belong to are asked about too: a routine's If
     // can test a group, and that checks every member. subjectBehaviorCounts
     // folds a member group's rows into each member it covers.
-    const epCids   = services.map(s => s.endpoint_cid);
+    // `[device]` is the only device a kit's members are found on: a kit page
+    // passes the kit itself (behavior.js serviceReadCids).
+    const epCids   = services.flatMap(s => serviceReadCids(s, [device]));
     const askCids  = isGroup ? [device?.device_cid].filter(Boolean) : [...epCids,
         ...(groups || [])
             .filter(g => (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.'))))
@@ -178,7 +180,7 @@ export default function BehaviorsSection({ device, send, active, watches = [], r
     // device's endpoints at once (so a watch/routine touching two services counts
     // once in the summary, not twice).
     const svcCounts = (svc) => subjectBehaviorCounts(
-        { endpoint_cid: svc.endpoint_cid, level_curve_cid: svc.level_curve_cid },
+        { endpoint_cids: serviceReadCids(svc, [device]), level_curve_cid: svc.level_curve_cid },
         { watches, routines, groups, modes, used_by: usedBy });
 
     if (services.length === 0) return null;
@@ -201,7 +203,7 @@ export default function BehaviorsSection({ device, send, active, watches = [], r
     }
 
     const summaryCounts = subjectBehaviorCounts(
-        { endpoint_cids:      services.map(s => s.endpoint_cid),
+        { endpoint_cids:      epCids,
           level_curve_cids:   services.map(s => s.level_curve_cid) },
         { watches, routines, groups, modes, used_by: usedBy });
 

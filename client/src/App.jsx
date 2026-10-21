@@ -1531,6 +1531,7 @@ export default function App() {
                         })}
                         onOpenGroup={g => openDeviceOrService(null, null, g.cluster_group_cid)}
                         onOpenGroupBehaviors={openGroupBehaviors}
+                        onOpenServiceBehaviors={svc => openServiceBehaviors(null, svc)}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
                         ranges={ranges}
