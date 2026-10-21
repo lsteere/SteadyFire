@@ -1215,6 +1215,23 @@ export default function ServiceDetailPage({
                                         />
                                     )}
 
+                                    {/* Press — a cluster that takes commands and
+                                        holds no state (a garage opener). Toggle is
+                                        the only thing it can be sent; there is no
+                                        state to select. */}
+                                    {!isGroup && !onOffAttr && svc.press_cluster_cid && canRun(user, COMMANDS.CLUSTER_TOGGLE) && (
+                                        <button
+                                            className="btn btn-secondary font-sm py-xs px-sm"
+                                            disabled={!online}
+                                            onClick={() => send(COMMANDS.CLUSTER_TOGGLE, {
+                                                cluster_cid: svc.press_cluster_cid,
+                                                command:     'Toggle',
+                                            }).catch(() => {})}
+                                        >
+                                            {t('device.press')}
+                                        </button>
+                                    )}
+
                                     {/* Access Codes — directly under the buttons
                                         it belongs with. A code is another way to
                                         work the same lock, so it reads as part of

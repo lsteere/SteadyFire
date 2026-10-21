@@ -775,6 +775,9 @@ export class DeviceService {
         // Dict is keyed by command_id — find by name
         const cmd = Object.values(cmdDict).find(c => c.name === command_name);
         if (!cmd || cmd.result_attribute_id == null || cmd.result_type == null) return null;
+        // Nothing on a stateless cluster will ever report a result — waiting for
+        // one could only time out (a garage opener's pulse).
+        if (this.isStatelessCluster(cluster_cid)) return null;
 
         // ⚠ THE EXPECTED VALUE MUST BE THE ONE THE ENDPOINT TYPE WILL REPORT.
         // A type override renames the states of an attribute it shares with
@@ -879,13 +882,17 @@ export class DeviceService {
         const Cluster         = this.getCluster(cluster_cid);
         const active_features = Cluster?.active_features ?? [];
         const accepted        = Cluster?.getAcceptedCommandIds() ?? null;
+        // A stateless cluster has no state for a command to land on, so one
+        // that names a state ('static': On → True) cannot be asked of it.
+        const stateless       = this.isStatelessCluster(cluster_cid);
 
         return Object.values(cmdDict)
             .filter(cmd =>
                 cmd.direction === 'client' &&
                 !cmd.is_provisional &&
                 (cmd.required_feature == null || active_features.includes(cmd.required_feature)) &&
-                (accepted === null || accepted.includes(cmd.command_id))
+                (accepted === null || accepted.includes(cmd.command_id)) &&
+                !(stateless && cmd.result_type === 'static')
             )
             .sort((a, b) => a.command_id - b.command_id);
     }
@@ -1274,6 +1281,32 @@ export class DeviceService {
     getOnOffClusterCid(endpoint_cid) {
         return this.getClustersByEndpoint(endpoint_cid)
             .find(cl => this.isOnOffCluster(cl.cluster_cid))?.cluster_cid ?? null;
+    }
+
+    /**
+     * Does this cluster take commands while reporting no state? The adapter's
+     * answer (ProtocolAdapter.isStateless) — a fact from the device's
+     * definition, never a guess from a value not yet reported.
+     *
+     * @param {string} cluster_cid
+     * @returns {boolean}
+     */
+    isStatelessCluster(cluster_cid) {
+        const { protocol } = parseId(cluster_cid);
+        return !!this.app[protocol]?.isStateless?.(cluster_cid);
+    }
+
+    /**
+     * The cluster a PRESS button acts on: an on/off cluster that holds no state,
+     * so the only thing to send it is Toggle (a garage opener). Null otherwise —
+     * a service with an on/off state gets a power button instead.
+     *
+     * @param {string} endpoint_cid
+     * @returns {string|null}
+     */
+    getPressClusterCid(endpoint_cid) {
+        const cid = this.getOnOffClusterCid(endpoint_cid);
+        return cid && this.isStatelessCluster(cid) ? cid : null;
     }
 
     /**

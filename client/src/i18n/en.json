@@ -255,6 +255,7 @@
   "device.service": "Service",
   "device.turn_on": "Turn on",
   "device.turn_off": "Turn off",
+  "device.press": "Press",
   "device.added_on": "Added {date}",
   "devices.title": "Devices",
   "devices.tab_devices": "Devices",

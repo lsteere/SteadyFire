@@ -256,6 +256,7 @@
   "device.service": "Servicio",
   "device.turn_on": "Encender",
   "device.turn_off": "Apagar",
+  "device.press": "Pulsar",
   "device.added_on": "Añadido el {date}",
   "devices.title": "Dispositivos",
   "devices.tab_devices": "Dispositivos",

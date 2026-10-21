@@ -1018,6 +1018,7 @@ export class Device {
                 has_watch_attrs:  false,
                 has_commands:       false,
                 on_off_cluster_cid: null,
+                press_cluster_cid:  null,
                 service_image,
                 // No indexed endpoint, so no type entry to read a default from.
                 // Present anyway: the field's absence and its null must not be
@@ -1077,6 +1078,9 @@ export class Device {
             has_watch_attrs,
             has_commands,
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
+            // An on/off cluster with no state (a garage opener): the service
+            // gets a Press button that sends Toggle, not a power switch.
+            press_cluster_cid:      this.App.DeviceService.getPressClusterCid(ep.endpoint_cid),
             service_image,                                   // the OVERRIDE (raw, may be null)
             service_image_default:  dict_type_image,         // the TYPE default under it
             // The type's ordered image-state rules (migrations 3024/3025) — the
@@ -1614,7 +1618,8 @@ export class Device {
                 member_headline:     !!a.is_primary,
             })));
 
-        const switchable = parts.filter(p => p.svc.on_off_cluster_cid);
+        const switchable = parts.filter(p => p.svc.on_off_cluster_cid && !p.svc.press_cluster_cid);
+        const pressable  = parts.filter(p => p.svc.press_cluster_cid);
 
         const service = {
             endpoint_cid:           Kit_.kit_cid,
@@ -1634,6 +1639,7 @@ export class Device {
             has_watch_attrs:        parts.some(p => p.svc.has_watch_attrs),
             has_commands:           parts.some(p => p.svc.has_commands),
             on_off_cluster_cid:     switchable.length === 1 ? switchable[0].svc.on_off_cluster_cid : null,
+            press_cluster_cid:      pressable.length === 1 ? pressable[0].svc.press_cluster_cid : null,
             service_image:          null,
             service_image_default:  Type_?.service_image ?? null,
             image_states:           this.App.Dictionaries?.imageStatesOf(look_protocol, look_type_id) ?? [],

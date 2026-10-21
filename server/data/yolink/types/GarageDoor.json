@@ -3,17 +3,8 @@
     {
       "endpoint_id": 1,
       "endpoint_type_id": 61006,
+      "stateless_clusters": [6],
       "attributes": [
-        {
-          "cluster_id": 6,
-          "attribute_id": 0,
-          "source_field": "state.state",
-          "transform": "bool_token",
-          "transform_arg": {
-            "true": "open",
-            "default": false
-          }
-        },
         {
           "cluster_id": 54,
           "attribute_id": 4,
@@ -25,17 +16,8 @@
   ],
   "commands": {
     "6": {
-      "On": {
-        "method": "toggle",
-        "echo": {
-          "state": "open"
-        }
-      },
-      "Off": {
-        "method": "toggle",
-        "echo": {
-          "state": "close"
-        }
+      "Toggle": {
+        "method": "toggle"
       }
     }
   }

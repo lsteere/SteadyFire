@@ -46,7 +46,7 @@ import { cardActivate, announceOffline } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { PowerIcon, FavoriteButton } from '../utils/Icons.jsx';
+import { PowerIcon, ButtonIcon, FavoriteButton } from '../utils/Icons.jsx';
 import { EndpointIcon, DeviceBadges, ServiceArtwork } from './deviceComponents.jsx';
 import { controlFor } from '../controls/index.js';
 import { FallbackBoundary } from './errorBoundary.jsx';
@@ -105,6 +105,9 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     const hasBadges = !!(sa && (sa.protocol || sa.isThread || (online && sa.wifiRssi != null) || (online && sa.meshRssi != null) || (online && sa.battery != null)));
     const hasTop = hasBadges || favorite || handle;
     const hasPower = online && !!onOffAttr;
+    // A cluster that takes commands and holds no state (a garage opener) gets a
+    // PRESS in the power button's place: it sends Toggle and shows no on/off.
+    const pressCid = online && !onOffAttr ? svc.press_cluster_cid ?? null : null;
 
     return (
         <div className={`card-flow card-flow--device${sa?.member ? ' card-flow--member' : ''}`} data-severity={sevLevel || undefined} style={{ cursor: onOpen ? 'pointer' : 'default' }} onClick={cardActivate(onOpen ? () => onOpen(svc) : null)}>
@@ -187,6 +190,15 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                         onClick={e => { e.stopPropagation(); send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: onOffAttr.cluster_cid, command: 'Toggle' }).catch(() => {}); }}
                     >
                         <PowerIcon tone={isOn ? 'accent-amber' : 'muted'} />
+                    </button>
+                )}
+                {pressCid && (
+                    <button
+                        className="btn-bare icon-slot card-flow-power"
+                        title={t('device.press')}
+                        onClick={e => { e.stopPropagation(); send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: pressCid, command: 'Toggle' }).catch(() => {}); }}
+                    >
+                        <ButtonIcon tone="muted" />
                     </button>
                 )}
 

@@ -30,6 +30,7 @@
 //   readEndpointState(node_id, endpoint_id, attr_mappings)
 //   sendClusterCommand(cluster_cid, command_name, value)
 //   reportedUnit(cluster_cid, attribute_id)   the unit this device reports in
+//   isStateless(cluster_cid)                  takes commands, reports no state
 //
 // Pairing interface -- adding and removing a node from the fabric:
 //   commissionDiscovered(protocol_ref, opts)   pair a discovered device
@@ -1045,6 +1046,20 @@ export class ProtocolAdapter {
      */
     resolveCommand(cluster_cid, command_name, value = null, initiated_by = null) {
         return { cluster_cid, command_name, value };
+    }
+
+    /**
+     * Does this cluster take commands while reporting no state at all — a
+     * momentary relay, a garage opener that only pulses? Then nothing will
+     * ever confirm a command to it, and no command can name a state it lands
+     * in. A fact about the device's definition, never about a value that just
+     * has not been reported yet. Default: every cluster holds its state.
+     *
+     * @param {string} cluster_cid
+     * @returns {boolean}
+     */
+    isStateless(cluster_cid) {
+        return false;
     }
 
     /**

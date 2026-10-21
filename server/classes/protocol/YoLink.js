@@ -744,9 +744,22 @@ export class YoLink extends ProtocolAdapter {
                 if (!Dict.ENDPOINT_TYPE_DICT?.[this.protocol]?.[Ep_.endpoint_type_id]) {
                     warn(`${type}.${Ep_.endpoint_id}: unknown endpoint_type_id ${Ep_.endpoint_type_id}`);
                 }
+                // A cluster that takes commands and reports nothing (a garage
+                // opener's pulse). Declared, never inferred from a missing value:
+                // a state not yet reported must not read as no state at all.
+                const stateless = (Ep_.stateless_clusters ?? []).map(Number);
+                for (const cluster_id of stateless) {
+                    if (!Object.keys(Type_.commands ?? {}).map(Number).includes(cluster_id)) {
+                        warn(`${type}.${Ep_.endpoint_id}: stateless cluster ${cluster_id} has no commands`);
+                    }
+                    if ((Ep_.attributes ?? []).some(A_ => A_.cluster_id === cluster_id)) {
+                        warn(`${type}.${Ep_.endpoint_id}: stateless cluster ${cluster_id} also maps an attribute`);
+                    }
+                }
                 return {
                     endpoint_id:      Ep_.endpoint_id,
                     endpoint_type_id: Ep_.endpoint_type_id,
+                    stateless,
                     features:         this._featureMaps(type, Ep_),
                     events:           this._eventDecls(type, Ep_),
                     attrs: (Ep_.attributes ?? []).map(A_ => {
@@ -1311,6 +1324,14 @@ export class YoLink extends ProtocolAdapter {
             }
         }
 
+        // A cluster that only takes commands — the declared-topology rule once
+        // more: with no attribute to register it, a command sent to it would
+        // find no cluster at all.
+        for (const cluster_id of this._MODEL.get(Device.type)?.endpoints
+                .find(e => e.endpoint_id === endpoint_id)?.stateless ?? []) {
+            if (!byCluster.has(cluster_id)) byCluster.set(cluster_id, new Map());
+        }
+
         const cluster_list = [];
         for (const [cluster_id, attributes] of byCluster) {
             cluster_list.push({ cluster_id, revision: 1, is_server: 1, attributes });
@@ -1502,8 +1523,9 @@ export class YoLink extends ProtocolAdapter {
             params:       command.params,
         });
         // Emit the echoed state if the reply carries one; otherwise fall back to
-        // the commanded state (optimistic) so devices that don't echo — e.g. the
-        // momentary garage-door controller — still resolve the write confirmation.
+        // the commanded state (optimistic) so a device that doesn't echo still
+        // resolves the write confirmation. (A stateless cluster — the garage
+        // opener — has no state to echo and nothing waiting on one.)
         const echo = (result?.state !== undefined) ? result
                    : (command.echo ?? (command.params?.state !== undefined ? command.params : null));
         if (echo) this._emitState(Device.deviceId, echo);
@@ -1571,12 +1593,23 @@ export class YoLink extends ProtocolAdapter {
      */
     resolveCommand(cluster_cid, command_name, value = null, initiated_by = null) {
         const { cluster_id } = parseId(cluster_cid);
+        // A stateless cluster has no state to resolve FROM: its Toggle is the
+        // pulse the definition maps directly (the garage opener).
+        if (this.isStateless(cluster_cid)) return { cluster_cid, command_name, value };
         if (cluster_id === 6 && command_name === 'Toggle') {
             const Cluster = this.app.DeviceService.getCluster?.(cluster_cid);
             const isOn    = Cluster?.getPrimaryActive?.() === true;
             return { cluster_cid, command_name: isOn ? 'Off' : 'On', value: null };
         }
         return { cluster_cid, command_name, value };
+    }
+
+    /** True for a cluster the endpoint's definition declares `stateless_clusters`. */
+    isStateless(cluster_cid) {
+        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
+        const type = this._DEVICES.get(node_id)?.type;
+        return !!this._MODEL.get(type)?.endpoints
+            .find(e => e.endpoint_id === endpoint_id)?.stateless.includes(cluster_id);
     }
 
     async pingNode(node_id) {
@@ -1599,7 +1632,7 @@ export class YoLink extends ProtocolAdapter {
      * from the type's command definitions (in _MODEL). params come from a static
      * `params` object, or — when the command carries a runtime value like a
      * brightness level — from a named param builder. echo is an optimistic
-     * result for state-less devices (the garage controller) so the write
+     * result for a device whose reply carries no state, so the write
      * confirmation still resolves. Returns null for an unmapped command or when a
      * builder can't produce usable params (e.g. a non-numeric level).
      */
