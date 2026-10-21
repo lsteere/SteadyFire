@@ -18,10 +18,8 @@
 //
 // `pick` is null for a user who may not attach, so the row stays a plain line.
 //
-// ★ A STATE IS PICKED ONE STATE AT A TIME. A door wears one time Range per
-// state, so its sheet has a line per state and `pick(reading, 'Open')` chooses
-// the Range timing Open alone — the list holds only Ranges that time Open,
-// "None" takes off only that one, and "＋ New range…" starts the editor on it.
+// A state is graded through its DURATION ("Open for"), a reading like any
+// other (design/Time_In_State_Design.md), so every pick is one reading, one Range.
 //
 // ★ A RANGE A GROUP PUTS ON IT HAS NO "None" HERE. A member can wear its own
 // Range over the group's, but not none: there is nothing of its own to take
@@ -35,10 +33,10 @@
 // ============================================================================
 
 import { useState } from 'react';
-import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
+import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { attachProblem } from '../../../shared/Ranges.js';
 import BottomSheet, { newItemOption } from './bottomSheet.jsx';
-import { readingCid, readingLabel, readingDescriptor, canWearRange, rangeTiming } from '../utils/attributes.js';
+import { readingCid, readingLabel, readingDescriptor, canWearRange } from '../utils/attributes.js';
 import { useT }    from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
@@ -51,28 +49,22 @@ export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit, 
     const { t }    = useT();
     const { fromCid } = useLabel();
     const { user } = useUser();
-    // { reading, timed_value } — the reading whose Range is being chosen, and
-    // for a state, which state's.
+    // { reading } — the reading whose Range is being chosen.
     const [picking, setPicking] = useState(null);
 
     const canAttach = canRun(user, COMMANDS.RANGE_ATTACH);
     const canCreate = canRun(user, COMMANDS.RANGE_CREATE);
 
-    const timed   = picking?.timed_value ?? null;
     const fitting = picking
-        ? ranges.filter(R_ => !attachProblem(R_, readingDescriptor(picking.reading))
-            && (timed == null || R_.timed_value === timed))
+        ? ranges.filter(R_ => !attachProblem(R_, readingDescriptor(picking.reading)))
         : [];
-    const held = !picking ? null
-        : timed != null ? rangeTiming(picking.reading, timed)
-        : picking.reading.band;
+    const held      = picking?.reading.band ?? null;
     const current   = held?.range_cid ?? null;
     const fromGroup = current ? held.group_cid ?? null : null;
 
-    async function attach(reading, range_cid, timed_value) {
+    async function attach(reading, range_cid) {
         try {
-            await send(COMMANDS.RANGE_ATTACH, { value_cids: [readingCid(reading)], range_cid,
-                ...(range_cid == null && timed_value != null ? { timed_value } : {}) });
+            await send(COMMANDS.RANGE_ATTACH, { value_cids: [readingCid(reading)], range_cid });
         } catch (e) {
             const msg = e?.message ?? '';
             showToast?.(msg.startsWith('range.') ? t(msg) : msg);
@@ -84,9 +76,7 @@ export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit, 
     const sheet = (
         <BottomSheet
             open={!!picking}
-            title={!picking ? '' : timed != null
-                ? `${readingLabel(picking.reading, t)} · ${formatPascalCase(timed)}`
-                : readingLabel(picking.reading, t)}
+            title={picking ? readingLabel(picking.reading, t) : ''}
             options={[
                 ...newItemOption(NEW, t('noun.range'), canCreate),
                 fromGroup
@@ -96,11 +86,11 @@ export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit, 
             ]}
             value={current ?? NONE}
             onSelect={v => {
-                const { reading, timed_value } = picking;
+                const { reading } = picking;
                 setPicking(null);
                 if (v === NEW) {
                     onDone?.('new');
-                    onOpenRangeEdit?.({ preset: { ...readingDescriptor(reading), timed_value },
+                    onOpenRangeEdit?.({ preset: readingDescriptor(reading),
                                         attachTo: [readingCid(reading)] });
                     return;
                 }
@@ -109,16 +99,16 @@ export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit, 
                     onOpenGroup?.({ cluster_group_cid: fromGroup });
                     return;
                 }
-                attach(reading, v === NONE ? null : v, timed_value);
+                attach(reading, v === NONE ? null : v);
             }}
             onClose={() => { setPicking(null); onDone?.(null); }}
         />
     );
 
-    // Only a measurement or a timeable state can wear a Range: a rating or a
-    // descriptor ("Device rating", "AC") opens nothing.
-    const pick = (reading, timed_value = null) => {
-        if (canWearRange(reading)) setPicking({ reading, timed_value });
+    // Only a measurement or a duration can wear a Range: a state, a rating or
+    // a descriptor ("Open", "Device rating", "AC") opens nothing.
+    const pick = (reading) => {
+        if (canWearRange(reading)) setPicking({ reading });
     };
 
     return { pick: canAttach ? pick : null, sheet };

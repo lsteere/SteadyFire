@@ -13,7 +13,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { ERRORS, CAP, LOG_EVENT, formatPascalCase } from '../../../../shared/Shared.js';
-import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid } from '../../../../shared/cid.js';
+import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid, splitDuration } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse, comparisonText } from '../../../../shared/Severity.js';
 import { markedAction } from '../../../../shared/RoutineParam.js';
 import { parseJsonObject, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
@@ -1584,12 +1584,13 @@ export async function resolveSourceDisplayValue(app, source) {
         const Event_ = app.Dictionaries?.CLUSTER_EVENT_DICT?.[protocol]?.[cluster_id]?.[event_id];
         return Event_?.name ? formatPascalCase(Event_.name) : (source.internal_value ?? null);
     }
-    // A band When reads as its band — a time Range's with the state it times:
-    // "Open · Left open long", "Poor or worse". English, like every stored name.
+    // A band When reads as its band — a duration's with the state it times:
+    // "Open for · Left open long", "Poor or worse". English, like every stored name.
     if (source.target_type === 'band') {
         const Band_ = app.Watch?.bandOfSource(source);
         if (!Band_) return 'no band chosen';
-        const name = Band_.timed_value ? `${formatPascalCase(Band_.timed_value)} · ${Band_.name}` : Band_.name;
+        const { state } = splitDuration(source.target_cid ?? '');
+        const name = state != null ? `${formatPascalCase(state)} for · ${Band_.name}` : Band_.name;
         return source.comparison_operator === 'gte' ? `${name} or worse` : name;
     }
     if (source.fire_mode === 'schedule_do' ||

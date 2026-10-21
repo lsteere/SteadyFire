@@ -14,7 +14,7 @@
 // ============================================================================
 
 import { formatPascalCase } from '../../../shared/Shared.js';
-import { worstBand, RANGE_KIND } from '../../../shared/Ranges.js';
+import { worstBand, DURATION } from '../../../shared/Ranges.js';
 import { kelvinRange } from './color.js';
 import { formatDate } from './display.js';
 
@@ -298,7 +298,29 @@ export function readingCid(reading) {
  * picture follow (design/Ranges_Design.md §1.5).
  */
 export function serviceWorstBand(svc) {
-    return worstBand([...(svc?.primary_attrs || []), ...(svc?.calc_readings || [])]);
+    return worstBand([...(svc?.primary_attrs || []), ...(svc?.calc_readings || []), ...durationReadings(svc)]);
+}
+
+/**
+ * A service's durations — "Open for", "Closed for" (design/Time_In_State_Design.md)
+ * — each as a reading the way a calculated one is: its own cid (`value_cid`,
+ * "<attribute_cid>~Open"), its band, and the state it times. From the
+ * headline's `durations`, as the server ships them.
+ */
+export function durationReadings(svc) {
+    return (svc?.primary_attrs || []).flatMap(a => (a.durations || []).map(d => durationReading(a, d)));
+}
+
+/** One duration of a reading (an attribute, or a group's reading) as a reading. */
+export function durationReading(reading, d) {
+    return {
+        value_cid:           d.value_cid,
+        duration_state:      d.state,
+        band:                d.band,
+        cluster_system_name: reading.cluster_system_name,
+        member_name:         reading.member_name ?? null,
+        member_endpoint_cid: reading.member_endpoint_cid ?? null,
+    };
 }
 
 /**
@@ -309,6 +331,7 @@ export function serviceWorstBand(svc) {
  */
 export function readingLabel(reading, t) {
     if (reading.calc_cid) return reading.name;
+    if (reading.duration_state != null) return t('reading.duration', { state: formatPascalCase(reading.duration_state) });
     const cluster = reading.cluster_system_name ?? '';
     const key     = `reading.${cluster}`;
     const said    = t(key);
@@ -326,32 +349,25 @@ export function readingLabel(reading, t) {
  */
 export function readingDescriptor(reading) {
     if (reading.calc_cid) return { measures: `calc.${reading.kind}`, unit: '°C', type: reading.type };
+    if (reading.duration_state != null) return { measures: DURATION.MEASURES, unit: DURATION.UNIT, type: null };
     return { measures: `${reading.cluster_id}.${reading.attribute_id}`, unit: reading.unit ?? null,
-             type: reading.type ?? null, states: reading.states ?? null };
-}
-
-/**
- * The time Range timing one state of a reading — { timed_value, range_cid,
- * range_name } — or null. A state reading wears one per state (App.Range).
- */
-export function rangeTiming(reading, timed_value) {
-    return reading?.band?.time_ranges?.find(x => x.timed_value === timed_value) ?? null;
+             type: reading.type ?? null };
 }
 
 /**
  * Can this reading wear a Range at all? A measurement (charted or
- * calculated), a timeable state (`states`: a door's Open, which a time Range
- * times), or one already wearing one. A rating or a descriptor ("Device
- * rating", "AC") cannot.
+ * calculated), a duration ("Open for"), or one already wearing one. A state, a
+ * rating or a descriptor ("Open", "Device rating", "AC") cannot — how long a
+ * state has lasted is its duration's to grade.
  */
 export function canWearRange(reading) {
-    return !!reading && !!(reading.calc_cid || reading.is_telemetry || reading.band || reading.states);
+    return !!reading && !!(reading.calc_cid || reading.is_telemetry || reading.band || reading.duration_state != null);
 }
 
 /**
  * Every reading in the house that could wear a Range: each real device's
  * telemetry readings (the headline included — a thermometer's temperature is
- * the reading most worth banding), its timeable headline state, and its
+ * the reading most worth banding), its durations ("Open for"), and its
  * calculated readings, plus the calculated readings a KIT hosts. A kit's other
  * readings are its members', already listed under their own devices, so each
  * reading is listed once.
@@ -370,8 +386,9 @@ export function houseReadings(devices) {
                 continue;
             }
             for (const a of s.primary_attrs || []) {
-                if ((a.is_telemetry || a.states) && !a.is_utility) out.push({ ...a, device: d, service: s });
+                if (a.is_telemetry && !a.is_utility) out.push({ ...a, device: d, service: s });
             }
+            for (const r of durationReadings(s)) out.push({ ...r, device: d, service: s });
             for (const c of s.calc_readings || []) out.push({ ...c, device: d, service: s });
         }
     }
@@ -386,10 +403,11 @@ export function houseReadings(devices) {
 export function measuresOptions(devices, t) {
     const byMeasures = new Map();
     for (const r of houseReadings(devices)) {
-        if (r.states) continue;   // a state is timed, not measured: stateOptions
         const descriptor = readingDescriptor(r);
         if (byMeasures.has(descriptor.measures)) continue;
-        const label = r.calc_cid ? t(`calc.kind_${r.kind}`) : readingLabel(r, t);
+        const label = r.calc_cid ? t(`calc.kind_${r.kind}`)
+            : r.duration_state != null ? t('range.measures_duration')
+            : readingLabel(r, t);
         byMeasures.set(descriptor.measures, { measures: descriptor.measures, label, descriptor });
     }
     return [...byMeasures.values()].sort((a, b) => a.label.localeCompare(b.label));
@@ -398,33 +416,11 @@ export function measuresOptions(devices, t) {
 /** What a Range's `measures` is, in words — from the house's readings, or the calculated kind. */
 export function measuresLabel(measures, devices, t) {
     if (measures?.startsWith('calc.')) return t(`calc.kind_${measures.slice(5)}`);
+    if (measures === DURATION.MEASURES) return t('range.measures_duration');
     return measuresOptions(devices, t).find(o => o.measures === measures)?.label ?? measures;
 }
 
-/**
- * What a time Range can time, one entry per state the house's readings can
- * be in: { key, measures, timed_value, label } — "Open (Boolean State)". The
- * state is named in its own words, with the kind of reading beside it, since
- * one word can belong to two kinds of reading.
- */
-export function stateOptions(devices, t) {
-    const out = new Map();
-    for (const r of houseReadings(devices)) {
-        if (!r.states) continue;
-        const measures = readingDescriptor(r).measures;
-        for (const timed_value of r.states) {
-            const key = `${measures}|${timed_value}`;
-            if (out.has(key)) continue;
-            out.set(key, { key, measures, timed_value,
-                           label: `${formatPascalCase(timed_value)} (${readingLabel(r, t)})` });
-        }
-    }
-    return [...out.values()].sort((a, b) => a.label.localeCompare(b.label));
-}
-
-/** What a Range is about, in words: what it measures, or the state it times. */
+/** What a Range is about, in words: what it measures. */
 export function rangeSubject(Range_, devices, t) {
-    return Range_?.kind === RANGE_KIND.TIME
-        ? t('range.times_state', { state: formatPascalCase(Range_.timed_value ?? '') })
-        : measuresLabel(Range_?.measures, devices, t);
+    return measuresLabel(Range_?.measures, devices, t);
 }

@@ -939,7 +939,7 @@ export const TEMPLATE_TOKENS = [
     { token: '{band}',                   label: 'Band',          description: 'The band a band watch fired on (e.g. Left open long)' },
     { token: '{band_previous}',          label: 'Previous Band', description: 'The band it came from' },
     { token: '{value}',                  label: 'Attribute',     description: 'The attribute\'s value when it fired (e.g. 71%)' },
-    { token: '{duration}',               label: 'Duration',      description: 'How long it has been in the band — on a time range, how long the state has lasted, in words (e.g. 23 minutes)' },
+    { token: '{duration}',               label: 'Duration',      description: 'How long it has been in the band — on a duration ("Open for"), how long the state has lasted, in words (e.g. 23 minutes)' },
     // ★ THE If's OWN TOKENS, and `in_if_block` is why they are marked: they
     // resolve only between an If and its End, so the picker offers them only on
     // a step there (TokenScopeContext). Named after the step, with the same

@@ -25,7 +25,7 @@
 // ============================================================================
 
 import { log, buildCid, customName, hardwareName, qualifyLabel, containerStatus, enabledFlag, isEnabled, stripAutoName } from '../../../shared/Utils.js';
-import { parseId, ENTITY, withAttrSuffix } from '../../../shared/cid.js';
+import { parseId, ENTITY, withAttrSuffix, durationCid } from '../../../shared/cid.js';
 import { EVENTS, LOG_EVENT, formatPascalCase } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
 import { offeredToWatches } from '../storage/Dictionaries.js';
@@ -722,9 +722,10 @@ export class Device {
                 // The band its Range puts it in right now — decided by the
                 // server alone (App.Range); BAND_CHANGED patches it live.
                 band:                this.App.Range?.bandOf(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`) ?? null,
-                // The states a time Range could time on it (the headline of a
-                // timeable state only — DeviceService.timedStates is the rule).
-                states:              this.App.DeviceService.timedStates(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`),
+                // How long it has been in each state ("Open for") — the
+                // headline of a timeable state only (DeviceService.timedStates
+                // is the rule); null on anything else.
+                durations:           this._durations(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`),
                 precision:           attrDef.precision ?? null,
                 min_value:           attrDef.min_value ?? null,
                 max_value:           attrDef.max_value ?? null,
@@ -1509,6 +1510,23 @@ export class Device {
      * @param {object}   group
      * @param {object[]} services - the group's member services, as projected
      */
+    /**
+     * A reading's durations, one per state it can be in — "Open for", "Closed
+     * for" (design/Time_In_State_Design.md) — each with its band, or null when
+     * it is not a timeable headline. `states` narrows a group's to the states
+     * every member shares.
+     *
+     * @param {string}    reading_cid - an attribute cid, or a group's "Group.<uuid>:<attr>"
+     * @param {?string[]} [states]    - default: the reading's own
+     */
+    _durations(reading_cid, states = this.App.DeviceService.timedStates(reading_cid)) {
+        if (!states?.length) return null;
+        return states.map(state => {
+            const value_cid = durationCid(reading_cid, state);
+            return { state, value_cid, band: this.App.Range?.bandOf(value_cid) ?? null };
+        });
+    }
+
     _groupReading(group, services) {
         const first = services[0];
         const attr  = (first?.primary_attrs || [])
@@ -1525,8 +1543,8 @@ export class Device {
             system_name:         attr.system_name,
             type:                reading.type,
             unit:                reading.unit,
-            // Nothing every member shares is nothing to time.
-            states:              reading.states?.length ? reading.states : null,
+            // Only the states every member can be in: nothing shared, nothing to time.
+            durations:           this._durations(value_cid, _sharedStates(services)),
             is_telemetry:        services.every(s => (s.primary_attrs || [])
                 .some(a => a.cluster_cid === s.member_cluster_cid && a.is_primary && a.is_telemetry)),
             band:                this.App.Range?.bandOf(value_cid) ?? null,
@@ -1796,4 +1814,13 @@ function _servicesByEndpoint(devices) {
         }
     }
     return byEndpoint;
+}
+
+// The states every member of a group can be in, from each member's headline
+// durations — what a group's "Open for" can name. Empty when any member has
+// none: a group of door and leak sensors shares no state.
+function _sharedStates(services) {
+    const lists = (services || []).map(s => (s.primary_attrs || [])
+        .find(a => a.cluster_cid === s.member_cluster_cid && a.is_primary)?.durations?.map(d => d.state) ?? []);
+    return lists.length ? lists[0].filter(state => lists.every(l => l.includes(state))) : [];
 }

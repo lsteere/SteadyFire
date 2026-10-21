@@ -7,7 +7,7 @@ import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, 
          WATCH_ROUTINE_COUNTS_SQL,
 } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { parseId, buildId, ENTITY, subjectsOf, splitAttrSuffix } from '../../../../shared/cid.js';
+import { parseId, buildId, ENTITY, subjectsOf, splitAttrSuffix, durationCid } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { deriveWatchDangling } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
@@ -456,6 +456,22 @@ export function watchHandlers(app) {
         return out;
     }
 
+    // A reading's durations ("Open for", "Closed for") as watchable rows: a
+    // number of seconds, watched — like every number — by its Range's bands
+    // (design/Time_In_State_Design.md). `states` are the ones to offer.
+    function durationAttrs(reading_cid, states) {
+        return (states ?? []).map(state => ({
+            attribute_cid:  durationCid(reading_cid, state),
+            duration_state: state,
+            attribute_id:   null,
+            cluster_name:   null,
+            attribute_name: null,
+            internal_value: null,
+            display_name:   null,
+            value_category: 'numeric',
+        }));
+    }
+
     // Named, because `duplicate` below is create fed by get — the two handlers
     // that already know what a watch is made of.
     const handlers = {
@@ -547,6 +563,12 @@ export function watchHandlers(app) {
                 });
             }
 
+            // How long its headline has been in each state — DeviceService.
+            // timedStates answers only for a timeable headline.
+            for (const attribute_cid of new Set(attrs.filter(a => !a.calc_cid).map(a => a.attribute_cid))) {
+                attrs.push(...durationAttrs(attribute_cid, app.DeviceService.timedStates(attribute_cid)));
+            }
+
             // Events ride the same round trip as the attributes: they are the
             // other half of one question — "what about this service can be
             // watched" — and a second command would mean a second load path in
@@ -632,6 +654,16 @@ export function watchHandlers(app) {
 
             const attrs = _buildWatchAttrs(Shared_,
                 row => `${params.cluster_group_cid}:${row.attribute_id}`);
+
+            // The durations every member has: only the states all of them can be
+            // in — of the members the index holds, as for the attributes above.
+            const indexed = group.members.filter(member_cid => app.DeviceService.getCluster(member_cid));
+            for (const attribute_id of new Set(Shared_.map(row => row.attribute_id))) {
+                const lists = indexed.map(member_cid =>
+                    app.DeviceService.timedStates(`${member_cid}.${attribute_id}`) ?? []);
+                const shared = (lists[0] ?? []).filter(state => lists.every(l => l.includes(state)));
+                attrs.push(...durationAttrs(`${params.cluster_group_cid}:${attribute_id}`, shared));
+            }
 
             // The group's own Ranges — the ones every member inherits.
             return { attrs, ranges: wornRanges(attrs) };

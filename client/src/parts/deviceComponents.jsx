@@ -340,10 +340,12 @@ export function ReadingTags({ items }) {
                     );
                 }
                 const r = it.reading;
+                // "Open for" says nothing while the door is closed.
+                if (r.duration_state != null && !r.band?.since) return null;
                 const value = readingValueText(r, settings);
                 // Named when it is a measurement, or the catalog gives it a
                 // reading name ("Device rating"); a bare descriptor ("AC") is not.
-                const named = !!r.calc_cid || !!r.is_telemetry || !!r.band
+                const named = !!r.calc_cid || !!r.is_telemetry || !!r.band || r.duration_state != null
                     || t(`reading.${r.cluster_system_name}`) !== `reading.${r.cluster_system_name}`;
                 const level = r.band?.band_id != null ? r.band.level : undefined;
                 return (

@@ -770,50 +770,16 @@ fired by the same change sees the new band) and from `App.Calc`.
 5. A band with no wait is earned at once, which makes this `bandForValue`
    exactly; a Range with no waits needs no history at all.
 
-### 6.3 Time ranges
+### 6.3 Time ranges — RETIRED (migration 3050)
 
-✅ Built (migration 3044). Decided with the user 2026-10-15:
-
-- **Into `timed_value`** → `since = now`, first band, arm the next edge.
-- **Out of it** → cancel, band `null`. ★ **Not logged** — the one rule holds:
-  only a move between two real bands is a band row. The state's own change
-  ("Closed") is the record; the length of an opening is Phase 4's `{duration}`.
-- **Edge expiry** → commit the next band, arm the next edge. The row quotes
-  `elapsed_seconds` ("Open → Left open (10m)").
-- The band is `bandForValue` of the seconds elapsed: a time Range has no unit,
-  no settle and no waits; its `lower_bound`s are whole seconds.
-- **What can be timed:** a service's HEADLINE when the catalog marks it a
-  situation that lasts (`attribute_dict.is_timeable`, migration 3047 — OnOff,
-  contact/leak StateValue, LockState, Occupancy), it is a named state
-  (`value_category = 'mapped'`) and its changes are logged (`isTimeable`;
-  the headline test is `DeviceService.timedStates`). ★ Opt-in, decided
-  2026-10-20: inferring it from mapped + logged let in an air-quality sensor's
-  own rating (Good … Extremely Poor) — the device has already graded the air,
-  so "bad air too long" is a Range on the measured value. Its
-  states are its own type's words (`DeviceService.timedStates`): a contact
-  sensor's BooleanState is Open/Closed, a leak sensor's is Leak Detected, so a
-  Range timing Open never fits a leak sensor (`range.problem_state`).
-- **Live counter:** the band carries `since`; the reading's chip (usually the
-  caption under the picture) reads "Open · 23m", shaded by level, no band word,
-  re-rendered each minute (`useMinuteTick`).
-- **Editor:** one page; the kind ("Measures a reading" / "Times a state") and
-  the state are chosen once. Edges are durations; no Must stay, no settle.
-
-Only the **next** edge is ever armed: one timer per reading.
-
-★★ **One time Range PER STATE** (migration 3045, decided 2026-10-16). A door
-can wear an Open Range and a Closed Range at once — `range_attach` is keyed by
-(reading, Range). The rule: one READING Range per reading, one TIME Range per
-reading per timed state; putting a second on Open replaces the first
-(`Range._sameSlot`). A door is in one state at a time, so exactly one of its
-time Ranges can be **in force** (`Range._inForce`, from the state it is in): the
-reading still has one `band`, whose `range_cid` is the Range in force (null in a
-state nothing times), and `band.time_ranges` lists which Range times which
-state, whatever state it is in. Moving from the Open Range to the Closed one is
-not a band row — the state change is. The Readings sheet has a line per state
-("Open · Range: Left open ›", "Closed · Range: None ›"), always all of them;
-each picks only Ranges that time that state, and "None" takes off only that
-one (`range.attach` with `timed_value`).
+★★ Replaced by **durations**, `design/Time_In_State_Design.md` (2026-10-20).
+How long a state has lasted is a reading of its own — "Open for",
+`<attribute_cid>~Open` — graded by an ordinary Range that measures `duration`
+in seconds. `range_.kind`, `timed_value`, the per-state slots, `_inForce`'s
+state choice and `time_ranges` are gone; every time Range was converted in
+place. What survives from this section is the engine's countdown (one edge
+armed at a time), recovery from the last logged change, and late logging of
+an edge passed while the server was down — now keyed by the duration's cid.
 
 ### 6.4 Boot and reconnect
 

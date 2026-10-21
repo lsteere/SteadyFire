@@ -104,6 +104,8 @@ the same rule for free.
 
 ## Step 3 — Time in state: from time Ranges to an ordinary attribute
 
+✅ **Done** — 2026-10-20 (migration 3050).
+
 New design doc to write: `Time_In_State_Design.md`. It replaces
 `Ranges_Design.md` §6.3.
 

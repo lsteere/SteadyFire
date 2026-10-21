@@ -2215,7 +2215,8 @@ export class DeviceService {
     }
 
     /**
-     * The states a time Range could time on this attribute — its internal
+     * The states this attribute has a DURATION for ("Open for",
+     * design/Time_In_State_Design.md) — its internal
      * values for THIS service's type (a contact sensor's BooleanState says
      * Open/Closed, a leak sensor's says Leak Detected) — or null when it is not
      * timeable (shared/Ranges.js isTimeable) or is not the service's HEADLINE —

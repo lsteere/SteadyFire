@@ -40,7 +40,7 @@
 // ============================================================================
 
 import { useState, useEffect } from 'react';
-import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
+import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { PLACEMENT } from '../../../shared/Placements.js';
 import BottomSheet from './bottomSheet.jsx';
 import SwipeRow    from './swipeRow.jsx';
@@ -49,7 +49,7 @@ import { useRangePicker } from './rangePicker.jsx';
 import { useCalcWalk }    from './calcWalk.jsx';
 import { AddIcon, ForwardIcon } from '../utils/Icons.jsx';
 import { placements } from '../utils/placements.js';
-import { readingLabel, canWearRange, rangeTiming } from '../utils/attributes.js';
+import { readingLabel, canWearRange, durationReading } from '../utils/attributes.js';
 import { useMinuteTick } from '../hooks/useMinuteTick.js';
 import { readingValueText } from '../utils/display.js';
 import { useT }    from '../context/I18nContext.jsx';
@@ -87,59 +87,61 @@ export function ReadingsRow({ svc, pictureSlot = true, onOpen }) {
 }
 
 /**
- * A reading's Range lines: one for a measurement ("Range: Indoor CO₂ ›"), one
- * per state for a state ("Open · Range: Left open ›", "Closed · Range: None ›"),
- * every state whatever it is in now. A Range a GROUP puts on it says so —
- * "(from All Door Sensors)" — and choosing one here gives it its own, which
- * wins. Shared by the Readings sheet and a group's settings card.
+ * A reading's Range line: "Range: Indoor CO₂ ›", "Range: Left open ›". A Range
+ * a GROUP puts on it says so — "(from All Door Sensors)" — and choosing one
+ * here gives it its own, which wins. Shared by the Readings sheet and a
+ * group's settings card.
  *
  * @param {object}    props
  * @param {object}    props.reading
- * @param {?Function} props.pick    - useRangePicker().pick; null: read-only lines
+ * @param {?Function} props.pick    - useRangePicker().pick; null: a read-only line
  * @param {Function}  [props.onPick] - before the picker opens (the sheet steps aside)
  */
 export function RangeLines({ reading, pick, onPick }) {
     const { t }       = useT();
     const { fromCid } = useLabel();
-    return (reading.states ?? [null]).map(state => {
-        const held = state != null ? rangeTiming(reading, state) : reading.band;
-        const name = held?.range_name
-            ? held.group_cid
-                ? `${held.range_name} (${t('range.from_group', { name: fromCid(held.group_cid).label })})`
-                : held.range_name
-            : t('range.none_chosen');
-        const text = t(state != null ? 'range.state_line' : 'range.chart_line',
-            { state: formatPascalCase(state ?? ''), name });
-        return pick
-            ? <button key={state ?? '-'} className="btn btn-secondary font-sm"
-                      onClick={() => { onPick?.(); pick(reading, state); }}>
-                  {text} ›
-              </button>
-            : <span key={state ?? '-'} className="font-sm dim">{text}</span>;
-    });
+    const held = reading.band;
+    const name = held?.range_name
+        ? held.group_cid
+            ? `${held.range_name} (${t('range.from_group', { name: fromCid(held.group_cid).label })})`
+            : held.range_name
+        : t('range.none_chosen');
+    const text = t('range.chart_line', { name });
+    return pick
+        ? <button className="btn btn-secondary font-sm" onClick={() => { onPick?.(); pick(reading); }}>
+              {text} ›
+          </button>
+        : <span className="font-sm dim">{text}</span>;
 }
 
 /**
  * A group's Range lines, drawn straight on its settings card: the Ranges the
  * GROUP wears, which every member wears with it — including members added
- * later — unless a member has its own for the same slot. No sheet of its own:
- * a group has no picture and no calculated readings, so all there is to show
- * is the lines, and a line opens the Range picker. `group.group_reading` is
- * what all its members share (Device.js _groupReading).
+ * later — unless a member has its own. No sheet of its own: a group has no
+ * picture and no calculated readings, so all there is to show is the lines,
+ * one per reading every member shares — its measurement, and each state's
+ * duration ("Open for") — and a line opens the Range picker.
+ * `group.group_reading` is what all its members share (Device.js _groupReading).
  */
 export function GroupRanges({ group, ranges, send, showToast, onOpenRangeEdit }) {
     const { t } = useT();
     const Ranges_ = useRangePicker({ ranges, send, showToast, onOpenRangeEdit });
     const r = group?.group_reading;
-    if (!canWearRange(r)) return <p className="detail-empty px-md">{t('readings.group_none')}</p>;
+    const readings = r ? [
+        ...(canWearRange(r) ? [r] : []),
+        ...(r.durations || []).map(d => durationReading(r, d)),
+    ] : [];
+    if (readings.length === 0) return <p className="detail-empty px-md">{t('readings.group_none')}</p>;
     return (
         <>
-            <div className="drawer-item drawer-item--stack">
-                <span className="font-md">{readingLabel(r, t)}</span>
-                <div className="row wrap gap-sm">
-                    <RangeLines reading={r} pick={Ranges_.pick} />
+            {readings.map(x => (
+                <div key={x.value_cid} className="drawer-item drawer-item--stack">
+                    <span className="font-md">{readingLabel(x, t)}</span>
+                    <div className="row wrap gap-sm">
+                        <RangeLines reading={x} pick={Ranges_.pick} />
+                    </div>
                 </div>
-            </div>
+            ))}
             {Ranges_.sheet}
         </>
     );

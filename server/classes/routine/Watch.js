@@ -33,11 +33,12 @@
 // ============================================================================
 
 import { log, buildCid, cidName, isEnabled } from '../../../shared/Utils.js';
-import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, withAttrSuffix, eventTargetCid, ENTITY } from '../../../shared/cid.js';
+import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, withAttrSuffix, eventTargetCid, ENTITY,
+         splitDuration, durationCid } from '../../../shared/cid.js';
 import { formatDurationWords, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
 import { isScheduleSql } from '../../../shared/WatchKind.js';
-import { bandAnswers, bandById, isTimeRange } from '../../../shared/Ranges.js';
+import { bandAnswers, bandById } from '../../../shared/Ranges.js';
 
 export class Watch {
     constructor(app) {
@@ -574,10 +575,13 @@ export class Watch {
      */
     async _findBandWatches(value_cid, range_cid) {
         const targets = [value_cid];
-        const { cluster_cid, attribute_id } = parseId(value_cid);
+        // A duration's group form keeps its state: "Group.<uuid>:0~Open".
+        const { cid: reading_cid, state } = splitDuration(value_cid);
+        const { cluster_cid, attribute_id } = parseId(reading_cid);
         if (cluster_cid && attribute_id != null) {
+            const suffix = state != null ? durationCid(attribute_id, state) : attribute_id;
             for (const g of this.app.Group.getGroupsContaining(cluster_cid)) {
-                targets.push(withAttrSuffix(g.cluster_group_cid, attribute_id));
+                targets.push(withAttrSuffix(g.cluster_group_cid, suffix));
             }
         }
         const placeholders = targets.map(() => '?').join(', ');
@@ -643,7 +647,6 @@ export class Watch {
      */
     async _fireBandSource(watch, source, value_cid, { parent_event_id = null, band_previous = null, reminder = 0 } = {}) {
         const Band_  = this.app.Range?.bandNow(value_cid) ?? null;
-        const Range_ = this.app.Range?.rangeOf(source.range_cid) ?? null;
         const since  = this.app.Range?.bandSince(value_cid) ?? null;
         const duration_seconds = since != null ? Math.max(0, Math.round((Date.now() - since) / 1000)) : null;
 
@@ -661,7 +664,7 @@ export class Watch {
             parent_event_id: watch_event_id,
             band:            Band_?.name ?? null,
             band_previous,
-            value:           this._readingText(value_cid, Range_),
+            value:           this._readingText(value_cid),
             duration_seconds,
             duration:        duration_seconds != null ? formatDurationWords(duration_seconds) : null,
         };
@@ -672,12 +675,13 @@ export class Watch {
     }
 
     /**
-     * The reading as a person reads it, for {value}: the state on a time Range
-     * ("Open"), otherwise the number with its unit — in the SYSTEM's units,
-     * like every reading the server writes.
+     * The reading as a person reads it, for {value}: the state on a duration
+     * ("Open" — {duration} says how long), otherwise the number with its unit —
+     * in the SYSTEM's units, like every reading the server writes.
      */
-    _readingText(value_cid, Range_) {
-        if (isTimeRange(Range_)) return this.app.DeviceService?.readState(value_cid) ?? null;
+    _readingText(value_cid) {
+        const { cid: reading_cid, state } = splitDuration(value_cid);
+        if (state != null) return this.app.DeviceService?.readState(reading_cid) ?? null;
         if (parseId(value_cid).type_id === ENTITY.CALC) {
             const value = this.app.Calc?.valueOf(value_cid);
             // Every calculated reading is a temperature or a temperature
@@ -752,14 +756,13 @@ export class Watch {
 
     /**
      * The band a band source names — { range_cid, range_name, band_id, name,
-     * level, timed_value } — or null when the Ranges hold no such band.
-     * `timed_value` is the state a time Range times ("Open"), else null.
+     * level } — or null when the Ranges hold no such band.
      */
     bandOfSource(source) {
         const Range_ = this.app.Range?.rangeOf(source.range_cid);
         const Band_  = Range_ ? bandById(Range_, Number(source.internal_value)) : null;
         return Band_ ? { range_cid: Range_.range_cid, range_name: Range_.name, band_id: Band_.band_id,
-                         name: Band_.name, level: Band_.level, timed_value: Range_.timed_value ?? null } : null;
+                         name: Band_.name, level: Band_.level } : null;
     }
 
     /**

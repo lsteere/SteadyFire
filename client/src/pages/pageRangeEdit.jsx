@@ -31,11 +31,10 @@
 // ★ SWITCHING °C/°F CONVERTS every edge and the settle — the numbers keep
 // their meaning, they do not keep their digits.
 //
-// ★ TWO KINDS, chosen once, when it is made: a Range that MEASURES a reading,
-// or one that TIMES a state ("Open"). A time Range's bands are set by how long
-// the state has lasted — each edge picked as a duration — and it has no unit,
-// no Must stay and no settle. Opened from a state's picker it is a time Range
-// already, offering that reading's own states.
+// ★ A DURATION RANGE is one that measures how long a state has lasted ("Open
+// for", design/Time_In_State_Design.md). It is an ordinary Range, chosen like
+// any other measure; its edges are picked as durations, and it has no Must stay
+// and no settle — a duration only rises, then empties.
 //
 // The rule the save refuses with is shared/Ranges.js rangeProblem — the editor
 // asks it first, so a Range that cannot be saved says so here, in the same
@@ -43,12 +42,12 @@
 // ============================================================================
 
 import { Fragment, useState, useRef, useEffect } from 'react';
-import { COMMANDS, canRun, formatDurationHMS, formatPascalCase } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, formatDurationHMS } from '../../../shared/Shared.js';
 import { baseCid } from '../../../shared/cid.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
 import {
     LEVELS, unitsFor, rangeProblem, sortedBands, bandForValue, toRangeUnit,
-    convertRangeUnit, attachProblem, RANGE_KIND,
+    convertRangeUnit, attachProblem, DURATION,
 } from '../../../shared/Ranges.js';
 import { SaveIcon, AddIcon, DeleteIcon, ForwardIcon } from '../utils/Icons.jsx';
 import Page           from '../parts/page.jsx';
@@ -60,7 +59,7 @@ import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import ModalConfirm   from '../parts/modalConfirm.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import {
-    measuresOptions, measuresLabel, stateOptions, houseReadings, readingCid, readingDescriptor, rangeTiming,
+    measuresOptions, measuresLabel, houseReadings, readingCid, readingDescriptor, readingLabel,
 } from '../utils/attributes.js';
 import { readingValueText } from '../utils/display.js';
 import { useT }     from '../context/I18nContext.jsx';
@@ -95,24 +94,29 @@ function bandWire(F_, i) {
     };
 }
 
-function rangeSig(kind, name, measures, timedValue, unit, settle, description, bands) {
-    return JSON.stringify([kind, name.trim(), measures, timedValue, unit, settle, description.trim(),
+function rangeSig(name, measures, unit, settle, description, bands) {
+    return JSON.stringify([name.trim(), measures, unit, settle, description.trim(),
         bands.map(b => [b.name, b.level, b.lower_bound, b.dwell_seconds])]);
 }
 
 // One decimal is as fine as a band edge is ever written.
 const round1 = v => String(+v.toFixed(1));
 
-// A time band's edge — seconds, as the form holds them — in words ("10m").
+// A duration band's edge — seconds, as the form holds them — in words ("10m").
 const _durationText = s => {
     const v = parseInt(s, 10);
     return Number.isFinite(v) ? formatDurationHMS(v) : '…';
 };
 
 // Every kind of reading a Range can measure: the house's readings, plus each
-// calculated kind, so a Range can be made before the reading that will use it.
+// calculated kind and a duration, so a Range can be made before the reading
+// that will use it.
 function measureChoices(devices, t) {
     const out = measuresOptions(devices, t);
+    if (!out.some(o => o.measures === DURATION.MEASURES)) {
+        out.push({ measures: DURATION.MEASURES, label: t('range.measures_duration'),
+                   descriptor: { measures: DURATION.MEASURES, unit: DURATION.UNIT, type: null } });
+    }
     for (const [kind, K_] of Object.entries(CALC_KINDS)) {
         const measures = `calc.${kind}`;
         if (out.some(o => o.measures === measures)) continue;
@@ -133,11 +137,6 @@ export default function RangeEditPage({
     const canAttach          = canRun(user, COMMANDS.RANGE_ATTACH);
 
     const choices = measureChoices(devices, t);
-    // A state to time: every one the house has, or — from a reading's picker —
-    // that reading's own.
-    const states  = stateOptions(devices, t).filter(o => !preset
-        || (o.measures === preset.measures && preset.states?.includes(o.timed_value)));
-    const initialKind     = initialRange?.kind ?? (preset?.states ? RANGE_KIND.TIME : RANGE_KIND.READING);
     const initialMeasures = initialRange?.measures ?? preset?.measures ?? null;
     const descriptorOf = m => choices.find(c => c.measures === m)?.descriptor ?? preset ?? null;
     // A new temperature Range starts in the user's own scale.
@@ -147,15 +146,11 @@ export default function RangeEditPage({
         return units[0] ?? null;
     };
 
-    const [kind,        setKind]        = useState(initialKind);
-    const time = kind === RANGE_KIND.TIME;
     const [name,        setName]        = useState(initialRange?.name ?? '');
     const [measures,    setMeasures]    = useState(initialMeasures);
-    // From a state's own line in the Readings sheet, that state.
-    const [timedValue,  setTimedValue]  = useState(initialRange?.timed_value ?? preset?.timed_value
-        ?? (preset?.states?.length === 1 ? preset.states[0] : null));
+    const time = measures === DURATION.MEASURES;
     const [unit,        setUnit]        = useState(initialRange?.unit
-        ?? (initialMeasures && initialKind === RANGE_KIND.READING ? defaultUnit(initialMeasures) : null));
+        ?? (initialMeasures ? defaultUnit(initialMeasures) : null));
     const [settle,      setSettle]      = useState(initialRange?.settle ? String(initialRange.settle) : '');
     const [description, setDescription] = useState(initialRange?.description ?? '');
     // ★ A LEVEL IS A NUMBER, 0 (normal) to 5 (worst), and a band is NAMED by
@@ -171,14 +166,13 @@ export default function RangeEditPage({
     const [measuresOpen, setMeasuresOpen] = useState(false);
     const [levelFor,    setLevelFor]    = useState(null);   // band index whose level sheet is open
     const [dwellFor,    setDwellFor]    = useState(null);   // band index whose dwell sheet is open
-    const [endFor,      setEndFor]      = useState(null);   // time Range: band index whose end sheet is open
-    const [statesOpen,  setStatesOpen]  = useState(false);
+    const [endFor,      setEndFor]      = useState(null);   // duration Range: band index whose end sheet is open
     const [addOpen,     setAddOpen]     = useState(false);
     const addSnapshot = useRef(null);                   // the list as it was when "Add" opened
     const [saving,      setSaving]      = useState(false);
     const [focusEnd,    setFocusEnd]    = useState(null);   // key of a band whose end input wants the cursor
 
-    const loadedSig     = useRef(rangeSig(kind, name, measures, timedValue, unit, settle, description, bands));
+    const loadedSig     = useRef(rangeSig(name, measures, unit, settle, description, bands));
     const loadedWearers = useRef(JSON.stringify(wearers));
     useEffect(() => {
         if (isNew || !open) return;
@@ -194,27 +188,26 @@ export default function RangeEditPage({
         return () => { live = false; };
     }, [range_cid, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const isDirty = open && (rangeSig(kind, name, measures, timedValue, unit, settle, description, bands) !== loadedSig.current
+    const isDirty = open && (rangeSig(name, measures, unit, settle, description, bands) !== loadedSig.current
         || JSON.stringify(wearers) !== loadedWearers.current);
     const { dirtyModal } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
         bodyKey: 'range.discard_body',
     });
 
-    const descriptor = measures && !time ? descriptorOf(measures) : null;
+    const descriptor = measures ? descriptorOf(measures) : null;
     const units      = descriptor ? unitsFor(descriptor) : [];
 
-    // A Range starts over when its kind changes: what it measures, the state
-    // it times and who uses it all belong to the kind.
-    function switchKind(next) {
-        if (next === kind) return;
-        setKind(next);
-        setMeasures(null);
-        setTimedValue(null);
-        setUnit(null);
-        setSettle('');
+    // What it measures, chosen (only while new): who uses it belongs to the
+    // measure, and moving to or from a duration changes what every edge means.
+    function chooseMeasures(m) {
+        if ((m === DURATION.MEASURES) !== time) {
+            setSettle('');
+            setBands(prev => prev.map(b => ({ ...b, lower_bound: '', dwell_seconds: null })));
+        }
+        setMeasures(m);
+        setUnit(defaultUnit(m));
         setWearers([]);
-        setBands(prev => prev.map(b => ({ ...b, lower_bound: '', dwell_seconds: null })));
     }
 
     function setBand(i, patch) {
@@ -267,11 +260,11 @@ export default function RangeEditPage({
         })),
     };
     const previewBand = reading => {
-        // A state is in a band only while it is the timed one, by how long it
-        // has lasted — known only for a reading this Range is already timing.
+        // A duration is in a band only while its state lasts — known only
+        // from a Range it already wears.
         if (time) {
-            const since = reading.band?.range_cid === range_cid ? reading.band?.since : null;
-            if (String(reading.value) !== timedValue || !since) return null;
+            const since = reading.band?.since;
+            if (!since) return null;
             const i = bandForValue(previewRange, (Date.now() - new Date(since).getTime()) / 1000);
             return i == null ? null : { name: bands[i].name || t('range.band_name_placeholder'), level: bands[i].level };
         }
@@ -301,11 +294,13 @@ export default function RangeEditPage({
         const g = r ? null : groupOf(cid);
         if (g) return `${Label.fromCid(cid).qualified} (${g.services?.length ?? 0})`;
         if (!r) return Label.fromCid(cid).qualified;
-        return r.calc_cid ? `${r.name} · ${placeName(r)}` : placeName(r);
+        if (r.calc_cid) return `${r.name} · ${placeName(r)}`;
+        if (r.duration_state != null) return `${readingLabel(r, t)} · ${placeName(r)}`;
+        return placeName(r);
     };
     // What "Add readings" offers: every reading this Range fits.
     const fitting = measures
-        ? readings.filter(r => !attachProblem({ kind, measures, unit, timed_value: timedValue }, readingDescriptor(r)))
+        ? readings.filter(r => !attachProblem({ measures, unit }, readingDescriptor(r)))
         : [];
     const rangeName = cid => ranges.find(R_ => R_.range_cid === cid)?.name ?? null;
 
@@ -321,8 +316,7 @@ export default function RangeEditPage({
     async function handleSave(confirmed = false) {
         setLosing(null);
         const Range_ = {
-            kind, name, measures, unit,
-            timed_value: time ? timedValue : null,
+            name, measures, unit,
             settle: settle === '' || time ? 0 : parseFloat(settle),
             description,
             bands: bands.map(bandWire),
@@ -378,49 +372,15 @@ export default function RangeEditPage({
                             <NameInput value={name} onChange={setName} placeholder={t('range.name_placeholder')} />
                         </div>
 
-                        {/* Measures a reading, or times a state — chosen once. */}
-                        {isNew && !preset && (
-                            <div className="drawer-item drawer-item--spread">
-                                <span className="dim">{t('range.kind_label')}</span>
-                                <span className="row wrap gap-xs">
-                                    {[RANGE_KIND.READING, RANGE_KIND.TIME].map(k => (
-                                        <button key={k} className={`btn ${kind === k ? 'btn-primary' : 'btn-secondary'}`}
-                                                aria-pressed={kind === k} onClick={() => switchKind(k)}>
-                                            {t(`range.kind_${k}`)}
-                                        </button>
-                                    ))}
-                                </span>
-                            </div>
-                        )}
-
                         {/* What it measures — chosen once. */}
-                        {!time && (
-                            <div className={`drawer-item drawer-item--spread${isNew && !preset ? ' pointer' : ''}`}
-                                 onClick={isNew && !preset ? () => setMeasuresOpen(true) : undefined}>
-                                <span className="dim">{t('range.measures_label')}</span>
-                                <span className="row">
-                                    <span className="font-md">{measures ? measuresLabel(measures, devices, t) : t('range.measures_pick')}</span>
-                                    {isNew && !preset && <ForwardIcon />}
-                                </span>
-                            </div>
-                        )}
-
-                        {/* The state it times — chosen once. */}
-                        {time && (
-                            <div className={`drawer-item drawer-item--spread${isNew ? ' pointer' : ''}`}
-                                 onClick={isNew ? () => setStatesOpen(true) : undefined}>
-                                <span className="dim">{t('range.times_label')}</span>
-                                <span className="row">
-                                    <span className="font-md">
-                                        {timedValue
-                                            ? states.find(o => o.measures === measures && o.timed_value === timedValue)?.label
-                                                ?? formatPascalCase(timedValue)
-                                            : t('range.measures_pick')}
-                                    </span>
-                                    {isNew && <ForwardIcon />}
-                                </span>
-                            </div>
-                        )}
+                        <div className={`drawer-item drawer-item--spread${isNew && !preset ? ' pointer' : ''}`}
+                             onClick={isNew && !preset ? () => setMeasuresOpen(true) : undefined}>
+                            <span className="dim">{t('range.measures_label')}</span>
+                            <span className="row">
+                                <span className="font-md">{measures ? measuresLabel(measures, devices, t) : t('range.measures_pick')}</span>
+                                {isNew && !preset && <ForwardIcon />}
+                            </span>
+                        </div>
 
                         {units.length > 1 && (
                             <div className="drawer-item drawer-item--spread">
@@ -627,28 +587,11 @@ export default function RangeEditPage({
                 options={choices.map(c => ({ value: c.measures, label: c.label }))}
                 value={measures}
                 searchable
-                onSelect={m => { setMeasures(m); setUnit(defaultUnit(m)); setWearers([]); }}
+                onSelect={chooseMeasures}
                 onClose={() => setMeasuresOpen(false)}
             />
 
-            <BottomSheet
-                open={statesOpen}
-                title={t('range.times_label')}
-                options={states.map(o => ({ value: o.key, label: o.label }))}
-                value={measures && timedValue ? `${measures}|${timedValue}` : null}
-                searchable
-                onSelect={key => {
-                    const o = states.find(x => x.key === key);
-                    if (!o) return;
-                    // Another reading kind's state fits other readings.
-                    if (o.measures !== measures && !preset) setWearers([]);
-                    setMeasures(o.measures);
-                    setTimedValue(o.timed_value);
-                }}
-                onClose={() => setStatesOpen(false)}
-            />
-
-            {/* A time band's end: how long into the state the next band starts. */}
+            {/* A duration band's end: how long into the state the next band starts. */}
             <BottomSheet
                 open={endFor != null}
                 title={t('range.time_end_label')}
@@ -697,9 +640,8 @@ export default function RangeEditPage({
                 searchable
                 options={fitting.map(r => {
                     const cid   = readingCid(r);
-                    // The Range this one would replace: the reading's own, or
-                    // for a state, the one timing the same state.
-                    const held  = time ? rangeTiming(r, timedValue)?.range_cid : r.band?.range_cid;
+                    // The Range this one would replace: the one it wears.
+                    const held  = r.band?.range_cid;
                     const other = held && held !== range_cid ? rangeName(held) : null;
                     return {
                         value: cid,

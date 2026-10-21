@@ -1,6 +1,6 @@
 # Time in State — Design
 
-Status: **AGREED 2026-10-20 (Q1–Q4 as recommended). Nothing built yet.** Roadmap step 3
+Status: **BUILT 2026-10-20** (migration 3050). Q1–Q4 decided as recommended. Roadmap step 3
 (`design/Roadmap.md`, decision D4 = option A). Replaces `Ranges_Design.md`
 §6.3 (time Ranges, migrations 3044/3045) once built.
 
@@ -117,6 +117,9 @@ this step comes first.
 ---
 
 ## 4. Where it shows
+
+★ Built detail: a duration's chip shows only while its state lasts ("Open for
+23m"); out of it there is nothing to say, so "Open for —" is not drawn.
 
 - **The headline attribute carries its durations**: `durations: [{ state,
   value_cid, band }]` replaces `states` and `band.time_ranges` in the

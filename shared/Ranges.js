@@ -10,16 +10,15 @@
 // preview, and the chart's band lines). The client never decides a live
 // band: settle and dwell depend on history it does not have.
 //
-// A Range_ here is { kind, measures, unit, settle, timed_value, bands:
+// A Range_ here is { measures, unit, settle, bands:
 // [{ band_id, sort, name, level, lower_bound, dwell_seconds }] }, bands in any
 // order.
 //
-// ★ TWO KINDS, ONE BAND RULE. A READING Range bands a value; a TIME Range bands
-// how long a state has lasted — "the door, timing Open: under 10 min Open,
-// 10–60 Left open, 60 and over Left open long" (§1.2). A time Range's edges are
-// SECONDS, it has no unit, no settle and no waits, so the band it is in is
-// bandForValue of the seconds elapsed. Out of the state it times, it is in no
-// band at all.
+// ★ ONE KIND OF RANGE. How long a state has lasted is a reading of its own —
+// a DURATION ("Open for", design/Time_In_State_Design.md), seconds since the
+// service entered that state, empty in any other — and a Range on it is an
+// ordinary one that measures DURATION: "under 10 min, Left open, Left open
+// long". It only rises and then empties, so it has no settle and no waits.
 // ============================================================================
 
 /**
@@ -45,11 +44,12 @@ export function bandAnswers(Source_, Band_, Range_) {
         : Band_.band_id === Want_.band_id;
 }
 
-/** What a Range bands: a reading's value, or how long a state has lasted. */
-export const RANGE_KIND = Object.freeze({ READING: 'reading', TIME: 'time' });
+/** What a duration measures — any state's, so one "Left open" fits "Unlocked for" too. */
+export const DURATION = Object.freeze({ MEASURES: 'duration', UNIT: 's' });
 
-export function isTimeRange(Range_) {
-    return Range_?.kind === RANGE_KIND.TIME;
+/** Does this Range grade a duration ("Open for") rather than a measured value? */
+export function isDurationRange(Range_) {
+    return Range_?.measures === DURATION.MEASURES;
 }
 
 /**
@@ -201,11 +201,6 @@ export function convertRangeUnit(value, reading, from_unit, to_unit, { differenc
 export function attachProblem(Range_, reading) {
     if (!Range_ || !reading) return 'range.problem_unknown';
     if (Range_.measures !== reading.measures) return 'range.problem_measures';
-    // A state is timed by its own words: a leak sensor's BooleanState says
-    // "Leak Detected", never the door's "Open".
-    if (isTimeRange(Range_)) {
-        return reading.states?.includes(Range_.timed_value) ? null : 'range.problem_state';
-    }
     if (!unitsFor(reading).includes(Range_.unit ?? reading.unit)) return 'range.problem_unit';
     return null;
 }
@@ -217,11 +212,12 @@ export function attachProblem(Range_, reading) {
 export function rangeProblem(Range_) {
     if (!Range_?.name?.trim()) return 'range.problem_name';
     if (!Range_.measures) return 'range.problem_no_measures';
-    const time  = isTimeRange(Range_);
-    if (time && !Range_.timed_value) return 'range.problem_no_state';
+    const time  = isDurationRange(Range_);
     const bands = sortedBands(Range_);
     if (bands.length < 2) return 'range.problem_two_bands';
     if (!(Number(Range_.settle) >= 0)) return 'range.problem_settle';
+    // A duration only rises, then empties: nothing to settle, nothing to wait for.
+    if (time && (Number(Range_.settle) > 0 || bands.some(b => b.dwell_seconds))) return 'range.problem_duration_wait';
     const ids = new Set();
     for (let i = 0; i < bands.length; i++) {
         const B_ = bands[i];
@@ -237,7 +233,7 @@ export function rangeProblem(Range_) {
         }
         if (i === 0) continue;
         if (!Number.isFinite(B_.lower_bound)) return 'range.problem_bound';
-        // A time band starts some whole number of seconds into the state.
+        // A duration band starts some whole number of seconds into the state.
         if (time && !(Number.isInteger(B_.lower_bound) && B_.lower_bound > 0)) return 'range.problem_bound';
         // The first band has no lower edge, so order starts at the second.
         if (i > 1 && B_.lower_bound <= bands[i - 1].lower_bound) return 'range.problem_order';

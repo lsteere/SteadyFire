@@ -58,7 +58,7 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
-import { parseId, splitAttrSuffix, subjectCidOf, subjectsOf, ENTITY } from '../../../shared/cid.js';
+import { parseId, splitAttrSuffix, subjectCidOf, subjectsOf, ENTITY, isDurationCid } from '../../../shared/cid.js';
 import { watchFireMode, sourceGroupCid, routinesControlEndpoint, findAtomicCommandRoutine,
          quickCommandRows } from '../utils/behavior.js';
 import { qualifyLabel, serviceRows, comparisonWords, eventFieldValueLabel, eventFieldValuesText } from '../utils/labels.js';
@@ -82,7 +82,7 @@ import RunPreview  from '../parts/runPreview.jsx';
 import { actionsFromLinked, linkedFromAction, linkedSig } from '../parts/routineLink.js';
 import SwipeRow       from '../parts/swipeRow.jsx';
 import NumericCondition    from '../parts/numericCondition.jsx';
-import { sortedBands, isTimeRange } from '../../../shared/Ranges.js';
+import { sortedBands } from '../../../shared/Ranges.js';
 import { houseReadings, readingCid, readingDescriptor, readingLabel } from '../utils/attributes.js';
 import ScheduleAllowPicker      from '../parts/scheduleAllowPicker.jsx';
 import ScheduleDoGrid from '../parts/scheduleDoGrid.jsx';
@@ -548,8 +548,8 @@ export default function WatchEditPage({
     // sheet name it — "CO₂", "Humidity" — not by the catalog's cluster and
     // attribute names ("Carbon Dioxide Concentration Measurement — Measured
     // Value"). One name per attribute, wherever it is shown.
-    const attrRowLabel = a => a.calc_cid
-        ? a.attribute_name
+    const attrRowLabel = a => a.calc_cid ? a.attribute_name
+        : a.duration_state != null ? readingLabel({ duration_state: a.duration_state }, t)
         : readingLabel({ cluster_system_name: a.cluster_name, attribute_id: a.attribute_id,
                          system_name: a.attribute_name }, t);
 
@@ -580,14 +580,12 @@ export default function WatchEditPage({
     // "…or worse" only means something when the Range has a worse band.
     const canWorse      = !!pickedBand && pickedRange.bands.some(b => b.level > pickedBand.level);
 
-    // A band as a When reads: its name — a time Range's with the state it
-    // times ("Open · Left open long") — and "…or worse" for 'gte'. `Band_` is
+    // A band as a When reads: its name, and "…or worse" for 'gte'. `Band_` is
     // the server's projection (source.band) or one built here; null names no
-    // band at all.
+    // band at all. The reading beside it ("Open for") says what it times.
     function bandWords(Band_, op) {
         if (!Band_) return t('watchedit.no_band');
-        const name = Band_.timed_value ? `${formatPascalCase(Band_.timed_value)} · ${Band_.name}` : Band_.name;
-        return op === 'gte' ? t('watchedit.band_or_worse', { band: name }) : name;
+        return op === 'gte' ? t('watchedit.band_or_worse', { band: Band_.name }) : Band_.name;
     }
 
     // ⚠ NEVER PRINT A CID ON SCREEN. The picker's options are ATTRIBUTES, so a
@@ -840,7 +838,7 @@ export default function WatchEditPage({
             const op    = canWorse ? pickerBandOp : 'eq';
             const band  = pickedBand ? {
                 range_cid: pickedRange.range_cid, range_name: pickedRange.name, band_id: pickedBand.band_id,
-                name: pickedBand.name, level: pickedBand.level, timed_value: pickedRange.timed_value ?? null,
+                name: pickedBand.name, level: pickedBand.level,
             } : null;
             const every = pickerRemindEvery ? (parseInt(pickerRemindEvery, 10) || null) : null;
             return {
@@ -1277,17 +1275,19 @@ export default function WatchEditPage({
 
     // What the Value sheet offers for the picked attribute: its states (a
     // door's Open, Closed), then each of its Ranges under the Range's own name,
-    // with its bands — a time Range's from the second band on, since entering
-    // its first IS the state change listed above it ("Open: under 10 min" is
-    // "changes to Open"). The word "Range" shows exactly where one is used.
+    // with its bands — a duration's from the second band on, since entering its
+    // first IS the state change ("Open for: under 10 min" is "changes to
+    // Open"), and is never a band move that fires. The word "Range" shows
+    // exactly where one is used.
     const activeCategory = sourceType === 'group' ? selectedGroupAttrCategory : selectedAttrCategory;
     const stateOptions   = activeCategory === 'discrete'
         ? (sourceType === 'group' ? groupValueOptions : valueOptions) : [];
+    const timesState     = isDurationCid(pickerAttrCid ?? '');
     const bandOptions    = readingRanges.flatMap(R_ => {
         const bands = sortedBands(R_);
-        const picks = (isTimeRange(R_) ? bands.slice(1) : bands).map(b => ({
+        const picks = (timesState ? bands.slice(1) : bands).map(b => ({
             value: bandPickKey(R_.range_cid, b.band_id),
-            label: isTimeRange(R_) ? `${formatPascalCase(R_.timed_value)} · ${b.name}` : b.name,
+            label: b.name,
         }));
         return picks.length ? [{ header: true, label: t('watchedit.range_header', { name: R_.name }) }, ...picks] : [];
     });
@@ -1296,7 +1296,7 @@ export default function WatchEditPage({
     const pickedValueLabel = valueSheetOptions.find(o => !o.header && o.value === pickedValueKey)?.label
         ?? (pickerBand ? t('watchedit.no_band') : pickerValue);
     // A number with no Range of its own kind has nothing to be watched for.
-    const needsRange = activeCategory === 'numeric' && !readingRanges.some(R_ => !isTimeRange(R_));
+    const needsRange = activeCategory === 'numeric' && readingRanges.length === 0;
     const bandOpText = op => t(op === 'gte' ? 'watchedit.band_enters_or_worse' : 'watchedit.band_enters',
         { band: pickedBand?.name ?? '' });
 

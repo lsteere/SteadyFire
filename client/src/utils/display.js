@@ -75,6 +75,8 @@ export function primaryAttrText(primaryAttr, settings) {
 // is timing also says how long it has lasted ("Open · 23m") — a caller that
 // shows it re-renders with useMinuteTick.
 export function readingValueText(reading, settings) {
+    // A duration IS the time: how long since its state began, nothing out of it.
+    if (reading?.duration_state != null) return reading.band?.since ? formatElapsedSince(reading.band.since) : null;
     const text = reading?.calc_cid
         ? formatAttributeValue(reading.value, reading.type, settings, 1)
         : primaryAttrText(reading, settings);

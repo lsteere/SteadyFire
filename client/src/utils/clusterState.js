@@ -120,20 +120,26 @@ export function applyCalcValueToDevices(devices, { calc_cid, value }) {
 
 // Updates the device list when a reading changes band (EVENTS.BAND_CHANGED).
 // The band rides on the reading itself — a primary_attrs entry, keyed by its
-// attribute cid, or a calculated reading — wherever that reading appears.
-// `band` is null when the reading wears no Range; a Range with the reading in
-// no band right now (offline) keeps its range_cid with a null band_id, and a
-// door wearing only an Open Range keeps its time_ranges while it is Closed.
+// attribute cid, a duration on its headline ("<attribute_cid>~Open"), or a
+// calculated reading — wherever that reading appears. `band` is null when the
+// reading wears no Range; a Range with the reading in no band right now
+// (offline, or a duration out of its state) keeps its range_cid with a null
+// band_id.
 export function applyBandToDevices(devices, data) {
     const { value_cid } = data;
-    const band = data.range_cid || data.time_ranges?.length
+    const band = data.range_cid
         ? { range_cid: data.range_cid, range_name: data.range_name, band_id: data.band_id,
             name: data.name, level: data.level, since: data.since ?? null,
-            group_cid: data.group_cid ?? null, time_ranges: data.time_ranges ?? [] }
+            group_cid: data.group_cid ?? null }
         : null;
+    const patchDurations = list => list?.some(d => d.value_cid === value_cid)
+        ? list.map(d => d.value_cid === value_cid ? { ...d, band } : d) : list;
     const patchAttrs = attrs => {
-        if (!attrs?.some(a => `${a.cluster_cid}.${a.attribute_id}` === value_cid)) return attrs;
-        return attrs.map(a => `${a.cluster_cid}.${a.attribute_id}` === value_cid ? { ...a, band } : a);
+        if (!attrs?.some(a => `${a.cluster_cid}.${a.attribute_id}` === value_cid
+                           || a.durations?.some(d => d.value_cid === value_cid))) return attrs;
+        return attrs.map(a => `${a.cluster_cid}.${a.attribute_id}` === value_cid ? { ...a, band }
+            : a.durations?.some(d => d.value_cid === value_cid) ? { ...a, durations: patchDurations(a.durations) }
+            : a);
     };
     const patchCalcs = list => {
         if (!list?.some(c => c.calc_cid === value_cid)) return list;
@@ -148,9 +154,12 @@ export function applyBandToDevices(devices, data) {
             servicesChanged = true;
             return { ...svc, primary_attrs, calc_readings: svc_calcs };
         });
-        // A group's own reading ("Group.<uuid>:0") — what the group wears.
-        const group_reading = device.group_reading?.value_cid === value_cid
-            ? { ...device.group_reading, band } : device.group_reading;
+        // A group's own reading ("Group.<uuid>:0"), or one of its durations
+        // ("Group.<uuid>:0~Open") — what the group wears.
+        const gr = device.group_reading;
+        const group_reading = gr?.value_cid === value_cid ? { ...gr, band }
+            : gr?.durations?.some(d => d.value_cid === value_cid) ? { ...gr, durations: patchDurations(gr.durations) }
+            : gr;
         if (!servicesChanged && group_reading === device.group_reading) return device;
         return { ...device, services, group_reading };
     });

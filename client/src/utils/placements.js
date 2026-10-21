@@ -37,7 +37,7 @@
 
 import { PLACEMENT, LEVEL_ITEM } from '../../../shared/Placements.js';
 import { typeCaptionsHeadline, pictureSubject, IMAGE_SUBJECT } from '../../../shared/ImageStates.js';
-import { pickPrimaryAttr, readingCid, serviceWorstBand } from './attributes.js';
+import { pickPrimaryAttr, readingCid, serviceWorstBand, durationReadings } from './attributes.js';
 
 // The worst level as an item: its level for the shade, the band's name for
 // the words. A level is a number (0–5) and says nothing by itself; "Left Open"
@@ -73,17 +73,20 @@ export function placements(svc, { pictureSlot = true } = {}) {
     const chosen    = svc?.placements ?? {};
     const headline  = pickPrimaryAttr(svc?.primary_attrs);
     const captioned = typeCaptionsHeadline(svc, headline);
-    const all       = [...(svc?.primary_attrs || []), ...(svc?.calc_readings || [])];
-    // `band` is there whenever a reading wears a Range — on a door wearing only
-    // an Open Range, even while it is Closed and none is in force.
+    const durations = durationReadings(svc);
+    const all       = [...(svc?.primary_attrs || []), ...(svc?.calc_readings || []), ...durations];
+    // `band` is there whenever a reading wears a Range — on a door's "Open
+    // for", even while it is Closed and in no band.
     const wearsRange = all.some(r => r?.band);
 
     const items = [
         ...(svc?.primary_attrs || [])
             .filter(a => a.cluster_cid && !a.is_utility
-                && (a.is_telemetry || a.display_in_ui || a.band || a.states || a.member_headline
+                && (a.is_telemetry || a.display_in_ui || a.band || a.member_headline
                     || (a === headline && pictureSlot)))
             .map(a => ({ key: readingCid(a), kind: 'reading', reading: a })),
+        // "Open for", "Closed for" — under the headline they time.
+        ...durations.map(d => ({ key: d.value_cid, kind: 'reading', reading: d })),
         ...(svc?.calc_readings || []).map(c => ({ key: c.calc_cid, kind: 'reading', reading: c })),
         ...(wearsRange ? [levelItem(serviceWorstBand(svc))] : []),
     ];

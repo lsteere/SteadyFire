@@ -129,10 +129,8 @@ export function rangeHandlers(app) {
             if (!Array.isArray(params.value_cids)) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'value_cids must be a list');
             }
-            // No Range + `timed_value`: take off only the time Range timing that
-            // state — a door's Open Range, leaving its Closed one.
-            await _refusable(() => app.Range.attach(params.value_cids, params.range_cid ?? null,
-                params.timed_value ?? null));
+            // No Range: take theirs off.
+            await _refusable(() => app.Range.attach(params.value_cids, params.range_cid ?? null));
             return { value_cids: params.value_cids, range_cid: params.range_cid ?? null };
         },
 

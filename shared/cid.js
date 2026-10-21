@@ -170,16 +170,55 @@ export function splitAttrSuffix(cid) {
 }
 
 /**
- * The resolvable cid inside a possibly ":<attribute_id>"-suffixed reference.
- * Anything asking "does this cid still name something?" goes through here first.
+ * The resolvable cid inside a possibly suffixed reference — ":<attribute_id>"
+ * and/or "~<State>". Anything asking "does this cid still name something?"
+ * goes through here first.
  */
 export function baseCid(cid) {
-    return splitAttrSuffix(cid).cid;
+    return splitAttrSuffix(splitDuration(cid).cid).cid;
 }
 
 /** The attribute_id pinned to a cid, or null. String — it is compared as text. */
 export function attrSuffixOf(cid) {
     return splitAttrSuffix(cid).attribute_id;
+}
+
+// ============================================================================
+// THE "~<State>" SUFFIX — how long a state has lasted
+// ============================================================================
+// A service whose headline is a timeable state has a DURATION per state ("Open
+// for", design/Time_In_State_Design.md): seconds since it entered that state,
+// empty while it is in another. It is named by its reading's cid plus the
+// state — one door's "Matter.<fab>.12.1.69.0~Open", a group's
+// "Group.<uuid>:0~Open" — so a Range attaches to it and a watch names it like
+// any reading, and a group's members are found by the same suffix rule.
+//
+// ⚠ NOT a seventh dot segment: "<attribute_cid>.<raw>" already means an
+// attribute's raw value (event cids, ValueResolver.resolve). And parseId does
+// not know this suffix — split it off first.
+// ============================================================================
+
+/**
+ * Split the "~<State>" suffix off a cid. Safe on cids that have none.
+ *
+ * @param {string} cid
+ * @returns {{cid: string, state: string|null}} the reading, and the state timed
+ */
+export function splitDuration(cid) {
+    if (typeof cid !== 'string') return { cid: '', state: null };
+    const tilde = cid.indexOf('~');
+    if (tilde < 0) return { cid, state: null };
+    return { cid: cid.slice(0, tilde), state: cid.slice(tilde + 1) || null };
+}
+
+/** A state's duration on a reading — the inverse of splitDuration. */
+export function durationCid(reading_cid, state) {
+    return `${reading_cid}~${state}`;
+}
+
+/** Does this cid name a duration ("Open for") rather than a reading? */
+export function isDurationCid(cid) {
+    return splitDuration(cid).state != null;
 }
 
 /** Build the suffixed form — the inverse of splitAttrSuffix. */
