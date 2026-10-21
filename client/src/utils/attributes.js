@@ -394,6 +394,22 @@ export function readingLabel(reading, t) {
 }
 
 /**
+ * One row of WATCH_GET_ENDPOINT_ATTRS / WATCH_GET_GROUP_ATTRS, named the way the
+ * card, its chips and the Attributes sheet name the attribute — "CO₂",
+ * "Humidity" — not by the catalog's cluster and attribute names. Read by every
+ * picker those rows fill (watch sources, routine Ifs, interlocks). On a kit, a
+ * reading two members share is told apart by the member's own service name
+ * (`member_name`), as the kit's card tells them apart.
+ */
+export function watchAttrLabel(a, t) {
+    const name = a.calc_cid ? a.attribute_name
+        : a.duration_state != null ? readingLabel({ duration_state: a.duration_state }, t)
+        : readingLabel({ cluster_system_name: a.cluster_name, attribute_id: a.attribute_id,
+                         system_name: a.attribute_name, rates_attribute_id: a.rates_attribute_id }, t);
+    return a.member_name ? `${a.member_name} · ${name}` : name;
+}
+
+/**
  * A device EVENT's name — "Lock operation", "Initial press" — wherever one is
  * offered or a watch on one is listed. From i18n (event.<event name>), falling
  * back to the catalog's name in plain words, acronyms kept ("CO alarm"). The

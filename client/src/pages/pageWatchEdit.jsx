@@ -63,7 +63,7 @@ import { watchFireMode, sourceGroupCid, routinesControlEndpoint, findAtomicComma
          quickCommandRows } from '../utils/behavior.js';
 import { qualifyLabel, serviceRows, comparisonWords, eventFieldValueLabel, eventFieldValuesText } from '../utils/labels.js';
 import { isRangeOperator, comparisonText } from '../../../shared/Severity.js';
-import { nodeCidOf, newKey } from '../utils/helpers.js';
+import { nodeCidOf, newKey, kitOfMember } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { useDragReorder }  from '../hooks/useDragReorder.js';
@@ -83,7 +83,7 @@ import { actionsFromLinked, linkedFromAction, linkedSig } from '../parts/routine
 import SwipeRow       from '../parts/swipeRow.jsx';
 import NumericCondition    from '../parts/numericCondition.jsx';
 import { sortedBands } from '../../../shared/Ranges.js';
-import { houseReadings, readingCid, readingDescriptor, readingLabel, eventLabel, durationReadings } from '../utils/attributes.js';
+import { houseReadings, readingCid, readingDescriptor, readingLabel, eventLabel, durationReadings, watchAttrLabel } from '../utils/attributes.js';
 import ScheduleAllowPicker      from '../parts/scheduleAllowPicker.jsx';
 import ScheduleDoGrid from '../parts/scheduleDoGrid.jsx';
 import { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError,
@@ -545,16 +545,8 @@ export default function WatchEditPage({
         kits:     true,
     });
 
-    // An attribute row named the way the card, its chips and the Attributes
-    // sheet name it — "CO₂", "Humidity" — not by the catalog's cluster and
-    // attribute names ("Carbon Dioxide Concentration Measurement — Measured
-    // Value"). One name per attribute, wherever it is shown.
-    // On a kit, a reading two members share is told apart by the member's own
-    // service name (`member_name`), as the kit's card tells them apart.
-    const attrRowLabel = a => (a.member_name ? `${a.member_name} · ` : '') + (a.calc_cid ? a.attribute_name
-        : a.duration_state != null ? readingLabel({ duration_state: a.duration_state }, t)
-        : readingLabel({ cluster_system_name: a.cluster_name, attribute_id: a.attribute_id,
-                         system_name: a.attribute_name, rates_attribute_id: a.rates_attribute_id }, t));
+    // One name per attribute, wherever it is shown (attributes.js).
+    const attrRowLabel = a => watchAttrLabel(a, t);
 
     const seenAttrCids = new Set();
     const attrOptions  = endpointAttrs
@@ -801,18 +793,13 @@ export default function WatchEditPage({
     // picked through its kit, which stands in for it (design/Ranges_Design.md
     // §5.5). The stored cid stays the member's.
     function pickedThrough(endpoint_cid) {
-        return kitOfMember(endpoint_cid)?.device_cid ?? endpoint_cid;
-    }
-    function kitOfMember(endpoint_cid) {
-        if (!endpoint_cid) return null;
-        return (devices || []).find(d => d.is_kit
-            && (d.members || []).some(m => m.endpoint_cid === endpoint_cid)) ?? null;
+        return kitOfMember(devices, endpoint_cid)?.device_cid ?? endpoint_cid;
     }
 
     // A reading picked through a kit reads as the kit's — "Air Quality · CO₂"
     // — or null for any other cid. An event names no reading: the kit alone.
     function kitReadingLabel(cid) {
-        const kit = kitOfMember(parseId(cid ?? '').endpoint_cid);
+        const kit = kitOfMember(devices, parseId(cid ?? '').endpoint_cid);
         if (!kit) return null;
         const svc = kit.services?.[0];
         const reading = [...(svc?.primary_attrs || []), ...durationReadings(svc)]

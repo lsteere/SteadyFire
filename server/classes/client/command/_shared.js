@@ -16,7 +16,7 @@ import { ERRORS, CAP, LOG_EVENT, formatPascalCase } from '../../../../shared/Sha
 import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid, splitDuration } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse, comparisonText } from '../../../../shared/Severity.js';
 import { markedAction } from '../../../../shared/RoutineParam.js';
-import { parseJsonObject, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
+import { parseJsonObject, enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
 import { SLUG } from '../../../../shared/Brand.js';
 import { CID_REFERENCES } from '../../storage/CidReferences.js';
 import { reachesNobody, notifyGap as _notifyGapRule } from '../../../../shared/ChannelAvailability.js';
@@ -617,6 +617,23 @@ export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol
     return supportedAttrs
         ? rows.filter(row => supportedAttrs.has(`${row.cluster_id}.${row.attribute_id}`))
         : rows;
+}
+
+/**
+ * A kit member's own service name — a typed one, else what its type and vendor
+ * call it (endpointIdentity, cidName's own rule). How a kit's pickers tell two
+ * members offering the same thing apart (an air thermometer and a pipe probe
+ * both read Temperature), the way the kit's card does (managers/Device.js).
+ *
+ * @param {object} app
+ * @param {string} endpoint_cid
+ * @returns {Promise<string|null>}
+ */
+export async function kitMemberName(app, endpoint_cid) {
+    const Identity_ = await app.Device?.identityForEndpoint?.(endpoint_cid) ?? {};
+    return Identity_.service_name
+        || endpointIdentity(app, app.DeviceService.getEndpoint(endpoint_cid))
+        || null;
 }
 
 // Flat watch-attr list: one entry per resolved row, with value_category

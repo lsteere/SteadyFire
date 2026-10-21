@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, notifyGap, actingPerson } from './_shared.js';
+import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, notifyGap, actingPerson, kitMemberName } from './_shared.js';
 import { hasParam, markedAction } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY, isGroupCid as isGroupCidOf, baseCid, splitAttrSuffix } from '../../../../shared/cid.js';
@@ -453,6 +453,9 @@ function _stampConditionNames(app, actions) {
     for (const action of actions || []) {
         for (const c of action.conditions || []) {
             if (c.test_kind !== 'attribute' || !c.target_cid) continue;
+            // A calculated attribute is named for itself ("Dew point gap").
+            const Calc_ = app.Calc?.CALCS?.[c.target_cid];
+            if (Calc_) { c.attribute_name = Calc_.name; continue; }
             let cluster_cid, attribute_id;
             if (c.target_type === 'group') {
                 const split = splitAttrSuffix(c.target_cid);
@@ -565,6 +568,150 @@ export function routineHandlers(app) {
 
     // Named, because `duplicate` below is create fed by get — the two handlers
     // that already know what a routine is made of.
+    // What a routine step can do to ONE service: its commands and its
+    // writable attributes. `Keep_` exempts the one command or attribute a
+    // stored row already holds (see ROUTINE_GET_ENDPOINT_ACTIONS).
+    async function serviceActions(endpoint_cid, { keep_command = null, keep_attribute_id = null } = {}) {
+        const { protocol }     = parseId(endpoint_cid);
+        const clusterDict      = app.Dictionaries?.CLUSTER_DICT;
+        const attrDict         = app.Dictionaries?.ATTRIBUTE_DICT;
+
+        const epClusters = app.DeviceService.getClustersByEndpoint(endpoint_cid);
+
+        if (epClusters.length === 0) return [];
+
+        // Which (cluster_id, command_id) pairs take arguments — so the client
+        // can tell a one-tap command (On/Off/Toggle) from one that needs a
+        // value (MoveToLevel). One query for the whole endpoint; a command
+        // with no arg rows is parameterless. cluster_command_arg_dict is a
+        // large, on-demand table (queried live here, like COMMAND_GET_ARG_SCHEMA),
+        // not one of the in-memory dictionaries.
+        const clusterIds = [...new Set(epClusters.map(cl => cl.cluster_id))];
+        const argRows    = await app.Database.all(
+            `SELECT DISTINCT cluster_id, command_id FROM cluster_command_arg_dict
+             WHERE protocol = ? AND direction = 'client'
+               AND cluster_id IN (${clusterIds.map(() => '?').join(',')})`,
+            [protocol, ...clusterIds]
+        );
+        const hasArgs = new Set(argRows.map(r => `${r.cluster_id}.${r.command_id}`));
+
+        // ── Command entries ───────────────────────────────────────────────
+        const commandActions = [];
+        for (const cl of epClusters) {
+            const clusterEntry = clusterDict?.[protocol]?.[cl.cluster_id];
+            const cluster_name    = clusterEntry?.name ?? null;
+            const dictCmds        = app.DeviceService.eligibleCommands(cl.cluster_cid);
+            // Which of this cluster's commands a CALLER may be asked to name —
+            // the option list a "?" in the command slot will offer. A command
+            // with a sibling here is one of a mutually exclusive set
+            // (Lock/Unlock, On/Off/Toggle), which is what makes "let the caller
+            // choose" meaningful: there is a picklist to choose FROM.
+            //
+            // ⚠ THE SAME FIRST GROUP _describeCommandChoice DESCRIBES, not
+            // every group flattened. The editor decides whether to OFFER the
+            // mark by counting these, so counting a second attribute's
+            // commands would offer a question the answer list never asks.
+            const Choices_ = new Set((Object.values(
+                app.DeviceService.getCommandChoicesByAttribute(cl.cluster_cid))[0] ?? [])
+                .map(c => c.command_name));
+            for (const cmd of dictCmds) {
+                if (cmd.suppress_routine && cmd.name !== keep_command) continue;
+                commandActions.push({
+                    kind:        'command',
+                    cluster_cid: cl.cluster_cid,
+                    cluster_name,
+                    command_id:  cmd.command_id,
+                    action_name: cmd.name,
+                    description: cmd.description ?? null,
+                    has_args:    hasArgs.has(`${cl.cluster_id}.${cmd.command_id}`),
+                    // ★ MAY THIS COMMAND BE A CALLER'S ANSWER — the one
+                    // question the editor asks of it, so it is the one this
+                    // field states. It shipped as `state_value` and was read
+                    // as "not null", which is a NEARBY fact and not this one:
+                    // Toggle is a legal answer that reaches no fixed state, so
+                    // a plug's "?" could only be answered On or Off while its
+                    // own picklist offered Toggle as well.
+                    is_askable:  Choices_.has(cmd.name),
+                });
+            }
+        }
+
+        // ── Attribute entries ─────────────────────────────────────────────
+        const Ep = app.DeviceService.getEndpoint(endpoint_cid);
+
+        const attrActions = [];
+        if (Ep) {
+            const { endpoint_type_id } = Ep;
+
+            const { cluster_ids, supportedAttrs } = clusterSupport(epClusters);
+
+            const rows = await _resolveEndpointAttrRows(app, {
+                endpoint_type_id, protocol, cluster_ids, kind: 'routine', supportedAttrs,
+                keep_attribute_id,
+            });
+
+            for (const attr of _groupAttrValueOptions(rows)) {
+                const cluster_cid = buildId(endpoint_cid, attr.cluster_id);
+                // The same values the service page offers for this device —
+                // one rule, in DeviceService.allowedAttrValues.
+                const value_options = _gateValueOptions(app, cluster_cid,
+                    attr.attribute_id, attr.value_options);
+                attrActions.push({
+                    kind:           'attribute',
+                    cluster_cid,
+                    cluster_name:   attr.cluster_name,
+                    attribute_id:   attr.attribute_id,
+                    action_name:    attr.attribute_name,
+                    value_category: value_options.length > 0 ? 'discrete' : 'numeric',
+                    value_options,
+                    // ⚠ NEEDED TO WRITE THE VALUE, not just to show it. A
+                    // temperature is typed in the user's unit and stored in
+                    // the system's, and 'numeric' alone cannot tell the
+                    // editor that a conversion stands between the two.
+                    type:           attr.attribute_type ?? null,
+                });
+            }
+        }
+
+        return [...commandActions, ...attrActions];
+    }
+
+    // What a routine step can do to a KIT: every member's actions. ★ Each keeps
+    // its MEMBER's cluster cid (§5.5, option A) — the step acts on the member,
+    // so it survives the member leaving the kit. Two members offering the same
+    // action (two lamps' On) carry their own service names, as a kit's card
+    // shows duplicate controls under each member's name; and each action is
+    // worded by its OWN member's type (an annunciator says Start where a lamp
+    // says On), which the kit's type cannot answer for.
+    async function kitActions(kit_cid, Keep_) {
+        const parts = [];
+        for (const member_cid of app.Kit.getKit(kit_cid).members ?? []) {
+            const { protocol } = parseId(member_cid);
+            const type_id = app.DeviceService.getEndpoint(member_cid)?.endpoint_type_id;
+            parts.push({
+                member_cid,
+                endpoint_type_name: app.Dictionaries?.ENDPOINT_TYPE_DICT?.[protocol]?.[type_id]?.name ?? null,
+                actions: await serviceActions(member_cid, Keep_),
+            });
+        }
+        const owners = new Map();   // "kind|name" → how many members offer it
+        for (const { actions } of parts) {
+            for (const key of new Set(actions.map(a => `${a.kind}|${a.action_name}`))) {
+                owners.set(key, (owners.get(key) ?? 0) + 1);
+            }
+        }
+        const out = [];
+        for (const { member_cid, endpoint_type_name, actions } of parts) {
+            const shared = actions.some(a => owners.get(`${a.kind}|${a.action_name}`) > 1);
+            const member_name = shared ? await kitMemberName(app, member_cid) : null;
+            for (const a of actions) {
+                out.push({ ...a, endpoint_type_name,
+                    ...(owners.get(`${a.kind}|${a.action_name}`) > 1 ? { member_name } : {}) });
+            }
+        }
+        return out;
+    }
+
     const handlers = {
 
         // ----------------------------------------------------------------
@@ -667,111 +814,12 @@ export function routineHandlers(app) {
             // pickableRoutines states the identical rule for system routines —
             // this is the same rule reaching the other picklist.
             const { endpoint_cid, keep_command = null, keep_attribute_id = null } = params;
-            const { protocol }     = parseId(endpoint_cid);
-            const clusterDict      = app.Dictionaries?.CLUSTER_DICT;
-            const attrDict         = app.Dictionaries?.ATTRIBUTE_DICT;
-
-            const epClusters = app.DeviceService.getClustersByEndpoint(endpoint_cid);
-
-            if (epClusters.length === 0) return { actions: [] };
-
-            // Which (cluster_id, command_id) pairs take arguments — so the client
-            // can tell a one-tap command (On/Off/Toggle) from one that needs a
-            // value (MoveToLevel). One query for the whole endpoint; a command
-            // with no arg rows is parameterless. cluster_command_arg_dict is a
-            // large, on-demand table (queried live here, like COMMAND_GET_ARG_SCHEMA),
-            // not one of the in-memory dictionaries.
-            const clusterIds = [...new Set(epClusters.map(cl => cl.cluster_id))];
-            const argRows    = await app.Database.all(
-                `SELECT DISTINCT cluster_id, command_id FROM cluster_command_arg_dict
-                 WHERE protocol = ? AND direction = 'client'
-                   AND cluster_id IN (${clusterIds.map(() => '?').join(',')})`,
-                [protocol, ...clusterIds]
-            );
-            const hasArgs = new Set(argRows.map(r => `${r.cluster_id}.${r.command_id}`));
-
-            // ── Command entries ───────────────────────────────────────────────
-            const commandActions = [];
-            for (const cl of epClusters) {
-                const clusterEntry = clusterDict?.[protocol]?.[cl.cluster_id];
-                const cluster_name    = clusterEntry?.name ?? null;
-                const dictCmds        = app.DeviceService.eligibleCommands(cl.cluster_cid);
-                // Which of this cluster's commands a CALLER may be asked to name —
-                // the option list a "?" in the command slot will offer. A command
-                // with a sibling here is one of a mutually exclusive set
-                // (Lock/Unlock, On/Off/Toggle), which is what makes "let the caller
-                // choose" meaningful: there is a picklist to choose FROM.
-                //
-                // ⚠ THE SAME FIRST GROUP _describeCommandChoice DESCRIBES, not
-                // every group flattened. The editor decides whether to OFFER the
-                // mark by counting these, so counting a second attribute's
-                // commands would offer a question the answer list never asks.
-                const Choices_ = new Set((Object.values(
-                    app.DeviceService.getCommandChoicesByAttribute(cl.cluster_cid))[0] ?? [])
-                    .map(c => c.command_name));
-                for (const cmd of dictCmds) {
-                    if (cmd.suppress_routine && cmd.name !== keep_command) continue;
-                    commandActions.push({
-                        kind:        'command',
-                        cluster_cid: cl.cluster_cid,
-                        cluster_name,
-                        command_id:  cmd.command_id,
-                        action_name: cmd.name,
-                        description: cmd.description ?? null,
-                        has_args:    hasArgs.has(`${cl.cluster_id}.${cmd.command_id}`),
-                        // ★ MAY THIS COMMAND BE A CALLER'S ANSWER — the one
-                        // question the editor asks of it, so it is the one this
-                        // field states. It shipped as `state_value` and was read
-                        // as "not null", which is a NEARBY fact and not this one:
-                        // Toggle is a legal answer that reaches no fixed state, so
-                        // a plug's "?" could only be answered On or Off while its
-                        // own picklist offered Toggle as well.
-                        is_askable:  Choices_.has(cmd.name),
-                    });
-                }
-            }
-
-            // ── Attribute entries ─────────────────────────────────────────────
-            const Ep = app.DeviceService.getEndpoint(endpoint_cid);
-
-            const attrActions = [];
-            if (Ep) {
-                const { endpoint_type_id } = Ep;
-
-                const { cluster_ids, supportedAttrs } = clusterSupport(epClusters);
-
-                const rows = await _resolveEndpointAttrRows(app, {
-                    endpoint_type_id, protocol, cluster_ids, kind: 'routine', supportedAttrs,
-                    keep_attribute_id,
-                });
-
-                for (const attr of _groupAttrValueOptions(rows)) {
-                    const cluster_cid = buildId(endpoint_cid, attr.cluster_id);
-                    // The same values the service page offers for this device —
-                    // one rule, in DeviceService.allowedAttrValues.
-                    const value_options = _gateValueOptions(app, cluster_cid,
-                        attr.attribute_id, attr.value_options);
-                    attrActions.push({
-                        kind:           'attribute',
-                        cluster_cid,
-                        cluster_name:   attr.cluster_name,
-                        attribute_id:   attr.attribute_id,
-                        action_name:    attr.attribute_name,
-                        value_category: value_options.length > 0 ? 'discrete' : 'numeric',
-                        value_options,
-                        // ⚠ NEEDED TO WRITE THE VALUE, not just to show it. A
-                        // temperature is typed in the user's unit and stored in
-                        // the system's, and 'numeric' alone cannot tell the
-                        // editor that a conversion stands between the two.
-                        type:           attr.attribute_type ?? null,
-                    });
-                }
-            }
-
-            const actions = [...commandActions, ...attrActions]
-                .sort((a, b) => (a.action_name ?? '').localeCompare(b.action_name ?? ''));
-
-            return { actions };
+            const Keep_   = { keep_command, keep_attribute_id };
+            // A KIT is a service everywhere a service is (Ranges_Design §5.5).
+            const actions = app.Kit?.getKit(endpoint_cid)
+                ? await kitActions(endpoint_cid, Keep_)
+                : await serviceActions(endpoint_cid, Keep_);
+            return { actions: actions.sort((a, b) => (a.action_name ?? '').localeCompare(b.action_name ?? '')) };
         },
 
         // Returns the intersection of actionable commands and writable attributes

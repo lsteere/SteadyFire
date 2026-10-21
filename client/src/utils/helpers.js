@@ -78,6 +78,21 @@ export function isContainer(device) {
 }
 
 /**
+ * The kit a service is absorbed into, as a device POJO, or null. A picker that
+ * can read a kit offers the kit in place of its members (design/Ranges_Design.md
+ * §5.5), so a stored cid on a member reopens on its kit. One kit per service.
+ *
+ * @param {object[]} devices
+ * @param {string}   endpoint_cid
+ * @returns {object|null}
+ */
+export function kitOfMember(devices, endpoint_cid) {
+    if (!endpoint_cid) return null;
+    return (devices || []).find(d => d.is_kit
+        && (d.members || []).some(m => m.endpoint_cid === endpoint_cid)) ?? null;
+}
+
+/**
  * The id a container keys one of its members by: a kit holds whole services
  * (endpoint_cid), a group holds one cluster of each (member_cluster_cid, which
  * the server annotates onto every group member).

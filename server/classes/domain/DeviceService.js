@@ -2252,6 +2252,13 @@ export class DeviceService {
 
     readConditionValue(target_cid) {
         if (!target_cid) return { unknown: 'not_reporting' };
+        // A CALCULATED attribute (dew point gap) is read from its inputs, and
+        // has no node of its own to be offline or out of service: an input that
+        // is offline or unreported leaves it with no value (Calc.valueOf).
+        if (parseId(target_cid).type_id === ENTITY.CALC) {
+            const value = this.app.Calc?.valueOf(target_cid) ?? null;
+            return value == null ? { unknown: 'not_reporting' } : { value };
+        }
         if (!this.isTargetAvailable(target_cid)) return { unknown: 'offline' };
         if (this.isMuted(target_cid)) return { unknown: 'out_of_service' };
 

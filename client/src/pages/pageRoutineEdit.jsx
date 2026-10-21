@@ -31,7 +31,7 @@ import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY,
 import { commandLabel, paramValueLabel, argApplies, isArgShown, argName, argToDisplay, argUnit, COMPOSED_ARG_INPUT_TYPES } from '../utils/args.js';
 import { deviceNameFromCid, qualifyLabel, serviceRows, subsystemName, comparisonWords } from '../utils/labels.js';
 import { comparisonText } from '../../../shared/Severity.js';
-import { newKey, canRunInParallel } from '../utils/helpers.js';
+import { newKey, canRunInParallel, kitOfMember } from '../utils/helpers.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
@@ -429,6 +429,7 @@ export default function RoutineEditPage({
             label:    labelService,
             imageKey: serviceImageKey,
             include:  s => s.has_commands,
+            kits:     true,
         });
         for (const g of (groups || [])) {
             if (!g.has_commands) continue;
@@ -446,8 +447,11 @@ export default function RoutineEditPage({
         is_group: true, cluster_group_cid: g.cluster_group_cid, name: g.name,
         image_key: groupImageByCid.get(g.cluster_group_cid) ?? null,
     }));
+    // A kit stands in for its members as a READING (§5.5) — but not for
+    // reachability: a kit has no online state of its own, so that question
+    // still names the members.
     const ifReadOptions = [
-        ...serviceRows(devices, { label: labelService, imageKey: serviceImageKey, include: s => s.has_watch_attrs }),
+        ...serviceRows(devices, { label: labelService, imageKey: serviceImageKey, include: s => s.has_watch_attrs, kits: true }),
         ...ifGroupRows,
     ].sort(byDeviceName).map(deviceOrGroupOption);
     const ifReachOptions = [
@@ -558,11 +562,18 @@ export default function RoutineEditPage({
     // "Lock Door" and then read back "Lock". Commands go through the rule (which
     // is where a type's override lives); an attribute is not a command and keeps
     // its spaced name.
+    // On a kit each action is worded by its OWN member's type, which the
+    // server sends with it (`endpoint_type_name`); the kit's type says nothing
+    // about a member's commands.
     function actionLabel(action) {
         return action.kind === 'command'
-            ? commandLabel(action.action_name, t, pickedTypeName)
+            ? commandLabel(action.action_name, t, action.endpoint_type_name ?? pickedTypeName)
             : formatPascalCase(action.action_name);
     }
+
+    // What tells two same-named actions apart: on a kit, the member's own
+    // service name; on one service, the cluster each belongs to.
+    const actionQualifier = action => action?.member_name ?? formatPascalCase(action?.cluster_name ?? '');
 
     // Block lines slide as one — see blockSlides.js.
     const { groups: slideGroups, report: reportSlide } = useSlideGroups();
@@ -1003,10 +1014,10 @@ export default function RoutineEditPage({
                 restoreGroupActionSelection(a.target_cid, null, null, a.command || '', a.params || '');
 
             } else {
-                // Individual cluster target
+                // Individual cluster target — a kit member's reopens on its kit.
                 setPickerGroupCid('');
-                const { node_cid = '', endpoint_cid: ep_cid = '' } = parseId(a.target_cid);
-                setPickerNodeCid(node_cid);
+                const ep_cid = pickedThrough(parseId(a.target_cid).endpoint_cid ?? '');
+                setPickerNodeCid(parseId(ep_cid).node_cid ?? '');
                 setPickerEpCid(ep_cid);
                 restoreActionSelection(a.target_cid, a.command || '', a.params || '');
             }
@@ -1136,8 +1147,14 @@ export default function RoutineEditPage({
         finally { setPlayArgsLoading(false); }
     }
 
+    // The service a stored target is picked through: a kit's member through
+    // its kit, which stands in for it (§5.5). The stored cid stays the member's.
+    function pickedThrough(endpoint_cid) {
+        return kitOfMember(devices, endpoint_cid)?.device_cid ?? endpoint_cid;
+    }
+
     async function restoreActionSelection(cluster_cid, command_name_or_attr_name, existing_params_json) {
-        const ep_cid  = parseId(cluster_cid).endpoint_cid;
+        const ep_cid  = pickedThrough(parseId(cluster_cid).endpoint_cid);
         const p       = tryParse(existing_params_json);
         // What this row ALREADY points at, handed to the server so it is not
         // filtered out of the list this restore has to match against. A "?"
@@ -1383,8 +1400,7 @@ export default function RoutineEditPage({
         // Individual service — value is its endpoint_cid. Set the node + endpoint
         // and load that endpoint's actions directly (no node-detail enumeration).
         setPickerGroupCid('');
-        const node_cid = parseId(value).node_cid;
-        setPickerNodeCid(node_cid);
+        setPickerNodeCid(parseId(value).node_cid ?? '');
         setPickerEpCid(value);
         const actions = await loadEndpointActions(value);
         if (applyCarriedSelection(carry, actions, '')) return;
@@ -1823,10 +1839,9 @@ export default function RoutineEditPage({
                                 : draft.target_cid && draft.command
                                 ? <span>{(() => {
                                     const ambiguous = actionsList.filter(a => a.action_name === draft.command).length > 1;
-                                    const shown = commandLabel(draft.command, t, pickedTypeName);
-                                    return ambiguous
-                                        ? `${shown} (${formatPascalCase(actionsList.find(a => a.cluster_cid === draft.target_cid && a.action_name === draft.command)?.cluster_name) ?? ''})`
-                                        : shown;
+                                    const picked = actionsList.find(a => a.cluster_cid === draft.target_cid && a.action_name === draft.command);
+                                    const shown = commandLabel(draft.command, t, picked?.endpoint_type_name ?? pickedTypeName);
+                                    return ambiguous ? `${shown} (${actionQualifier(picked)})` : shown;
                                 })()}</span>
                                 : <span className="sheet-trigger-placeholder">{t('routineedit.select_action')}</span>}
                             <span className="sheet-trigger-arrow">▾</span>
@@ -2840,9 +2855,7 @@ export default function RoutineEditPage({
                     const shown = actionLabel(action);
                     return {
                         value: key,
-                        label: ambiguous
-                            ? `${shown} (${formatPascalCase(action.cluster_name) ?? ''})`
-                            : shown,
+                        label: ambiguous ? `${shown} (${actionQualifier(action)})` : shown,
                     };
                 })}
                 value={(() => {
@@ -3004,6 +3017,7 @@ export default function RoutineEditPage({
                     value:  t('routineedit.test_which_value'),
                 }}
                 initial={editingTest?.test.test_kind === TEST_KIND.ATTRIBUTE ? editingTest.test : null}
+                pickedThrough={pickedThrough}
                 onDone={c => addTest({ test_kind: TEST_KIND.ATTRIBUTE, ...c })}
                 onCancel={() => setTestSheet(null)}
             />

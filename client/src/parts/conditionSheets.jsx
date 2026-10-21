@@ -34,12 +34,13 @@
 // ============================================================================
 
 import { useState, useEffect } from 'react';
-import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
+import { COMMANDS } from '../../../shared/Shared.js';
 import { COMPARISONS, isRangeOperator } from '../../../shared/Severity.js';
 import { isGroupCid, baseCid, parseId } from '../../../shared/cid.js';
 import BottomSheet from './bottomSheet.jsx';
 import { useT }    from '../context/I18nContext.jsx';
 import { comparisonWords } from '../utils/labels.js';
+import { watchAttrLabel } from '../utils/attributes.js';
 
 const STEP = { NONE: 0, DEVICE: 1, ATTR: 2, VALUE: 3, OPERATOR: 4, NUMBER: 5, MEMBERS: 6 };
 
@@ -58,8 +59,11 @@ const STEP = { NONE: 0, DEVICE: 1, ATTR: 2, VALUE: 3, OPERATOR: 4, NUMBER: 5, ME
  * @param {Function} props.onCancel
  * @param {object}   [props.initial]     - the condition being changed, or null
  *                                         when adding one
+ * @param {Function} [props.pickedThrough] - endpoint cid → the option it is picked
+ *                                         through (a kit member's kit), so the
+ *                                         walk reopens on it; identity by default
  */
-export default function ConditionSheets({ open, deviceOptions, send, allowMembers = false, titles, onDone, onCancel, initial = null }) {
+export default function ConditionSheets({ open, deviceOptions, send, allowMembers = false, titles, onDone, onCancel, initial = null, pickedThrough = cid => cid }) {
     const { t } = useT();
     const [step,  setStep]  = useState(STEP.NONE);
     const [attrs, setAttrs] = useState([]);
@@ -76,7 +80,7 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
     // path it took, so a different reading shows nothing marked.
     const Was_         = initial ?? {};
     const wasDevice    = Was_.target_cid
-        ? (isGroupCid(baseCid(Was_.target_cid)) ? baseCid(Was_.target_cid) : parseId(Was_.target_cid).endpoint_cid)
+        ? (isGroupCid(baseCid(Was_.target_cid)) ? baseCid(Was_.target_cid) : pickedThrough(parseId(Was_.target_cid).endpoint_cid))
         : undefined;
     const sameReading  = !!initial && draft.target_cid === Was_.target_cid;
 
@@ -99,7 +103,10 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
             const res = group
                 ? await send(COMMANDS.WATCH_GET_GROUP_ATTRS,    { cluster_group_cid: value })
                 : await send(COMMANDS.WATCH_GET_ENDPOINT_ATTRS, { endpoint_cid: value });
-            setAttrs(res.attrs || []);
+            // ★ No durations ("Open for"): how long a state has lasted is known
+            // only while a Range is timing it, so a test on one could not be
+            // answered (DeviceService.readConditionValue).
+            setAttrs((res.attrs || []).filter(a => a.duration_state == null));
         } catch { setAttrs([]); }
         setStep(STEP.ATTR);
     }
@@ -107,12 +114,7 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
     const seen = new Set();
     const attrOptions = attrs
         .filter(a => { if (seen.has(a.attribute_cid)) return false; seen.add(a.attribute_cid); return true; })
-        .map(a => ({
-            value: a.attribute_cid,
-            label: a.cluster_name
-                ? `${formatPascalCase(a.cluster_name)} — ${formatPascalCase(a.attribute_name)}`
-                : formatPascalCase(a.attribute_name),
-        }));
+        .map(a => ({ value: a.attribute_cid, label: watchAttrLabel(a, t) }));
 
     const valueOptions = attrs
         .filter(a => a.attribute_cid === draft.target_cid && a.internal_value !== null)

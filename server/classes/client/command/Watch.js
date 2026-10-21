@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _buildWatchAttrs, watchEventField,
+import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _buildWatchAttrs, watchEventField, kitMemberName,
          unavailableCids, buildUnavailableContext, resolveSourceDisplayValue, _buildWatchEvents,
          replaceMods,
          WATCH_ROUTINE_COUNTS_SQL,
 } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY, subjectsOf, splitAttrSuffix, durationCid } from '../../../../shared/cid.js';
-import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
+import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { deriveWatchDangling } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
 
@@ -567,22 +567,13 @@ export function watchHandlers(app) {
         const attrs = [], events = [];
         for (const { member_cid, attrs: A_, events: E_ } of parts) {
             const shared = [...A_, ...E_].some(r => counts.get(slotOf(r, member_cid)) > 1);
-            const member_name = shared ? await memberName(member_cid) : null;
+            const member_name = shared ? await kitMemberName(app, member_cid) : null;
             const name = r => counts.get(slotOf(r, member_cid)) > 1 ? { ...r, member_name } : r;
             attrs.push(...A_.map(name));
             events.push(...E_.map(name));
         }
         attrs.push(...calcAttrs(kit_cid));
         return { attrs, events };
-    }
-
-    // A kit member's own service name — a typed one, else what its type and
-    // vendor call it (shared/Utils.js endpointIdentity, cidName's own rule).
-    async function memberName(endpoint_cid) {
-        const Identity_ = await app.Device?.identityForEndpoint?.(endpoint_cid) ?? {};
-        return Identity_.service_name
-            || endpointIdentity(app, app.DeviceService.getEndpoint(endpoint_cid))
-            || null;
     }
 
     // Named, because `duplicate` below is create fed by get — the two handlers
