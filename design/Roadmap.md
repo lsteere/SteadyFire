@@ -24,7 +24,7 @@ Group Settings touches all three, so it comes after them.
 ```
 1 Garage opener ──────────────┐
 2 Under the picture ──────────┤
-3 Time in state ──────────────┼─► 6 Ranges phase 5 (swing) ─► 7 Group Settings ─► 5 Release + remote Pi
+3 Time in state ──────────────┼─► 6 Ranges phase 5 (closed: D5, D8) ─► 7 Group Settings ─► 5 Release + remote Pi
 4 Kit types (needs 1) ────────┘
 ```
 
@@ -250,10 +250,18 @@ On the remote Pi, after the update:
 
 ---
 
-## Step 6 — Ranges phase 5
+## Step 6 — Ranges phase 5 — ✅ CLOSED, nothing to build
 
 Spec: `Ranges_Design.md`.
-- **Swing:** change over a window, from telemetry.
+- **D8: swing DROPPED** (2026-10-21, your decision). It answers "how much did
+  it move", and nothing in this house is harmed by movement inside an
+  acceptable band — every real risk already has its measure (humidity Range
+  with dwell, dew point gap, "Open for", temperature Ranges). It has no
+  published thresholds, so every swing Range would be an invented number (D5's
+  weakness), and the charts already show the highest and lowest. It was also
+  the most new machinery left (rolling buffer, timer recheck, periods table, a
+  kit exception to Q3). The design stays in `Ranges_Design.md` §5 if a floor,
+  cellar or greenhouse ever needs it.
 - **D5: condensation margin DROPPED** (2026-10-20, your decision). A probe on
   a long pipe reads one point of a surface whose temperature varies along its
   length, so the margin would be confidently wrong. The dew point gap on the
@@ -262,7 +270,11 @@ Spec: `Ranges_Design.md`.
 
 ---
 
-## Step 7 — Group Settings
+## Step 7 — Group Settings — ⏸ PARKED (backburner, 2026-10-21)
+
+Parked by your decision after phase 1 was reviewed against the code (no code
+written). The phase-1 review's open decisions are in the
+`project_group_settings` memory.
 
 Spec: `Group_Settings_Design.md`. Phases unchanged, but with two ordering
 constraints:
@@ -322,3 +334,4 @@ Parked or undecided; each has its own note:
 | D5 | Condensation margin | Step 6 | **Dropped** |
 | D6 | Group Settings' three open questions | Step 7 | **The member chooses; the curve and the image inherit** |
 | D7 | Release after step 4? | Step 5 | ~~Yes~~ **Reversed: after step 7** |
+| D8 | Swing | Step 6 | **Dropped** |

@@ -499,7 +499,7 @@ offers:
 | **Dew point** | a temperature + a humidity | the temperature at which this air's water condenses |
 | **Dew point gap** | a temperature + a humidity | air temperature − dew point. Small = anything cooler than the air gets wet |
 | **Condensation margin** | a **surface** temperature + an air temperature + a humidity | surface temperature − dew point. **≤ 0 means water is forming on that surface now** |
-| **Swing** | any reading + a period (6 h / 24 h / 7 d) | highest − lowest over the period |
+| ~~**Swing**~~ | any reading + a period (6 h / 24 h / 7 d) | highest − lowest over the period. **DROPPED 2026-10-21 (Roadmap D8)**: nothing here is harmed by movement inside a band, and there are no thresholds to set |
 
 Inputs are chosen from the **host's own services**. **The host is a SERVICE or
 a stitched kit, never a device** (revised 2026-10-07; phase 1 hosted on the
