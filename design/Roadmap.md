@@ -149,7 +149,7 @@ Simpler, but it loses group inheritance, the shading and the counter chip.
 
 ## Step 4 — Kit types
 
-✅ **Built 2026-10-20** (migrations 3051, 3052), awaiting commit. Also built in
+✅ **Done** — `031ea7b` (migrations 3051, 3052). Also built in
 this step at the user's direction: the ONE held toggle (step 8 folded in), the
 house hold delay (`config.toggle_hold_ms`), Kit Settings holding the members
 role by role (no Members card on a kit), the kit Developer card, and the
