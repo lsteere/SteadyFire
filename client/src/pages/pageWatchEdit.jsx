@@ -733,9 +733,9 @@ export default function WatchEditPage({
         // the watch already has sources — that's the whole point of the gesture.
         // EACH with its device already chosen: that device, not the preset —
         // and straight to its values when it has only one service to pick.
-        const subject = sharedRun ? null : [...subjectsOf(editSources)][0];
+        const subject = sharedRun ? null : [...subjectsOf(editSources, subjectLookup)][0];
         if (subject) {
-            const only = sourceOptions.filter(o => subjectCidOf(o.value) === subject);
+            const only = sourceOptions.filter(o => subjectCidOf(o.value, subjectLookup) === subject);
             if (only.length === 1) { setBulkAutoOpen(true); await onSourceChange(only[0].value); }
             return;
         }
@@ -788,6 +788,14 @@ export default function WatchEditPage({
 
         if (endpoint_cid) await loadEndpointAttrs(endpoint_cid, true, source.target_cid);
     }
+
+    // What a When is ABOUT, for the one-subject rule an Each watch keeps: a
+    // kit is one subject, and a calculated attribute is its host's
+    // (shared/cid.js subjectCidOf — the server's save refusal asks the same).
+    const subjectLookup = {
+        kitOf:    endpoint_cid => kitOfMember(devices, endpoint_cid)?.device_cid ?? null,
+        calcHost: calcHostOf,
+    };
 
     // The service a service's readings are PICKED through: a kit's member is
     // picked through its kit, which stands in for it (design/Ranges_Design.md
@@ -1139,13 +1147,13 @@ export default function WatchEditPage({
     const lockedSubject = (() => {
         if (sharedRun || !sourceForm) return null;
         const others = editSources.filter((_, i) => !(sourceForm.mode === 'edit' && i === sourceForm.index));
-        return [...subjectsOf(others)][0] ?? null;
+        return [...subjectsOf(others, subjectLookup)][0] ?? null;
     })();
     const pickerOptions = lockedSubject
-        ? sourceOptions.filter(o => subjectCidOf(o.value) === lockedSubject) : sourceOptions;
+        ? sourceOptions.filter(o => subjectCidOf(o.value, subjectLookup) === lockedSubject) : sourceOptions;
     const subjectFixed  = !!lockedSubject && pickerOptions.length <= 1;
     // Into EACH only while the Whens are about one device.
-    const eachBlocked   = sourceLogic !== 'each' && subjectsOf(editSources).size > 1;
+    const eachBlocked   = sourceLogic !== 'each' && subjectsOf(editSources, subjectLookup).size > 1;
 
     async function onSourceChange(value) {
         if (!value) return;

@@ -324,28 +324,46 @@ export function nodeCidOf(cid) {
 }
 
 /**
- * What a watch source is ABOUT: its group (suffix stripped) or, for a protocol
- * target, its NODE — the user's "device", not the service, because a Matter
- * multi-button remote puts each button on its own endpoint. Null for anything
- * else (a schedule source).
+ * What a watch source is ABOUT: its group (suffix stripped), a KIT, or, for a
+ * protocol target, its NODE — the user's "device", not the service, because a
+ * Matter multi-button remote puts each button on its own endpoint. Null for
+ * anything else (a schedule source).
+ *
+ * ★ A KIT IS ONE SUBJECT (design/Ranges_Design.md §5.5: a kit is a service
+ * everywhere a service is), so a member's reading is about its kit, and a
+ * calculated attribute is about whatever its host is about. Both answers need
+ * the caller's records, so they come in as `Lookup_`; without them a member is
+ * its node and a calculated attribute is about nothing, as before.
  *
  * @param {string} cid - a watch source's target_cid
+ * @param {object} [Lookup_]
+ * @param {Function} [Lookup_.kitOf]    - endpoint cid → the kit cid it is in, or null
+ * @param {Function} [Lookup_.calcHost] - calc cid → its host (a service or kit cid), or null
  * @returns {string|null}
  */
-export function subjectCidOf(cid) {
+export function subjectCidOf(cid, Lookup_ = {}) {
     if (!cid) return null;
     const bare = baseCid(cid);
-    return isGroupCid(bare) ? bare : nodeCidOf(cid);
+    if (isGroupCid(bare)) return bare;
+    const { type_id, endpoint_cid } = parseId(bare);
+    if (type_id === ENTITY.KIT) return bare;
+    if (type_id === ENTITY.CALC) {
+        const host = Lookup_.calcHost?.(bare) ?? null;
+        return host ? subjectCidOf(host, Lookup_) : null;
+    }
+    return (endpoint_cid && Lookup_.kitOf?.(endpoint_cid)) || nodeCidOf(cid);
 }
 
 /**
  * The distinct subjects a list of watch sources spans. ★ An EACH watch spans
- * exactly one — one watch handling every value of one device. The editor and
- * the server's save refusal both read this, so they cannot disagree.
+ * exactly one — one watch handling every value of one device (or one kit). The
+ * editor and the server's save refusal both read this, with the same lookups,
+ * so they cannot disagree.
  *
  * @param {Array<{target_cid: string}>} sources
+ * @param {object} [Lookup_] - see subjectCidOf
  * @returns {Set<string>}
  */
-export function subjectsOf(sources) {
-    return new Set((sources ?? []).map(s => subjectCidOf(s.target_cid)).filter(Boolean));
+export function subjectsOf(sources, Lookup_ = {}) {
+    return new Set((sources ?? []).map(s => subjectCidOf(s.target_cid, Lookup_)).filter(Boolean));
 }

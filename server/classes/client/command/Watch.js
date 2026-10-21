@@ -415,7 +415,12 @@ export function watchHandlers(app) {
         const watch = await tx.get(`SELECT source_logic FROM watch WHERE watch_cid = ?`, [watch_cid]);
         if (watch?.source_logic !== 'each') return;
         const rows = await tx.all(`SELECT target_cid FROM watch_source WHERE watch_cid = ?`, [watch_cid]);
-        if (subjectsOf(rows).size > 1) {
+        // A kit is one subject; a calculated attribute is its host's (cid.js).
+        const Lookup_ = {
+            kitOf:    endpoint_cid => app.Kit?.kitOf(endpoint_cid)?.kit_cid ?? null,
+            calcHost: calc_cid     => app.Calc?.CALCS?.[calc_cid]?.host_cid ?? null,
+        };
+        if (subjectsOf(rows, Lookup_).size > 1) {
             throw new CommandError(ERRORS.INVALID_REQUEST,
                 'An Each watch watches one device — these Whens use several.');
         }
