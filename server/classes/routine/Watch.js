@@ -34,7 +34,7 @@
 
 import { log, buildCid, cidName, isEnabled } from '../../../shared/Utils.js';
 import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, withAttrSuffix, eventTargetCid, ENTITY } from '../../../shared/cid.js';
-import { formatDurationHMS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
+import { formatDurationWords, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
 import { isScheduleSql } from '../../../shared/WatchKind.js';
 import { bandAnswers, bandById, isTimeRange } from '../../../shared/Ranges.js';
@@ -663,7 +663,7 @@ export class Watch {
             band_previous,
             value:           this._readingText(value_cid, Range_),
             duration_seconds,
-            duration:        duration_seconds != null ? formatDurationHMS(duration_seconds) : null,
+            duration:        duration_seconds != null ? formatDurationWords(duration_seconds) : null,
         };
 
         await this._fireActions(watch, source.source_cid, context, count =>

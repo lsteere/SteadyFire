@@ -939,7 +939,7 @@ export const TEMPLATE_TOKENS = [
     { token: '{band}',                   label: 'Band',          description: 'The band a band watch fired on (e.g. Left open long)' },
     { token: '{band_previous}',          label: 'Previous Band', description: 'The band it came from' },
     { token: '{value}',                  label: 'Attribute',     description: 'The attribute\'s value when it fired (e.g. 71%)' },
-    { token: '{duration}',               label: 'Duration',      description: 'How long it has been in the band — on a time range, how long the state has lasted (e.g. 23m)' },
+    { token: '{duration}',               label: 'Duration',      description: 'How long it has been in the band — on a time range, how long the state has lasted, in words (e.g. 23 minutes)' },
     // ★ THE If's OWN TOKENS, and `in_if_block` is why they are marked: they
     // resolve only between an If and its End, so the picker offers them only on
     // a step there (TokenScopeContext). Named after the step, with the same
@@ -1060,5 +1060,25 @@ export function formatDurationHMS(total_seconds) {
     if (hrs)  parts.push(`${hrs}h`);
     if (mins) parts.push(`${mins}m`);
     if (secs || parts.length === 0) parts.push(`${secs}s`);
+    return parts.join(' ');
+}
+
+// Format a duration in seconds as WORDS, for text a person reads in a message
+// or hears spoken: "1 hour 15 minutes", "3 minutes", "45 seconds". ★ Never the
+// compact form in a message — "3m" is fine on a chip and wrong read aloud
+// (user decision 2026-10-20). Same parts as formatDurationHMS.
+//   75   → "1 minute 15 seconds"
+//   3600 → "1 hour"
+//   0    → "0 seconds"
+export function formatDurationWords(total_seconds) {
+    const s    = Math.max(0, Math.round(Number(total_seconds) || 0));
+    const hrs  = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const secs = s % 60;
+    const word = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    const parts = [];
+    if (hrs)  parts.push(word(hrs,  'hour',   'hours'));
+    if (mins) parts.push(word(mins, 'minute', 'minutes'));
+    if (secs || parts.length === 0) parts.push(word(secs, 'second', 'seconds'));
     return parts.join(' ');
 }

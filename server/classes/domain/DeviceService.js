@@ -22,7 +22,7 @@
 //   - Sync traversal (that's SyncService)
 // ============================================================================
 
-import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT, STATE_VERIFY_HOLD_SECONDS_DEFAULT } from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, formatDurationWords } from '../../../shared/Shared.js';
 import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
 import { log, buildCid, markReported, cidName, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { ENTITY, parseId, nodeCidOf, splitAttrSuffix, buildId, TARGET } from '../../../shared/cid.js';
@@ -2862,14 +2862,14 @@ export class DeviceService {
                 // it names the service — a name can never be a cid.
                 const who = await cidName(this.app, endpoint_cid);
                 if (result === 'reverted') {
-                    throw new Error(`${who} reported ${expected.expected_value}, then went back to ${reverted_to} within ${holdSeconds}s`);
+                    throw new Error(`${who} reported ${expected.expected_value}, then went back to ${reverted_to} within ${formatDurationWords(holdSeconds)}`);
                 }
                 // ★ SILENCE IS NOT A FAILURE. A reversal is the device saying so
                 // twice; a timeout is only us not hearing back — a slow report, a
                 // sleepy device, a cloud round-trip. So it says COULD NOT CONFIRM,
                 // and carries what would confirm it: a run report drops the entry
                 // if the state has arrived by the time the run closes.
-                const error = new Error(`could not confirm ${who} reached ${expected.expected_value} — no report within ${VERIFY_TIMEOUT_MS / 1000}s`);
+                const error = new Error(`could not confirm ${who} reached ${expected.expected_value} — no report within ${formatDurationWords(VERIFY_TIMEOUT_MS / 1000)}`);
                 error.code    = 'UNCONFIRMED';
                 error.cid     = cluster_cid;
                 error.confirm = { cid: buildId(cluster_cid, expected.attribute_id),

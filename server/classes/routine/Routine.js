@@ -41,7 +41,7 @@ import { matchesCondition } from '../../../shared/Severity.js';
 import { BLOCK, STOP_WITH_ERROR, steersFlow, stopMessage, blockStructure, combineAnswers, decidingIndexes,
          repeatSpec, repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { subsystemLabel } from '../../../shared/Subsystems.js';
-import { ORIGIN, COMMAND_STATUS, EVENT_TYPE, LOG_EVENT, STUCK_MINUTES_DEFAULT, formatDurationHMS } from '../../../shared/Shared.js';
+import { ORIGIN, COMMAND_STATUS, EVENT_TYPE, LOG_EVENT, STUCK_MINUTES_DEFAULT, formatDurationWords } from '../../../shared/Shared.js';
 import { bindMark, referenceValue, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
 import { unavailableChannels } from '../../../shared/ChannelAvailability.js';
@@ -917,9 +917,9 @@ export class Routine {
         return Signal_;
     }
 
-    /** "started 15h 2m ago, on step 6 (Tell Someone)", for the skip sentence. */
+    /** "started 15 hours 2 minutes ago, on step 6 (Tell Someone)", for the skip sentence. */
     async _runningSaid(Run_) {
-        const since = `started ${formatDurationHMS((Date.now() - Run_.started_at) / 1000)} ago`;
+        const since = `started ${formatDurationWords((Date.now() - Run_.started_at) / 1000)} ago`;
         return Run_.action ? `${since}, on ${await this._stepSaid(Run_.action)}` : since;
     }
 
@@ -981,7 +981,7 @@ export class Routine {
         const name = await this._nameOf(Run_.routine_cid);
         const step = await this._stepSaid(Run_.action);
         const message = `"${name}" looks stuck — on ${step} for ` +
-                        `${formatDurationHMS(on_step_ms / 1000)}. Open the routine to stop it.`;
+                        `${formatDurationWords(on_step_ms / 1000)}. Open the routine to stop it.`;
         log(this.app, 'WARN', 'Routine', message);
         await this.app.Notification?.fireSystem('run.stuck', { message });
     }
