@@ -45,7 +45,7 @@ import { useT }           from '../context/I18nContext.jsx';
 const _ATTR_FLAGS = [
     'suppress_watch', 'suppress_routine', 'log_changes',
     'user_interactive', 'earns_control', 'is_telemetry', 'display_in_ui',
-    'hide_by_default',
+    'hide_by_default', 'is_timeable',
 ];
 
 // The editable cluster_command_dict flags. Same label as the attribute flag of

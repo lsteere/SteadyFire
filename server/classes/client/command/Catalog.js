@@ -132,6 +132,15 @@ const _ATTR_FLAG_MEANING = Object.freeze({
                 + 'is how a new device is LEARNED — press it, read what appears, '
                 + 'watch that — so a distinct trigger must never be hidden (3020).',
     },
+    is_timeable: {
+        editable: true,
+        means:    'This state is a SITUATION THAT LASTS — a door open, a light '
+                + 'on, a room occupied — so a time Range may band how long it has '
+                + 'been so (migration 3047). Only on a service\'s headline, and '
+                + 'only with log_changes (shared/Ranges.js isTimeable). '
+                + '⚠ NOT a device\'s own rating (AirQuality Good … Poor): the '
+                + 'device has already graded the value into levels.',
+    },
     display_in_ui: {
         editable: true,
         means:    'Show this attribute as a descriptor badge when it earned no '

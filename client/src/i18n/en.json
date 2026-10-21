@@ -1690,6 +1690,7 @@
   "devicecatalog.flag.is_telemetry": "Telemetry (chartable history)",
   "devicecatalog.flag.display_in_ui": "Show as info badge",
   "devicecatalog.flag.hide_by_default": "Hide in the event log unless Show all data is on",
+  "devicecatalog.flag.is_timeable": "Can be timed by a time Range (how long it has been this way)",
   "notefilter.hide_done": "Hide completed items",
   "notefilter.show_done": "Show completed items",
   "notefilter.flagged": "Flagged for AI only",

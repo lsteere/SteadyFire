@@ -53,15 +53,20 @@ export function isTimeRange(Range_) {
 }
 
 /**
- * Can a time Range time this attribute? A named STATE (a mapped value: Open,
- * Motion, On, Locked) whose changes are LOGGED — a restart recovers when the
- * state began from its last logged change, so a state nobody logs would be
- * timed from the restart instead, and say so only in the server log.
+ * Can a time Range time this attribute? The catalog says it is a SITUATION
+ * that lasts (`is_timeable`, migration 3047: a door open, a light on), it is a
+ * named state (mapped — that is where its states come from), and its changes
+ * are LOGGED — a restart recovers when the state began from its last logged
+ * change, so a state nobody logs would be timed from the restart instead.
+ *
+ * ★ is_timeable is opt-in, not inferred from the other two: they let in a
+ * device's own air-quality rating, which has already graded the air into
+ * levels — "bad air too long" is a Range on the measured value.
  *
  * @param {object} attrDef - an attribute_dict row
  */
 export function isTimeable(attrDef) {
-    return attrDef?.value_category === 'mapped' && !!attrDef?.log_changes;
+    return !!attrDef?.is_timeable && attrDef.value_category === 'mapped' && !!attrDef.log_changes;
 }
 
 /** The bands in value order: the open-bottomed band first. */

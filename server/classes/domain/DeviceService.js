@@ -2185,8 +2185,10 @@ export class DeviceService {
      * The states a time Range could time on this attribute — its internal
      * values for THIS service's type (a contact sensor's BooleanState says
      * Open/Closed, a leak sensor's says Leak Detected) — or null when it is not
-     * timeable (shared/Ranges.js isTimeable). The device projection ships it and
-     * App.Range fits a Range against it, so the two cannot disagree.
+     * timeable (shared/Ranges.js isTimeable) or is not the service's HEADLINE —
+     * what a service is about is what is worth timing (a door's Open, a
+     * light's On). The device projection ships it and App.Range fits a Range
+     * against it, so the two cannot disagree.
      *
      * @param {string} attribute_cid  cluster_cid.attribute_id
      * @returns {string[]|null}
@@ -2197,6 +2199,10 @@ export class DeviceService {
         const AttrDef = Dict?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
         if (!isTimeable(AttrDef)) return null;
         const endpoint_type_id = this.getEndpoint(endpoint_cid)?.endpoint_type_id ?? 0;
+        const TypeDef = Dict.ENDPOINT_TYPE_DICT?.[protocol]?.[endpoint_type_id];
+        if (TypeDef?.primary_cluster_id == null
+            || Number(cluster_id) !== TypeDef.primary_cluster_id
+            || Number(attribute_id) !== (TypeDef.primary_attribute_id ?? 0)) return null;
         const rows   = Dict.adapterValues(protocol, cluster_id, attribute_id, endpoint_type_id);
         const states = [...new Set(Object.values(rows).map(r => r?.internal_value).filter(v => v != null).map(String))];
         return states.length ? states : null;

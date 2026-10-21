@@ -1691,6 +1691,7 @@
   "devicecatalog.flag.is_telemetry": "Telemetría (historial en gráfico)",
   "devicecatalog.flag.display_in_ui": "Mostrar como distintivo informativo",
   "devicecatalog.flag.hide_by_default": "Ocultar en el registro de eventos salvo con Mostrar todos los datos",
+  "devicecatalog.flag.is_timeable": "Se puede cronometrar con un rango de tiempo (cuánto tiempo lleva así)",
   "notefilter.hide_done": "Ocultar elementos completados",
   "notefilter.show_done": "Mostrar elementos completados",
   "notefilter.flagged": "Solo marcadas para la IA",

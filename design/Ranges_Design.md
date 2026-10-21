@@ -771,8 +771,14 @@ fired by the same change sees the new band) and from `App.Calc`.
   `elapsed_seconds` ("Open → Left open (10m)").
 - The band is `bandForValue` of the seconds elapsed: a time Range has no unit,
   no settle and no waits; its `lower_bound`s are whole seconds.
-- **What can be timed:** a service's HEADLINE when it is a named state
-  (`value_category = 'mapped'`) whose changes are logged (`isTimeable`). Its
+- **What can be timed:** a service's HEADLINE when the catalog marks it a
+  situation that lasts (`attribute_dict.is_timeable`, migration 3047 — OnOff,
+  contact/leak StateValue, LockState, Occupancy), it is a named state
+  (`value_category = 'mapped'`) and its changes are logged (`isTimeable`;
+  the headline test is `DeviceService.timedStates`). ★ Opt-in, decided
+  2026-10-20: inferring it from mapped + logged let in an air-quality sensor's
+  own rating (Good … Extremely Poor) — the device has already graded the air,
+  so "bad air too long" is a Range on the measured value. Its
   states are its own type's words (`DeviceService.timedStates`): a contact
   sensor's BooleanState is Open/Closed, a leak sensor's is Leak Detected, so a
   Range timing Open never fits a leak sensor (`range.problem_state`).

@@ -722,12 +722,9 @@ export class Device {
                 // The band its Range puts it in right now — decided by the
                 // server alone (App.Range); BAND_CHANGED patches it live.
                 band:                this.App.Range?.bandOf(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`) ?? null,
-                // The states a time Range could time on it — the HEADLINE only
-                // (a door's Open, a light's On): what a service is about is what
-                // is worth timing. Null when it is not a timeable state.
-                states:              in_primary_cluster && (attrDef.attribute_id ?? 0) === headline_attr_id
-                    ? this.App.DeviceService.timedStates(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`)
-                    : null,
+                // The states a time Range could time on it (the headline of a
+                // timeable state only — DeviceService.timedStates is the rule).
+                states:              this.App.DeviceService.timedStates(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`),
                 precision:           attrDef.precision ?? null,
                 min_value:           attrDef.min_value ?? null,
                 max_value:           attrDef.max_value ?? null,
