@@ -401,44 +401,31 @@ function _attrType(app, action) {
  * ARGUMENT, and the argument's descriptor is fetched only when a step is opened.
  *
  * ★ ONLY THE SCALED ONES ARE STAMPED. An integer that is already in the unit it
- * reads in needs nothing said about it, so the query names the two types that
- * are not and the map is empty for every other action — which is most of them.
+ * reads in needs nothing said about it, so only the two types that are not
+ * (_SCALED_ARG_TYPES) are named, and the map is empty for every other action —
+ * which is most of them.
  *
- * ⚠ cluster_command_arg_dict IS QUERIED LIVE, and deliberately: it is the one
- * large on-demand dictionary table, not one of the in-memory ones. This is a
- * single query for a whole list, not one per routine.
+ * Read from the in-memory dictionaries: the action's own command's arguments
+ * (Dictionaries.commandArgs), found by the command's name on its cluster.
  */
-async function _paramTypes(app, actions) {
-    const Rows_ = (actions || []).filter(a =>
-        a?.action_type === 'command' && a.command && a.params);
-    if (Rows_.length === 0) return;
+const _SCALED_ARG_TYPES = new Set(['level', 'color_temp']);
 
-    const cluster_ids = [...new Set(
-        Rows_.map(a => parseId(a.target_cid ?? '').cluster_id).filter(id => id != null))];
-    if (cluster_ids.length === 0) return;
-
-    const dict_rows = await app.Database.all(
-        `SELECT protocol, cluster_id, name, type FROM cluster_command_arg_dict
-          WHERE type IN ('level', 'color_temp')
-            AND direction = 'client'
-            AND cluster_id IN (${cluster_ids.map(() => '?').join(',')})`,
-        cluster_ids
-    );
-    if (dict_rows.length === 0) return;
-
-    const By_type = new Map(
-        dict_rows.map(r => [`${r.protocol}.${r.cluster_id}.${r.name}`, r.type]));
-
-    for (const action of Rows_) {
+function _paramTypes(app, actions) {
+    const Dict = app.Dictionaries;
+    for (const action of actions || []) {
+        if (action?.action_type !== 'command' || !action.command || !action.params) continue;
         const { protocol, cluster_id } = parseId(action.target_cid ?? '');
+        if (cluster_id == null) continue;
+        const Cmd_ = Object.values(Dict?.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {})
+            .find(c => c.name === action.command);
+        if (!Cmd_) continue;
         let Params_;
         try { Params_ = JSON.parse(action.params); } catch { continue; }
         if (!Params_ || typeof Params_ !== 'object') continue;
 
         const Types_ = {};
-        for (const name of Object.keys(Params_)) {
-            const type = By_type.get(`${protocol}.${cluster_id}.${name}`);
-            if (type) Types_[name] = type;
+        for (const Arg_ of Dict.commandArgs(protocol, cluster_id, Cmd_.command_id)) {
+            if (Arg_.name in Params_ && _SCALED_ARG_TYPES.has(Arg_.type)) Types_[Arg_.name] = Arg_.type;
         }
         if (Object.keys(Types_).length > 0) action.param_types = Types_;
     }
@@ -474,7 +461,7 @@ function _stampConditionNames(app, actions) {
 /** Stamp every row of a loaded routine with what its value IS. */
 async function _stampActionTypes(app, actions) {
     for (const action of actions || []) action.attr_type = _attrType(app, action);
-    await _paramTypes(app, actions);
+    _paramTypes(app, actions);
     return actions;
 }
 
@@ -574,26 +561,10 @@ export function routineHandlers(app) {
     async function serviceActions(endpoint_cid, { keep_command = null, keep_attribute_id = null } = {}) {
         const { protocol }     = parseId(endpoint_cid);
         const clusterDict      = app.Dictionaries?.CLUSTER_DICT;
-        const attrDict         = app.Dictionaries?.ATTRIBUTE_DICT;
 
         const epClusters = app.DeviceService.getClustersByEndpoint(endpoint_cid);
 
         if (epClusters.length === 0) return [];
-
-        // Which (cluster_id, command_id) pairs take arguments — so the client
-        // can tell a one-tap command (On/Off/Toggle) from one that needs a
-        // value (MoveToLevel). One query for the whole endpoint; a command
-        // with no arg rows is parameterless. cluster_command_arg_dict is a
-        // large, on-demand table (queried live here, like COMMAND_GET_ARG_SCHEMA),
-        // not one of the in-memory dictionaries.
-        const clusterIds = [...new Set(epClusters.map(cl => cl.cluster_id))];
-        const argRows    = await app.Database.all(
-            `SELECT DISTINCT cluster_id, command_id FROM cluster_command_arg_dict
-             WHERE protocol = ? AND direction = 'client'
-               AND cluster_id IN (${clusterIds.map(() => '?').join(',')})`,
-            [protocol, ...clusterIds]
-        );
-        const hasArgs = new Set(argRows.map(r => `${r.cluster_id}.${r.command_id}`));
 
         // ── Command entries ───────────────────────────────────────────────
         const commandActions = [];
@@ -623,7 +594,9 @@ export function routineHandlers(app) {
                     command_id:  cmd.command_id,
                     action_name: cmd.name,
                     description: cmd.description ?? null,
-                    has_args:    hasArgs.has(`${cl.cluster_id}.${cmd.command_id}`),
+                    // A one-tap command (On/Off/Toggle) or one that needs a
+                    // value (MoveToLevel) — Dictionaries.commandHasArgs.
+                    has_args:    app.Dictionaries.commandHasArgs(protocol, cl.cluster_id, cmd.command_id),
                     // ★ MAY THIS COMMAND BE A CALLER'S ANSWER — the one
                     // question the editor asks of it, so it is the one this
                     // field states. It shipped as `state_value` and was read
@@ -645,7 +618,7 @@ export function routineHandlers(app) {
 
             const { cluster_ids, supportedAttrs } = clusterSupport(epClusters);
 
-            const rows = await _resolveEndpointAttrRows(app, {
+            const rows = _resolveEndpointAttrRows(app, {
                 endpoint_type_id, protocol, cluster_ids, kind: 'routine', supportedAttrs,
                 keep_attribute_id,
             });
@@ -914,7 +887,7 @@ export function routineHandlers(app) {
                     const Ep = app.DeviceService.getEndpoint(ep_cid);
                     if (Ep) {
                         const supportedAttrs = new Set(cl.getAttributeIds().map(id => `${cl.cluster_id}.${id}`));
-                        const rows = await _resolveEndpointAttrRows(app, {
+                        const rows = _resolveEndpointAttrRows(app, {
                             endpoint_type_id: Ep.endpoint_type_id, protocol,
                             cluster_ids: [cl.cluster_id], kind: 'routine', supportedAttrs,
                             keep_attribute_id,

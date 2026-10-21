@@ -16,8 +16,8 @@ import { KIT_PROTOCOL } from '../../../shared/KitTypes.js';
 
 /**
  * May this attribute be offered as a WATCH SOURCE? The one rule, read by every
- * picker and eligibility check (the SQL picker in command/_shared.js states the
- * same two columns).
+ * picker and eligibility check (command/_shared.js _resolveEndpointAttrRows
+ * among them).
  *
  * Two different questions, both of which must say yes: suppress_watch is a
  * curation CHOICE; is_fixed is a spec FACT — the device declares the value once
@@ -128,6 +128,14 @@ export class Dictionaries {
         await this.loadDictionary('cluster_command_dict',
             ['protocol', 'cluster_id', 'command_id']);
 
+        // A command's ARGUMENTS, by direction ('client' = what we send,
+        // 'server' = the fields of a device's reply). Under a thousand rows;
+        // read through commandArgs below, so nothing queries the table.
+        await this.loadDictionary('cluster_command_arg_dict',
+            ['protocol', 'direction', 'cluster_id', 'command_id', 'argument_id']);
+
+        await this.loadReplyDict();
+
         await this.loadClusterBitDict();
 
         await this.loadNodeQuirkMap();
@@ -166,6 +174,40 @@ export class Dictionaries {
     // ========================================================================
     // LOOKUP HELPERS
     // ========================================================================
+
+    /**
+     * One command's argument rows, in argument order.
+     *
+     * ⚠ `direction` IS PART OF THE QUESTION, not a detail. Direction is in
+     * cluster_command_arg_dict's key (migration 2065): a request and its reply
+     * are separate rows that were once one, so asking without it hands an
+     * editor the device's ANSWER fields as things to fill in. 'client' (the
+     * default) is what we send; 'server' is a reply's fields.
+     *
+     * @param {string} protocol
+     * @param {number} cluster_id
+     * @param {number} command_id
+     * @param {'client'|'server'} [direction]
+     * @returns {object[]} cluster_command_arg_dict rows
+     */
+    commandArgs(protocol, cluster_id, command_id, direction = 'client') {
+        return Object.values(this.CLUSTER_COMMAND_ARG_DICT?.[protocol]?.[direction]?.[cluster_id]?.[command_id] ?? {})
+            .sort((a, b) => a.argument_id - b.argument_id);
+    }
+
+    /**
+     * Does this command take arguments when we SEND it — a MoveToLevel, as
+     * against an On? A command with no client-direction argument rows is
+     * parameterless.
+     *
+     * @param {string} protocol
+     * @param {number} cluster_id
+     * @param {number} command_id
+     * @returns {boolean}
+     */
+    commandHasArgs(protocol, cluster_id, command_id) {
+        return this.commandArgs(protocol, cluster_id, command_id).length > 0;
+    }
 
     /**
      * A device type's image-state rules, in the order they are tried
@@ -341,6 +383,23 @@ export class Dictionaries {
         return Object.keys(vocab)
             .sort((a, b) => a - b)
             .map(item_id => ({ item_id: Number(item_id), name: vocab[item_id].name }));
+    }
+
+    /**
+     * The BITS of a bitmap type, in bit order — getEnumValues' sibling for the
+     * other kind of named-value type. Empty when the type is unknown or is not
+     * a bitmap.
+     *
+     * @param {string} protocol
+     * @param {number} cluster_id
+     * @param {string} type        - the type NAME ('OptionsBitmap')
+     * @returns {Array<{item_id: number, name: string, bit_position: number|null}>}
+     */
+    getBitmapValues(protocol, cluster_id, type) {
+        if (this.CLUSTER_TYPE_DEF_DICT?.[protocol]?.[cluster_id]?.[type]?.type_kind !== 'bitmap') return [];
+        return Object.values(this.CLUSTER_TYPE_VALUE_DICT?.[protocol]?.[cluster_id]?.[type] ?? {})
+            .map(R_ => ({ item_id: R_.item_id, name: R_.name, bit_position: R_.bit_position ?? null }))
+            .sort((a, b) => (a.bit_position ?? 0) - (b.bit_position ?? 0));
     }
 
     /**
@@ -660,6 +719,31 @@ export class Dictionaries {
         } catch (error) {
             log(this.app, 'ERROR', 'Dictionaries', `Failed to load ${table_name}`, error);
             this[table_name.toUpperCase()] = {};
+        }
+    }
+
+    // ========================================================================
+    // REPLY COMMANDS
+    // ========================================================================
+    // The SERVER half of cluster_command_dict — the commands a device sends
+    // back (GetUserResponse). CLUSTER_COMMAND_DICT holds only the client half
+    // (see _DICT_FILTER: the two can share a command id, and only the client
+    // half is something we may send), so a reply's NAME lives here, apart:
+    //   CLUSTER_REPLY_DICT[protocol][cluster_id][command_id] → row
+    // A command names its reply through response_command_id (migration 2067).
+    // ========================================================================
+    async loadReplyDict() {
+        try {
+            const Rows = await this.app.Database.all(
+                `SELECT * FROM cluster_command_dict WHERE direction = 'server'`);
+            const map = {};
+            for (const R_ of Rows) {
+                ((map[R_.protocol] ??= {})[R_.cluster_id] ??= {})[R_.command_id] = R_;
+            }
+            this.CLUSTER_REPLY_DICT = map;
+        } catch (error) {
+            log(this.app, 'ERROR', 'Dictionaries', 'Failed to load reply commands', error);
+            this.CLUSTER_REPLY_DICT = {};
         }
     }
 

@@ -522,7 +522,7 @@ export function watchHandlers(app) {
         // One row per attribute+value combination (mapped → one row per
         // value; non-mapped → one row with null internal_value).
         const cidFor = row => buildId(endpoint_cid, row.cluster_id, row.attribute_id);
-        const rows = withoutSupersededRatings(await _resolveEndpointAttrRows(app, {
+        const rows = withoutSupersededRatings(_resolveEndpointAttrRows(app, {
             endpoint_type_id: Ep.endpoint_type_id, protocol, cluster_ids, kind: 'watch', supportedAttrs,
         }), cidFor, keep_cid);
         const attrs = [..._buildWatchAttrs(rows, cidFor), ...calcAttrs(endpoint_cid)];
@@ -681,7 +681,7 @@ export function watchHandlers(app) {
 
             const Row_sets = [];
             for (const Variant_ of Variants_.values()) {
-                Row_sets.push(await _resolveEndpointAttrRows(app, {
+                Row_sets.push(_resolveEndpointAttrRows(app, {
                     endpoint_type_id: Variant_.endpoint_type_id,
                     protocol:         Variant_.protocol,
                     cluster_ids:      [...Variant_.cluster_ids],

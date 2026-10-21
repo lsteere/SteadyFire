@@ -367,7 +367,7 @@ export class Matter extends ProtocolAdapter {
                     await this.sendCommand('start_listening');
                     log(this.app, 'INFO', 'Matter.connect', 'Started listening for events');
 
-                    // Read once, here, because the send path may not query a
+                    // Shaped once, here, because the send path may not query a
                     // dictionary and a command must not wait on one.
                     await this._loadCommandMaps();
 
@@ -731,10 +731,10 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
-     * Read the command vocabulary out of the dictionary, once, into memory:
-     * every command's argument names, and which Options bits each cluster
-     * defines. Both are needed on the send path, which may not query a
-     * dictionary — a command must not wait on one.
+     * Shape the command vocabulary for the send path: every command's argument
+     * names, and which Options bits each cluster defines. Built from the
+     * dictionaries App.Dictionaries loaded at start-up (no table is queried
+     * here), because the send path may not wait on one.
      *
      * Read rather than declared because the same two tables already state it —
      * one of them is what builds the checkboxes — and a second copy here would
@@ -743,86 +743,57 @@ export class Matter extends ProtocolAdapter {
      */
     async _loadCommandMaps() {
         try {
-            const Bit_Rows = await this.app.Database.all(
-                `SELECT cluster_id, name, item_id FROM cluster_type_value_dict
-                 WHERE protocol = ? AND type = 'OptionsBitmap'`,
-                [this.protocol]
-            );
+            const Dict = this.app.Dictionaries;
             const Bits = {};
-            for (const Row of Bit_Rows) {
-                (Bits[Row.cluster_id] ??= {})[Row.name] = Row.item_id;
+            for (const [cluster_id, Types_] of Object.entries(Dict.CLUSTER_TYPE_VALUE_DICT?.[this.protocol] ?? {})) {
+                for (const Row of Object.values(Types_?.OptionsBitmap ?? {})) {
+                    (Bits[cluster_id] ??= {})[Row.name] = Row.item_id;
+                }
             }
 
             // Keyed per COMMAND, not per cluster: MoveToClosestFrequency sits on
             // LevelControl and takes no Options, and a device rejects a payload
             // carrying a field its command never declared.
-            const Arg_Rows = await this.app.Database.all(
-                `SELECT Cmd.cluster_id, Cmd.name AS command_name, Arg.name AS arg_name,
-                        Arg.is_optional, Arg.is_nullable, Arg.is_secret, Arg.type
-                   FROM cluster_command_dict Cmd
-                   JOIN cluster_command_arg_dict Arg
-                     ON Arg.protocol   = Cmd.protocol
-                    AND Arg.cluster_id = Cmd.cluster_id
-                    AND Arg.command_id = Cmd.command_id
-                    AND Arg.direction  = Cmd.direction
-                  WHERE Cmd.protocol = ? AND Cmd.direction = 'client'`,
-                [this.protocol]
-            );
-
+            //
             // Stored camelCased — the form a payload key actually arrives in,
             // so the check is a lookup rather than a conversion per send. The
             // value is what the argument OBLIGES a caller to do: a Map, not a
             // Set, because knowing an argument exists is only half of what the
             // send path has to check.
-            const Args = {};
-            for (const Row of Arg_Rows) {
-                const key = `${Row.cluster_id}.${Row.command_name}`;
-                (Args[key] ??= new Map()).set(this._camelKey(Row.arg_name), {
-                    is_optional: !!Row.is_optional,
-                    is_nullable: !!Row.is_nullable,
-                    is_secret:   !!Row.is_secret,
-                    type:        Row.type ?? null,
-                });
-            }
-
-            // The shape of the ANSWER, for the commands that have one. Same
-            // read, opposite direction: a reply's fields are argument rows on
-            // the reply command, reached through the pairing the catalog now
+            //
+            // The shape of the ANSWER, for the commands that have one, is the
+            // same read in the opposite direction: a reply's fields are argument
+            // rows on the reply command, reached through the pairing the catalog
             // states (migration 2067) rather than by matching command ids —
             // DoorLock pairs GetWeekDaySchedule 12 with reply 12 but GetUser 27
             // with reply 28, so no id rule is right twice.
-            const Reply_Rows = await this.app.Database.all(
-                `SELECT Cmd.cluster_id, Cmd.name AS command_name,
-                        Reply.name AS reply_name,
-                        Arg.name AS arg_name, Arg.argument_id, Arg.type
-                   FROM cluster_command_dict Cmd
-                   JOIN cluster_command_dict Reply
-                     ON Reply.protocol   = Cmd.protocol
-                    AND Reply.cluster_id = Cmd.cluster_id
-                    AND Reply.command_id = Cmd.response_command_id
-                    AND Reply.direction  = 'server'
-                   LEFT JOIN cluster_command_arg_dict Arg
-                     ON Arg.protocol   = Reply.protocol
-                    AND Arg.cluster_id = Reply.cluster_id
-                    AND Arg.command_id = Reply.command_id
-                    AND Arg.direction  = 'server'
-                  WHERE Cmd.protocol = ? AND Cmd.direction = 'client'
-                    AND Cmd.response_command_id IS NOT NULL
-                  ORDER BY Cmd.cluster_id, Cmd.name, Arg.argument_id`,
-                [this.protocol]
-            );
-
+            const Args = {};
             const Replies = {};
-            for (const Row of Reply_Rows) {
-                const key = `${Row.cluster_id}.${Row.command_name}`;
-                const Reply_ = (Replies[key] ??= { name: Row.reply_name, fields: [] });
-                if (Row.arg_name === null) continue;   // a reply that carries nothing
-                Reply_.fields.push({
-                    argument_id: Row.argument_id,
-                    name:        Row.arg_name,
-                    key:         this._camelKey(Row.arg_name),
-                    type:        Row.type ?? null,
-                });
+            for (const [cluster_id, Commands_] of Object.entries(Dict.CLUSTER_COMMAND_DICT?.[this.protocol] ?? {})) {
+                for (const Cmd of Object.values(Commands_)) {
+                    const key = `${cluster_id}.${Cmd.name}`;
+                    for (const Arg of Dict.commandArgs(this.protocol, cluster_id, Cmd.command_id)) {
+                        (Args[key] ??= new Map()).set(this._camelKey(Arg.name), {
+                            is_optional: !!Arg.is_optional,
+                            is_nullable: !!Arg.is_nullable,
+                            is_secret:   !!Arg.is_secret,
+                            type:        Arg.type ?? null,
+                        });
+                    }
+                    if (Cmd.response_command_id == null) continue;
+                    const Reply = Dict.CLUSTER_REPLY_DICT?.[this.protocol]?.[cluster_id]?.[Cmd.response_command_id];
+                    if (!Reply) continue;
+                    Replies[key] = {
+                        name:   Reply.name,
+                        fields: Dict.commandArgs(this.protocol, cluster_id, Reply.command_id, 'server')
+                            .map(Arg => ({
+                                argument_id: Arg.argument_id,
+                                name:        Arg.name,
+                                key:         this._camelKey(Arg.name),
+                                type:        Arg.type ?? null,
+                            })),
+                    };
+                }
             }
 
             this.OPTION_BITS     = Bits;

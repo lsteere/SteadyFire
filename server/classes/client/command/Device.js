@@ -611,30 +611,6 @@ export function deviceHandlers(app) {
                 catch { /* named by method instead of by person */ }
             }
 
-            // Collect unique (protocol, cluster_id, attribute_id) combos for internal_value lookup
-            const lookupKeys = new Map();
-            for (const ev of events) {
-                if (!ev.target_cid || ev.new_value == null) continue;
-                const { protocol, cluster_id, attribute_id, depth } = parseId(ev.target_cid);
-                if (depth < 6) continue;
-                if (isNaN(cluster_id) || isNaN(attribute_id)) continue;
-                const key = `${protocol}|${cluster_id}|${attribute_id}`;
-                if (!lookupKeys.has(key)) lookupKeys.set(key, { protocol, cluster_id, attribute_id });
-            }
-
-            // Fetch display names from cluster_adapter_dict for all relevant attributes
-            const displayMap = new Map();
-            for (const { protocol, cluster_id, attribute_id } of lookupKeys.values()) {
-                const rows = await app.Database.all(
-                    `SELECT internal_value FROM cluster_adapter_dict
-                     WHERE protocol = ? AND cluster_id = ? AND attribute_id = ? AND endpoint_type_id = 0`,
-                    [protocol, cluster_id, attribute_id]
-                );
-                for (const row of rows) {
-                    displayMap.set(`${protocol}|${cluster_id}|${attribute_id}|${row.internal_value}`, row.internal_value);
-                }
-            }
-
             // Enrich each event with attribute metadata. node_status rows take
             // a fixed shape so the generic event renderer can display them
             // without special-casing on the client.
@@ -696,8 +672,12 @@ export function deviceHandlers(app) {
                 const attrEntry    = attrDict?.[protocol]?.[cluster_id]?.[attribute_id];
                 const attr_name    = attrEntry?.name ?? null;
                 const attr_type    = attrEntry?.type ?? null;
-                const dispKey      = `${protocol}|${cluster_id}|${attribute_id}|${ev.new_value}`;
-                const display_value = displayMap.get(dispKey) ?? null;
+                // A value the catalog NAMES ('Open') shows as itself; a bare
+                // number does not get a display value.
+                const display_value = ev.new_value != null
+                    && Object.values(app.Dictionaries.adapterValues(protocol, cluster_id, attribute_id))
+                        .some(R_ => String(R_.internal_value) === String(ev.new_value))
+                    ? ev.new_value : null;
                 // A name another cluster also uses is named WITH its cluster,
                 // the way the watch editor already lists it.
                 const cluster_name = app.Dictionaries?.isSharedAttributeName(protocol, cluster_id, attribute_id)

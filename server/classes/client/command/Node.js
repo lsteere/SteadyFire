@@ -182,26 +182,10 @@ export function nodeHandlers(app) {
                     // ── Commands ──────────────────────────────────────────────
                     const eligibleCmds = app.DeviceService.eligibleCommands(cl.cluster_cid);
 
-                    // Fetch all arg rows for this cluster in one query
-                    const argRows = eligibleCmds.length > 0
-                        ? await app.Database.all(
-                            `SELECT * FROM cluster_command_arg_dict
-                             WHERE protocol = ? AND cluster_id = ?
-                               AND direction = 'client'
-                             ORDER BY command_id, argument_id`,
-                            [protocol, cluster_id]
-                        )
-                        : [];
-
-                    const argsByCmd = {};
-                    for (const row of argRows) {
-                        if (!argsByCmd[row.command_id]) argsByCmd[row.command_id] = [];
-                        argsByCmd[row.command_id].push(row);
-                    }
-
                     const commands = [];
                     for (const c of eligibleCmds) {
-                        const args = await _buildArgList(app, protocol, cluster_id, argsByCmd[c.command_id] || []);
+                        const args = await _buildArgList(app, protocol, cluster_id,
+                            app.Dictionaries.commandArgs(protocol, cluster_id, c.command_id));
                         // suppress_routine rides along for DISPLAY only. This page
                         // deliberately shows every command the device accepts —
                         // eligibleCommands does not apply the flag — so the flag has
@@ -232,12 +216,7 @@ export function nodeHandlers(app) {
                         if (ad.type) {
                             const typeDef = typeDefDict?.[protocol]?.[cluster_id]?.[ad.type];
                             if (typeDef?.type_kind === 'enum') {
-                                const valueRows = await app.Database.all(
-                                    `SELECT item_id, name FROM cluster_type_value_dict
-                                     WHERE protocol = ? AND cluster_id = ? AND type = ?
-                                     ORDER BY item_id`,
-                                    [protocol, cluster_id, ad.type]
-                                );
+                                const valueRows = app.Dictionaries.getEnumValues(protocol, cluster_id, ad.type);
                                 if (valueRows.length > 0) {
                                     options = valueRows.map(r => ({ value: r.item_id, label: r.name }));
                                     // Allow the protocol adapter to constrain options based on

@@ -19,6 +19,7 @@ import { markedAction } from '../../../../shared/RoutineParam.js';
 import { parseJsonObject, enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
 import { SLUG } from '../../../../shared/Brand.js';
 import { CID_REFERENCES } from '../../storage/CidReferences.js';
+import { offeredToWatches } from '../../storage/Dictionaries.js';
 import { reachesNobody, notifyGap as _notifyGapRule } from '../../../../shared/ChannelAvailability.js';
 
 const _dirname          = path.dirname(fileURLToPath(import.meta.url));
@@ -388,29 +389,12 @@ const _ARG_UNIT_MAP = {
 };
 
 /**
- * One command's argument schema, resolved.
- *
- * ⚠ `direction = 'client'` IS PART OF THE QUESTION, not a detail. Direction is
- * in cluster_command_arg_dict's key (migration 2065): a request and its reply
- * are separate rows that were once one, so a query that forgets the filter
- * hands the editor the device's ANSWER fields as things to fill in. It was
- * spelled out in two places, which is one place too many for a filter whose
- * absence produces a plausible-looking wrong form rather than an error.
- *
- * @param {number} command_id  the specific command; omit nothing — the batched
- *        per-cluster read on the Device Control page is deliberately NOT routed
- *        through here, because it fetches every command's args in one query to
- *        avoid N round trips and then groups them itself.
+ * One command's argument schema, resolved — what we SEND, never the device's
+ * reply fields (Dictionaries.commandArgs says why the direction matters).
  */
 export async function argSchemaFor(app, protocol, cluster_id, command_id) {
-    const arg_rows = await app.Database.all(
-        `SELECT * FROM cluster_command_arg_dict
-         WHERE protocol = ? AND cluster_id = ? AND command_id = ?
-           AND direction = 'client'
-         ORDER BY argument_id`,
-        [protocol, cluster_id, command_id]
-    );
-    return _buildArgList(app, protocol, cluster_id, arg_rows);
+    return _buildArgList(app, protocol, cluster_id,
+        app.Dictionaries.commandArgs(protocol, cluster_id, command_id));
 }
 
 export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
@@ -499,19 +483,12 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
             const live = app[protocol]?.getArgDefault?.(cluster_id, row.name);
             arg.default = live ?? row.default_value ?? null;
         }
-        if (input_type === 'enum' || input_type === 'bitmap') {
-            const value_rows = await app.Database.all(
-                `SELECT item_id, name, bit_position FROM cluster_type_value_dict
-                 WHERE protocol = ? AND cluster_id = ? AND type = ?`,
-                [protocol, cluster_id, row.type]
-            );
-            if (input_type === 'enum') {
-                arg.options = value_rows.sort((a, b) => a.item_id - b.item_id)
-                    .map(r => ({ value: r.item_id, label: r.name }));
-            } else {
-                arg.options = value_rows.sort((a, b) => a.bit_position - b.bit_position)
-                    .map(r => ({ value: r.item_id, label: r.name, bit_position: r.bit_position }));
-            }
+        if (input_type === 'enum') {
+            arg.options = app.Dictionaries.getEnumValues(protocol, cluster_id, row.type)
+                .map(r => ({ value: r.item_id, label: r.name }));
+        } else if (input_type === 'bitmap') {
+            arg.options = app.Dictionaries.getBitmapValues(protocol, cluster_id, row.type)
+                .map(r => ({ value: r.item_id, label: r.name, bit_position: r.bit_position }));
         }
         args.push(arg);
     }
@@ -521,16 +498,6 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
     return app[protocol]?.reviseArgList?.(cluster_id, args) ?? args;
 }
 
-// Resolve one row per (cluster, attribute, value) for an endpoint's clusters,
-// with the endpoint-specific adapter override (cluster_adapter_dict) winning
-// over the universal endpoint_type_id=0 row. Written DB-portably: ROW_NUMBER()
-// instead of Postgres DISTINCT ON, and IN(...) instead of = ANY(array).
-// `kind` selects the suppression filter: 'watch' or 'routine' (routine also
-// requires writable attributes). Single-cluster callers pass [cluster_id].
-// `keep_attribute_id` exempts one attribute from the routine filter — the one an
-// existing action already writes to; see the comment on the filter itself.
-// `supportedAttrs` (Set of "cluster_id.attribute_id") restricts the result to
-// the attributes the device actually exposes.
 /**
  * The two things _resolveEndpointAttrRows needs to know about ONE endpoint's
  * clusters: which cluster ids they are, and which (cluster_id, attribute_id)
@@ -556,9 +523,23 @@ export function clusterSupport(epClusters) {
     return { cluster_ids: epClusters.map(cl => cl.cluster_id), supportedAttrs };
 }
 
-export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol, cluster_ids, kind, supportedAttrs, keep_attribute_id = null }) {
+/**
+ * The catalog's attribute rows for a set of an endpoint's clusters, as a picker
+ * offers them: one row per attribute + mapped value (a numeric attribute is one
+ * row with a null value), ordered by cluster, attribute and inbound value, each
+ * value named by `adapterValues` (a device type's own wording over the generic
+ * one).
+ *
+ * ★ READ FROM THE IN-MEMORY DICTIONARIES, never the tables (CLAUDE.md: no *_dict
+ * query after start-up). attribute_dict, cluster_dict and cluster_adapter_dict
+ * are all loaded at boot, and the catalog editor reloads what it changes.
+ *
+ * `kind` decides what may be offered: 'watch' — Dictionaries.offeredToWatches;
+ * 'routine' — writable and not suppress_routine.
+ */
+export function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol, cluster_ids, kind, supportedAttrs, keep_attribute_id = null }) {
     if (!cluster_ids || cluster_ids.length === 0) return [];
-    const placeholders = cluster_ids.map(() => '?').join(', ');
+    const Dict = app.Dictionaries;
     // ⚠ FILTER WHAT MAY BE ADDED, NEVER WHAT IS SET. A picker that hides a value
     // the record ALREADY holds does not decline the choice — it silently unmakes
     // it, and here it unmakes it for real: the routine editor cannot match the
@@ -567,56 +548,53 @@ export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol
     // One attribute is exempted, by id, and only when the caller names it: the
     // one this very row already points at. See pickableRoutines, which states
     // the same rule for the same reason.
-    const keep = kind === 'routine' && keep_attribute_id != null ? ' OR ad.attribute_id = ?' : '';
-    const filter = kind === 'routine'
-        ? `((ad.is_writable = 1 AND (ad.suppress_routine IS NULL OR ad.suppress_routine = 0))${keep})`
-        // Dictionaries.offeredToWatches, in SQL — keep the two columns together.
-        : '(ad.suppress_watch IS NULL OR ad.suppress_watch = 0) AND (ad.is_fixed IS NULL OR ad.is_fixed = 0)';
-    const rows = await app.Database.all(
-        `SELECT cluster_id, cluster_name, attribute_id, attribute_name, attribute_type, rates_attribute_id,
-                inbound_value, internal_value
-         FROM (
-             SELECT ad.cluster_id,
-                    cd.name  AS cluster_name,
-                    ad.attribute_id,
-                    ad.name  AS attribute_name,
-                    -- What the value IS, not just what it is called. A caller
-                    -- that renders a value has to know a temperature from a
-                    -- plain integer: the number shown is the user's unit and the
-                    -- number stored is the system's, and nothing else on the row
-                    -- says which conversion applies.
-                    ad.type  AS attribute_type,
-                    -- The attribute this one is the device's own RATING of
-                    -- (migration 3054) — what the watch picker hides it behind.
-                    ad.rates_attribute_id,
-                    cad.inbound_value,
-                    cad.internal_value,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY ad.cluster_id, ad.attribute_id, cad.inbound_value
-                        ORDER BY cad.endpoint_type_id DESC NULLS LAST
-                    ) AS _rn
-             FROM attribute_dict ad
-             LEFT JOIN cluster_adapter_dict cad ON
-                 cad.protocol        = ad.protocol
-                 AND cad.cluster_id   = ad.cluster_id
-                 AND cad.attribute_id = ad.attribute_id
-                 AND (cad.endpoint_type_id = ? OR cad.endpoint_type_id = 0)
-             LEFT JOIN cluster_dict cd ON
-                 cd.protocol   = ad.protocol
-                 AND cd.cluster_id = ad.cluster_id
-             WHERE ad.protocol = ?
-                 AND ad.cluster_id IN (${placeholders})
-                 AND ${filter}
-         ) ranked
-         WHERE _rn = 1
-         ORDER BY cluster_id, attribute_id, inbound_value`,
-        // The kept id rides LAST because its placeholder is the last one in the
-        // statement — it sits inside `filter`, which follows the cluster list.
-        [endpoint_type_id, protocol, ...cluster_ids, ...(keep ? [keep_attribute_id] : [])]
-    );
-    return supportedAttrs
-        ? rows.filter(row => supportedAttrs.has(`${row.cluster_id}.${row.attribute_id}`))
-        : rows;
+    const kept = Attr_ => kind === 'routine' && keep_attribute_id != null
+        && String(Attr_.attribute_id) === String(keep_attribute_id);
+    const offered = Attr_ => kind === 'routine'
+        ? (Attr_.is_writable && !Attr_.suppress_routine) || kept(Attr_)
+        : offeredToWatches(Attr_);
+
+    const rows = [];
+    for (const cluster_id of [...new Set(cluster_ids)].map(Number).sort((a, b) => a - b)) {
+        const cluster_name = Dict?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? null;
+        const Attrs_ = Object.values(Dict?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id] ?? {})
+            .sort((a, b) => a.attribute_id - b.attribute_id);
+        for (const Attr_ of Attrs_) {
+            if (!offered(Attr_)) continue;
+            if (supportedAttrs && !supportedAttrs.has(`${cluster_id}.${Attr_.attribute_id}`)) continue;
+            const base = {
+                cluster_id,
+                cluster_name,
+                attribute_id:       Attr_.attribute_id,
+                attribute_name:     Attr_.name,
+                // What the value IS, not just what it is called. A caller that
+                // renders a value has to know a temperature from a plain
+                // integer: the number shown is the user's unit and the number
+                // stored is the system's, and nothing else on the row says
+                // which conversion applies.
+                attribute_type:     Attr_.type ?? null,
+                // The attribute this one is the device's own RATING of
+                // (migration 3054) — what the watch picker hides it behind.
+                rates_attribute_id: Attr_.rates_attribute_id ?? null,
+            };
+            const values = Object.entries(Dict.adapterValues(protocol, cluster_id, Attr_.attribute_id, endpoint_type_id))
+                .sort(([a], [b]) => _byInbound(a, b));
+            if (values.length === 0) {
+                rows.push({ ...base, inbound_value: null, internal_value: null });
+                continue;
+            }
+            for (const [inbound_value, Row_] of values) {
+                rows.push({ ...base, inbound_value, internal_value: Row_?.internal_value ?? null });
+            }
+        }
+    }
+    return rows;
+}
+
+// Inbound values are stored as text; order them as numbers where both are.
+function _byInbound(a, b) {
+    const x = Number(a), y = Number(b);
+    return Number.isFinite(x) && Number.isFinite(y) ? x - y : String(a).localeCompare(String(b));
 }
 
 /**
@@ -1409,7 +1387,7 @@ async function _describeAttrParam(app, action) {
 
     // Mapped values make it a picklist; anything else is a number. Same test
     // ROUTINE_GET_ENDPOINT_ACTIONS uses, asked of one attribute.
-    const rows = await _resolveEndpointAttrRows(app, {
+    const rows = _resolveEndpointAttrRows(app, {
         endpoint_type_id: Ep?.endpoint_type_id,
         protocol,
         cluster_ids: [cluster_id],
@@ -1632,17 +1610,10 @@ export async function resolveSourceDisplayValue(app, source) {
         return comparisonText(op, source.internal_value, source.threshold_value);
     }
 
-    const { protocol, cluster_id, attribute_id, endpoint_cid } = parseId(source.target_cid);
-    const endpoint_type_id = app.DeviceService.getEndpoint(endpoint_cid)?.endpoint_type_id ?? 0;
-    const cadRow = await app.Database.get(
-        `SELECT internal_value FROM cluster_adapter_dict
-         WHERE protocol = ? AND cluster_id = ? AND attribute_id = ? AND internal_value = ?
-           AND (endpoint_type_id = ? OR endpoint_type_id = 0)
-         ORDER BY endpoint_type_id DESC
-         LIMIT 1`,
-        [protocol, cluster_id, attribute_id, source.internal_value, endpoint_type_id]
-    );
-    return cadRow?.internal_value ?? source.internal_value;
+    // A named value reads as itself: the stored value IS the catalog's
+    // internal name ('Open'). (A lookup here once matched internal_value
+    // against internal_value and handed the same string back.)
+    return source.internal_value;
 }
 
 /**
