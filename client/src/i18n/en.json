@@ -695,8 +695,6 @@
   "range.overall": "Overall",
   "readings.title": "Attributes",
   "readings.under_picture": "Under the picture",
-  "readings.picture_auto": "Automatic ({name})",
-  "readings.picture_none": "Nothing",
   "readings.level": "Worst level",
   "readings.shown": "Shown",
   "readings.hidden": "Hidden",

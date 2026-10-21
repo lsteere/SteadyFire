@@ -53,6 +53,8 @@ Small items to sweep up while you look:
 
 ## Step 1 — YoLink garage opener is a button, not a state
 
+✅ **Done** — `068d600` (migration 3048).
+
 Small and standalone, and a prerequisite for the Garage Door kit's opener
 role (step 4). Everything YoLink-specific stays in YoLink files.
 
@@ -75,6 +77,8 @@ role (step 4). Everything YoLink-specific stays in YoLink files.
 ---
 
 ## Step 2 — Under the picture shows what the picture shows
+
+✅ **Done** — 2026-10-20 (migration 3049).
 
 Spec: `Ranges_Design.md` §5.6 (to be rewritten).
 

@@ -35,6 +35,20 @@ export const isLevelImageRow   = (Row_) => Row_?.subject === IMAGE_SUBJECT.LEVEL
 export const isDefaultImageRow = (Row_) => !isLevelImageRow(Row_) && Row_?.attribute_id == null;
 
 /**
+ * What a service's picture DEPICTS: the worst Range level when its type's rules
+ * test the level (the air-quality picture), otherwise its headline (a door's
+ * Open/Closed, a thermometer's temperature). The one thing that may sit under
+ * the picture (client/src/utils/placements.js) — anything else is a chip, so
+ * the caption can never disagree with the artwork above it.
+ *
+ * @param {object[]|null} rows - the type's image rules
+ * @returns {string} IMAGE_SUBJECT.LEVEL | IMAGE_SUBJECT.ATTRIBUTE
+ */
+export function pictureSubject(rows) {
+    return (rows ?? []).some(isLevelImageRow) ? IMAGE_SUBJECT.LEVEL : IMAGE_SUBJECT.ATTRIBUTE;
+}
+
+/**
  * The variant a service wears right now.
  *
  *   offline   → cold. What is on file is only the LAST state heard, so a

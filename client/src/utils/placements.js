@@ -9,10 +9,16 @@
 // PICTURE, as a CHIP, or HIDDEN. The card, the service page and the kit page
 // all ask this, and nothing else decides it.
 //
+// ★★ ONLY WHAT THE PICTURE DEPICTS MAY SIT UNDER IT (decided 2026-10-20):
+// the headline, or the worst level when the type's pictures follow the level
+// (shared/ImageStates.js pictureSubject). It is a switch — that, or nothing —
+// so a caption can never disagree with the artwork above it. Every other
+// reading is a chip or hidden.
+//
 // A person's choices ride on the projection (`svc.placements`, App.Placement);
 // everything not chosen takes the catalog's default:
-//   · under the picture — the headline, when its TYPE prints it
-//     (typeCaptionsHeadline); otherwise the worst level, when a reading wears a
+//   · under the picture — the subject, on when the TYPE prints its headline
+//     (typeCaptionsHeadline) or, for a level picture, when a reading wears a
 //     Range; otherwise nothing,
 //   · a chip — a calculated reading, a reading wearing a Range, a reading the
 //     catalog shows (display_in_ui) and that has a value, a kit member's own
@@ -30,7 +36,7 @@
 // ============================================================================
 
 import { PLACEMENT, LEVEL_ITEM } from '../../../shared/Placements.js';
-import { typeCaptionsHeadline } from '../../../shared/ImageStates.js';
+import { typeCaptionsHeadline, pictureSubject, IMAGE_SUBJECT } from '../../../shared/ImageStates.js';
 import { pickPrimaryAttr, readingCid, serviceWorstBand } from './attributes.js';
 
 // The worst level as an item: its level for the shade, the band's name for
@@ -57,8 +63,11 @@ const levelItem = Worst_ => ({ key: LEVEL_ITEM, kind: 'level',
  * @param {object}  [opts]
  * @param {boolean} [opts.pictureSlot=true] - false for a custom layout
  * @returns {{ picture: ?PlacedItem, chips: PlacedItem[], items: PlacedItem[],
- *             defaultPicture: ?string }} defaultPicture: the key the catalog
- *             puts under the picture, whatever has been chosen
+ *             subject: ?string, defaultPicture: ?string }}
+ *             subject: the key of what the picture depicts — the only item that
+ *             may sit under it; null when nothing can (no picture slot, or a
+ *             level picture with no Range). defaultPicture: the subject when the
+ *             catalog puts it there, whatever has been chosen.
  */
 export function placements(svc, { pictureSlot = true } = {}) {
     const chosen    = svc?.placements ?? {};
@@ -73,7 +82,7 @@ export function placements(svc, { pictureSlot = true } = {}) {
         ...(svc?.primary_attrs || [])
             .filter(a => a.cluster_cid && !a.is_utility
                 && (a.is_telemetry || a.display_in_ui || a.band || a.states || a.member_headline
-                    || (a === headline && captioned)))
+                    || (a === headline && pictureSlot)))
             .map(a => ({ key: readingCid(a), kind: 'reading', reading: a })),
         ...(svc?.calc_readings || []).map(c => ({ key: c.calc_cid, kind: 'reading', reading: c })),
         ...(wearsRange ? [levelItem(serviceWorstBand(svc))] : []),
@@ -81,15 +90,16 @@ export function placements(svc, { pictureSlot = true } = {}) {
 
     const headlineKey   = headline ? readingCid(headline) : null;
     const has           = key => items.some(i => i.key === key);
-    const defaultPicture = !pictureSlot ? null
-        : captioned && has(headlineKey) ? headlineKey
-        : wearsRange ? LEVEL_ITEM
+    const byLevel       = pictureSubject(svc?.image_states) === IMAGE_SUBJECT.LEVEL;
+    const subject = !pictureSlot ? null
+        : byLevel ? (wearsRange ? LEVEL_ITEM : null)
+        : has(headlineKey) ? headlineKey
         : null;
-    const choicePicture = pictureSlot
-        ? items.find(i => chosen[i.key] === PLACEMENT.PICTURE)?.key ?? null
+    const defaultPicture = subject && (byLevel || captioned) ? subject : null;
+    const pictureKey = !subject ? null
+        : chosen[subject] === PLACEMENT.PICTURE ? subject
+        : subject === defaultPicture && chosen[subject] == null ? subject
         : null;
-    const pictureKey = choicePicture
-        ?? (defaultPicture && chosen[defaultPicture] == null ? defaultPicture : null);
 
     for (const it of items) {
         const own = chosen[it.key];
@@ -107,6 +117,7 @@ export function placements(svc, { pictureSlot = true } = {}) {
         picture: items.find(i => i.placement === PLACEMENT.PICTURE) ?? null,
         chips:   items.filter(i => i.placement === PLACEMENT.CHIP),
         items,
+        subject,
         defaultPicture,
     };
 }

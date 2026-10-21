@@ -185,8 +185,13 @@ Air Quality Sensor (type 44) — Image states
   worst level ≥ 3   → poor
   worst level ≥ 2   → moderate
   worst level ≥ 1   → fair
-  otherwise         → good
+  worst level ≥ 0   → good
+  otherwise         → hot (the plain artwork)
 ```
+
+★ "Good" is a verdict, so only a Range in force can give it (migration 3049,
+2026-10-20). Until 3049 the last line was `otherwise → good`, and a sensor with
+no Range attached wore the Good picture with nothing having graded the air.
 
 - **Air-quality sensor:** CO₂ at level 3 and PM2.5 at level 0 shows
   `AirQualitySensor-poor.svg`. The six images already exist. A sensor that adds
@@ -670,9 +675,15 @@ headline (`primary_attribute_id`) keeps deciding what the type's image rules
 test, the "last changed" time and the level-slider rule, and is not movable per
 service. A kit's headline is its look-like member's.
 
+- ★★ **Only what the picture depicts may sit under it** (decided 2026-10-20):
+  the headline, or the worst level when the type's pictures
+  follow the level (`pictureSubject` in `shared/ImageStates.js`). "Under the
+  picture" is a switch for that one thing — on or off — never a list, so a
+  caption cannot disagree with its artwork. A door's picture already shows
+  Open/Closed, so its band and counter are chips.
 - **Defaults from the catalog; only choices are stored.** Under the picture:
-  the headline when its type prints it (`headline_caption`), else the worst
-  level when a reading wears a Range, else nothing. A chip: a calculated
+  on when the type prints its headline (`headline_caption`), or, for a level
+  picture, when a reading wears a Range; off otherwise. A chip: a calculated
   reading, a reading wearing a Range, one the catalog shows (`display_in_ui`)
   with a value, a kit member's headline, and a default a choice pushed out
   from under the picture. Hidden: the rest, and the level when not under the
@@ -705,8 +716,8 @@ service. A kit's headline is its look-like member's.
   used to open it and nothing said they could be tapped; they are display only
   now, and a chart wearing a Range carries a plain "Range: X" label. The row
   shows to everyone; the sheet is read-only without device.manage. It lists
-  every reading — "Under the picture" (Automatic / any reading / Worst level /
-  Nothing), shown/hidden per row, "Range: X ›", and calculated readings
+  every reading — "Under the picture" (a switch naming the picture's subject),
+  shown/hidden per row, "Range: X ›", and calculated readings
   (rename, ⓘ, slide to delete, "＋ Calculated reading…", combine into a kit,
   via `useCalcWalk`). It steps aside while a sheet of its own is open. The
   calculated-readings card and the kit's Headline row are gone.

@@ -696,8 +696,6 @@
   "range.overall": "General",
   "readings.title": "Atributos",
   "readings.under_picture": "Bajo la imagen",
-  "readings.picture_auto": "Automático ({name})",
-  "readings.picture_none": "Nada",
   "readings.level": "Peor nivel",
   "readings.shown": "Visible",
   "readings.hidden": "Oculto",

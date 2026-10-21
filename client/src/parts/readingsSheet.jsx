@@ -8,8 +8,9 @@
 // service page, or Kit Settings on a kit page. This sheet lists EVERY reading
 // the service could show (design/Ranges_Design.md §5.6):
 //
-//   · Under the picture — what sits there: Automatic, any reading, the worst
-//     level, or nothing (absent on a layout that owns its picture),
+//   · Under the picture — a switch for the one thing the picture depicts (its
+//     headline, or the worst level on a level picture); absent on a layout
+//     that owns its picture, or when nothing can sit there,
 //   · per reading — its value as its chip shows it, shown or hidden, and
 //     "Range: X ›" for one that can wear a Range,
 //   · per calculated reading — rename (tap its name), ⓘ, slide left to delete,
@@ -20,8 +21,8 @@
 // choice equal to the default is stored as no choice at all, so a catalog
 // change still reaches it.
 //
-// ★ ONE SHEET AT A TIME. The Range picker, the "Under the picture" list and the
-// calculated-reading walk are sheets of their own; this one steps aside while
+// ★ ONE SHEET AT A TIME. The Range picker and the calculated-reading walk are
+// sheets of their own; this one steps aside while
 // one is open and comes back when it closes (bottomSheet.jsx chains badly when
 // two are stacked — reference_bottomsheet_chaining).
 //
@@ -54,9 +55,6 @@ import { readingValueText } from '../utils/display.js';
 import { useT }    from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
-
-const AUTO = '__auto';
-const NONE = '__none';
 
 /**
  * The row a settings card opens the sheet from, saying what is there now:
@@ -164,7 +162,7 @@ export function GroupRanges({ group, ranges, send, showToast, onOpenRangeEdit })
 export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, ranges, send, showToast, onOpenRangeEdit, onOpenGroup, calc = null }) {
     const { t }              = useT();
     const { user, settings } = useUser();
-    const [sub,    setSub]   = useState(null);   // 'picture' | 'range' — a sheet of its own is open
+    const [sub,    setSub]   = useState(null);   // 'range' — a sheet of its own is open
     const isOpen  = !!open;
 
     // Every open starts at the list, not inside a sheet left open last time.
@@ -182,7 +180,7 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
         onCombine: calc?.onCombine ? async services => { onClose(); await calc.onCombine(services); } : null,
     });
 
-    const P_ = svc ? placements(svc, { pictureSlot }) : { items: [], picture: null, defaultPicture: null };
+    const P_ = svc ? placements(svc, { pictureSlot }) : { items: [], picture: null, subject: null, defaultPicture: null };
     const host_cid = svc?.endpoint_cid ?? null;
     useMinuteTick(isOpen && P_.items.some(it => it.reading?.band?.since));
 
@@ -205,34 +203,15 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
     const byKey  = key => P_.items.find(i => i.key === key) ?? null;
 
     // ---- Under the picture ------------------------------------------------
-    const pictureItem = P_.picture;
-    const choicePicture = P_.items.find(i => i.chosen && i.placement === PLACEMENT.PICTURE) ?? null;
-    const isAuto = !!pictureItem && pictureItem.key === P_.defaultPicture && !pictureItem.chosen;
-    const pictureValue = !pictureItem ? NONE : isAuto ? AUTO : pictureItem.key;
-    const autoName = P_.defaultPicture ? nameOf(byKey(P_.defaultPicture)) : t('readings.picture_none');
-    const pictureText = !pictureItem ? t('readings.picture_none')
-        : isAuto ? t('readings.picture_auto', { name: autoName })
-        : nameOf(pictureItem);
-    const pictureOptions = [
-        { value: AUTO, label: t('readings.picture_auto', { name: autoName }) },
-        ...P_.items.map(it => ({ value: it.key, label: nameOf(it) })),
-        { value: NONE, label: t('readings.picture_none') },
-    ];
-
-    async function choosePicture(v) {
-        const D_ = P_.defaultPicture ? byKey(P_.defaultPicture) : null;
-        if (v === AUTO || v === P_.defaultPicture) {
-            // Back to the catalog's answer: no choice under the picture, and
-            // none moving the default out from it.
-            if (choicePicture && choicePicture.key !== D_?.key) await place(choicePicture.key, null);
-            if (D_?.chosen) await place(D_.key, null);
-        } else if (v === NONE) {
-            // Nothing there: what was there stays shown, as a chip.
-            if (choicePicture && choicePicture.key !== D_?.key) await place(choicePicture.key, null);
-            if (D_) await place(D_.key, PLACEMENT.CHIP);
-        } else {
-            await place(v, PLACEMENT.PICTURE);
-        }
+    // One thing may sit there — what the picture depicts — so it is a switch.
+    // Off from a default that put it there leaves it shown, as a chip.
+    const subjectItem = P_.subject ? byKey(P_.subject) : null;
+    const underOn     = !!P_.picture;
+    function setUnder(on) {
+        const isDefault = P_.subject === P_.defaultPicture;
+        place(P_.subject, on
+            ? (isDefault ? null : PLACEMENT.PICTURE)
+            : (isDefault ? PLACEMENT.CHIP : null));
     }
 
     // ---- The list ---------------------------------------------------------
@@ -306,17 +285,24 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
             <BottomSheet open={isOpen && !sub && !Calc_.active} title={t('readings.title')}
                          onClose={onClose}>
                 <div className="col">
-                    {pictureSlot && P_.items.length > 0 && (
-                        <div className={`drawer-item drawer-item--spread${canPlace ? ' pointer' : ''}`}
-                             onClick={canPlace ? () => setSub('picture') : undefined}>
+                    {subjectItem && (
+                        <div className="drawer-item drawer-item--spread">
                             <span className="dim">{t('readings.under_picture')}</span>
-                            <span className="row gap-xs">
-                                <span className="font-md text-right">{pictureText}</span>
-                                {canPlace && <ForwardIcon />}
+                            <span className="row gap-sm">
+                                <span className="font-md text-right">{nameOf(subjectItem)}</span>
+                                {canPlace
+                                    ? (
+                                        <label className="toggle-switch">
+                                            <input type="checkbox" checked={underOn}
+                                                   onChange={e => setUnder(e.target.checked)} />
+                                            <span className="toggle-slider" />
+                                        </label>
+                                    )
+                                    : <span className="font-sm dim shrink-0">{underOn ? t('readings.shown') : t('readings.hidden')}</span>}
                             </span>
                         </div>
                     )}
-                    {pictureSlot && P_.items.length > 0 && <div className="drawer-divider" />}
+                    {subjectItem && <div className="drawer-divider" />}
 
                     {P_.items.length === 0 && <p className="detail-empty px-md">{t('readings.none')}</p>}
                     {P_.items.map(row)}
@@ -339,10 +325,6 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                     {Calc_.error && <p className="detail-empty px-md">{Calc_.error}</p>}
                 </div>
             </BottomSheet>
-
-            <BottomSheet open={isOpen && sub === 'picture'} title={t('readings.under_picture')}
-                         options={pictureOptions} value={pictureValue}
-                         onSelect={choosePicture} onClose={() => setSub(null)} />
 
             {Ranges_.sheet}
             {Calc_.sheets}
