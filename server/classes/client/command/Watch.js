@@ -456,6 +456,21 @@ export function watchHandlers(app) {
         return out;
     }
 
+    // A device's own RATING of a value (CO₂ LevelValue rates MeasuredValue,
+    // migration 3054) is not offered once that value wears a Range: the Range is
+    // how the house grades it now, and two gradings of one value is one too
+    // many to choose between. Filters what may be ADDED only — `keep_cid`, the
+    // source being edited, is always offered (see _resolveEndpointAttrRows).
+    function withoutSupersededRatings(rows, cidFor, keep_cid) {
+        return rows.filter(row => {
+            if (row.rates_attribute_id == null) return true;
+            const cid = cidFor(row);
+            if (cid === keep_cid) return true;
+            const rated = cidFor({ ...row, attribute_id: row.rates_attribute_id });
+            return !(app.Range?.wornRanges(rated)?.length);
+        });
+    }
+
     // A reading's durations ("Open for", "Closed for") as watchable rows: a
     // number of seconds, watched — like every number — by its Range's bands
     // (design/Time_In_State_Design.md). `states` are the ones to offer.
@@ -541,11 +556,11 @@ export function watchHandlers(app) {
 
             // One row per attribute+value combination (mapped → one row per
             // value; non-mapped → one row with null internal_value).
-            const rows = await _resolveEndpointAttrRows(app, {
+            const cidFor = row => buildId(endpoint_cid, row.cluster_id, row.attribute_id);
+            const rows = withoutSupersededRatings(await _resolveEndpointAttrRows(app, {
                 endpoint_type_id, protocol, cluster_ids, kind: 'watch', supportedAttrs,
-            });
-            const attrs = _buildWatchAttrs(rows,
-                row => buildId(endpoint_cid, row.cluster_id, row.attribute_id));
+            }), cidFor, params.keep_cid);
+            const attrs = _buildWatchAttrs(rows, cidFor);
 
             // The calculated readings this service shows (dew point, dew point
             // gap) are readings of it too, and are watched the same way — by
@@ -652,8 +667,9 @@ export function watchHandlers(app) {
                 return Keep_.filter(row => Have_.has(keyOf(row)));
             }, Row_sets[0]);
 
-            const attrs = _buildWatchAttrs(Shared_,
-                row => `${params.cluster_group_cid}:${row.attribute_id}`);
+            const cidFor = row => `${params.cluster_group_cid}:${row.attribute_id}`;
+            const attrs  = _buildWatchAttrs(
+                withoutSupersededRatings(Shared_, cidFor, params.keep_cid), cidFor);
 
             // The durations every member has: only the states all of them can be
             // in — of the members the index holds, as for the attributes above.

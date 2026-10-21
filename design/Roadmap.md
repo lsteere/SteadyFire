@@ -24,10 +24,13 @@ Group Settings touches all three, so it comes after them.
 ```
 1 Garage opener ──────────────┐
 2 Under the picture ──────────┤
-3 Time in state ──────────────┼─► 5 Release + remote Pi ─► 6 Ranges phase 5 (swing)
-4 Kit types (needs 1) ────────┘                          ─► 7 Group Settings
-                                                          ─► 8 Garage commands
+3 Time in state ──────────────┼─► 6 Ranges phase 5 (swing) ─► 7 Group Settings ─► 5 Release + remote Pi
+4 Kit types (needs 1) ────────┘
 ```
+
+**D7 REVERSED (2026-10-21, your decision): no release until the whole kit +
+Ranges project is finished, Group Settings included.** Step 5 therefore comes
+LAST. A v0.5.6-alpha was cut after step 4 and fully undone before any push.
 
 Step 0 runs alongside: your look at what is already built.
 
@@ -154,8 +157,10 @@ this step at the user's direction: the ONE held toggle (step 8 folded in), the
 house hold delay (`config.toggle_hold_ms`), Kit Settings holding the members
 role by role (no Members card on a kit), the kit Developer card, and the
 Attributes sheet's 3-way placement on the picture's subject row. Still open:
-kit calculated attributes in the watch picker / Behaviors page (recommended:
-the kit itself as a watch source — undecided).
+kit calculated attributes in the watch picker / Behaviors page. **Decided
+2026-10-21: the KIT ITSELF is the watch source, just like any other device.**
+The kit's pictures and image rules were configured in the catalog and captured
+as migration 3053.
 
 New design doc to write: `Kit_Types_Design.md`. It replaces the open parts of
 the device-systems notes and the kit sections of `Ranges_Design.md` §5.5.
@@ -227,10 +232,11 @@ are no untyped kits.
 
 ---
 
-## Step 5 — Release, then the remote Pi
+## Step 5 — Release, then the remote Pi — LAST (D7 reversed)
 
-The next release ships steps 1–4 together with the 27 commits since
-`v0.5.5-alpha`. **D7 (yes):** release after step 4, not before. If it goes
+The next release ships steps 1–4, 6 and 7 together with every commit since
+`v0.5.5-alpha`. **D7 (reversed 2026-10-21):** release after the whole project,
+Group Settings included. The original reasoning still holds for the order: If it goes
 out before step 3, the remote's "Left Open" watch arrives with no band
 chosen and has to be pointed twice. If it goes out before step 4, the
 remote's kits are converted twice.
@@ -315,4 +321,4 @@ Parked or undecided; each has its own note:
 | D4 | Time in state: automatic duration attributes (A) or hold on the watch (B)? | Step 3 | **A** |
 | D5 | Condensation margin | Step 6 | **Dropped** |
 | D6 | Group Settings' three open questions | Step 7 | **The member chooses; the curve and the image inherit** |
-| D7 | Release after step 4? | Step 5 | **Yes** |
+| D7 | Release after step 4? | Step 5 | ~~Yes~~ **Reversed: after step 7** |

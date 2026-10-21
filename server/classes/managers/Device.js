@@ -702,6 +702,10 @@ export class Device {
                 endpoint_id:         ep.endpoint_id,
                 attribute_id:        attrDef.attribute_id ?? 0,
                 system_name:         attrDef.name,
+                // The attribute this one is the device's own rating of (CO₂
+                // LevelValue → MeasuredValue, migration 3054) — named
+                // "CO₂ · Device rating" by the client's readingLabel.
+                rates_attribute_id:  attrDef.rates_attribute_id ?? null,
                 is_utility,
                 // Role facets — the client switches on these, never on names.
                 is_primary:          in_primary_cluster && (attrDef.attribute_id ?? 0) === headline_attr_id,

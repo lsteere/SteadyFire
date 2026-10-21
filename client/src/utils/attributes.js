@@ -375,6 +375,8 @@ export function durationReading(reading, d) {
  * (reading.<cluster name>), falling back to the cluster's name with its
  * "Measurement" suffix dropped. An attribute other than the cluster's main
  * reading is named with its own name too. A calculated reading is its name.
+ * A device's own rating of a value (`rates_attribute_id`, migration 3054) is
+ * "CO₂ · Device rating", not "CO₂ Level Value".
  */
 export function readingLabel(reading, t) {
     if (reading.calc_cid) return reading.name;
@@ -385,9 +387,25 @@ export function readingLabel(reading, t) {
     const base    = said !== key
         ? said
         : formatPascalCase(cluster.replace(/(Concentration)?Measurement$/, ''));
+    if (reading.rates_attribute_id != null) return `${base} · ${t('reading.rating')}`;
     return reading.attribute_id === 0 || !reading.system_name
         ? base
         : `${base} ${formatPascalCase(reading.system_name)}`;
+}
+
+/**
+ * A device EVENT's name — "Lock operation", "Initial press" — wherever one is
+ * offered or a watch on one is listed. From i18n (event.<event name>), falling
+ * back to the catalog's name in plain words, acronyms kept ("CO alarm"). The
+ * service is already chosen wherever this shows, so its cluster is not named.
+ */
+export function eventLabel(event_name, t) {
+    const key  = `event.${event_name}`;
+    const said = t(key);
+    if (said !== key) return said;
+    return formatPascalCase(event_name ?? '').split(' ')
+        .map((w, i) => i > 0 && /^[A-Z][a-z]/.test(w) ? w.toLowerCase() : w)
+        .join(' ');
 }
 
 /**

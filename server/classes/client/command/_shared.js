@@ -573,7 +573,8 @@ export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol
         // Dictionaries.offeredToWatches, in SQL — keep the two columns together.
         : '(ad.suppress_watch IS NULL OR ad.suppress_watch = 0) AND (ad.is_fixed IS NULL OR ad.is_fixed = 0)';
     const rows = await app.Database.all(
-        `SELECT cluster_id, cluster_name, attribute_id, attribute_name, attribute_type, inbound_value, internal_value
+        `SELECT cluster_id, cluster_name, attribute_id, attribute_name, attribute_type, rates_attribute_id,
+                inbound_value, internal_value
          FROM (
              SELECT ad.cluster_id,
                     cd.name  AS cluster_name,
@@ -585,6 +586,9 @@ export async function _resolveEndpointAttrRows(app, { endpoint_type_id, protocol
                     -- number stored is the system's, and nothing else on the row
                     -- says which conversion applies.
                     ad.type  AS attribute_type,
+                    -- The attribute this one is the device's own RATING of
+                    -- (migration 3054) — what the watch picker hides it behind.
+                    ad.rates_attribute_id,
                     cad.inbound_value,
                     cad.internal_value,
                     ROW_NUMBER() OVER (
@@ -630,6 +634,7 @@ export function _buildWatchAttrs(rows, cidFor) {
         attribute_id:   row.attribute_id,
         cluster_name:   row.cluster_name,
         attribute_name: row.attribute_name,
+        rates_attribute_id: row.rates_attribute_id ?? null,
         internal_value: row.internal_value,
         display_name:   row.internal_value,
         value_category: discreteKeys.has(`${row.cluster_id}.${row.attribute_id}`) ? 'discrete' : 'numeric',

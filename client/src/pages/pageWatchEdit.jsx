@@ -83,7 +83,7 @@ import { actionsFromLinked, linkedFromAction, linkedSig } from '../parts/routine
 import SwipeRow       from '../parts/swipeRow.jsx';
 import NumericCondition    from '../parts/numericCondition.jsx';
 import { sortedBands } from '../../../shared/Ranges.js';
-import { houseReadings, readingCid, readingDescriptor, readingLabel } from '../utils/attributes.js';
+import { houseReadings, readingCid, readingDescriptor, readingLabel, eventLabel } from '../utils/attributes.js';
 import ScheduleAllowPicker      from '../parts/scheduleAllowPicker.jsx';
 import ScheduleDoGrid from '../parts/scheduleDoGrid.jsx';
 import { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError,
@@ -551,7 +551,7 @@ export default function WatchEditPage({
     const attrRowLabel = a => a.calc_cid ? a.attribute_name
         : a.duration_state != null ? readingLabel({ duration_state: a.duration_state }, t)
         : readingLabel({ cluster_system_name: a.cluster_name, attribute_id: a.attribute_id,
-                         system_name: a.attribute_name }, t);
+                         system_name: a.attribute_name, rates_attribute_id: a.rates_attribute_id }, t);
 
     const seenAttrCids = new Set();
     const attrOptions  = endpointAttrs
@@ -564,7 +564,7 @@ export default function WatchEditPage({
     // field.
     const eventOptions = endpointEvents.map(e => ({
         value: e.event_cid,
-        label: `${formatPascalCase(e.cluster_name)} — ${formatPascalCase(e.event_name)}`,
+        label: eventLabel(e.event_name, t),
     }));
     const selectedEvent = endpointEvents.find(e => e.event_cid === pickerAttrCid) ?? null;
 
@@ -603,13 +603,15 @@ export default function WatchEditPage({
         ?? '—';
 
     // ── Data loading ──────────────────────────────────────────────────────────
-    async function loadGroupAttrs(cluster_group_cid) {
+    // `keep_cid` — the attribute a source being edited already reads, offered
+    // even where the picker would no longer offer it to a new source.
+    async function loadGroupAttrs(cluster_group_cid, keep_cid) {
         if (!cluster_group_cid) { setGroupAttrs([]); return []; }
         setGroupAttrsLoading(true);
         setGroupAttrs([]);
         setPickerAttrCid(''); setPickerValue('');
         try {
-            const result = await send(COMMANDS.WATCH_GET_GROUP_ATTRS, { cluster_group_cid });
+            const result = await send(COMMANDS.WATCH_GET_GROUP_ATTRS, { cluster_group_cid, keep_cid });
             const rows = result.attrs || [];
             setGroupAttrs(rows);
             setGroupRanges(result.ranges || {});
@@ -621,13 +623,13 @@ export default function WatchEditPage({
         finally { setGroupAttrsLoading(false); }
     }
 
-    async function loadEndpointAttrs(endpoint_cid, preserve) {
+    async function loadEndpointAttrs(endpoint_cid, preserve, keep_cid) {
         if (!endpoint_cid) { setEndpointAttrs([]); setEndpointEvents([]); return []; }
         setAttrsLoading(true);
         setEndpointAttrs([]);
         if (!preserve) { setPickerAttrCid(''); setPickerValue(''); }
         try {
-            const result = await send(COMMANDS.WATCH_GET_ENDPOINT_ATTRS, { endpoint_cid });
+            const result = await send(COMMANDS.WATCH_GET_ENDPOINT_ATTRS, { endpoint_cid, keep_cid });
             const rows = result.attrs || [];
             setEndpointAttrs(rows);
             setEndpointEvents(result.events || []);
@@ -767,7 +769,7 @@ export default function WatchEditPage({
         const group_cid = sourceGroupCid(source);
         if (group_cid) {
             setPickerGroupCid(group_cid);
-            await loadGroupAttrs(group_cid);
+            await loadGroupAttrs(group_cid, source.target_cid);
             setPickerAttrCid(source.target_cid);
             setPickerValue(isBand ? '' : (source.internal_value || ''));
             return;
@@ -788,7 +790,7 @@ export default function WatchEditPage({
             }])
         ));
 
-        if (endpoint_cid) await loadEndpointAttrs(endpoint_cid, true);
+        if (endpoint_cid) await loadEndpointAttrs(endpoint_cid, true, source.target_cid);
     }
 
     // The service a calculated reading is shown on, or null for any other cid.
@@ -817,7 +819,7 @@ export default function WatchEditPage({
                 internal_value:      selectedEvent.event_name,
                 comparison_operator: 'eq',
                 threshold_value:     null,
-                display_value:       formatPascalCase(selectedEvent.event_name),
+                display_value:       eventLabel(selectedEvent.event_name, t),
                 fields: selectedEvent.fields
                     .map(f => {
                         if (!f.numeric) return { field_id: f.field_id, name: f.name, choices: f.choices ?? null, values: pickerFields[f.field_id] ?? [] };
@@ -1013,6 +1015,8 @@ export default function WatchEditPage({
             .filter(Boolean).join(' · ');
         const shown = source.target_type === 'band'
             ? bandWords(source.band ?? null, source.comparison_operator)
+            : source.target_type === 'event' && source.internal_value
+            ? eventLabel(source.internal_value, t)
             : (source.display_value ?? source.internal_value ?? '?');
         const value = fieldText ? `${shown} · ${fieldText}` : shown;
         const group_cid = sourceGroupCid(source);
@@ -1198,16 +1202,16 @@ export default function WatchEditPage({
             const values = field ? field.values : [null];
             const picks  = values.filter(v => !have.has(bulkEventKey(e.event_cid, v)));
             if (picks.length === 0) continue;
-            const eventLabel = `${formatPascalCase(e.cluster_name)} — ${formatPascalCase(e.event_name)}`;
-            if (field) out.push({ header: true, label: eventLabel });
+            const named_as = eventLabel(e.event_name, t);
+            if (field) out.push({ header: true, label: named_as });
             for (const v of picks) {
                 out.push({
                     value: bulkEventKey(e.event_cid, v),
-                    label: v == null ? eventLabel : eventFieldValueLabel(field, v, t),
+                    label: v == null ? named_as : eventFieldValueLabel(field, v, t),
                     make:  () => ({
                         target_cid: e.event_cid, target_type: 'event',
                         internal_value: e.event_name, comparison_operator: 'eq', threshold_value: null,
-                        display_value: formatPascalCase(e.event_name),
+                        display_value: eventLabel(e.event_name, t),
                         fields: v == null ? [] : [{ field_id: field.field_id, name: field.name, choices: field.choices ?? null, values: [v] }],
                     }),
                 });
@@ -1313,7 +1317,7 @@ export default function WatchEditPage({
     useEffect(() => {
         if (!awaitingRange || !active) return;
         setAwaitingRange(false);
-        if (pickerEpCid) loadEndpointAttrs(pickerEpCid, true);
+        if (pickerEpCid) loadEndpointAttrs(pickerEpCid, true, pickerAttrCid);
     }, [awaitingRange, active]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const canSaveSource = (() => {
@@ -1559,7 +1563,7 @@ export default function WatchEditPage({
                         says (watchEventNote); worded here. */}
                     {selectedEvent?.note?.every_press && (
                         <span className="font-sm dim">
-                            {t('watchedit.hint_every_press', { event: formatPascalCase(selectedEvent.note.use_event) })}
+                            {t('watchedit.hint_every_press', { event: eventLabel(selectedEvent.note.use_event, t) })}
                         </span>
                     )}
                     {selectedEvent && selectedEvent.fields.map(f => f.numeric ? (
