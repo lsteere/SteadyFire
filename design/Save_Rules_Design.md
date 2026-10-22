@@ -88,7 +88,8 @@ discarded.
 | Watch, Routine, Allow Schedule, Curve, Range, Mode, User editors | Editor, closes | Conforms, except sub-form ✓ icons (§4.5) |
 | Server Config | Settings editor, stays | 10 card Saves; password fields save at once |
 | Matter Config | Settings editor, stays | 2 card Saves; Wi-Fi / Thread forms save at once |
-| YoLink Config, Security Policy, Device Catalog | Settings editor, stays | Conforms |
+| YoLink Config | Settings editor, stays | Save was a card at the foot of the page (corrected 2026-10-22) |
+| Security Policy, Device Catalog | Settings editor, stays | Conforms |
 | Group / Kit page | Save as you go | Header Save; half its settings save at once anyway |
 | Device / service page, Service Behaviors | Save as you go | Conforms, except the name ✓ icon |
 | Backup card (System Monitor) | Save as you go | Card Save |

@@ -9,7 +9,8 @@
 //
 // Reached from the System Settings page via the Protocol Adapters card, mirroring
 // pageMatterConfig.jsx. Every field lives under config.yolink, which is a
-// RESTART_KEY — saving any change restarts the server so the adapter reconnects.
+// restart key (shared/ConfigRestart.js) — saving any change restarts the server
+// so the adapter reconnects, and the header Save asks first (useConfigSave).
 //
 // The Secret Key is write-only: the server redacts it from CONFIG_GET and sends
 // only a `yolink_secret_is_set` flag, so it is shown masked and only written
@@ -24,9 +25,12 @@
 import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import Header                  from '../parts/header.jsx';
-import { RestartBadge, SectionError } from '../parts/configComponents.jsx';
+import { RestartBadge } from '../parts/configComponents.jsx';
+import SaveButton              from '../parts/saveButton.jsx';
 import PasswordInput           from '../parts/passwordInput.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
+import { useConfigSave }   from '../hooks/useConfigSave.jsx';
+import { patchRestarts }   from '../../../shared/ConfigRestart.js';
 import { useT }                from '../context/I18nContext.jsx';
 
 // ---- Helpers (same pattern as pageMatterConfig) -----------------------------
@@ -50,15 +54,11 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
     const [secretChanging, setSecretChanging] = useState(false);
     const [secretDraft,    setSecretDraft]    = useState('');
 
-    const [saving,     setSaving]     = useState(false);
-    const [error,      setError]      = useState('');
-    const [restarting, setRestarting] = useState(false);
 
     useEffect(() => {
         if (!open) return;
         setLoading(true);
         setLoadError(null);
-        setRestarting(false);
         setSecretChanging(false);
         setSecretDraft('');
 
@@ -102,30 +102,25 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
         showToast,
         bodyKey: 'serverconfig.discard_body',
     });
+    const { save, saving, restartModal } = useConfigSave({ saved, showToast });
 
     if (!open) return null;
 
     // ---- Save ---------------------------------------------------------------
 
-    async function handleSave() {
-        setSaving(true); setError('');
-        try {
-            const yolink = { ...draft };
-            // Only write the secret when the user entered a new one; otherwise
-            // the deep-merge on the server preserves the existing value.
-            if (secretDirty) yolink.uac_secret = secretDraft.trim();
-
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { yolink } });
-
-            setConfigRef(prev => ({ ...prev, ...draft }));
-            if (secretDirty) { setSecretIsSet(true); setSecretChanging(false); setSecretDraft(''); }
-            setRestarting(true);   // yolink is a RESTART_KEY — server is restarting
-            saved();
-        } catch (e) {
-            setError(e.message || t('common.save_failed'));
-        } finally {
-            setSaving(false);
-        }
+    function handleSave() {
+        const yolink = { ...draft };
+        // Only write the secret when the user entered a new one; otherwise
+        // the deep-merge on the server preserves the existing value.
+        if (secretDirty) yolink.uac_secret = secretDraft.trim();
+        save({
+            restarts: patchRestarts({ yolink }, null),
+            write: async () => {
+                await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { yolink } });
+                setConfigRef(prev => ({ ...prev, ...draft }));
+                if (secretDirty) { setSecretIsSet(true); setSecretChanging(false); setSecretDraft(''); }
+            },
+        });
     }
 
     const set = (key, value) => setDraft(prev => ({ ...prev, [key]: value }));
@@ -134,7 +129,8 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
 
     return (
         <div className="drawer-container--fullscreen">
-            <Header title={t('yolink.title')} onClose={onClose} />
+            <Header title={t('yolink.title')} onClose={onClose}
+                actions={<SaveButton onSave={handleSave} ready={dirty} saving={saving} />} />
 
             <main className="card-grid">
 
@@ -256,38 +252,13 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
                     </div>
                 </div>
 
-                {/* ── Save ─────────────────────────────────────────────────── */}
-                {(dirty || restarting || error) && (
-                <div className="card">
-                    <div className="py-md px-lg">
-                        <SectionError msg={error} />
-                        {(dirty || restarting) && (
-                            <div className="row gap-md">
-                                {dirty && (
-                                    <button
-                                        className="btn btn-primary font-md py-xs px-lg"
-                                        onClick={handleSave}
-                                        disabled={saving}
-                                    >
-                                        {saving ? t('common.saving') : t('common.save')}
-                                    </button>
-                                )}
-                                {restarting && (
-                                    <span className="text-warning font-md">
-                                        {t('matter.restarting')}
-                                    </span>
-                                )}
-                            </div>
-                        )}
-                    </div>
-                </div>
-                )}
 
                 </>
                 )}
 
             </main>
 
+            {restartModal}
             {/* Discard unsaved changes */}
             {dirtyModal}
         </div>

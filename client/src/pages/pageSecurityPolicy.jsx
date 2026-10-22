@@ -30,7 +30,8 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { SaveIcon, AddIcon } from '../utils/Icons.jsx';
+import { AddIcon } from '../utils/Icons.jsx';
+import SaveButton from '../parts/saveButton.jsx';
 import Page         from '../parts/page.jsx';
 import CollapseCard from '../parts/collapseCard.jsx';
 import BottomSheet  from '../parts/bottomSheet.jsx';
@@ -206,10 +207,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
     return (
         <Page open={open} title={t('securitypolicy.title')} onClose={onClose}
             actions={
-                <button className="btn btn-icon" title={t('common.save')}
-                    onClick={saveEditor} disabled={saving || !isDirty}>
-                    {saving ? '…' : <SaveIcon />}
-                </button>
+                <SaveButton onSave={saveEditor} ready={isDirty} saving={saving} />
             }>
             <main className="card-grid">
                 {loadError && <p className="status-error">{t('securitypolicy.load_failed')}</p>}

@@ -13,7 +13,7 @@
 
 import { useState, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { SaveIcon } from '../utils/Icons.jsx';
+import SaveButton from '../parts/saveButton.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
 import { AutoField } from '../parts/autoNameFields.jsx';
@@ -111,10 +111,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, showToa
         <Page open={open} title={isNew ? t('curveedit.title_new') : t('curveedit.title_edit')}
             onClose={onClose}
             actions={
-                <button className="btn btn-icon" title={t('common.save')}
-                    onClick={handleSave} disabled={saving || !isDirty}>
-                    {saving ? '…' : <SaveIcon />}
-                </button>
+                <SaveButton onSave={handleSave} ready={isDirty} saving={saving} />
             }>
             <main className="card-grid">
                 <div className="editor-content">

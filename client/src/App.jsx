@@ -1880,6 +1880,7 @@ export default function App() {
                         focus={d.focus ?? null}
                         navGuardRef={navGuardRef}
                         active={active}
+                        showToast={showToast}
                     />
                 );
 
@@ -1951,6 +1952,7 @@ export default function App() {
                         focus={d.focus ?? null}
                         navGuardRef={navGuardRef}
                         active={active}
+                        showToast={showToast}
                     />
                 );
 

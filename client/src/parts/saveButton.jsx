@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// saveButton.jsx — an editor's header Save
+// ============================================================================
+// design/Save_Rules_Design.md: a page with Save in its header is an EDITOR —
+// nothing on it is kept until Save is pressed — and the Save icon means that
+// and nothing else (rule 5). Every editor's header draws this one button.
+//
+// Props:
+//   onSave   — the editor's save
+//   ready    — there is something to save, and it may be saved
+//   saving   — a save is in flight
+//   title    — tooltip; defaults to "Save" (a new account's reads "Invite")
+// ============================================================================
+
+import { useT } from '../context/I18nContext.jsx';
+import { SaveIcon } from '../utils/Icons.jsx';
+
+export default function SaveButton({ onSave, ready, saving = false, title }) {
+    const { t } = useT();
+    return (
+        <button className="btn btn-icon" title={title ?? t('common.save')}
+                onClick={() => onSave()} disabled={saving || !ready}>
+            {saving ? '…' : <SaveIcon />}
+        </button>
+    );
+}

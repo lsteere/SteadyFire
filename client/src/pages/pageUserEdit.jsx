@@ -30,7 +30,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useUser }       from '../context/UserContext.js';
 import { formatDateTime } from '../utils/display.js';
 import { COMMANDS }      from '../../../shared/Shared.js';
-import { SaveIcon }      from '../utils/Icons.jsx';
+import SaveButton from '../parts/saveButton.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
@@ -176,10 +176,8 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
     return (
         <Page open={open} title={isNew ? t('useredit.title_new') : t('useredit.title_edit')} onClose={onClose}
             actions={
-                <button className="btn btn-icon" title={isNew ? t('useredit.invite') : t('common.save')}
-                    onClick={saveEditor} disabled={!isDirty || saving || !emailValid}>
-                    {saving ? '…' : <SaveIcon />}
-                </button>
+                <SaveButton onSave={saveEditor} ready={isDirty && emailValid} saving={saving}
+                            title={isNew ? t('useredit.invite') : undefined} />
             }>
             <main className="card-grid">
                 <div className="editor-content">

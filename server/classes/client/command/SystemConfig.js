@@ -114,12 +114,6 @@ export function systemConfigHandlers(app) {
             return {};
         },
 
-        [COMMANDS.SYSTEM_ENV_SET]: async (params, user) => {
-            requireParams(params, ['key', 'value']);
-            await app.Config.writeEnv(params.key, params.value);
-            return {};
-        },
-
         // Resolve a free-text place (city / ZIP / address) to candidate
         // coordinates via OpenStreetMap Nominatim. The SERVER performs the
         // lookup, so it works even though the browser cannot use the

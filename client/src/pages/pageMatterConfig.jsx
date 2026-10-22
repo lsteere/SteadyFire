@@ -15,14 +15,22 @@
 //   onClose     — called when the page is dismissed
 //   adapterInfo — live adapter status from ADAPTER_INFO_UPDATED events
 //   focus       — deep-link section to scroll to on open (e.g. 'thread')
+//   showToast   — App toast ("Saved", or why a Save was refused)
+//
+// An editor with one header Save (design/Save_Rules_Design.md §4.2): the
+// adapter switch, the server URL and the Wi-Fi / Thread credentials are all
+// kept by it. Fetching the Thread dataset only reads, so it is an action.
 
 import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import { useFocusTarget }      from '../hooks/useFocusTarget.js';
 import Header                  from '../parts/header.jsx';
-import { RestartBadge, SectionError, SaveRow, CommandFixBox, sudoersSetupCmd } from '../parts/configComponents.jsx';
+import { RestartBadge, SectionError, CommandFixBox, sudoersSetupCmd } from '../parts/configComponents.jsx';
+import SaveButton              from '../parts/saveButton.jsx';
 import PasswordInput           from '../parts/passwordInput.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
+import { useConfigSave }   from '../hooks/useConfigSave.jsx';
+import { patchRestarts }   from '../../../shared/ConfigRestart.js';
 import { useT }                from '../context/I18nContext.jsx';
 
 // ---- Helpers ----------------------------------------------------------------
@@ -41,7 +49,7 @@ function MiddlewareDriftBadge({ version }) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function MatterConfigPage({ open, send, onClose, adapterInfo, focus = null, navGuardRef, active }) {
+export default function MatterConfigPage({ open, send, onClose, adapterInfo, focus = null, navGuardRef, active, showToast }) {
     const { t } = useT();
 
     const [loading,   setLoading]   = useState(true);
@@ -61,13 +69,9 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
     const [matterVersions,   setMatterVersions]   = useState({ server: null, recommended: null, updateAvailable: false, serverLatest: null, lib: null });
     const [osUser,           setOsUser]           = useState(null);
     const [sudoersRule,      setSudoersRule]      = useState(null);  // server-composed NOPASSWD line
-    const [matterSaving,     setMatterSaving]     = useState(false);
-    const [matterError,      setMatterError]      = useState('');
-    const [matterRestarting, setMatterRestarting] = useState(false);
 
     // Thread Network
-    const [threadSaving,   setThreadSaving]   = useState(false);
-    const [threadError,    setThreadError]    = useState('');
+    const [threadError,    setThreadError]    = useState('');   // the fetch's — an action
     const [threadDraft,    setThreadDraft]    = useState('');
     const [threadEditing,  setThreadEditing]  = useState(false);
     const [threadFetching, setThreadFetching] = useState(false);
@@ -79,8 +83,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
     const [threadRef, threadFocus] = useFocusTarget(threadReady ? 'thread' : null);
 
     // Wi-Fi Credentials
-    const [wifiSaving,  setWifiSaving]  = useState(false);
-    const [wifiError,   setWifiError]   = useState('');
     const [wifiDraft,   setWifiDraft]   = useState({ ssid: '', password: '' });
     const [wifiEditing, setWifiEditing] = useState(false);
 
@@ -90,7 +92,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
 
         setLoading(true);
         setLoadError(null);
-        setMatterRestarting(false);
 
         send(COMMANDS.SYSTEM_CONFIG_GET)
             .then(result => {
@@ -144,58 +145,56 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
     // when it is. Toggling the draft doesn't take effect until save + restart.
     const savedMatterEnabled = configRef === null || configRef.matter?.enabled !== false;
 
-    // Half-typed Thread dataset / WiFi credentials count as dirty too — they
-    // have their own Save buttons, but typed text is still losable.
-    const anyDirty = matterDirty || enabledDirty
-        || (threadEditing && threadDraft.trim().length > 0)
-        || (wifiEditing && (wifiDraft.ssid.trim().length > 0 || wifiDraft.password.length > 0));
+    // Credentials being typed are part of the draft, kept by the header Save.
+    const wifiTyped   = wifiEditing && (wifiDraft.ssid.trim().length > 0 || wifiDraft.password.length > 0);
+    const threadTyped = threadEditing && threadDraft.trim().length > 0;
+    const anyDirty = matterDirty || enabledDirty || wifiTyped || threadTyped;
 
-    // Holds the navigation continuation (`proceed`) while the discard modal is
-    // open, so confirm can complete a Home/hamburger jump instead of just
-    // popping back once.
+    // Each card's part of the one system.config.set patch.
+    const enabledPatch = () => ({ matter: { enabled: enabledDraft } });
+    const urlPatch     = () => ({ matterServerUrl: matterDraft.matterServerUrl });
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
     // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
-    const { dirtyModal } = useDirtyNavGuard({
+    const { dirtyModal, saved } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty: anyDirty, onClose,
+        showToast,
         bodyKey: 'serverconfig.discard_body',
     });
+    const { save, saving, restartModal } = useConfigSave({ saved, showToast });
 
     if (!open) return null;
 
-    // ---- Save handlers ------------------------------------------------------
-
-    async function saveMatter() {
-        setMatterSaving(true); setMatterError('');
-        try {
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { matterServerUrl: matterDraft.matterServerUrl } });
-            setConfigRef(prev => ({ ...prev, matterServerUrl: matterDraft.matterServerUrl }));
-            setMatterRestarting(true);
-        } catch (e) { setMatterError(e.message || t('common.save_failed')); }
-        finally { setMatterSaving(false); }
-    }
-
-    async function saveEnabled() {
-        setMatterSaving(true); setMatterError('');
-        try {
-            // matter is a RESTART_KEY — the server restarts to (re)build or drop
-            // the adapter. Deep-merge preserves any other matter.* keys (e.g. url).
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { matter: { enabled: enabledDraft } } });
-            setConfigRef(prev => ({ ...prev, matter: { ...(prev?.matter ?? {}), enabled: enabledDraft } }));
-            setMatterRestarting(true);
-        } catch (e) { setMatterError(e.message || t('common.save_failed')); }
-        finally { setMatterSaving(false); }
-    }
-
-    async function saveWifi() {
-        if (!wifiDraft.ssid.trim() || !wifiDraft.password.trim()) return;
-        setWifiSaving(true); setWifiError('');
-        try {
-            await send(COMMANDS.MATTER_SET_WIFI, { ssid: wifiDraft.ssid.trim(), password: wifiDraft.password });
-            setWifiEditing(false);
-            setWifiDraft({ ssid: '', password: '' });
-        } catch (e) { setWifiError(e.message || t('common.save_failed')); }
-        finally { setWifiSaving(false); }
+    // ---- Save -------------------------------------------------------------
+    // The credentials first: matterjs-server keeps them, and neither restarts
+    // anything. The config patch last, because a switch or URL change restarts
+    // the server — after every other write has landed.
+    function saveAll() {
+        if (wifiTyped && !(wifiDraft.ssid.trim() && wifiDraft.password.trim())) {
+            showToast?.(t('matter.wifi_incomplete'));
+            return;
+        }
+        const patch = { ...(enabledDirty ? enabledPatch() : {}), ...(matterDirty ? urlPatch() : {}) };
+        save({
+            restarts: patchRestarts(patch, null),
+            write: async () => {
+                if (wifiTyped) {
+                    await send(COMMANDS.MATTER_SET_WIFI, { ssid: wifiDraft.ssid.trim(), password: wifiDraft.password });
+                    setWifiEditing(false);
+                    setWifiDraft({ ssid: '', password: '' });
+                }
+                if (threadTyped) {
+                    await send(COMMANDS.MATTER_SET_THREAD, { dataset: threadDraft.trim() });
+                    setEnvFlags(prev => ({ ...prev, thread_credentials_set: true }));
+                    setThreadEditing(false);
+                    setThreadDraft('');
+                }
+                if (Object.keys(patch).length > 0) {
+                    await send(COMMANDS.SYSTEM_CONFIG_SET, { patch });
+                    setConfigRef(prev => ({ ...prev, ...patch, matter: { ...(prev?.matter ?? {}), ...(patch.matter ?? {}) } }));
+                }
+            },
+        });
     }
 
     async function fetchThreadDataset() {
@@ -215,23 +214,13 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
         }
     }
 
-    async function saveThread() {
-        if (!threadDraft.trim()) return;
-        setThreadSaving(true); setThreadError('');
-        try {
-            await send(COMMANDS.MATTER_SET_THREAD, { dataset: threadDraft.trim() });
-            setEnvFlags(prev => ({ ...prev, thread_credentials_set: true }));
-            setThreadEditing(false);
-            setThreadDraft('');
-        } catch (e) { setThreadError(e.message || t('common.save_failed')); }
-        finally { setThreadSaving(false); }
-    }
 
     // ---- Render -------------------------------------------------------------
 
     return (
         <div className="drawer-container--fullscreen">
-            <Header title={t('matter.title')} onClose={onClose} />
+            <Header title={t('matter.title')} onClose={onClose}
+                actions={<SaveButton onSave={saveAll} ready={anyDirty} saving={saving} />} />
 
             <main className="card-grid">
 
@@ -253,7 +242,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                 {/* ── Adapter (enable) ─────────────────────────────────────── */}
                 <div className="card">
                     <div className="drawer-section-title" style={{ display: 'flex', alignItems: 'center' }}>
-                        {t('matter.enable_section')} {enabledDirty && <RestartBadge />}
+                        {t('matter.enable_section')} {enabledDirty && patchRestarts(enabledPatch(), null) && <RestartBadge />}
                     </div>
 
                     <label className="drawer-item drawer-item--spread">
@@ -272,11 +261,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                         {t('matter.enable_hint')}
                     </div>
 
-                    {enabledDirty && (
-                        <div className="pt-0 px-lg pb-md">
-                            <SaveRow dirty={enabledDirty} saving={matterSaving} onSave={saveEnabled} restarting={matterRestarting} />
-                        </div>
-                    )}
                 </div>
 
                 {!savedMatterEnabled && (
@@ -290,7 +274,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                 {/* ── Matter Server ────────────────────────────────────────── */}
                 <div className="card">
                     <div className="drawer-section-title" style={{ display: 'flex', alignItems: 'center' }}>
-                        {t('matter.server_section')} {matterDirty && <RestartBadge />}
+                        {t('matter.server_section')} {matterDirty && patchRestarts(urlPatch(), null) && <RestartBadge />}
                     </div>
 
                     <div className="drawer-item drawer-item--stack">
@@ -323,11 +307,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                             )}
                         </div>
                     )}
-
-                    <div className="pt-0 px-lg pb-md">
-                        <SectionError msg={matterError} />
-                        <SaveRow dirty={matterDirty} saving={matterSaving} onSave={saveMatter} restarting={matterRestarting} />
-                    </div>
                 </div>
 
                 {/* ── Wi-Fi Credentials ───────────────────────────────────── */}
@@ -346,7 +325,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                                 </span>
                                 <button
                                     className="btn btn-secondary font-md py-xs px-md"
-                                    onClick={() => { setWifiDraft({ ssid: '', password: '' }); setWifiError(''); setWifiEditing(true); }}
+                                    onClick={() => { setWifiDraft({ ssid: '', password: '' }); setWifiEditing(true); }}
                                 >
                                     {envFlags.wifi_credentials_set ? t('matter.change') : t('matter.set')}
                                 </button>
@@ -371,26 +350,17 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                                 <PasswordInput
                                     value={wifiDraft.password}
                                     onChange={e => setWifiDraft(prev => ({ ...prev, password: e.target.value }))}
-                                    onKeyDown={e => { if (e.key === 'Enter' && wifiDraft.ssid && wifiDraft.password) saveWifi(); }}
                                 />
                             </div>
                             <div className="row">
                                 <button
-                                    className="btn btn-primary font-md py-xs px-md"
-                                    onClick={saveWifi}
-                                    disabled={wifiSaving || !wifiDraft.ssid.trim() || !wifiDraft.password.trim()}
-                                >
-                                    {wifiSaving ? '…' : t('common.save')}
-                                </button>
-                                <button
                                     className="btn btn-secondary font-md py-xs px-md"
-                                    onClick={() => { setWifiEditing(false); setWifiDraft({ ssid: '', password: '' }); setWifiError(''); }}
-                                    disabled={wifiSaving}
+                                    onClick={() => { setWifiEditing(false); setWifiDraft({ ssid: '', password: '' }); }}
+                                    disabled={saving}
                                 >
                                     {t('common.cancel')}
                                 </button>
                             </div>
-                            <SectionError msg={wifiError} />
                         </div>
                     )}
                 </div>
@@ -438,16 +408,9 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                                 />
                                 <div className="row">
                                     <button
-                                        className="btn btn-primary font-md py-xs px-md"
-                                        onClick={saveThread}
-                                        disabled={threadSaving || !threadDraft.trim()}
-                                    >
-                                        {threadSaving ? '…' : t('common.save')}
-                                    </button>
-                                    <button
                                         className="btn btn-secondary font-md py-xs px-md"
                                         onClick={() => { setThreadEditing(false); setThreadDraft(''); setThreadError(''); setThreadPermErr(false); }}
-                                        disabled={threadSaving}
+                                        disabled={saving}
                                     >
                                         {t('common.cancel')}
                                     </button>
@@ -478,6 +441,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
 
             </main>
 
+            {restartModal}
             {/* Discard unsaved changes */}
             {dirtyModal}
         </div>

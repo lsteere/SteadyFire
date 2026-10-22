@@ -21,6 +21,7 @@
 //   navGuardRef      — ref the page populates while dirty so back-navigation prompts
 
 import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, ChosenIcon, RunIcon, serviceImageKey } from '../utils/Icons.jsx';
+import SaveButton from '../parts/saveButton.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../parts/deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
@@ -43,7 +44,7 @@ import MessageInput   from '../parts/messageInput.jsx';
 import BottomSheet from '../parts/bottomSheet.jsx';
 import ConditionSheets from '../parts/conditionSheets.jsx';
 import { TokenScopeContext } from '../context/TokenScopeContext.js';
-import { BLOCK, STOP_WITH_ERROR, stopMessage, isBlockMarker, opensBlock, blockStructure, invalidBlocksReason, TEST_KIND,
+import { BLOCK, STOP_WITH_ERROR, stopMessage, opensBlock, blockStructure, invalidBlocksReason, TEST_KIND,
          repeatSpec, invalidRepeatReason, repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { SUBSYSTEMS, SUBSYSTEM_STATES } from '../../../shared/Subsystems.js';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
@@ -2485,10 +2486,7 @@ export default function RoutineEditPage({
             onClose={onClose}
             actions={<>
                 {auto?.routine_cid && <FavoriteButton cid={auto.routine_cid} favorites={favorites} onToggle={onToggleFavorite} />}
-                <button className="btn btn-icon" title={t('common.save')}
-                    onClick={saveEditor} disabled={!isDirty || !!blocksProblem}>
-                    <SaveIcon />
-                </button>
+                <SaveButton onSave={saveEditor} ready={isDirty && !blocksProblem} />
             </>}
         >
             <main className="card-grid">

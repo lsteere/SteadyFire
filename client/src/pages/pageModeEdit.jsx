@@ -32,7 +32,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { SaveIcon } from '../utils/Icons.jsx';
+import SaveButton from '../parts/saveButton.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
 import IconPicker   from '../parts/iconPicker.jsx';
@@ -192,10 +192,7 @@ export default function ModeEditPage({
     return (
         <Page open={open} title={isNew ? t('modeedit.title_new') : t('modeedit.title_edit')} onClose={onClose}
             actions={
-                <button className="btn btn-icon" title={t('common.save')}
-                    onClick={saveEditor} disabled={saving || !isDirty}>
-                    {saving ? '…' : <SaveIcon />}
-                </button>
+                <SaveButton onSave={saveEditor} ready={isDirty} saving={saving} />
             }>
             <main className="card-grid">
                 <div className="editor-content">

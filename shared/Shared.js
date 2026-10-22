@@ -39,7 +39,6 @@ export const COMMANDS = {
     // System config (admin only)
     SYSTEM_CONFIG_GET:        'system.config.get',
     SYSTEM_CONFIG_SET:        'system.config.set',
-    SYSTEM_ENV_SET:           'system.env.set',
     SYSTEM_APLAY_ENUMERATE:   'system.aplay.enumerate',
     SYSTEM_EMAIL_TEST:        'system.email.test',
     SYSTEM_PIPER_MODEL_LIST:  'system.piper.modelList',

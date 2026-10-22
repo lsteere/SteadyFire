@@ -48,7 +48,8 @@ import {
     LEVELS, unitsFor, rangeProblem, sortedBands, bandForValue, toRangeUnit,
     convertRangeUnit, attachProblem, DURATION,
 } from '../../../shared/Ranges.js';
-import { SaveIcon, AddIcon, DeleteIcon, ForwardIcon } from '../utils/Icons.jsx';
+import { AddIcon, DeleteIcon, ForwardIcon } from '../utils/Icons.jsx';
+import SaveButton from '../parts/saveButton.jsx';
 import Page           from '../parts/page.jsx';
 import NameInput      from '../parts/nameInput.jsx';
 import BottomSheet    from '../parts/bottomSheet.jsx';
@@ -348,10 +349,7 @@ export default function RangeEditPage({
         <Page open={open} title={isNew ? t('range.title_new') : t('range.title_edit')}
             onClose={onClose}
             actions={
-                <button className="btn btn-icon" title={t('common.save')}
-                    onClick={() => handleSave()} disabled={saving || !isDirty}>
-                    {saving ? '…' : <SaveIcon />}
-                </button>
+                <SaveButton onSave={handleSave} ready={isDirty} saving={saving} />
             }>
             <ModalConfirm
                 open={!!losing}

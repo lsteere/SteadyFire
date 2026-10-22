@@ -19,7 +19,8 @@ import { repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from '../parts/page.jsx';
-import { RestartBadge, SectionError, SaveRow, CommandFixBox, sudoersSetupCmd } from '../parts/configComponents.jsx';
+import { RestartBadge, SectionError, CommandFixBox, sudoersSetupCmd } from '../parts/configComponents.jsx';
+import SaveButton              from '../parts/saveButton.jsx';
 import BottomSheet             from '../parts/bottomSheet.jsx';
 import SwipeRow           from '../parts/swipeRow.jsx';
 import CollapseCard            from '../parts/collapseCard.jsx';
@@ -29,6 +30,8 @@ import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { DeleteIcon }          from '../utils/Icons.jsx';
 import { appliedAdapter, isAdapterDirty, isAdapterActive } from '../parts/bluetoothAdapter.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
+import { useConfigSave }   from '../hooks/useConfigSave.jsx';
+import { patchRestarts }   from '../../../shared/ConfigRestart.js';
 import { useT }                from '../context/I18nContext.jsx';
 import { loadString, saveString } from '../utils/localPrefs.js';
 import { NAME as BRAND } from '../../../shared/Brand.js';
@@ -104,41 +107,20 @@ function ToggleRow({ labelKey, descKey, checked, onChange, disabled = false }) {
     );
 }
 
-// Write-only password field — shows masked placeholder or "Not set"
-// with a Change/Set button that reveals a live input.
-function PasswordField({ isSet, envKey, send, onSaved }) {
+// Write-only password field — shows masked placeholder or "Not set" with a
+// Change/Set button that reveals a live input. Part of the page's draft:
+// `value` is null while not changing, else what has been typed, and the
+// header Save writes it (Config.write routes it to .env). Cancel puts it back.
+function PasswordField({ isSet, value, onChange }) {
     const { t } = useT();
-    const [changing, setChanging]   = useState(false);
-    const [draft,    setDraft]      = useState('');
-    const [saving,   setSaving]     = useState(false);
-    const [error,    setError]      = useState('');
 
-    async function handleSave() {
-        if (!draft) return;
-        setSaving(true);
-        setError('');
-        try {
-            await send(COMMANDS.SYSTEM_ENV_SET, { key: envKey, value: draft });
-            setChanging(false);
-            setDraft('');
-            onSaved?.();
-        } catch (e) {
-            setError(e.message || t('common.save_failed'));
-        } finally {
-            setSaving(false);
-        }
-    }
-
-    if (!changing) {
+    if (value == null) {
         return (
             <div className="row gap-md">
                 <span className="font-md flex-1 dim">
                     {isSet ? t('matter.set_masked') : t('matter.not_set')}
                 </span>
-                <button
-                    className="btn btn-secondary font-md py-xs px-md"
-                    onClick={() => { setDraft(''); setError(''); setChanging(true); }}
-                >
+                <button className="btn btn-secondary font-md py-xs px-md" onClick={() => onChange('')}>
                     {isSet ? t('matter.change') : t('matter.set')}
                 </button>
             </div>
@@ -146,31 +128,16 @@ function PasswordField({ isSet, envKey, send, onSaved }) {
     }
 
     return (
-        <div className="col gap-sm">
-            <div className="row">
-                <PasswordInput
-                    value={draft}
-                    onChange={e => setDraft(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter' && draft) handleSave(); }}
-                    autoFocus
-                    className="flex-1"
-                />
-                <button
-                    className="btn btn-primary font-md py-xs px-md"
-                    onClick={handleSave}
-                    disabled={saving || !draft}
-                >
-                    {saving ? '…' : t('common.save')}
-                </button>
-                <button
-                    className="btn btn-secondary font-md py-xs px-md"
-                    onClick={() => { setChanging(false); setDraft(''); setError(''); }}
-                    disabled={saving}
-                >
-                    {t('common.cancel')}
-                </button>
-            </div>
-            <SectionError msg={error} />
+        <div className="row">
+            <PasswordInput
+                value={value}
+                onChange={e => onChange(e.target.value)}
+                autoFocus
+                className="flex-1"
+            />
+            <button className="btn btn-secondary font-md py-xs px-md" onClick={() => onChange(null)}>
+                {t('common.cancel')}
+            </button>
         </div>
     );
 }
@@ -221,7 +188,7 @@ function retentionFromConfig(c) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenSeverityColors, onOpenDeviceCatalog, onOpenSubsystem, focus = null, navGuardRef, active }) {
+export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenSeverityColors, onOpenDeviceCatalog, onOpenSubsystem, focus = null, navGuardRef, active, showToast }) {
     const { user } = useUser();
     const { t } = useT();
 
@@ -257,43 +224,18 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [advancedDraft, setAdvancedDraft] = useState(null);
     const [retentionDraft, setRetentionDraft] = useState(null);
     const [featuresDraft, setFeaturesDraft] = useState(null);
+    // A password being changed: null while not, else what has been typed.
+    const [dbPassword,    setDbPassword]    = useState(null);
+    const [emailPassword, setEmailPassword] = useState(null);
 
-    // Saving + error state per section
-    const [dbSaving,      setDbSaving]      = useState(false);
-    const [emailSaving,   setEmailSaving]   = useState(false);
-    const [ttsSaving,     setTtsSaving]     = useState(false);
-    const [audioSaving,   setAudioSaving]   = useState(false);
-    const [networkSaving, setNetworkSaving] = useState(false);
-    const [inviteSaving,  setInviteSaving]  = useState(false);
-    const [locationSaving, setLocationSaving] = useState(false);
-    // The zone is the one field in this card that cannot be swapped live — the
-    // server restarts to apply it (see Config.write), so this card gets the same
-    // badge the ports card has.
-    const [locationRestarting, setLocationRestarting] = useState(false);
-    const [advancedSaving, setAdvancedSaving] = useState(false);
-    const [retentionSaving, setRetentionSaving] = useState(false);
-    const [featuresSaving, setFeaturesSaving] = useState(false);
-
-    const [dbError,      setDbError]      = useState('');
-    const [emailError,   setEmailError]   = useState('');
-    const [ttsError,     setTtsError]     = useState('');
-    const [audioError,   setAudioError]   = useState('');
-    const [networkError, setNetworkError] = useState('');
-    const [inviteError,  setInviteError]  = useState('');
-    const [locationError, setLocationError] = useState('');
-    const [advancedError, setAdvancedError] = useState('');
-    const [featuresError, setFeaturesError] = useState('');
-    const [retentionError, setRetentionError] = useState('');
+    const [audioError,    setAudioError]    = useState('');   // Scan's — an action
+    const [locationError, setLocationError] = useState('');   // the place / zone lookups'
     const [locating,      setLocating]      = useState(false);  // browser geolocation in progress
     const [citySearch,    setCitySearch]    = useState('');     // free-text place query
     const [cityResults,   setCityResults]   = useState(null);   // null = not searched; [] = no matches
     const [citySearching, setCitySearching] = useState(false);  // server geocode in progress
     const [tzPickerOpen,  setTzPickerOpen]  = useState(false);  // searchable IANA zone list
     const [tzResolving,   setTzResolving]   = useState(false);  // server coords→zone lookup
-
-    // Restart-in-progress messages
-    const [dbRestarting,      setDbRestarting]      = useState(false);
-    const [networkRestarting, setNetworkRestarting] = useState(false);
 
     // Bluetooth — host BLE radio. The adapter list + per-adapter UP/DOWN are
     // host-truth (SYSTEM_BT_INFO_GET). Applying is delegated to the BLE consumer
@@ -361,9 +303,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
         setLoading(true);
         setLoadError(null);
-        setDbRestarting(false);
-        setNetworkRestarting(false);
-        setLocationRestarting(false);
+        setDbPassword(null);
+        setEmailPassword(null);
         setBtAdapters(null); setBtError(''); setBtSetupErr(false); setBtPermErr(false);
         send(COMMANDS.SYSTEM_BT_INFO_GET)
             .then(r => {
@@ -503,26 +444,88 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         (locationDraft.timezone  ?? '') !== (configRef.location?.timezone  ?? '')
     );
 
-    // Moving the coordinates re-arms the sun times in place; changing the ZONE
-    // restarts. Separated so the badge only warns about the field that earns it.
-    const locationTzDirty = configRef !== null
-        && (locationDraft.timezone ?? '') !== (configRef.location?.timezone ?? '');
+    // ---- The page's one Save -------------------------------------------------
+    // ★ One header Save for every card (design/Save_Rules_Design.md §4.2). Each
+    // card says what it would write — its part of ONE system.config.set patch,
+    // and the parts never share a top-level key — and Save sends the changed
+    // cards' parts together: the server refuses before it writes anything,
+    // writes once, and restarts at most once, after every write.
 
-    // ---- Unsaved-changes guard ----------------------------------------------
-    // Saving stays per-card (each section is its own transaction — restart-class
-    // changes must not batch with trivial ones), but leaving the page with ANY
-    // section dirty prompts before the drafts are lost.
+    const dbChanged    = dbDirty    || !!dbPassword;
+    const emailChanged = emailDirty || !!emailPassword;
+    const Sections_ = {
+        db: { dirty: dbChanged,      patch: () => ({ db: { ...dbDraft, ...(dbPassword ? { password: dbPassword } : {}) } }) },
+        email: { dirty: emailChanged,   patch: () => ({ email: { ...emailDraft, ...(emailPassword ? { password: emailPassword } : {}) } }) },
+        tts: { dirty: ttsDirty,       patch: () => ({ piper_model: selectedModel?.path ?? null, sounds_dir: ttsDraft.sounds_dir }) },
+        audio: { dirty: audioDirty,     patch: audioPatch },
+        network: { dirty: networkDirty,   patch: () => ({ port: Number(networkDraft.port), pwaPort: Number(networkDraft.pwaPort) }) },
+        invite: { dirty: inviteDirty,    patch: () => ({ invite: {
+            invite_expiry_days: parseInt(inviteDraft.invite_expiry_days, 10),
+            reset_expiry_hours: parseInt(inviteDraft.reset_expiry_hours, 10),
+        } }) },
+        location: { dirty: locationDirty,  patch: locationPatch },
+        advanced: { dirty: advancedDirty,  patch: advancedPatch },
+        features: { dirty: featuresDirty,  patch: () => ({ features: featuresDraft }) },
+        retention: { dirty: retentionDirty, patch: retentionPatch },
+    };
+    const anyDirty = Object.values(Sections_).some(S_ => S_.dirty);
 
-    const anyDirty = dbDirty || emailDirty || ttsDirty || audioDirty
-        || networkDirty || inviteDirty
-        || locationDirty || advancedDirty || featuresDirty || retentionDirty;
+    // The zone in force — what a timezone change is measured against.
+    const currentTz = configRef?.location?.timezone ?? null;
+
     // Unsaved-changes guard. Gated on `active`, not just `open`: the Matter/
     // YoLink sub-pages push on top, and this page must release the shared guard
     // while they're up — the hook takes `active` for exactly that.
-    const { dirtyModal } = useDirtyNavGuard({
+    const { dirtyModal, saved } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty: anyDirty, onClose,
+        showToast,
         bodyKey: 'serverconfig.discard_body',
     });
+    const { save, saving, restartModal } = useConfigSave({ saved, showToast });
+
+    // A card's "Restart required" badge, by the rule Save asks by. A card that
+    // cannot say what it would write yet has nothing to restart for.
+    function restartBadge(Section_) {
+        try { return Section_.dirty && patchRestarts(Section_.patch(), currentTz) ? <RestartBadge /> : null; }
+        catch { return null; }
+    }
+
+    function saveAll() {
+        let patch;
+        // A card that cannot say what it would write (a half-typed location)
+        // refuses the whole Save, before anything is sent.
+        try { patch = Object.assign({}, ...Object.values(Sections_).filter(S_ => S_.dirty).map(S_ => S_.patch())); }
+        catch (e) { showToast?.(e.message); return; }
+        save({
+            restarts: patchRestarts(patch, currentTz),
+            write: async () => {
+                await send(COMMANDS.SYSTEM_CONFIG_SET, { patch });
+                afterSave(patch);
+            },
+        });
+    }
+
+    // The saved patch becomes the baseline every card compares against. Each
+    // part is at most two levels deep, and an array (the speakers) is replaced
+    // whole. The passwords never enter it: they live in .env only.
+    function afterSave(patch) {
+        const { password: _dbPw, ...db }    = patch.db    ?? {};
+        const { password: _emPw, ...email } = patch.email ?? {};
+        const Clean_ = { ...patch, ...(patch.db ? { db } : {}), ...(patch.email ? { email } : {}) };
+        setConfigRef(prev => {
+            const next = { ...prev };
+            for (const [k, v] of Object.entries(Clean_)) {
+                next[k] = v && typeof v === 'object' && !Array.isArray(v) && prev?.[k] && typeof prev[k] === 'object'
+                    ? { ...prev[k], ...v } : JSON.parse(JSON.stringify(v));
+            }
+            return next;
+        });
+        if (dbPassword)    { setDbPassword(null);    setEnvFlags(prev => ({ ...prev, db_password_is_set:    true })); }
+        if (emailPassword) { setEmailPassword(null); setEnvFlags(prev => ({ ...prev, email_password_is_set: true })); }
+        // The drafts take the values as written, so a card is clean against them.
+        if (patch.audio_devices) setAudioDevices(patch.audio_devices);
+        if (patch.retention_days) setRetentionDraft(retentionFromConfig({ ...configRef, ...patch }));
+    }
 
     // The adapter actually in force, or null if none ever was. Derived ONCE and
     // read everywhere — the card's badge, its row highlight and its Apply button
@@ -551,91 +554,38 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         }
     }
 
-    async function saveDb() {
-        setDbSaving(true); setDbError('');
-        try {
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { db: dbDraft } });
-            setConfigRef(prev => ({ ...prev, db: { ...prev.db, ...dbDraft } }));
-            setDbRestarting(true);
-        } catch (e) { setDbError(e.message || t('common.save_failed')); }
-        finally { setDbSaving(false); }
+    function audioPatch() {
+        // ⚠ A NUMBER FIELD HANDS BACK A STRING, and this array is written
+        // straight into config.json — a file a human also edits by hand, so
+        // it must not accumulate "500" where every other value is 500.
+        // Cleared, negative and unparseable all mean no pad. Written back to
+        // the draft as well as sent (afterSave): leaving the string there
+        // would leave the card permanently dirty against the numbers it saved.
+        const Devices_ = audioDevices.map(d => ({
+            ...d,
+            start_silence_ms: Math.max(0, Math.round(Number(d.start_silence_ms)) || 0),
+        }));
+        return {
+            audio_devices:        Devices_,
+            default_audio_device: defaultDeviceId,
+            default_volume:       volume,
+        };
     }
 
-    async function saveEmail() {
-        setEmailSaving(true); setEmailError('');
-        try {
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { email: emailDraft } });
-            setConfigRef(prev => ({ ...prev, email: { ...prev.email, ...emailDraft } }));
-        } catch (e) { setEmailError(e.message || t('common.save_failed')); }
-        finally { setEmailSaving(false); }
-    }
-
-    async function saveTts() {
-        setTtsSaving(true); setTtsError('');
-        try {
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: {
-                piper_model: selectedModel?.path ?? null,
-                sounds_dir:  ttsDraft.sounds_dir,
-            }});
-            setConfigRef(prev => ({
-                ...prev,
-                piper_model: selectedModel?.path ?? null,
-                sounds_dir:  ttsDraft.sounds_dir,
-            }));
-        } catch (e) { setTtsError(e.message || t('common.save_failed')); }
-        finally { setTtsSaving(false); }
-    }
-
-    async function saveAudio() {
-        setAudioSaving(true); setAudioError('');
-        try {
-            // ⚠ A NUMBER FIELD HANDS BACK A STRING, and this array is written
-            // straight into config.json — a file a human also edits by hand, so
-            // it must not accumulate "500" where every other value is 500.
-            // Cleared, negative and unparseable all mean no pad. Written back to
-            // state as well as sent: leaving the string in the draft would leave
-            // the card permanently dirty against the numbers it just saved.
-            const Devices_ = audioDevices.map(d => ({
-                ...d,
-                start_silence_ms: Math.max(0, Math.round(Number(d.start_silence_ms)) || 0),
-            }));
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: {
-                audio_devices:        Devices_,
-                default_audio_device: defaultDeviceId,
-                default_volume:       volume,
-            }});
-            setAudioDevices(Devices_);
-            setConfigRef(prev => ({
-                ...prev,
-                audio_devices:        JSON.parse(JSON.stringify(Devices_)),
-                default_audio_device: defaultDeviceId,
-                default_volume:       volume,
-            }));
-        } catch (e) { setAudioError(e.message || t('common.save_failed')); }
-        finally { setAudioSaving(false); }
-    }
-
-    async function saveLocation() {
-        setLocationSaving(true); setLocationError('');
-        try {
-            const lat = locationDraft.latitude  === '' ? null : parseFloat(locationDraft.latitude);
-            const lon = locationDraft.longitude === '' ? null : parseFloat(locationDraft.longitude);
-            if ((lat == null) !== (lon == null)) throw new Error('Set both latitude and longitude, or neither');
-            if (lat != null && (Number.isNaN(lat) || Number.isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)) {
-                throw new Error('Latitude must be -90…90 and longitude -180…180');
-            }
-            const location_patch = { latitude: lat, longitude: lon };
-            // Only sent when it actually changed: the server restarts on a new
-            // zone, and re-saving the coordinates must not take the house down
-            // for a value nobody touched.
-            const tz_changed = (locationDraft.timezone ?? '') !== (configRef.location?.timezone ?? '');
-            if (tz_changed) location_patch.timezone = locationDraft.timezone;
-
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { location: location_patch } });
-            setConfigRef(prev => ({ ...prev, location: { ...prev.location, ...location_patch } }));
-            if (tz_changed) setLocationRestarting(true);
-        } catch (e) { setLocationError(e.message || t('common.save_failed')); }
-        finally { setLocationSaving(false); }
+    function locationPatch() {
+        const lat = locationDraft.latitude  === '' ? null : parseFloat(locationDraft.latitude);
+        const lon = locationDraft.longitude === '' ? null : parseFloat(locationDraft.longitude);
+        if ((lat == null) !== (lon == null)) throw new Error('Set both latitude and longitude, or neither');
+        if (lat != null && (Number.isNaN(lat) || Number.isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)) {
+            throw new Error('Latitude must be -90…90 and longitude -180…180');
+        }
+        const location_patch = { latitude: lat, longitude: lon };
+        // Only sent when it actually changed: the server restarts on a new
+        // zone, and re-saving the coordinates must not take the house down
+        // for a value nobody touched.
+        const tz_changed = (locationDraft.timezone ?? '') !== (configRef.location?.timezone ?? '');
+        if (tz_changed) location_patch.timezone = locationDraft.timezone;
+        return { location: location_patch };
     }
 
     // Fill the location fields from the browser's geolocation (still needs Save).
@@ -731,140 +681,73 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         resolveTimezone(result.latitude, result.longitude);
     }
 
-    async function saveAdvanced() {
-        setAdvancedSaving(true); setAdvancedError('');
-        try {
-            const d = advancedDraft;
-            const patch = {
-                session: {
-                    token_expiry_days: Math.max(1, parseInt(d.session_token_expiry_days, 10) || 90),
-                },
-                // Floor at 1: 0 would be a swipe that deletes with no way back.
-                swipe_cancel_seconds:
-                    Math.max(1, parseInt(d.swipe_cancel_seconds, 10) || SWIPE_CANCEL_SECONDS_DEFAULT),
-                // 0 is allowed (a tap); capped so a typo cannot make every
-                // toggle in the house unusable.
-                toggle_hold_ms: (() => {
-                    const n = parseInt(d.toggle_hold_ms, 10);
-                    return Number.isFinite(n) && n >= 0 ? Math.min(n, 5000) : TOGGLE_HOLD_MS_DEFAULT;
-                })(),
-                // 0 is allowed: the first matching report confirms the command.
-                state_verification_hold_seconds: (() => {
-                    const n = parseInt(d.verify_hold_seconds, 10);
-                    return Number.isFinite(n) && n >= 0 ? n : STATE_VERIFY_HOLD_SECONDS_DEFAULT;
-                })(),
-                watches: {
-                    execution_mode: d.watch_parallel ? 'parallel' : 'serial',
-                },
-                health: {
-                    poll_seconds:   Math.max(1, parseInt(d.health_poll_seconds, 10)   || 30),
-                    fail_threshold: Math.max(1, parseInt(d.health_fail_threshold, 10) || 2),
-                    gateway:        d.health_gateway.trim() || null,
-                },
-                telemetry: {
-                    enabled:      !!d.telemetry_enabled,
-                    poll_seconds: Math.max(1, parseInt(d.telemetry_poll_seconds, 10) || 900),
-                },
-                logging: {
-                    debug: !!d.debug_logging,
-                },
-                notification_defaults: {
-                    repeat_suppress_seconds:
-                        Math.max(0, parseInt(d.notif_repeat_suppress_seconds, 10) || 0),
-                },
-                // Floor at 1: a limit of 0 would be a Repeat that cannot be saved.
-                routines: {
-                    stuck_minutes:      Math.max(1, parseInt(d.routines_stuck_minutes, 10) || STUCK_MINUTES_DEFAULT),
-                    max_repeat_times:   Math.max(1, parseInt(d.max_repeat_times, 10)   || repeatLimits(null).times),
-                    max_repeat_seconds: Math.max(1, parseInt(d.max_repeat_seconds, 10) || repeatLimits(null).seconds),
-                },
-                discovery: {
-                    enabled:      !!d.discovery_enabled,
-                    // Floor at 10s: the mDNS browse is a ~3s one-shot, so polling
-                    // faster would stack overlapping scans.
-                    poll_seconds: Math.max(10, parseInt(d.discovery_poll_seconds, 10) || 60),
-                },
-            };
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch });
-            setConfigRef(prev => ({
-                ...prev,
-                session:                       { ...prev.session, ...patch.session },
-                swipe_cancel_seconds:          patch.swipe_cancel_seconds,
-                toggle_hold_ms:                patch.toggle_hold_ms,
-                state_verification_hold_seconds: patch.state_verification_hold_seconds,
-                watches:                       { ...prev.watches, ...patch.watches },
-                health:                        { ...prev.health, ...patch.health },
-                telemetry:                     { ...prev.telemetry, ...patch.telemetry },
-                logging:                       { ...prev.logging, ...patch.logging },
-                notification_defaults:         { ...prev.notification_defaults, ...patch.notification_defaults },
-                routines:                      { ...prev.routines, ...patch.routines },
-                discovery:                     { ...prev.discovery, ...patch.discovery },
-            }));
-        } catch (e) { setAdvancedError(e.message || t('common.save_failed')); }
-        finally { setAdvancedSaving(false); }
+    function advancedPatch() {
+        const d = advancedDraft;
+        return {
+            session: {
+                token_expiry_days: Math.max(1, parseInt(d.session_token_expiry_days, 10) || 90),
+            },
+            // Floor at 1: 0 would be a swipe that deletes with no way back.
+            swipe_cancel_seconds:
+                Math.max(1, parseInt(d.swipe_cancel_seconds, 10) || SWIPE_CANCEL_SECONDS_DEFAULT),
+            // 0 is allowed (a tap); capped so a typo cannot make every
+            // toggle in the house unusable.
+            toggle_hold_ms: (() => {
+                const n = parseInt(d.toggle_hold_ms, 10);
+                return Number.isFinite(n) && n >= 0 ? Math.min(n, 5000) : TOGGLE_HOLD_MS_DEFAULT;
+            })(),
+            // 0 is allowed: the first matching report confirms the command.
+            state_verification_hold_seconds: (() => {
+                const n = parseInt(d.verify_hold_seconds, 10);
+                return Number.isFinite(n) && n >= 0 ? n : STATE_VERIFY_HOLD_SECONDS_DEFAULT;
+            })(),
+            watches: {
+                execution_mode: d.watch_parallel ? 'parallel' : 'serial',
+            },
+            health: {
+                poll_seconds:   Math.max(1, parseInt(d.health_poll_seconds, 10)   || 30),
+                fail_threshold: Math.max(1, parseInt(d.health_fail_threshold, 10) || 2),
+                gateway:        d.health_gateway.trim() || null,
+            },
+            telemetry: {
+                enabled:      !!d.telemetry_enabled,
+                poll_seconds: Math.max(1, parseInt(d.telemetry_poll_seconds, 10) || 900),
+            },
+            logging: {
+                debug: !!d.debug_logging,
+            },
+            notification_defaults: {
+                repeat_suppress_seconds:
+                    Math.max(0, parseInt(d.notif_repeat_suppress_seconds, 10) || 0),
+            },
+            // Floor at 1: a limit of 0 would be a Repeat that cannot be saved.
+            routines: {
+                stuck_minutes:      Math.max(1, parseInt(d.routines_stuck_minutes, 10) || STUCK_MINUTES_DEFAULT),
+                max_repeat_times:   Math.max(1, parseInt(d.max_repeat_times, 10)   || repeatLimits(null).times),
+                max_repeat_seconds: Math.max(1, parseInt(d.max_repeat_seconds, 10) || repeatLimits(null).seconds),
+            },
+            discovery: {
+                enabled:      !!d.discovery_enabled,
+                // Floor at 10s: the mDNS browse is a ~3s one-shot, so polling
+                // faster would stack overlapping scans.
+                poll_seconds: Math.max(10, parseInt(d.discovery_poll_seconds, 10) || 60),
+            },
+        };
     }
 
-    async function saveRetention() {
-        setRetentionSaving(true); setRetentionError('');
-        try {
-            const d = retentionDraft;
-            const patch = {
-                // A blank or 0 falls back to the default rather than emptying
-                // the table at the next sweep — retentionDays is the same rule
-                // the sweep reads with.
-                retention_days: retentionDays(Object.fromEntries(
-                    Object.entries(d.days).map(([table, v]) => [table, parseInt(v, 10)]))),
-                maintenance: {
-                    interval_hours: Math.max(1, parseInt(d.interval_hours, 10) || 6),
-                    run_on_start:   !!d.run_on_start,
-                },
-            };
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch });
-            setConfigRef(prev => ({
-                ...prev,
-                retention_days: patch.retention_days,
-                maintenance:    { ...prev.maintenance, ...patch.maintenance },
-            }));
-            // Re-seed so a blank field shows the default it was saved as.
-            setRetentionDraft(retentionFromConfig({ ...configRef, ...patch }));
-        } catch (e) { setRetentionError(e.message || t('common.save_failed')); }
-        finally { setRetentionSaving(false); }
-    }
-
-    async function saveNetwork() {
-        setNetworkSaving(true); setNetworkError('');
-        try {
-            const network_patch = {
-                port:    Number(networkDraft.port),
-                pwaPort: Number(networkDraft.pwaPort),
-            };
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: network_patch });
-            setConfigRef(prev => ({ ...prev, ...network_patch }));
-            setNetworkRestarting(true);
-        } catch (e) { setNetworkError(e.message || t('common.save_failed')); }
-        finally { setNetworkSaving(false); }
-    }
-
-    async function saveFeatures() {
-        setFeaturesSaving(true); setFeaturesError('');
-        try {
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { features: featuresDraft } });
-            setConfigRef(prev => ({ ...prev, features: { ...featuresDraft } }));
-        } catch (e) { setFeaturesError(e.message || t('common.save_failed')); }
-        finally { setFeaturesSaving(false); }
-    }
-
-    async function saveInvite() {
-        setInviteSaving(true); setInviteError('');
-        try {
-            const invite_patch = {
-                invite_expiry_days: parseInt(inviteDraft.invite_expiry_days, 10),
-                reset_expiry_hours: parseInt(inviteDraft.reset_expiry_hours, 10),
-            };
-            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { invite: invite_patch } });
-            setConfigRef(prev => ({ ...prev, invite: { ...prev.invite, ...invite_patch } }));
-        } catch (e) { setInviteError(e.message || t('common.save_failed')); }
-        finally { setInviteSaving(false); }
+    function retentionPatch() {
+        const d = retentionDraft;
+        return {
+            // A blank or 0 falls back to the default rather than emptying
+            // the table at the next sweep — retentionDays is the same rule
+            // the sweep reads with.
+            retention_days: retentionDays(Object.fromEntries(
+                Object.entries(d.days).map(([table, v]) => [table, parseInt(v, 10)]))),
+            maintenance: {
+                interval_hours: Math.max(1, parseInt(d.interval_hours, 10) || 6),
+                run_on_start:   !!d.run_on_start,
+            },
+        };
     }
 
     async function handleEmailTest() {
@@ -987,7 +870,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     // ---- Render -------------------------------------------------------------
 
     return (
-        <Page open={open} title={t('serverconfig.title')} onClose={onClose}>
+        <Page open={open} title={t('serverconfig.title')} onClose={onClose}
+            actions={<SaveButton onSave={saveAll} ready={anyDirty} saving={saving} />}>
             <main className="card-grid">
 
                 {loading && (
@@ -1068,7 +952,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 {/* Hidden during the alpha (SQLite-only). Flip to `true` to restore the
                     Postgres connection card — the adapter code is unchanged. */}
                 {false && (
-                <CollapseCard title={<>{t('serverconfig.database')} {dbDirty && <RestartBadge />}</>} persistKey="serverconfig.database">
+                <CollapseCard title={<>{t('serverconfig.database')} {restartBadge(Sections_.db)}</>} persistKey="serverconfig.database">
 
                     {[
                         { key: 'host',     label: t('serverconfig.host'),     type: 'text'   },
@@ -1091,12 +975,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
                     <div className="drawer-item drawer-item--stack">
                         <span className="dim font-sm">{t('serverconfig.db_password')}</span>
-                        <PasswordField
-                            isSet={envFlags.db_password_is_set}
-                            envKey="DB_PASSWORD"
-                            send={send}
-                            onSaved={() => setEnvFlags(prev => ({ ...prev, db_password_is_set: true }))}
-                        />
+                        <PasswordField isSet={envFlags.db_password_is_set} value={dbPassword} onChange={setDbPassword} />
                     </div>
 
                     <div className="drawer-item">
@@ -1104,16 +983,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                             {t('serverconfig.test_soon')}
                         </button>
                     </div>
-
-                    <div className="pt-0 px-lg pb-md">
-                        <SectionError msg={dbError} />
-                        <SaveRow dirty={dbDirty} saving={dbSaving} onSave={saveDb} restarting={dbRestarting} />
-                    </div>
                 </CollapseCard>
                 )}
 
                 {/* ── Network / Ports ─────────────────────────────────────── */}
-                <CollapseCard title={<>{t('serverconfig.network_ports')} {networkDirty && <RestartBadge />}</>} persistKey="serverconfig.network">
+                <CollapseCard title={<>{t('serverconfig.network_ports')} {restartBadge(Sections_.network)}</>} persistKey="serverconfig.network">
 
                     {[
                         { key: 'port',    label: t('serverconfig.client_port') },
@@ -1128,11 +1002,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                             />
                         </div>
                     ))}
-
-                    <div className="pt-0 px-lg pb-md">
-                        <SectionError msg={networkError} />
-                        <SaveRow dirty={networkDirty} saving={networkSaving} onSave={saveNetwork} restarting={networkRestarting} />
-                    </div>
                 </CollapseCard>
 
                 {/* ── Bluetooth (host BLE radio) ──────────────────────────── */}
@@ -1291,12 +1160,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
                     <div className="drawer-item drawer-item--stack">
                         <span className="dim font-sm">{t('serverconfig.email_password')}</span>
-                        <PasswordField
-                            isSet={envFlags.email_password_is_set}
-                            envKey="EMAIL_PASSWORD"
-                            send={send}
-                            onSaved={() => setEnvFlags(prev => ({ ...prev, email_password_is_set: true }))}
-                        />
+                        <PasswordField isSet={envFlags.email_password_is_set} value={emailPassword} onChange={setEmailPassword} />
                     </div>
 
                     <div className="drawer-divider" />
@@ -1312,11 +1176,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                             <span className="dim font-sm">{t('serverconfig.sent')}</span>
                         )}
                         {emailTestStatus === 'error' && <InlineTestError msg={emailTestError} />}
-                    </div>
-
-                    <div className="pt-0 px-lg pb-md">
-                        <SectionError msg={emailError} />
-                        <SaveRow dirty={emailDirty} saving={emailSaving} onSave={saveEmail} />
                     </div>
                 </CollapseCard>
 
@@ -1495,7 +1354,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
                     <div className="pt-0 px-lg pb-md">
                         <SectionError msg={audioError} />
-                        <SaveRow dirty={audioDirty} saving={audioSaving} onSave={saveAudio} />
                     </div>
                 </CollapseCard>
 
@@ -1535,11 +1393,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         />
                     </div>
 
-                    <div className="pt-0 px-lg pb-md">
-                        <SectionError msg={ttsError} />
-                        <SaveRow dirty={ttsDirty} saving={ttsSaving} onSave={saveTts} />
-                    </div>
-
                     <div className="drawer-divider" />
                     <div className="drawer-item drawer-item--stack pt-md pb-md">
                         <span className="dim font-sm">
@@ -1576,7 +1429,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
                 {/* ── Home Location ────────────────────────────────────────── */}
                 <CollapseCard
-                    title={<>{t('serverconfig.home_location')} {locationTzDirty && <RestartBadge />}</>}
+                    title={<>{t('serverconfig.home_location')} {restartBadge(Sections_.location)}</>}
                     persistKey="serverconfig.location"
                     focus={focusTokenFor('location')}
                 >
@@ -1714,8 +1567,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
                     <div className="pt-0 px-lg pb-md">
                         <SectionError msg={locationError} />
-                        <SaveRow dirty={locationDirty} saving={locationSaving} onSave={saveLocation}
-                                 restarting={locationRestarting} />
                     </div>
                 </CollapseCard>
 
@@ -1774,11 +1625,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                             onChange={e => setInviteDraft(prev => ({ ...prev, reset_expiry_hours: e.target.value }))}
                         />
                     </div>
-
-                    <div className="pt-0 px-lg pb-md">
-                        <SectionError msg={inviteError} />
-                        <SaveRow dirty={inviteDirty} saving={inviteSaving} onSave={saveInvite} />
-                    </div>
                 </CollapseCard>
 
                 {/* ── Data Retention ───────────────────────────────────────── */}
@@ -1806,10 +1652,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     <ToggleRow labelKey="serverconfig.retention_run_on_start" descKey="serverconfig.help_retention_run_on_start"
                         checked={!!retentionDraft.run_on_start}
                         onChange={e => setRetentionDraft(p => ({ ...p, run_on_start: e.target.checked }))} />
-                    <div className="py-md px-lg">
-                        <SectionError msg={retentionError} />
-                        <SaveRow dirty={retentionDirty} saving={retentionSaving} onSave={saveRetention} />
-                    </div>
                 </CollapseCard>
                 )}
 
@@ -1827,10 +1669,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                             checked={featuresDraft[k]}
                             onChange={e => setFeaturesDraft(p => ({ ...p, [k]: e.target.checked }))} />
                     ))}
-                    <div className="py-md px-lg">
-                        <SectionError msg={featuresError} />
-                        <SaveRow dirty={featuresDirty} saving={featuresSaving} onSave={saveFeatures} />
-                    </div>
                 </CollapseCard>
                 )}
 
@@ -1962,11 +1800,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                                 onChange={e => setAdvancedDraft(p => ({ ...p, discovery_poll_seconds: e.target.value }))} />
                         </div>
                     )}
-
-                    <div className="py-md px-lg">
-                        <SectionError msg={advancedError} />
-                        <SaveRow dirty={advancedDirty} saving={advancedSaving} onSave={saveAdvanced} />
-                    </div>
                 </CollapseCard>
                 )}
 
@@ -2021,6 +1854,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 showCancel
             />
 
+            {restartModal}
             {/* Discard unsaved changes — owned by useDirtyNavGuard */}
             {dirtyModal}
         </Page>

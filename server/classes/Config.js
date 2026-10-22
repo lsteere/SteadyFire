@@ -20,14 +20,13 @@ import { fileURLToPath } from 'url';
 import { log, setDebug } from '../../shared/Utils.js';
 import { EVENTS, SWIPE_CANCEL_SECONDS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, FEATURES, featureOn } from '../../shared/Shared.js';
 import { repeatLimits } from '../../shared/RoutineBlocks.js';
+import { patchRestarts } from '../../shared/ConfigRestart.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
 
 export const CONFIG_PATH = path.join(__dirname, '..', '..', 'config.json');
 const ENV_PATH    = path.join(__dirname, '..', '..', '.env');
-
-const RESTART_KEYS = ['port', 'pwaPort', 'matterServerUrl', 'matter', 'db', 'yolink'];
 
 /**
  * Secrets that Server.js merges from .env into the live config at boot.
@@ -136,7 +135,7 @@ export const PORT_KEYS = ['port', 'pwaPort'];
  * Ports a patch would leave the server unable to bind.
  *
  * ★★ THE SAME BUG SHAPE AS THE YOLINK SECRET, from a different card. Both
- * ports are RESTART_KEYS fed by an unconstrained number input, so typing 80 into
+ * ports are restart keys (shared/ConfigRestart.js) fed by an unconstrained number input, so typing 80 into
  * System Settings persisted a config the server cannot boot: an unprivileged
  * process cannot bind a privileged port, `start()` rejects, initialize() throws,
  * and under `Restart=always` that is a relaunch every 5 seconds forever — with
@@ -415,7 +414,7 @@ export class Config {
         // Read BEFORE the merge below overwrites the live config with the patch:
         // afterwards there is nothing left to compare the new zone against, and
         // process.env.TZ is the only record of what is actually in effect.
-        const tz_changed = wanted_tz != null && wanted_tz !== currentTimezone();
+        const needsRestart = patchRestarts(patch, currentTimezone());
 
         // Occupancy is asked separately because it is I/O and it is about OTHER
         // processes, not about the number being sane. Only a port this save
@@ -457,15 +456,10 @@ export class Config {
 
         await this._reloadLiveSettings(patch);
 
-        // ⚠ `location` is NOT a RESTART_KEY, deliberately: moving the
-        // coordinates a mile re-arms the sun-relative fire times in place and
-        // must not take the house offline for it. The ZONE is the one field in
-        // that section that cannot be swapped live — the schedule engines have
-        // already computed their next instants from the old clock, and Node
-        // caches the zone besides. A restart re-enters applyTimezone() at boot
-        // with everything downstream of it computed fresh.
-        const needsRestart = tz_changed
-            || RESTART_KEYS.some(k => Object.prototype.hasOwnProperty.call(patch, k));
+        // Which saves restart is shared/ConfigRestart.js — the settings pages
+        // warn by the same rule. A zone change restarts because Node caches
+        // the zone: a restart re-enters applyTimezone() at boot with
+        // everything downstream of it computed fresh.
         if (needsRestart) {
             await this.restart();
         }

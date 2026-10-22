@@ -68,6 +68,7 @@ import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { useDragReorder }  from '../hooks/useDragReorder.js';
 import { CancelIcon, SaveIcon, DragIcon, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
+import SaveButton from '../parts/saveButton.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel } from '../parts/deviceComponents.jsx';
 import Page                from '../parts/page.jsx';
 import AutoNameFields      from '../parts/autoNameFields.jsx';
@@ -1727,10 +1728,7 @@ export default function WatchEditPage({
             severity={sevLevel}
             onClose={onClose}
             actions={
-                <button className="btn btn-icon" title={t('common.save')}
-                    onClick={saveEditor} disabled={!canSave || !isDirty}>
-                    {saving ? '…' : <SaveIcon />}
-                </button>
+                <SaveButton onSave={saveEditor} ready={canSave && isDirty} saving={saving} />
             }>
             <ModalConfirm
                 open={!!detachPending}

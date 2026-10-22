@@ -31,7 +31,8 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { COMPARISONS, isRangeOperator } from '../../../shared/Severity.js';
 import { isDefaultImageRow, isLevelImageRow, IMAGE_SUBJECT, LEVEL_OPERATORS, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../shared/ImageStates.js';
 import { LEVELS } from '../../../shared/Ranges.js';
-import { SaveIcon, AddIcon, DeleteIcon, DragIcon, serviceImageVariants } from '../utils/Icons.jsx';
+import { AddIcon, DeleteIcon, DragIcon, serviceImageVariants } from '../utils/Icons.jsx';
+import SaveButton from '../parts/saveButton.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import Page               from '../parts/page.jsx';
 import CollapseCard       from '../parts/collapseCard.jsx';
@@ -654,10 +655,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
     return (
         <Page open={open} title={t('devicecatalog.title')} onClose={onClose}
             actions={
-                <button className="btn btn-icon" title={t('common.save')}
-                    onClick={saveEditor} disabled={saving || !isDirty}>
-                    {saving ? '…' : <SaveIcon />}
-                </button>
+                <SaveButton onSave={saveEditor} ready={isDirty} saving={saving} />
             }>
             <main className="card-grid">
                 {loadError && <p className="status-error">{t('devicecatalog.load_failed')}</p>}
