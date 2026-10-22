@@ -773,18 +773,12 @@ export default function ServiceDetailPage({
     const isGroup          = device?.is_group === true;
 
     // ── Record-lifecycle footer (Delete / Disable) ───────────────────────────
-    // Three commands, one for each thing this page can be showing. Delete is
-    // withheld by the SAME rule the devices list uses for its slide gesture
-    // (removeBlockReason: a bridged child has no pairing of its own, and a
-    // vendor-paired device is unpaired in the vendor's app) — one rule, read in
-    // two places, rather than a second opinion here.
-    const deleteCommand = isGroup           ? COMMANDS.GROUP_DELETE
-                        : device?.is_kit    ? COMMANDS.KIT_DELETE
-                        :                     COMMANDS.NODE_REMOVE;
-    const deleteIdParams = isGroup        ? { cluster_group_cid: device?.device_cid }
-                         : device?.is_kit ? { kit_cid:           device?.device_cid }
-                         :                  { node_cid:          device?.node_cid   };
-    const canDelete  = !!device && !removeBlockReason(device) && canRun(user, deleteCommand);
+    // A real device only: groups and kits open pageContainerDetail, which has
+    // its own Delete. Delete is withheld by the SAME rule the devices list uses
+    // for its slide gesture (removeBlockReason: a bridged child has no pairing
+    // of its own, and a vendor-paired device is unpaired in the vendor's app) —
+    // one rule, read in two places, rather than a second opinion here.
+    const canDelete  = !!device && !removeBlockReason(device) && canRun(user, COMMANDS.NODE_REMOVE);
     // All typed services on this real device — the sibling tab strip that
     // replaces the retired device page's service list. Switching among them is an
     // in-page scope swap (setActiveEp), so the strip is only worth showing when
@@ -1780,8 +1774,8 @@ export default function ServiceDetailPage({
                 {(canDelete || canDisable) && (
                     <EditorFooter
                         send={send}
-                        command={canDelete ? deleteCommand : null}
-                        idParams={deleteIdParams}
+                        command={canDelete ? COMMANDS.NODE_REMOVE : null}
+                        idParams={{ node_cid: device?.node_cid }}
                         title={t(deviceDeleteTitleKey(device))}
                         question={<DeviceDeleteQuestion device={device} />}
                         renderImpacts={r => <DeviceImpacts impacts={r} />}

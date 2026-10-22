@@ -21,7 +21,7 @@
 // Real devices are handled entirely by the device page (pageDeviceDetail).
 
 import { useState, useEffect, useRef } from 'react';
-import { COMMANDS, userCan, CAP } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, userCan, CAP } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { containerStatus } from '../../../shared/Utils.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -44,6 +44,7 @@ import BehaviorsSection from '../parts/behaviorsSection.jsx';
 import { TelemetrySection } from '../parts/telemetryChart.jsx';
 import EventLogSection from '../parts/eventLogSection.jsx';
 import CollapseCard from '../parts/collapseCard.jsx';
+import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import ReadingsSheet, { GroupRanges } from '../parts/readingsSheet.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { KitSummary, KitSettingsCard } from '../parts/kitSections.jsx';
@@ -105,6 +106,7 @@ export default function ContainerDetailPage({
     // Where this container keeps its members: a kit's are references in
     // `members`, a group's are the service copies in `services`.
     const listKey = isKit ? 'members' : 'services';
+    const deleteCommand = isKit ? COMMANDS.KIT_DELETE : COMMANDS.GROUP_DELETE;
 
     // A kit's own settings, buffered like the rest (kitSections.jsx). Its type
     // is chosen once, while the kit is new.
@@ -796,6 +798,29 @@ export default function ContainerDetailPage({
                     )}
 
                     {memberError && <p className="status-error">{memberError}</p>}
+
+                    {/* Delete — the same footer, probe and confirm as a device
+                        page's. Only once the container EXISTS: a new one not yet
+                        saved has nothing on the server, and leaving discards it
+                        (onLeave above). No Disable: neither a group nor a kit
+                        has an enabled flag of its own (disableTarget). */}
+                    {device?.device_cid && canRun(user, deleteCommand) && (
+                        <EditorFooter
+                            send={send}
+                            command={deleteCommand}
+                            idParams={isKit ? { kit_cid: device.device_cid }
+                                            : { cluster_group_cid: device.device_cid }}
+                            title={t(deviceDeleteTitleKey(device))}
+                            question={<DeviceDeleteQuestion device={device} />}
+                            renderImpacts={r => <DeviceImpacts impacts={r} />}
+                            navGuardRef={navGuardRef}
+                            onError={showToast}
+                            onDeleted={() => {
+                                showToast?.(t('devices.removed', { name: deviceLabel(device) }));
+                                onClose?.();
+                            }}
+                        />
+                    )}
                 </main>
                 </>
             )}
