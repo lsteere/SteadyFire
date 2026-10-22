@@ -26,6 +26,11 @@ import { ENTITY } from '../../../shared/cid.js';
 export class Location {
     constructor(app) {
         this.App = app;
+
+        // The rows pathOf walks. cidName names a device on every log line, so
+        // the path is read from memory; every write below forgets it, and only
+        // this file writes the location table.
+        this._rows = null;
     }
 
     // ========================================================================
@@ -40,12 +45,13 @@ export class Location {
 
     /**
      * The FULL path of a location, root → leaf ("House › Upstairs › Bedroom") —
-     * what {location} quotes in a message. Same rule the client shows in its
-     * pickers (shared locationPathFull). null when there is no location.
+     * how every surface names a location, server and client alike (shared
+     * locationPathFull). null when there is no location.
      */
     async pathOf(location_id) {
         if (location_id == null) return null;
-        return locationPathFull(location_id, await this.getAll()) || null;
+        this._rows ??= await this.getAll();
+        return locationPathFull(location_id, this._rows) || null;
     }
 
     async getById(location_id) {
@@ -82,6 +88,7 @@ export class Location {
             [location_id, name, parent_id, created_at]
         );
 
+        this._rows = null;
         log(this.App, 'INFO', 'Location', `Location created: ${name}`);
         return { location_id, name, parent_id, created_at };
     }
@@ -96,6 +103,7 @@ export class Location {
             `UPDATE location SET name = ? WHERE location_id = ?`, [name, location_id]
         );
 
+        this._rows = null;
         log(this.App, 'INFO', 'Location', `Location renamed to: ${name}`);
         return { ...location, name };
     }
@@ -147,6 +155,7 @@ export class Location {
             `DELETE FROM location WHERE location_id = ?`, [location_id]
         );
 
+        this._rows = null;
         log(this.App, 'INFO', 'Location', `Location deleted: ${location.name}`);
         return { location_id, promoted_to: location.parent_id ?? null };
     }
@@ -178,6 +187,7 @@ export class Location {
                     [new_parent_id, location_id]
                 );
 
+                this._rows = null;
                 log(this.App, 'INFO', 'Location', `Location "${location.name}" moved under descendant; "${bridgeChild.name}" promoted`);
                 return {
                     updated: [
@@ -194,6 +204,7 @@ export class Location {
             `UPDATE location SET parent_id = ? WHERE location_id = ?`, [new_parent_id, location_id]
         );
 
+        this._rows = null;
         log(this.App, 'INFO', 'Location', `Location "${location.name}" moved`);
         return { updated: [await this.getById(location_id)] };
     }

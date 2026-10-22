@@ -18,7 +18,7 @@ import { serviceTimestampLabel } from '../utils/display.js';
 import { commandLabel } from '../utils/args.js';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, supportsOnOffActions, telemetryChartLabel, calcChartAttrs, serviceToggle } from '../utils/attributes.js';
 import ToggleButton from '../parts/toggleButton.jsx';
-import { deviceLabel, serviceLabel } from '../utils/labels.js';
+import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason, disableTarget } from '../utils/helpers.js';
 import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon, ReadingTags } from '../parts/deviceComponents.jsx';
@@ -62,17 +62,6 @@ import { isEnabled, stripAutoName } from '../../../shared/Utils.js';
 // hold stays here, on the Active Timers card.)
 
 // ---- Helpers ----------------------------------------------------------------
-
-function locationPath(location_id, locations) {
-    if (location_id == null || !locations?.length) return null;
-    const parts = [];
-    let current = locations.find(l => l.location_id === location_id);
-    while (current) {
-        parts.unshift(current.name);
-        current = locations.find(l => l.location_id === current.parent_id);
-    }
-    return parts.length > 0 ? parts.join(' › ') : null;
-}
 
 // The location sheet is hooks/useLocationPicker.jsx, shared with a kit's page.
 
@@ -649,7 +638,7 @@ export default function ServiceDetailPage({
 
     // ---- Derived state ------------------------------------------------------
 
-    const locPath = device ? locationPath(device.location_id, locations) : null;
+    const locPath = device ? (locationPathFull(device.location_id, locations) || null) : null;
 
     // Timer derived values
     const targetService    = device ? (activeEp

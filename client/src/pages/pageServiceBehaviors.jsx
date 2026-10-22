@@ -162,12 +162,10 @@ export default function ServiceBehaviorsPage({
     const isKitSubject = !isGroup && (devices || []).some(d => d.is_kit && d.device_cid === endpoint_cid);
     // Page subject identity, shown once at the top. The cards below are then just
     // "Watches" / "Controls" — naming the subject in every card title only
-    // repeated what the header already says. fullPath gives the explicit
-    // "where exactly" location rather than the minimal disambiguating suffix,
-    // which is what you want when the page is ABOUT this one subject.
+    // repeated what the header already says.
     const { qualified: subjectQualified } = isGroup
-        ? labelDevice(group, { fullPath: true })
-        : labelService(service, deviceFromCid(endpoint_cid ?? node_cid, devices), { fullPath: true });
+        ? labelDevice(group)
+        : labelService(service, deviceFromCid(endpoint_cid ?? node_cid, devices));
     const presetSource = isGroup ? { cluster_group_cid: groupCid } : { node_cid, endpoint_cid };
     const controlTarget = isGroup ? groupCid : endpoint_cid;
 

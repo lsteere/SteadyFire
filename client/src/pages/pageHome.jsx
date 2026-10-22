@@ -12,7 +12,7 @@ import NotificationsCard from '../cards/cardNotifications.jsx';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { formatElapsedSince } from '../utils/display.js';
 import { groupBySharedParents } from '../utils/behavior.js';
-import { deviceLabel } from '../utils/labels.js';
+import { deviceLabel, locationPathFull } from '../utils/labels.js';
 import { nodeCidOf, isContainer } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
@@ -38,22 +38,11 @@ import DiscoverySection from '../parts/discoverySection.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
 
-// ── formatOffline / locationName — Current Issues header helpers ─────────────
+// ── formatOffline — Current Issues header helper ─────────────────────────────
 
 function formatOffline(since, t) {
     const elapsed = formatElapsedSince(since);
     return elapsed ? t('home.offline', { elapsed }) : null;
-}
-
-function locationName(device, locations) {
-    if (!locations || device.location_id == null) return null;
-    const parts = [];
-    let current = locations.find(l => l.location_id === device.location_id);
-    while (current) {
-        parts.unshift(current.name);
-        current = locations.find(l => l.location_id === current.parent_id);
-    }
-    return parts.length > 0 ? parts.join(' › ') : null;
 }
 
 // One light row under an issue header — name + type. `depth` indents nested
@@ -673,7 +662,7 @@ export default function HomePage({
                         // Location and offline duration each get their own line —
                         // the duration is the reason the card is here, so it reads
                         // as its own fact rather than a tail on the location.
-                        const where   = locationName(device, locations);
+                        const where   = locationPathFull(device.location_id, locations) || null;
                         const offline = formatOffline(device.offline_since, t);
                         return (
                             <div key={device.device_cid} className="card" data-severity={sev.level || undefined}>

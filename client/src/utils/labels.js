@@ -16,8 +16,8 @@
 //                           service count does NOT enter into it — see the ⚠ on
 //                           deviceLabel for why it used to.
 //   • resolveLabel(...)   → { label, location, qualified } parsed parts, with
-//                           the minimal disambiguating location suffix + an
-//                           ordinal only when two peers are truly identical.
+//                           the full location path + an ordinal only when
+//                           two peers are truly identical.
 // All UI goes through these — no labels are hand-assembled at call sites.
 // ============================================================================
 
@@ -112,52 +112,32 @@ export function deviceLabel(device) {
 }
 
 /**
- * Compose the parsed, location-aware label for one target against a peer set.
- * The location shown is the SHORTEST leaf-anchored suffix that keeps the target
- * distinct from same-base-label peers (minimal disambiguating suffix); an
+ * Compose the location-aware label for one target against a peer set. The
+ * location is ALWAYS the full root→leaf path — the same form on every surface,
+ * server text included (cidName), so one device never reads two ways. An
  * ordinal is appended only when a peer is truly identical (same label + same
- * full location path), which is the duplex-outlet case.
+ * full path), which is the duplex-outlet case the path cannot separate.
+ *
+ * (It used to show the shortest leaf-anchored suffix that kept the target
+ * distinct, with a full-path option for picklists. The same device then read
+ * differently screen to screen; removed by user decision, 2026-10-21.)
  *
  * Items are reduced to { baseLabel, location_id, key } so this stays generic
  * over devices and services; useLabel() builds those entries.
  *
- * Pass { fullPath: true } to force the location half to the complete root→leaf
- * path (the explicit "where exactly" form) instead of the minimal suffix — used
- * by picklists, where the full path removes any ambiguity about which service a
- * row points at. Ordinal handling for true twins is unchanged.
- *
  * @param {{baseLabel:string, location_id:?number, key:string}} target
  * @param {Array<{baseLabel:string, location_id:?number, key:string}>} peers
- *        the disambiguation universe — MUST include target.
+ *        the twin universe — MUST include target.
  * @param {object[]} locations
- * @param {{fullPath?:boolean}} [opts]
  * @returns {{label:string, location:string, qualified:string}}
  */
-export function resolveLabel(target, peers, locations, { fullPath = false } = {}) {
-    const myParts   = locationPathParts(target.location_id, locations);
-    const myFull    = myParts.join(' › ');
-    const sameLabel = (peers || []).filter(p => p.baseLabel === target.baseLabel);
-
-    // Location: full path on request; otherwise leaf by default, walking up only
-    // as far as needed to stay unique among same-label peers.
-    let location = '';
-    if (myParts.length && fullPath) {
-        location = myFull;
-    } else if (myParts.length) {
-        const otherParts = sameLabel
-            .filter(p => p.key !== target.key)
-            .map(p => locationPathParts(p.location_id, locations));
-        location = myFull; // fallback: full path (true twins fall back to ordinal)
-        for (let depth = 1; depth <= myParts.length; depth++) {
-            const suffix = myParts.slice(myParts.length - depth).join(' › ');
-            const clash  = otherParts.some(op => op.slice(op.length - depth).join(' › ') === suffix);
-            if (!clash) { location = suffix; break; }
-        }
-    }
+export function resolveLabel(target, peers, locations) {
+    const location = locationPathFull(target.location_id, locations);
 
     // Ordinal: only when a peer shares the same base label AND the same full path.
     let label = target.baseLabel;
-    const twins = sameLabel.filter(p => locationPathParts(p.location_id, locations).join(' › ') === myFull);
+    const twins = (peers || []).filter(p =>
+        p.baseLabel === target.baseLabel && locationPathFull(p.location_id, locations) === location);
     if (twins.length > 1) {
         const ordered = twins.slice().sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
         const idx = ordered.findIndex(p => p.key === target.key);
@@ -246,7 +226,7 @@ export function serviceRows(devices, { label, imageKey, include = () => true, ki
         for (const s of (d.services || [])) {
             if (kits && s.kit_cid) continue;
             if (!include(s, d)) continue;
-            const { label: name, location } = label(s, d, { fullPath: true });
+            const { label: name, location } = label(s, d);
             out.push({
                 node_cid:           d.node_cid,
                 endpoint_cid:       s.endpoint_cid,

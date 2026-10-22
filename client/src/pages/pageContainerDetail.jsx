@@ -839,8 +839,7 @@ export default function ContainerDetailPage({
                 title={t('detail.add_member')}
                 options={visibleCandidates.map(c => {
                     // Label each candidate with the centralized service resolver
-                    // (service name) + the FULL location path (explicit "where
-                    // exactly", not the minimal disambiguating suffix). Match the
+                    // (service name) + the full location path. Match the
                     // candidate's endpoint to a loaded service; fall back to the
                     // server's names (never the cid).
                     const parent  = devices.find(d => (d.services || []).some(s => s.endpoint_cid === c.endpoint_cid));

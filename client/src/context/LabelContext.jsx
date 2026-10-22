@@ -6,8 +6,8 @@
 // ============================================================================
 // Location-aware display labels for devices and services. Identity = type +
 // location, so every label is composed here from the base label (helpers'
-// deviceLabel / serviceLabel) plus the minimal disambiguating location suffix
-// (helpers' resolveLabel). Components call useLabel() instead of hand-building
+// deviceLabel / serviceLabel) plus the full location path (helpers'
+// resolveLabel). Components call useLabel() instead of hand-building
 // names — mirrors the useT() i18n pattern, one source of truth.
 //
 //   const { device, service, fromCid, fromCids } = useLabel();
@@ -56,7 +56,7 @@ export function LabelProvider({ devices = [], locations = [], children }) {
             return { baseLabel: serviceLabel(s), location_id: s.location_id ?? parent?.location_id ?? null, key: s.endpoint_cid };
         }
 
-        // Device peer universe (the set each device is disambiguated within).
+        // Device peer universe (the set a true twin is numbered within).
         const devEntries = devices.map(d => ({
             baseLabel:   deviceLabel(d),
             location_id: d.location_id ?? null,
@@ -90,7 +90,7 @@ export function LabelProvider({ devices = [], locations = [], children }) {
         // keyed by their own cid, which is the only thing that resolves them —
         // without this branch a watch watching a group named the group by raw cid.
         // The ":<attribute_id>" suffix a group source carries is stripped first.
-        function fromCid(cid, opts) {
+        function fromCid(cid) {
             const key = baseCid(cid);
             // A CALCULATED reading ("Calc.<uuid>") is named for itself, in the
             // place its host service is — "Dew point gap (Crawl Space)". It has
@@ -103,7 +103,7 @@ export function LabelProvider({ devices = [], locations = [], children }) {
                         if (!Calc_) continue;
                         const Host_ = serviceIdentity(s, d);
                         return resolveLabel({ baseLabel: Calc_.name, location_id: Host_.location_id, key },
-                                            [], locations, opts);
+                                            [], locations);
                     }
                 }
                 return { label: cid ?? '', location: '', qualified: cid ?? '' };
@@ -113,7 +113,7 @@ export function LabelProvider({ devices = [], locations = [], children }) {
                 return container
                     ? resolveLabel(
                         { baseLabel: deviceLabel(container), location_id: container.location_id ?? null, key: container.device_cid },
-                        devEntries, locations, opts,
+                        devEntries, locations,
                       )
                     : { label: cid ?? '', location: '', qualified: cid ?? '' };
             }
@@ -121,25 +121,24 @@ export function LabelProvider({ devices = [], locations = [], children }) {
             if (!d) return { label: cid ?? '', location: '', qualified: cid ?? '' };
             const endpoint_cid = parseId(key).endpoint_cid;
             const svc = (d.services || []).find(s => s.endpoint_cid === endpoint_cid);
-            if (svc) return resolveLabel(serviceIdentity(svc, d), svcEntries, locations, opts);
+            if (svc) return resolveLabel(serviceIdentity(svc, d), svcEntries, locations);
             return resolveLabel(
                 { baseLabel: deviceLabel(d), location_id: d.location_id ?? null, key: d.device_cid },
-                devEntries, locations, opts,
+                devEntries, locations,
             );
         }
 
         return {
-            // opts.fullPath forces the full root→leaf location (picklists).
-            device(d, opts) {
+            device(d) {
                 if (!d) return EMPTY;
                 return resolveLabel(
                     { baseLabel: deviceLabel(d), location_id: d.location_id ?? null, key: d.device_cid },
-                    devEntries, locations, opts,
+                    devEntries, locations,
                 );
             },
-            service(s, parent, opts) {
+            service(s, parent) {
                 if (!s) return EMPTY;
-                return resolveLabel(serviceIdentity(s, parent), svcEntries, locations, opts);
+                return resolveLabel(serviceIdentity(s, parent), svcEntries, locations);
             },
             fromCid,
 
@@ -153,10 +152,10 @@ export function LabelProvider({ devices = [], locations = [], children }) {
             // is deliberate here and nowhere else: the target is already deleted,
             // so no label exists to print, and the raw reference is the only
             // handle left for the person who has to go find what broke.
-            fromCids(cids, opts) {
+            fromCids(cids) {
                 const labels = (cids || [])
                     .filter(Boolean)
-                    .map(cid => fromCid(cid, opts).qualified)
+                    .map(cid => fromCid(cid).qualified)
                     .filter(Boolean);
                 return [...new Set(labels)];
             },

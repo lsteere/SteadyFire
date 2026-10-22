@@ -417,28 +417,28 @@ export class Device {
      * (its own, else the member device's) before the member's own — so an
      * alert about the crawl-space humidity reads the way its card does.
      *
+     * ★ The location is the FULL path (Location.pathOf) — every surface names a
+     * location the same way, so an alert reads like the card it is about.
+     *
      * @returns {Promise<{service_name: ?string, device_name: ?string, location: ?string,
-     *                    location_id: ?string, kit_name: ?string}>}
+     *                    kit_name: ?string}>}
      */
     async identityForEndpoint(endpoint_cid) {
         const row = await this.App.Database.get(
-            `SELECT ds.name AS service_name, d.name AS device_name, l.name AS location,
-                    d.location_id, k.name AS kit_name, kl.name AS kit_location,
-                    k.location_id AS kit_location_id
+            `SELECT ds.name AS service_name, d.name AS device_name, d.location_id,
+                    k.name AS kit_name, k.location_id AS kit_location_id
                FROM device_service ds
                JOIN device d          ON d.device_cid   = ds.device_cid
-               LEFT JOIN location l   ON l.location_id  = d.location_id
                LEFT JOIN kit_member km ON km.endpoint_cid = ds.endpoint_cid
                LEFT JOIN kit k        ON k.kit_cid      = km.kit_cid
-               LEFT JOIN location kl  ON kl.location_id = k.location_id
               WHERE ds.endpoint_cid = ? LIMIT 1`,
             [endpoint_cid]
         );
         return {
             service_name: customName(row?.service_name),
             device_name:  customName(row?.device_name),
-            location:     (row?.kit_name ? row?.kit_location : null) ?? row?.location ?? null,
-            location_id:  (row?.kit_name ? row?.kit_location_id : null) ?? row?.location_id ?? null,
+            location:     await this.App.Location.pathOf(
+                              (row?.kit_name ? row?.kit_location_id : null) ?? row?.location_id),
             kit_name:     row?.kit_name ?? null,
         };
     }
@@ -453,15 +453,14 @@ export class Device {
      */
     async identityForNode(node_cid) {
         const row = await this.App.Database.get(
-            `SELECT d.name AS device_name, l.name AS location
+            `SELECT d.name AS device_name, d.location_id
                FROM device d
-               LEFT JOIN location l ON l.location_id = d.location_id
               WHERE d.node_cid = ? AND d.bridge_cid IS NULL LIMIT 1`,
             [node_cid]
         );
         return {
             device_name: customName(row?.device_name),
-            location:    row?.location ?? null,
+            location:    await this.App.Location.pathOf(row?.location_id),
         };
     }
 
@@ -483,20 +482,18 @@ export class Device {
     }
 
     // A device's own name as its card shows it (see labelForDevice for the
-    // fallback) and its location, NOT joined. null when no row matches.
+    // fallback) and its location's full path, NOT joined. null when no row.
     async _deviceName(where, arg) {
         const row = await this.App.Database.get(
-            `SELECT d.name, ${Device._SPEAKER_SQL}, l.name AS location, d.location_id
+            `SELECT d.name, ${Device._SPEAKER_SQL}, d.location_id
                FROM device d
-               LEFT JOIN location l ON l.location_id = d.location_id
               WHERE ${where} LIMIT 1`,
             [arg]
         );
         if (!row) return null;
         return {
-            name:        customName(row.name) || hardwareName(this.hardwareIdentity(row.speaker_cid)) || null,
-            location:    row.location ?? null,
-            location_id: row.location_id ?? null,
+            name:     customName(row.name) || hardwareName(this.hardwareIdentity(row.speaker_cid)) || null,
+            location: await this.App.Location.pathOf(row.location_id),
         };
     }
 
@@ -508,10 +505,8 @@ export class Device {
      *
      * Same precedence as cidName and the card: a name a person wrote, else the
      * derived one. ★ A kit member's service is its KIT (as its card shows), and
-     * a calculated attribute is about whatever hosts it. ★ The location is the
-     * FULL path ("House › Upstairs › Bedroom"), not the leaf a card shows — a
-     * message is read away from the app, with nothing around it to place a
-     * bare "Bedroom".
+     * a calculated attribute is about whatever hosts it. The location is the
+     * full path, as everywhere.
      *
      * @param {string} cid
      * @returns {Promise<{device_name: ?string, service_name: ?string, location: ?string}>}
@@ -526,16 +521,15 @@ export class Device {
             const host_cid = this.App.Calc?.getById?.(fabric_cid)?.host_cid;
             return host_cid ? this.nameParts(host_cid) : None_;
         }
-        const path = id => this.App.Location.pathOf(id);
-
         if (type_id === ENTITY.KIT) {
             const row = await this.App.Database.get(
                 `SELECT name, location_id FROM kit WHERE kit_cid = ? LIMIT 1`, [fabric_cid]);
-            return { ...None_, service_name: row?.name ?? null, location: await path(row?.location_id) };
+            return { ...None_, service_name: row?.name ?? null,
+                     location: await this.App.Location.pathOf(row?.location_id) };
         }
         if (type_id === ENTITY.DEVICE) {
             const Name_ = await this._deviceName('d.device_cid = ?', fabric_cid);
-            return { ...None_, device_name: Name_?.name ?? null, location: await path(Name_?.location_id) };
+            return { ...None_, device_name: Name_?.name ?? null, location: Name_?.location ?? null };
         }
         if (!isProtocolCid(bare)) return None_;
 
@@ -548,12 +542,12 @@ export class Device {
                 device_name:  Name_?.name ?? null,
                 service_name: Identity.kit_name || Identity.service_name
                               || (Endpoint ? endpointIdentity(this.App, Endpoint) : null),
-                location:     await path(Identity.location_id),
+                location:     Identity.location,
             };
         }
         if (depth === 3) {
             const Name_ = await this._deviceName('d.node_cid = ? AND d.bridge_cid IS NULL', node_cid);
-            return { ...None_, device_name: Name_?.name ?? null, location: await path(Name_?.location_id) };
+            return { ...None_, device_name: Name_?.name ?? null, location: Name_?.location ?? null };
         }
         return None_;
     }

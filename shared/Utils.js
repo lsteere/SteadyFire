@@ -575,7 +575,7 @@ export async function cidName(app, cid) {
     // what it is, not where it is — five services in this house are called
     // "Door Sensor" — so the location is what makes the name identify one thing.
     // "The Door Sensor has been left Open" was a real alert on a house with five
-    // of them.
+    // of them. ★ The location is the FULL path, as on every surface.
     segments.push(qualifyLabel(identity, location));
     if (member) segments.push(member);
 

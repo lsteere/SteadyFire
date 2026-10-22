@@ -107,7 +107,7 @@ export default function OverrideSection({ service, driven, device_cid, devices, 
             if (s.on_off_cluster_cid && !indicatorByCid.has(s.on_off_cluster_cid)) {
                 indicatorByCid.set(s.on_off_cluster_cid, {
                     value: s.on_off_cluster_cid,
-                    label: fromCid(s.on_off_cluster_cid, { fullPath: true }).qualified,
+                    label: fromCid(s.on_off_cluster_cid).qualified,
                     icon:  <ServiceOptionIcon image_key={serviceImageKey(s)} />,
                 });
             }

@@ -1531,7 +1531,7 @@ export default function WatchEditPage({
                                     // the flat service entry.
                                     const svc = watchServices.find(x => x.endpoint_cid === pickerEpCid);
                                     return <ServiceOptionLabel image_key={svc?.image_key}
-                                        label={pickerEpCid ? fromCid(pickerEpCid, { fullPath: true }).qualified : pickerNodeCid} />;
+                                        label={pickerEpCid ? fromCid(pickerEpCid).qualified : pickerNodeCid} />;
                                 })()
                                 : <span className="sheet-trigger-placeholder">{t('common.select_device_group')}</span>}
                         {!subjectFixed && <span className="sheet-trigger-arrow">▾</span>}
