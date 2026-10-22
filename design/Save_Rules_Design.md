@@ -1,7 +1,8 @@
 # Save Rules — Design
 
-Status: **AGREED 2026-10-21, not started.** Every rule below was decided with
-you in one session. §4 is the work, page by page; §5 is the order.
+Status: **DONE 2026-10-22** (`297d654`..`cae0c61`, migration 3058). Every
+rule below was decided with you in one session (2026-10-21). §4 is the work,
+page by page; §5 is the order; §6 is what the build changed from this plan.
 
 > **If the page has a Save button at the top, nothing is kept until you press
 > it. If it doesn't, everything is kept as you go.**
@@ -176,11 +177,13 @@ a note's done checkbox.
 Both failures are silent and nothing else would catch them:
 
 1. **No editor reaches a part that saves on its own.** From every file that
-   calls `useDirtyNavGuard`, walk the `parts/` and `cards/` imports; none may
+   renders `SaveButton`, walk the `parts/` and `cards/` imports; none may
    send a write command that rule 6 does not list as an action. This is the
    leak the Group page had.
-2. **The Save icon belongs to editors.** `SaveIcon` may be imported only by a
-   file that calls `useDirtyNavGuard`.
+2. **The Save icon belongs to editors.** `SaveIcon` may be used only by
+   `SaveButton`.
+
+(Built as `test/editorSaves.test.js`, with a third check — see §6.)
 
 ---
 
@@ -192,3 +195,41 @@ Both failures are silent and nothing else would catch them:
 4. ✓ / Done swaps, Backup card, the unconfirmed-value prompt (§4.5, §4.6).
 5. Scanners (§4.7), each checked by breaking it.
 6. CLAUDE.md pointer; update the `project_container_editor_buffered` memory.
+
+---
+
+## 6. As built (2026-10-22)
+
+Where the build departed from §4, and why:
+
+- **"Saved" is `saved()` from `useDirtyNavGuard`** (`closeOnSave` on a record
+  editor). It replaced the clear-the-guard-then-close block each record editor
+  had by hand. A new account's Save says "Invite sent to …" instead, because
+  it says more.
+- **One `SaveButton` part** (`parts/saveButton.jsx`) draws every header Save —
+  it was nine hand copies. It is also what defines an EDITOR for the scanner.
+- **Settings pages save through `useConfigSave`**: a save that restarts the
+  server asks first (on a long page the card's badge may be off screen), then
+  "Saved" or "Saved. Server is restarting…". Which saves restart is
+  `shared/ConfigRestart.js`, read by the server too — the client used to keep
+  its own list, card by card.
+- **The passwords needed no new path**: `Config.write` already routes
+  `db.password` / `email.password` to .env, so they ride in the one patch and
+  `system.env.set` was retired (migration 3058).
+- **YoLink Config did not conform** (§3 was wrong): its Save was a card at
+  the foot of the page. It is a header Save now.
+- **The Group/Kit page keeps no copy**: it reads the container from the App's
+  live device list, which the same server builders produce. New Group / New
+  Kit are sheets on the Devices page (`newContainerSheet.jsx`); a new group
+  opens with its member picker up.
+- **Beyond §4.5's list**: the service rename sheet and the condition sheet's
+  number form read Done; My Account's password form reads "Change password"
+  (Done read oddly). The Notes quick-capture sheet keeps **Save** (your call).
+- **The Backup schedule** editor shows only to those who may change it.
+- **The scanner keys on `SaveButton`, not `useDirtyNavGuard`**: the device,
+  Group/Kit and Locations pages use the guard for an unconfirmed typed name
+  while saving as you go. Its third check — every editor has the guard — is
+  new: an editor without one drops its draft on Back, unasked.
+- Two refused-save bugs fell out of step 1: a refused Routine save closed the
+  page and dropped the edit unexplained; a refused Mode save said nothing.
+

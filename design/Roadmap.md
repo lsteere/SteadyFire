@@ -311,7 +311,7 @@ shows.
 
 ---
 
-## Step 9 — Save rules — ★ NEXT (agreed 2026-10-21, not started)
+## Step 9 — Save rules — ✅ DONE 2026-10-22 (`297d654`..`cae0c61`)
 
 Spec: `design/Save_Rules_Design.md` (§4 the work page by page, §5 the order).
 One rule for the whole app: a header Save means nothing is kept until it is
