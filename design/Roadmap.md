@@ -311,6 +311,18 @@ shows.
 
 ---
 
+## Step 9 — Save rules — ★ NEXT (agreed 2026-10-21, not started)
+
+Spec: `design/Save_Rules_Design.md` (§4 the work page by page, §5 the order).
+One rule for the whole app: a header Save means nothing is kept until it is
+pressed; no header Save means everything is kept as you go. Record editors
+close on Save, settings editors stay; groups and kits become save-as-you-go
+(New Kit requires its members before Create; `KIT_CREATE` gains `members`).
+Independent of steps 5 and 7 — it touches the Group/Kit page that Group
+Settings would also touch, so it lands first.
+
+---
+
 ## Not in this plan
 
 Parked or undecided; each has its own note:
