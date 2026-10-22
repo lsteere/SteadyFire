@@ -18,9 +18,19 @@
 //                DEFAULT: it always holds, and may only stand last, since
 //                nothing after it is reached.
 //   'level'      the service's WORST Range level, 0–5, held in internal_value
-//                and compared with 'gte' (design/Ranges_Design.md §1.5). A
-//                service with no band in force has no worst level, and no level
-//                row holds.
+//                and compared with 'eq' — or 'gte' on the last one, to cover
+//                everything above it (design/Ranges_Design.md §1.5). A service
+//                with no band in force has no worst level, and no level row
+//                holds.
+//
+// ★★ A LEVEL PICTURE HAS TWO SOURCES (2026-10-21, user decision). A type with
+// level rows grades data on a scale (air quality). While no Range is attached
+// to the service its picture follows the DEVICE'S OWN RATING — the attribute
+// rows in the same list ('Good' → good …). Once any Range is attached the
+// Ranges own the picture and those rows step aside: two verdicts on one
+// picture is the conflict the Ranges were attached to settle. Only one set of
+// rows is ever read (pictureSubject), so a Range in no band shows the plain
+// artwork rather than the device's verdict leaking back.
 // ============================================================================
 
 import { matchesCondition, COMPARISON_OPERATORS, isRangeOperator } from './Severity.js';
@@ -34,18 +44,53 @@ export const IMAGE_SUBJECT = Object.freeze({ ATTRIBUTE: 'attribute', LEVEL: 'lev
 export const isLevelImageRow   = (Row_) => Row_?.subject === IMAGE_SUBJECT.LEVEL;
 export const isDefaultImageRow = (Row_) => !isLevelImageRow(Row_) && Row_?.attribute_id == null;
 
+// What a worst-level row may compare with: equal to a level, or — on the last
+// one — that level or worse.
+export const LEVEL_OPERATORS = ['eq', 'gte'];
+
 /**
- * What a service's picture DEPICTS: the worst Range level when its type's rules
- * test the level (the air-quality picture), otherwise its headline (a door's
- * Open/Closed, a thermometer's temperature). The one thing that may sit under
- * the picture (client/src/utils/placements.js) — anything else is a chip, so
- * the caption can never disagree with the artwork above it.
+ * Does this type's picture follow a LEVEL — data graded on a scale? Only such
+ * a type has a worst level to show (client/src/utils/placements.js): on a
+ * door or a switch it would only repeat its own reading's band.
  *
  * @param {object[]|null} rows - the type's image rules
+ * @returns {boolean}
+ */
+export function isLevelPicture(rows) {
+    return (rows ?? []).some(isLevelImageRow);
+}
+
+/**
+ * What a service's picture DEPICTS right now: the worst Range level on a level
+ * picture once a Range is attached, otherwise an attribute — its headline (a
+ * door's Open/Closed, a thermometer's temperature), or on a level picture the
+ * device's own rating. The one thing that may sit under the picture
+ * (client/src/utils/placements.js), so the caption can never disagree with the
+ * artwork above it.
+ *
+ * @param {object[]|null} rows   - the type's image rules
+ * @param {boolean}       ranged - a Range is attached to one of its readings
  * @returns {string} IMAGE_SUBJECT.LEVEL | IMAGE_SUBJECT.ATTRIBUTE
  */
-export function pictureSubject(rows) {
-    return (rows ?? []).some(isLevelImageRow) ? IMAGE_SUBJECT.LEVEL : IMAGE_SUBJECT.ATTRIBUTE;
+export function pictureSubject(rows, ranged) {
+    return ranged && isLevelPicture(rows) ? IMAGE_SUBJECT.LEVEL : IMAGE_SUBJECT.ATTRIBUTE;
+}
+
+/**
+ * Is this attribute the DEVICE'S OWN RATING a level picture falls back to —
+ * one its attribute rows test? Never on any other picture, whose attribute
+ * rows test its headline. A Range attached to the service supersedes it: it
+ * is then offered nowhere — not under the picture, not as a chip, not as a
+ * watch source.
+ *
+ * @param {object[]|null} rows - the type's image rules
+ * @param {object}        attr - { cluster_id, attribute_id }
+ * @returns {boolean}
+ */
+export function isRatingAttr(rows, attr) {
+    return isLevelPicture(rows) && (rows ?? []).some(Row_ =>
+        !isLevelImageRow(Row_) && !isDefaultImageRow(Row_)
+        && Row_.cluster_id === attr?.cluster_id && Row_.attribute_id === attr?.attribute_id);
 }
 
 /**
@@ -66,15 +111,20 @@ export function pictureSubject(rows) {
  * @param {boolean}       online
  * @param {number|null}   worst_level   - the service's worst Range level, or
  *                                        null when no band is in force
+ * @param {boolean}       ranged        - a Range is attached to one of its
+ *                                        readings (pictureSubject)
  * @returns {string}
  */
-export function pickImageState(rows, primary_attrs, online, worst_level = null) {
+export function pickImageState(rows, primary_attrs, online, worst_level = null, ranged = false) {
     if (!online) return 'cold';
     if (!rows?.length) return 'hot';
+    const subject = pictureSubject(rows, ranged);
     for (const Row_ of rows) {
         if (isDefaultImageRow(Row_)) return Row_.image_state;
+        // The other source of a level picture is not read at all.
+        if ((isLevelImageRow(Row_) ? IMAGE_SUBJECT.LEVEL : IMAGE_SUBJECT.ATTRIBUTE) !== subject) continue;
         if (isLevelImageRow(Row_)) {
-            if (worst_level != null && worst_level >= Number(Row_.internal_value)) return Row_.image_state;
+            if (matchesCondition(Row_, worst_level)) return Row_.image_state;
             continue;
         }
         const Attr_ = (primary_attrs ?? []).find(a =>
@@ -140,6 +190,9 @@ export function imageStatesProblem(rows) {
             const level = Number(Row_.internal_value);
             if (!(Number.isInteger(level) && level >= 0 && level <= 5)) {
                 return 'a worst-level image state needs a level from 0 to 5';
+            }
+            if (!LEVEL_OPERATORS.includes(Row_.comparison_operator)) {
+                return 'a worst-level image state is equal to a level, or that level or worse';
             }
             continue;
         }

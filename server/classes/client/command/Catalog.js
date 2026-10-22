@@ -597,7 +597,7 @@ export function catalogHandlers(app) {
                             [is.protocol, is.endpoint_type_id, i + 1, Row_.image_state,
                              isDefault || isLevel ? null : Row_.cluster_id,
                              isDefault || isLevel ? null : Row_.attribute_id,
-                             isDefault ? 'eq' : isLevel ? 'gte' : Row_.comparison_operator,
+                             isDefault ? 'eq' : Row_.comparison_operator,
                              isDefault ? null : String(Row_.internal_value),
                              isDefault || isLevel || Row_.threshold_value == null || Row_.threshold_value === ''
                                  ? null : String(Row_.threshold_value),

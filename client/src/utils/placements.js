@@ -5,25 +5,32 @@
 // placements.js — where each of a service's readings shows
 // ============================================================================
 // ★ THE ONE RULE (design/Ranges_Design.md §5.6). Every reading a service or
-// kit could show, and the worst level across its Ranges, sits UNDER THE
-// PICTURE, as a CHIP, or HIDDEN. The card, the service page and the kit page
-// all ask this, and nothing else decides it.
+// kit could show sits UNDER THE PICTURE, as a CHIP, or HIDDEN. The card, the
+// service page and the kit page all ask this, and nothing else decides it.
 //
-// ★★ ONLY WHAT THE PICTURE DEPICTS MAY SIT UNDER IT (decided 2026-10-20):
-// the headline, or the worst level when the type's pictures follow the level
-// (shared/ImageStates.js pictureSubject). It is a switch — that, or nothing —
-// so a caption can never disagree with the artwork above it. Every other
-// reading is a chip or hidden.
+// ★★ ONLY WHAT THE PICTURE DEPICTS MAY SIT UNDER IT, AND IT IS A SWITCH
+// (decided 2026-10-20, made a switch on Service/Kit Settings 2026-10-21): the
+// subject is under the picture or nowhere — never a chip, so it never says the
+// same thing twice. Every other reading is a chip or hidden. The subject is
+// (shared/ImageStates.js pictureSubject):
+//   · the headline, on any ordinary picture,
+//   · on a LEVEL picture (air quality) — the worst level once a Range is
+//     attached, otherwise the device's own rating.
+//
+// ★★ THE WORST LEVEL EXISTS ONLY ON A LEVEL PICTURE (2026-10-21). On a door
+// it would only repeat the band its own "Open for" chip already wears. And
+// once a level picture's Ranges take over, the device's rating is offered
+// nowhere — two verdicts on one service is what the Ranges were attached to
+// settle.
 //
 // A person's choices ride on the projection (`svc.placements`, App.Placement);
 // everything not chosen takes the catalog's default:
-//   · under the picture — the subject, on when the TYPE prints its headline
-//     (typeCaptionsHeadline) or, for a level picture, when a reading wears a
-//     Range; otherwise nothing,
+//   · the subject — on when the TYPE prints its headline (typeCaptionsHeadline),
+//     always on a level picture,
 //   · a chip — a calculated reading, a reading wearing a Range, a reading the
 //     catalog shows (display_in_ui) and that has a value, a kit member's own
-//     headline; and a default that a choice pushed out from under the picture,
-//   · hidden — everything else, and the worst level when not under the picture.
+//     headline,
+//   · hidden — everything else.
 //
 // Only what is displayed is decided here. The headline — what the service is
 // ABOUT, which its image rules test and its "last changed" follows — stays the
@@ -31,13 +38,13 @@
 // picture.
 //
 // A custom layout (the thermostat) draws its own picture and owns what sits
-// under it: `pictureSlot: false`, and the headline its art already shows is
-// hidden by default rather than repeated as a chip.
+// under it: `pictureSlot: false`, no subject, and the headline its art already
+// shows is hidden by default rather than repeated as a chip.
 // ============================================================================
 
 import { PLACEMENT, LEVEL_ITEM } from '../../../shared/Placements.js';
-import { typeCaptionsHeadline, pictureSubject, IMAGE_SUBJECT } from '../../../shared/ImageStates.js';
-import { pickPrimaryAttr, readingCid, serviceWorstBand, durationReadings } from './attributes.js';
+import { typeCaptionsHeadline, pictureSubject, isLevelPicture, isRatingAttr, IMAGE_SUBJECT } from '../../../shared/ImageStates.js';
+import { pickPrimaryAttr, readingCid, serviceWorstBand, durationReadings, wearsRange } from './attributes.js';
 
 // The worst level as an item: its level for the shade, the band's name for
 // the words. A level is a number (0–5) and says nothing by itself; "Left Open"
@@ -66,54 +73,60 @@ const levelItem = Worst_ => ({ key: LEVEL_ITEM, kind: 'level',
  *             subject: ?string, defaultPicture: ?string }}
  *             subject: the key of what the picture depicts — the only item that
  *             may sit under it; null when nothing can (no picture slot, or a
- *             level picture with no Range). defaultPicture: the subject when the
+ *             level picture with neither a Range nor a rating of the device's
+ *             own). defaultPicture: the subject when the
  *             catalog puts it there, whatever has been chosen.
  */
 export function placements(svc, { pictureSlot = true } = {}) {
     const chosen    = svc?.placements ?? {};
+    const rows      = svc?.image_states;
     const headline  = pickPrimaryAttr(svc?.primary_attrs);
     const captioned = typeCaptionsHeadline(svc, headline);
     const durations = durationReadings(svc);
-    const all       = [...(svc?.primary_attrs || []), ...(svc?.calc_readings || []), ...durations];
-    // `band` is there whenever a reading wears a Range — on a door's "Open
-    // for", even while it is Closed and in no band.
-    const wearsRange = all.some(r => r?.band);
+    const ranged    = wearsRange(svc);
+    const byLevel   = isLevelPicture(rows);
+    // A level picture's rating: what it follows with no Range attached, and
+    // what a Range then supersedes.
+    const superseded = a => byLevel && ranged && isRatingAttr(rows, a);
+    const rating     = byLevel && !ranged ? (svc?.primary_attrs || []).find(a => isRatingAttr(rows, a)) ?? null : null;
 
     const items = [
         ...(svc?.primary_attrs || [])
-            .filter(a => a.cluster_cid && !a.is_utility
-                && (a.is_telemetry || a.display_in_ui || a.band || a.member_headline
+            .filter(a => a.cluster_cid && !a.is_utility && !superseded(a)
+                && (a.is_telemetry || a.display_in_ui || a.band || a.member_headline || a === rating
                     || (a === headline && pictureSlot)))
             .map(a => ({ key: readingCid(a), kind: 'reading', reading: a })),
         // "Open for", "Closed for" — under the headline they time.
         ...durations.map(d => ({ key: d.value_cid, kind: 'reading', reading: d })),
         ...(svc?.calc_readings || []).map(c => ({ key: c.calc_cid, kind: 'reading', reading: c })),
-        ...(wearsRange ? [levelItem(serviceWorstBand(svc))] : []),
+        ...(byLevel && ranged ? [levelItem(serviceWorstBand(svc))] : []),
     ];
 
-    const headlineKey   = headline ? readingCid(headline) : null;
-    const has           = key => items.some(i => i.key === key);
-    const byLevel       = pictureSubject(svc?.image_states) === IMAGE_SUBJECT.LEVEL;
+    const headlineKey = headline ? readingCid(headline) : null;
+    const has         = key => items.some(i => i.key === key);
     const subject = !pictureSlot ? null
-        : byLevel ? (wearsRange ? LEVEL_ITEM : null)
+        : pictureSubject(rows, ranged) === IMAGE_SUBJECT.LEVEL ? LEVEL_ITEM
+        : byLevel ? (rating ? readingCid(rating) : null)
         : has(headlineKey) ? headlineKey
         : null;
     const defaultPicture = subject && (byLevel || captioned) ? subject : null;
-    const pictureKey = !subject ? null
-        : chosen[subject] === PLACEMENT.PICTURE ? subject
-        : subject === defaultPicture && chosen[subject] == null ? subject
-        : null;
+    // A stored "chip" on the subject is a choice the switch no longer offers:
+    // it reads as no choice.
+    const on = !!subject && (chosen[subject] === PLACEMENT.PICTURE
+        || (chosen[subject] !== PLACEMENT.HIDDEN && subject === defaultPicture));
 
     for (const it of items) {
         const own = chosen[it.key];
-        it.chosen  = own != null;
+        it.chosen = own != null;
+        if (it.key === subject) {
+            it.default   = subject === defaultPicture ? PLACEMENT.PICTURE : PLACEMENT.HIDDEN;
+            it.placement = on ? PLACEMENT.PICTURE : PLACEMENT.HIDDEN;
+            continue;
+        }
         // Where it sits with nothing chosen — what a choice equal to it should
         // be stored as: nothing at all.
-        it.default = it.key === defaultPicture ? PLACEMENT.PICTURE
-            : _default(it, { defaultPicture: null, headlineKey, captioned, pictureSlot });
-        if (it.key === pictureKey)                               it.placement = PLACEMENT.PICTURE;
-        else if (own === PLACEMENT.CHIP || own === PLACEMENT.HIDDEN) it.placement = own;
-        else                                                     it.placement = _default(it, { defaultPicture, headlineKey, captioned, pictureSlot });
+        it.default   = _default(it, { headlineKey, captioned, pictureSlot });
+        it.placement = own === PLACEMENT.CHIP || own === PLACEMENT.HIDDEN ? own : it.default;
     }
 
     return {
@@ -125,14 +138,25 @@ export function placements(svc, { pictureSlot = true } = {}) {
     };
 }
 
-function _default(it, { defaultPicture, headlineKey, captioned, pictureSlot }) {
-    // Pushed out from under the picture by a choice: still shown, as a chip.
-    if (it.key === defaultPicture) return PLACEMENT.CHIP;
-    if (it.kind === 'level') return PLACEMENT.HIDDEN;
+function _default(it, { headlineKey, captioned, pictureSlot }) {
     // A custom layout's art already shows the headline its type captions.
     if (!pictureSlot && captioned && it.key === headlineKey) return PLACEMENT.HIDDEN;
+    if (it.kind === 'level') return PLACEMENT.HIDDEN;
     const r = it.reading;
     if (r.calc_cid || r.band) return PLACEMENT.CHIP;
     if ((r.display_in_ui || r.member_headline) && r.value != null) return PLACEMENT.CHIP;
     return PLACEMENT.HIDDEN;
+}
+
+/**
+ * The item the picture depicts — the one the "Under the picture" switch
+ * moves — or null when the picture can show nothing.
+ *
+ * @param {object}  svc
+ * @param {object}  [opts] - as placements()
+ * @returns {?PlacedItem}
+ */
+export function pictureSubjectItem(svc, opts) {
+    const P_ = placements(svc, opts);
+    return P_.subject ? P_.items.find(i => i.key === P_.subject) ?? null : null;
 }

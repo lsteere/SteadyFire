@@ -662,9 +662,10 @@ are **references** to member cids, never copies.
 
 ### 5.6 Where a reading shows: placements (decided 2026-10-08)
 
-★★ **One system.** Every reading a service or kit could show — and the
-**worst level** across its Ranges — has a placement: **under the picture**,
-**chip**, or **hidden**. At most one item sits under the picture, or none. The
+★★ **One system.** Every reading a service or kit could show — and, on a
+level picture, the **worst level** across its Ranges — has a placement:
+**under the picture**, **chip**, or **hidden**. At most one item sits under
+the picture, or none. The
 card, the service page and the kit page all ask one resolver,
 `placements(svc)` (`client/src/utils/placements.js`); it replaced
 `tagReadings`, the headline caption check, the worst-band block and the kit's
@@ -675,24 +676,40 @@ headline (`primary_attribute_id`) keeps deciding what the type's image rules
 test, the "last changed" time and the level-slider rule, and is not movable per
 service. A kit's headline is its look-like member's.
 
-- ★★ **Only what the picture depicts may sit under it** (decided 2026-10-20):
-  the headline, or the worst level when the type's pictures
-  follow the level (`pictureSubject` in `shared/ImageStates.js`). "Under the
-  picture" is a switch for that one thing — on or off — never a list, so a
-  caption cannot disagree with its artwork. A door's picture already shows
-  Open/Closed, so its band and counter are chips.
+- ★★ **Only what the picture depicts may sit under it, and it is a switch**
+  (decided 2026-10-20; moved to Service/Kit Settings 2026-10-21): the subject
+  is under the picture or NOWHERE — never a chip, so it never says the same
+  thing twice. `UnderPictureRow` sits beside the Image row ("Under the picture
+  — Temperature"); the Attributes sheet only says where it is. The subject
+  (`pictureSubject` in `shared/ImageStates.js`) is the headline on an ordinary
+  picture; on a level picture it is the worst level once a Range is attached,
+  otherwise the device's own rating.
+- ★★ **The worst level exists only on a LEVEL PICTURE** (2026-10-21) — a type
+  whose image rules test the level (air quality). On a door it only repeated
+  the band its own "Open for" chip wears.
+- ★★ **A level picture has two sources** (2026-10-21, migration 3055). With no
+  Range attached it follows the DEVICE'S OWN RATING — the type's attribute
+  rows (`AirQuality` = Good → good …; Unknown → plain artwork); a kit reads a
+  member's. Once ANY Range is attached the Ranges own the picture and the
+  rating is offered nowhere — not under the picture, not as a chip, not as a
+  watch source (`isRatingAttr`; the D2 reasoning for a single value's rating).
+  Attached, not "in a band": a Range in no band shows the plain artwork rather
+  than the device's verdict leaking back. A partial set of Ranges takes over
+  the whole picture, deliberately — blending the device's verdict with the
+  bands is the conflict being settled.
+- ★ **Level rows are EQUAL to a level; only the last is "or worse"**
+  (2026-10-21). "At least" rows worked only in strict-first order, and the Air
+  Quality kit's stood the other way round, so it always looked Good.
 - **Defaults from the catalog; only choices are stored.** Under the picture:
-  on when the type prints its headline (`headline_caption`), or, for a level
-  picture, when a reading wears a Range; off otherwise. A chip: a calculated
-  reading, a reading wearing a Range, one the catalog shows (`display_in_ui`)
-  with a value, a kit member's headline, and a default a choice pushed out
-  from under the picture. Hidden: the rest, and the level when not under the
-  picture. `reading_placement (host_cid, item_key, placement)` (migration
+  on when the type prints its headline (`headline_caption`), always on a level
+  picture. A chip: a calculated reading, a reading wearing a Range, one the
+  catalog shows (`display_in_ui`) with a value, a kit member's headline.
+  Hidden: the rest. A stored "chip" on the subject reads as no choice.
+  `reading_placement (host_cid, item_key, placement)` (migration
   3043) holds only overrides, so a catalog change reaches every untouched
   service. `kit.headline_cid` moved into it and was dropped.
-- **The worst level reads in the system's words** (Good … Extremely poor),
-  shaded — never a band's own name, never the reading behind it. As a chip:
-  "Overall · Poor".
+- **The worst level reads as the worst band's name**, in its level's shade
+  (levels are numbers 0–5, 2026-10-17); the device's rating in its own words.
 - **Display only.** A hidden reading still wears its Range, still darkens the
   picture, still charts.
 - **Per service, house-wide; applied at once** (`reading.setPlacement`,
@@ -705,8 +722,6 @@ service. A kit's headline is its look-like member's.
 - **Custom layouts that draw their own readings** (the thermostat — the only
   one, `OWNS_PICTURE_SLOT` in `controls/index.js`) own the slot: no picture
   item, and the headline their art shows is hidden by default.
-- The device's own air-quality rating stays a chip by default — without it a
-  sensor shows nothing until Ranges are attached.
 
 - **The Readings sheet** (`parts/readingsSheet.jsx`) is the one place to
   manage it, opened from ONE row — "Readings ›" (`ReadingsRow`, with a summary
@@ -716,8 +731,8 @@ service. A kit's headline is its look-like member's.
   used to open it and nothing said they could be tapped; they are display only
   now, and a chart wearing a Range carries a plain "Range: X" label. The row
   shows to everyone; the sheet is read-only without device.manage. It lists
-  every reading — "Under the picture" (a switch naming the picture's subject),
-  shown/hidden per row, "Range: X ›", and calculated readings
+  every reading — where the picture's subject is (switched on the card),
+  shown/hidden per other row, "Range: X ›", and calculated readings
   (rename, ⓘ, slide to delete, "＋ Calculated reading…", combine into a kit,
   via `useCalcWalk`). It steps aside while a sheet of its own is open. The
   calculated-readings card and the kit's Headline row are gone.

@@ -47,10 +47,10 @@ import { AutoField }                from '../parts/autoNameFields.jsx';
 import DisabledBanner               from '../parts/disabledBanner.jsx';
 import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import RepairSection            from '../parts/repairSection.jsx';
-import ReadingsSheet, { ReadingsRow } from '../parts/readingsSheet.jsx';
+import ReadingsSheet, { ReadingsRow, UnderPictureRow } from '../parts/readingsSheet.jsx';
 import { withRanges }           from '../parts/rangePicker.jsx';
 import { controlFor, hasPictureSlot } from '../controls/index.js';
-import { placements }                from '../utils/placements.js';
+import { placements, pictureSubjectItem } from '../utils/placements.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
 import ActiveTimerCard, { buildReminders, formatCountdown } from '../parts/activeTimerCard.jsx';
@@ -1524,25 +1524,6 @@ export default function ServiceDetailPage({
                     </div>
                 </BottomSheet>
 
-                {/* Behaviors. Real devices use the per-service launcher: the
-                    device is a container, the service is the atomic subject, so
-                    each service taps through to its own two lenses (decision
-                    #10/#11). Groups keep the original single Watches section —
-                    their sources are group-shaped, not per-endpoint. A memberless
-                    group has no anchor endpoint, so skip it then. */}
-                {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_INVOKERS) && (
-                    <BehaviorsSection
-                        device={device}
-                        send={send}
-                        active={active}
-                        watches={watches}
-                        routines={routines}
-                        groups={groups}
-                        modes={modes}
-                        ep_filter={serviceScoped ? activeEp : null}
-                        onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
-                    />
-                )}
                 {/* Service Settings — what we verify after commanding this service,
                     what it looks like, and its readings. Verification and the
                     image are DEVICE_UPDATE's; the Readings row shows to everyone
@@ -1566,6 +1547,9 @@ export default function ServiceDetailPage({
                     const showImage   = canEdit && canPickServiceImage;
                     const hasReadings = !!liveService
                         && placements(liveService, { pictureSlot: hasPictureSlot(liveService) }).items.length > 0;
+                    // Implies hasReadings: the subject is one of the items.
+                    const showUnderPicture = !!liveService && canRun(user, COMMANDS.READING_SET_PLACEMENT)
+                        && !!pictureSubjectItem(liveService, { pictureSlot: hasPictureSlot(liveService) });
                     if (verifiableSvcs.length === 0 && !showImage && !hasReadings) return null;
                     return (
                         <>
@@ -1579,6 +1563,7 @@ export default function ServiceDetailPage({
                                     <HelpBody lead={t('help.settings.lead')}>
                                         <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
                                         <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
+                                        <HelpItem term={t('readings.show_under_image')} desc={t('help.settings.under_image')} />
                                         <HelpItem term={t('readings.title')}            desc={t('help.settings.readings')} />
                                     </HelpBody>
                                 </HelpButton>
@@ -1630,11 +1615,22 @@ export default function ServiceDetailPage({
                                 </>
                             )}
 
+                            {/* Under the picture — what the picture depicts, shown
+                                there or nowhere. Beside the Image row: both are
+                                about the picture. */}
+                            {showUnderPicture && (
+                                <>
+                                {(verifiableSvcs.length > 0 || showImage) && <div className="drawer-divider" />}
+                                <UnderPictureRow svc={liveService} pictureSlot={hasPictureSlot(liveService)}
+                                                 send={send} showToast={showToast} />
+                                </>
+                            )}
+
                             {/* Readings — where each shows, its Range, calculated
                                 readings: the Readings sheet. */}
                             {hasReadings && (
                                 <>
-                                {(verifiableSvcs.length > 0 || showImage) && <div className="drawer-divider" />}
+                                {(verifiableSvcs.length > 0 || showImage || showUnderPicture) && <div className="drawer-divider" />}
                                 <ReadingsRow svc={liveService} pictureSlot={hasPictureSlot(liveService)}
                                              onOpen={() => setReadingsOpen(true)} />
                                 </>
@@ -1657,6 +1653,27 @@ export default function ServiceDetailPage({
                         </>
                     );
                 })()}
+
+                {/* Behaviors — below Service Settings, the order a group's and a
+                    kit's page use. Real devices use the per-service launcher: the
+                    device is a container, the service is the atomic subject, so
+                    each service taps through to its own two lenses (decision
+                    #10/#11). Groups keep the original single Watches section —
+                    their sources are group-shaped, not per-endpoint. A memberless
+                    group has no anchor endpoint, so skip it then. */}
+                {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_INVOKERS) && (
+                    <BehaviorsSection
+                        device={device}
+                        send={send}
+                        active={active}
+                        watches={watches}
+                        routines={routines}
+                        groups={groups}
+                        modes={modes}
+                        ep_filter={serviceScoped ? activeEp : null}
+                        onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
+                    />
+                )}
 
                 {/* The Readings sheet: where each reading shows, its Range,
                     and calculated readings — dew point and the like, computed

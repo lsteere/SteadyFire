@@ -658,6 +658,7 @@ export default function ContainerDetailPage({
                                 setKitEdit(prev => ({ ...prev, ...patch }));
                             }}
                             onOpenReadings={() => setReadingsOpen(true)}
+                            send={send} showToast={showToast}
                         />
                     )}
 

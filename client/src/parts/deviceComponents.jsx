@@ -14,7 +14,7 @@ import { pickImageState } from '../../../shared/ImageStates.js';
 import { readingValueText } from '../utils/display.js';
 import { useMinuteTick } from '../hooks/useMinuteTick.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
-import { readingCid, readingLabel, serviceWorstBand } from '../utils/attributes.js';
+import { readingCid, readingLabel, serviceWorstBand, wearsRange } from '../utils/attributes.js';
 import { placements } from '../utils/placements.js';
 import { sourceGroupCid } from '../utils/behavior.js';
 import { useUser } from '../context/UserContext.js';
@@ -114,7 +114,8 @@ export const CARD_ICON_HEIGHT = 45;
 export function useServiceImage(svc, online) {
     const [, bumpMissing] = useState(0);   // re-render when an image URL is marked missing
 
-    const state    = pickImageState(svc?.image_states, svc?.primary_attrs, online, serviceWorstBand(svc)?.level ?? null);
+    const state    = pickImageState(svc?.image_states, svc?.primary_attrs, online,
+                                    serviceWorstBand(svc)?.level ?? null, wearsRange(svc));
     const suffixes = state === 'hot' || state === 'cold' ? [state] : [state, 'hot'];
 
     // Resolve EXACT image URLs per variant and key the missing-image cache by
@@ -315,9 +316,8 @@ export function PictureChip({ svc, online = true }) {
 // band word on the tag (design/Ranges_Design.md §1.4): the shade says it.
 // A descriptor that is not a measurement ("AC") is its value alone — its name
 // would add nothing. Which chips a service shows is its placements' question
-// (utils/placements.js); `items` is that answer's chips. The worst level is a
-// chip too when placed as one ("Overall · Left Open") — the worst band's name.
-// A reading with no Range, or in no band right now, is the neutral chip. One
+// (utils/placements.js); `items` is that answer's chips — never the worst
+// level, which sits under the picture or nowhere. A reading with no Range, or in no band right now, is the neutral chip. One
 // that cannot be read says so rather than dropping out, so the card does not
 // change shape when a sensor goes dark.
 //
@@ -329,16 +329,8 @@ export function ReadingTags({ items }) {
     useMinuteTick(!!items?.some(it => it.reading?.band?.since));
     if (!items?.length) return null;
     return (
-        <div className="row wrap gap-xs mt-xs">
+        <div className="reading-tags">
             {items.map(it => {
-                if (it.kind === 'level') {
-                    if (it.level == null) return null;
-                    return (
-                        <span key={it.key} className="reading-tag font-sm" data-level={it.level}>
-                            {t('range.overall')} · {it.band_name}
-                        </span>
-                    );
-                }
                 const r = it.reading;
                 // "Open for" says nothing while the door is closed.
                 if (r.duration_state != null && !r.band?.since) return null;
@@ -354,7 +346,8 @@ export function ReadingTags({ items }) {
                         {/* On a kit, a reading two members share is named by
                             its member (`member_name`) — two temperatures are told
                             apart by which service each is. */}
-                        {named && `${r.member_name ?? readingLabel(r, t)} `}{value || t('calc.no_reading')}
+                        {named && <span className="reading-tag-name">{r.member_name ?? readingLabel(r, t)}</span>}
+                        <span>{value || t('calc.no_reading')}</span>
                     </span>
                 );
             })}

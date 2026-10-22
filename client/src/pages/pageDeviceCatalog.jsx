@@ -29,7 +29,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { COMPARISONS, isRangeOperator } from '../../../shared/Severity.js';
-import { isDefaultImageRow, isLevelImageRow, IMAGE_SUBJECT, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../shared/ImageStates.js';
+import { isDefaultImageRow, isLevelImageRow, IMAGE_SUBJECT, LEVEL_OPERATORS, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../shared/ImageStates.js';
 import { LEVELS } from '../../../shared/Ranges.js';
 import { SaveIcon, AddIcon, DeleteIcon, DragIcon, serviceImageVariants } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -195,11 +195,12 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, shee
         { value: WORST, label: t('devicecatalog.image_state_worst_level') },
         ...attrOpts.map(o => ({ value: _attrKey(o.cluster_id, o.attribute_id), label: optLabel(o) })),
     ];
-    const levelOpts = LEVELS.map(l => ({ value: String(l), label: String(l) }));
+    const levelOpts   = LEVELS.map(l => ({ value: String(l), label: String(l) }));
+    const levelOpOpts = opOpts.filter(o => LEVEL_OPERATORS.includes(o.value));
     const setSubject = (i, v) => {
         if (v === WORST) {
             patchCond(i, { subject: IMAGE_SUBJECT.LEVEL, cluster_id: null, attribute_id: null,
-                           comparison_operator: 'gte', internal_value: '1', threshold_value: null });
+                           comparison_operator: 'eq', internal_value: '1', threshold_value: null });
             return;
         }
         const [cluster_id, attribute_id] = String(v).split('.').map(Number);
@@ -270,7 +271,7 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, shee
                             )}
                             <span className="font-sm name">
                                 {level
-                                    ? `${r.image_state} — ${t('devicecatalog.image_state_worst_level')} ≥ ${r.internal_value}`
+                                    ? `${r.image_state} — ${t('devicecatalog.image_state_worst_level')} ${op ? t(op.i18n) : ''} ${r.internal_value}`
                                     : `${r.image_state} — ${attrName(r)} ${op ? t(op.i18n) : ''} `
                                         + `${r.internal_value ?? ''}${range ? `–${r.threshold_value ?? ''}` : ''}`}
                             </span>
@@ -281,14 +282,14 @@ function ImageStateList({ typeKey, rows, onChange, image, attrOpts, values, shee
                             v => patchCond(i, { image_state: v }))}
                         {sheetField(t('devicecatalog.image_state_attribute'), subjectOpts,
                             level ? WORST : _attrKey(r.cluster_id, r.attribute_id), v => setSubject(i, v))}
-                        {/* A worst-level row is always "at least": the level
-                            and everything worse. */}
+                        {/* A worst-level row is equal to a level, or — on the
+                            last one — that level or worse. */}
+                        {sheetField(t('devicecatalog.image_state_comparison'), level ? levelOpOpts : opOpts,
+                            r.comparison_operator, v => patchCond(i, { comparison_operator: v }))}
                         {level
-                            ? sheetField(t('devicecatalog.image_state_at_least'), levelOpts, String(r.internal_value),
+                            ? sheetField(t('devicecatalog.image_state_level'), levelOpts, String(r.internal_value),
                                 v => patchCond(i, { internal_value: v }))
-                            : sheetField(t('devicecatalog.image_state_comparison'), opOpts, r.comparison_operator,
-                                v => patchCond(i, { comparison_operator: v }))}
-                        {level ? null : choices && !range
+                            : choices && !range
                             ? sheetField(t('devicecatalog.image_state_value'),
                                 choices.map(v => ({ value: v, label: v })), r.internal_value,
                                 v => patchCond(i, { internal_value: v }))

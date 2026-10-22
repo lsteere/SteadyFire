@@ -345,7 +345,21 @@ export function readingCid(reading) {
  * picture follow (design/Ranges_Design.md §1.5).
  */
 export function serviceWorstBand(svc) {
-    return worstBand([...(svc?.primary_attrs || []), ...(svc?.calc_readings || []), ...durationReadings(svc)]);
+    return worstBand(serviceReadings(svc));
+}
+
+/**
+ * Is a Range attached to any of a service's readings? `band` is there whenever
+ * one is — on a door's "Open for" even while it is Closed and in no band. What
+ * hands a level picture from the device's own rating to the Ranges
+ * (shared/ImageStates.js pictureSubject).
+ */
+export function wearsRange(svc) {
+    return serviceReadings(svc).some(r => r?.band);
+}
+
+function serviceReadings(svc) {
+    return [...(svc?.primary_attrs || []), ...(svc?.calc_readings || []), ...durationReadings(svc)];
 }
 
 /**

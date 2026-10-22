@@ -7,6 +7,8 @@ import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, 
          WATCH_ROUTINE_COUNTS_SQL,
 } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
+import { isLevelPicture, isRatingAttr } from '../../../../shared/ImageStates.js';
+import { KIT_PROTOCOL } from '../../../../shared/KitTypes.js';
 import { parseId, buildId, ENTITY, subjectsOf, splitAttrSuffix, durationCid } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { deriveWatchDangling } from '../../storage/CidReferences.js';
@@ -476,6 +478,19 @@ export function watchHandlers(app) {
         });
     }
 
+    // ★ On a LEVEL picture (air quality), the device's OWN overall rating — what
+    // the picture follows until a Range is attached (shared/ImageStates.js
+    // isRatingAttr) — is not offered once any of the subject's readings wears
+    // one: the Ranges grade it now, the same reasoning as above for a single
+    // value's rating. `rows` are the subject's type's image rules — the
+    // service's, or a kit's for all its members. `keep_cid` is always offered.
+    function withoutSupersededOverall(attrs, rows, keep_cid) {
+        if (!isLevelPicture(rows)) return attrs;
+        if (!attrs.some(a => app.Range?.wornRanges(a.attribute_cid)?.length)) return attrs;
+        return attrs.filter(a => a.attribute_cid === keep_cid || a.attribute_id == null
+            || !isRatingAttr(rows, { cluster_id: parseId(a.attribute_cid).cluster_id, attribute_id: a.attribute_id }));
+    }
+
     // A reading's durations ("Open for", "Closed for") as watchable rows: a
     // number of seconds, watched — like every number — by its Range's bands
     // (design/Time_In_State_Design.md). `states` are the ones to offer.
@@ -537,12 +552,14 @@ export function watchHandlers(app) {
         for (const attribute_cid of new Set(attrs.filter(a => !a.calc_cid).map(a => a.attribute_cid))) {
             attrs.push(...durationAttrs(attribute_cid, app.DeviceService.timedStates(attribute_cid)));
         }
+        const rated = withoutSupersededOverall(attrs,
+            app.Dictionaries.imageStatesOf(protocol, Ep.endpoint_type_id), keep_cid);
 
         // Events ride the same round trip as the attributes: they are the
         // other half of one question — "what about this service can be
         // watched" — and a second command would mean a second load path in
         // the editor for the same picker.
-        return { attrs, events: _buildWatchEvents(app, endpoint_cid, protocol, epClusters) };
+        return { attrs: rated, events: _buildWatchEvents(app, endpoint_cid, protocol, epClusters) };
     }
 
     // What a KIT can be watched for: every member's, then the kit's own
@@ -553,8 +570,9 @@ export function watchHandlers(app) {
     // way the kit's card names it (managers/Device.js), so the two can be told
     // apart.
     async function kitWatchables(kit_cid, keep_cid) {
+        const Kit_  = app.Kit.getKit(kit_cid);
         const parts = [];
-        for (const member_cid of app.Kit.getKit(kit_cid).members ?? []) {
+        for (const member_cid of Kit_.members ?? []) {
             parts.push({ member_cid, ...(await serviceWatchables(member_cid, keep_cid)) });
         }
         // What a row IS within its member: its cid below the member's, or a
@@ -578,7 +596,11 @@ export function watchHandlers(app) {
             events.push(...E_.map(name));
         }
         attrs.push(...calcAttrs(kit_cid));
-        return { attrs, events };
+        return {
+            attrs: withoutSupersededOverall(attrs,
+                app.Dictionaries.imageStatesOf(KIT_PROTOCOL, Kit_.endpoint_type_id), keep_cid),
+            events,
+        };
     }
 
     // Named, because `duplicate` below is create fed by get — the two handlers

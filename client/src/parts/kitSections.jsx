@@ -28,12 +28,12 @@
 // ============================================================================
 
 import { useState } from 'react';
-import { formatPascalCase } from '../../../shared/Shared.js';
+import { formatPascalCase, COMMANDS, canRun } from '../../../shared/Shared.js';
 import { kitProblem, roleOf } from '../../../shared/KitTypes.js';
 import { useT } from '../context/I18nContext.jsx';
 import { pickPrimaryAttr } from '../utils/attributes.js';
 import { kitRoleLabel } from '../utils/kitTypes.js';
-import { placements } from '../utils/placements.js';
+import { placements, pictureSubjectItem } from '../utils/placements.js';
 import { locationPathFull, serviceLabel } from '../utils/labels.js';
 import { stripAutoName } from '../../../shared/Utils.js';
 import { ForwardIcon, AddIcon } from '../utils/Icons.jsx';
@@ -48,7 +48,7 @@ import { serviceTimestampLabel } from '../utils/display.js';
 import heroStyles from '../pages/pageDeviceDetail.module.css';
 import BottomSheet from './bottomSheet.jsx';
 import CollapseCard from './collapseCard.jsx';
-import { ReadingsRow } from './readingsSheet.jsx';
+import { ReadingsRow, UnderPictureRow } from './readingsSheet.jsx';
 import ToggleButton from './toggleButton.jsx';
 
 
@@ -104,13 +104,17 @@ export function KitSummary({ kit, send }) {
  * @param {Function} onAddMember    - (role) → opens the picker for that role
  * @param {Function} onRemoveMember - (endpoint_cid) → buffered, like the rest
  * @param {Function} [onOpenMember] - (svc) → that service's page
- * @param {Function} onOpenReadings - opens the Readings sheet. It applies at
- *                   once, like everywhere else, so it is not part of the
- *                   buffered edit the rest of this card is.
+ * @param {Function} onOpenReadings - opens the Readings sheet. It and the
+ *                   "Under the picture" switch apply at once, like everywhere
+ *                   else, so they are not part of the buffered edit the rest
+ *                   of this card is.
+ * @param {Function} send
+ * @param {Function} [showToast]
  */
 export function KitSettingsCard({ kit, members, resolve, value, onChange, types = [], isNew = false, locations = [],
-                                 onAddMember, onRemoveMember, onOpenMember, onOpenReadings }) {
-    const { t } = useT();
+                                 onAddMember, onRemoveMember, onOpenMember, onOpenReadings, send, showToast }) {
+    const { t }    = useT();
+    const { user } = useUser();
     const [sheet, setSheet] = useState(null);   // 'type'
 
     const Type_    = types.find(T_ => T_.endpoint_type_id === value.endpoint_type_id) ?? null;
@@ -181,6 +185,14 @@ export function KitSettingsCard({ kit, members, resolve, value, onChange, types 
                 <div className="drawer-item"><span className="font-sm status-error">
                     {t(problem.key, { role: problem.role ? t(`kit.role_${problem.role}`) : '' })}
                 </span></div>
+            )}
+            {kit?.services?.[0] && canRun(user, COMMANDS.READING_SET_PLACEMENT)
+                && pictureSubjectItem(kit.services[0], { pictureSlot: hasPictureSlot(kit.services[0]) }) && (
+                <>
+                <div className="drawer-divider" />
+                <UnderPictureRow svc={kit.services[0]} pictureSlot={hasPictureSlot(kit.services[0])}
+                                 send={send} showToast={showToast} />
+                </>
             )}
             {kit?.services?.[0] && (
                 <>

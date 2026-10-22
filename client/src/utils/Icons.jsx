@@ -141,6 +141,8 @@ const _SYSTEM_SVGS = import.meta.glob('../../images/icons/system/*.svg', { eager
 const _FILE_MAP = {
     // A Range: bands over a reading, read off like a dial.
     Gauge:               'gauge',
+    // A calculated attribute: worked out from others (dew point).
+    Calculator:          'calculator',
     // Action / UI glyphs
     EllipsisVertical:    'ellipsis-vertical',
     Logs:                'logs',
@@ -349,6 +351,7 @@ export const DeveloperIcon        = (props) => <Glyph d={_d('HardHat')} {...prop
 // a thing the user can edit on a card that only reports.
 export const SensorHistoryIcon    = (props) => <Glyph d={_d('ChartSpline')} {...props} />;
 export const RangeIcon            = (props) => <Glyph d={_d('Gauge')} {...props} />;
+export const CalcIcon             = (props) => <Glyph d={_d('Calculator')} {...props} />;
 export const InfoIcon             = (props) => <Glyph d={_d('Info')} {...props} />;
 export const ServerConfigIcon     = (props) => <Glyph d={_d('ServerCog')} {...props} />;
 export const SystemMonitorIcon    = (props) => <Glyph d={_d('Activity')} {...props} />;

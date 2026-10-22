@@ -25,6 +25,9 @@
 // Props (single-select mode — default):
 //   open            — whether the sheet is visible
 //   title           — optional header label
+//   help            — optional ⓘ (a HelpButton) explaining the sheet, right
+//                     after the title — it annotates the title, as on a
+//                     CollapseCard. Its own sheet slides up over this one.
 //   options         — array of option entries (see above)
 //   value           — currently selected value (highlights active item)
 //   onSelect(value) — called when an option is tapped; sheet closes automatically
@@ -106,7 +109,7 @@ export function locationOptions(locations, t, { addNew = false } = {}) {
     return opts;
 }
 
-export default function BottomSheet({ open, title, options = [], value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, requireDone = false, scrollToActive = false, children }) {
+export default function BottomSheet({ open, title, help, options = [], value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, requireDone = false, scrollToActive = false, children }) {
     const { t } = useT();
     // Resolve an option's display label: labelKey (+ labelVars) wins over a
     // literal label so module-level helpers can defer translation to here.
@@ -239,7 +242,7 @@ export default function BottomSheet({ open, title, options = [], value, values, 
                 onClick={e => e.stopPropagation()}
             >
                 <div className="bottom-sheet-title bottom-sheet-title--multi">
-                    <span>{title}</span>
+                    {help ? <span className="row gap-xs">{title}{help}</span> : <span>{title}</span>}
                     <span className="bottom-sheet-header-actions">
                         {(multiSelect || requireDone) && <button className="bottom-sheet-done" onClick={onClose}>{t('common.done')}</button>}
                         {showCancel && (

@@ -462,18 +462,23 @@ export const CID_REFERENCES = Object.freeze([
     // as no reading, exactly as it does while that input is offline — Calc
     // reads its inputs from the live index, and a removed service is in no
     // index. The user re-creates it or deletes it; the Broken inventory names it.
-    // ★ READS the service, so it is a 'watches' edge on that service's page.
+    // ★ NOT a behavior (user decision, 2026-10-21): a calculated attribute
+    //   works a value out and makes nothing happen, so it is listed where it is
+    //   managed — Service/Kit Settings › Attributes — and a member names its kit
+    //   ("Part of …"). A watch ON it is still a behavior and still listed.
     { table: 'calc_input', column: 'source_cid', keys: ['calc_cid', 'role'],
       policy: 'keep',     accepts: ['endpoint'],
       on_remap: 'block',
-      used_by: { lens: 'watches', kind: 'calc_input', owner: 'calc_cid' },
+      used_by: { shown_by: 'Service/Kit Settings › Attributes sheet' },
       note: 'calculated reading whose input service is gone — it reads as no reading' },
 
     // ---- Ranges -----------------------------------------------------------
     // Which reading wears which Range. The reading going away (a service
     // removed, a calculated reading deleted) takes the attachment with it.
-    // ★ A 'watches' edge: a Range READS the reading, so the service's page
-    //   lists it beside the interlocks and the calculated readings.
+    // ★ NOT a behavior (user decision, 2026-10-21): a Range says what a value
+    //   IS and never makes anything happen, so it is listed where it is chosen —
+    //   the Attributes sheet's "Range: X" lines, a group's included. A watch on
+    //   its bands is the behavior, and is listed as one.
     // A Range on a freshly paired stranger is a setting: cleared, and named.
     // Keyed by both columns (migration 3045). A state's duration is a reading
     // of its own, "<attribute_cid>~Open" (migration 3050); baseCid sees the
@@ -483,7 +488,7 @@ export const CID_REFERENCES = Object.freeze([
     { table: 'range_attach', column: 'value_cid', keys: ['value_cid', 'range_cid'],
       policy: 'delete',   accepts: ['endpoint', 'calc', 'group'],
       on_remap: 'clear',
-      used_by: { lens: 'watches', kind: 'range', owner: 'range_cid' },
+      used_by: { shown_by: 'Service/Kit Settings › Attributes sheet' },
       note: 'Range on a reading that is gone' },
 
     { table: 'range_attach', column: 'range_cid', keys: ['value_cid', 'range_cid'],

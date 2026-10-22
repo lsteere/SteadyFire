@@ -10,9 +10,9 @@
 //
 //   · per reading — its value as its chip shows it, shown or hidden, and
 //     "Range: X ›" for one that can wear a Range. The one thing the picture
-//     depicts (its headline, or the worst level on a level picture) has a
-//     third choice on its own row: Under the picture — there is no separate
-//     setting for it (2026-10-20: it said the same thing twice),
+//     depicts says where it is and has no switch here: it is under the
+//     picture or nowhere, switched by UnderPictureRow on the settings card
+//     beside the Image row (2026-10-21) — one control for one choice,
 //   · per calculated reading — rename (tap its name), ⓘ, slide left to delete,
 //   · "＋ Calculated reading…", and "combine into a kit" when only that can
 //     make one.
@@ -21,10 +21,10 @@
 // choice equal to the default is stored as no choice at all, so a catalog
 // change still reaches it.
 //
-// ★ ONE SHEET AT A TIME. The Range picker, the subject's placement and the
-// calculated-reading walk are sheets of their own; this one steps aside while
-// one is open and comes back when it closes (bottomSheet.jsx chains badly when
-// two are stacked — reference_bottomsheet_chaining).
+// ★ ONE SHEET AT A TIME. The Range picker and the calculated-reading walk are
+// sheets of their own; this one steps aside while one is open and comes back
+// when it closes (bottomSheet.jsx chains badly when two are stacked —
+// reference_bottomsheet_chaining).
 //
 // ★ SETTINGS LIVE IN SETTINGS (user decision, 2026-10-16). The picture, the
 // chips and the charts' Range lines used to open this sheet, and nothing on the
@@ -35,6 +35,7 @@
 // A component, opened by page state: the page's hooks run before it knows its
 // live service, so the sheet takes the service as a prop instead.
 //
+//   <UnderPictureRow svc={…} send={send} showToast={showToast} />
 //   <ReadingsRow svc={…} onOpen={() => setReadingsOpen(true)} />
 //   <ReadingsSheet open={readingsOpen} onClose={() => setReadingsOpen(false)} svc={…} … />
 // ============================================================================
@@ -44,11 +45,11 @@ import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { PLACEMENT } from '../../../shared/Placements.js';
 import BottomSheet from './bottomSheet.jsx';
 import SwipeRow    from './swipeRow.jsx';
-import HelpButton, { HelpBody } from './helpBody.jsx';
+import HelpButton, { HelpBody, HelpItem } from './helpBody.jsx';
 import { useRangePicker } from './rangePicker.jsx';
 import { useCalcWalk }    from './calcWalk.jsx';
-import { AddIcon, ForwardIcon } from '../utils/Icons.jsx';
-import { placements } from '../utils/placements.js';
+import { AddIcon, ForwardIcon, CalcIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { placements, pictureSubjectItem } from '../utils/placements.js';
 import { readingLabel, canWearRange, durationReading } from '../utils/attributes.js';
 import { useMinuteTick } from '../hooks/useMinuteTick.js';
 import { readingValueText } from '../utils/display.js';
@@ -57,9 +58,64 @@ import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
 
 /**
- * The row a settings card opens the sheet from, saying what is there now:
- * "Readings  3 shown · 2 with ranges ›". Nothing when the service has no
- * reading to show.
+ * Store where an item goes, at once — there is nothing to Save. A choice equal
+ * to the default is stored as none, so a catalog change still reaches it.
+ */
+function usePlaceAt(svc, send, showToast) {
+    const { t } = useT();
+    return async (it, want) => {
+        try {
+            await send(COMMANDS.READING_SET_PLACEMENT, {
+                host_cid: svc.endpoint_cid, item_key: it.key,
+                placement: want === it.default ? null : want,
+            });
+        } catch (e) {
+            showToast?.(e?.message || t('common.save_failed'));
+        }
+    };
+}
+
+/**
+ * "Show headline attribute under image": the one switch for what the image
+ * depicts (utils/placements.js `subject`), on its settings card beside the
+ * Image row. On puts it under the image; off shows it nowhere. One label for
+ * every subject (user decision, 2026-10-21) — even the worst level an
+ * air-quality image follows once a Range is attached. Nothing when
+ * the picture can show nothing — a custom layout, or a level picture with
+ * neither a Range nor a rating of the device's own — or for someone who may
+ * not choose.
+ *
+ * @param {object}   props
+ * @param {?object}  props.svc          - the LIVE service (a kit's one service)
+ * @param {boolean}  [props.pictureSlot]
+ * @param {Function} props.send
+ * @param {Function} [props.showToast]
+ */
+export function UnderPictureRow({ svc, pictureSlot = true, send, showToast }) {
+    const { t }    = useT();
+    const { user } = useUser();
+    const placeAt  = usePlaceAt(svc, send, showToast);
+    const it       = svc ? pictureSubjectItem(svc, { pictureSlot }) : null;
+    if (!it || !canRun(user, COMMANDS.READING_SET_PLACEMENT)) return null;
+    return (
+        <label className="drawer-item drawer-item--spread">
+            <span className="dim">{t('readings.show_under_image')}</span>
+            <span className="toggle-switch">
+                <input type="checkbox" checked={it.placement === PLACEMENT.PICTURE}
+                       onChange={e => placeAt(it, e.target.checked ? PLACEMENT.PICTURE : PLACEMENT.HIDDEN)} />
+                <span className="toggle-slider" />
+            </span>
+        </label>
+    );
+}
+
+/**
+ * The row a settings card opens the sheet from, saying what is there now on a
+ * line of its own under the name, so it wraps on a phone: "9 available ·
+ * 3 shown · 2 calculated · 4 with ranges". Calculated and ranged are left out
+ * at zero — on a door sensor they would only be noise. The worst level is not
+ * an attribute and is not counted (its switch is UnderPictureRow). Nothing
+ * when the service has no reading to show.
  *
  * @param {object}   props
  * @param {?object}  props.svc          - the LIVE service (a kit's one service)
@@ -70,18 +126,23 @@ export function ReadingsRow({ svc, pictureSlot = true, onOpen }) {
     const { t } = useT();
     const items = svc ? placements(svc, { pictureSlot }).items : [];
     if (items.length === 0) return null;
-    const shown  = items.filter(it => it.placement !== PLACEMENT.HIDDEN).length;
-    const ranged = items.filter(it => it.reading?.band).length;
+    const attrs  = items.filter(it => it.kind === 'reading');
+    const shown  = attrs.filter(it => it.placement !== PLACEMENT.HIDDEN).length;
+    const calc   = attrs.filter(it => it.reading.calc_cid).length;
+    const ranged = attrs.filter(it => it.reading.band).length;
+    const parts  = [
+        t('readings.summary_available', { count: attrs.length }),
+        t('readings.summary_shown',     { count: shown }),
+        ...(calc   > 0 ? [t('readings.summary_calc',   { count: calc })]   : []),
+        ...(ranged > 0 ? [t('readings.summary_ranges', { count: ranged })] : []),
+    ];
     return (
         <div className="drawer-item drawer-item--spread pointer" onClick={onOpen}>
-            <span className="dim">{t('readings.title')}</span>
-            <span className="row">
-                <span className="font-md text-right">
-                    {t('readings.summary_shown', { count: shown })}
-                    {ranged > 0 && ` · ${t('readings.summary_ranges', { count: ranged })}`}
-                </span>
-                <ForwardIcon />
+            <span className="col">
+                <span className="dim">{t('readings.title')}</span>
+                <span className="font-sm dim">{parts.join(' · ')}</span>
             </span>
+            <ForwardIcon />
         </div>
     );
 }
@@ -106,12 +167,13 @@ export function RangeLines({ reading, pick, onPick }) {
             ? `${held.range_name} (${t('range.from_group', { name: fromCid(held.group_cid).label })})`
             : held.range_name
         : t('range.none_chosen');
-    const text = t('range.chart_line', { name });
+    // "Range:" dim, the Range's name in full — the name is what tells two
+    // buttons apart.
     return pick
         ? <button className="btn btn-secondary font-sm" onClick={() => { onPick?.(); pick(reading); }}>
-              {text} ›
+              <span className="dim">{t('range.label')}</span> {name} ›
           </button>
-        : <span className="font-sm dim">{text}</span>;
+        : <span className="font-sm dim">{t('range.label')} {name}</span>;
 }
 
 /**
@@ -164,7 +226,7 @@ export function GroupRanges({ group, ranges, send, showToast, onOpenRangeEdit })
 export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, ranges, send, showToast, onOpenRangeEdit, onOpenGroup, calc = null }) {
     const { t }              = useT();
     const { user, settings } = useUser();
-    const [sub,    setSub]   = useState(null);   // 'range' | 'place' — a sheet of its own is open
+    const [sub,    setSub]   = useState(null);   // 'range' — a sheet of its own is open
     const isOpen  = !!open;
 
     // Every open starts at the list, not inside a sheet left open last time.
@@ -183,32 +245,14 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
     });
 
     const P_ = svc ? placements(svc, { pictureSlot }) : { items: [], picture: null, subject: null, defaultPicture: null };
-    const host_cid = svc?.endpoint_cid ?? null;
     useMinuteTick(isOpen && P_.items.some(it => it.reading?.band?.since));
 
-    async function place(item_key, placement) {
-        try {
-            await send(COMMANDS.READING_SET_PLACEMENT, { host_cid, item_key, placement });
-        } catch (e) {
-            showToast?.(e?.message || t('common.save_failed'));
-        }
-    }
-    // Where it goes; a choice equal to the default is stored as none.
-    const placeAt  = (it, want) => place(it.key, want === it.default ? null : want);
+    const placeAt  = usePlaceAt(svc, send, showToast);
     const setShown = (it, shown) => placeAt(it, shown ? PLACEMENT.CHIP : PLACEMENT.HIDDEN);
 
     const nameOf = it => it.kind === 'level'
         ? t('readings.level')
         : (it.reading.member_name ?? readingLabel(it.reading, t));
-    const byKey  = key => P_.items.find(i => i.key === key) ?? null;
-
-    // ---- The picture's subject ----------------------------------------------
-    // The one item that may sit under the picture (placements.js) chooses
-    // among three on its own row; every other one is shown or hidden.
-    const subjectItem = P_.subject ? byKey(P_.subject) : null;
-    const placeWords  = { [PLACEMENT.PICTURE]: t('readings.under_picture'),
-                          [PLACEMENT.CHIP]:    t('readings.shown'),
-                          [PLACEMENT.HIDDEN]:  t('readings.hidden') };
 
     // ---- The list ---------------------------------------------------------
     const valueChip = it => {
@@ -236,20 +280,20 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                       onDelete={isCalc ? () => Calc_.remove(r.calc_cid) : undefined}
                       className="drawer-item drawer-item--stack">
                 <div className="row w-full">
-                    <span className={`font-md grow${isCalc && Calc_.canRename ? ' pointer' : ''}`}
+                    {/* A calculated attribute wears the calculator, so it
+                        reads as worked out, not reported. */}
+                    <span className={`row gap-xs font-md grow${isCalc && Calc_.canRename ? ' pointer' : ''}`}
                           onClick={isCalc && Calc_.canRename ? () => Calc_.startRename(r) : undefined}>
+                        {isCalc && <CalcIcon size={ICON_SIZE_SM} />}
                         {nameOf(it)}
                     </span>
                     {valueChip(it)}
+                    {/* The picture's subject is switched on the settings card
+                        (UnderPictureRow); here it only says where it is. */}
                     {it.key === P_.subject
-                        ? canPlace
-                            ? (
-                                <button className="sheet-trigger gap-xs font-sm shrink-0" onClick={() => setSub('place')}>
-                                    <span>{placeWords[it.placement]}</span>
-                                    <span className="sheet-trigger-arrow">▾</span>
-                                </button>
-                            )
-                            : <span className="font-sm dim shrink-0">{placeWords[it.placement]}</span>
+                        ? <span className="font-sm dim shrink-0">
+                              {it.placement === PLACEMENT.PICTURE ? t('readings.under_image') : t('readings.hidden')}
+                          </span>
                         : canPlace
                             ? (
                                 <label className="toggle-switch" title={shown ? t('readings.shown') : t('readings.hidden')}>
@@ -286,6 +330,21 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
     return (
         <>
             <BottomSheet open={isOpen && !sub && !Calc_.active} title={t('readings.title')}
+                         help={(
+                             // Terms quote the sheet's own labels, so the help
+                             // cannot name a control the sheet no longer has.
+                             <HelpButton title={t('readings.title')}>
+                                 <HelpBody lead={t('help.readings.lead')}>
+                                     <HelpItem term={t('help.readings.value_term')} desc={t('help.readings.value')} />
+                                     <HelpItem term={`${t('readings.shown')} / ${t('readings.hidden')}`} desc={t('help.readings.shown')} />
+                                     <HelpItem term={t('readings.under_image')} desc={t('help.readings.under_image')} />
+                                     <HelpItem term={`${t('range.label')} …`} desc={t('help.readings.range')} />
+                                     <HelpItem term={<span className="row gap-xs"><CalcIcon size={ICON_SIZE_SM} />{t('help.readings.calc_term')}</span>}
+                                               desc={t('help.readings.calc')} />
+                                     <HelpItem term={t('readings.add_calc')} desc={t('help.readings.add_calc')} />
+                                 </HelpBody>
+                             </HelpButton>
+                         )}
                          onClose={onClose}>
                 <div className="col">
                     {P_.items.length === 0 && <p className="detail-empty px-md">{t('readings.none')}</p>}
@@ -309,14 +368,6 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                     {Calc_.error && <p className="detail-empty px-md">{Calc_.error}</p>}
                 </div>
             </BottomSheet>
-
-            <BottomSheet open={isOpen && sub === 'place' && !!subjectItem}
-                         title={subjectItem ? nameOf(subjectItem) : ''}
-                         options={[PLACEMENT.PICTURE, PLACEMENT.CHIP, PLACEMENT.HIDDEN]
-                             .map(p => ({ value: p, label: placeWords[p] }))}
-                         value={subjectItem?.placement ?? null}
-                         onSelect={p => { placeAt(subjectItem, p); setSub(null); }}
-                         onClose={() => setSub(null)} />
 
             {Ranges_.sheet}
             {Calc_.sheets}
