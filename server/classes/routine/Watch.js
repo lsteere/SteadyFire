@@ -32,7 +32,7 @@
 //   - How routines are executed (delegates to this.app.Routine)
 // ============================================================================
 
-import { log, buildCid, cidName, isEnabled } from '../../../shared/Utils.js';
+import { log, buildCid, isEnabled } from '../../../shared/Utils.js';
 import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, withAttrSuffix, eventTargetCid, ENTITY,
          splitDuration, durationCid } from '../../../shared/cid.js';
 import { formatDurationWords, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
@@ -191,7 +191,7 @@ export class Watch {
      *   source_cluster_cid   — the cluster whose attribute change matched
      *   source_attribute_id  — the specific attribute that changed
      *   source_value         — the value that matched the watch
-     *   source_device_name   — user-assigned name of the device that fired
+     *   subjects             — [{ device_name, service_name, location }] of what fired
      *   source_group_cid     — group_cid if fired via a group source, else null
      *   source_group_name    — display name of the group, else null
      *   depth                    — recursion counter, starts at 0
@@ -210,24 +210,15 @@ export class Watch {
         // attribute_cid: protocol.fabricId.nodeId.endpointId.clusterId.attributeId
         const { cluster_cid, endpoint_cid, attribute_id } = parseId(attribute_cid);
 
-        // The name that goes into every alert, email, spoken line and push
-        // notification, via {source_device_name}. cidName, NOT Device.getName:
-        // getName returns the bare `device_service.name` column, and a name
-        // reaching a PERSON has to carry its location.
-        //
-        // ⚠ THIS WAS RIGHT BY ACCIDENT UNTIL SERVICES STARTED NAMING THEMSELVES.
-        // The column was NULL by design, so the `|| endpoint_cid` fallback fired
-        // and _renderText's scrubCids resolved the cid to "Door Sensor (Back
-        // Door)". Auto-naming filled the column, the fallback stopped firing, and
-        // the location silently left every alert in the house — which is only
-        // visible if you know five services here are called "Door Sensor".
-        // Resolving it here means the message never depends on that fallback.
-        // A calculated reading has no endpoint: it is named for itself.
+        // The names every alert, email, spoken line and push notification
+        // quotes — {device_name}, {service_name}, {location} — read ONCE here
+        // as one subject (see fillTemplate). A calculated reading has no
+        // endpoint: nameParts names it through whatever hosts it.
         const name_cid = endpoint_cid ?? attribute_cid;
-        let source_device_name = name_cid;
+        let Subject_ = null;
         try {
-            source_device_name = await cidName(this.app, name_cid);
-        } catch { /* leave fallback — scrubCids resolves it downstream */ }
+            Subject_ = await this.app.Device.nameParts(name_cid);
+        } catch { /* names render blank; the run still goes ahead */ }
 
         // Resolve group name from in-memory index (no DB query needed).
         const source_group_name = source_group_cid
@@ -245,7 +236,7 @@ export class Watch {
             source_attribute_id: attribute_id == null ? null : String(attribute_id),
             // Printed, not raw: this reaches a person only as text.
             source_value:        this.app.ValueResolver?.displayAt(attribute_cid, new_value) ?? new_value,
-            source_device_name,
+            subjects:            Subject_ ? [Subject_] : [],
             source_group_cid,
             source_group_name,
             depth:                   0,
@@ -831,7 +822,7 @@ export class Watch {
             source_cluster_cid:  null,
             source_attribute_id: null,
             source_value:        null,
-            source_device_name:  watch.name,
+            subjects:            [],
             source_group_cid:    null,
             source_group_name:   null,
             depth:                   0,
@@ -1048,8 +1039,8 @@ export class Watch {
         });
 
         // A cluster event has a real device behind it, so the full context
-        // builder applies — {source_device_name} resolves to the lock, with its
-        // location, exactly as it would for an attribute change.
+        // builder applies — {device_name} and {location} name the lock, exactly
+        // as they would for an attribute change.
         const context = {
             ...await this._buildContext(watch, cluster_cid, event_name, 0, null, null),
             parent_event_id: watch_event_id,

@@ -20,7 +20,7 @@
 // - WebSocket transport
 // ============================================================================
 
-import { log, buildCid, stripAutoName } from '../../../shared/Utils.js';
+import { log, buildCid, stripAutoName, locationPathFull } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 
 export class Location {
@@ -36,6 +36,16 @@ export class Location {
         return await this.App.Database.all(
             `SELECT * FROM location ORDER BY parent_id NULLS FIRST, name`
         );
+    }
+
+    /**
+     * The FULL path of a location, root → leaf ("House › Upstairs › Bedroom") —
+     * what {location} quotes in a message. Same rule the client shows in its
+     * pickers (shared locationPathFull). null when there is no location.
+     */
+    async pathOf(location_id) {
+        if (location_id == null) return null;
+        return locationPathFull(location_id, await this.getAll()) || null;
     }
 
     async getById(location_id) {

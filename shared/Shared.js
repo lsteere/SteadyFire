@@ -903,7 +903,7 @@ export const ERRORS = {
 // TEMPLATE TOKENS
 // ========================================================================
 // Tokens available for use in message templates (notifications, TTS).
-// The {key} format is resolved by _resolveTts (flat lookup) against the
+// The {key} format is resolved by fillTemplate (Notification.js) against the
 // runtime context object.
 
 export const TEMPLATE_TOKENS = [
@@ -926,10 +926,21 @@ export const TEMPLATE_TOKENS = [
     // (Server.js hands System Fault its fault text), and _renderText resolves
     // any key the context holds. This list is the AUTHORING vocabulary, not the
     // resolver's — which is also why {category} was never in it either.
-    { token: '{source_device_name}', label: 'Device Name',  description: 'Name of the device that fired' },
+    //
+    // ★★ THE THREE NAMES ARE INDEPENDENT — each gives only its own value, never
+    // qualified by another, and blank where what fired has no such part (a
+    // device going offline has no service; a Do schedule has no device).
+    // `subject` marks them for the renderer: on a notice about several devices
+    // the clause holding them repeats once per device, interleaved — see
+    // fillTemplate in Notification.js. They replaced {source_device_name}, which
+    // was labelled "Device Name" and held "<service or device> (<location>)";
+    // it still resolves for templates written before migration 3057.
+    { token: '{device_name}',  label: 'Device Name',  subject: true, description: 'Name of the device. On a notice about several devices, these names repeat for each one' },
+    { token: '{service_name}', label: 'Service Name', subject: true, description: 'Name of the service. On a notice about several devices, these names repeat for each one' },
+    { token: '{location}',     label: 'Location',     subject: true, description: 'Location of the device or service. On a notice about several devices, these names repeat for each one' },
     // ★ COUNT, NOT NAMES, and that is the whole reason it is its own token.
-    // {source_device_name} answers "which devices" — on a bundled offline notice
-    // it holds a phrase naming up to four of them and standing in for the rest.
+    // The names answer "which devices" — on a bundled offline notice they hold a
+    // phrase naming up to four of them and standing in for the rest.
     // "How many went dark" is a different question with a different answer, and
     // no other token carries it. Resolves to 1 on any single-device notice, so a
     // template using it reads correctly everywhere.

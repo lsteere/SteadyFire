@@ -23,7 +23,7 @@
 
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { isContainer } from './helpers.js';
-import { stripAutoName, hardwareName, qualifyLabel } from '../../../shared/Utils.js';
+import { stripAutoName, hardwareName, qualifyLabel, locationPathParts, locationPathFull } from '../../../shared/Utils.js';
 import { parseId } from '../../../shared/cid.js';
 import { SUBSYSTEMS } from '../../../shared/Subsystems.js';
 import { COMPARISONS } from '../../../shared/Severity.js';
@@ -112,32 +112,6 @@ export function deviceLabel(device) {
 }
 
 /**
- * Resolve a location_id to its name parts, root → leaf. Single source for the
- * location half of a label — replaces the per-component parent_id walkers that
- * used to live in cardDevice / pageDeviceDetail.
- *
- * @param {?number}  location_id
- * @param {object[]} locations - flat list with { location_id, parent_id, name }
- * @returns {string[]}
- */
-export function locationPathParts(location_id, locations) {
-    if (location_id == null || !locations?.length) return [];
-    const parts = [];
-    let current = locations.find(l => l.location_id === location_id);
-    let guard = 0;
-    while (current && guard++ < 64) {
-        parts.unshift(current.name);
-        current = locations.find(l => l.location_id === current.parent_id);
-    }
-    return parts;
-}
-
-/** Full " › "-joined location path (the explicit "where exactly" form). */
-export function locationPathFull(location_id, locations) {
-    return locationPathParts(location_id, locations).join(' › ');
-}
-
-/**
  * Compose the parsed, location-aware label for one target against a peer set.
  * The location shown is the SHORTEST leaf-anchored suffix that keeps the target
  * distinct from same-base-label peers (minimal disambiguating suffix); an
@@ -197,7 +171,7 @@ export function resolveLabel(target, peers, locations, { fullPath = false } = {}
 // resolves device names for logs, alerts and auto-generated names, and those must
 // carry the same "Name (Location)" punctuation as the UI. Re-exported here so the
 // client keeps importing its display helpers from one place.
-export { qualifyLabel };
+export { qualifyLabel, locationPathParts, locationPathFull };
 
 /**
  * Resolve the device that owns any composite CID (cluster, endpoint, attribute…).

@@ -351,7 +351,7 @@ export class Routine {
             // "One resolution, every channel" is now per STEP, in
             // _executeNotify: the app row, the email and the spoken line of one
             // announcement still come from a single render, so
-            // {source_device_name} cannot name one sensor on a screen and
+            // {device_name} cannot name one sensor on a screen and
             // another out loud. What the routine-level field additionally
             // enforced — that two announcements in one routine say the SAME
             // thing — was never a property anybody wanted.
@@ -1578,7 +1578,7 @@ export class Routine {
             source_cluster_cid:  null,
             source_attribute_id: null,
             source_value:        null,
-            source_device_name:  null,
+            subjects:            [],
             source_group_cid:    null,
             source_group_name:   null,
             depth:                   0,
@@ -2215,7 +2215,7 @@ export class Routine {
         // stopped it being written.
         // ★ RESOLVED ONCE, HERE, FOR EVERY CHANNEL OF THIS ANNOUNCEMENT. The app
         // row, the email and the spoken line then come from ONE resolution, so
-        // {source_device_name} cannot name one sensor on screen and another out
+        // {device_name} cannot name one sensor on screen and another out
         // loud. It is also why the resolution is per ACTION rather than per
         // routine: two Tell Someone steps are two announcements and may say
         // different things, which the routine-level field could not express.

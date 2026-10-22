@@ -303,7 +303,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         // ── Message ─────────────────────────────────────────────────────────────
         // A sentence the executor renders, not a plain string — so it is written
         // with the token picker the routine editor uses for the very same field,
-        // rather than a bare box in which {source_device_name} has to be typed
+        // rather than a bare box in which {device_name} has to be typed
         // from memory.
         if (arg.input_type === 'message') {
             return (

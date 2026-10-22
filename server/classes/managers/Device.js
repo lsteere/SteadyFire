@@ -24,8 +24,8 @@
 //   - WebSocket transport
 // ============================================================================
 
-import { log, buildCid, customName, hardwareName, qualifyLabel, containerStatus, enabledFlag, isEnabled, stripAutoName } from '../../../shared/Utils.js';
-import { parseId, ENTITY, withAttrSuffix, durationCid } from '../../../shared/cid.js';
+import { log, buildCid, customName, hardwareName, qualifyLabel, containerStatus, enabledFlag, isEnabled, stripAutoName, endpointIdentity } from '../../../shared/Utils.js';
+import { parseId, ENTITY, withAttrSuffix, durationCid, baseCid, isProtocolCid } from '../../../shared/cid.js';
 import { EVENTS, LOG_EVENT, formatPascalCase } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
 import { offeredToWatches } from '../storage/Dictionaries.js';
@@ -418,12 +418,13 @@ export class Device {
      * alert about the crawl-space humidity reads the way its card does.
      *
      * @returns {Promise<{service_name: ?string, device_name: ?string, location: ?string,
-     *                    kit_name: ?string}>}
+     *                    location_id: ?string, kit_name: ?string}>}
      */
     async identityForEndpoint(endpoint_cid) {
         const row = await this.App.Database.get(
             `SELECT ds.name AS service_name, d.name AS device_name, l.name AS location,
-                    k.name AS kit_name, kl.name AS kit_location
+                    d.location_id, k.name AS kit_name, kl.name AS kit_location,
+                    k.location_id AS kit_location_id
                FROM device_service ds
                JOIN device d          ON d.device_cid   = ds.device_cid
                LEFT JOIN location l   ON l.location_id  = d.location_id
@@ -437,6 +438,7 @@ export class Device {
             service_name: customName(row?.service_name),
             device_name:  customName(row?.device_name),
             location:     (row?.kit_name ? row?.kit_location : null) ?? row?.location ?? null,
+            location_id:  (row?.kit_name ? row?.kit_location_id : null) ?? row?.location_id ?? null,
             kit_name:     row?.kit_name ?? null,
         };
     }
@@ -476,16 +478,84 @@ export class Device {
      * refuse — see AutoName._label).
      */
     async labelForDevice(device_cid) {
+        const Name_ = await this._deviceName('d.device_cid = ?', device_cid);
+        return Name_?.name ? qualifyLabel(Name_.name, Name_.location) : null;
+    }
+
+    // A device's own name as its card shows it (see labelForDevice for the
+    // fallback) and its location, NOT joined. null when no row matches.
+    async _deviceName(where, arg) {
         const row = await this.App.Database.get(
-            `SELECT d.name, ${Device._SPEAKER_SQL}, l.name AS location
+            `SELECT d.name, ${Device._SPEAKER_SQL}, l.name AS location, d.location_id
                FROM device d
                LEFT JOIN location l ON l.location_id = d.location_id
-              WHERE d.device_cid = ? LIMIT 1`,
-            [device_cid]
+              WHERE ${where} LIMIT 1`,
+            [arg]
         );
         if (!row) return null;
-        const label = customName(row.name) || hardwareName(this.hardwareIdentity(row.speaker_cid));
-        return label ? qualifyLabel(label, row.location) : null;
+        return {
+            name:        customName(row.name) || hardwareName(this.hardwareIdentity(row.speaker_cid)) || null,
+            location:    row.location ?? null,
+            location_id: row.location_id ?? null,
+        };
+    }
+
+    /**
+     * The three names a message can quote — {device_name}, {service_name} and
+     * {location} — each on its OWN, never qualified by another. What fired is a
+     * service, a device, a kit or a calculated attribute; a part it does not
+     * have is null, and the template renders it blank.
+     *
+     * Same precedence as cidName and the card: a name a person wrote, else the
+     * derived one. ★ A kit member's service is its KIT (as its card shows), and
+     * a calculated attribute is about whatever hosts it. ★ The location is the
+     * FULL path ("House › Upstairs › Bedroom"), not the leaf a card shows — a
+     * message is read away from the app, with nothing around it to place a
+     * bare "Bedroom".
+     *
+     * @param {string} cid
+     * @returns {Promise<{device_name: ?string, service_name: ?string, location: ?string}>}
+     */
+    async nameParts(cid) {
+        const None_ = { device_name: null, service_name: null, location: null };
+        if (!cid || typeof cid !== 'string') return None_;
+        const bare = baseCid(cid);
+        const { type_id, fabric_cid, node_cid, endpoint_cid, depth } = parseId(bare);
+
+        if (type_id === ENTITY.CALC) {
+            const host_cid = this.App.Calc?.getById?.(fabric_cid)?.host_cid;
+            return host_cid ? this.nameParts(host_cid) : None_;
+        }
+        const path = id => this.App.Location.pathOf(id);
+
+        if (type_id === ENTITY.KIT) {
+            const row = await this.App.Database.get(
+                `SELECT name, location_id FROM kit WHERE kit_cid = ? LIMIT 1`, [fabric_cid]);
+            return { ...None_, service_name: row?.name ?? null, location: await path(row?.location_id) };
+        }
+        if (type_id === ENTITY.DEVICE) {
+            const Name_ = await this._deviceName('d.device_cid = ?', fabric_cid);
+            return { ...None_, device_name: Name_?.name ?? null, location: await path(Name_?.location_id) };
+        }
+        if (!isProtocolCid(bare)) return None_;
+
+        if (depth >= 4) {
+            const Endpoint = this.App.DeviceService?.getEndpoint?.(endpoint_cid);
+            const Identity = await this.identityForEndpoint(endpoint_cid);
+            const Name_    = await this._deviceName(
+                'd.device_cid = (SELECT device_cid FROM device_service WHERE endpoint_cid = ?)', endpoint_cid);
+            return {
+                device_name:  Name_?.name ?? null,
+                service_name: Identity.kit_name || Identity.service_name
+                              || (Endpoint ? endpointIdentity(this.App, Endpoint) : null),
+                location:     await path(Identity.location_id),
+            };
+        }
+        if (depth === 3) {
+            const Name_ = await this._deviceName('d.node_cid = ? AND d.bridge_cid IS NULL', node_cid);
+            return { ...None_, device_name: Name_?.name ?? null, location: await path(Name_?.location_id) };
+        }
+        return None_;
     }
 
     /**

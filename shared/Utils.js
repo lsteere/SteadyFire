@@ -185,6 +185,34 @@ export function qualifyLabel(label, location) {
 }
 
 /**
+ * Resolve a location_id to its name parts, root → leaf. Single source for the
+ * location half of a label — replaces the per-component parent_id walkers that
+ * used to live in cardDevice / pageDeviceDetail. In shared/ because the server
+ * quotes the full path too ({location} in a message — Device.nameParts); the
+ * client re-exports both from utils/labels.js.
+ *
+ * @param {?number}  location_id
+ * @param {object[]} locations - flat list with { location_id, parent_id, name }
+ * @returns {string[]}
+ */
+export function locationPathParts(location_id, locations) {
+    if (location_id == null || !locations?.length) return [];
+    const parts = [];
+    let current = locations.find(l => l.location_id === location_id);
+    let guard = 0;
+    while (current && guard++ < 64) {
+        parts.unshift(current.name);
+        current = locations.find(l => l.location_id === current.parent_id);
+    }
+    return parts;
+}
+
+/** Full " › "-joined location path (the explicit "where exactly" form). */
+export function locationPathFull(location_id, locations) {
+    return locationPathParts(location_id, locations).join(' › ');
+}
+
+/**
  * Join names into ONE readable phrase, spelling out at most `max` of them.
  *
  *   ["Kitchen Light"]                   → "Kitchen Light"

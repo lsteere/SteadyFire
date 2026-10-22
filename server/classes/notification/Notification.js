@@ -36,9 +36,9 @@ import path                  from 'path';
 import nodemailer            from 'nodemailer';
 import { AudioPlayer }       from './AudioPlayer.js';
 import { isSoundFile, soundLabel, soundLoops } from '../../../shared/Audio.js';
-import { log, buildCid, scrubCids, nameList, cidName } from '../../../shared/Utils.js';
+import { log, buildCid, scrubCids, nameList, cidName, qualifyLabel } from '../../../shared/Utils.js';
 import { ENTITY, baseCid, isGroupCid, nodeCidOf } from '../../../shared/cid.js';
-import { EVENTS, EVENT_TYPE, DEFAULT_EVENT_TYPE } from '../../../shared/Shared.js';
+import { EVENTS, EVENT_TYPE, DEFAULT_EVENT_TYPE, TEMPLATE_TOKENS } from '../../../shared/Shared.js';
 import { SITUATIONS, LEVEL, RESPONSE, OFFLINE_ALERT_KEY, ONLINE_ALERT_KEY, RUN_FAILED_ALERT_KEY,
          resolveResponse, inheritResponse } from '../../../shared/Severity.js';
 import { channelUnavailable } from '../../../shared/ChannelAvailability.js';
@@ -58,13 +58,93 @@ import { newRunReport, addProblem } from '../routine/RunReport.js';
 // keeps every existing template working instead of rendering a literal
 // "{triggering_device_name}" into someone's phone notification.
 const _LEGACY_PLACEHOLDERS = {
-    triggering_device_name:  'source_device_name',
     triggering_group_cid:    'source_group_cid',
     triggering_group_name:   'source_group_name',
     triggering_cluster_cid:  'source_cluster_cid',
     triggering_attribute_id: 'source_attribute_id',
     triggering_value:        'source_value',
 };
+
+// ============================================================================
+// TEMPLATE FILLING
+// ============================================================================
+// The names a message quotes come from `context.subjects`, one entry per
+// device the message is about ({ device_name, service_name, location }, from
+// Device.nameParts). One subject on a watch fire, several on a bundled
+// offline notice, none on a Do schedule.
+//
+// ★★ ON SEVERAL SUBJECTS, A CLAUSE'S NAMES INTERLEAVE. The stretch of a clause
+// from its first name token to its last (with a bracket hugging either end) is
+// rendered once per subject and the results joined by nameList:
+//   "Offline: {device_name} ({location})"
+//   → "Offline: Front Lock (Porch), Leak Sensor (Basement) and Back Door (Mudroom)"
+// Independent tokens alone would give "Front Lock, Leak Sensor (Porch,
+// Basement)" — which device is where is lost. A clause ends at . ! ? or ; so
+// "{device_name} went offline. Check the {location}." is two lists, not the
+// whole sentence repeated per device. A lone token is the same rule over a
+// one-token stretch: its values, duplicates removed.
+
+// The tokens TEMPLATE_TOKENS marks `subject` — the table is the one list.
+const _SUBJECT_KEYS = TEMPLATE_TOKENS.filter(t => t.subject).map(t => t.token.slice(1, -1));
+
+// Names from before the three tokens existed, which held the parts JOINED:
+// "<service, else device> (<location>)". Templates written before migration
+// 3057 may still carry them, so they resolve per subject like the rest.
+const _LEGACY_SUBJECT_KEYS = ['source_device_name', 'triggering_device_name', 'node_name'];
+
+const _SUBJECT_TOKEN = new RegExp(`\\{(${[..._SUBJECT_KEYS, ..._LEGACY_SUBJECT_KEYS].join('|')})\\}`, 'g');
+const _CLAUSE_END    = /([.!?;](?=\s|$))/;
+
+function _subjectValue(Subject_, key) {
+    if (_SUBJECT_KEYS.includes(key)) return Subject_?.[key] ?? '';
+    const label = Subject_?.service_name || Subject_?.device_name;
+    return label ? qualifyLabel(label, Subject_.location) : '';
+}
+
+function _fillSubjects(clause, Subjects) {
+    const hits = [...clause.matchAll(_SUBJECT_TOKEN)];
+    if (hits.length === 0) return clause;
+
+    let start = hits[0].index;
+    let end   = hits.at(-1).index + hits.at(-1)[0].length;
+    if ('(['.includes(clause[start - 1] ?? '-')) start--;
+    if (')]'.includes(clause[end] ?? '-'))       end++;
+    const span = clause.slice(start, end);
+
+    const Fragments = [];
+    for (const Subject_ of Subjects) {
+        let said = false;
+        const text = span.replace(_SUBJECT_TOKEN, (_, key) => {
+            const value = _subjectValue(Subject_, key);
+            if (value) said = true;
+            return value;
+        });
+        // A subject with none of these parts adds nothing — not a bare "()".
+        if (said && !Fragments.includes(text)) Fragments.push(text);
+    }
+    return clause.slice(0, start) + nameList(Fragments) + clause.slice(end);
+}
+
+/**
+ * Fill {token} placeholders in a template from a run's context. Subject names
+ * as above; every other token is a flat lookup. A null value renders BLANK —
+ * String(null) once put the word "null" into a spoken alert. A token the
+ * context does not hold is left as-is, so a broken template is visible.
+ */
+export function fillTemplate(template, context = {}) {
+    if (!template) return '';
+    const Subjects = Array.isArray(context.subjects) ? context.subjects : [];
+    const named = String(template).split(_CLAUSE_END)
+        .map(clause => _fillSubjects(clause, Subjects))
+        .join('');
+    return named.replace(/\{(\w+)\}/g, (match, key) => {
+        const resolved = context[key] !== undefined
+            ? context[key]
+            : context[_LEGACY_PLACEHOLDERS[key]];
+        if (resolved === undefined) return match;
+        return resolved === null ? '' : String(resolved);
+    });
+}
 
 export class Notification {
     constructor(App) {
@@ -447,7 +527,7 @@ export class Notification {
      * it produces is worse than one redundant line.
      *
      * ⚠ THE CONTEXT SPREAD STILL COMES LAST, for the tokens: what the caller
-     * passes ({source_device_name}, {category}) reaches the announcement's
+     * passes (its subjects, {category}) reaches the announcement's
      * message unchanged, because the Tell Someone step resolves its sentence
      * from this very object.
      *
@@ -628,18 +708,14 @@ export class Notification {
     async _fireOfflineBundle(key, Members) {
         if (Members.length === 0) return;
 
-        // One phrase, whether it names one device or stands in for twelve — see
-        // nameList, and migration 2056 for the templates that receive it.
-        const device_names = nameList(Members.map(m => m.node_name));
+        // One subject per device; fillTemplate turns them into one phrase,
+        // whether it names one device or stands in for twelve (nameList, and
+        // migration 2056 for the templates that receive it).
+        const subjects = [];
+        for (const Member_ of Members) subjects.push(await this.App.Device.nameParts(Member_.node_cid));
 
         await this.fireSystem(key, {
-            // Expose the canonical {source_device_name} token (the only
-            // "Device Name" token in the picker / TEMPLATE_TOKENS) alongside the
-            // legacy {node_name} the seeded templates use, so a user who edits an
-            // offline/online alert with the documented token gets the name, not
-            // the literal placeholder.
-            source_device_name: device_names,
-            node_name:          device_names,
+            subjects,
             device_count:       Members.length,
 
             // ⚠ THE DEEP LINK ONLY SURVIVES A BUNDLE OF ONE. node_cid is what
@@ -821,15 +897,15 @@ export class Notification {
         if (!this._route([SITUATIONS.RUN_FAILED], response)) return;
         const key = RUN_FAILED_ALERT_KEY[response] ?? RUN_FAILED_ALERT_KEY[RESPONSE.NOTIFY];
 
-        const names = [];
-        for (const cid of new Set(Due_.flatMap(P_ => P_.cids))) {
-            names.push(await cidName(this.App, baseCid(cid)));
+        const subjects = [];
+        for (const cid of new Set(Due_.flatMap(P_ => P_.cids.map(baseCid)))) {
+            subjects.push(await this.App.Device.nameParts(cid));
         }
 
         // Not awaited: the run's caller should not wait on a mail server.
         this.fireSystem(key, {
             message:            Due_.map(P_ => P_.text).join('; '),
-            source_device_name: nameList([...new Set(names)]),
+            subjects,
             routine_name:       source_cid ? await cidName(this.App, source_cid) : null,
         }).catch(error => log(this.App, 'ERROR', 'Notification',
             `Could not announce a run that failed: ${error.message}`));
@@ -1467,18 +1543,9 @@ export class Notification {
     // AUDIO INTERNALS
     // ========================================================================
 
-    /**
-     * Fill {variable} placeholders in a template string from context.
-     * Unresolved placeholders are left as-is so broken templates are visible.
-     */
+    /** Fill a template from context — see fillTemplate. */
     _resolveTts(template, context) {
-        if (!template) return '';
-        return template.replace(/\{(\w+)\}/g, (match, key) => {
-            const resolved = context[key] !== undefined
-                ? context[key]
-                : context[_LEGACY_PLACEHOLDERS[key]];
-            return resolved !== undefined ? String(resolved) : match;
-        });
+        return fillTemplate(template, context);
     }
 
     /**
