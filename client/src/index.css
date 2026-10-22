@@ -288,6 +288,12 @@
     --band-0-ink:        var(--palette-gray-900);
     --band-none-bg:      var(--band-0-bg);
     --band-none-ink:     var(--band-0-ink);
+    /* …except the CAPTION under a service's image (PictureChip) while its
+       attribute wears no Range: it labels the artwork rather than grading
+       anything, and it is the one chip every card shows — white there would
+       outshine the image and read as a verdict nothing made. */
+    --band-caption-bg:   var(--surface2);
+    --band-caption-ink:  var(--text);
     --band-1-bg:         var(--palette-red-light2);
     --band-1-ink:        var(--palette-gray-900);
     --band-2-bg:         var(--palette-red-soft);
@@ -2358,6 +2364,7 @@ header h1 {
 /* A tag that is a button — a reading's chip that opens its Range picker, and a
    band's level in the Range editor, which opens the six shaded levels. */
 button.reading-tag { border: none; font: inherit; cursor: pointer; }
+.reading-tag[data-caption]   { --tag-bg: var(--band-caption-bg); --tag-ink: var(--band-caption-ink); }
 .reading-tag[data-level="0"] { --tag-bg: var(--band-0-bg); --tag-ink: var(--band-0-ink); }
 .reading-tag[data-level="1"] { --tag-bg: var(--band-1-bg); --tag-ink: var(--band-1-ink); }
 .reading-tag[data-level="2"] { --tag-bg: var(--band-2-bg); --tag-ink: var(--band-2-ink); }

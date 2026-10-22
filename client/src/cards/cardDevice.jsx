@@ -18,7 +18,7 @@ import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js'
 import { serviceOnline, cardActivate, isContainer } from '../utils/helpers.js';
 import { headerSwipeFor, standaloneSwipeFor, memberSwipeFor } from '../utils/deviceGestures.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
-import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon, ForwardIcon } from '../utils/Icons.jsx';
+import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon, ForwardIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { DeviceBadges }             from '../parts/deviceComponents.jsx';
 import ServiceCard                 from '../parts/serviceCard.jsx';
 import SwipeRow                    from '../parts/swipeRow.jsx';
@@ -428,7 +428,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                             {i > 0 && <div className="drawer-divider" />}
                             <div className={rowClass(i) + ' row gap-sm pointer'}
                                  onClick={cardActivate(onOpenKit ? e => { e.stopPropagation(); onOpenKit(svc.kit_cid); } : null)}>
-                                <KitIcon />
+                                <KitIcon size={ICON_SIZE_SM} />
                                 <span className="flex-1 font-md">
                                     {serviceLabel(svc)}
                                     <span className="dim"> · {t('devices.part_of_kit', { name: svc.kit_name ?? '' })}</span>

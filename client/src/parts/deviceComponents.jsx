@@ -305,8 +305,11 @@ export function PictureChip({ svc, online = true }) {
     const r    = picture.reading;
     const text = readingValueText(r, settings);
     if (!text) return null;
+    // With no Range attached it is a caption, in the card's own shade
+    // (--band-caption-*); a Range makes it a graded chip like any other.
     return (
         <span className="reading-tag font-md" data-level={r.band?.band_id != null ? r.band.level : undefined}
+              data-caption={r.band ? undefined : ''}
               title={r.band?.name ?? undefined}>{text}</span>
     );
 }

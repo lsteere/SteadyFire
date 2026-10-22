@@ -48,16 +48,25 @@ export function applyClusterStateToNodes(nodes, data, parsed) {
 //   1. WiFi RSSI — identified by cluster/attribute system_name
 //   2. Primary attribute on one of this device's services — matched by
 //      cluster_cid and system_name.
+//
+// ★ A service is touched when the change is on its OWN endpoint, or when it
+// CARRIES that cluster's attributes — a kit is one service over its members'
+// attributes, under the kit's cid, so an endpoint match never finds it and its
+// picture would freeze at whatever it was when the list loaded. A cluster cid
+// names its endpoint, so it is the same on the member and on the kit's copy.
 export function applyClusterStateToDevices(devices, data, parsed) {
     const { display_name, new_value, hot_value, is_active, cluster_system_name, attribute_system_name, last_changed } = data;
     const { node_cid, cluster_cid, endpoint_cid, attribute_id } = parsed;
 
+    const carries = svc => (svc.primary_attrs || []).some(a => a.cluster_cid === cluster_cid);
+
     return devices.map(device => {
-        // Real devices match by node_cid; synthetic group "devices" have no
-        // node_cid, so they match when one of their member services owns the
-        // changed endpoint. Skip untouched devices to keep identity stable.
+        // Real devices match by node_cid; groups and kits have no node_cid, so
+        // they match through a service that owns the changed endpoint or
+        // carries the changed cluster. Skip untouched devices to keep identity
+        // stable.
         const nodeMatches = device.node_cid != null && device.node_cid === node_cid;
-        const hasEndpoint = (device.services || []).some(s => s.endpoint_cid === endpoint_cid);
+        const hasEndpoint = (device.services || []).some(s => s.endpoint_cid === endpoint_cid || carries(s));
         if (!nodeMatches && !hasEndpoint) return device;
 
         let updated = { ...device };
@@ -69,28 +78,36 @@ export function applyClusterStateToDevices(devices, data, parsed) {
 
         // Case 2: Primary attribute on one of this device's services
         updated.services = (device.services || []).map(svc => {
-            if (svc.endpoint_cid !== endpoint_cid) return svc;
+            const own = svc.endpoint_cid === endpoint_cid;
+            if (!own && !carries(svc)) return svc;
+            // A kit's "last changed" follows its HEADLINE only: pressing a
+            // garage opener must not reset the door's "Closed for 3h".
+            let headlineChanged = false;
+            const primary_attrs = (svc.primary_attrs || []).map(attr => {
+                if (attr.cluster_cid !== cluster_cid) return attr;
+                // Match on attribute_id when provided — multiple primary_attrs can share a
+                // cluster_cid (e.g. thermostat setpoints alongside the primary).
+                if (attribute_id != null && attr.attribute_id !== attribute_id) return attr;
+                // Fallback filter for callers that pass system_name instead of attribute_id.
+                if (attr.system_name && attribute_system_name && attr.system_name !== attribute_system_name) return attr;
+                if (attr.is_primary) headlineChanged = true;
+                return {
+                    ...attr,
+                    value:         new_value,
+                    display_value: display_name ?? String(new_value ?? ''),
+                    hot_value:     hot_value ?? null,
+                    is_active:     is_active ?? null,
+                    // The changed attribute carries its OWN change time, so the
+                    // card's timestamp tracks the attribute it's shown beside.
+                    last_changed:  last_changed ?? attr.last_changed ?? null,
+                };
+            });
             return {
                 ...svc,
-                last_changed: last_changed ?? svc.last_changed ?? null,
-                primary_attrs: (svc.primary_attrs || []).map(attr => {
-                    if (attr.cluster_cid !== cluster_cid) return attr;
-                    // Match on attribute_id when provided — multiple primary_attrs can share a
-                    // cluster_cid (e.g. thermostat setpoints alongside the primary).
-                    if (attribute_id != null && attr.attribute_id !== attribute_id) return attr;
-                    // Fallback filter for callers that pass system_name instead of attribute_id.
-                    if (attr.system_name && attribute_system_name && attr.system_name !== attribute_system_name) return attr;
-                    return {
-                        ...attr,
-                        value:         new_value,
-                        display_value: display_name ?? String(new_value ?? ''),
-                        hot_value:     hot_value ?? null,
-                        is_active:     is_active ?? null,
-                        // The changed attribute carries its OWN change time, so the
-                        // card's timestamp tracks the attribute it's shown beside.
-                        last_changed:  last_changed ?? attr.last_changed ?? null,
-                    };
-                }),
+                last_changed: own || headlineChanged
+                    ? last_changed ?? svc.last_changed ?? null
+                    : svc.last_changed ?? null,
+                primary_attrs,
             };
         });
 

@@ -39,7 +39,7 @@ import TelemetryChart, { TelemetrySection, RangeButtons } from '../parts/telemet
 import MeshPath from '../parts/meshPath.jsx';
 import DurationPicker                  from '../parts/durationPicker.jsx';
 import styles                          from './pageDeviceDetail.module.css';
-import { LocationIcon, TimerIcon, ForwardIcon, KitIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton } from '../utils/Icons.jsx';
+import { LocationIcon, TimerIcon, ForwardIcon, KitIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import CollapseCard                 from '../parts/collapseCard.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import PageHero                     from '../parts/pageHero.jsx';
@@ -326,9 +326,9 @@ export default function ServiceDetailPage({
     function patchClusterState(data, parsed) {
         setDevice(prev => {
             if (!prev) return prev;
-            // Real devices short-circuit on node mismatch; groups match per-member
-            // inside applyClusterStateToDevices (they have no node_cid).
-            if (!prev.is_group && parsed.node_cid !== node_cid) return prev;
+            // No node short-circuit: a kit has no node, and matching (by node,
+            // endpoint or carried cluster) happens inside
+            // applyClusterStateToDevices, which returns an untouched device as is.
             const [updated] = applyClusterStateToDevices([prev], data, parsed);
             return updated;
         });
@@ -1172,7 +1172,7 @@ export default function ServiceDetailPage({
                                     {!device?.is_kit && liveSvc.kit_cid && (
                                         <div className="row gap-sm pointer font-md"
                                              onClick={onOpenKit ? () => onOpenKit({ device_cid: liveSvc.kit_cid }) : undefined}>
-                                            <KitIcon />
+                                            <KitIcon size={ICON_SIZE_SM} />
                                             <span>{t('detail.part_of_kit', { name: liveSvc.kit_name ?? '' })}</span>
                                             {onOpenKit && <ForwardIcon />}
                                         </div>
