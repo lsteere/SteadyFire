@@ -251,6 +251,14 @@ export default function ContainerDetailPage({
     const liveKit = isKit ? (devices || []).find(d => d.device_cid === device?.device_cid) ?? null : null;
     // A group's live entry: BAND_CHANGED patches its group_reading there.
     const liveGroup = device?.is_group ? (devices || []).find(d => d.device_cid === device?.device_cid) ?? null : null;
+    // A saved group member, read from that live entry: the server rebuilds it
+    // whenever a member's device changes (App.jsx, containerHoldsDevice), so a
+    // location set on the member's own page shows here on return. This page's
+    // copy is the edit buffer — it decides WHICH members and in what order; a
+    // member added since the load is not in the live entry yet and keeps its
+    // buffered row.
+    const liveMember = svc =>
+        liveGroup?.services?.find(s => s.member_cluster_cid === svc.member_cluster_cid) ?? svc;
 
     // One row per member: a group's are its service copies; a kit's are its
     // references, each dressed with its live service and the device's chrome
@@ -268,7 +276,7 @@ export default function ContainerDetailPage({
                 offline_since: dev.offline_since ?? null, importance: dev.importance,
             };
         }).filter(Boolean)
-        : (device?.services || []))
+        : (device?.services || []).map(liveMember))
         .filter(svc => svc.endpoint_type_name)
         .map(svc => ({
             svc,
