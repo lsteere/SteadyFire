@@ -16,6 +16,25 @@ async function _refusable(fn) {
     }
 }
 
+// A service may join this kit: it exists, and it is in no OTHER kit. ONE KIT
+// PER SERVICE (migration 3040's unique index): a member's card is absorbed
+// into its kit, so a second kit would be a second home. Refused here in
+// words, before the index refuses it in SQL.
+function _requireJoinable(app, endpoint_cid, kit_cid = null) {
+    if (!app.DeviceService.getEndpoint(endpoint_cid)) {
+        throw new CommandError(ERRORS.NOT_FOUND, `Endpoint not found: ${endpoint_cid}`);
+    }
+    const other = app.Kit.containing(endpoint_cid).find(k => k.kit_cid !== kit_cid);
+    if (other) {
+        throw new CommandError(ERRORS.CONFLICT, `That service is already part of the kit "${other.name}"`);
+    }
+}
+
+// A member's card is absorbed into its kit's, so its favourites go too.
+async function _moveFavorites(app, endpoint_cid, kit_cid) {
+    return await app.Favorites?.transfer(endpoint_cid, kit_cid) ?? 0;
+}
+
 // ============================================================================
 // KIT HANDLERS — services combined into one virtual service (Kit.js).
 // Mirrors the group member-management contract, but members are ENDPOINTS
@@ -42,12 +61,23 @@ export function kitHandlers(app) {
             return { kit_cid: params.kit_cid, ...result };
         },
 
+        // A kit is made WHOLE, its members with it, in one call — never a
+        // create and then adds (Kit.create). `members` is endpoint_cids in
+        // display order; the type's rule decides whether they are enough.
         [COMMANDS.KIT_CREATE]: async (params, user) => {
-            requireParams(params, ['name', 'endpoint_type_id']);
+            requireParams(params, ['name', 'endpoint_type_id', 'members']);
+            if (!Array.isArray(params.members)) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'members must be a list of services');
+            }
+            const members = [...new Set(params.members)];
+            for (const endpoint_cid of members) _requireJoinable(app, endpoint_cid);
+
             const cid = buildCid(ENTITY.KIT);
-            const kit = await _refusable(() => app.Kit.createKit(cid, params.name, params.endpoint_type_id));
-            app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
-            return { kit };
+            const kit = await _refusable(() => app.Kit.createKit(cid, params.name, params.endpoint_type_id, members));
+            let favorites_moved = 0;
+            for (const endpoint_cid of members) favorites_moved += await _moveFavorites(app, endpoint_cid, cid);
+            app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, favorites_moved ? { favorites: true } : {});
+            return { kit, favorites_moved };
         },
 
         // Any of: name, location_id. An absent field is left alone; null resets
@@ -100,23 +130,10 @@ export function kitHandlers(app) {
 
             const kit = app.Kit.getKit(params.kit_cid);
             if (!kit) throw new CommandError(ERRORS.NOT_FOUND, `Kit not found: ${params.kit_cid}`);
-
-            if (!app.DeviceService.getEndpoint(params.endpoint_cid)) {
-                throw new CommandError(ERRORS.NOT_FOUND, `Endpoint not found: ${params.endpoint_cid}`);
-            }
-
-            // ONE KIT PER SERVICE (migration 3040's unique index): a member's
-            // card is absorbed into its kit, so a second kit would be a second
-            // home. Refused here in words, before the index refuses it in SQL.
-            const other = app.Kit.containing(params.endpoint_cid).find(k => k.kit_cid !== params.kit_cid);
-            if (other) {
-                throw new CommandError(ERRORS.CONFLICT,
-                    `That service is already part of the kit "${other.name}"`);
-            }
+            _requireJoinable(app, params.endpoint_cid, params.kit_cid);
 
             await _refusable(() => app.Kit.addMember(params.kit_cid, params.endpoint_cid));
-            // Its card is absorbed into the kit's, so its favourites go too.
-            const favorites_moved = await app.Favorites?.transfer(params.endpoint_cid, params.kit_cid) ?? 0;
+            const favorites_moved = await _moveFavorites(app, params.endpoint_cid, params.kit_cid);
             app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, favorites_moved ? { favorites: true } : {});
             return { kit: app.Kit.getKit(params.kit_cid), favorites_moved };
         },

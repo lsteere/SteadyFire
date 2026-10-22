@@ -6,8 +6,8 @@
 // ============================================================================
 // A kit is services combined into ONE virtual service (design/Ranges_Design.md
 // §5.5) of a TYPE we define (design/Kit_Types_Design.md). Its page
-// (pageContainerDetail) shares the member editor with groups; these are the
-// two things a group has no use for:
+// (pageContainerDetail) is shared with groups; these are the parts a group
+// has no use for:
 //
 //   KitSummary       — the kit as one service: its picture, its chips (its
 //                      placements, as on any service — utils/placements.js),
@@ -22,23 +22,29 @@
 //                      the page's location row, as a device's does —
 //                      useLocationPicker.) A member has no name in the kit
 //                      other than its own (migration 3042).
+//   KitRoleRows      — the type and the members role by role, with what keeps
+//                      them from being a whole kit. The settings card and the
+//                      New Kit sheet (newContainerSheet.jsx) both draw these.
+//   KitMemberSheet   — pick services to fill a role.
 //
-// The settings are BUFFERED with the rest of the page's edits (the header Save
-// writes them); `value` is the working copy and `onChange` patches it.
+// Everything here saves AS YOU GO (design/Save_Rules_Design.md): a member
+// added or slid away is written at once by the page. The New Kit sheet holds
+// its picks until Create, because a kit is never made incomplete.
 // ============================================================================
 
 import { useState } from 'react';
 import { formatPascalCase, COMMANDS, canRun } from '../../../shared/Shared.js';
-import { kitProblem, roleOf } from '../../../shared/KitTypes.js';
+import { kitProblem, memberProblem, roleOf } from '../../../shared/KitTypes.js';
 import { useT } from '../context/I18nContext.jsx';
 import { pickPrimaryAttr } from '../utils/attributes.js';
-import { kitRoleLabel } from '../utils/kitTypes.js';
+import { kitRoleLabel, kitProblemText, resolveKitMember, kitClusters, kitCandidates } from '../utils/kitTypes.js';
+import { useLabel } from '../context/LabelContext.jsx';
 import { placements, pictureSubjectItem } from '../utils/placements.js';
 import { locationPathFull, serviceLabel } from '../utils/labels.js';
 import { stripAutoName } from '../../../shared/Utils.js';
-import { ForwardIcon, AddIcon } from '../utils/Icons.jsx';
+import { ForwardIcon, AddIcon, serviceImageKey } from '../utils/Icons.jsx';
 import SwipeRow from './swipeRow.jsx';
-import { ServiceArtwork, EndpointIcon, ReadingTags } from './deviceComponents.jsx';
+import { ServiceArtwork, EndpointIcon, ReadingTags, ServiceOptionIcon } from './deviceComponents.jsx';
 import { controlFor, hasPictureSlot } from '../controls/index.js';
 import { FallbackBoundary } from './errorBoundary.jsx';
 import { useUser } from '../context/UserContext.js';
@@ -111,23 +117,58 @@ export function KitSummary({ kit, send }) {
  * @param {Function} send
  * @param {Function} [showToast]
  */
-export function KitSettingsCard({ kit, members, resolve, value, onChange, types = [], isNew = false, locations = [],
+/**
+ * What belongs to the kit itself: its type, its members role by role, and
+ * its attributes. `kit` is the live kit from the device list.
+ */
+export function KitSettingsCard({ kit, devices, types = [], locations = [],
                                  onAddMember, onRemoveMember, onOpenMember, onOpenReadings, send, showToast }) {
     const { t }    = useT();
     const { user } = useUser();
-    const [sheet, setSheet] = useState(null);   // 'type'
+    const svc      = kit.services?.[0] ?? null;
+    const Type_    = types.find(T_ => T_.endpoint_type_id === svc?.endpoint_type_id) ?? null;
 
-    const Type_    = types.find(T_ => T_.endpoint_type_id === value.endpoint_type_id) ?? null;
+    return (
+        <CollapseCard title={t('kit.settings_title')} defaultExpanded={true} persistKey="kit-settings">
+            <KitRoleRows Type_={Type_} memberCids={(kit.members || []).map(m => m.endpoint_cid)}
+                         devices={devices} locations={locations}
+                         onAddMember={onAddMember} onRemoveMember={onRemoveMember} onOpenMember={onOpenMember} />
+            {svc && canRun(user, COMMANDS.READING_SET_PLACEMENT)
+                && pictureSubjectItem(svc, { pictureSlot: hasPictureSlot(svc) }) && (
+                <>
+                <div className="drawer-divider" />
+                <UnderPictureRow svc={svc} pictureSlot={hasPictureSlot(svc)} send={send} showToast={showToast} />
+                </>
+            )}
+            {svc && (
+                <>
+                <div className="drawer-divider" />
+                <ReadingsRow svc={svc} pictureSlot={hasPictureSlot(svc)} onOpen={onOpenReadings} />
+                </>
+            )}
+        </CollapseCard>
+    );
+}
+
+/**
+ * The type, then each role with the services filling it, then what keeps
+ * them from being a whole kit. The type is chosen once, when the kit is made
+ * (its members are fitted to it): `onPickType` is passed only then.
+ * `onRemoveMember(endpoint_cid, problem)` is told what the kit would lack
+ * without that member — null when nothing — so the caller can ask first.
+ */
+export function KitRoleRows({ Type_, types = [], onPickType = null, memberCids, devices, locations = [],
+                              onAddMember, onRemoveMember, onOpenMember }) {
+    const { t } = useT();
+    const [typeSheet, setTypeSheet] = useState(false);
     const typeName = T_ => formatPascalCase(T_?.name ?? '');
-    // What keeps it from being a whole kit of its type — said before Save.
-    const clusters = (members || []).map(m => resolve(m.endpoint_cid)?.svc?.headline_cluster_id)
-        .filter(c => c != null);
-    const problem  = Type_ ? kitProblem(Type_, clusters) : null;
+    const problem  = Type_ ? kitProblem(Type_, kitClusters(devices, memberCids)) : null;
+    const without  = cid => Type_ ? kitProblem(Type_, kitClusters(devices, memberCids.filter(c => c !== cid))) : null;
 
     // The services filling each role: "Door Sensor · Garage". The service's
     // own name — not the label resolver's "Garage Door → Door Sensor", which
     // names a member through its kit, and inside the kit says nothing.
-    const filling = R_ => (members || []).map(m => resolve(m.endpoint_cid)).filter(Boolean)
+    const filling = R_ => memberCids.map(cid => resolveKitMember(devices, cid)).filter(Boolean)
         .filter(({ svc }) => roleOf(Type_, svc.headline_cluster_id)?.role === R_.role)
         .map(({ svc, dev }) => {
             const name = stripAutoName(serviceLabel(svc));
@@ -135,79 +176,104 @@ export function KitSettingsCard({ kit, members, resolve, value, onChange, types 
             return { key: svc.endpoint_cid, svc, text: loc ? `${name} · ${loc}` : name };
         });
 
-    const row = (key, label, text, onClick) => (
-        <div key={key} className={`drawer-item drawer-item--spread${onClick ? ' pointer' : ''}`} onClick={onClick}>
-            <span className="dim">{label}</span>
-            <span className="row gap-xs">
-                <span className="font-md text-right">{text}</span>
-                {onClick && <ForwardIcon />}
-            </span>
-        </div>
-    );
-
     return (
         <>
-        <CollapseCard title={t('kit.settings_title')} defaultExpanded={true} persistKey="kit-settings">
-            {row('type', t('kit.type_label'), Type_ ? typeName(Type_) : t('kit.type_pick'),
-                 isNew ? () => setSheet('type') : null)}
-            {Type_?.roles.map(R_ => {
-                const filled = filling(R_);
-                const room   = R_.max_count == null || filled.length < R_.max_count;
-                return (
-                    <div key={R_.role}>
-                        <div className="drawer-divider" />
-                        <div className="drawer-item drawer-item--spread">
-                            <span className="font-sm dim">{kitRoleLabel(R_, t)}</span>
-                            {room && onAddMember && (
-                                <button className="btn btn-icon btn-icon--small" title={t('detail.add_member')}
-                                        onClick={() => onAddMember(R_.role)}>
-                                    <AddIcon />
-                                </button>
-                            )}
-                        </div>
-                        {filled.length === 0 && (
-                            <div className="drawer-item"><span className="font-md dim">{t('kit.role_empty')}</span></div>
+        <div className={`drawer-item drawer-item--spread${onPickType ? ' pointer' : ''}`}
+             onClick={onPickType ? () => setTypeSheet(true) : undefined}>
+            <span className="dim">{t('kit.type_label')}</span>
+            <span className="row gap-xs">
+                <span className="font-md text-right">{Type_ ? typeName(Type_) : t('kit.type_pick')}</span>
+                {onPickType && <ForwardIcon />}
+            </span>
+        </div>
+        {Type_?.roles.map(R_ => {
+            const filled = filling(R_);
+            const room   = R_.max_count == null || filled.length < R_.max_count;
+            return (
+                <div key={R_.role}>
+                    <div className="drawer-divider" />
+                    <div className="drawer-item drawer-item--spread">
+                        <span className="font-sm dim">{kitRoleLabel(R_, t)}</span>
+                        {room && onAddMember && (
+                            <button className="btn btn-icon btn-icon--small" title={t('detail.add_member')}
+                                    onClick={() => onAddMember(R_.role)}>
+                                <AddIcon />
+                            </button>
                         )}
-                        {/* Each member: open it, or slide it out (buffered — Save). */}
-                        {filled.map(f => (
-                            <SwipeRow key={f.key} onDelete={() => onRemoveMember?.(f.key)} undoLabel="common.removing">
+                    </div>
+                    {filled.length === 0 && (
+                        <div className="drawer-item"><span className="font-md dim">{t('kit.role_empty')}</span></div>
+                    )}
+                    {/* Each member: open it, or slide it out. One the kit
+                        needs asks first, so it skips the undo wait. */}
+                    {filled.map(f => {
+                        const lack = without(f.key);
+                        return (
+                            <SwipeRow key={f.key} onDelete={() => onRemoveMember?.(f.key, lack)}
+                                      undo={!lack} undoLabel="common.removing">
                                 <div className={`drawer-item drawer-item--spread${onOpenMember ? ' pointer' : ''}`}
                                      onClick={onOpenMember ? () => onOpenMember(f.svc) : undefined}>
                                     <span className="font-md">{f.text}</span>
                                     {onOpenMember && <ForwardIcon />}
                                 </div>
                             </SwipeRow>
-                        ))}
-                    </div>
-                );
-            })}
-            {problem && (
-                <div className="drawer-item"><span className="font-sm status-error">
-                    {t(problem.key, { role: problem.role ? t(`kit.role_${problem.role}`) : '' })}
-                </span></div>
-            )}
-            {kit?.services?.[0] && canRun(user, COMMANDS.READING_SET_PLACEMENT)
-                && pictureSubjectItem(kit.services[0], { pictureSlot: hasPictureSlot(kit.services[0]) }) && (
-                <>
-                <div className="drawer-divider" />
-                <UnderPictureRow svc={kit.services[0]} pictureSlot={hasPictureSlot(kit.services[0])}
-                                 send={send} showToast={showToast} />
-                </>
-            )}
-            {kit?.services?.[0] && (
-                <>
-                <div className="drawer-divider" />
-                <ReadingsRow svc={kit.services[0]} pictureSlot={hasPictureSlot(kit.services[0])}
-                             onOpen={onOpenReadings} />
-                </>
-            )}
-        </CollapseCard>
-
-        <BottomSheet open={sheet === 'type'} title={t('kit.type_label')}
-            options={types.map(T_ => ({ value: T_.endpoint_type_id, label: typeName(T_) }))}
-            value={value.endpoint_type_id ?? null}
-            onSelect={v => { onChange({ endpoint_type_id: v }); setSheet(null); }}
-            onClose={() => setSheet(null)} />
+                        );
+                    })}
+                </div>
+            );
+        })}
+        {problem && (
+            <div className="drawer-item"><span className="font-sm status-error">{kitProblemText(problem, t)}</span></div>
+        )}
+        {onPickType && (
+            <BottomSheet open={typeSheet} title={t('kit.type_label')}
+                options={types.map(T_ => ({ value: T_.endpoint_type_id, label: typeName(T_) }))}
+                value={Type_?.endpoint_type_id ?? null}
+                onSelect={v => onPickType(v)}
+                onClose={() => setTypeSheet(false)} />
+        )}
         </>
+    );
+}
+
+/**
+ * Pick services to fill `role` of a kit of Type_ (any role when null).
+ * Done hands back the picks the type has room for, in order — two
+ * temperatures picked together are one too many — and, when one was turned
+ * away, why.
+ */
+export function KitMemberSheet({ open, Type_, memberCids, role = null, kit_cid = null, devices, locations = [],
+                                 onDone, onCancel }) {
+    const { t } = useT();
+    const { service: labelService } = useLabel();
+    const [picked, setPicked] = useState([]);
+
+    const options = kitCandidates(devices, Type_, memberCids, { role, kit_cid }).map(({ svc, dev }) => {
+        const name = labelService(svc, dev).label;
+        const loc  = locationPathFull(svc.location_id ?? dev.location_id ?? null, locations);
+        return { value: svc.endpoint_cid, label: loc ? `${name} · ${loc}` : name,
+                 icon: <ServiceOptionIcon image_key={serviceImageKey(svc)} /> };
+    });
+
+    function done() {
+        const have = kitClusters(devices, memberCids);
+        const ids  = [];
+        let why    = null;
+        for (const cid of picked) {
+            const c = resolveKitMember(devices, cid)?.svc?.headline_cluster_id;
+            const problem = memberProblem(Type_, have, c);
+            if (problem) { why = kitProblemText(problem, t); continue; }
+            have.push(c);
+            ids.push(cid);
+        }
+        setPicked([]);
+        onDone(ids, why);
+    }
+
+    return (
+        <BottomSheet open={open} title={t('detail.add_member')} options={options}
+            multiSelect values={picked}
+            onSelect={cid => setPicked(prev => prev.includes(cid) ? prev.filter(c => c !== cid) : [...prev, cid])}
+            onClose={done} onCancel={() => { setPicked([]); onCancel(); }} />
     );
 }

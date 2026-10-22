@@ -19,7 +19,7 @@ import Header from '../parts/header.jsx';
 import DiscoverySection from '../parts/discoverySection.jsx';
 import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
-import { formatPascalCase }   from '../../../shared/Shared.js';
+import { formatPascalCase, COMMANDS, canRun } from '../../../shared/Shared.js';
 import { deviceLabel, serviceLabel, compareLabels, locationPathParts, locationPathFull } from '../utils/labels.js';
 import { nodeCidOf, isOffline, STATUS_LABELS, isContainer } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
@@ -30,6 +30,7 @@ import { useFilterFlash } from '../hooks/useFilterFlash.js';
 import FilterButton from '../parts/filterButton.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { useFeature } from '../hooks/useFeature.js';
+import { NewGroupSheet, NewKitSheet } from '../parts/newContainerSheet.jsx';
 // Reuse the event-card tab styling (Devices ⇄ Groups toggle).
 
 function deviceTypeName(device) {
@@ -456,14 +457,16 @@ function DeviceTab({
     </>);
 }
 
-export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onNewGroup, onNewKit, showToast, discovered, onAddDiscovered, onDismissDiscovered }) {
+export default function DevicesPage({ open, onClose, devices, connected, onControl, onProperties, send, locations, favorites, onToggleFavorite, onAddDevice, onOpenContainer, showToast, discovered, onAddDiscovered, onDismissDiscovered }) {
     if (!open) return null;
-    const { settings, updateSetting } = useUser();
+    const { settings, updateSetting, user } = useUser();
     const { t } = useT();
     // The Features card's Groups / Kits switches (see FEATURES).
     const offers = { devices: true, groups: useFeature('groups'), kits: useFeature('kits') };
     // Devices and Groups live on separate tabs of this page.
     const [pickedView,        setView]              = useState('devices');
+    // New Group / New Kit: made in a sheet, then opened (newContainerSheet.jsx).
+    const [newSheet,          setNewSheet]          = useState(null);   // 'group' | 'kit'
 
     // ── Card slides (delete / disable) + the delete confirm they open ──────────
     const { swipeFor, confirmModal } = useDeviceSwipe({ send, showToast });
@@ -488,9 +491,16 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     // user wants to create, so we skip the picklist and invoke the matching
     // handler directly (Devices → commission, Groups → new group, Kits → new kit).
     // A switched-off kind offers no New.
-    const addAction = view === 'groups' ? (offers.groups ? onNewGroup : undefined)
-                    : view === 'kits'   ? (offers.kits   ? onNewKit   : undefined)
-                    : onAddDevice;
+    const newGroup  = offers.groups && canRun(user, COMMANDS.GROUP_CREATE) ? () => setNewSheet('group') : undefined;
+    const newKit    = offers.kits   && canRun(user, COMMANDS.KIT_CREATE)   ? () => setNewSheet('kit')   : undefined;
+    const addAction = view === 'groups' ? newGroup : view === 'kits' ? newKit : onAddDevice;
+    const newSheets = (<>
+        <NewGroupSheet open={newSheet === 'group'} send={send} onClose={() => setNewSheet(null)}
+            onCreated={cid => { setNewSheet(null); onOpenContainer(cid, { pickMembers: true }); }} />
+        <NewKitSheet open={newSheet === 'kit'} send={send} devices={devices} locations={locations}
+            onClose={() => setNewSheet(null)}
+            onCreated={cid => { setNewSheet(null); onOpenContainer(cid); }} />
+    </>);
 
     // Tab bar — shown on every render branch (mirrors the event-card tabs).
     function renderTabs() {
@@ -537,6 +547,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                         }
                     </div>
                 </main>
+                {newSheets}
             </div>
         );
     }
@@ -579,6 +590,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
             the flow itself all come from editorFooter.jsx, because the device
             PAGE puts the same four on screen through <EditorFooter>. */}
         {confirmModal}
+        {newSheets}
         </div>
     );
 }

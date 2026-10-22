@@ -1314,20 +1314,6 @@ export default function App() {
         return send(COMMANDS.DISCOVERY_COMMISSION, { discovery_id, setup_pin_code }, COMMISSION_WAIT);
     }
 
-    // Open the Group Editor for a brand-new group. Creation is DEFERRED: nothing
-    // is written to the server until the user saves on back-out, so backing out
-    // without keeping anything leaves the grid untouched (no placeholder flash).
-    // container_kind tells the editor which empty container to synthesize.
-    function handleNewGroup() {
-        pushPage({ page: 'container', node_cid: null, ep_filter: null, device_cid: null, new_group: true, container_kind: 'group' });
-    }
-
-    // Open the Kit Editor for a brand-new kit (co-location viewport). Creation is
-    // deferred the same way as a group (see handleNewGroup).
-    function handleNewKit() {
-        pushPage({ page: 'container', node_cid: null, ep_filter: null, device_cid: null, new_group: true, container_kind: 'kit' });
-    }
-
     // ---- Render ------------------------------------------------------------
 
     if (needsPasswordSetup) {
@@ -1491,8 +1477,11 @@ export default function App() {
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
                         onAddDevice={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined}
-                        onNewGroup={canRun(user, COMMANDS.GROUP_CREATE) ? handleNewGroup : undefined}
-                        onNewKit={canRun(user, COMMANDS.KIT_CREATE) ? handleNewKit : undefined}
+                        // A just-made group opens with its member picker up:
+                        // members are an empty group's first job.
+                        onOpenContainer={(device_cid, { pickMembers = false } = {}) => pushPage({
+                            page: 'container', node_cid: null, ep_filter: null, device_cid, pick_members: pickMembers,
+                        })}
                         showToast={showToast}
                         discovered={discovered}
                         onAddDiscovered={canRun(user, COMMANDS.DISCOVERY_COMMISSION) ? (device) => pushPage({ page: 'commission', target: { discovery_id: device.discovery_id, display_name: device.display_name } }) : undefined}
@@ -1518,9 +1507,7 @@ export default function App() {
                         open
                         active={active}
                         device_cid={d.device_cid ?? null}
-                        newGroup={d.new_group ?? false}
-                        newKind={d.container_kind ?? null}
-                        connected={connected}
+                        pickMembers={d.pick_members ?? false}
                         send={send}
                         devices={devices}
                         locations={locations}
@@ -1561,7 +1548,6 @@ export default function App() {
                         node_cid={d.node_cid ?? null}
                         ep_filter={d.ep_filter ?? null}
                         device_cid={d.device_cid ?? null}
-                        newGroup={d.new_group ?? false}
                         connected={connected}
                         send={send}
                         devices={devices}

@@ -126,7 +126,6 @@ export default function ServiceDetailPage({
     node_cid,
     ep_filter,
     device_cid,
-    newGroup,
     connected,
     send,
     devices,
@@ -281,7 +280,7 @@ export default function ServiceDetailPage({
             })
             .catch(e => setError(e.message))
             .finally(() => setLoading(false));
-    }, [open, node_cid, ep_filter, device_cid, newGroup, connected]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [open, node_cid, ep_filter, device_cid, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
     /**
      * Re-read THIS device from the server, keeping the page mounted.
@@ -628,11 +627,11 @@ export default function ServiceDetailPage({
     async function combineIntoKit(services) {
         const [Type_] = fittingTypes(await fetchKitTypes(send), services.map(s => s.headline_cluster_id));
         if (!Type_) { showToast?.(t('kit.combine_none')); return; }
+        // One call, the kit and its members together: never a kit made and
+        // then filled, which could stop part-way (Save_Rules_Design §4.1).
         const { kit } = await send(COMMANDS.KIT_CREATE, { name: stripAutoName(deviceLabel(device)),
-                                                         endpoint_type_id: Type_.endpoint_type_id });
-        for (const svc of services) {
-            await send(COMMANDS.KIT_ADD_MEMBER, { kit_cid: kit.kit_cid, endpoint_cid: svc.endpoint_cid });
-        }
+                                                         endpoint_type_id: Type_.endpoint_type_id,
+                                                         members: services.map(s => s.endpoint_cid) });
         onOpenKit?.({ device_cid: kit.kit_cid });
     }
 

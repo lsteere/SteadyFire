@@ -19,7 +19,7 @@ import { MemberContainer } from './MemberContainer.js';
 import { log } from '../../../shared/Utils.js';
 import { parseId } from '../../../shared/cid.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
-import { fittingTypes, memberProblem, headlineCluster } from '../../../shared/KitTypes.js';
+import { fittingTypes, memberProblem, kitProblem, headlineCluster } from '../../../shared/KitTypes.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
 
 // A garage door takes 15–30 s to travel; the door sensor's report is the proof.
@@ -109,12 +109,36 @@ export class Kit extends MemberContainer {
         return id == null ? null : this.app.Dictionaries.kitType(id);
     }
 
-    async create(kit_cid, name, endpoint_type_id) {
-        if (!this.app.Dictionaries.kitType(endpoint_type_id)) throw new KitProblem({ key: 'kit.problem_no_type' });
-        const Kit_ = await super.create(kit_cid, name);
-        await this.app.Database.run(`UPDATE kit SET endpoint_type_id = ? WHERE kit_cid = ?`,
-            [Number(endpoint_type_id), kit_cid]);
-        return Object.assign(Kit_, _extras({ endpoint_type_id: Number(endpoint_type_id) }));
+    /**
+     * ★ A KIT IS NEVER BORN INCOMPLETE (design/Save_Rules_Design.md §4.1). It
+     * is made WITH its members, and refused unless they make a whole kit of
+     * its type. Every check runs before anything is written; the kit, its type
+     * and its members then go in one transaction — a create followed by adds
+     * could fail part-way and leave exactly the incomplete kit this forbids.
+     *
+     * @param {string}   kit_cid
+     * @param {string}   name
+     * @param {number}   endpoint_type_id
+     * @param {string[]} members - endpoint_cids, in display order
+     */
+    async create(kit_cid, name, endpoint_type_id, members) {
+        const Type_ = this.app.Dictionaries.kitType(endpoint_type_id);
+        if (!Type_) throw new KitProblem({ key: 'kit.problem_no_type' });
+        const problem = kitProblem(Type_, await this._clustersOf(members));
+        if (problem) throw new KitProblem(problem);
+
+        const type_id = Number(endpoint_type_id);
+        await this.app.Database.transaction(async (tx) => {
+            await tx.run(`INSERT INTO kit (kit_cid, name, endpoint_type_id) VALUES (?, ?, ?)`,
+                [kit_cid, name, type_id]);
+            for (const [i, endpoint_cid] of members.entries()) {
+                await tx.run(`INSERT INTO kit_member (kit_cid, endpoint_cid, sort_order) VALUES (?, ?, ?)`,
+                    [kit_cid, endpoint_cid, i]);
+            }
+        });
+        this.ITEMS[kit_cid] = { kit_cid, name, members: [...members], ..._extras({ endpoint_type_id: type_id }) };
+        await this.syncTypeCalcs(kit_cid);
+        return this.ITEMS[kit_cid];
     }
 
     /**
@@ -295,7 +319,7 @@ export class Kit extends MemberContainer {
     getKit(kit_cid)              { return this.get(kit_cid); }
     getAllKits()                 { return this.getAll(); }
 
-    async createKit(kit_cid, name, endpoint_type_id) { return this.create(kit_cid, name, endpoint_type_id); }
+    async createKit(kit_cid, name, endpoint_type_id, members) { return this.create(kit_cid, name, endpoint_type_id, members); }
     async deleteKit(kit_cid)             { return this.remove(kit_cid); }
 }
 

@@ -37,6 +37,7 @@ import ActiveTimerCard, { buildReminders } from '../parts/activeTimerCard.jsx';
 import DiscoverySection from '../parts/discoverySection.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
+import { kitProblemText } from '../utils/kitTypes.js';
 
 // ── formatOffline — Current Issues header helper ─────────────────────────────
 
@@ -724,7 +725,7 @@ export default function HomePage({
                             {issueGroups.otherWatches.map(tr => <IssueRow key={tr.watch_cid} kind={t('home.kind_watch')} name={tr.name} cid={tr.watch_cid} onOpen={onNavigateToCid} />)}
                             {issueGroups.otherKits.map(k => (
                                 <IssueRow key={k.device_cid} kind={t('home.kind_kit')}
-                                          name={`${k.name} — ${t(k.kit_problem.key, { role: k.kit_problem.role ? t(`kit.role_${k.kit_problem.role}`) : '' })}`}
+                                          name={`${k.name} — ${kitProblemText(k.kit_problem, t)}`}
                                           cid={k.device_cid} onOpen={onNavigateToCid} />
                             ))}
                         </div>
