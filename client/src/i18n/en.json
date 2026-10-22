@@ -701,7 +701,6 @@
   "range.description_placeholder": "Where these numbers come from",
   "range.bands_hint": "Bands, lowest first. Each ends where the next one starts.",
   "range.band_name_placeholder": "Band name",
-  "range.band_name_label": "Band name",
   "range.add_band": "Add a band",
   "range.insert_band": "Insert a band here",
   "range.end_below": "Below:",

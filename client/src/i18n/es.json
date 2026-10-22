@@ -702,7 +702,6 @@
   "range.description_placeholder": "De dónde salen estos números",
   "range.bands_hint": "Franjas, de menor a mayor. Cada una termina donde empieza la siguiente.",
   "range.band_name_placeholder": "Nombre de la franja",
-  "range.band_name_label": "Nombre de la franja",
   "range.add_band": "Añadir una franja",
   "range.insert_band": "Insertar una franja aquí",
   "range.end_below": "Menos de:",

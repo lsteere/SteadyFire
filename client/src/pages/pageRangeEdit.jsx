@@ -4,13 +4,12 @@
 // ============================================================================
 // pageRangeEdit.jsx
 // ============================================================================
-// Full-screen editor for one Range, top to bottom: its name, what it measures
-// and the unit its numbers are in; its bands — each a name, a level 0–5, the
-// value it starts at, and optionally how long a reading must stay before it
-// counts (dwell) — each band laid out as where it ENDS (the first "Below:",
-// the next "800 to below:", the last open), Must stay, Level, then its name,
-// which is its level's word until the user names it; the readings that use
-// it; then settle and a description.
+// Full-screen editor for one Range, top to bottom: its name and description,
+// what it measures and the unit its numbers are in; its bands — each a name, a
+// level 0–5, the value it starts at, and optionally how long a reading must
+// stay before it counts (dwell) — each band laid out as its level and name,
+// then where it ENDS (the first "Below:", the next "800 to below:", the last
+// open), then Must stay; the readings that use it; then settle.
 //
 // What a Range measures is chosen once, when it is made: the readings using it
 // were fitted to it. Opened from a reading's Range picker ("＋ New range…") it
@@ -372,6 +371,12 @@ export default function RangeEditPage({
                             <NameInput value={name} onChange={setName} placeholder={t('range.name_placeholder')} />
                         </div>
 
+                        <div className="field">
+                            <label className="font-sm dim">{t('common.description_optional')}</label>
+                            <input type="text" value={description} placeholder={t('range.description_placeholder')}
+                                   onChange={e => setDescription(e.target.value)} />
+                        </div>
+
                         {/* What it measures — chosen once. */}
                         <div className={`drawer-item drawer-item--spread${isNew && !preset ? ' pointer' : ''}`}
                              onClick={isNew && !preset ? () => setMeasuresOpen(true) : undefined}>
@@ -410,6 +415,19 @@ export default function RangeEditPage({
                                 onDelete={bands.length > 2
                                     ? () => setBands(prev => prev.filter(x => x.key !== b.key))
                                     : () => showToast?.(t('range.problem_two_bands'))}>
+                                {/* First, the band itself — its level chip and its name,
+                                    the shape it wears under an image — so the cards read
+                                    as a legend. The chip shows its number, so it needs no
+                                    label; the name field has its placeholder. */}
+                                <div className="row gap-sm">
+                                    <button className="reading-tag font-sm shrink-0" data-level={b.level}
+                                            title={t('range.level_label')}
+                                            onClick={() => setLevelFor(i)}>
+                                        {b.level} ▾
+                                    </button>
+                                    <NameInput size="md" value={b.name} placeholder={t('range.band_name_placeholder')}
+                                               onChange={name => setBand(i, { name })} />
+                                </div>
                                 {/* Each band sets where it ENDS, which is where the next one
                                     starts — so the input is the next band's lower_bound.
                                     The words never wrap; the input gives up the width. */}
@@ -456,18 +474,6 @@ export default function RangeEditPage({
                                     </button>
                                 </div>
                                 )}
-                                <div className="row gap-sm">
-                                    <span className="font-sm dim shrink-0">{t('range.level_label')}</span>
-                                    <button className="reading-tag font-sm" data-level={b.level}
-                                            onClick={() => setLevelFor(i)}>
-                                        {b.level} ▾
-                                    </button>
-                                </div>
-                                <div className="row">
-                                    <span className="font-sm dim shrink-0">{t('range.band_name_label')}</span>
-                                    <NameInput size="md" value={b.name} placeholder={t('range.band_name_placeholder')}
-                                               onChange={name => setBand(i, { name })} />
-                                </div>
                             </SwipeRow>
                             {/* Between two bands: insert one here, splitting the band above. */}
                             {i < bands.length - 1 && (
@@ -538,8 +544,9 @@ export default function RangeEditPage({
                             )}
                     </div>
 
-                    <div className="separator-line">
-                        {!time && (
+                    {/* Settle — a measured value's only; a time range has none. */}
+                    {!time && (
+                        <div className="separator-line">
                             <div className="field">
                                 <label className="row gap-sm">
                                     <span className="font-sm dim shrink-0">{t('range.settle_label', { unit: unit ?? '' })}</span>
@@ -549,14 +556,8 @@ export default function RangeEditPage({
                                 </label>
                                 <span className="font-sm dim">{t('range.settle_hint')}</span>
                             </div>
-                        )}
-
-                        <div className="field">
-                            <label className="font-sm dim">{t('common.description_optional')}</label>
-                            <input type="text" value={description} placeholder={t('range.description_placeholder')}
-                                   onChange={e => setDescription(e.target.value)} />
                         </div>
-                    </div>
+                    )}
 
                     {!isNew && (
                         <EditorFooter
