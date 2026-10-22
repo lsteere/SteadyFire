@@ -44,24 +44,23 @@
 
 import { useState, useEffect } from 'react';
 import { useDragReorder } from '../hooks/useDragReorder.js';
-import { useLongPress }     from '../hooks/useLongPress.js';
-import { useHoldMs }        from '../hooks/useHoldMs.js';
+import { useHoldToFire }    from '../hooks/useHoldToFire.js';
 import { EditIcon, SaveIcon } from '../utils/Icons.jsx';
 import Gate     from './gate.jsx';
 import styles   from './tileBar.module.css';
 import { useT } from '../context/I18nContext.jsx';
 
 // ── Tile ─────────────────────────────────────────────────────────────────────
-// One button. Normal mode: long-press fires onPress (the .pressing fill-bar in
-// index.css shows the hold building). Edit mode: a single tap opens the editor.
+// One button. Normal mode: long-press fires onPress (the fill-bar across the
+// top of the tile bar shows the hold building — .hold-btn in index.css).
+// Edit mode: a single tap opens the editor.
 //
 // `iconUrl` is a chosen icon from the curated set, masked so it inherits the
 // button's currentColor; `glyph` is the fallback element when nothing is chosen.
 export function Tile({ label, iconUrl, glyph = null, active, changing, off, editMode, onPress, onOpenEditor }) {
     // Called unconditionally — the props are only spread when the tile is
     // pressable, but the hook itself can't sit behind a branch.
-    const holdMs    = useHoldMs();
-    const longPress = useLongPress(() => onPress?.(), { duration: holdMs });
+    const longPress = useHoldToFire(() => onPress?.());
 
     const cls = 'tile-btn hold-btn'
         + (active   ? ' active'   : '')
@@ -78,7 +77,7 @@ export function Tile({ label, iconUrl, glyph = null, active, changing, off, edit
     );
 
     if (editMode) return <button className={cls} onClick={onOpenEditor}>{inner}</button>;
-    return <button className={cls} style={{ '--hold-ms': `${holdMs}ms` }} {...(onPress ? longPress : {})}>{inner}</button>;
+    return <button className={cls} {...(onPress ? longPress : {})}>{inner}</button>;
 }
 
 // ── TileBar ──────────────────────────────────────────────────────────────────

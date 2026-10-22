@@ -414,6 +414,10 @@
     --radius-round:     50%;      /* circles */
     --radius-pill:      9999px;   /* fully-rounded ends — toggles, count badges */
 
+    /* The hold-to-fire fill-bar's thickness (.hold-btn) — thick enough to read
+       at arm's length across a card's top edge or under the page header. */
+    --hold-bar-height:  6px;
+
     /* ── Card icon footprint (px; a fixed artwork size, NOT font-scaled) ──
        The square a service card's icon (or live control) occupies, and so the
        height of the card row it sits in. One value, so every row keeps the same
@@ -2702,29 +2706,33 @@ button.reading-tag { border: none; font: inherit; cursor: pointer; }
 }
 
 /* Hold-to-fire fill-bar — EVERY button that fires on a hold (a tile, a
-   toggle): grows left to right over the house's hold delay (--hold-ms, set
-   inline from config.toggle_hold_ms — HoldButton / useLongPress) while held. */
-/* ⚠ :where() — ZERO specificity, so a button's own placement always wins
-   whatever the source order: the card's toggle is pinned absolute at the
-   card's corner (.card-flow-power, earlier in this file), and a plain
-   `.hold-btn { position: relative }` here outranked it by order alone and
-   dropped every card's button into the text flow (2026-10-20). An absolute
-   button is positioned already, which is all the fill-bar needs. */
-:where(.hold-btn) { position: relative; overflow: hidden; }
-.hold-btn::after {
+   toggle) grows a bar over the house's hold delay (--hold-ms, set on :root
+   from config.toggle_hold_ms — useHoldToFire) while held.
+   ★ THE BAR IS DRAWN BY WHAT IS AROUND THE BUTTON, never on it: a finger on
+   the button covers anything the button draws (2026-10-21). One host, the
+   nearest of three — the innermost CARD (top edge), the TILE BAR (top edge),
+   else the page HEADER (hanging under it, so it stays in view while the page
+   scrolls). The :not(:has()) clauses keep it to that one: a card toggle on
+   Home lights its card, not the header as well. */
+.card:has(.hold-btn.pressing):not(:has(.card .hold-btn.pressing))::before,
+.tile-bar:has(.hold-btn.pressing)::before,
+.nav-pane:has(.hold-btn.pressing):not(:has(:is(.card, .tile-bar) .hold-btn.pressing)) :is(header, .page-header)::after {
     content: '';
     position: absolute;
-    top: 0;
     left: 0;
-    height: 3px;
-    width: 0%;
+    height: var(--hold-bar-height);
     background: var(--accent);
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    transition: none;
+    border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+    animation: hold-fill var(--hold-ms, 600ms) linear forwards;
+    pointer-events: none;
 }
-.hold-btn.pressing::after {
-    width: 100%;
-    transition: width var(--hold-ms, 600ms) linear;
+.card:has(.hold-btn.pressing)::before { top: 0; border-top-left-radius: var(--radius); }
+.tile-bar:has(.hold-btn.pressing)::before { top: 0; }
+.nav-pane :is(header, .page-header)::after { top: 100%; }
+.tile-bar { position: relative; }
+@keyframes hold-fill {
+    from { width: 0%; }
+    to   { width: 100%; }
 }
 
 .tile-btn:hover  { border-color: var(--accent); color: var(--accent); }

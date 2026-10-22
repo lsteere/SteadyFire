@@ -98,6 +98,7 @@ const NotesPage            = lazyPage(() => import('./pages/pageNotes.jsx'));
 import { applyClusterStateToDevices, applyCalcValueToDevices, applyBandToDevices, applyPlacementsToDevices } from './utils/clusterState.js';
 import { nodeCidOf, firstServiceEpFilter, containerHoldsDevice } from './utils/helpers.js';
 import { useNavStack } from './hooks/useNavStack.js';
+import { holdMsOf } from './hooks/useHoldToFire.js';
 import { readCache, writeCache, clearCache, readConnectedBefore, markConnectedBefore } from './utils/appCache.js';
 import { loadString, saveString } from './utils/localPrefs.js';
 import { pageAllowed } from './utils/pageAccess.js';
@@ -194,6 +195,12 @@ export default function App() {
     // would re-open the very split this replaced — a phone in another zone
     // printing times the house never saw.
     const [site, setSite] = useState(() => readCache('site', null));
+    // The house's hold delay, on :root: a hold's fill-bar is drawn by the card,
+    // tile bar or page header AROUND the held button (useHoldToFire), which
+    // cannot read a property set on the button itself.
+    useEffect(() => {
+        document.documentElement.style.setProperty('--hold-ms', `${holdMsOf(site)}ms`);
+    }, [site?.toggle_hold_ms]); // eslint-disable-line react-hooks/exhaustive-deps
     const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
     const [setupUserId,        setSetupUserId]         = useState(null);
     const [setupCode,          setSetupCode]           = useState('');

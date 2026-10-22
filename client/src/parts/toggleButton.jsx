@@ -10,8 +10,9 @@
 // is utils/attributes.js serviceToggle; this only draws it.
 //
 // ★ HELD, NEVER TAPPED. It fires once held for the house's hold delay
-// (useHoldMs — System Settings › Advanced), with the fill-bar every hold
-// button shows (.hold-btn), so a stray touch never opens a garage.
+// (useHoldToFire — System Settings › Advanced), with the fill-bar every hold
+// button shows across its card or the page header (.hold-btn), so a stray
+// touch never opens a garage.
 //
 //   <ToggleButton svc={svc} send={send} online={online} />
 // ============================================================================
@@ -20,8 +21,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { PowerIcon, ButtonIcon } from '../utils/Icons.jsx';
 import { serviceToggle } from '../utils/attributes.js';
 import { commandLabel } from '../utils/args.js';
-import { useLongPress } from '../hooks/useLongPress.js';
-import { useHoldMs } from '../hooks/useHoldMs.js';
+import { useHoldToFire } from '../hooks/useHoldToFire.js';
 import { useT } from '../context/I18nContext.jsx';
 
 /**
@@ -35,7 +35,6 @@ import { useT } from '../context/I18nContext.jsx';
 export default function ToggleButton({ svc, send, online = true,
                                        className = 'btn btn-icon', idleTone = undefined }) {
     const { t }  = useT();
-    const holdMs = useHoldMs();
     const T_     = serviceToggle(svc);
 
     const fire = () => {
@@ -45,7 +44,7 @@ export default function ToggleButton({ svc, send, online = true,
             : send(COMMANDS.CLUSTER_TOGGLE, { cluster_cid: T_.cluster_cid, command: T_.command });
         sent?.catch?.(() => {});
     };
-    const longPress = useLongPress(fire, { duration: holdMs });
+    const longPress = useHoldToFire(fire);
     if (!T_ || !online) return null;
 
     const title = T_.kind === 'power'   ? (T_.active ? t('device.turn_off') : t('device.turn_on'))
@@ -57,7 +56,6 @@ export default function ToggleButton({ svc, send, online = true,
     return (
         <button
             className={`${className} hold-btn`}
-            style={{ '--hold-ms': `${holdMs}ms` }}
             title={`${title} — ${t('device.hold_hint')}`}
             disabled={disabled}
             // A card opens on a click; a hold here must not open it as well.
