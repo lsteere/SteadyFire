@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// editorSaves.test.js — design/Save_Rules_Design.md §4.7
+// ============================================================================
+// An EDITOR is a page with a header Save (it renders parts/saveButton.jsx):
+// nothing on it is kept until Save. Its failures here are silent — the build
+// is green and every write succeeds; the page just lies about what is kept.
+//
+//   1. No editor reaches a module that writes on its own. The Group page did:
+//      its sheets saved at once under a Discard prompt that said otherwise.
+//      A write an editor's parts may send is a READ or one of rule 6's
+//      ACTIONS, which happen at once on every page by design.
+//   2. The Save icon is the header Save's alone — anywhere else it reads as
+//      "saved" on something that is not.
+//   3. An editor has the leave-page guard, or Back drops its draft unasked.
+// ============================================================================
+
+import test   from 'node:test';
+import assert from 'node:assert/strict';
+import fs     from 'node:fs';
+import path   from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SRC  = path.join(ROOT, 'client', 'src');
+const SAVE_BUTTON = path.join(SRC, 'parts', 'saveButton.jsx');
+
+function sourceFiles(dir = SRC, out = []) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) sourceFiles(p, out);
+        else if (/\.jsx?$/.test(e.name)) out.push(p);
+    }
+    return out;
+}
+
+const _text = new Map();
+const text = f => {
+    if (!_text.has(f)) {
+        _text.set(f, fs.readFileSync(f, 'utf8')
+            .replace(/\/\*[\s\S]*?\*\//g, '')
+            .replace(/(^|[^:'"`])\/\/.*$/gm, '$1'));
+    }
+    return _text.get(f);
+};
+
+function localImports(f) {
+    const out = [];
+    for (const m of text(f).matchAll(/from\s+'(\.[^']+)'/g)) {
+        const p = path.resolve(path.dirname(f), m[1]);
+        if (fs.existsSync(p)) out.push(p);
+    }
+    return out;
+}
+
+// Wire names, from the one COMMANDS table.
+const WIRE = Object.fromEntries([...fs.readFileSync(path.join(ROOT, 'shared', 'Shared.js'), 'utf8')
+    .matchAll(/^\s+([A-Z_]+):\s+'([^']+)'/gm)].map(m => [m[1], m[2]]));
+
+const READ = /\.(get[A-Za-z]*|dryRun|status)$/;
+// Rule 6: these happen at once, in an editor too.
+const ACTIONS = [
+    /^routine\.(run|stop)$/,                                      // run a routine
+    /^(cluster\.(toggle|setState)|device\.toggle|kit\.operate)$/, // operate a device
+    /\.toggle$/,                                                  // enable / disable
+    /\.delete$/, /^node\.remove$/,                                // delete
+    /^(notification|system\.email)\.test$/,                       // Test
+    /^(node\.updateFirmware|system\.firmwareSweep)$/,             // firmware
+    /^node\.remap$/,                                              // re-commission
+    /^user\.forceReset$/,                                         // force a password reset
+    /^system\.setBtAdapter$/,                                     // apply a Bluetooth adapter
+];
+const allowed = wire => READ.test(wire) || ACTIONS.some(re => re.test(wire));
+
+// Only a module that SENDS can write. In it, every command named counts — a
+// send hidden in a ternary still names its command — except a permission
+// check, which names one without sending it.
+const SENDS = /\b(send|write|start|fetchInto)(\?\.)?\(/;
+function commandsSent(f) {
+    const s = text(f);
+    if (!SENDS.test(s)) return [];
+    return [...s.replace(/\b(canRun|userCan)\([^)]*\)|\brun=\{COMMANDS\.[A-Z_]+\}/g, '')
+        .matchAll(/COMMANDS\.([A-Z_]+)/g)].map(m => m[1]);
+}
+
+const files   = sourceFiles();
+const editors = files.filter(f => f !== SAVE_BUTTON && localImports(f).includes(SAVE_BUTTON));
+
+test('editors exist to check', () => {
+    assert.ok(editors.length >= 10, `found ${editors.length} editors`);
+});
+
+test('no editor reaches a module that saves on its own', () => {
+    const bad = [];
+    for (const ed of editors) {
+        // Another page is its own page; everything else it pulls in is its own.
+        const seen  = new Set();
+        const stack = localImports(ed);
+        while (stack.length) {
+            const f = stack.pop();
+            if (seen.has(f) || f.includes(`${path.sep}pages${path.sep}`)) continue;
+            seen.add(f);
+            stack.push(...localImports(f));
+        }
+        for (const f of seen) {
+            for (const c of commandsSent(f)) {
+                const wire = WIRE[c] ?? c;
+                if (!allowed(wire)) bad.push(`${path.relative(SRC, ed)} → ${path.relative(SRC, f)} sends ${wire}`);
+            }
+        }
+    }
+    assert.deepEqual([...new Set(bad)], []);
+});
+
+test('the Save icon is the header Save\'s alone', () => {
+    const users = files.filter(f => f !== SAVE_BUTTON && !f.endsWith('Icons.jsx') && /\bSaveIcon\b/.test(text(f)));
+    assert.deepEqual(users.map(f => path.relative(SRC, f)), []);
+});
+
+test('every editor guards its draft', () => {
+    const unguarded = editors.filter(f => !/\buseDirtyNavGuard\(/.test(text(f)));
+    assert.deepEqual(unguarded.map(f => path.relative(SRC, f)), []);
+});
