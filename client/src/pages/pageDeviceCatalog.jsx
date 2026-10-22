@@ -518,7 +518,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 commands: changedCmd, events: changedEvt, image_states: changedImg,
             });
             ingest(result);
-            showToast?.(t('devicecatalog.saved'));
+            saved();
         } catch (e) {
             showToast?.(e.message || t('devicecatalog.save_failed'));
         } finally { setSaving(false); }
@@ -530,8 +530,9 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
     // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
-    const { dirtyModal } = useDirtyNavGuard({
+    const { dirtyModal, saved } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
+        showToast,
         bodyKey: 'devicecatalog.discard_body',
     });
 

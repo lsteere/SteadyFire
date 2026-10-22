@@ -74,8 +74,9 @@ export default function CurveEditPage({ open, initialCurve = null, send, showToa
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
     // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
-    const { dirtyModal } = useDirtyNavGuard({
+    const { dirtyModal, saved } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
+        showToast, closeOnSave: true,
         bodyKey: 'curveedit.discard_body',
     });
 
@@ -98,8 +99,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, showToa
                 ? await send(COMMANDS.CURVE_CREATE, params)
                 : await send(COMMANDS.CURVE_UPDATE, { curve_cid, ...params });
             onSaved?.(res.curve);
-            if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
-            onClose();
+            saved();
         } catch (e) {
             setSaveError(e.message || t('common.save_failed'));
         } finally {

@@ -353,8 +353,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                 ? await send(COMMANDS.SCHEDULE_ALLOW_CREATE, params)
                 : await send(COMMANDS.SCHEDULE_ALLOW_UPDATE, { schedule_allow_cid, ...params });
             onSaved?.(res.schedule_allow);
-            if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
-            onClose();
+            saved();
         } catch (e) {
             setSaveError(e.message || t('common.save_failed'));
         } finally {
@@ -376,8 +375,9 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
     // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
-    const { dirtyModal } = useDirtyNavGuard({
+    const { dirtyModal, saved } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
+        showToast, closeOnSave: true,
         bodyKey: 'schedallow.discard_body',
     });
 

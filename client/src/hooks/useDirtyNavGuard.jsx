@@ -50,6 +50,16 @@
 //                 a placeholder that was never kept)
 //   onDiscard   — optional side effect run only when the user confirms discard
 //                 (e.g. resetting a draft on a page that stays mounted)
+//   showToast   — the App toast, for saved()
+//   closeOnSave — true on an editor for ONE record (opened from a list): Save
+//                 also closes it. A settings editor stays, so a setting can be
+//                 tuned without being found again (Save_Rules_Design.md rule 3).
+//
+// Returns saved(message?) — call it once a Save has succeeded, and nothing
+// else after. It says "Saved" (every editor in the same word; a caller passes
+// its own only when it says MORE, e.g. "Invite sent"), and on a record editor
+// clears the guard and closes — in that order, for the reason confirmDiscard
+// gives below.
 
 import { useState, useRef, useEffect } from 'react';
 import ModalConfirm from '../parts/modalConfirm.jsx';
@@ -64,6 +74,8 @@ export function useDirtyNavGuard({
     bodyKey,
     onLeave  = null,
     onDiscard = null,
+    showToast = null,
+    closeOnSave = false,
 }) {
     const { t } = useT();
     const [discardOpen, setDiscardOpen] = useState(false);
@@ -123,6 +135,13 @@ export function useDirtyNavGuard({
         setDiscardOpen(false);
     }
 
+    function saved(message = null) {
+        showToast?.(message ?? t('app.saved'));
+        if (!closeOnSave) return;
+        if (navGuardRef) navGuardRef.current = null;
+        onCloseRef.current?.();
+    }
+
     const dirtyModal = (
         <ModalConfirm
             open={discardOpen}
@@ -135,5 +154,5 @@ export function useDirtyNavGuard({
         />
     );
 
-    return { dirtyModal, confirmDiscard, cancelDiscard, discardOpen };
+    return { dirtyModal, confirmDiscard, cancelDiscard, discardOpen, saved };
 }

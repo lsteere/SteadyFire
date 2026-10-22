@@ -19,6 +19,7 @@
 //   open       — whether the page is visible
 //   send       — WebSocket send function
 //   onClose    — called when the page is dismissed
+//   showToast  — App toast ("Saved")
 
 import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
@@ -32,7 +33,7 @@ import { useT }                from '../context/I18nContext.jsx';
 
 // ---- Main component ---------------------------------------------------------
 
-export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, active }) {
+export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, active, showToast }) {
     const { t } = useT();
 
     const [loading,    setLoading]    = useState(true);
@@ -94,14 +95,11 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
     const secretDirty = secretChanging && secretDraft.trim().length > 0;
     const dirty = fieldsDirty || secretDirty;
 
-    // Holds the navigation continuation (`proceed`) while the discard modal is
-    // open, so confirm can complete a Home/hamburger jump instead of just
-    // popping back once.
-
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
     // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
-    const { dirtyModal } = useDirtyNavGuard({
+    const { dirtyModal, saved } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty: dirty, onClose,
+        showToast,
         bodyKey: 'serverconfig.discard_body',
     });
 
@@ -122,6 +120,7 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
             setConfigRef(prev => ({ ...prev, ...draft }));
             if (secretDirty) { setSecretIsSet(true); setSecretChanging(false); setSecretDraft(''); }
             setRestarting(true);   // yolink is a RESTART_KEY — server is restarting
+            saved();
         } catch (e) {
             setError(e.message || t('common.save_failed'));
         } finally {

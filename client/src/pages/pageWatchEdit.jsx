@@ -1474,8 +1474,7 @@ export default function WatchEditPage({
                 enabled:      enabledFlag(enabled),
                 is_dangling:  watch.is_dangling ?? 0,
             });
-            if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
-            onClose();
+            saved();
         } catch (err) {
             setSaveError(err.message || t('common.save_failed'));
         } finally {
@@ -1500,8 +1499,9 @@ export default function WatchEditPage({
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
     // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
-    const { dirtyModal } = useDirtyNavGuard({
+    const { dirtyModal, saved } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
+        showToast, closeOnSave: true,
         bodyKey: 'watchedit.discard_body',
     });
 

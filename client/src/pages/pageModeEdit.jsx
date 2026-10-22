@@ -24,6 +24,7 @@
 //   onSaved(mode)  — persist callback; upserts the mode into the parent list
 //   onClose()      — dismiss the page (pop the nav stack)
 //   navGuardRef    — ref the page populates while dirty so back-navigation prompts
+//   showToast      — App toast ("Saved", or why a Save was refused)
 //   onCreateRoutine/newRoutineId/onConsumeNewRoutine — RoutineList
 //                    "＋ New routine / alert…" flow (from App)
 //   onOpenItem     — tap a linked row to open what it runs in its own editor
@@ -43,7 +44,7 @@ import { enabledFlag } from '../../../shared/Utils.js';
 
 export default function ModeEditPage({
     open, mode, active, send, routines = [],
-    onSaved, onClose, navGuardRef,
+    onSaved, onClose, navGuardRef, showToast,
     onCreateRoutine, newRoutineId,
     onConsumeNewRoutine, onOpenItem,
 }) {
@@ -152,9 +153,11 @@ export default function ModeEditPage({
             await saveActionDiff('select',   cid ? origSelect   : [], selectActions,   savedCid);
             await saveActionDiff('deselect', cid ? origDeselect : [], deselectActions, savedCid);
             onSaved?.(savedMode);
-            if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
-            onClose();
-        } catch { /* leave the editor open on failure */ }
+            saved();
+        } catch (e) {
+            // Refused: stay, and say why.
+            showToast?.(e?.message || t('common.save_failed'));
+        }
         finally { setSaving(false); }
     }
 
@@ -169,8 +172,9 @@ export default function ModeEditPage({
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
     // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
-    const { dirtyModal } = useDirtyNavGuard({
+    const { dirtyModal, saved } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
+        showToast, closeOnSave: true,
         bodyKey: 'modeedit.discard_body',
     });
 

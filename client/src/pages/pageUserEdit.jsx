@@ -109,7 +109,6 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
             if (isNew) {
                 const result = await send(COMMANDS.USER_CREATE, { email, role, display_name: name });
                 onSaved?.(result.user);
-                showToast?.(t('useredit.invite_sent', { email }));
             } else {
                 let updated = initialAccount;
                 if (name !== (initialAccount.display_name ?? null) || email !== (initialAccount.email ?? '')) {
@@ -132,8 +131,8 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
             return;
         }
         setSaving(false);
-        if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
-        onClose();
+        // A new account's Save also mailed an invite, which says more than "Saved".
+        saved(isNew ? t('useredit.invite_sent', { email }) : null);
     }
 
     // ── Password reset ─────────────────────────────────────────────────────────
@@ -157,8 +156,9 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
     // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
-    const { dirtyModal } = useDirtyNavGuard({
+    const { dirtyModal, saved } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
+        showToast, closeOnSave: true,
         bodyKey: 'useredit.discard_body',
     });
 

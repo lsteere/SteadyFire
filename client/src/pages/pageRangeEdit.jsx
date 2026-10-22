@@ -189,8 +189,9 @@ export default function RangeEditPage({
 
     const isDirty = open && (rangeSig(name, measures, unit, settle, description, bands) !== loadedSig.current
         || JSON.stringify(wearers) !== loadedWearers.current);
-    const { dirtyModal } = useDirtyNavGuard({
+    const { dirtyModal, saved } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
+        showToast, closeOnSave: true,
         bodyKey: 'range.discard_body',
     });
 
@@ -333,8 +334,7 @@ export default function RangeEditPage({
                                                       confirmed });
             if (res.confirm_required) { setLosing(res.watches ?? []); return; }
             onSaved?.(res.range);
-            if (navGuardRef) navGuardRef.current = null;
-            onClose();
+            saved();
         } catch (e) {
             // A refusal from the rule arrives as its i18n key.
             const msg = e?.message ?? '';

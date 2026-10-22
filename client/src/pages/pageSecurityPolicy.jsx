@@ -124,7 +124,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
                     .map(([command, capability]) => ({ command, capability })),
             });
             ingest(result);
-            showToast?.(t('securitypolicy.saved'));
+            saved();
         } catch (e) {
             showToast?.(e.message || t('securitypolicy.save_failed'));
         } finally { setSaving(false); }
@@ -136,8 +136,9 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
     // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
-    const { dirtyModal } = useDirtyNavGuard({
+    const { dirtyModal, saved } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
+        showToast,
         bodyKey: 'securitypolicy.discard_body',
     });
 

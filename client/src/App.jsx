@@ -1872,6 +1872,7 @@ export default function App() {
                         onSaved={upsertMode}
                         onClose={popPage}
                         navGuardRef={navGuardRef}
+                        showToast={showToast}
                         {...actionPickerProps}
                     />
                 );
@@ -1975,6 +1976,7 @@ export default function App() {
                         onClose={popPage}
                         navGuardRef={navGuardRef}
                         active={active}
+                        showToast={showToast}
                     />
                 );
 

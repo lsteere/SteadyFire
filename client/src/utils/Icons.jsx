@@ -394,6 +394,10 @@ export const CheckboxIcon         = (props) => <Glyph d={_d('Square')} {...props
 export const CheckboxCheckedIcon  = (props) => <Glyph d={_d('SquareCheck')} {...props} />;
 export const CircleIcon           = (props) => <Glyph d={_d('Circle')} {...props} />;
 export const CircleCheckIcon      = (props) => <Glyph d={_d('CircleCheck')} {...props} />;
+// A plain check: confirm a typed value, or Done on a sub-form. Never the Save
+// icon — that one means an editor's header Save and nothing else
+// (design/Save_Rules_Design.md rule 5). CircleCheckIcon is a note's checkbox.
+export const CheckIcon            = (props) => <Glyph d={_d('Check')} {...props} />;
 export const SyncedIcon           = (props) => <Glyph d={_d('Cloud')} {...props} />;
 export const UnsyncedIcon         = (props) => <Glyph d={_d('CloudOff')} {...props} />;
 export const TodoListIcon         = (props) => <Glyph d={_d('ListTodo')} {...props} />;

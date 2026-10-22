@@ -672,9 +672,13 @@ export default function RoutineEditPage({
                 // Home tile is drawn from this same list entry.
                 icon: iconValue,
                 enabled: enabledFlag(enabled), actions: currentActions, action_count: currentActions.length });
-        } catch {}
-        if (navGuardRef) navGuardRef.current = null;   // saved — bypass the dirty guard
-        onClose();
+        } catch (e) {
+            // A refused Save stays, with the reason — this used to swallow it
+            // and close, losing the edit unexplained.
+            showToast?.(e?.message || t('common.save_failed'));
+            return;
+        }
+        saved();
     }
 
     // Signature of the loaded routine, captured on load for dirty detection.
@@ -2460,8 +2464,9 @@ export default function RoutineEditPage({
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
     // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
-    const { dirtyModal } = useDirtyNavGuard({
+    const { dirtyModal, saved } = useDirtyNavGuard({
         navGuardRef, open, active, isDirty, onClose,
+        showToast, closeOnSave: true,
         bodyKey: 'routineedit.discard_body',
     });
 
