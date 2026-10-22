@@ -8,7 +8,8 @@
 // Each root location gets its own card with an inline editor (cardLocation).
 // The move overlay lives here since it needs the full location list.
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import Page           from '../parts/page.jsx';
 import BottomSheet    from '../parts/bottomSheet.jsx';
 import CardLocation from '../cards/cardLocation.jsx';
@@ -20,8 +21,21 @@ import { useT } from '../context/I18nContext.jsx';
 
 export default function LocationManagerPage({
     open, locations, devices = [], onClose, onCreate, onUpdate, onDelete, onMove, onSetDeviceLocation,
+    active, navGuardRef,
 }) {
     const { t } = useT();
+
+    // Every change here is kept as it is made — except a typed name, kept only
+    // by ✓ or Enter. Each card says whether it holds one not yet kept, and
+    // leaving the page with one asks first (design/Save_Rules_Design.md rule 5).
+    const [unconfirmed, setUnconfirmed] = useState({});
+    const onUnconfirmed = useCallback((key, typed) =>
+        setUnconfirmed(prev => (!!prev[key] === typed ? prev : { ...prev, [key]: typed })), []);
+    const { dirtyModal } = useDirtyNavGuard({
+        navGuardRef, open, active, onClose,
+        isDirty: Object.values(unconfirmed).some(Boolean),
+        bodyKey: 'common.unconfirmed_body',
+    });
     const [isAddingRoot,   setIsAddingRoot]   = useState(false);
     const [movingId,       setMovingId]       = useState(null);
     const [devicesForLocId, setDevicesForLocId] = useState(null);
@@ -128,6 +142,7 @@ export default function LocationManagerPage({
                         onDelete={onDelete}
                         onMoveRequest={setMovingId}
                         onDevicesRequest={setDevicesForLocId}
+                        onUnconfirmed={onUnconfirmed}
                     />
                 ))}
 
@@ -140,6 +155,7 @@ export default function LocationManagerPage({
                         onDelete={onDelete}
                         onMoveRequest={setMovingId}
                         onDevicesRequest={setDevicesForLocId}
+                        onUnconfirmed={onUnconfirmed}
                         onDismiss={() => setIsAddingRoot(false)}
                     />
                 )}
@@ -171,6 +187,7 @@ export default function LocationManagerPage({
                 onClose={() => setDevicesForLocId(null)}
                 showCancel={false}
             />
+            {dirtyModal}
         </Page>
     );
 }

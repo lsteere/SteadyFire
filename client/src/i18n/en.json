@@ -10,6 +10,7 @@
   "common.edit": "Edit",
   "common.change": "Change",
   "common.done": "Done",
+  "common.unconfirmed_body": "A name you typed has not been kept yet. Press ✓ or Enter to keep it, or leave and lose it.",
   "common.close": "Close",
   "toast.dismiss": "Tap to dismiss",
   "common.back": "Back",

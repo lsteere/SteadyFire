@@ -20,7 +20,7 @@
 //   onClose()        — dismiss the page (pop the nav stack)
 //   navGuardRef      — ref the page populates while dirty so back-navigation prompts
 
-import { CancelIcon, SaveIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, ChosenIcon, RunIcon, serviceImageKey } from '../utils/Icons.jsx';
+import { CancelIcon, CheckIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, ChosenIcon, RunIcon, serviceImageKey } from '../utils/Icons.jsx';
 import SaveButton from '../parts/saveButton.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../parts/deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
@@ -2412,7 +2412,7 @@ export default function RoutineEditPage({
 
                 <div className="row-actions form-actions">
                     <button className="btn btn-icon" title={t('common.cancel')} onClick={cancelActionForm}><CancelIcon /></button>
-                    <button className="btn btn-icon" title={t('common.save')} onClick={saveActionForm} disabled={!canSave}><SaveIcon /></button>
+                    <button className="btn btn-icon" title={t('common.done')} onClick={saveActionForm} disabled={!canSave}><CheckIcon /></button>
                 </div>
             </div>
             </TokenScopeContext.Provider>

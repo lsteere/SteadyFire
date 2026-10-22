@@ -177,7 +177,7 @@ export default function MembershipPicker({
                         onCommit={createAndAdd}
                         onCancel={cancelNaming}
                     />
-                    <button className="btn btn-primary"   disabled={busy || !newName.trim()} onClick={createAndAdd}>{t('common.save')}</button>
+                    <button className="btn btn-primary"   disabled={busy || !newName.trim()} onClick={createAndAdd}>{t('common.done')}</button>
                     <button className="btn btn-secondary" disabled={busy}                    onClick={cancelNaming}>{t('common.cancel')}</button>
                 </div>
             )}

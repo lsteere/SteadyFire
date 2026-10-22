@@ -5,8 +5,9 @@
 // _configComponents.jsx
 // ============================================================================
 // The furniture every configuration page draws around its sections: the badge
-// saying a restart is owed, the line naming what one section refused, and the
-// row offering to save.
+// saying a restart is owed and the line naming what one section refused.
+// (A section's own Save row is gone: a settings page has one header Save —
+// SaveButton — design/Save_Rules_Design.md.)
 //
 // ⚠ THESE WERE EIGHT COPIES ACROSS THREE PAGES, character for character —
 // RestartBadge and SectionError in all three, SaveRow in two. They had not
@@ -35,29 +36,6 @@ export function SectionError({ msg }) {
     return (
         <div className="font-md text-danger py-xs px-0">
             {msg}
-        </div>
-    );
-}
-
-export function SaveRow({ dirty, saving, onSave, restarting }) {
-    const { t } = useT();
-    if (!dirty && !restarting) return null;
-    return (
-        <div className="row gap-md mt-xs">
-            {dirty && (
-                <button
-                    className="btn btn-primary font-md py-xs px-lg"
-                    onClick={onSave}
-                    disabled={saving}
-                >
-                    {saving ? t('common.saving') : t('common.save')}
-                </button>
-            )}
-            {restarting && (
-                <span className="text-warning font-md">
-                    {t('matter.restarting')}
-                </span>
-            )}
         </div>
     );
 }

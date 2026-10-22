@@ -45,7 +45,7 @@
 import { useState, useEffect } from 'react';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useHoldToFire }    from '../hooks/useHoldToFire.js';
-import { EditIcon, SaveIcon } from '../utils/Icons.jsx';
+import { EditIcon, CheckIcon } from '../utils/Icons.jsx';
 import Gate     from './gate.jsx';
 import styles   from './tileBar.module.css';
 import { useT } from '../context/I18nContext.jsx';
@@ -174,7 +174,7 @@ export default function TileBar({
                             title={editMode ? t('common.done') : editTitle}
                             onClick={() => setEditMode(e => !e)}
                         >
-                            {editMode ? <SaveIcon /> : <EditIcon />}
+                            {editMode ? <CheckIcon /> : <EditIcon />}
                         </button>
                     </Gate>
                 </div>

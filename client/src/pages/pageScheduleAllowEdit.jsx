@@ -27,7 +27,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, DAYS } from '../../../shared/Shared.js';
-import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
+import { AddIcon, CancelIcon, CheckIcon } from '../utils/Icons.jsx';
 import SaveButton from '../parts/saveButton.jsx';
 import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
@@ -461,7 +461,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                                                     </div>
                                                     <div className="row-actions form-actions">
                                                         <button className="btn btn-icon" title={t('common.cancel')} onClick={() => closeGroup(false)}><CancelIcon /></button>
-                                                        <button className="btn btn-icon" title={t('common.done')} onClick={() => closeGroup(true)}><SaveIcon /></button>
+                                                        <button className="btn btn-icon" title={t('common.done')} onClick={() => closeGroup(true)}><CheckIcon /></button>
                                                     </div>
                                                 </div>
                                             )}
@@ -539,7 +539,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
                                                     </div>
                                                     <div className="row-actions form-actions">
                                                         <button className="btn btn-icon" title={t('common.cancel')} onClick={() => closeSpecial(false)}><CancelIcon /></button>
-                                                        <button className="btn btn-icon" title={t('common.done')} onClick={() => closeSpecial(true)}><SaveIcon /></button>
+                                                        <button className="btn btn-icon" title={t('common.done')} onClick={() => closeSpecial(true)}><CheckIcon /></button>
                                                     </div>
                                                 </div>
                                             )}

@@ -21,15 +21,15 @@
 // activity rather than a kind of record.
 // ============================================================================
 
-import { useState, useEffect, useCallback } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useUser }  from '../context/UserContext.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useFeature } from '../hooks/useFeature.js';
 import CollapseCard   from './collapseCard.jsx';
 import ModalConfirm   from './modalConfirm.jsx';
 import Gate           from './gate.jsx';
-import { SectionError, CommandFixBox, SaveRow } from './configComponents.jsx';
+import { SectionError, CommandFixBox } from './configComponents.jsx';
 import { TimeSpecField, DayChips } from './timeSpec.jsx';
 import { maskToDays, daysToMask } from './scheduleDoRow.js';
 import { formatBytes, formatDateTime } from '../utils/display.js';
@@ -53,7 +53,7 @@ function duration(ms, t) {
 
 export default function BackupCard({ open, send, focus }) {
     const { t }        = useT();
-    const { settings } = useUser();
+    const { settings, user } = useUser();
     const on           = useFeature('backup');
 
     const [status,   setStatus]   = useState(null);
@@ -68,8 +68,12 @@ export default function BackupCard({ open, send, focus }) {
     // as the chips' bitmask. A lit chip is a day it runs, literally — no days
     // stored (the default) lights all seven, and none lit saves as none.
     const [schedule, setSchedule] = useState(null);   // { spec, mask } | null
+    // An edit not yet on the server — waiting for a time, or in flight.
     const [schedDirty,  setSchedDirty]  = useState(false);
-    const [schedSaving, setSchedSaving] = useState(false);
+    const inFlight = useRef(0);
+    // The schedule is a config key, so changing it is SYSTEM_CONFIG_SET's
+    // capability, not the card's.
+    const canSchedule = canRun(user, COMMANDS.SYSTEM_CONFIG_SET);
 
     // Not set up and not permitted are ONE answer: setup-backup.sh installs the
     // tool and writes its sudoers file, so re-running it repairs either.
@@ -106,20 +110,30 @@ export default function BackupCard({ open, send, focus }) {
         setSchedule({ spec, mask: days ? daysToMask(days) : 0x7F });
     }, [status?.time_spec, schedDirty]);
 
+    // ★ Kept as it changes (design/Save_Rules_Design.md rule 1): this card
+    // has no Save. A clock time with no time picked yet would never fire, so
+    // that one waits until a time is chosen.
     function editSchedule(patch) {
-        setSchedule(prev => ({ ...prev, ...patch }));
+        const next = { ...schedule, ...patch };
+        setSchedule(next);
         setSchedDirty(true);
+        if (next.spec.type === 'fixed' && !next.spec.time) return;
+        saveSchedule(next);
     }
 
-    async function saveSchedule() {
-        setSchedSaving(true); setError('');
-        const time_spec = { ...schedule.spec, days: maskToDays(schedule.mask) };
+    // Changes made in quick succession each go up; the editor waits for the
+    // last before it takes the server's word again. A refusal puts it back
+    // (the reseed above) and says why.
+    async function saveSchedule(next) {
+        setError('');
+        inFlight.current++;
+        const time_spec = { ...next.spec, days: maskToDays(next.mask) };
         try {
             await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { backup: { time_spec } } });
-            setSchedDirty(false);
-            await loadStatus();
         } catch (e) { fail(e); }
-        finally { setSchedSaving(false); }
+        if (--inFlight.current > 0) return;
+        await loadStatus();
+        setSchedDirty(false);
     }
 
     useEffect(() => {
@@ -218,7 +232,7 @@ export default function BackupCard({ open, send, focus }) {
                         <span className="font-md dim">{t('serverconfig.backup_not_boot_tested')}</span>
                     </div>
 
-                    {schedule && (
+                    {schedule && canSchedule && (
                         <div className="drawer-item drawer-item--stack">
                             <span className="font-sm">{t('serverconfig.backup_schedule')}</span>
                             <TimeSpecField value={schedule.spec} settings={settings}
@@ -228,13 +242,6 @@ export default function BackupCard({ open, send, focus }) {
                             {!status.next_at && !schedDirty && !status.restored && (
                                 <span className="font-md text-warning">{t('serverconfig.backup_unscheduled')}</span>
                             )}
-                            {/* A clock time with no time picked yet would never fire.
-                                The schedule is a config key, so saving it is
-                                SYSTEM_CONFIG_SET's capability, not the card's. */}
-                            <Gate run={COMMANDS.SYSTEM_CONFIG_SET}>
-                                <SaveRow dirty={schedDirty && !(schedule.spec.type === 'fixed' && !schedule.spec.time)}
-                                    saving={schedSaving} onSave={saveSchedule} />
-                            </Gate>
                         </div>
                     )}
 

@@ -163,7 +163,7 @@ export default function AccountPage({ open, send, onClose }) {
                             <div className="row">
                                 <button type="submit" className="btn btn-primary flex-1"
                                     disabled={saving || !current || !next || !confirm}>
-                                    {saving ? t('common.saving') : t('common.save')}
+                                    {saving ? t('common.saving') : t('account.change_password')}
                                 </button>
                                 <button type="button" className="btn btn-secondary flex-1"
                                     onClick={closePwForm} disabled={saving}>

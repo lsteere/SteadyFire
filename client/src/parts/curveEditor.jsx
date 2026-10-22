@@ -31,7 +31,7 @@ import { newKey } from '../utils/helpers.js';
 import { TimeSpecField } from './timeSpec.jsx';
 import { specLabel, specValid, specMinutes } from './timeSpec.js';
 import SwipeRow from './swipeRow.jsx';
-import { AddIcon, SaveIcon, CancelIcon } from '../utils/Icons.jsx';
+import { AddIcon, CheckIcon, CancelIcon } from '../utils/Icons.jsx';
 import { LevelValueSlider } from './levelSlider.jsx';
 import { levelText } from '../utils/level.js';
 import { useUser } from '../context/UserContext.js';
@@ -103,7 +103,7 @@ export default function CurveEditor({ rows = [], onChange, title }) {
                 </div>
                 <div className="row-actions form-actions">
                     <button className="btn btn-icon" onClick={cancel} title={t('common.cancel')}><CancelIcon /></button>
-                    <button className="btn btn-icon" onClick={save} disabled={!valid} title={t('common.done')}><SaveIcon /></button>
+                    <button className="btn btn-icon" onClick={save} disabled={!valid} title={t('common.done')}><CheckIcon /></button>
                 </div>
             </div>
         );

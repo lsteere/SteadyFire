@@ -18,7 +18,8 @@
 //   onStartEdit  — begin editing (single tap)
 //   onCommit     — save
 //   onCancel     — discard
-//   showEditControls — show the inline Save/Cancel buttons while editing
+//   showEditControls — show the inline ✓ / Cancel buttons while editing (Enter and
+//                      Esc do the same; leaving the field keeps nothing)
 //                      (default true; false when naming is part of creation and
 //                      the value is committed elsewhere, e.g. live-bound)
 //   autoName     — this thing can name ITSELF: show the Auto toggle while
@@ -38,7 +39,7 @@
 import NameInput from './nameInput.jsx';
 import { AutoNameToggle, useAutoName } from './autoNameFields.jsx';
 import { fieldText } from './_autoNameFields.js';
-import { CancelIcon, SaveIcon } from '../utils/Icons.jsx';
+import { CancelIcon, CheckIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 /**
@@ -63,7 +64,7 @@ function HeroNameEditor({ value, onChange, onCommit, onCancel, showEditControls,
             {showEditControls && (
                 <div className="row-actions">
                     <button className="btn btn-icon" onClick={onCancel} title={t('common.cancel')}><CancelIcon /></button>
-                    <button className="btn btn-icon" onClick={onCommit} title={t('common.save')}><SaveIcon /></button>
+                    <button className="btn btn-icon" onClick={onCommit} title={t('common.done')}><CheckIcon /></button>
                 </div>
             )}
         </>

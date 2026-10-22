@@ -32,6 +32,7 @@ import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, canRun, userCan, CAP } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
+import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
@@ -124,6 +125,14 @@ export default function ContainerDetailPage({
     const [dropped, setDropped] = useState(null);
     useEffect(() => { setDropped(null); }, [liveOrder.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
     const memberDrag = useDragReorder('group-member-row', reorderMembers);
+
+    // A typed name is kept only by ✓ or Enter (rule 5); leaving with one not
+    // yet kept asks first.
+    const { dirtyModal } = useDirtyNavGuard({
+        navGuardRef, open, active, onClose,
+        isDirty: editingName && nameInput.trim() !== (device?.name ?? ''),
+        bodyKey: 'common.unconfirmed_body',
+    });
 
     // A group just made opens with its member picker up — once.
     const pickedRef = useRef(false);
@@ -553,6 +562,7 @@ export default function ContainerDetailPage({
                     }} />
             )}
             {Location_.sheet}
+            {dirtyModal}
         </div>
     );
 }

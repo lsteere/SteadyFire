@@ -241,7 +241,7 @@ export default function AccessCodesSection({ cluster_cid, send }) {
                             />
                             <div className="row mt-sm">
                                 <button className="btn btn-primary" disabled={busy} onClick={() => changePin(code)}>
-                                    {busy ? t('common.loading') : t('common.save')}
+                                    {busy ? t('common.loading') : t('common.done')}
                                 </button>
                                 <button className="btn" disabled={busy} onClick={() => { setChanging(null); setNewPin(''); setError(null); }}>
                                     {t('common.cancel')}
@@ -273,7 +273,7 @@ export default function AccessCodesSection({ cluster_cid, send }) {
                             />
                             <div className="row mt-sm">
                                 <button className="btn btn-primary" disabled={busy} onClick={() => addCode(index)}>
-                                    {busy ? t('common.loading') : t('common.save')}
+                                    {busy ? t('common.loading') : t('common.done')}
                                 </button>
                                 <button className="btn" disabled={busy} onClick={() => { setAdding(null); setPin(''); setName(''); setError(null); }}>
                                     {t('common.cancel')}

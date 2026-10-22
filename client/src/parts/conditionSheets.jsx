@@ -189,7 +189,7 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
                                 ...draft,
                                 threshold_value: isRangeOperator(draft.comparison_operator) ? draft.threshold_value : null,
                             })}>
-                        {t('common.save')}
+                        {t('common.done')}
                     </button>
                 </div>
             </BottomSheet>

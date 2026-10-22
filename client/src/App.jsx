@@ -1559,6 +1559,7 @@ export default function App() {
                         onGroupsChange={setGroups}
                         onWatchesChange={setWatches}
                         active={active}
+                        navGuardRef={navGuardRef}
                         onAddLocation={openLocationManager}
                         newLocationId={lastCreatedLocationId}
                         onConsumeNewLocation={() => setLastCreatedLocationId(null)}
@@ -1626,6 +1627,8 @@ export default function App() {
                         locations={locations}
                         devices={devices}
                         onClose={popPage}
+                        active={active}
+                        navGuardRef={navGuardRef}
                         onCreate={handleLocationCreate}
                         onUpdate={handleLocationUpdate}
                         onDelete={handleLocationDelete}

@@ -11,6 +11,7 @@
   "common.edit": "Editar",
   "common.change": "Cambiar",
   "common.done": "Listo",
+  "common.unconfirmed_body": "Un nombre que escribiste aún no se ha guardado. Pulsa ✓ o Intro para conservarlo, o sal y se perderá.",
   "common.close": "Cerrar",
   "toast.dismiss": "Toca para descartar",
   "common.back": "Atrás",

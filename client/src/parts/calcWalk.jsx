@@ -242,7 +242,7 @@ export function useCalcWalk({ host_cid, device, readings = [], send, siblings = 
                     <p className="font-sm dim">{t('calc.backfill_note')}</p>
                     {error && <p className="detail-empty">{error}</p>}
                     <button className="btn btn-primary" disabled={busy || !name.trim()} onClick={create}>
-                        {busy ? t('common.loading') : t('common.save')}
+                        {busy ? t('common.loading') : t('common.done')}
                     </button>
                 </div>
             </BottomSheet>
@@ -255,7 +255,7 @@ export function useCalcWalk({ host_cid, device, readings = [], send, siblings = 
                            onChange={e => setName(e.target.value)} />
                     {error && <p className="detail-empty">{error}</p>}
                     <button className="btn btn-primary" disabled={busy || !name.trim()} onClick={rename}>
-                        {busy ? t('common.loading') : t('common.save')}
+                        {busy ? t('common.loading') : t('common.done')}
                     </button>
                 </div>
             </BottomSheet>

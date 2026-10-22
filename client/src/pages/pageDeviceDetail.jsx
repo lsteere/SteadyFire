@@ -53,6 +53,7 @@ import { controlFor, hasPictureSlot } from '../controls/index.js';
 import { placements, pictureSubjectItem } from '../utils/placements.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
+import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import ActiveTimerCard, { buildReminders, formatCountdown } from '../parts/activeTimerCard.jsx';
 import OfflineLabel                 from '../parts/offlineLabel.jsx';
 import { isEnabled, stripAutoName } from '../../../shared/Utils.js';
@@ -153,6 +154,7 @@ export default function ServiceDetailPage({
     showToast,
     ranges = [],
     onOpenRangeEdit,
+    navGuardRef,
 }) {
     const { user, settings } = useUser();
     const { t } = useT();
@@ -227,6 +229,7 @@ export default function ServiceDetailPage({
     // see the strip's comment for why it is not inline there.
     const [serviceNameSheetOpen, setServiceNameSheetOpen] = useState(false);
     const [serviceNameInput,     setServiceNameInput]     = useState('');
+    const [serviceNameSeed,      setServiceNameSeed]      = useState('');
 
     // Both name boxes seed from THE STORED NAME, never from the displayed label.
     // The marker on a stored auto name is what tells the Auto toggle which state
@@ -239,6 +242,7 @@ export default function ServiceDetailPage({
 
     function openServiceNameSheet() {
         setServiceNameInput(targetService?.name ?? '');
+        setServiceNameSeed(targetService?.name ?? '');
         setServiceNameSheetOpen(true);
     }
 
@@ -338,6 +342,16 @@ export default function ServiceDetailPage({
     // watch countdowns and adhoc timer state stay live without a manual reload.
     // (refreshTimers is hoisted further down — async function declaration.)
     useSubscribeTimerEvents(refreshTimers);
+
+    // ★ This page saves as you go — except a typed name, which is kept only by
+    // ✓ or Enter (design/Save_Rules_Design.md rule 5). Leaving with one typed
+    // and not yet kept asks first, with the prompt an editor uses.
+    const nameUnconfirmed = (editingName && nameInput.trim() !== (device?.name ?? ''))
+        || (serviceNameSheetOpen && serviceNameInput.trim() !== serviceNameSeed.trim());
+    const { dirtyModal } = useDirtyNavGuard({
+        navGuardRef, open, active, isDirty: nameUnconfirmed, onClose,
+        bodyKey: 'common.unconfirmed_body',
+    });
 
     if (!open) return null;
 
@@ -1489,7 +1503,7 @@ export default function ServiceDetailPage({
                     title={targetService ? serviceLabel(targetService) : t('detail.rename_service')}
                     // The sheet's own header button reads "Close", so dismissing
                     // discards — a name field that saved on backdrop-tap would
-                    // commit an edit the user was backing out of. Save commits.
+                    // commit an edit the user was backing out of. Done commits.
                     onClose={() => setServiceNameSheetOpen(false)}
                 >
                     <div className="col gap-md pt-sm px-lg pb-md">
@@ -1501,7 +1515,7 @@ export default function ServiceDetailPage({
                             autoPlaceholder={t('common.name_auto_placeholder')}
                         />
                         <button className="btn btn-primary" onClick={confirmServiceName}>
-                            {t('common.save')}
+                            {t('common.done')}
                         </button>
                     </div>
                 </BottomSheet>
@@ -1783,6 +1797,7 @@ export default function ServiceDetailPage({
                 </div>
 
             </>}
+            {dirtyModal}
         </div>
     );
 }

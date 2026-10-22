@@ -19,7 +19,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import Page          from '../parts/page.jsx';
 import BottomSheet   from '../parts/bottomSheet.jsx';
 import SwipeRow from '../parts/swipeRow.jsx';
-import { AddIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
+import { AddIcon, CancelIcon, CheckIcon } from '../utils/Icons.jsx';
 import DateFields from '../parts/dateFields.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -132,7 +132,7 @@ export default function SpecialDatesPage({ open, onClose, send }) {
                 {formError && <p className="status-error">{formError}</p>}
                 <div className="row-actions form-actions">
                     <button className="btn btn-icon" title={t('common.cancel')} onClick={cancelForm}><CancelIcon /></button>
-                    <button className="btn btn-icon" title={t('common.save')} onClick={saveForm}><SaveIcon /></button>
+                    <button className="btn btn-icon" title={t('common.done')} onClick={saveForm}><CheckIcon /></button>
                 </div>
             </div>
         );

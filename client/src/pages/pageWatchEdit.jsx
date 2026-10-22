@@ -67,7 +67,7 @@ import { nodeCidOf, newKey, kitOfMember } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { useDragReorder }  from '../hooks/useDragReorder.js';
-import { CancelIcon, SaveIcon, DragIcon, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
+import { CancelIcon, CheckIcon, DragIcon, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
 import SaveButton from '../parts/saveButton.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel } from '../parts/deviceComponents.jsx';
 import Page                from '../parts/page.jsx';
@@ -1708,7 +1708,7 @@ export default function WatchEditPage({
                     )}
                     <button className="btn btn-icon" title={t('common.cancel')} onClick={cancelSourceForm}><CancelIcon /></button>
                     {!bulkOnlyForm && (
-                        <button className="btn btn-icon" title={t('common.save')} onClick={saveSourceForm} disabled={!canSaveSource}><SaveIcon /></button>
+                        <button className="btn btn-icon" title={t('common.done')} onClick={saveSourceForm} disabled={!canSaveSource}><CheckIcon /></button>
                     )}
                 </div>
             </div>
