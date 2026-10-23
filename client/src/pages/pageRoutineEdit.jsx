@@ -57,6 +57,7 @@ import { AskableArg } from '../parts/argInput.jsx';
 import AskMark from '../parts/askMark.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import RoutineValueField, { useRoutineRun } from '../parts/routineValue.jsx';
+import RunButton from '../parts/runButton.jsx';
 import { PARAM_MARK, isMark, marksCommand, marksTarget, routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgApplies,
          notifyProblem, normalizeAudience, soundArg, playArgsOf, AUDIENCE_EVERYONE,
@@ -100,7 +101,7 @@ const ACTION_TYPE_OPTIONS = [
     'command', 'delay', 'run_routine', 'notify', 'set_mode', BLOCK.IF, BLOCK.REPEAT, STOP_WITH_ERROR,
 ];
 
-// The System Settings > Features switch that offers each advanced type. Stop with
+// The System Settings › User Interface › Features switch that offers each advanced type. Stop with
 // Error rides with Run Another Routine: failing a caller only means something
 // when a routine has one.
 const FEATURE_OF_TYPE = {
@@ -2505,11 +2506,9 @@ export default function RoutineEditPage({
             actions={<>
                 {auto?.routine_cid && <FavoriteButton cid={auto.routine_cid} favorites={favorites} onToggle={onToggleFavorite} />}
                 {!isNew && canRun(user, COMMANDS.ROUTINE_RUN) && (
-                    <button className="btn btn-icon" disabled={!runnable}
-                            title={isDirty ? t('routineedit.run_save_first') : t('cardroutine.run')}
-                            onClick={() => runRoutine(auto.routine_cid)}>
-                        <RunIcon />
-                    </button>
+                    <RunButton disabled={!runnable}
+                               title={isDirty ? t('routineedit.run_save_first') : undefined}
+                               onRun={() => runRoutine(auto.routine_cid)} />
                 )}
                 <SaveButton onSave={saveEditor} ready={isDirty && !blocksProblem} />
             </>}

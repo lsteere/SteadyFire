@@ -18,7 +18,7 @@ import path            from 'path';
 import { fileURLToPath } from 'url';
 
 import { log, setDebug } from '../../shared/Utils.js';
-import { EVENTS, SWIPE_CANCEL_SECONDS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, FEATURES, featureOn } from '../../shared/Shared.js';
+import { EVENTS, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, FEATURES, featureOn } from '../../shared/Shared.js';
 import { repeatLimits } from '../../shared/RoutineBlocks.js';
 import { patchRestarts } from '../../shared/ConfigRestart.js';
 
@@ -239,10 +239,12 @@ export function currentTimezone() {
 export function siteSettings(config) {
     const secs = Number(config?.swipe_cancel_seconds);
     const hold = Number(config?.toggle_hold_ms);
+    const arm  = Number(config?.swipe_hold_ms);
     return {
         timezone:             currentTimezone(),
         swipe_cancel_seconds: Number.isFinite(secs) && secs > 0 ? secs : SWIPE_CANCEL_SECONDS_DEFAULT,
         toggle_hold_ms:       Number.isFinite(hold) && hold >= 0 ? hold : TOGGLE_HOLD_MS_DEFAULT,
+        swipe_hold_ms:        Number.isFinite(arm)  && arm  >= 0 ? arm  : SWIPE_HOLD_MS_DEFAULT,
         features:             Object.fromEntries(FEATURES.map(k => [k, featureOn(config?.features, k)])),
         // Every routine author's editor checks a Repeat against these before
         // saving, and authors need not be admins.
@@ -656,7 +658,7 @@ export class Config {
         // connected — otherwise it lands on each phone only at its next
         // reconnect. The timezone needs no broadcast here: changing it restarts.
         // `routines` carries the Repeat limits every editor checks against.
-        const siteKeys = ['swipe_cancel_seconds', 'toggle_hold_ms', 'features', 'routines']
+        const siteKeys = ['swipe_cancel_seconds', 'swipe_hold_ms', 'toggle_hold_ms', 'features', 'routines']
             .filter(k => Object.prototype.hasOwnProperty.call(patch, k));
         if (siteKeys.length > 0) {
             this.App.broadcastEvent(EVENTS.SITE_SETTINGS_CHANGED, siteSettings(this.App.config));

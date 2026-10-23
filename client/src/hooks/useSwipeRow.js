@@ -52,8 +52,9 @@
 // When `restOpenPx` is 0 (the default) none of this engages and the hook
 // behaves exactly as the transient left/right swipe above.
 //
-// Hold to arm (`holdMs`, ON by default). A row does not slide the moment a
-// finger touches it: the press must sit still for `holdMs` first, at which point
+// Hold to arm (ON by default). A row does not slide the moment a finger
+// touches it: the press must sit still for the house's swipe hold first
+// (config.swipe_hold_ms, System Settings › User Interface), at which point
 // the row ARMS — it ticks the haptic, rings itself with `.swipe-armed`, and only
 // then does dragging move it. This is what keeps a thumb travelling down a list
 // from peeling rows open by accident: VERTICAL movement before the arm forfeits
@@ -63,9 +64,10 @@
 // not a miss. Arming claims the press, so releasing without sliding does nothing
 // rather than reading as a tap; and the slide is measured from where the finger
 // sits AT the arm, not where it first landed.
-// Pass `holdMs: 0` to opt out and get the old touch-and-slide behaviour — the
-// notes page does this, where slide-to-archive is the primary interaction and
-// the rows carry their own long-press.
+// Pass `holdMs` to override the house's delay; `holdMs: 0` opts out and gets
+// the old touch-and-slide behaviour — the notes page does this, where
+// slide-to-archive is the primary interaction and the rows carry their own
+// long-press.
 //
 // Grab HERE, move ALL OF IT (`handleSelector`). By default the element you press
 // is the element that slides, which is right for a plain row. A card that
@@ -95,7 +97,7 @@ import { useRef, useState, useCallback, useEffect } from 'react';
 import { flushSync } from 'react-dom';
 import { isControlTarget } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
-import { SWIPE_CANCEL_SECONDS_DEFAULT } from '../../../shared/Shared.js';
+import { SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT } from '../../../shared/Shared.js';
 import { MOVE_SLOP as _ARM_SLOP } from './useLongPress.js';
 
 // _ARM_SLOP — VERTICAL movement (px) tolerated between touch-down and the arm;
@@ -193,7 +195,7 @@ export function useSwipeRow(
         onOpen = null,
         onClose = null,
         onBlockedClose = null,
-        holdMs = 350,
+        holdMs: holdMsOverride = null,
         handleSelector = null,
         onSlide = null,
         follow = null,
@@ -201,6 +203,7 @@ export function useSwipeRow(
 ) {
     const { settings } = useUser() ?? {};
     const undoMs = undo ? (settings?.swipe_cancel_seconds ?? SWIPE_CANCEL_SECONDS_DEFAULT) * 1000 : 0;
+    const holdMs = holdMsOverride ?? settings?.swipe_hold_ms ?? SWIPE_HOLD_MS_DEFAULT;
     const detent = restOpenPx > 0;
     const restAt = detent && open ? restOpenPx : 0;   // resting offset for current state
 
@@ -340,7 +343,7 @@ export function useSwipeRow(
         holdTimerRef.current = setTimeout(() => {
             holdTimerRef.current = null;
             // THE SLIDE IS MEASURED FROM HERE, not from where the finger landed.
-            // A finger resting for 350ms settles a few px, and every one of them
+            // A finger resting for the hold settles a few px, and every one of them
             // used to count against the slide: the row jumped that far the
             // instant it armed, and worse, the drift was still in ddx/ddy when
             // the axis was decided — so a press that had crept downward could

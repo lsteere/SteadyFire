@@ -14,7 +14,7 @@
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useRef, useEffect, useId } from 'react';
-import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
 import { repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
@@ -148,14 +148,22 @@ function modelDisplayName(filePath) {
     return filename.replace(/\.onnx$/, '').replace(/[_-]/g, ' ').trim();
 }
 
+// The User Interface card's draft: how a held button and a swipe-away behave,
+// house-wide. Strings for the number inputs.
+function uiFromConfig(c) {
+    return {
+        swipe_cancel_seconds: String(c?.swipe_cancel_seconds ?? SWIPE_CANCEL_SECONDS_DEFAULT),
+        toggle_hold_ms:       String(c?.toggle_hold_ms ?? TOGGLE_HOLD_MS_DEFAULT),
+        swipe_hold_ms:        String(c?.swipe_hold_ms ?? SWIPE_HOLD_MS_DEFAULT),
+    };
+}
+
 // Flatten the "advanced" tuning groups into one editable draft. Numeric
 // fields are strings for the <input type=number> controls; booleans stay
 // boolean. Mirrors config.health / telemetry / notification_defaults and the rest.
 function advancedFromConfig(c) {
     return {
         session_token_expiry_days:  String(c?.session?.token_expiry_days ?? 90),
-        swipe_cancel_seconds:       String(c?.swipe_cancel_seconds ?? SWIPE_CANCEL_SECONDS_DEFAULT),
-        toggle_hold_ms:             String(c?.toggle_hold_ms ?? TOGGLE_HOLD_MS_DEFAULT),
         verify_hold_seconds:        String(c?.state_verification_hold_seconds ?? STATE_VERIFY_HOLD_SECONDS_DEFAULT),
         watch_parallel:             (c?.watches?.execution_mode ?? 'parallel') === 'parallel',
         health_poll_seconds:        String(c?.health?.poll_seconds        ?? 30),
@@ -222,6 +230,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     // Advanced card: session, user-override, watch mode, health, telemetry,
     // notification tuning — one flat draft, one save.
     const [advancedDraft, setAdvancedDraft] = useState(null);
+    const [uiDraft,       setUiDraft]       = useState(null);
     const [retentionDraft, setRetentionDraft] = useState(null);
     const [featuresDraft, setFeaturesDraft] = useState(null);
     // A password being changed: null while not, else what has been typed.
@@ -375,6 +384,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 });
                 setPublicUrl(result.public_url_effective ?? '');
                 setAdvancedDraft(advancedFromConfig(c));
+                setUiDraft(uiFromConfig(c));
                 setRetentionDraft(retentionFromConfig(c));
                 setFeaturesDraft(featuresFromConfig(c));
                 setLocationDraft({
@@ -433,6 +443,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const advancedDirty = configRef !== null && advancedDraft !== null
         && JSON.stringify(advancedDraft) !== JSON.stringify(advancedFromConfig(configRef));
 
+    const uiDirty = configRef !== null && uiDraft !== null
+        && JSON.stringify(uiDraft) !== JSON.stringify(uiFromConfig(configRef));
+
     const featuresDirty = configRef !== null && featuresDraft !== null
         && JSON.stringify(featuresDraft) !== JSON.stringify(featuresFromConfig(configRef));
 
@@ -465,6 +478,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         } }) },
         location: { dirty: locationDirty,  patch: locationPatch },
         advanced: { dirty: advancedDirty,  patch: advancedPatch },
+        ui: { dirty: uiDirty,        patch: uiPatch },
         features: { dirty: featuresDirty,  patch: () => ({ features: featuresDraft }) },
         retention: { dirty: retentionDirty, patch: retentionPatch },
     };
@@ -681,12 +695,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         resolveTimezone(result.latitude, result.longitude);
     }
 
-    function advancedPatch() {
-        const d = advancedDraft;
+    function uiPatch() {
+        const d = uiDraft;
         return {
-            session: {
-                token_expiry_days: Math.max(1, parseInt(d.session_token_expiry_days, 10) || 90),
-            },
             // Floor at 1: 0 would be a swipe that deletes with no way back.
             swipe_cancel_seconds:
                 Math.max(1, parseInt(d.swipe_cancel_seconds, 10) || SWIPE_CANCEL_SECONDS_DEFAULT),
@@ -696,6 +707,21 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 const n = parseInt(d.toggle_hold_ms, 10);
                 return Number.isFinite(n) && n >= 0 ? Math.min(n, 5000) : TOGGLE_HOLD_MS_DEFAULT;
             })(),
+            // 0 is allowed (slide on touch); capped so a typo cannot make
+            // every swipe in the house unreachable.
+            swipe_hold_ms: (() => {
+                const n = parseInt(d.swipe_hold_ms, 10);
+                return Number.isFinite(n) && n >= 0 ? Math.min(n, 2000) : SWIPE_HOLD_MS_DEFAULT;
+            })(),
+        };
+    }
+
+    function advancedPatch() {
+        const d = advancedDraft;
+        return {
+            session: {
+                token_expiry_days: Math.max(1, parseInt(d.session_token_expiry_days, 10) || 90),
+            },
             // 0 is allowed: the first matching report confirms the command.
             state_verification_hold_seconds: (() => {
                 const n = parseInt(d.verify_hold_seconds, 10);
@@ -888,6 +914,49 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
 
                 {!loading && !loadError && (
                 <>
+
+                {/* ── User Interface ──────────────────────────────────────── */}
+                {uiDraft && (
+                <CollapseCard title={t('serverconfig.ui')} persistKey="serverconfig.ui">
+
+                    <div className="drawer-item font-md dim">
+                        {t('serverconfig.ui_hint')}
+                    </div>
+
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.swipe_cancel" descKey="serverconfig.help_swipe_cancel" />
+                        <input type="number" min={1} value={uiDraft.swipe_cancel_seconds}
+                            onChange={e => setUiDraft(p => ({ ...p, swipe_cancel_seconds: e.target.value }))} />
+                    </div>
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.swipe_hold" descKey="serverconfig.help_swipe_hold" />
+                        <input type="number" min={0} max={2000} step={50} value={uiDraft.swipe_hold_ms}
+                            onChange={e => setUiDraft(p => ({ ...p, swipe_hold_ms: e.target.value }))} />
+                    </div>
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.toggle_hold" descKey="serverconfig.help_toggle_hold" />
+                        <input type="number" min={0} max={5000} step={100} value={uiDraft.toggle_hold_ms}
+                            onChange={e => setUiDraft(p => ({ ...p, toggle_hold_ms: e.target.value }))} />
+                    </div>
+
+                    {/* Features — the advanced editor features, off on a fresh
+                        install so a new user is not offered them. A switch hides
+                        the OFFER only — anything already built with it still
+                        shows and still runs. Its own draft and save section. */}
+                    {featuresDraft && (<>
+                        <div className="drawer-divider" />
+                        <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.features')}</div>
+                        <div className="drawer-item font-md dim">
+                            {t('serverconfig.features_hint')}
+                        </div>
+                        {FEATURES.map(k => (
+                            <ToggleRow key={k} labelKey={`serverconfig.feature_${k}`} descKey={`serverconfig.help_feature_${k}`}
+                                checked={featuresDraft[k]}
+                                onChange={e => setFeaturesDraft(p => ({ ...p, [k]: e.target.checked }))} />
+                        ))}
+                    </>)}
+                </CollapseCard>
+                )}
 
                 {/* ── Developer ─────────────────────────────────────────────
                     ★ Gated on the CAPABILITY, not on whether two particular
@@ -1655,23 +1724,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 </CollapseCard>
                 )}
 
-                {/* ── Features ─────────────────────────────────────────────── */}
-                {/* The advanced editor features, off on a fresh install so a new
-                    user is not offered them. A switch hides the OFFER only —
-                    anything already built with it still shows and still runs. */}
-                {featuresDraft && (
-                <CollapseCard title={t('serverconfig.features')} persistKey="serverconfig.features">
-                    <div className="drawer-item font-md dim">
-                        {t('serverconfig.features_hint')}
-                    </div>
-                    {FEATURES.map(k => (
-                        <ToggleRow key={k} labelKey={`serverconfig.feature_${k}`} descKey={`serverconfig.help_feature_${k}`}
-                            checked={featuresDraft[k]}
-                            onChange={e => setFeaturesDraft(p => ({ ...p, [k]: e.target.checked }))} />
-                    ))}
-                </CollapseCard>
-                )}
-
                 {/* ── Advanced ─────────────────────────────────────────────── */}
                 {advancedDraft && (
                 <CollapseCard title={t('serverconfig.advanced')} persistKey="serverconfig.advanced">
@@ -1687,16 +1739,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <FieldInfo labelKey="serverconfig.token_expiry" descKey="serverconfig.help_token_expiry" />
                         <input type="number" min={1} value={advancedDraft.session_token_expiry_days}
                             onChange={e => setAdvancedDraft(p => ({ ...p, session_token_expiry_days: e.target.value }))} />
-                    </div>
-                    <div className="drawer-item drawer-item--stack">
-                        <FieldInfo labelKey="serverconfig.swipe_cancel" descKey="serverconfig.help_swipe_cancel" />
-                        <input type="number" min={1} value={advancedDraft.swipe_cancel_seconds}
-                            onChange={e => setAdvancedDraft(p => ({ ...p, swipe_cancel_seconds: e.target.value }))} />
-                    </div>
-                    <div className="drawer-item drawer-item--stack">
-                        <FieldInfo labelKey="serverconfig.toggle_hold" descKey="serverconfig.help_toggle_hold" />
-                        <input type="number" min={0} max={5000} step={100} value={advancedDraft.toggle_hold_ms}
-                            onChange={e => setAdvancedDraft(p => ({ ...p, toggle_hold_ms: e.target.value }))} />
                     </div>
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.verify_hold" descKey="serverconfig.help_verify_hold" />

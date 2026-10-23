@@ -7,7 +7,7 @@
 // ONE delay for every button that fires on a hold — a toggle (on/off,
 // lock/unlock, a garage door), a tile — so a stray touch never switches
 // anything. The house's setting (config.toggle_hold_ms, System Settings ›
-// Advanced), reaching every client with the site settings; 0 fires on touch.
+// User Interface), reaching every client with the site settings; 0 fires on touch.
 //
 // ★ THE FINGER COVERS THE BUTTON. So the bar that shows a hold building is
 // drawn by what is AROUND the button — its card, the tile bar, or the page

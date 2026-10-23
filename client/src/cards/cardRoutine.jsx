@@ -31,10 +31,11 @@
 // the routine, so no page can render one with the controls back on.
 
 import { COMMANDS } from '../../../shared/Shared.js';
-import { RunIcon, ChosenIcon } from '../utils/Icons.jsx';
+import { ChosenIcon } from '../utils/Icons.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import EditableCard from '../parts/editableCard.jsx';
 import ReasonLine   from '../parts/reasonLine.jsx';
+import RunButton    from '../parts/runButton.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { isSystemRoutine } from '../utils/behavior.js';
 
@@ -147,7 +148,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
             showMenu={showCardMenu}
             swipe={swipe}
             rightActions={auto.routine_cid && (<>
-                <button className="btn btn-icon" title={t('cardroutine.run')} onClick={() => onRun(auto.routine_cid)}><RunIcon/></button>
+                <RunButton onRun={() => onRun(auto.routine_cid)} />
                 {dragHandle}
             </>)}
         >

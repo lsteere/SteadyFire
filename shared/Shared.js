@@ -350,14 +350,18 @@ export const DISCLAIMER_VERSION = '1';
 
 // How long a swipe-delete that has no confirm dialog waits, under a Cancel bar,
 // before it acts. config.swipe_cancel_seconds overrides it (System Settings >
-// Advanced); this is the answer when the key is absent. Shared because the
+// User Interface); this is the answer when the key is absent. Shared because the
 // client needs the same fallback before its first USER_AUTH — notes work
 // offline, and a missing value must not read as "delete instantly".
 export const SWIPE_CANCEL_SECONDS_DEFAULT = 3;
 // How long a toggle button — on/off, lock/unlock, a garage door — must be HELD
-// before it fires (config.toggle_hold_ms, System Settings › Advanced). One
-// delay for every toggle, so a stray touch never switches anything; 0 = a tap.
+// before it fires (config.toggle_hold_ms, System Settings › User Interface).
+// One delay for every toggle, so a stray touch never switches anything; 0 = a tap.
 export const TOGGLE_HOLD_MS_DEFAULT = 600;
+// How long a swipeable row must be held still before it will slide
+// (config.swipe_hold_ms, System Settings › User Interface — useSwipeRow's
+// hold to arm). 0 = the row slides on touch.
+export const SWIPE_HOLD_MS_DEFAULT = 350;
 
 // How long past what it declares a routine step may run before it "looks
 // stuck", when config.routines.stuck_minutes says nothing (Routine.reportStuckRuns).
@@ -409,7 +413,7 @@ export const STATE_VERIFY_HOLD_SECONDS_DEFAULT = 8;
 export const COMMISSION_TIMEOUT_MS = 15 * 60_000;
 
 // The advanced editor features a house can switch off (config.features, System
-// Settings > Features), so a new user is not offered what they do not need yet.
+// Settings › User Interface › Features), so a new user is not offered what they do not need yet.
 // ★ A switch hides the OFFER only. A record already using the feature still
 // shows it, still runs it, and can still edit or delete it — hiding it would
 // silently change what the house does (an interlock is fail-closed safety).
