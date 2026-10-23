@@ -1303,6 +1303,14 @@ export default function RoutineEditPage({
 
     // ── Picker event handlers ─────────────────────────────────────────────────
 
+    // What tells two commands apart. A kit's Open / Close names a STATE of the
+    // kit, not a cluster command, so it has no command_id and its state is its
+    // identity — keyed by command_id alone, both share one key, both read as
+    // picked, and picking either lands on the first.
+    function commandIdentity(command_id, action_name) {
+        return String(command_id ?? action_name);
+    }
+
     /**
      * The choice already made, said in terms that outlive the service it was made
      * on: a cluster plus a command (or attribute) id means the same thing on every
@@ -1314,13 +1322,14 @@ export default function RoutineEditPage({
         const onPickedCluster = a => draft.target_cid.startsWith('Group.') || a.cluster_cid === draft.target_cid;
         const entry = actions.find(a => a.kind === draft.kind && onPickedCluster(a) && (
             draft.kind === 'command'
-                ? String(a.command_id)   === String(draft.command_id)
+                ? commandIdentity(a.command_id, a.action_name) === commandIdentity(draft.command_id, draft.command)
                 : String(a.attribute_id) === String(draft.attribute_id)));
         if (!entry) return null;
         return {
             kind:         draft.kind,
             cluster_id:   parseId(entry.cluster_cid).cluster_id,
             command_id:   draft.command_id,
+            command:      draft.command,
             attribute_id: draft.attribute_id,
             ask_command:  !!draft.ask_command,
             attr_value:   draft.attr_value,
@@ -1341,7 +1350,7 @@ export default function RoutineEditPage({
             a.kind === carry.kind &&
             parseId(a.cluster_cid).cluster_id === carry.cluster_id && (
                 carry.kind === 'command'
-                    ? String(a.command_id)   === String(carry.command_id)
+                    ? commandIdentity(a.command_id, a.action_name) === commandIdentity(carry.command_id, carry.command)
                     : String(a.attribute_id) === String(carry.attribute_id)));
         if (!match) return false;
 
@@ -2869,7 +2878,7 @@ export default function RoutineEditPage({
                 title={t('routineedit.action_singular')}
                 options={actionsList.map(action => {
                     const key = action.kind === 'command'
-                        ? `cmd|${action.cluster_cid}|${action.command_id}`
+                        ? `cmd|${action.cluster_cid}|${commandIdentity(action.command_id, action.action_name)}`
                         : `attr|${action.cluster_cid}|${action.attribute_id}`;
                     const ambiguous = actionsList.filter(a => a.action_name === action.action_name).length > 1;
                     const shown = actionLabel(action);
@@ -2886,22 +2895,22 @@ export default function RoutineEditPage({
                     // needed to reconstruct the option key.
                     if (pickerGroupCid) {
                         const match = d.kind === 'command'
-                            ? actionsList.find(a => a.kind === 'command'   && String(a.command_id)   === d.command_id)
+                            ? actionsList.find(a => a.kind === 'command'   && commandIdentity(a.command_id, a.action_name) === commandIdentity(d.command_id, d.command))
                             : actionsList.find(a => a.kind === 'attribute' && String(a.attribute_id) === d.attribute_id);
                         if (!match) return '';
                         return d.kind === 'command'
-                            ? `cmd|${match.cluster_cid}|${match.command_id}`
+                            ? `cmd|${match.cluster_cid}|${commandIdentity(match.command_id, match.action_name)}`
                             : `attr|${match.cluster_cid}|${match.attribute_id}`;
                     }
                     return d.kind === 'command'
-                        ? `cmd|${d.target_cid}|${d.command_id}`
+                        ? `cmd|${d.target_cid}|${commandIdentity(d.command_id, d.command)}`
                         : `attr|${d.target_cid}|${d.attribute_id}`;
                 })()}
                 onSelect={v => {
                     const [kind, ...rest] = v.split('|');
                     if (kind === 'cmd') {
                         const [clusterCid, cmdIdStr] = rest;
-                        const action = actionsList.find(a => a.kind === 'command' && a.cluster_cid === clusterCid && String(a.command_id) === cmdIdStr);
+                        const action = actionsList.find(a => a.kind === 'command' && a.cluster_cid === clusterCid && commandIdentity(a.command_id, a.action_name) === cmdIdStr);
                         if (action) onActionChange(action);
                     } else {
                         const [clusterCid, attrIdStr] = rest;
