@@ -432,7 +432,6 @@ export function readingLabel(reading, t) {
  */
 export function watchAttrLabel(a, t) {
     const name = a.calc_cid ? a.attribute_name
-        : a.duration_state != null ? readingLabel({ duration_state: a.duration_state }, t)
         : readingLabel({ cluster_system_name: a.cluster_name, attribute_id: a.attribute_id,
                          system_name: a.attribute_name, rates_attribute_id: a.rates_attribute_id }, t);
     return a.member_name ? `${a.member_name} · ${name}` : name;

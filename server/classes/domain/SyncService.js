@@ -1057,9 +1057,9 @@ export class SyncService {
             // complete.
             if (wasOffline) {
                 this.App.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
-                // Its readings back in their bands: a door that stayed open sends
-                // no value to say so.
-                await this.App.Range?.refreshNode(Node.node_cid);
+                // Its readings back in their bands, and its timed Whens counting:
+                // a door that stayed open sends no value to say so.
+                await this._refreshTimedNode(Node.node_cid);
             }
 
             // A node that has just appeared for the first time may be a device
@@ -1343,6 +1343,18 @@ export class SyncService {
         await this.App.Notification?.fireOffline(importance, phase, { node_name, node_cid });
     }
 
+    /**
+     * A device went offline or came back: how long each of its states has
+     * lasted is not known any more (it may have changed while nobody could
+     * see), so the clock forgets, and the Ranges and timed Whens that read it
+     * are worked out again — from the log, back online; as nothing, offline.
+     */
+    async _refreshTimedNode(node_cid) {
+        this.App.StateClock?.forgetNode(node_cid);
+        await this.App.Range?.refreshNode(node_cid);
+        await this.App.Watch?.refreshHeld(node_cid);
+    }
+
     async _handleNodeOffline(node_cid) {
         // The handler mutates the indexed Node and renders a user-facing name —
         // make sure the node is resolvable even mid-boot-sync.
@@ -1365,8 +1377,8 @@ export class SyncService {
         // last-known, not current, and a gate reading them would act on a state
         // nobody can confirm. The restore path re-indexes them.
         this.App.DeviceService.removeClustersByNode(node_cid);
-        // …so its readings are in no band, and a time Range stops counting.
-        await this.App.Range?.refreshNode(node_cid);
+        // …so its readings are in no band, and nothing on it is counting.
+        await this._refreshTimedNode(node_cid);
 
         await this._announceNodeStatus(node_cid, 2, 'offline', importance);
     }

@@ -103,10 +103,7 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
             const res = group
                 ? await send(COMMANDS.WATCH_GET_GROUP_ATTRS,    { cluster_group_cid: value })
                 : await send(COMMANDS.WATCH_GET_ENDPOINT_ATTRS, { endpoint_cid: value });
-            // ★ No durations ("Open for"): how long a state has lasted is known
-            // only while a Range is timing it, so a test on one could not be
-            // answered (DeviceService.readConditionValue).
-            setAttrs((res.attrs || []).filter(a => a.duration_state == null));
+            setAttrs(res.attrs || []);
         } catch { setAttrs([]); }
         setStep(STEP.ATTR);
     }

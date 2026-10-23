@@ -253,6 +253,11 @@ band is left the way it is entered. Stacked, a crawl space at 65–69% stayed in
 
 ### 1.9 Watches after this change
 
+> ★ **2026-10-22 (Roadmap D9):** how long a STATE lasts is typed into the
+> When ("is Open · for at least 10 minutes"), not watched through a duration
+> Range's bands. See `Time_In_State_Design.md` §5. Numbers are still watched
+> only by their bands, as below.
+
 - **Removed:** the Change / Hold *fire mode* toggle and the hold duration.
 - **Removed:** numeric comparisons (*is above*, *is below*, *between*,
   *outside*) on a reading. A reading is offered **by its bands**. One with no

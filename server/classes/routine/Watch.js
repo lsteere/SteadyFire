@@ -14,12 +14,16 @@
 // broadcast, and by Range._commit when a reading moves between bands. Never
 // called directly by protocol adapters or the command layer.
 //
-// ★ A READING IS WATCHED BY ITS BANDS (design/Ranges_Design.md §7). A Range
-// says what a condition IS ("Left open long", "Pipes sweating"); a band source
-// (target_type 'band') says what to DO when a reading enters one — or, with
-// 'gte', enters it or anything worse. There is no hold and no numeric
-// comparison on a reading any more: "stayed open 10 minutes" is a time Range's
-// band, and the threshold lives where every page can read it.
+// ★ A NUMBER IS WATCHED BY ITS BANDS (design/Ranges_Design.md §7). A Range
+// says what a condition IS ("Pipes sweating"); a band source (target_type
+// 'band') says what to DO when a reading enters one — or, with 'gte', enters
+// it or anything worse. There is no numeric comparison on a reading: the
+// threshold lives where every page can read it.
+//
+// ★ HOW LONG A STATE LASTS IS THE WATCH'S TO SAY (design/Time_In_State_Design.md
+// §5): "is Open · for at least 10 minutes" is a state source with
+// held_seconds — 10 minutes for a notice and an hour for the siren, on the
+// same door, is one condition with two responses. See HELD SOURCES below.
 //
 // Modifier logic:
 //   - AND between modifier types  (mode AND schedule must both pass)
@@ -34,15 +38,19 @@
 
 import { log, buildCid, isEnabled } from '../../../shared/Utils.js';
 import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, withAttrSuffix, eventTargetCid, ENTITY,
-         splitDuration, durationCid } from '../../../shared/cid.js';
+         nodeCidOf } from '../../../shared/cid.js';
 import { formatDurationWords, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
 import { isScheduleSql } from '../../../shared/WatchKind.js';
 import { bandAnswers, bandById } from '../../../shared/Ranges.js';
 
+/** Timer countdown key for one held source's stay ("<source_cid>|<member>"). */
+const _heldCountdownKey = key => `held:${key}`;
+
 export class Watch {
     constructor(app) {
-        this.app = app;
+        this.app  = app;
+        this.HELD = new Map();   // "<source_cid>|<member attribute_cid>" → one stay being timed
     }
 
     /** Fetch a watch row by cid — used by the centralized cid name resolver. */
@@ -331,6 +339,7 @@ export class Watch {
                     ts.comparison_operator AS src_comparison_operator,
                     ts.threshold_value     AS src_threshold_value,
                     ts.range_cid           AS src_range_cid,
+                    ts.held_seconds        AS src_held_seconds,
                     ts.fire_mode                  AS src_fire_mode,
                     ts.recurring_interval_minutes AS src_recurring_interval_minutes,
                     ts.max_repeats                AS src_max_repeats
@@ -369,6 +378,7 @@ export class Watch {
                 comparison_operator:        row.src_comparison_operator ?? 'eq',
                 threshold_value:            row.src_threshold_value ?? null,
                 range_cid:                  row.src_range_cid ?? null,
+                held_seconds:               row.src_held_seconds ?? null,
                 fire_mode:                  row.src_fire_mode ?? 'change',
                 recurring_interval_minutes: row.src_recurring_interval_minutes ?? null,
                 max_repeats:                row.src_max_repeats                ?? null,
@@ -401,7 +411,8 @@ export class Watch {
      */
     _evaluateSources(watch, sources, attribute_cid, old_value, new_value) {
         const changedSources = sources.filter(s => this._sourceMatchesAttribute(s, attribute_cid));
-        const rising = changedSources.filter(s => this._isRisingEdge(s, old_value, new_value));
+        // A held source never fires on the edge itself: its countdown does.
+        const rising = changedSources.filter(s => !this._isHeld(s) && this._isRisingEdge(s, old_value, new_value));
         return this._pickFiring(watch, sources, changedSources, rising);
     }
 
@@ -510,8 +521,11 @@ export class Watch {
      * @returns {boolean}
      */
     _isSatisfiedNow(source) {
+        if (this._isHeld(source)) {
+            return this._readingsOf(source).some(member_cid => this._heldNow(source, member_cid));
+        }
         if (source.target_type === 'band') {
-            return this._bandReadings(source).some(value_cid => this._bandAnswersNow(source, value_cid));
+            return this._readingsOf(source).some(value_cid => this._bandAnswersNow(source, value_cid));
         }
         return this.app.DeviceService.readConditionValues(source.target_cid, source.target_type)
             .some(reading => 'value' in reading && this._checkCondition(source, reading.value));
@@ -545,8 +559,8 @@ export class Watch {
     // minutes" must not go quiet because the server restarted with the garage
     // still open. The count starts over then — what fired before is not known.
 
-    /** The readings a band source covers: its own, or each group member's. */
-    _bandReadings(source) {
+    /** The readings a band or held source covers: its own, or each group member's. */
+    _readingsOf(source) {
         const { cid, attribute_id } = splitAttrSuffix(source.target_cid ?? '');
         if (attribute_id == null || parseId(cid).type_id !== ENTITY.GROUP) return [source.target_cid];
         return (this.app.Group.getGroup(cid)?.members ?? []).map(cluster_cid => `${cluster_cid}.${attribute_id}`);
@@ -564,13 +578,10 @@ export class Watch {
      */
     async _findBandWatches(value_cid, range_cid) {
         const targets = [value_cid];
-        // A duration's group form keeps its state: "Group.<uuid>:0~Open".
-        const { cid: reading_cid, state } = splitDuration(value_cid);
-        const { cluster_cid, attribute_id } = parseId(reading_cid);
+        const { cluster_cid, attribute_id } = parseId(value_cid);
         if (cluster_cid && attribute_id != null) {
-            const suffix = state != null ? durationCid(attribute_id, state) : attribute_id;
             for (const g of this.app.Group.getGroupsContaining(cluster_cid)) {
-                targets.push(withAttrSuffix(g.cluster_group_cid, suffix));
+                targets.push(withAttrSuffix(g.cluster_group_cid, attribute_id));
             }
         }
         const placeholders = targets.map(() => '?').join(', ');
@@ -602,7 +613,7 @@ export class Watch {
             try {
                 const deviceSources = sources.filter(s => s.fire_mode === 'change');
                 const changed = deviceSources.filter(s =>
-                    s.target_type === 'band' && this._bandReadings(s).includes(value_cid));
+                    s.target_type === 'band' && this._readingsOf(s).includes(value_cid));
                 const rising  = changed.filter(s => !bandAnswers(s, was, Range_) && bandAnswers(s, now, Range_));
                 const firing  = this._pickFiring(watch, deviceSources, changed, rising);
                 if (firing.length === 0) continue;
@@ -664,13 +675,10 @@ export class Watch {
     }
 
     /**
-     * The reading as a person reads it, for {value}: the state on a duration
-     * ("Open" — {duration} says how long), otherwise the number with its unit —
+     * The reading as a person reads it, for {value}: the number with its unit —
      * in the SYSTEM's units, like every reading the server writes.
      */
     _readingText(value_cid) {
-        const { cid: reading_cid, state } = splitDuration(value_cid);
-        if (state != null) return this.app.DeviceService?.readState(reading_cid) ?? null;
         if (parseId(value_cid).type_id === ENTITY.CALC) {
             const value = this.app.Calc?.valueOf(value_cid);
             // Every calculated reading is a temperature or a temperature
@@ -683,8 +691,9 @@ export class Watch {
 
     /**
      * Arm the next reminder: the source reminds, the cap is not reached, and
-     * the reading's band still answers it. max_repeats is the TOTAL fires
-     * allowed while it stays (counting the first); null = unlimited.
+     * it still answers — its band, or its state held long enough. max_repeats
+     * is the TOTAL fires allowed while it stays (counting the first); null =
+     * unlimited.
      *
      * @param {number} fire_count  the fire this follows — 0 for the first
      */
@@ -693,10 +702,10 @@ export class Watch {
         if (minutes <= 0) return;
         const next = fire_count + 1;
         if (source.max_repeats != null && next >= source.max_repeats) return;
-        if (!this._bandAnswersNow(source, value_cid)) return;
+        if (!this._answersNow(source, value_cid)) return;
         this.app.Timer?.startReminder(watch.watch_cid, source.source_cid, value_cid, minutes * 60,
             () => this._remind(watch, source, value_cid, next, band_previous),
-            () => this._bandAnswersNow(source, value_cid));
+            () => this._answersNow(source, value_cid));
     }
 
     /** A reminder came due: arm the next first, then run — modifiers at fire time. */
@@ -705,7 +714,13 @@ export class Watch {
         // A blocked cycle has already re-armed above — the reading is still in
         // the band just because this occurrence did not run.
         if (!await this._modifiersPass(watch, 'Reminder on', 'skipping routines this cycle')) return;
-        await this._fireBandSource(watch, source, value_cid, { band_previous, reminder: fire_count });
+        if (this._isHeld(source)) await this._fireHeldSource(watch, source, value_cid, { reminder: fire_count });
+        else await this._fireBandSource(watch, source, value_cid, { band_previous, reminder: fire_count });
+    }
+
+    /** Does a reminding source still answer — its band, or its state held long enough? */
+    _answersNow(source, value_cid) {
+        return this._isHeld(source) ? this._heldNow(source, value_cid) : this._bandAnswersNow(source, value_cid);
     }
 
     /**
@@ -721,7 +736,7 @@ export class Watch {
         for (const { watch, sources } of candidates) {
             for (const source of sources) {
                 if (source.target_type !== 'band' || !source.recurring_interval_minutes) continue;
-                if (!this._bandReadings(source).includes(value_cid)) continue;
+                if (!this._readingsOf(source).includes(value_cid)) continue;
                 if (this.app.Timer?.hasReminder(watch.watch_cid, source.source_cid, value_cid)) continue;
                 this._armReminder(watch, source, value_cid, 0, null);
             }
@@ -773,6 +788,243 @@ export class Watch {
             seen.set(row.watch_cid, { watch_cid: row.watch_cid, name: row.name });
         }
         return [...seen.values()];
+    }
+
+    // ========================================================================
+    // HELD SOURCES (held_seconds > 0)
+    // ========================================================================
+    // "Back door · is Open · for at least 10 minutes": a state source that
+    // fires once the state has lasted held_seconds (design/Time_In_State_
+    // Design.md §5). It replaces watching an "Open for" duration's bands —
+    // which needed a Range built first, and a band per time limit.
+    //
+    // ★ TIMED BY App.StateClock, the clock the "Open for" chip reads, so the
+    // two cannot disagree about when the door opened, and a restart does not
+    // forget it: the stay is timed from its last logged change.
+    //
+    // ★ COUNTED ABOVE THE ECHO GATE. Event calls onTimedValue beside the Range,
+    // before the routine-echo and out-of-service gates: a lock a routine
+    // unlocked has been unlocked all the same. The FIRE is fail-closed
+    // (readConditionValue): out of service, offline or not reporting is not
+    // "still open".
+    //
+    // One countdown per source and member reading, and it fires ONCE per stay;
+    // reminders follow the fire, as on a band. A save, a toggle or a member
+    // joining re-arms WITHOUT firing — a time that passed before the watch said
+    // so was not missed. Boot and back online fire a time that passed while
+    // nobody was looking ONCE, late, unless the log shows it already fired.
+
+    /** Does this source wait on how long its state lasts? */
+    _isHeld(source) {
+        return Number(source.held_seconds) > 0;
+    }
+
+    /** Is the member in the source's state, and has it been for long enough? */
+    _heldNow(source, member_cid) {
+        const reading = this.app.DeviceService.readConditionValue(member_cid);
+        if (!('value' in reading) || !this._checkCondition(source, reading.value)) return false;
+        const since = this.app.StateClock?.since(member_cid, String(source.internal_value)) ?? null;
+        return since != null && Date.now() - since >= Number(source.held_seconds) * 1000;
+    }
+
+    /**
+     * A timeable attribute reported (Event, above the gates): every held
+     * source on it — directly or through a group — starts, keeps or stops
+     * counting.
+     */
+    async onTimedValue(attribute_cid) {
+        if (!this.app.StateClock?.times(attribute_cid)) return;
+        const targets = [attribute_cid];
+        const { cluster_cid, attribute_id } = parseId(attribute_cid);
+        for (const g of this.app.Group.getGroupsContaining(cluster_cid)) {
+            targets.push(withAttrSuffix(g.cluster_group_cid, attribute_id));
+        }
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT watch_cid FROM watch_source
+              WHERE held_seconds > 0 AND enabled = 1
+                AND target_cid IN (${targets.map(() => '?').join(', ')})`, targets);
+        for (const { watch, sources } of await this._loadWatchSources(rows.map(r => r.watch_cid))) {
+            for (const source of sources) {
+                if (this._isHeld(source) && this._readingsOf(source).includes(attribute_cid)) {
+                    await this._armHeld(watch, source, attribute_cid);
+                }
+            }
+        }
+    }
+
+    /**
+     * Time one member's stay for a held source: into the state → a countdown
+     * to since + held_seconds; out of it → nothing counting, and its reminders
+     * end. The same stay already armed is left alone.
+     *
+     * @param {boolean} [opts.recover]  boot or back online: a time that passed
+     *        while nobody was looking fires now, once
+     */
+    async _armHeld(watch, source, member_cid, { recover = false } = {}) {
+        const key   = `${source.source_cid}|${member_cid}`;
+        const since = this.app.StateClock?.since(member_cid, String(source.internal_value)) ?? null;
+        if (since == null) {
+            if (this.HELD.has(key)) this._dropHeld(key);
+            this.app.Timer?.pruneReminders(member_cid);
+            return;
+        }
+        if (this.HELD.get(key)?.since === since) return;
+
+        const due = since + Number(source.held_seconds) * 1000;
+        this.HELD.set(key, { watch_cid: watch.watch_cid, since });
+        if (due > Date.now()) {
+            this.app.Timer?.startCountdown(_heldCountdownKey(key), new Date(due),
+                () => this._heldDue(watch.watch_cid, source.source_cid, member_cid, since));
+            return;
+        }
+        if (!recover) return;
+        if (await this._firedThisStay(source, member_cid, since)) {
+            // It fired before the restart: its reminders carry on, without firing now.
+            if (!this.app.Timer?.hasReminder(watch.watch_cid, source.source_cid, member_cid)) {
+                this._armReminder(watch, source, member_cid, 0, null);
+            }
+            return;
+        }
+        await this._heldDue(watch.watch_cid, source.source_cid, member_cid, since, { late: true });
+    }
+
+    /**
+     * A held source's time came: the watch is read again (it may have been
+     * edited or switched off), the state asked live, and the ANY/ALL/EACH rule
+     * applied with this source as the one that rose.
+     */
+    async _heldDue(watch_cid, source_cid, member_cid, since, { late = false } = {}) {
+        if (this.HELD.get(`${source_cid}|${member_cid}`)?.since !== since) return;
+        try {
+            const [Loaded_] = await this._loadWatchSources([watch_cid]);
+            const source    = Loaded_?.sources.find(s => s.source_cid === source_cid);
+            if (!source || !this._isHeld(source) || !this._heldNow(source, member_cid)) return;
+            const { watch, sources } = Loaded_;
+            const deviceSources = sources.filter(s => s.fire_mode === 'change');
+            if (this._pickFiring(watch, deviceSources, [source], [source]).length === 0) return;
+            if (!await this._modifiersPass(watch, 'Watch', 'skipping')) return;
+            // Armed before the routines run, as on a band (see onBandChange).
+            this._armReminder(watch, source, member_cid, 0, null);
+            await this._fireHeldSource(watch, source, member_cid, { late });
+        } catch (err) {
+            log(this.app, 'ERROR', 'Watch', `Held source ${source_cid} on ${member_cid} failed: ${err?.message ?? err}`);
+        }
+    }
+
+    /**
+     * Write the audit row and run a held source's Run. {value} is the state and
+     * {duration} how long it has lasted, in words. The first fire hangs off the
+     * change that began the stay; `source_cid` in the row is what a restart
+     * reads to tell whether this stay already fired.
+     */
+    async _fireHeldSource(watch, source, member_cid, { reminder = 0, late = false } = {}) {
+        const state = String(source.internal_value);
+        const since = this.app.StateClock?.since(member_cid, state) ?? null;
+        const duration_seconds = since != null ? Math.max(0, Math.round((Date.now() - since) / 1000)) : null;
+        const began = reminder ? null : await this.app.Database.get(
+            `SELECT event_id FROM event_log
+              WHERE event_type = ? AND target_cid = ? AND new_value = ?
+              ORDER BY timestamp DESC LIMIT 1`,
+            [LOG_EVENT.ATTRIBUTE_CHANGE, member_cid, state]);
+
+        const watch_event_id = this._recordWatchFire(watch, {
+            parent_event_id: began?.event_id ?? null,
+            source:     'system',
+            target_cid: member_cid,
+            new_value:  state,
+            metadata:   { source_cid: source.source_cid, held_seconds: Number(source.held_seconds),
+                          ...(reminder ? { reminder } : {}), ...(late ? { late: true } : {}) },
+        });
+
+        const context = {
+            ...await this._buildContext(watch, member_cid, state, 0, null, this._sourceGroupCid(source)),
+            parent_event_id: watch_event_id,
+            value:           this.app.ValueResolver?.displayAt(member_cid, state) ?? state,
+            duration_seconds,
+            duration:        duration_seconds != null ? formatDurationWords(duration_seconds) : null,
+        };
+
+        await this._fireActions(watch, source.source_cid, context, count =>
+            `Watch "${watch.name}" fired ${count} action(s) on ${state} for ${formatDurationWords(Number(source.held_seconds))}` +
+            `${reminder ? ` (reminder ${reminder})` : ''}${late ? ' (late)' : ''} for ${member_cid}`);
+    }
+
+    /** Is there a watch row for this source and member since the stay began? */
+    async _firedThisStay(source, member_cid, since) {
+        const rows = await this.app.Database.all(
+            `SELECT metadata FROM event_log
+              WHERE event_type = ? AND target_cid = ? AND timestamp >= ?`,
+            [LOG_EVENT.WATCH, member_cid, new Date(since).toISOString()]);
+        return rows.some(row => {
+            try { return JSON.parse(row.metadata ?? 'null')?.source_cid === source.source_cid; }
+            catch { return false; }
+        });
+    }
+
+    _dropHeld(key) {
+        this.app.Timer?.cancelCountdown(_heldCountdownKey(key));
+        this.HELD.delete(key);
+    }
+
+    /**
+     * Arm a watch's held sources afresh — saved, switched on or off, deleted,
+     * or its group's members changed. Nothing fires for a time already passed:
+     * the watch did not say so then. A member a group source no longer covers
+     * stops reminding.
+     */
+    async rearmHeld(watch_cid) {
+        for (const [key, Held_] of [...this.HELD]) if (Held_.watch_cid === watch_cid) this._dropHeld(key);
+        const [Loaded_] = await this._loadWatchSources([watch_cid]);
+        const held      = (Loaded_?.sources ?? []).filter(s => this._isHeld(s));
+        const covered   = new Set();
+        for (const source of held) {
+            for (const member_cid of this._readingsOf(source)) {
+                covered.add(`${source.source_cid}|${member_cid}`);
+                await this.app.StateClock?.establish(member_cid);
+                await this._armHeld(Loaded_.watch, source, member_cid);
+            }
+        }
+        for (const Reminder_ of this.app.Timer?.getActiveReminders(watch_cid) ?? []) {
+            if (held.some(s => s.source_cid === Reminder_.source_cid)
+                && !covered.has(`${Reminder_.source_cid}|${Reminder_.member_cid}`)) {
+                this.app.Timer.cancelReminder(watch_cid, Reminder_.source_cid, Reminder_.member_cid);
+            }
+        }
+    }
+
+    /** A group's members changed: the watches timing it by a group source re-arm. */
+    async groupChanged(group_cid) {
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT watch_cid FROM watch_source
+              WHERE held_seconds > 0 AND target_type = 'group' AND target_cid LIKE ?`, [`${group_cid}:%`]);
+        for (const row of rows) await this.rearmHeld(row.watch_cid);
+    }
+
+    /**
+     * Boot (every held source) or a device going offline or coming back (its
+     * members only): each stay timed again from the clock, which reads the
+     * log — a time that passed while nobody was looking fires once, late.
+     *
+     * @param {string|null} [node_cid]
+     */
+    async refreshHeld(node_cid = null) {
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT watch_cid FROM watch_source WHERE held_seconds > 0 AND enabled = 1`);
+        for (const { watch, sources } of await this._loadWatchSources(rows.map(r => r.watch_cid))) {
+            for (const source of sources) {
+                if (!this._isHeld(source)) continue;
+                for (const member_cid of this._readingsOf(source)) {
+                    if (node_cid && nodeCidOf(member_cid) !== node_cid) continue;
+                    try {
+                        this._dropHeld(`${source.source_cid}|${member_cid}`);
+                        await this.app.StateClock?.establish(member_cid);
+                        await this._armHeld(watch, source, member_cid, { recover: true });
+                    } catch (err) {
+                        log(this.app, 'ERROR', 'Watch', `Could not time ${member_cid} for "${watch.name}": ${err?.message ?? err}`);
+                    }
+                }
+            }
+        }
     }
 
     // ========================================================================

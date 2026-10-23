@@ -9,7 +9,8 @@ import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, 
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { isLevelPicture, isRatingAttr } from '../../../../shared/ImageStates.js';
 import { KIT_PROTOCOL } from '../../../../shared/KitTypes.js';
-import { parseId, buildId, ENTITY, subjectsOf, splitAttrSuffix, durationCid } from '../../../../shared/cid.js';
+import { parseId, buildId, ENTITY, subjectsOf, splitAttrSuffix, isDurationCid } from '../../../../shared/cid.js';
+import { MAX_HELD_HOURS } from '../../../../shared/Ranges.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { deriveWatchDangling } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
@@ -207,9 +208,11 @@ export function watchHandlers(app) {
     // Insert a watch's sources, each with a server-assigned surrogate source_cid
     // and its own per-source fire_mode:
     //   'change'      — a device condition, fires on the rising edge (default).
-    //                   A STATE is compared for equality; a READING is watched
-    //                   by its bands (target_type 'band', range_cid + band_id,
-    //                   'eq' or 'gte'), with optional reminders.
+    //                   A STATE is compared for equality, and may wait on how
+    //                   long it lasts (held_seconds — "for at least 10
+    //                   minutes"); a NUMBER is watched by its bands
+    //                   (target_type 'band', range_cid + band_id, 'eq' or
+    //                   'gte'). Both may remind while they stay.
     //   'schedule_do' — a clock edge: an inline moment (target_type='moment',
     //                   time_spec=<TimeSpec JSON>). An Allow schedule is a gating
     //                   modifier, never a fire source.
@@ -240,9 +243,10 @@ export function watchHandlers(app) {
             // watch for "unlocked by a person" firing on a thumbturn. One
             // chokepoint, so create and update cannot disagree.
             if (isEvent && !Array.isArray(s.fields)) continue;
-            // Reminders belong to a band source alone: "while it stays" needs
-            // a band to stay in.
-            const remindInt  = (v) => isBand && v != null ? (parseInt(v, 10) || null) : null;
+            const held_seconds = heldSecondsOf(s);
+            // Reminders belong to a band or a held state: "while it stays"
+            // needs something to stay in.
+            const remindInt  = (v) => (isBand || held_seconds) && v != null ? (parseInt(v, 10) || null) : null;
             const time_spec  = s.time_spec == null ? null
                 : (typeof s.time_spec === 'string' ? s.time_spec : JSON.stringify(s.time_spec));
 
@@ -250,9 +254,9 @@ export function watchHandlers(app) {
                 `INSERT INTO watch_source
                        (source_cid, watch_cid, target_cid, target_type, internal_value,
                         enabled, created_at, evaluation_order, comparison_operator, threshold_value,
-                        range_cid, fire_mode, recurring_interval_minutes, max_repeats,
+                        range_cid, held_seconds, fire_mode, recurring_interval_minutes, max_repeats,
                         time_spec)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     source_cid, watch_cid,
                     s.target_cid ?? null,
@@ -263,6 +267,7 @@ export function watchHandlers(app) {
                     isSchedule ? null : (s.comparison_operator ?? 'eq'),
                     s.threshold_value ?? null,
                     isBand ? (s.range_cid ?? null) : null,
+                    held_seconds,
                     fire_mode,
                     remindInt(s.recurring_interval_minutes),
                     remindInt(s.recurring_interval_minutes) ? remindInt(s.max_repeats) : null,
@@ -442,6 +447,36 @@ export function watchHandlers(app) {
             throw new CommandError(ERRORS.INVALID_REQUEST,
                 `A band watch enters a band or worse, not "${s.comparison_operator}".`);
         }
+        // How long a state lasts is typed on the state When now, not watched
+        // through an "Open for" Range's bands (design/Time_In_State_Design.md §5).
+        if (s.target_type === 'band' && isDurationCid(s.target_cid)) {
+            throw new CommandError(ERRORS.INVALID_REQUEST,
+                'This app is out of date — reload it and save again.');
+        }
+    }
+
+    // "Is Open · for at least 10 minutes": seconds a state must last before its
+    // When fires, or null. Only on a device source's state the catalog can time
+    // (StateClock.times — a group answers for its members' attribute).
+    function heldSecondsOf(s) {
+        if (s.held_seconds == null || s.held_seconds === '' || Number(s.held_seconds) === 0) return null;
+        const held = Number(s.held_seconds);
+        if (!Number.isInteger(held) || held < 0 || held > MAX_HELD_HOURS * 3600) {
+            throw new CommandError(ERRORS.INVALID_REQUEST,
+                `A When can wait at most ${MAX_HELD_HOURS} hours.`);
+        }
+        const isGroup = s.target_type === 'group';
+        let attribute_cid = s.target_cid;
+        if (isGroup) {
+            const { cid, attribute_id } = splitAttrSuffix(s.target_cid ?? '');
+            const member = app.Group?.getGroup(cid)?.members?.[0];
+            attribute_cid = member ? `${member}.${attribute_id}` : null;
+        }
+        if ((!isGroup && s.target_type != null && s.target_type !== 'cluster')
+            || !attribute_cid || !app.StateClock?.times(attribute_cid)) {
+            throw new CommandError(ERRORS.INVALID_REQUEST, 'How long this lasts cannot be timed.');
+        }
+        return held;
     }
 
     function refuseWatchLevelRun(params) {
@@ -491,20 +526,14 @@ export function watchHandlers(app) {
             || !isRatingAttr(rows, { cluster_id: parseId(a.attribute_cid).cluster_id, attribute_id: a.attribute_id }));
     }
 
-    // A reading's durations ("Open for", "Closed for") as watchable rows: a
-    // number of seconds, watched — like every number — by its Range's bands
-    // (design/Time_In_State_Design.md). `states` are the ones to offer.
-    function durationAttrs(reading_cid, states) {
-        return (states ?? []).map(state => ({
-            attribute_cid:  durationCid(reading_cid, state),
-            duration_state: state,
-            attribute_id:   null,
-            cluster_name:   null,
-            attribute_name: null,
-            internal_value: null,
-            display_name:   null,
-            value_category: 'numeric',
-        }));
+    // A state its service's headline can be TIMED in offers "for at least" on
+    // its When ("is Open · for at least 10 minutes", design/Time_In_State_
+    // Design.md §5) — DeviceService.timedStates, the rule the "Open for"
+    // attributes are made from. How long it lasts is not watched through an
+    // "Open for" Range's bands any more, so the durations are not offered.
+    function markTimeable(attrs, statesOf) {
+        return attrs.map(a => a.internal_value != null && !a.calc_cid
+            && statesOf(a.attribute_cid)?.includes(String(a.internal_value)) ? { ...a, timeable: true } : a);
     }
 
     // Calculated attributes (dew point, dew point gap) as watchable rows,
@@ -522,8 +551,8 @@ export function watchHandlers(app) {
         }));
     }
 
-    // What ONE service can be watched for: its attribute+value pairs, its
-    // calculated attributes, its durations and its events.
+    // What ONE service can be watched for: its attribute+value pairs (a state
+    // marked when it can be timed), its calculated attributes and its events.
     //
     // Driven from attribute_dict (not cluster_adapter_dict) so every supported
     // attribute appears, not just those with mapped values, and narrowed to the
@@ -545,13 +574,10 @@ export function watchHandlers(app) {
         const rows = withoutSupersededRatings(_resolveEndpointAttrRows(app, {
             endpoint_type_id: Ep.endpoint_type_id, protocol, cluster_ids, kind: 'watch', supportedAttrs,
         }), cidFor, keep_cid);
-        const attrs = [..._buildWatchAttrs(rows, cidFor), ...calcAttrs(endpoint_cid)];
-
-        // How long its headline has been in each state — DeviceService.
-        // timedStates answers only for a timeable headline.
-        for (const attribute_cid of new Set(attrs.filter(a => !a.calc_cid).map(a => a.attribute_cid))) {
-            attrs.push(...durationAttrs(attribute_cid, app.DeviceService.timedStates(attribute_cid)));
-        }
+        const attrs = [
+            ...markTimeable(_buildWatchAttrs(rows, cidFor), cid => app.DeviceService.timedStates(cid)),
+            ...calcAttrs(endpoint_cid),
+        ];
         const rated = withoutSupersededOverall(attrs,
             app.Dictionaries.imageStatesOf(protocol, Ep.endpoint_type_id), keep_cid);
 
@@ -731,18 +757,17 @@ export function watchHandlers(app) {
             }, Row_sets[0]);
 
             const cidFor = row => `${params.cluster_group_cid}:${row.attribute_id}`;
-            const attrs  = _buildWatchAttrs(
-                withoutSupersededRatings(Shared_, cidFor, params.keep_cid), cidFor);
-
-            // The durations every member has: only the states all of them can be
-            // in — of the members the index holds, as for the attributes above.
+            // A state is timed on a group only where every member can time it —
+            // of the members the index holds, as for the attributes above.
             const indexed = group.members.filter(member_cid => app.DeviceService.getCluster(member_cid));
-            for (const attribute_id of new Set(Shared_.map(row => row.attribute_id))) {
+            const timedByAll = group_attr_cid => {
+                const attribute_id = splitAttrSuffix(group_attr_cid).attribute_id;
                 const lists = indexed.map(member_cid =>
                     app.DeviceService.timedStates(`${member_cid}.${attribute_id}`) ?? []);
-                const shared = (lists[0] ?? []).filter(state => lists.every(l => l.includes(state)));
-                attrs.push(...durationAttrs(`${params.cluster_group_cid}:${attribute_id}`, shared));
-            }
+                return (lists[0] ?? []).filter(state => lists.every(l => l.includes(state)));
+            };
+            const attrs  = markTimeable(_buildWatchAttrs(
+                withoutSupersededRatings(Shared_, cidFor, params.keep_cid), cidFor), timedByAll);
 
             // The group's own Ranges — the ones every member inherits.
             return { attrs, ranges: wornRanges(attrs) };
@@ -794,8 +819,10 @@ export function watchHandlers(app) {
                 throw err;
             }
 
-            // Arm the first occurrence of any schedule sources (no-op otherwise).
+            // Arm the first occurrence of any schedule sources (no-op otherwise),
+            // and start timing any When that waits on a state.
             await app.ScheduleDoEngine?.rearm(watch_cid);
+            await app.Watch.rearmHeld(watch_cid);
 
             // Now the sources and their Runs exist, so an auto field can describe
             // them. The derived text comes back so the client shows what was
@@ -941,12 +968,14 @@ export function watchHandlers(app) {
             });
 
             // Clear any armed reminders — sources/enabled may have changed. They
-            // re-arm on the next band entered, with the fresh config.
+            // re-arm on the next band entered or state held, with the fresh config.
             app.Timer?.cancelRemindersForWatch?.(watch_cid);
 
             // Recompute the armed occurrence — covers enable/disable, edited
-            // fire times, and switches to/from the schedule type.
+            // fire times, and switches to/from the schedule type — and time
+            // the held states again with the fresh config.
             await app.ScheduleDoEngine?.rearm(watch_cid);
+            await app.Watch.rearmHeld(watch_cid);
 
             // Sources/modes/runs may have been replaced wholesale above, so
             // re-derive from what is now stored rather than from what was sent.
@@ -1009,6 +1038,7 @@ export function watchHandlers(app) {
 
             app.Timer?.cancelRemindersForWatch?.(watch_cid);
             app.ScheduleDoEngine?.cancel(watch_cid);
+            await app.Watch.rearmHeld(watch_cid);
 
             return { watch_cid };
         },
@@ -1032,6 +1062,7 @@ export function watchHandlers(app) {
             // arms/disarms with its enabled state.
             app.Timer?.cancelRemindersForWatch?.(watch_cid);
             await app.ScheduleDoEngine?.rearm(watch_cid);
+            await app.Watch.rearmHeld(watch_cid);
 
             return { watch_cid, enabled };
         },

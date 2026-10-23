@@ -323,6 +323,18 @@ Settings would also touch, so it lands first.
 
 ---
 
+## Step 10 — "Left open" is a time on the When — ✅ DONE 2026-10-22 (migration 3060)
+
+Spec: `design/Time_In_State_Design.md` §5 (revised). A "left open" watch had
+too many steps: pick "Open for", find it wears no Range, build one in the
+Range editor, come back and pick its band. Now the When is "Back door · is
+Open · for at least [10 min]", stored as `watch_source.held_seconds`, and timed
+by one duration clock shared with Range, so a restart neither forgets the door
+nor misses the time. Band Whens on durations are retired; duration Ranges stay
+for the chip. Numbers are still watched only by their Range's bands.
+
+---
+
 ## Not in this plan
 
 Parked or undecided; each has its own note:
@@ -347,3 +359,4 @@ Parked or undecided; each has its own note:
 | D6 | Group Settings' three open questions | Step 7 | **The member chooses; the curve and the image inherit** |
 | D7 | Release after step 4? | Step 5 | ~~Yes~~ **Reversed: after step 7** |
 | D8 | Swing | Step 6 | **Dropped** |
+| D9 | Left open: a time typed on the When, or a duration Range's band? | Step 10 | **Time on the When** (revises D4's watch half only) |

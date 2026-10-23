@@ -65,6 +65,12 @@ export function isDurationRange(Range_) {
  *
  * @param {object} attrDef - an attribute_dict row
  */
+/**
+ * The longest a watch may wait on a state ("is Open · for at least …",
+ * design/Time_In_State_Design.md §5) — a week, the Range editor's longest wait.
+ */
+export const MAX_HELD_HOURS = 168;
+
 export function isTimeable(attrDef) {
     return !!attrDef?.is_timeable && attrDef.value_category === 'mapped' && !!attrDef.log_changes;
 }

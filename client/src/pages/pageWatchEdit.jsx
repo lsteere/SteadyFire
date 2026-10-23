@@ -18,11 +18,13 @@
 // Owns: name, source condition(s), the Do grid, mode modifier, Allow gating
 // modifier, and what each When runs.
 //
-// ★ A READING IS WATCHED BY ITS BANDS (design/Ranges_Design.md §1.9). A state
-// is still "changes to Open"; a number is offered only as the bands of the
-// Range it wears ("enters Pipes sweating", "…or worse"), and "stayed open 10
-// minutes" is a time Range's band, listed under the states. No Range: it says
-// so, and offers "＋ New range…". Reminders ride on a band When.
+// ★ A NUMBER IS WATCHED BY ITS BANDS (design/Ranges_Design.md §1.9): it is
+// offered only as the bands of the Range it wears ("enters Pipes sweating",
+// "…or worse"); no Range, it says so and offers "＋ New range…". A state is
+// "changes to Open", and where the service can time it, "for at least 10
+// minutes" is typed right on the When (held_seconds, design/Time_In_State_
+// Design.md §5) — no Range to build first. Reminders ride on a band or a
+// held state.
 //
 // ★ ANY / ALL / EACH, chosen by the tabs at the top of the When section, is
 // the watch's KIND and decides the layout (source_logic 'or' / 'and' / 'each'):
@@ -57,8 +59,8 @@
 // ============================================================================
 
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { COMMANDS, formatPascalCase } from '../../../shared/Shared.js';
-import { parseId, splitAttrSuffix, subjectCidOf, subjectsOf, ENTITY, isDurationCid } from '../../../shared/cid.js';
+import { COMMANDS, formatPascalCase, formatDurationHMS } from '../../../shared/Shared.js';
+import { parseId, splitAttrSuffix, subjectCidOf, subjectsOf, ENTITY } from '../../../shared/cid.js';
 import { watchFireMode, sourceGroupCid, routinesControlEndpoint, findAtomicCommandRoutine,
          quickCommandRows } from '../utils/behavior.js';
 import { qualifyLabel, serviceRows, comparisonWords, eventFieldValueLabel, eventFieldValuesText } from '../utils/labels.js';
@@ -83,8 +85,9 @@ import RunPreview  from '../parts/runPreview.jsx';
 import { actionsFromLinked, linkedFromAction, linkedSig } from '../parts/routineLink.js';
 import SwipeRow       from '../parts/swipeRow.jsx';
 import NumericCondition    from '../parts/numericCondition.jsx';
-import { sortedBands } from '../../../shared/Ranges.js';
-import { houseReadings, readingCid, readingDescriptor, readingLabel, eventLabel, durationReadings, watchAttrLabel } from '../utils/attributes.js';
+import { sortedBands, MAX_HELD_HOURS } from '../../../shared/Ranges.js';
+import DurationPicker from '../parts/durationPicker.jsx';
+import { houseReadings, readingCid, readingDescriptor, readingLabel, eventLabel, watchAttrLabel } from '../utils/attributes.js';
 import ScheduleAllowPicker      from '../parts/scheduleAllowPicker.jsx';
 import ScheduleDoGrid from '../parts/scheduleDoGrid.jsx';
 import { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError,
@@ -113,7 +116,7 @@ function sigOf({ name, description, mode, sources, sourceLogic, modes: modeRows,
         mode,
         sources:  (sources || []).map(s => [s.target_cid, s.internal_value, s.comparison_operator ?? 'eq', s.threshold_value ?? null,
                                              (s.fields ?? []).map(f => [f.field_id, f.comparison_operator ?? 'eq', f.threshold_value ?? null, [...(f.values ?? [])].sort()]),
-                                             s.range_cid ?? null, s.recurring_interval_minutes ?? null, s.max_repeats ?? null,
+                                             s.range_cid ?? null, s.held_seconds ?? null, s.recurring_interval_minutes ?? null, s.max_repeats ?? null,
                                              enabledFlag(s.enabled), linkedSig(s.run)]),
         logic:    sourceLogic,
         modes:    (modeRows || []).map(m => [m.cid, enabledFlag(m.enabled)]).sort((a, b) => a[0] < b[0] ? -1 : 1),
@@ -156,7 +159,7 @@ function existingBulkKey(s) {
             return bulkEventKey(s.target_cid, fields[0].values[0]);
         return null;
     }
-    if (s.target_type === 'band' || (s.comparison_operator ?? 'eq') !== 'eq') return null;
+    if (s.target_type === 'band' || (s.comparison_operator ?? 'eq') !== 'eq' || s.held_seconds) return null;
     return bulkAttrKey(s.target_cid, s.internal_value);
 }
 
@@ -379,6 +382,9 @@ export default function WatchEditPage({
     const [pickerBandOp,       setPickerBandOp]       = useState('eq');
     const [pickerRemindEvery,  setPickerRemindEvery]  = useState('');
     const [pickerRemindMax,    setPickerRemindMax]    = useState('');
+    // A state When's "for at least" — seconds it must last; 0 fires on entry.
+    const [pickerHeld,         setPickerHeld]         = useState(0);
+    const [heldSheetOpen,      setHeldSheetOpen]      = useState(false);
     // The open form's Run — this When's own, while each When has one.
     const [pickerRun,          setPickerRun]          = useState([]);
 
@@ -657,6 +663,7 @@ export default function WatchEditPage({
         setPickerBandOp('eq');
         setPickerRemindEvery('');
         setPickerRemindMax('');
+        setPickerHeld(0);
         setPickerRun([]);
     }
 
@@ -707,6 +714,7 @@ export default function WatchEditPage({
         setPickerFields({});
         setPickerNumFields({});
         setPickerBand(null);
+        setPickerHeld(0);
         setSaveError(null);
     }
 
@@ -760,6 +768,7 @@ export default function WatchEditPage({
         setPickerBandOp(source.comparison_operator === 'gte' ? 'gte' : 'eq');
         setPickerRemindEvery(source.recurring_interval_minutes != null ? String(source.recurring_interval_minutes) : '');
         setPickerRemindMax(source.max_repeats != null ? String(source.max_repeats) : '');
+        setPickerHeld(Number(source.held_seconds) || 0);
         setPickerRun(source.run ?? []);
 
         const group_cid = sourceGroupCid(source);
@@ -811,7 +820,7 @@ export default function WatchEditPage({
         const kit = kitOfMember(devices, parseId(cid ?? '').endpoint_cid);
         if (!kit) return null;
         const svc = kit.services?.[0];
-        const reading = [...(svc?.primary_attrs || []), ...durationReadings(svc)]
+        const reading = (svc?.primary_attrs || [])
             .find(r => readingCid(r) === cid);
         const { label, location } = fromCid(kit.device_cid);
         const named = qualifyLabel(label, location);
@@ -825,9 +834,19 @@ export default function WatchEditPage({
     }
 
     // What every source the form builds carries besides its condition: no
-    // reminders unless it is a band When (they need a band to stay in).
-    const NO_BAND = { range_cid: null, band: null, fire_mode: 'change',
+    // band, no time held, and no reminders — they need a band or a held state
+    // to stay in.
+    const NO_BAND = { range_cid: null, band: null, held_seconds: null, fire_mode: 'change',
                       recurring_interval_minutes: null, max_repeats: null };
+
+    // The reminders the form holds, for a When that has something to stay in.
+    function remindFields() {
+        const every = pickerRemindEvery ? (parseInt(pickerRemindEvery, 10) || null) : null;
+        return {
+            recurring_interval_minutes: every,
+            max_repeats:                every && pickerRemindMax ? (parseInt(pickerRemindMax, 10) || null) : null,
+        };
+    }
 
     // Build a source POJO from the current picker state (no list/state mutation).
     function buildSourceFromForm() {
@@ -867,7 +886,6 @@ export default function WatchEditPage({
                 range_cid: pickedRange.range_cid, range_name: pickedRange.name, band_id: pickedBand.band_id,
                 name: pickedBand.name, level: pickedBand.level,
             } : null;
-            const every = pickerRemindEvery ? (parseInt(pickerRemindEvery, 10) || null) : null;
             return {
                 target_cid, target_type: 'band',
                 range_cid:           pickerBand.range_cid,
@@ -876,19 +894,20 @@ export default function WatchEditPage({
                 threshold_value:     null,
                 band,
                 display_value:       bandWords(band, op),
+                held_seconds:        null,
                 fire_mode:           'change',
-                recurring_interval_minutes: every,
-                max_repeats:         every && pickerRemindMax ? (parseInt(pickerRemindMax, 10) || null) : null,
+                ...remindFields(),
             };
         }
-        const activeAttrs = sourceType === 'group' ? groupAttrs : endpointAttrs;
+        const held = pickedTimeable && pickerHeld > 0 ? pickerHeld : null;
         return {
             target_cid, target_type: sourceType,
             internal_value:      pickerValue,
             comparison_operator: 'eq',
             threshold_value:     null,
-            display_value:       activeAttrs.find(a => a.attribute_cid === target_cid && a.internal_value === pickerValue)?.display_name ?? pickerValue,
+            display_value:       pickedStateRow?.display_name ?? pickerValue,
             ...NO_BAND,
+            ...(held ? { held_seconds: held, ...remindFields() } : {}),
         };
     }
 
@@ -1042,6 +1061,8 @@ export default function WatchEditPage({
             ? bandWords(source.band ?? null, source.comparison_operator)
             : source.target_type === 'event' && source.internal_value
             ? eventLabel(source.internal_value, t)
+            : source.held_seconds
+            ? t('watchedit.held_summary', { value: source.internal_value, duration: formatDurationHMS(source.held_seconds) })
             : (source.display_value ?? source.internal_value ?? '?');
         const value = fieldText ? `${shown} · ${fieldText}` : shown;
         const group_cid = sourceGroupCid(source);
@@ -1110,6 +1131,7 @@ export default function WatchEditPage({
             display_value:              source.display_value ?? source.internal_value ?? null,
             range_cid:                  source.range_cid ?? null,
             band:                       source.band ?? null,
+            held_seconds:               source.held_seconds ?? null,
             fire_mode:                  'change',
             recurring_interval_minutes: source.recurring_interval_minutes ?? null,
             max_repeats:                source.max_repeats ?? null,
@@ -1306,17 +1328,12 @@ export default function WatchEditPage({
 
     // What the Value sheet offers for the picked attribute: its states (a
     // door's Open, Closed), then each of its Ranges under the Range's own name,
-    // with its bands — a duration's from the second band on, since entering its
-    // first IS the state change ("Open for: under 10 min" is "changes to
-    // Open"), and is never a band move that fires. The word "Range" shows
-    // exactly where one is used.
+    // with its bands. The word "Range" shows exactly where one is used.
     const activeCategory = sourceType === 'group' ? selectedGroupAttrCategory : selectedAttrCategory;
     const stateOptions   = activeCategory === 'discrete'
         ? (sourceType === 'group' ? groupValueOptions : valueOptions) : [];
-    const timesState     = isDurationCid(pickerAttrCid ?? '');
     const bandOptions    = readingRanges.flatMap(R_ => {
-        const bands = sortedBands(R_);
-        const picks = (timesState ? bands.slice(1) : bands).map(b => ({
+        const picks = sortedBands(R_).map(b => ({
             value: bandPickKey(R_.range_cid, b.band_id),
             label: b.name,
         }));
@@ -1330,6 +1347,15 @@ export default function WatchEditPage({
     const needsRange = activeCategory === 'numeric' && readingRanges.length === 0;
     const bandOpText = op => t(op === 'gte' ? 'watchedit.band_enters_or_worse' : 'watchedit.band_enters',
         { band: pickedBand?.name ?? '' });
+
+    // The picked state, and whether its service can time it — the server marks
+    // the rows (`timeable`) from the rule the "Open for" attributes are made
+    // from, so "for at least" is offered exactly where it can be kept.
+    const pickedStateRow  = pickerBand || !pickerValue ? null
+        : (sourceType === 'group' ? groupAttrs : endpointAttrs)
+            .find(a => a.attribute_cid === pickerAttrCid && a.internal_value === pickerValue) ?? null;
+    const pickedTimeable  = !!pickedStateRow?.timeable;
+    const heldText        = pickerHeld > 0 ? formatDurationHMS(pickerHeld) : t('watchedit.held_now');
 
     // "＋ New range…" for a service's reading with none: the Range editor,
     // preset to this reading and putting the new Range on it. Back here, the
@@ -1419,9 +1445,10 @@ export default function WatchEditPage({
                 // never written by a caller that simply did not know to ask.
                 ...(s.target_type === 'event' ? { fields: s.fields ?? [] } : {}),
                 range_cid:                  s.target_type === 'band' ? (s.range_cid ?? null) : null,
+                held_seconds:               s.target_type !== 'band' ? (s.held_seconds ?? null) : null,
                 fire_mode:                  'change',
-                recurring_interval_minutes: s.target_type === 'band' ? (s.recurring_interval_minutes ?? null) : null,
-                max_repeats:                s.target_type === 'band' ? (s.max_repeats ?? null) : null,
+                recurring_interval_minutes: s.target_type === 'band' || s.held_seconds ? (s.recurring_interval_minutes ?? null) : null,
+                max_repeats:                s.target_type === 'band' || s.held_seconds ? (s.max_repeats ?? null) : null,
                 enabled:                    enabledFlag(s.enabled),
                 actions:                    actionsFromLinked(shared ?? s.run),
             }));
@@ -1639,11 +1666,22 @@ export default function WatchEditPage({
                     </div>
                 )}
 
+                {/* A state its service can time: how long it must last first. */}
+                {!bulkOnlyForm && pickedTimeable && (
+                    <div className="field">
+                        <label className="dim">{t('watchedit.held_for')}</label>
+                        <button className="sheet-trigger" onClick={() => setHeldSheetOpen(true)}>
+                            <span>{heldText}</span>
+                            <span className="sheet-trigger-arrow">▾</span>
+                        </button>
+                    </div>
+                )}
+
                 {/* A band When: that band alone, or it or worse; and reminders
-                    while it stays. */}
-                {!bulkOnlyForm && pickedBand && (
+                    while it — or a held state — stays. */}
+                {!bulkOnlyForm && (pickedBand || (pickedTimeable && pickerHeld > 0)) && (
                     <>
-                        {canWorse && (
+                        {pickedBand && canWorse && (
                             <div className="field">
                                 <label className="dim">{t('watchedit.when_happens')}</label>
                                 <button className="sheet-trigger" onClick={() => setBandOpSheetOpen(true)}>
@@ -2083,6 +2121,16 @@ export default function WatchEditPage({
                 options={valueSheetOptions} value={pickedValueKey}
                 onSelect={v => { onValueChange(v); setValueSheetOpen(false); }}
                 onClose={() => setValueSheetOpen(false)} />
+            {/* "For at least": applied as the wheels turn; zero fires on entry. */}
+            <BottomSheet open={heldSheetOpen} title={t('watchedit.held_for')}
+                onClose={() => setHeldSheetOpen(false)}>
+                {heldSheetOpen && (
+                    <div className="col gap-sm px-md pb-md">
+                        <span className="font-sm dim">{t('watchedit.held_hint')}</span>
+                        <DurationPicker value={pickerHeld} maxHours={MAX_HELD_HOURS} onChange={setPickerHeld} />
+                    </div>
+                )}
+            </BottomSheet>
             <BottomSheet open={bandOpSheetOpen} title={t('watchedit.when_happens')}
                 options={[
                     { value: 'eq',  label: bandOpText('eq') },

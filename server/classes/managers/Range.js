@@ -38,7 +38,7 @@
 // first band and one countdown to the next edge; each edge → the next band;
 // out of it → no band. Only the NEXT edge is ever armed. After a restart or a
 // return from offline the state is timed from when it really began — its last
-// logged change (_stateSince) — and an edge that passed while nobody was
+// logged change (App.StateClock) — and an edge that passed while nobody was
 // looking is logged LATE, once.
 //
 // ★ A WAIT COUNTS "AT THIS BAND OR BEYOND" — in the direction the VALUE moves,
@@ -429,7 +429,8 @@ export class Range {
             if (!this._establishing.has(value_cid)) this._establish(value_cid, { silent: true });
             return;
         }
-        const since = now_state !== state ? null : (State_.machine.since ?? Date.now());
+        const since = now_state !== state ? null
+            : (this.App.StateClock?.since(reading_cid, state) ?? State_.machine.since ?? Date.now());
         this._settleTime(value_cid, Range_, { since });
     }
 
@@ -451,15 +452,11 @@ export class Range {
         let moved = false;
         this._establishing.add(value_cid);
         try {
-            let since = await this._stateSince(reading_cid, state);
-            if (since == null) {
-                since = Date.now();
-                log(this.App, 'INFO', 'Range',
-                    `${reading_cid}: no logged change into ${state} — timing it from now`);
-            }
+            // App.StateClock: the clock a watch's "for at least" reads too.
+            const since = await this.App.StateClock.establish(reading_cid);
             // The state changed, or the Range came off, during the read — the
             // report that said so was skipped while this ran, so start again.
-            if (this._inForce(value_cid) !== Range_
+            if (since == null || this._inForce(value_cid) !== Range_
                 || this.App.DeviceService?.readState(reading_cid) !== state) { moved = true; return; }
             const late = recover && await this._crossedUnseen(value_cid, Range_, since);
             this._settleTime(value_cid, Range_, { since }, { silent: silent && !late, by_edit, late });
@@ -467,27 +464,6 @@ export class Range {
             this._establishing.delete(value_cid);
             if (moved) await this._establish(value_cid, { silent: true });
         }
-    }
-
-    /**
-     * When the attribute entered `state`, from its logged changes:
-     * the newest unbroken run of rows into it, back to the one that came from
-     * somewhere else. Null when the log has no such row, or its newest row
-     * says the reading is in some other state.
-     */
-    async _stateSince(attribute_cid, state) {
-        const rows = await this.App.Database.all(
-            `SELECT old_value, new_value, timestamp FROM event_log
-              WHERE event_type = ? AND target_cid = ?
-              ORDER BY timestamp DESC LIMIT 20`,
-            [LOG_EVENT.ATTRIBUTE_CHANGE, attribute_cid]);
-        let since = null;
-        for (const row of rows) {
-            if (row.new_value !== state) break;
-            since = new Date(row.timestamp).getTime();
-            if (row.old_value !== state) break;
-        }
-        return since;
     }
 
     /** Is the band this reading has reached past its first, and not yet logged? */

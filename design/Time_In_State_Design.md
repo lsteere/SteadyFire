@@ -1,6 +1,8 @@
 # Time in State — Design
 
-Status: **BUILT 2026-10-20** (migration 3050). Q1–Q4 decided as recommended. Roadmap step 3
+Status: **BUILT 2026-10-20** (migration 3050). **§5 Watches REVISED and
+BUILT 2026-10-22 (Roadmap D9, migration 3060):** the time is typed into the
+When, and band Whens on durations are retired. As-built notes in §5.8. Q1–Q4 decided as recommended. Roadmap step 3
 (`design/Roadmap.md`, decision D4 = option A). Replaces `Ranges_Design.md`
 §6.3 (time Ranges, migrations 3044/3045) once built.
 
@@ -134,18 +136,201 @@ this step comes first.
 
 ---
 
-## 5. Watches
+## 5. Watches — REVISED 2026-10-22 (Roadmap D9): the time is typed into the When
 
-- A band When names the duration cid: "Back door · Open for enters Left
-  open". `needs_band` and reminders are unchanged; reminders are pruned when
-  the door closes, because the band empties.
-- **The picker** lists the durations under their service, the way
-  calculated attributes are listed.
-- **The remote Pi's "Left Open" watch** is pointed once, at "All Door
-  Sensors · Open for", band "Left open" (5 minutes). Node 4's hour becomes
-  its own Range on node 4's "Open for", which wins over the group's.
-- A routine If on a duration ("open for more than 10 minutes") is **not** in
-  scope. Ifs test states today, and this can come later if wanted.
+> **A number is watched through its Range. How long a state lasts is typed
+> into the watch.** A threshold on a number says what a condition IS ("damp"),
+> which the chip, the chart and the picture share, so it belongs to a Range.
+> How long to wait before acting is part of the RESPONSE (10 minutes for a
+> notice and an hour for the siren, on the same door), so it belongs to the
+> watch.
+
+As built on 2026-10-20, a "left open" watch was a band When on "Open for": the
+person picked the duration attribute, found it wore no Range, went to the Range
+editor through "＋ New range…", built one, came back and picked its band. Every
+different time limit meant another band in a named Range. This section
+replaces that path. The "Open for" attributes, their chips and the Ranges that
+shade them (§2–§4) are unchanged.
+
+### 5.1 What the user sees
+
+The When is an ordinary state When with one optional row added:
+
+```
+Back door          · is Open · for at least 10 minutes
+All Door Sensors   · is Open · for at least 5 minutes
+```
+
+- **"For at least"** opens `DurationPicker` (hours, minutes and seconds wheels,
+  with `maxHours` set to 168, the same limit as the Range editor). Left empty,
+  the When fires the moment the state is entered, exactly as today.
+- It is offered only where the state can be timed: the attribute is a
+  service's timeable headline (`DeviceService.timedStates`, which is the
+  catalog's `is_timeable`, mapped, logged, headline only). Anywhere else the
+  row is not drawn. Widening it later is a catalog row, not code.
+- It is offered for **every** state the headline defines (Q1): "is Closed for
+  at least 3 days" on a valve is a real question.
+- **Reminders** ("remind every 5 minutes, at most 3 times") work exactly as
+  they do on a band When today, and they need a time to be set: with no time
+  the When fires once on entry and has no stay to remind about.
+- A kit is offered as today. Its sources store the member's cid
+  (Ranges_Design §5.5, option A), so a garage kit's contact member times like
+  any door.
+
+### 5.2 Why this rather than bands or a hidden Range
+
+- **Bands on "Open for" (as built 2026-10-20).** Too many steps, and one named
+  Range per set of time limits. If they were kept next to the typed time, there
+  would be two ways to say one thing, with two wordings and two firing paths.
+  **Removed** (§5.5).
+- **A Range created automatically from the typed time.** Rejected, because of
+  two rules of the Range engine:
+  - A reading wears **one** Range (`Range._wornFrom`, `_sameSlot`). A second
+    watch on the same door with a different time would have to edit the first
+    watch's Range, or a Range the person named themselves.
+  - A **member's own Range wins over its group's**. A Range created
+    automatically on one door would quietly take that door out of the group's
+    Range, and the group's watch would stop firing for it, with nothing on
+    screen to say so (`Watch.js`, "a member whose own Range wins … is not
+    covered").
+  - It would also switch on the "Open for" chip (Q4: a chip once a Range is
+    attached), fill the Range library with Ranges nobody named, and leave
+    orphan bands when a watch is deleted.
+- **This is not D4's Alternative B coming back.** B dropped the duration
+  attribute, and with it the chip, the shading and the group Ranges. All of
+  those stay. Only the watch's threshold moves back to the watch.
+- **It fixes the fault of the hold it replaces.** The pre-3046 hold
+  (`fire_mode = 'hold'`) kept its countdown in memory, so a restart forgot a
+  door that had been open for an hour (Ranges_Design §0). This one is timed
+  from the last logged change (§5.4).
+- It is **states only**. A held NUMBER ("humidity above 60% for 48 hours") stays
+  a Range band with a wait, which copes with a value jittering across the line.
+  The old hold could not.
+
+### 5.3 Storage
+
+- New column **`watch_source.held_seconds`** (integer, null when there is no
+  time). The source is an ordinary state source: `target_type 'cluster'`,
+  `target_cid` the attribute cid (or the group form `Group.<uuid>:<attr>`),
+  `internal_value` the state, `comparison_operator 'eq'`, `fire_mode 'change'`.
+- **Whether the source waits is derived from `held_seconds`**, not stored as a
+  new `fire_mode` value. One column answers "how long", and the dispatcher reads
+  `held_seconds > 0` as "start a countdown on entry instead of firing". That is
+  the rule already used for event sources (`Watch.js`: the mode is derived
+  rather than "a value that only means not the others").
+- `threshold_value` is **not** reused: it is the upper bound of a numeric
+  comparison, and one column must not answer two questions.
+- The save refuses `held_seconds` on an attribute that is not timeable, and on
+  any operator other than `eq`.
+
+### 5.4 The engine
+
+**One duration clock, shared.** The code that knows when a state began and
+arms a countdown to a point in time (`Range._stateSince`, and the duration
+countdown in `_onDuration` / `_establishDuration`) moves out of `Range.js` into
+one module that both Range and Watch call. A held source must not depend on
+whether its attribute wears a Range: today `Range._durationsOf` only times
+durations that are worn.
+
+For each held source, and for each member reading of a group source:
+
+- **Entering the state** arms a countdown, keyed by `source_cid` + member
+  attribute cid, due at `since + held_seconds`.
+- **Leaving the state, or going offline**, cancels the countdown and prunes the
+  source's reminders. An offline device has no state, the same rule as "offline
+  is no band".
+- **When the countdown is due**, the state is read live. If it still holds:
+  modifiers, then the audit row (parent = the state change that began the
+  stay), then the Run. Context: `{value}` is the state and `{duration}` is the
+  elapsed time, in words. Modifiers are asked at fire time only: "Away" being
+  switched on after the door opened still counts.
+- **It fires once per stay.** Reminders then re-arm through
+  `Timer.startReminder` as they do today, with `stillDue` = "still in the
+  state". `watch.reminder.cancel` is unchanged.
+- **Under ALL**, a held source counts as satisfied while its state holds and
+  `held_seconds` has elapsed (`_isSatisfiedNow`). It can fire the watch when
+  its own countdown completes, or when a sibling rises while it is satisfied.
+- **Groups:** every member is armed, and a member that joins later is armed
+  from its own `since` when membership changes. A different time for one door
+  is a When of its own on that door, not a group exception.
+
+**Restart and back online.** For each held source and member in the state,
+`since` comes from the clock (the last logged change). If the time is still to
+come, the countdown is armed. If it **has passed**, the When **fires once,
+late**, unless it already fired for this stay: there is a watch row for this
+`source_cid` and member after `since`. For that lookup the watch audit row
+gains `source_cid` in its metadata. Reminders then resume without firing, as
+§7.2 of the Ranges spec already does. A late notice beats none when the server
+was down while the door sat open, and band moves already behave this way.
+
+### 5.5 Removed
+
+- **Band Whens on a duration reading.** The watch picker stops listing "Open
+  for" / "Closed for" as attributes. The value sheet's Range header and
+  "bands from the second on" for durations go, as do "＋ New range…" for a
+  duration and the duration branch of `Watch._findBandWatches`. A save that
+  sends a band source on a duration cid is refused as out of date.
+- **Kept:** band Whens on every NUMBER, and "＋ New range…" for a number.
+- **Kept:** duration Ranges, for the chip's shade and the event row when an
+  edge is crossed ("Open for → Left open (10m)"). A duration Range's "Used by"
+  and its delete confirm stop listing watches, because no watch can name its
+  bands.
+
+### 5.6 Migration
+
+- Adds `watch_source.held_seconds`.
+- Converts every band source on a duration cid **exactly**: `target_cid` is the
+  reading with its `~<State>` removed, `internal_value` is the State, and
+  `held_seconds` is the band's lower edge in seconds. `eq` and `gte` both
+  become the same held source: either fired once, when the stay first reached
+  that band. Reminders carry over unchanged, and `range_cid` is cleared.
+- Measured 2026-10-22 on this box: one source, "All Door Sensors → Open for ·
+  Left Open" (band 2 of "Door Left Open").
+- **The remote Pi:** migration 3046, which is immutable, drops
+  `hold_duration_seconds` before this migration runs, so its three hold
+  sources arrive as band Whens with no band. This migration leaves them alone.
+  Each needs a time typed by hand (5, 5 and 60 minutes), which the user has
+  accepted.
+
+### 5.8 As built (2026-10-22, migration 3060)
+
+- **The clock is `App.StateClock`** (`server/classes/domain/StateClock.js`):
+  `onValue` (Event, before Range), `since` (sync), `establish` (from the log),
+  `forgetNode`. Range's `_stateSince` moved there; Range reads `since` from it.
+  `SyncService._refreshTimedNode` is the one place offline/online tells the
+  clock, the Range and the held Whens, in that order.
+- **Event calls `Watch.onTimedValue` beside `Range.onValue`**, above the echo
+  and mute gates; held state lives in `Watch.HELD` (`<source_cid>|<member>` →
+  `{ watch_cid, since }`), countdowns are `Timer.startCountdown` keys
+  `held:<…>`. `rearmHeld` on create, update, toggle and delete;
+  `groupChanged` from `Group.addMember/removeMember`; `refreshHeld` at boot
+  (after `Range.start`) and per node.
+- **Two checks, deliberately different.** The picker offers "For at least"
+  only on rows the server marks `timeable` (`DeviceService.timedStates` — the
+  headline rule, the same one the "Open for" attributes come from). The save
+  check is the catalog fact alone (`StateClock.times`, attribute-level):
+  `timedStates` needs the endpoint in the index, so it would refuse to re-save
+  a held When while its device is offline.
+- **Edit, then restart.** A save never fires a time already passed; a restart
+  fires it once unless a watch row for that `source_cid` exists since the stay
+  began. A watch saved over an already-long stay therefore fires once at the
+  next restart: the door is still left open, so this was left as it is.
+- The watch picker no longer receives duration rows, so the routine If's
+  filter for them (`conditionSheets.jsx`) and `watchAttrLabel`'s duration
+  branch are gone.
+- `MAX_HELD_HOURS` (168) lives in `shared/Ranges.js`, read by the editor and
+  the save.
+- Verified with a scratch simulation driving the real `Watch` + `StateClock`:
+  fires at the time; reminders keep the cap; a short stay never fires; a
+  restart fires once late and not again; offline ends reminders; a save over a
+  passed time fires nothing; ALL sees a held sibling as satisfied.
+
+### 5.7 Not in scope
+
+- A routine If on how long ("open for more than 10 minutes"). The shared clock
+  makes it straightforward later.
+- Group exclusions ("the group, minus these") stay parked.
+- Times on states that are not timeable. The catalog decides that.
 
 ---
 
@@ -183,6 +368,19 @@ this step comes first.
 4. **Spec:** `Ranges_Design.md` §6.3 replaced by a pointer here, §5.6 and §7
    updated, and the roadmap marked.
 
+**§5 revision (D9), ✅ built 2026-10-22 (migration 3060):**
+
+5. **Server:** move the duration clock out of `Range.js` into a shared module;
+   the migration (column + exact conversion, §5.6); held sources in `Watch.js`
+   (entry, due, leave/offline, ALL, groups, membership change, restart and back
+   online with the late fire); `source_cid` in the watch row's metadata; the
+   save refusals (§5.3, §5.5).
+6. **Client:** the "For at least" row on a state When (`DurationPicker`,
+   `maxHours` 168) and its wording in the When summary (en + es); reminders
+   gated on a time; durations and their bands out of the watch picker; "＋ New
+   range…" for numbers only.
+7. **Spec:** Ranges_Design §1.9 and §7 point here; the roadmap is marked.
+
 ---
 
 ## 8. Questions
@@ -195,6 +393,10 @@ All four decided 2026-10-20, as recommended:
 | Q2 | Its name | **"<State> for"**: "Open for", "Locked for"; Spanish "<State> desde hace" |
 | Q3 | Can one duration Range fit any state's duration? | **Yes** (`measures 'duration'`) |
 | Q4 | Shown by default? | **Hidden; a chip once a Range is attached** |
+| Q5 | How is "left open" watched? (2026-10-22, D9) | **A time typed on the state When; no band Whens on durations; no Range created automatically** |
+| Q6 | A time that passed while the server was down? | **Fires once, late, unless it already fired for this stay** |
+| Q7 | When are modifiers asked? | **At fire time only** |
+| Q8 | Which states can be timed? | **Every state of a timeable headline (as Q1)** |
 
 ★ **Durations in words wherever a person reads or hears a message**
 (2026-10-20): `{duration}` and every notice say "23 minutes", never "23m",

@@ -12,8 +12,8 @@
 
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { ERRORS, CAP, LOG_EVENT, formatPascalCase } from '../../../../shared/Shared.js';
-import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid, splitDuration } from '../../../../shared/cid.js';
+import { ERRORS, CAP, LOG_EVENT, formatPascalCase, formatDurationWords } from '../../../../shared/Shared.js';
+import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse, comparisonText } from '../../../../shared/Severity.js';
 import { markedAction } from '../../../../shared/RoutineParam.js';
 import { parseJsonObject, enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
@@ -1584,14 +1584,12 @@ export async function resolveSourceDisplayValue(app, source) {
         const Event_ = app.Dictionaries?.CLUSTER_EVENT_DICT?.[protocol]?.[cluster_id]?.[event_id];
         return Event_?.name ? formatPascalCase(Event_.name) : (source.internal_value ?? null);
     }
-    // A band When reads as its band — a duration's with the state it times:
-    // "Open for · Left open long", "Poor or worse". English, like every stored name.
+    // A band When reads as its band: "Pipes sweating", "Poor or worse".
+    // English, like every stored name.
     if (source.target_type === 'band') {
         const Band_ = app.Watch?.bandOfSource(source);
         if (!Band_) return 'no band chosen';
-        const { state } = splitDuration(source.target_cid ?? '');
-        const name = state != null ? `${formatPascalCase(state)} for · ${Band_.name}` : Band_.name;
-        return source.comparison_operator === 'gte' ? `${name} or worse` : name;
+        return source.comparison_operator === 'gte' ? `${Band_.name} or worse` : Band_.name;
     }
     if (source.fire_mode === 'schedule_do' ||
         (source.target_type && source.target_type !== 'cluster' && source.target_type !== 'group')) {
@@ -1612,8 +1610,11 @@ export async function resolveSourceDisplayValue(app, source) {
 
     // A named value reads as itself: the stored value IS the catalog's
     // internal name ('Open'). (A lookup here once matched internal_value
-    // against internal_value and handed the same string back.)
-    return source.internal_value;
+    // against internal_value and handed the same string back.) A state that
+    // must last says for how long: "Open for at least 10 minutes".
+    return Number(source.held_seconds) > 0
+        ? `${source.internal_value} for at least ${formatDurationWords(Number(source.held_seconds))}`
+        : source.internal_value;
 }
 
 /**

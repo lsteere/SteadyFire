@@ -83,6 +83,7 @@ import { Curve }             from './classes/managers/Curve.js';
 import { Calc }              from './classes/managers/Calc.js';
 import { Placement }         from './classes/managers/Placement.js';
 import { Range }             from './classes/managers/Range.js';
+import { StateClock }        from './classes/domain/StateClock.js';
 import { Device }            from './classes/managers/Device.js';
 import { UserService }       from './classes/managers/UserService.js';
 import { HealthMonitor }      from './classes/managers/HealthMonitor.js';
@@ -306,6 +307,7 @@ class AutoServer {
         this.Curve           = null;   // reusable time-curve definitions + lookup (managers/Curve.js)
         this.Calc            = null;   // calculated readings: dew point, dew gap (managers/Calc.js)
         this.Range           = null;   // Ranges: bands over readings, and which band each is in (managers/Range.js)
+        this.StateClock      = null;   // since when each service has been in its state (domain/StateClock.js)
         this.Placement       = null;   // where each reading shows on a service or kit (managers/Placement.js)
         this.ScheduleDoEngine = null;  // Do-source arming (routine/ScheduleDoEngine.js)
         this.CurveFollower   = null;   // clock-driven level-curve re-assertion (routine/CurveFollower.js)
@@ -409,6 +411,8 @@ class AutoServer {
             await this.Calc.load();
             // Ranges: loaded with the calculated readings they may be worn by;
             // put in their bands once the adapters have synced (below).
+            // The clock both "Open for" and a watch's "for at least" read.
+            this.StateClock = new StateClock(this);
             this.Range    = new Range(this);
             await this.Range.load();
             // A kit's calculated attributes come from its type: made or retired
@@ -573,6 +577,9 @@ class AutoServer {
             // Every reading wearing a Range, put in its band now that the index
             // holds current values. Silent — the server started, nothing changed.
             await this.Range.start();
+            // Every When that waits on how long a state lasts, timed from the
+            // log — one whose time passed while the server was down fires once.
+            await this.Watch.refreshHeld();
 
             // Arm the curve follower now that both the device index and each
             // service's curve assignment are loaded — it re-asserts a service's
