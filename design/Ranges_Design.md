@@ -1,6 +1,9 @@
 # Ranges — Design
 
-Status: **IN PROGRESS — phase 1 built 2026-10-07** (calculated readings: dew
+Status: **COMPLETE 2026-10-21.** Phases 1–4 built; phase 5 closed with nothing to
+build (swing dropped, D8; condensation margin dropped, D5); 2d deferred. §6.3
+time ranges are replaced by `Time_In_State_Design.md`. History: **phase 1 built
+2026-10-07** (calculated readings: dew
 point and dew point gap, migration 3036, `74e6740`); **phase 2a built
 2026-10-07** (reading ranges with settle and dwell, the library, the picker,
 shaded tags, band rows in the event log; migration 3037); **phase 2b built

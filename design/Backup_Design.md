@@ -1,6 +1,7 @@
 # Bootable Backup — Design
 
-Status: **PROPOSED — not started.** Drafted 2026-10-06. Nothing here is built.
+Status: **DONE 2026-10-21.** Steps 1–5 shipped in v0.5.4-alpha / v0.5.5-alpha;
+step 6, the boot drill, was done by the user 2026-10-21. Drafted 2026-10-06.
 §12: every question decided by the user, 2026-10-06.
 
 Grounded against this box and source on 2026-10-06: root on

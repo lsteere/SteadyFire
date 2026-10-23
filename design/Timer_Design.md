@@ -1,7 +1,7 @@
 # Timer System — Design Decisions
 
 **Date:** 2026-05-22  
-**Status:** Ready for review before implementation
+**Status:** BUILT (`server/classes/routine/Timer.js`, present since the v0.1.0 initial commit). This is the pre-implementation spec; where it and the code differ, the code is the reference.
 
 ---
 

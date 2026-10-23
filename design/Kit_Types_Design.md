@@ -1,6 +1,6 @@
 # Kit Types — Design
 
-Status: **BUILT 2026-10-20** (migration 3051). Q1–Q6 as recommended. ⚠ Not yet built: the two Ranges gaps in §5 (kit-hosted calculated attributes in the watch picker and on a Behaviors page) — still open. Roadmap step 4
+Status: **BUILT 2026-10-20** (migration 3051). Q1–Q6 as recommended. ✅ The two Ranges gaps in §5 (kit-hosted calculated attributes in the watch picker and on a Behaviors page) closed 2026-10-21 (`e157340`): the kit itself is the watch source. Roadmap step 4
 (`design/Roadmap.md`). Replaces "Looks like" and the open parts of the
 device-systems notes. Builds on `Ranges_Design.md` §5.5 (a kit is one
 virtual service whose attributes reference its members).
