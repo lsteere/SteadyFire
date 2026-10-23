@@ -1012,7 +1012,10 @@ header h1 {
     justify-content: flex-start;
     gap: var(--space-sm);
     width: 100%;
-    padding: var(--space-sm) var(--space-md);
+    /* --drawer-item-py lets a CONTAINER tighten every row inside it: a block of
+       one-line rows that belong together (a kit's type and its members) at the
+       full padding reads double-spaced. Set on the container, never per row. */
+    padding: var(--drawer-item-py, var(--space-sm)) var(--space-md);
     margin: 0;
     background: transparent;
     border: none;

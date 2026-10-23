@@ -210,8 +210,11 @@ export function KitRoleRows({ Type_, types = [], onPickType = null, memberCids, 
             return { key: svc.endpoint_cid, svc, text: loc ? `${name} · ${loc}` : name };
         });
 
+    // ONE block, tight: the type and the parts it needs are one thing, so the
+    // card's gap stays outside it and its one-line rows take half the padding.
     return (
         <>
+        <div style={{ '--drawer-item-py': 'var(--space-xs)' }}>
         <div className={`drawer-item drawer-item--spread${onPickType ? ' pointer' : ''}`}
              onClick={onPickType ? () => setTypeSheet(true) : undefined}>
             <span className="dim">{t('kit.type_label')}</span>
@@ -223,9 +226,10 @@ export function KitRoleRows({ Type_, types = [], onPickType = null, memberCids, 
         {Type_?.roles.map(R_ => {
             const filled = filling(R_);
             const room   = R_.max_count == null || filled.length < R_.max_count;
+            // No divider between roles: the type and every role it needs are
+            // one block, the parts of one kit.
             return (
                 <div key={R_.role}>
-                    <div className="drawer-divider" />
                     <div className="drawer-item drawer-item--spread">
                         <span className="font-sm dim">{kitRoleLabel(R_, t)}</span>
                         {room && onAddMember && (
@@ -259,6 +263,7 @@ export function KitRoleRows({ Type_, types = [], onPickType = null, memberCids, 
         {problem && (
             <div className="drawer-item"><span className="font-sm status-error">{kitProblemText(problem, t)}</span></div>
         )}
+        </div>
         {onPickType && (
             <BottomSheet open={typeSheet} title={t('kit.type_label')}
                 options={types.map(T_ => ({ value: T_.endpoint_type_id, label: typeName(T_) }))}
