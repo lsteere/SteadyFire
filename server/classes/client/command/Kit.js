@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, discardsIfDeleted, actingPerson } from './_shared.js';
+import { CommandError, requireParams, danglingIfDeleted, discardsIfDeleted, actingPerson } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
@@ -101,21 +101,22 @@ export function kitHandlers(app) {
             requireParams(params, ['kit_cid']);
             const force = params.force ?? true;
 
-            // A kit is never a watch/routine target — no registry column accepts
-            // a 'kit' authority except its own member rows and favourites — so
-            // a delete cannot leave a watch or a routine aiming at nothing, and
-            // those two lists are empty by derivation rather than by omission.
-            //
-            // ★ `discards` is NOT empty, and reporting it as such is what this
-            // probe got wrong. KIT_DELETE is in SWEEP_AFTER: the sweep behind the
-            // confirm drops the kit's member list and any favourite pointing at
-            // it. Exact match, never a prefix — a kit cid names its row directly.
+            // A kit is a routine target (Open / Close), so a delete leaves those
+            // steps aiming at nothing — named here, as a group's delete names
+            // its own. (A watch on a kit stores its MEMBER's cid, so none
+            // dangle, and the watch half answers empty.) `discards` is what the sweep behind the
+            // confirm drops: the member list and any favourite (KIT_DELETE is
+            // in SWEEP_AFTER). Exact match, never a prefix — a kit cid names
+            // its row directly.
             if (!force) {
-                const discards = await discardsIfDeleted(app, params.kit_cid);
+                const [{ watches, routines }, discards] = await Promise.all([
+                    danglingIfDeleted(app, params.kit_cid),
+                    discardsIfDeleted(app, params.kit_cid),
+                ]);
                 return {
-                    confirm_required: discards.length > 0,
-                    watches:  [],
-                    routines: [],
+                    confirm_required: watches.length > 0 || routines.length > 0 || discards.length > 0,
+                    watches,
+                    routines,
                     discards,
                 };
             }

@@ -656,15 +656,23 @@ export function routineHandlers(app) {
     // shows duplicate controls under each member's name; and each action is
     // worded by its OWN member's type (an annunciator says Start where a lamp
     // says On), which the kit's type cannot answer for.
+    //
+    // ★ A kit that can be OPERATED (an opener and a door) offers the door's two
+    // states instead of the opener's Toggle, aimed at the KIT: a blind Toggle
+    // in a routine opens a door that is already closed (Kit.operateTo). The
+    // Toggle stays only for a step that already holds it, so it reopens.
     async function kitActions(kit_cid, Keep_) {
+        const Op_ = await app.Kit.operable(kit_cid);
         const parts = [];
         for (const member_cid of app.Kit.getKit(kit_cid).members ?? []) {
             const { protocol } = parseId(member_cid);
             const type_id = app.DeviceService.getEndpoint(member_cid)?.endpoint_type_id;
+            const actions = (await serviceActions(member_cid, Keep_)).filter(a =>
+                !(Op_ && a.cluster_cid === Op_.press_cid && a.action_name !== Keep_.keep_command));
             parts.push({
                 member_cid,
                 endpoint_type_name: app.Dictionaries?.ENDPOINT_TYPE_DICT?.[protocol]?.[type_id]?.name ?? null,
-                actions: await serviceActions(member_cid, Keep_),
+                actions,
             });
         }
         const owners = new Map();   // "kind|name" → how many members offer it
@@ -673,7 +681,16 @@ export function routineHandlers(app) {
                 owners.set(key, (owners.get(key) ?? 0) + 1);
             }
         }
-        const out = [];
+        const out = (Op_?.states ?? []).map(state => ({
+            kind:               'command',
+            cluster_cid:        kit_cid,
+            command_id:         null,
+            action_name:        state,
+            description:        null,
+            has_args:           false,
+            is_askable:         false,
+            endpoint_type_name: app.Kit.typeOf(kit_cid)?.name ?? null,
+        }));
         for (const { member_cid, endpoint_type_name, actions } of parts) {
             const shared = actions.some(a => owners.get(`${a.kind}|${a.action_name}`) > 1);
             const member_name = shared ? await kitMemberName(app, member_cid) : null;

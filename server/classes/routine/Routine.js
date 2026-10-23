@@ -36,7 +36,7 @@
 // ============================================================================
 
 import { log, buildCid, isEnabled, cidName, scrubCids } from '../../../shared/Utils.js';
-import { ENTITY, isGroupCid, TARGET, baseCid, parseId } from '../../../shared/cid.js';
+import { ENTITY, isGroupCid, isKitCid, TARGET, baseCid, parseId } from '../../../shared/cid.js';
 import { matchesCondition } from '../../../shared/Severity.js';
 import { BLOCK, STOP_WITH_ERROR, steersFlow, stopMessage, blockStructure, combineAnswers, decidingIndexes,
          repeatSpec, repeatLimits } from '../../../shared/RoutineBlocks.js';
@@ -1756,6 +1756,9 @@ export class Routine {
         if (isGroupCid(action.target_cid)) {
             return await this._executeCommandOnGroup(action, context, value);
         }
+        if (isKitCid(action.target_cid)) {
+            return await this._executeKitOperate(action, context);
+        }
 
         if (context.dry_run) {
             log(this.app, 'INFO', 'Routine',
@@ -1792,6 +1795,26 @@ export class Routine {
         // name. See DeviceService.whenSilent.
         await this.app.DeviceService.whenSilent(action.target_cid);
         await this._whenFaded(cmdResult, value);
+    }
+
+    /**
+     * A KIT step names the STATE to reach ("Closed"), never a cluster command:
+     * Kit.operateTo presses the opener only when the door is in the other
+     * state, refuses while that state is unknown, and is done when the door
+     * sensor says so. A refusal or a door that never arrives is thrown, so
+     * the step's "If this fails" reads it like any failed command.
+     */
+    async _executeKitOperate(action, context) {
+        if (context.dry_run) {
+            log(this.app, 'INFO', 'Routine',
+                `[DRY RUN] Would move ${action.target_cid} to "${action.command}"`);
+            return;
+        }
+        const result = await this.app.Kit.operateTo(action.target_cid, action.command, 'routine', context);
+        if (result.already) {
+            log(this.app, 'INFO', 'Routine',
+                `Kit step "${action.command}" skipped — already in state on ${action.target_cid}`);
+        }
     }
 
     /**

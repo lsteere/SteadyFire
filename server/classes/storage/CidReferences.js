@@ -547,9 +547,10 @@ export const CID_REFERENCES = Object.freeze([
     // and a cid inside a JSON blob has none. Migration 2091 moved it here. The
     // rule it now follows was already written above — this is the same leak, and
     // the same fix, as watch_mod's `value` array (see that entry).
+    // A KIT is a target too: a garage kit's Open / Close (Kit.operateTo).
     { table: 'routine_action', column: 'target_cid',
       keys: ['routine_cid', 'execution_order'],
-      policy: 'flag', accepts: ['endpoint', 'group', 'mode'],
+      policy: 'flag', accepts: ['endpoint', 'group', 'kit', 'mode'],
       on_remap: 'block',
       used_by: { shown_by: 'behaviors Controls lens' },
       flag_column: 'is_dangling', broken_column: 'dangling_cid',

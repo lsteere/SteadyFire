@@ -25,9 +25,12 @@ import { sweepCidReferences } from '../storage/CidReferences.js';
 // A garage door takes 15–30 s to travel; the door sensor's report is the proof.
 const _OPERATE_TIMEOUT_MS = 60000;
 
-/** A refusal whose message is an i18n key — the client says it in its own words. */
+/**
+ * A refusal whose i18n key the client says in its own words. `text` is the
+ * English a routine's run report reads (error.message) — none, and it is the key.
+ */
 export class KitProblem extends Error {
-    constructor({ key, role = null }) { super(key); this.i18n_key = key; this.role = role; }
+    constructor({ key, role = null, text = null }) { super(text ?? key); this.i18n_key = key; this.role = role; }
 }
 
 export class Kit extends MemberContainer {
@@ -281,20 +284,51 @@ export class Kit extends MemberContainer {
     }
 
     /**
-     * Press the kit's opener to move its headline to the other state —
-     * REFUSED while that state is unknown (offline, never reported): a blind
-     * press of a momentary switch might open what the user meant to close. The
-     * proof is the headline reaching the other state, not the press's ack.
+     * Press the kit's opener to move its headline to the other state.
      *
      * @returns {Promise<{ state: string }>} the state it reached
      */
     async operate(kit_cid, source, context = null) {
+        const Op_ = await this._operableNow(kit_cid);
+        return this._pressTo(kit_cid, Op_, Op_.states.find(s => s !== Op_.now), source, context);
+    }
+
+    /**
+     * Move the kit's headline to `want` (a routine's Open / Close) — pressing
+     * ONLY when it is in the other state. ★ Already there is done, not a press:
+     * the opener is a toggle, so pressing a closed door to "close" it opens it.
+     *
+     * @param {string} want - one of the headline's two states (operable().states)
+     * @returns {Promise<{ state: string, already?: true }>}
+     */
+    async operateTo(kit_cid, want, source, context = null) {
+        const Op_ = await this._operableNow(kit_cid);
+        if (!Op_.states.includes(String(want))) {
+            throw new Error(`${this._nameOf(kit_cid)} has no state "${want}" — it is ${Op_.states.join(' or ')}`);
+        }
+        if (Op_.now === String(want)) return { state: Op_.now, already: true };
+        return this._pressTo(kit_cid, Op_, String(want), source, context);
+    }
+
+    /**
+     * operable() plus the headline's state now — REFUSED while that state is
+     * unknown (offline, never reported): a blind press of a momentary switch
+     * might open what the user meant to close.
+     */
+    async _operableNow(kit_cid) {
         const Op_ = await this.operable(kit_cid);
-        if (!Op_) throw new KitProblem({ key: 'kit.problem_not_operable' });
+        if (!Op_) throw new KitProblem({ key: 'kit.problem_not_operable',
+            text: `${this._nameOf(kit_cid)} has no opener and door to operate` });
         const DS  = this.app.DeviceService;
         const now = DS.readState(Op_.head_cid);
-        if (now == null || !DS.isTargetAvailable(Op_.head_cid)) throw new KitProblem({ key: 'kit.problem_state_unknown' });
-        const want = Op_.states.find(s => s !== now);
+        if (now == null || !DS.isTargetAvailable(Op_.head_cid)) throw new KitProblem({ key: 'kit.problem_state_unknown',
+            text: `${this._nameOf(kit_cid)} — its state is unknown, so it was not pressed` });
+        return { ...Op_, now: String(now) };
+    }
+
+    /** Press once; the proof is the headline reaching `want`, not the press's ack. */
+    async _pressTo(kit_cid, Op_, want, source, context) {
+        const DS = this.app.DeviceService;
         const { cluster_cid, attribute_id } = parseId(Op_.head_cid);
         const proof = this.app.Event.awaitStateVerification(cluster_cid, attribute_id, want, _OPERATE_TIMEOUT_MS);
         try {
@@ -305,10 +339,14 @@ export class Kit extends MemberContainer {
         }
         const outcome = await proof;
         if (outcome.result !== 'verified') {
-            throw new Error(`${this.ITEMS[kit_cid]?.name ?? 'The kit'} did not reach ${want} — `
+            throw new Error(`${this._nameOf(kit_cid)} did not reach ${want} — `
                 + `no report within ${_OPERATE_TIMEOUT_MS / 1000} seconds`);
         }
         return { state: want };
+    }
+
+    _nameOf(kit_cid) {
+        return this.ITEMS[kit_cid]?.name ?? 'The kit';
     }
 
     /** The kit a service belongs to, or null. There is at most one. */

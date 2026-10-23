@@ -957,8 +957,19 @@ export class YoLink extends ProtocolAdapter {
         // because that is where SyncService reads it from (65532 -> bit rows ->
         // Cluster.active_features). Marked inferred: it comes from the
         // definition, so no device report can ever contradict it.
+        //
+        // ★ A cluster is ON this endpoint when the definition declares it —
+        // an attribute, a stateless cluster or an event — the same topology
+        // getClusterList registers. Asking only the attributes dropped the
+        // garage opener's SW (its cluster 6 is stateless), which took Toggle
+        // out of every command list: nothing to offer, so no action target.
+        const declared = new Set([
+            ...Tuples_.map(t => t.cluster_id),
+            ...(ep.stateless ?? []),
+            ...(ep.events ?? []).map(Decl_ => Decl_.cluster_id),
+        ]);
         for (const [cluster_id, mask] of ep.features ?? []) {
-            if (!Tuples_.some(t => t.cluster_id === cluster_id)) continue;   // cluster not on this endpoint
+            if (!declared.has(cluster_id)) continue;   // cluster not on this endpoint
             Tuples_.push({
                 cluster_id,
                 attribute_id: YoLink.FEATURE_MAP_ATTRIBUTE_ID,

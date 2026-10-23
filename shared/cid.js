@@ -122,6 +122,17 @@ export function isGroupCid(cid) {
 }
 
 /**
+ * True when `cid` names a KIT. A routine step aimed at one is an Open / Close
+ * (Kit.operateTo) — it names no cluster, so it cannot be sent as a command.
+ *
+ * @param {string} cid
+ * @returns {boolean}
+ */
+export function isKitCid(cid) {
+    return typeof cid === 'string' && cid.startsWith(`${ENTITY.KIT}.`);
+}
+
+/**
  * True when `cid` is protocol-rooted ("Matter.<fabric>.<node>…") rather than an
  * entity cid ("Wtch.019f…").
  *

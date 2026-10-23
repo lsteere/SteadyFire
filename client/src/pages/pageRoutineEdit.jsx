@@ -25,7 +25,7 @@ import SaveButton from '../parts/saveButton.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../parts/deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
-import { parseId, isGroupCid, TARGET } from '../../../shared/cid.js';
+import { parseId, isGroupCid, isKitCid, TARGET } from '../../../shared/cid.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
 import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY,
          askableCommandsOn, askableClusters } from '../utils/behavior.js';
@@ -1021,7 +1021,7 @@ export default function RoutineEditPage({
             } else {
                 // Individual cluster target — a kit member's reopens on its kit.
                 setPickerGroupCid('');
-                const ep_cid = pickedThrough(parseId(a.target_cid).endpoint_cid ?? '');
+                const ep_cid = pickedThrough(a.target_cid);
                 setPickerNodeCid(parseId(ep_cid).node_cid ?? '');
                 setPickerEpCid(ep_cid);
                 restoreActionSelection(a.target_cid, a.command || '', a.params || '');
@@ -1153,13 +1153,16 @@ export default function RoutineEditPage({
     }
 
     // The service a stored target is picked through: a kit's member through
-    // its kit, which stands in for it (§5.5). The stored cid stays the member's.
-    function pickedThrough(endpoint_cid) {
+    // its kit, which stands in for it (§5.5). The stored cid stays the member's
+    // — except a kit's Open / Close, which is stored on the kit itself.
+    function pickedThrough(target_cid) {
+        if (isKitCid(target_cid)) return target_cid;
+        const endpoint_cid = parseId(target_cid ?? '').endpoint_cid ?? '';
         return kitOfMember(devices, endpoint_cid)?.device_cid ?? endpoint_cid;
     }
 
     async function restoreActionSelection(cluster_cid, command_name_or_attr_name, existing_params_json) {
-        const ep_cid  = pickedThrough(parseId(cluster_cid).endpoint_cid);
+        const ep_cid  = pickedThrough(cluster_cid);
         const p       = tryParse(existing_params_json);
         // What this row ALREADY points at, handed to the server so it is not
         // filtered out of the list this restore has to match against. A "?"
