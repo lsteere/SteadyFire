@@ -169,7 +169,7 @@ export function authzHandlers(app) {
                     role:             a.role,
                     caps:             [...app.Authz.capsForRole(a.role)],
                     allowed_commands: app.Authz.allowedCommands(a.role),
-                });
+                }, { user_id: a.user_id });
             }
 
             // Audit trail (system_log): who changed the policy and its new size.

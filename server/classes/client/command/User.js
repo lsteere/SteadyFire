@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, requireSelfOrAdmin, isBootstrapWindow, validateNewPassword } from './_shared.js';
+import { CommandError, requireParams, requireSelfOrAdmin, requireOutranks, isBootstrapWindow, validateNewPassword } from './_shared.js';
 import { siteSettings } from '../../Config.js';
 import { LoginThrottle } from '../LoginThrottle.js';
 import { COMMANDS, ERRORS, EVENTS, CAP, DISCLAIMER_VERSION } from '../../../../shared/Shared.js';
@@ -157,6 +157,7 @@ export function userHandlers(app) {
         [COMMANDS.USER_UPDATE]: async (params, user) => {
             requireParams(params, ['user_id']);
             requireSelfOrAdmin(params.user_id, user);
+            requireOutranks(app, await app.User.getById(params.user_id), user);
             let result_user = null;
             if (params.settings) {
                 result_user = await app.User.update(params.user_id, params.settings);
@@ -195,6 +196,9 @@ export function userHandlers(app) {
                 throw new CommandError(ERRORS.FORBIDDEN,
                     'You cannot grant a role above your own');
             }
+            // …and nobody re-ranks someone above them, which would otherwise
+            // let an admin demote a dev to user.
+            requireOutranks(app, await app.User.getById(params.target_user_id), user);
 
             const updated = await app.User.updateRole(params.target_user_id, params.role);
             // Broadcast so the affected user's open sessions update their
@@ -208,7 +212,7 @@ export function userHandlers(app) {
                 role:             updated.role,
                 caps:             [...app.Authz.capsForRole(updated.role)],
                 allowed_commands: app.Authz.allowedCommands(updated.role),
-            });
+            }, { user_id: params.target_user_id });
             return { user: updated };
         },
 
@@ -221,6 +225,7 @@ export function userHandlers(app) {
             // (self-lockout guard). Capability-based so any future role that
             // grants user-admin counts, not just the literal 'admin' token.
             const target = await app.User.getById(params.user_id);
+            requireOutranks(app, target, user);
             if (target && app.Authz.hasCap(target.role, CAP.USER_ADMIN)) {
                 const rows = await app.Database.all(`SELECT role FROM user_account`);
                 const admin_count = rows.filter(
@@ -240,6 +245,7 @@ export function userHandlers(app) {
             if (!target) {
                 throw new CommandError(ERRORS.NOT_FOUND, 'User not found');
             }
+            requireOutranks(app, target, user);
             if (!target.email) {
                 throw new CommandError(ERRORS.INVALID_REQUEST,
                     'User has no email address — cannot send a reset link');

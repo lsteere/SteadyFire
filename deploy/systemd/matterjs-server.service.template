@@ -19,6 +19,11 @@ WorkingDirectory=__PREFIX__/matterjs-server
 # flag precedence over the env var, so a baked-in flag permanently shadows the
 # picker: the setting appears to save and changes nothing. The adapter is a
 # host-specific choice and belongs in the file, not the unit.
+#
+# ★★ The same file carries LISTEN_ADDRESS=lo (ensure_matterjs_loopback in
+# deploy/_lib.sh). matterjs-server has no authentication, so it must not listen
+# beyond this machine — and for the same reason as the adapter, the setting
+# lives in the file rather than as a flag here.
 EnvironmentFile=-__PREFIX__/matter_data/matterjs.env
 ExecStart=__NODE__ --enable-source-maps packages/matter-server/dist/esm/MatterServer.js --storage-path __PREFIX__/matter_data --log-level info
 Restart=on-failure

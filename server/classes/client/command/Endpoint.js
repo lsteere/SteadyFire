@@ -1,14 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { requireParams, argSchemaFor, actingPerson } from './_shared.js';
-import { COMMANDS } from '../../../../shared/Shared.js';
+import { CommandError, requireParams, argSchemaFor, actingPerson } from './_shared.js';
+import { COMMANDS, ERRORS, CAP } from '../../../../shared/Shared.js';
 
 // ============================================================================
 // ENDPOINT HANDLERS — endpoint queries and cluster commands
 // ============================================================================
 
 export function endpointHandlers(app) {
+
+    // ★★ device.control IS NOT "send anything". These two handlers take the
+    // cluster, command and attribute from the caller, and every human role
+    // holds device.control — so before this gate an ordinary account could
+    // send SetCredential, OpenCommissioningWindow or RemoveFabric to a lock.
+    // A person may send what the app's controls send (the catalog's
+    // is_operable, migration 3064); anything else is the Device Control
+    // console's, which is dev.tools. Refused before the device is touched.
+    function requireOperable(user, operable, what) {
+        if (operable || user?.caps?.has?.(CAP.DEV_TOOLS)) return;
+        throw new CommandError(ERRORS.FORBIDDEN,
+            `${what} is not a control — only a developer can send it, from Device Control`);
+    }
+
     return {
 
         [COMMANDS.ENDPOINT_RENAME]: async (params, user) => {
@@ -32,6 +46,8 @@ export function endpointHandlers(app) {
             requireParams(params, ['cluster_cid', 'command']);
             const command = params.command;
             const value   = params.value ?? null;
+            requireOperable(user, app.DeviceService.isOperableCommand(params.cluster_cid, command),
+                `"${command}"`);
             const result  = await app.DeviceService.processClusterCommand(
                 params.cluster_cid, command, value, 'client', { by: actingPerson(user) });
             return { cluster_cid: params.cluster_cid, command, ...result };
@@ -40,6 +56,8 @@ export function endpointHandlers(app) {
         [COMMANDS.CLUSTER_SET_STATE]: async (params, user) => {
             requireParams(params, ['cluster_cid', 'attribute_id', 'value']);
             const { cluster_cid, attribute_id, value } = params;
+            requireOperable(user, app.DeviceService.isOperableAttribute(cluster_cid, attribute_id),
+                `Writing attribute ${attribute_id}`);
             // Resolves on the adapter ack; the state change is delivered separately
             // through the normal attribute-change broadcast.
             const result = await app.DeviceService.writeClusterAttribute(

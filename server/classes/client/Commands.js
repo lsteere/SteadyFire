@@ -171,10 +171,12 @@ export class Commands {
      * @param {object}   params
      * @param {string}   [token]       Session token from the inbound message
      * @param {Function} [onProgress]  Called with a message string for mid-command updates
-     * @param {{isOpen: () => boolean, address: ?string}} [connection]  The
-     *        asker's socket, so a handler whose answer can outlive it can tell
-     *        nobody will read the reply (RunReport.replyLost), and where it came
-     *        from (LoginThrottle). Absent for a caller with no socket.
+     * @param {{isOpen: () => boolean, address: ?string,
+     *          authenticated: (user: ?object, token?: string) => void}} [connection]
+     *        The asker's socket, so a handler whose answer can outlive it can
+     *        tell nobody will read the reply (RunReport.replyLost), where it came
+     *        from (LoginThrottle), and whom it may broadcast to (SocketHub).
+     *        Absent for a caller with no socket.
      * @returns {Promise<object>}
      */
     async handle(command, params, token, onProgress, connection) {
@@ -186,11 +188,17 @@ export class Commands {
 
         let user = null;
         if (!PUBLIC_COMMANDS.has(command)) {
+            // The socket learns the verdict either way: a valid token is what
+            // lets it hear broadcasts, and a refused one takes that away
+            // (SocketHub). Told before the capability check — a token too weak
+            // for THIS command is still a signed-in person.
             try {
                 user = await this.app.Session.validateToken(token);
             } catch (err) {
+                connection?.authenticated?.(null);
                 throw new CommandError(ERRORS.FORBIDDEN, err.message);
             }
+            connection?.authenticated?.(user, token);
 
             // First-line authorization (FAIL-CLOSED): every command requires a
             // capability (authz_command table), checked against the caller's

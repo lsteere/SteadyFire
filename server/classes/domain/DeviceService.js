@@ -1036,6 +1036,40 @@ export class DeviceService {
         return !!Object.values(cmdDict).find(c => c.name === command_name)?.is_repeatable;
     }
 
+    /**
+     * May a PERSON send this command from a control? The catalog's
+     * `is_operable` (migration 3064) — what the app's toggles, state buttons,
+     * sliders and colour control send, and nothing else. A command the catalog
+     * does not know, on a protocol that does not exist, is not operable.
+     *
+     * ★ ASKED OF A PERSON'S RAW COMMAND ONLY (command/Endpoint.js), never here
+     * in processClusterCommand: routines, watches, kits and the server's own
+     * sends choose their commands themselves, and a routine is authored by
+     * someone who already holds routine.author.
+     *
+     * @param {string} cluster_cid
+     * @param {string} command_name
+     * @returns {boolean}
+     */
+    isOperableCommand(cluster_cid, command_name) {
+        const { protocol, cluster_id } = parseId(cluster_cid);
+        const cmdDict = this.app.Dictionaries?.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {};
+        return !!Object.values(cmdDict).find(c => c.name === command_name)?.is_operable;
+    }
+
+    /**
+     * May a PERSON write this attribute from a control? The attribute half of
+     * isOperableCommand — the mode picker and the thermostat's setpoints.
+     *
+     * @param {string} cluster_cid
+     * @param {number|string} attribute_id
+     * @returns {boolean}
+     */
+    isOperableAttribute(cluster_cid, attribute_id) {
+        const { protocol, cluster_id } = parseId(cluster_cid);
+        return !!this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.is_operable;
+    }
+
     /** Which of two commands reaching the SAME state should be the button. */
     _isMoreSpecificCommand(Cmd_, Other_) {
         const gated = !!Cmd_.required_feature, other_gated = !!Other_.required_feature;

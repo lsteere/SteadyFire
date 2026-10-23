@@ -131,6 +131,9 @@ fi
 # is already there is left alone, so this is a no-op after the first update.
 # Placed before converge_matterjs, which is what restarts the middleware.
 ensure_primary_interface
+# Same again, and the one that matters most: an install from before this has
+# matterjs-server listening, unauthenticated, on every interface.
+ensure_matterjs_loopback
 
 # Flip + restart. The Migrator backs up the DB and applies any pending
 # migrations on startup; its downgrade guard refuses to run old code against

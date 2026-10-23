@@ -198,6 +198,9 @@ export class UserService {
     async delete(user_id) {
         await this._requireUser(user_id);
         await this.app.Database.run(`DELETE FROM user_account WHERE user_id = ?`, [user_id]);
+        // Their tokens cascade with the row; their open sockets must stop
+        // hearing broadcasts too (SocketHub).
+        this.app.forgetSessions?.({ user_id });
         log(this.app, 'INFO', 'UserService', `User deleted: ${user_id}`);
         await this._refreshNotificationUsers({ deleted: true });
     }

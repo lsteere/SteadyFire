@@ -243,6 +243,8 @@ if [ "$NO_MATTER" -eq 0 ]; then
     # times out on a fresh install reads as broken hardware, not as a setting
     # nobody wrote yet. Re-running with --force repairs a file that lost it.
     ensure_primary_interface
+    # Loopback only: matterjs-server has no login of its own (see _lib.sh).
+    ensure_matterjs_loopback
 fi
 
 # ============================================================================

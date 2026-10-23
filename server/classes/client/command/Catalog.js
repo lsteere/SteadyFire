@@ -69,8 +69,9 @@ import { KIT_PROTOCOL } from '../../../../shared/KitTypes.js';
 // answered by a new field, one chokepoint to change later.
 //
 //   means     — the question the column answers, in one sentence.
-//   editable  — the editor owns it. False = a protocol/spec fact imported from
-//               the definitions, not a curation choice a user may flip.
+//   editable  — the editor owns it. False = not the editor's to flip: a
+//               protocol/spec fact imported from the definitions, or a
+//               permission (is_operable) that only a reviewed migration widens.
 const _ATTR_FLAG_MEANING = Object.freeze({
     suppress_watch: {
         editable: true,
@@ -120,6 +121,15 @@ const _ATTR_FLAG_MEANING = Object.freeze({
         means:    'Record every value of this attribute as a TIME SERIES rather '
                 + 'than as audit rows. Governs capture only — whether a chart is '
                 + 'SHOWN is the derived facet in managers/Device.js.',
+    },
+    is_operable: {
+        editable: false,
+        means:    'A PERSON holding device.control may WRITE this attribute from '
+                + 'a control (cluster.setState) — the mode picker, a setpoint. '
+                + 'Every other write is the Device Control console\'s, which is '
+                + 'dev.tools (migration 3064). A PERMISSION, not a display '
+                + 'choice: NOT earns_control, which has no setpoints, so a row '
+                + 'can rightly differ between the two.',
     },
     hide_by_default: {
         editable: true,
@@ -191,6 +201,15 @@ const _CMD_FLAG_MEANING = Object.freeze({
                 + '⚠ DELIBERATELY NOT applied in DeviceService.eligibleCommands — '
                 + 'it is a presentation choice, not a fact about what the device '
                 + 'can run, and Local\'s `On` carries it AND reaches a state.',
+    },
+    is_operable: {
+        editable: false,
+        means:    'A PERSON holding device.control may SEND this command from a '
+                + 'control (cluster.toggle). Everything else — SetCredential, '
+                + 'OpenCommissioningWindow, RemoveFabric — is the Device Control '
+                + 'console\'s, which is dev.tools (migration 3064). A PERMISSION: '
+                + 'NOT suppress_routine (presentation) and NOT a result row '
+                + '(the colour commands have none and are operable).',
     },
     is_repeatable: {
         editable: false,

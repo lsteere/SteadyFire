@@ -119,6 +119,21 @@ export function requireSelfOrAdmin(target_user_id, user) {
     }
 }
 
+// Rank gate for changing ANOTHER person's account: their role must sit at or
+// below the caller's on the tier ladder (Authz.roleAtLeast). `user.admin` alone
+// let an admin rewrite a dev's email and then force a reset, which mails the
+// link to the new address — the dev account, policy editor and all, in two
+// calls. The ladder already stops an admin GRANTING dev; this stops them
+// TAKING one. Off-ladder identities ('ai') match only themselves, so its
+// account is not changed from here either — taking it over would mean reading
+// every person's notes. Your own account is always yours.
+export function requireOutranks(app, target, user) {
+    if (!target || target.user_id === user?.user_id) return;
+    if (!app.Authz.roleAtLeast(user?.role, target.role)) {
+        throw new CommandError(ERRORS.FORBIDDEN, 'You cannot change an account above your own');
+    }
+}
+
 // True ONLY during genuine first-run bootstrap: no account anywhere has a
 // password yet, so the very first admin may be created/claimed without an
 // invite token. The instant any account has a password this returns false

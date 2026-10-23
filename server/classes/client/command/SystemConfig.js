@@ -7,7 +7,7 @@
 
 import { requireParams, requireMatter, getLatestRelease, isNewerVersion } from './_shared.js';
 import { sudoersRule } from '../../Host.js';
-import { currentTimezone, isValidTimezone, isDebugForced } from '../../Config.js';
+import { currentTimezone, isValidTimezone, isDebugForced, RUNTIME_SECRETS } from '../../Config.js';
 import { listAdapters, adapterPresent } from '../../Bluetooth.js';
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
@@ -52,12 +52,18 @@ export function systemConfigHandlers(app) {
                 } catch { /* path not found or unreadable */ }
             }
 
-            // Redact the YoLink UAC secret — it persists in config.json but must
-            // never be shipped to a client. Expose only whether it is set, so the
-            // page can render it as a write-only field (mirrors the password flags).
+            // Redact EVERY runtime secret — Server.js copies each one from .env
+            // into the live config at boot, so all of them are sitting in
+            // app.config. Only the YoLink one used to be blanked here, and the
+            // SMTP and database passwords went to the page in plain text while
+            // the page itself showed only *_is_set. Expose only whether each is
+            // set, so the page renders a write-only field; a blank one sent
+            // back on save is dropped by Config.write (withoutBlankSecrets).
             const safe_config = JSON.parse(JSON.stringify(app.config));
             const yolink_secret_is_set = !!safe_config.yolink?.uac_secret;
-            if (safe_config.yolink) safe_config.yolink.uac_secret = '';
+            for (const { section, key } of RUNTIME_SECRETS) {
+                if (safe_config[section]) safe_config[section][key] = '';
+            }
 
             // ★ Report the zone IN FORCE, not the one config.json happens to
             // name. Unset means "follow the host", and a card showing an empty

@@ -790,12 +790,19 @@ class AutoServer {
     // ========================================================================
 
     /**
-     * Broadcast a domain event to all connected clients across all transports.
+     * Broadcast a domain event to every signed-in client across all transports.
      * Called by Commands.js so it never needs to know about specific transports.
+     * `audience.user_id` narrows it to one person's sockets — see SocketHub.
      */
-    broadcastEvent(event, data = {}) {
-        this.Client?.broadcastEvent(event, data);
-        this.Pwa?.broadcastEvent(event, data);
+    broadcastEvent(event, data = {}, audience = {}) {
+        this.Client?.broadcastEvent(event, data, audience);
+        this.Pwa?.broadcastEvent(event, data, audience);
+    }
+
+    /** A session was revoked — stop broadcasting to its sockets. See SocketHub. */
+    forgetSessions(match) {
+        this.Client?.forgetSessions(match);
+        this.Pwa?.forgetSessions(match);
     }
 
     // ========================================================================

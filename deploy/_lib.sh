@@ -437,6 +437,44 @@ ensure_primary_interface() {
 }
 
 # ----------------------------------------------------------------------------
+# ensure_matterjs_loopback — keep matterjs-server off the network
+#
+# ★★ matterjs-server HAS NO AUTHENTICATION, and by default it listens on every
+# interface. Anyone who could reach port 5580 could send any command to any
+# Matter device — unlock a door, open a pairing window, unpair the lot — with
+# no account, past every check this server makes. Only this server talks to it,
+# over loopback.
+#
+# `lo`, not an address: matterjs-server expands an interface name to every
+# address on it, so this binds 127.0.0.1 AND ::1 with the one value
+# LISTEN_ADDRESS takes — and `localhost` in matterServerUrl may resolve to
+# either.
+#
+# In the env file rather than ExecStart for the reason ensure_primary_interface
+# gives (the unit is never re-rendered), and as LISTEN_ADDRESS rather than
+# --listen-address so it cannot shadow a deliberate setting in the file. An
+# existing key is left alone, so a host that genuinely needs the middleware
+# reachable keeps what it chose — at the price stated above.
+#
+# ⚠ Restarts a RUNNING middleware when it adds the key. converge_matterjs only
+# restarts when it rebuilds, so on an update already at the peg the new
+# setting would otherwise wait for the next reboot — leaving the port open on
+# exactly the boxes this is for.
+# ----------------------------------------------------------------------------
+ensure_matterjs_loopback() {
+    local file="$PREFIX/matter_data/matterjs.env"
+    grep -q '^LISTEN_ADDRESS=' "$file" 2>/dev/null && return 0
+
+    set_matterjs_env LISTEN_ADDRESS lo
+
+    if command -v systemctl >/dev/null 2>&1 \
+       && systemctl is-active --quiet matterjs-server.service; then
+        say "Restarting matterjs-server to bind it to loopback..."
+        systemctl restart matterjs-server.service || say "WARNING: matterjs-server restart failed."
+    fi
+}
+
+# ----------------------------------------------------------------------------
 # refresh_server_unit <release-dir> — re-render the installed server unit
 #
 # ★ Units were rendered by install.sh and NEVER AGAIN. A fix to the unit — the

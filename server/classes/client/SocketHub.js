@@ -39,6 +39,22 @@
 // ★ WHAT SUBCLASSES STILL OWN: creating and binding their own server, and
 // anything that is not a socket (PwaServer also serves files). A subclass calls
 // _serve() once it has a WebSocketServer, and stop() does the rest.
+//
+// ★★ A SOCKET HEARS NOTHING UNTIL IT HAS SHOWN A VALID TOKEN. Every broadcast
+// used to go to every open socket, so anything that could open one — including
+// any web page a household member had open, since a browser will open a
+// cross-origin WebSocket — heard every door, lock and occupancy change, every
+// alert, and the full text of each person's AI chat, without signing in.
+// Commands.handle reports what each token turned out to be (`authenticated` on
+// the connection); a socket joins the audience on its first valid one, which
+// the client sends on every connect (USER_AUTH). An event about one person
+// names them (`broadcastEvent`'s `user_id`) and reaches only their sockets.
+// A revoked token is forgotten here too (forgetSessions), so signing out or a
+// forced reset stops the stream rather than waiting for the next command.
+//
+// ★ AND A BROWSER MAY ONLY CONNECT FROM THIS SERVER'S OWN HOST NAME — see
+// _allowsOrigin. Defence in depth for the login and setup-code paths, which
+// are public by necessity.
 // ============================================================================
 
 import { ERRORS, buildSuccess, buildError, buildProgress, buildEvent }
@@ -119,6 +135,42 @@ export class SocketHub {
         }
     }
 
+    /**
+     * Options every transport passes to its WebSocketServer, so both refuse
+     * the same connections.
+     */
+    _socketOptions() {
+        return { verifyClient: (info) => this._allowsOrigin(info.req) };
+    }
+
+    /**
+     * May this upgrade request connect?
+     *
+     * A browser always sends Origin, and it must name the host the request was
+     * addressed to — the PWA served from here, or the Vite dev server on the
+     * same machine at another port, which is why the PORT is not compared.
+     * Comparing against Host rather than a configured name is what keeps a
+     * reverse proxy or a Tailscale name working with no setting.
+     *
+     * No Origin at all is not a browser (mcp-bridge, the notes scripts), and
+     * those authenticate with a token like anything else.
+     */
+    _allowsOrigin(req) {
+        const origin = req?.headers?.origin;
+        if (!origin) return true;
+        let origin_host = null;
+        let request_host = null;
+        try {
+            origin_host  = new URL(origin).hostname.toLowerCase();
+            request_host = new URL(`http://${req.headers.host}`).hostname.toLowerCase();
+        } catch { /* either one unparseable — refused below */ }
+        if (origin_host && origin_host === request_host) return true;
+
+        log(this.app, 'WARN', this.label,
+            `Refused a connection from origin ${origin} (addressed to ${req?.headers?.host ?? 'no host'})`);
+        return false;
+    }
+
     // ========================================================================
     // CONNECTIONS
     // ========================================================================
@@ -128,6 +180,9 @@ export class SocketHub {
         ws.isAlive  = true;
         // Where the socket came from — the login throttle's per-machine key.
         ws.address  = req?.socket?.remoteAddress ?? null;
+        // Who it has proven to be: { user_id, token } once a command carries a
+        // valid token, null until then. Broadcasts skip a socket without one.
+        ws.session  = null;
 
         this._clients.add(ws);
         log(this.app, 'INFO', this.label, `Connected: ${ws.clientId}`);
@@ -201,7 +256,13 @@ export class SocketHub {
                 command, params || {},
                 message.token,
                 (text) => this._send(ws, buildProgress(id, text)),
-                { isOpen: () => ws.readyState === ws.OPEN, address: ws.address }
+                {
+                    isOpen:        () => ws.readyState === ws.OPEN,
+                    address:       ws.address,
+                    authenticated: (user, token) => {
+                        ws.session = user ? { user_id: user.user_id, token } : null;
+                    },
+                }
             );
             this._send(ws, buildSuccess(id, data ?? {}));
         } catch (error) {
@@ -226,15 +287,40 @@ export class SocketHub {
         }
     }
 
-    /** Fan a domain event out to every client still keeping up. */
-    broadcastEvent(event, data = {}) {
+    /**
+     * Fan a domain event out to every signed-in client still keeping up.
+     *
+     * @param {string} event
+     * @param {object} [data]
+     * @param {{user_id?: string}} [audience]  an event about one person goes
+     *        only to that person's sockets
+     */
+    broadcastEvent(event, data = {}, { user_id = null } = {}) {
         const message = JSON.stringify(buildEvent(event, data));
         for (const ws of this._clients) {
             if (ws.readyState !== ws.OPEN) continue;
+            if (!ws.session) continue;
+            if (user_id && ws.session.user_id !== user_id) continue;
             // A socket whose peer stopped reading stays OPEN for minutes while
             // ws buffers everything we write to it. See Backpressure.js.
             if (isBackedUp(this.app, ws, this.label)) continue;
             ws.send(message);
+        }
+    }
+
+    /**
+     * Stop sending to sockets whose session was just revoked — one token
+     * (sign-out) or every token a person holds (forced reset, deleted account).
+     * The socket stays open; its next command is refused and it signs in again.
+     *
+     * @param {{token?: string, user_id?: string}} match
+     */
+    forgetSessions({ token = null, user_id = null } = {}) {
+        for (const ws of this._clients) {
+            if (!ws.session) continue;
+            if ((token && ws.session.token === token) || (user_id && ws.session.user_id === user_id)) {
+                ws.session = null;
+            }
         }
     }
 }

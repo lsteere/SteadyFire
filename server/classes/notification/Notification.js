@@ -1808,9 +1808,10 @@ export class Notification {
         });
         if (!log_id) return null;
 
-        this.App.broadcastEvent(EVENTS.NOTIFICATION_POSTED, {
-            log_id, title, message, level, event_type, target_cid,
-        });
+        // A refresh signal, nothing more: the client re-reads its inbox, which
+        // is where getInbox keeps system alerts from non-admins. The text used
+        // to ride along and so reached every socket, system alerts included.
+        this.App.broadcastEvent(EVENTS.NOTIFICATION_POSTED, { log_id });
         return log_id;
     }
 

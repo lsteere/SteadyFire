@@ -48,7 +48,7 @@ export class PwaServer extends SocketHub {
 
     async start() {
         const Http = http.createServer((req, res) => this._serveStatic(req, res));
-        const Wss  = new WebSocketServer({ server: Http });
+        const Wss  = new WebSocketServer({ server: Http, ...this._socketOptions() });
 
         // ⚠ listen()'s callback is the 'listening' event — it is NEVER given an
         // error. A failed bind (port in use, privileged port, unprivileged

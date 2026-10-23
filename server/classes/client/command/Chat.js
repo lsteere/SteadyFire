@@ -114,7 +114,9 @@ export function chatHandlers(app) {
                     [message.message_id, owner, message.sender, message.text, message.created_at,
                      message.agent_label, message.agent_model]
                 );
-                app.broadcastEvent(EVENTS.CHAT_MESSAGE, { owner_user_id: owner, message });
+                // To the owner only: the event carries the message text, and a
+                // conversation is one person's.
+                app.broadcastEvent(EVENTS.CHAT_MESSAGE, { owner_user_id: owner, message }, { user_id: owner });
 
                 // Only a human post wakes the agent — never an ai/system post.
                 if (sender === 'user') _fireNotesAgent(app);

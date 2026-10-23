@@ -104,11 +104,14 @@ export class Session {
         return row;
     }
 
+    // Every revocation also tells the transports, or a signed-out socket would
+    // go on hearing broadcasts until its next command (SocketHub).
     async invalidateToken(token) {
         await this.App.Database.run(
             `DELETE FROM session_token WHERE token_id = ?`,
             [token]
         );
+        this.App.forgetSessions?.({ token });
     }
 
     // Delete every session token for a user — used by admin force-reset to log
@@ -118,6 +121,7 @@ export class Session {
             `DELETE FROM session_token WHERE user_id = ?`,
             [user_id]
         );
+        this.App.forgetSessions?.({ user_id });
         return result?.changes ?? 0;
     }
 

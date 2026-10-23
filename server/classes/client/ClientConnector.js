@@ -42,7 +42,7 @@ export class ClientConnector extends SocketHub {
                         cert: fs.readFileSync(this.app.config.certPath),
                         key:  fs.readFileSync(this.app.config.keyPath),
                     });
-                    const Wss = new WebSocketServer({ server: httpsServer });
+                    const Wss = new WebSocketServer({ server: httpsServer, ...this._socketOptions() });
                     httpsServer.listen(this.port, () => {
                         log(this.app, 'INFO', 'ClientConnector', `Clients can connect to wss://localhost:${this.port}`);
                         resolve();
@@ -56,7 +56,7 @@ export class ClientConnector extends SocketHub {
                     // this port bound for the life of the process.
                     this._serve(Wss, httpsServer);
                 } else {
-                    const Wss = new WebSocketServer({ port: this.port });
+                    const Wss = new WebSocketServer({ port: this.port, ...this._socketOptions() });
                     Wss.on('error', (error) => {
                         log(this.app, 'ERROR', 'ClientConnector', 'WebSocket server error', error);
                         reject(error);
