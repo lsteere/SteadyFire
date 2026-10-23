@@ -64,7 +64,9 @@ const STEP = { NONE: 0, GUARD: 1, CONDITION: 2 };
 // was made from and the sheet can mark it when the rule is edited.
 const guardKey = (kind, cluster_cid, operation) => `${kind}|${cluster_cid}|${operation}`;
 
-export default function InterlockSection({ service, devices, send, active }) {
+// `member` — on a kit's page, the member this card is about, named beside the
+// title (design/Kit_Types_Design.md §11); absent on a service's own page.
+export default function InterlockSection({ service, devices, send, active, member = null }) {
     const { t }        = useT();
     const { user }     = useUser();
     const { fromCid, service: labelService } = useLabel();
@@ -207,6 +209,7 @@ export default function InterlockSection({ service, devices, send, active }) {
         <>
         <CollapseCard
             title={t('behaviors.interlocks')}
+            summary={member} summaryOpen
             defaultExpanded={true}
             persistKey="svc-interlock"
             help={

@@ -736,6 +736,7 @@ export default function App() {
                                     if (data.user_override_seconds !== undefined) servicePatch.user_override_seconds = data.user_override_seconds;
                                     if (data.override_engages_hold !== undefined) servicePatch.override_engages_hold = data.override_engages_hold;
                                     if (data.override_indicator_cid !== undefined) servicePatch.override_indicator_cid = data.override_indicator_cid;
+                                    if (data.state_verification !== undefined) servicePatch.state_verification = data.state_verification;
                                     if (Object.keys(servicePatch).length > 0) ns = { ...ns, ...servicePatch };
                                 }
                                 return ns;

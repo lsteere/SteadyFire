@@ -211,3 +211,127 @@ value, the same as any untyped device today.
 | Q4 | Roles read-only in the Device Catalog, changed by migration? | Yes, to start |
 | Q5 | Garage Door's opener: any service whose headline is On/Off? | Yes. A relay or a plug works the same as the YoLink opener. |
 | Q6 | Air Quality Sensor's list: temperature, humidity, pressure and the 10 concentrations? Not the device's own air-quality rating (91)? | Yes, and no rating |
+
+---
+
+## 11. A kit member has no service page — BUILT (2026-10-22, uncommitted)
+
+**Goal (user):** once a service joins a kit, the kit is used like any other
+device, and the member's service page says only that it belongs to the kit,
+with a link. Done as simply as possible.
+
+**Decided so far:** the routine side is built (uncommitted, 2026-10-22) — a
+kit is a routine target with Open / Close (`Kit.operateTo`, stored as the
+state on the KIT cid, the opener's raw Toggle hidden), `routine_action
+.target_cid` accepts `kit`, the KIT_DELETE probe names routines. Approved, not
+built: the kit's Behaviors page counts routines aimed at the kit
+(`behavior.js` — `serviceReadCids` adds the kit's own cid,
+`routineControlsEndpoint` accepts an exact match, as the watch matcher does).
+Kit rule stays HEADLINE-ONLY (two members may both read temperature).
+Groups unchanged.
+
+### 11.1 The cut
+
+On the device page, a member's tab shows the existing "Part of kit ›" row
+and NOTHING ELSE below the service strip: hero, action row, timers, Service
+Settings, Behaviors, Attributes sheet, sensor history, event log, Groups
+(`pageDeviceDetail.jsx`, one contiguous block from the hero down). Above the
+strip stays — it is the hardware's: name, location, badges, ⚙ When offline,
+Identify. Below the block stays: Developer, Remove / Re-Commission. The
+service strip (with its RENAME button) stays: the kit names a reading two
+members share by the member's own name (migration 3042).
+
+### 11.2 The four homes on the kit page
+
+Only these exist nowhere but on a member's page today (for the three types
+we have). Each is an existing component; the first three self-hide.
+
+| Member-only today | Kit page home | How |
+|---|---|---|
+| Access codes | under the kit's picture | `AccessCodesSection` per member (`cluster_cid` = member's primary) |
+| Safety Interlock | kit's Behaviors page | `InterlockSection` per member |
+| User Override | kit's Behaviors page | `OverrideSection` per member — `driven` per member via `subjectBehaviorCounts` |
+| State verification | Kit Settings | the device page's inline row → one shared part, both pages use it (`DEVICE_UPDATE` with the member's `device_cid` + `endpoint_cid`) |
+
+★ ONE LOOP in one place renders every per-member section, so a future
+section has one place to be added (§11.4).
+
+Ship as ONE change: no moment where a lock's interlock, verification or codes
+are unreachable.
+
+### 11.2a As built
+
+- The cut is TWO conditions in `pageDeviceDetail.jsx` on `inKit`: the
+  pointer replaces hero → Readings sheet, and `!inKit` skips the sections
+  inside the "Bars stack" div (timers → Groups) — that div stays open for
+  Developer and Delete, so one wrapper cannot span both.
+- `kitMembers(kit, devices)` and `kitMemberLabel(svc)` (`utils/kitTypes.js`)
+  are the one list and the one name every per-member section uses.
+- `VerificationRows` (`parts/verificationRows.jsx`) + `canVerifyState`
+  (`utils/attributes.js`) — one switch, one rule, device page and Kit
+  Settings. App now patches `state_verification` from DEVICE_UPDATED.
+- Kit's Behaviors page: Override + Interlock PER MEMBER (`member` label beside
+  the card title), and NEVER for the kit itself — its action list now holds
+  Open / Close on the kit cid, which no interlock enforces (interlocks are
+  checked on a member's cluster, where `Kit.operate`'s press lands).
+- `KitMemberGroups` — read-only, each row opens the group.
+
+### 11.3 Verified — nothing goes active-but-unreachable
+
+- Ranges attach to the VALUE (`range_attach.value_cid` = the attribute or
+  calc cid), not to the page: a Range set on a member is the one the kit's
+  Attributes sheet shows.
+- Calculated attributes a member hosts (`calc_reading.host_cid` = the
+  endpoint) already ride on the kit service (`buildKitDevice` calc_readings).
+- Watches and routines keep member cids (§5.5 option A); counted on the kit
+  page through `serviceReadCids`. Leaving a kit restores the full page.
+- Placements are per host: a member's only affected its own card, already
+  hidden by the kit. Dead, harmless.
+- Already on the kit page: events, sensor history (members'), Attributes
+  sheet, toggle, favourite, location.
+
+### 11.4 Accepted losses and the standing rule
+
+Dropped with no home: the member's image / placements / own Attributes sheet
+(only its own card used them); an ad-hoc TIMER on a member (timers do not
+accept a kit — would need `timer.target_cid` to accept `kit` and fire through
+`Kit.operateTo`); "join group" from the member page (the group page still
+adds it); the curve row (no current type has a dimmable member).
+
+★★ THE STANDING RULE (reservation 1): every NEW per-service feature must say
+whether it also appears per member on the kit page — otherwise it is silently
+unreachable for kit members. No test can catch it; the comment at the cut and
+this section are the guard.
+
+★★ THE LIMIT (reservation 2): today each type has at most ONE controllable
+member, covered by the kit's one toggle. A type with a second controllable
+member, or a member whose control is more than a toggle (level, modes,
+setpoints), needs that member's CONTROLS on the kit page before it ships.
+
+### 11.5 Cost
+
+Data model: none (no migration, no column). Code: one condition at the cut
+(large re-indent, one test), one members loop on the kit page and one on its
+Behaviors page, the verification row extracted, two lines in `behavior.js`.
+
+### 11.6 Future types — scope decided (2026-10-22)
+
+**A kit is ONE PHYSICAL THING made of parts** — a garage door, a door and its
+lock, a room's air. What a part MEANS is circumstance (a motion sensor lights
+the hall when you are home and reports an intruder when you are away), and
+that belongs to watches and modes, never to a kit: a kit would freeze one
+meaning. A reaction to many sensors (water shutoff on any leak) is a GROUP
+and a watch, not a kit.
+
+The three types we have (Air Quality, Garage Door, Door and Lock) are the
+practical set — the ones most people will want. Considered and SET ASIDE, so
+they are not re-proposed:
+
+- Rich member controls on the kit page (thermostat zone, room light, fan +
+  light, purifier, blind) — no type needs them; §11.4's limit is the guard.
+- Stored roles (`kit_member.role`) for two members sharing a headline (garage
+  with two limit sensors, averaged sensors).
+- Kit-owned writable state with server logic (a plug + probe "thermostat").
+- Kits as group members or timer targets ("all garage doors"). If ever wanted,
+  the pattern exists: `isKitCid` → `Kit.operateTo`, plus `kit` in the
+  registry's `accepts`, as `routine_action` does.

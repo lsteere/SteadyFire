@@ -115,6 +115,21 @@ export function pickStateCommandAttr(primary_attrs) {
 }
 
 /**
+ * May a command to this service be VERIFIED — confirmed by the state it
+ * reports, not just accepted? Only when its state is reached by a command
+ * that lands on a concrete value: a toggle (On/Off) or a state command
+ * (Lock/Unlock) — exactly what processClusterCommand registers a waiter for.
+ * Gating on the toggle alone excluded the lock, the service the feature was
+ * built for. Asked by a device page and by a kit's settings for its members.
+ *
+ * @param {object} svc
+ * @returns {boolean}
+ */
+export function canVerifyState(svc) {
+    return !!(pickToggleAttr(svc?.primary_attrs) || pickStateCommandAttr(svc?.primary_attrs));
+}
+
+/**
  * Is a state button still pressable when the service ALREADY reads the state
  * that button produces?
  *

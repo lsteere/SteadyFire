@@ -16,7 +16,7 @@ import { useSeverity }                 from '../context/SeverityContext.jsx';
 import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
 import { serviceTimestampLabel } from '../utils/display.js';
 import { commandLabel } from '../utils/args.js';
-import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, supportsOnOffActions, telemetryChartLabel, calcChartAttrs, serviceToggle } from '../utils/attributes.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, supportsOnOffActions, telemetryChartLabel, calcChartAttrs, serviceToggle, canVerifyState } from '../utils/attributes.js';
 import ToggleButton from '../parts/toggleButton.jsx';
 import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
@@ -30,6 +30,7 @@ import { fittingTypes } from '../../../shared/KitTypes.js';
 import EventLogSection                 from '../parts/eventLogSection.jsx';
 import BehaviorsSection                 from '../parts/behaviorsSection.jsx';
 import AccessCodesSection              from '../parts/accessCodesSection.jsx';
+import VerificationRows                from '../parts/verificationRows.jsx';
 import GroupMembershipPicker             from '../parts/groupMembershipPicker.jsx';
 import ServiceImagePicker               from '../parts/serviceImagePicker.jsx';
 import { LevelSlider }               from '../parts/levelSlider.jsx';
@@ -773,6 +774,10 @@ export default function ServiceDetailPage({
     // command — and neither has an enabled flag of its own to switch, which
     // `disableTarget` below is what now knows.
     const isGroup          = device?.is_group === true;
+    // The kit the selected service belongs to — its tab is then only a pointer
+    // there (§11). Never on a kit's own page or a group's.
+    const inKit = !isGroup && !device?.is_kit && liveService?.kit_cid
+        ? { kit_cid: liveService.kit_cid, kit_name: liveService.kit_name } : null;
 
     // ── Record-lifecycle footer (Delete / Disable) ───────────────────────────
     // A real device only: groups and kits open pageContainerDetail, which has
@@ -1133,595 +1138,582 @@ export default function ServiceDetailPage({
                     </div>
                 )}
 
-                {/* Hero — the single scoped service. */}
-                {serviceRows.length > 0 && (
-                    <div className={styles.servicesSection}>
-                        {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, stateAttr, modeAttr, color }) => {
-                            // ★ TWO SLOTS, COMPOSED — NOT A BRANCH.
-                            // The registry answers ONE question: what this service
-                            // LOOKS like. Which controls it gets is a different
-                            // question, answered by what its attributes can do.
-                            // This used to be an early return, so registering an
-                            // artwork COST the service its badges, its state
-                            // command and its level slider — a color bulb could
-                            // have a picture or a brightness slider, never both.
-                            // A stitched kit makes the same point louder: it has
-                            // no type id to register at all, and must still get
-                            // every control its members earn.
-                            const CustomControl = controlFor(svc);
-                            // The headline attribute's OWN change time; falls back to
-                            // the device's first-seen ("Added …") when it has no
-                            // recorded change — never a sibling attribute's time.
-                            const lastChanged = serviceTimestampLabel(primaryAttr, svc.date_commissioned, settings, t);
-                            // The service's chips — its placements, the one rule
-                            // every surface asks (utils/placements.js). Read from the App's
-                            // live list, which BAND_CHANGED, CALC_CHANGED and
-                            // PLACEMENTS_CHANGED patch; this page's own copy hears
-                            // none of them — so the picture reads it too.
-                            const liveSvc = liveDevice?.services?.find(s => s.endpoint_cid === svc.endpoint_cid) ?? svc;
-                            return (
-                                <div key={svc.endpoint_cid} className={styles.serviceColumn}>
-                                    {/* ABSORBED INTO A KIT: the service shows
-                                        through the kit's card, so its own page
-                                        says so above the picture and goes there.
-                                        Joining and leaving are the kit page's. */}
-                                    {!device?.is_kit && liveSvc.kit_cid && (
-                                        <div className="row gap-sm pointer font-md"
-                                             onClick={onOpenKit ? () => onOpenKit({ device_cid: liveSvc.kit_cid }) : undefined}>
-                                            <KitIcon size={ICON_SIZE_SM} />
-                                            <span>{t('detail.part_of_kit', { name: liveSvc.kit_name ?? '' })}</span>
-                                            {onOpenKit && <ForwardIcon />}
-                                        </div>
-                                    )}
-                                    <ServiceArtwork online={online}>
-                                        {CustomControl ? (
-                                            /* Contained, so a throw in the hero
-                                               control costs the artwork and not
-                                               the whole page. */
-                                            <FallbackBoundary
-                                                label={svc.endpoint_cid}
-                                                fallback={<EndpointIcon svc={liveSvc} online={online} iconHeight={150} showValue />}>
-                                                <CustomControl
-                                                    service={svc}
+                {/* ★★ A SERVICE IN A KIT HAS NO PAGE OF ITS OWN BELOW THE STRIP
+                    (design/Kit_Types_Design.md §11). The kit is used like any
+                    device, so this tab only says which kit and goes there.
+                    Above the strip is the hardware's and stays; so does the
+                    strip's rename (the kit names a shared reading by it).
+                    ⚠ STANDING RULE: a new per-service section added below must
+                    also appear per member on the kit's pages — walked from
+                    kitMembers (utils/kitTypes.js) in kitSections.jsx or on the
+                    kit's Behaviors page — or it is unreachable for every
+                    service in a kit. */}
+                {inKit ? (
+                    <div className="row gap-sm pointer font-md px-md py-md"
+                         onClick={onOpenKit ? () => onOpenKit({ device_cid: inKit.kit_cid }) : undefined}>
+                        <KitIcon size={ICON_SIZE_SM} />
+                        <span>{t('detail.part_of_kit', { name: inKit.kit_name ?? '' })}</span>
+                        {onOpenKit && <ForwardIcon />}
+                    </div>
+                ) : (<>
+                    {/* Hero — the single scoped service. */}
+                    {serviceRows.length > 0 && (
+                        <div className={styles.servicesSection}>
+                            {serviceRows.slice(0, 1).map(({ svc, primaryAttr, onOffAttr, levelAttr, stateAttr, modeAttr, color }) => {
+                                // ★ TWO SLOTS, COMPOSED — NOT A BRANCH.
+                                // The registry answers ONE question: what this service
+                                // LOOKS like. Which controls it gets is a different
+                                // question, answered by what its attributes can do.
+                                // This used to be an early return, so registering an
+                                // artwork COST the service its badges, its state
+                                // command and its level slider — a color bulb could
+                                // have a picture or a brightness slider, never both.
+                                // A stitched kit makes the same point louder: it has
+                                // no type id to register at all, and must still get
+                                // every control its members earn.
+                                const CustomControl = controlFor(svc);
+                                // The headline attribute's OWN change time; falls back to
+                                // the device's first-seen ("Added …") when it has no
+                                // recorded change — never a sibling attribute's time.
+                                const lastChanged = serviceTimestampLabel(primaryAttr, svc.date_commissioned, settings, t);
+                                // The service's chips — its placements, the one rule
+                                // every surface asks (utils/placements.js). Read from the App's
+                                // live list, which BAND_CHANGED, CALC_CHANGED and
+                                // PLACEMENTS_CHANGED patch; this page's own copy hears
+                                // none of them — so the picture reads it too.
+                                const liveSvc = liveDevice?.services?.find(s => s.endpoint_cid === svc.endpoint_cid) ?? svc;
+                                return (
+                                    <div key={svc.endpoint_cid} className={styles.serviceColumn}>
+                                        <ServiceArtwork online={online}>
+                                            {CustomControl ? (
+                                                /* Contained, so a throw in the hero
+                                                   control costs the artwork and not
+                                                   the whole page. */
+                                                <FallbackBoundary
+                                                    label={svc.endpoint_cid}
+                                                    fallback={<EndpointIcon svc={liveSvc} online={online} iconHeight={150} showValue />}>
+                                                    <CustomControl
+                                                        service={svc}
+                                                        online={online}
+                                                        variant="detail"
+                                                        send={send}
+                                                    />
+                                                </FallbackBoundary>
+                                            ) : (
+                                                <EndpointIcon
+                                                    svc={liveSvc}
+                                                    iconHeight={80}
                                                     online={online}
-                                                    variant="detail"
-                                                    send={send}
+                                                    showValue
                                                 />
-                                            </FallbackBoundary>
-                                        ) : (
-                                            <EndpointIcon
-                                                svc={liveSvc}
-                                                iconHeight={80}
-                                                online={online}
-                                                showValue
-                                            />
+                                            )}
+                                        </ServiceArtwork>
+
+                                        <ReadingTags items={placements(liveSvc, { pictureSlot: hasPictureSlot(liveSvc) }).chips} />
+
+                                        {lastChanged && (
+                                            <span className="font-md dim">
+                                                {lastChanged}
+                                            </span>
                                         )}
-                                    </ServiceArtwork>
 
-                                    <ReadingTags items={placements(liveSvc, { pictureSlot: hasPictureSlot(liveSvc) }).chips} />
-
-                                    {lastChanged && (
-                                        <span className="font-md dim">
-                                            {lastChanged}
-                                        </span>
-                                    )}
-
-                                    {/* Commanded-state control (lock/unlock), directly
-                                        under the artwork it acts on. Services with an
-                                        on/off toggle are excluded by the pick itself —
-                                        the power button in the action row is theirs. */}
-                                    {/* A two-state one (a lock) is the action row's toggle instead. */}
-                                    {!isGroup && stateAttr && serviceToggle(svc)?.kind !== 'state'
-                                        && canRun(user, COMMANDS.CLUSTER_TOGGLE) && (
-                                        <StateCommandControl
-                                            stateAttr={stateAttr}
-                                            online={online}
-                                            send={send}
-                                        />
-                                    )}
-
-                                    {/* Access Codes — directly under the buttons
-                                        it belongs with. A code is another way to
-                                        work the same lock, so it reads as part of
-                                        that control rather than as a card sitting
-                                        below the containers.
-
-                                        ★ EARNED BY CAPABILITY, NOT BY TYPE. There
-                                        is no lock control in the registry and this
-                                        needs none: the section asks the service
-                                        for its code limits and renders nothing
-                                        when the answer is none, exactly the way
-                                        the state buttons above it come from
-                                        derived state_commands rather than from
-                                        anything knowing what a lock is. Keying it
-                                        to Matter.10 instead would serve one type
-                                        id on one protocol and cost the service its
-                                        image picker (canPickServiceImage).
-
-                                        mt-md (the section's own, so a service with
-                                        no codes leaves no gap) rather than the
-                                        column's own gap:
-                                        .serviceColumn stacks at space-xs, which is
-                                        right for a caption under a timestamp and
-                                        far too tight between the buttons and a
-                                        card. The mode picker and the sliders below
-                                        take the same space-md for the same reason. */}
-                                    {!isGroup && canRun(user, COMMANDS.CREDENTIAL_LIST) && (
-                                        <AccessCodesSection
-                                            cluster_cid={primaryAttr?.cluster_cid ?? null}
-                                            send={send}
-                                        />
-                                    )}
-
-                                    {/* The modes this service can be put into —
-                                        off / heat / cool on a thermostat. Above
-                                        the sliders on purpose: a setpoint is
-                                        meaningless until the thing is running,
-                                        so the mode is the first decision.
-                                        Written, not commanded, which is the only
-                                        thing separating it from the state
-                                        buttons above. */}
-                                    {!isGroup && modeAttr && canRun(user, COMMANDS.CLUSTER_SET_STATE) && (
-                                        <div style={{ marginTop: 'var(--space-md)' }}>
-                                            <ModePicker
-                                                modeAttr={modeAttr}
+                                        {/* Commanded-state control (lock/unlock), directly
+                                            under the artwork it acts on. Services with an
+                                            on/off toggle are excluded by the pick itself —
+                                            the power button in the action row is theirs. */}
+                                        {/* A two-state one (a lock) is the action row's toggle instead. */}
+                                        {!isGroup && stateAttr && serviceToggle(svc)?.kind !== 'state'
+                                            && canRun(user, COMMANDS.CLUSTER_TOGGLE) && (
+                                            <StateCommandControl
+                                                stateAttr={stateAttr}
                                                 online={online}
                                                 send={send}
                                             />
-                                        </div>
-                                    )}
+                                        )}
 
+                                        {/* Access Codes — directly under the buttons
+                                            it belongs with. A code is another way to
+                                            work the same lock, so it reads as part of
+                                            that control rather than as a card sitting
+                                            below the containers.
 
-                                    {/* Brightness, then color — the stack of
-                                        things this lamp can be TOLD, in the order
-                                        a person reaches for them. Both sliders take
-                                        their geometry from STACKED_SLIDER so they
-                                        line up under the artwork.
+                                            ★ EARNED BY CAPABILITY, NOT BY TYPE. There
+                                            is no lock control in the registry and this
+                                            needs none: the section asks the service
+                                            for its code limits and renders nothing
+                                            when the answer is none, exactly the way
+                                            the state buttons above it come from
+                                            derived state_commands rather than from
+                                            anything knowing what a lock is. Keying it
+                                            to Matter.10 instead would serve one type
+                                            id on one protocol and cost the service its
+                                            image picker (canPickServiceImage).
 
-                                        Its own container, and the margin is the
-                                        point: .serviceColumn's gap is space-xs,
-                                        which is right for a caption under a
-                                        timestamp and far too tight between a
-                                        reading and a control that acts on it.
-                                        Separating them here rather than widening
-                                        that gap leaves the badges and the
-                                        timestamp sitting as closely as they
-                                        should. */}
-                                    {(levelAttr || (!isGroup && color && canRun(user, COMMANDS.CLUSTER_TOGGLE))) && (
-                                        <div className="col items-center gap-md"
-                                             style={{ marginTop: 'var(--space-md)' }}>
-                                            {levelAttr && (
-                                                <LevelSlider
-                                                    levelAttr={levelAttr}
-                                                    online={online && (onOffAttr ? onOffAttr.is_active === true : true)}
+                                            mt-md (the section's own, so a service with
+                                            no codes leaves no gap) rather than the
+                                            column's own gap:
+                                            .serviceColumn stacks at space-xs, which is
+                                            right for a caption under a timestamp and
+                                            far too tight between the buttons and a
+                                            card. The mode picker and the sliders below
+                                            take the same space-md for the same reason. */}
+                                        {!isGroup && canRun(user, COMMANDS.CREDENTIAL_LIST) && (
+                                            <AccessCodesSection
+                                                cluster_cid={primaryAttr?.cluster_cid ?? null}
+                                                send={send}
+                                            />
+                                        )}
+
+                                        {/* The modes this service can be put into —
+                                            off / heat / cool on a thermostat. Above
+                                            the sliders on purpose: a setpoint is
+                                            meaningless until the thing is running,
+                                            so the mode is the first decision.
+                                            Written, not commanded, which is the only
+                                            thing separating it from the state
+                                            buttons above. */}
+                                        {!isGroup && modeAttr && canRun(user, COMMANDS.CLUSTER_SET_STATE) && (
+                                            <div style={{ marginTop: 'var(--space-md)' }}>
+                                                <ModePicker
+                                                    modeAttr={modeAttr}
+                                                    online={online}
                                                     send={send}
                                                 />
-                                            )}
-
-                                            {/* Which of color's two parts appear is
-                                                the lamp's own answer
-                                                (ColorCapabilities), not its type's.
-                                                Gated on the same permission as every
-                                                other cluster command. */}
-                                            {!isGroup && color && canRun(user, COMMANDS.CLUSTER_TOGGLE) && (
-                                                <ColorControl
-                                                    color={color}
-                                                    online={online && (onOffAttr ? onOffAttr.is_active === true : true)}
-                                                    send={send}
-                                                />
-                                            )}
-                                        </div>
-                                    )}
-
-                                </div>
-                            );
-                        })}
-                    </div>
-                )}
+                                            </div>
+                                        )}
 
 
-                {/* Action row: Favorite · Offline status (centered) · Timer · Power.
-                    THE page's only star, keyed to the service the page is scoped
-                    to. It had a twin in the page header holding the whole-device
-                    favorite; that granularity is retired (migration 2081) and the
-                    header star with it, so this one no longer excludes anything.
+                                        {/* Brightness, then color — the stack of
+                                            things this lamp can be TOLD, in the order
+                                            a person reaches for them. Both sliders take
+                                            their geometry from STACKED_SLIDER so they
+                                            line up under the artwork.
 
-                    ★ margin-auto, not space-between. The row is flex-end so the
-                    timer/power group stays right; pushing the star left with
-                    `auto` keeps that true whether or not the star renders, where
-                    space-between would drag the group across the row the moment
-                    the star was absent. */}
-                {/* No padding-bottom: the bars stack below opens with its own
-                    p-md, and the two stacked put a space-sm and a space-md
-                    between this row and the service strip. One gap is the
-                    stack's; this row only owns the one above it. */}
-                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: 'var(--space-sm) var(--space-md) 0', flexShrink: 0 }}>
-                    {!isGroup && targetService && onToggleFavorite && (
-                        <span style={{ marginRight: 'auto' }}>
-                            <FavoriteButton
-                                cid={targetService.endpoint_cid}
-                                favorites={favorites}
-                                onToggle={cid => onToggleFavorite(cid)}
-                            />
-                        </span>
-                    )}
-                    {!online && (
-                        <div style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>
-                            <OfflineLabel since={device?.offline_since} />
+                                            Its own container, and the margin is the
+                                            point: .serviceColumn's gap is space-xs,
+                                            which is right for a caption under a
+                                            timestamp and far too tight between a
+                                            reading and a control that acts on it.
+                                            Separating them here rather than widening
+                                            that gap leaves the badges and the
+                                            timestamp sitting as closely as they
+                                            should. */}
+                                        {(levelAttr || (!isGroup && color && canRun(user, COMMANDS.CLUSTER_TOGGLE))) && (
+                                            <div className="col items-center gap-md"
+                                                 style={{ marginTop: 'var(--space-md)' }}>
+                                                {levelAttr && (
+                                                    <LevelSlider
+                                                        levelAttr={levelAttr}
+                                                        online={online && (onOffAttr ? onOffAttr.is_active === true : true)}
+                                                        send={send}
+                                                    />
+                                                )}
+
+                                                {/* Which of color's two parts appear is
+                                                    the lamp's own answer
+                                                    (ColorCapabilities), not its type's.
+                                                    Gated on the same permission as every
+                                                    other cluster command. */}
+                                                {!isGroup && color && canRun(user, COMMANDS.CLUSTER_TOGGLE) && (
+                                                    <ColorControl
+                                                        color={color}
+                                                        online={online && (onOffAttr ? onOffAttr.is_active === true : true)}
+                                                        send={send}
+                                                    />
+                                                )}
+                                            </div>
+                                        )}
+
+                                    </div>
+                                );
+                            })}
                         </div>
                     )}
-                    <div className="row gap-md">
-                        {/* Timer — opens the timer sheet; accent + countdown when one is set.
-                            A timer fires a command at the device, so offline it can't
-                            do its job and the button is disabled. An already-running
-                            timer stays cancellable from the Active Timers card below. */}
-                        {!isGroup && targetClusterCid && canRun(user, COMMANDS.TIMER_SET) && (
-                            <button
-                                className="btn btn-icon"
-                                disabled={!online}
-                                title={t('detail.timer')}
-                                onClick={() => { setTimerError(null); setTimerPanelOpen(true); }}
-                            >
-                                {/* The accent is a TONE, not a color on the button: .icon
-                                    resolves its own color from --icon-color, so a parent
-                                    `color` never reaches the glyph — which is why a running
-                                    timer used to look exactly like an idle one. */}
-                                <TimerIcon tone={adhocTimer ? 'accent' : undefined} />
-                            </button>
-                        )}
-                        {/* The service's one toggle — on/off, lock/unlock, an
-                            opener's press — held to fire (ToggleButton). */}
-                        {!isGroup && toggleSvc && (
-                            <ToggleButton svc={toggleSvc} send={send} online={online} />
-                        )}
-                    </div>
-                </div>
 
-                {/* Timer sheet — set an adhoc on/off timer, or view/cancel the
-                    active one. Opened from the timer icon in the action row. */}
-                {!isGroup && targetClusterCid && (
-                    <BottomSheet
-                        open={timerPanelOpen}
-                        title={t('detail.timer')}
-                        onClose={resetTimerPanel}
-                    >
-                        {adhocTimer ? (
-                            <div className="drawer-item drawer-item--spread">
-                                <div>
-                                    <div className="font-md">
-                                        {t('detail.timer_turns_at', {
-                                            action: adhocTimer.action,
-                                            time: new Date(adhocTimer.fire_at).toLocaleTimeString(undefined, {
-                                                hour:    'numeric',
-                                                minute:  '2-digit',
-                                                hour12:  settings?.time_format !== '24h',
-                                                ...(settings?.timezone ? { timeZone: settings.timezone } : {}),
-                                            }),
-                                        })}
-                                    </div>
-                                    <div className="font-md row dim">
-                                        <span>{t('detail.countdown')}: {formatCountdown(adhocTimer.fire_at, t)}</span>
-                                        <button
-                                            className="btn btn-secondary font-sm py-xs px-sm"
-                                            onClick={() => handleCancelTimer(adhocTimer.timer_cid)}
-                                        >
-                                            {t('common.cancel')}
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="col gap-md pt-sm px-lg pb-md">
 
-                                <div className="font-md row wrap gap-sm">
-                                    {t('detail.timer_turn')}
-                                    <button
-                                        type="button"
-                                        onClick={() => setTimerActionSheetOpen(true)}
-                                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'var(--accent)', fontWeight: 'var(--font-weight-bold)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' }}
-                                    >
-                                        {timerAction === 'on' ? t('detail.timer_on') : t('detail.timer_off')}
-                                        <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>
-                                    </button>
-                                    {t('detail.timer_in')}
-                                </div>
+                    {/* Action row: Favorite · Offline status (centered) · Timer · Power.
+                        THE page's only star, keyed to the service the page is scoped
+                        to. It had a twin in the page header holding the whole-device
+                        favorite; that granularity is retired (migration 2081) and the
+                        header star with it, so this one no longer excludes anything.
 
-                                <BottomSheet
-                                    open={timerActionSheetOpen}
-                                    title={t('detail.timer_action')}
-                                    options={[
-                                        { value: 'on',  label: t('detail.timer_turn_on') },
-                                        { value: 'off', label: t('detail.timer_turn_off') },
-                                    ]}
-                                    value={timerAction}
-                                    onSelect={v => setTimerActionOverride(v)}
-                                    onClose={() => setTimerActionSheetOpen(false)}
+                        ★ margin-auto, not space-between. The row is flex-end so the
+                        timer/power group stays right; pushing the star left with
+                        `auto` keeps that true whether or not the star renders, where
+                        space-between would drag the group across the row the moment
+                        the star was absent. */}
+                    {/* No padding-bottom: the bars stack below opens with its own
+                        p-md, and the two stacked put a space-sm and a space-md
+                        between this row and the service strip. One gap is the
+                        stack's; this row only owns the one above it. */}
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: 'var(--space-sm) var(--space-md) 0', flexShrink: 0 }}>
+                        {!isGroup && targetService && onToggleFavorite && (
+                            <span style={{ marginRight: 'auto' }}>
+                                <FavoriteButton
+                                    cid={targetService.endpoint_cid}
+                                    favorites={favorites}
+                                    onToggle={cid => onToggleFavorite(cid)}
                                 />
-
-                                <div className="field">
-                                    <DurationPicker
-                                        value={timerCustomSecs}
-                                        onChange={secs => { setTimerCustomSecs(secs); setTimerCustomTime(''); }}
-                                    />
-                                </div>
-
-                                <div className="field">
-                                    <label className="font-sm dim">{t('detail.or_specific_time')}</label>
-                                    <div className="row">
-                                        <input
-                                            className="input flex-1"
-                                            type="time"
-                                            value={timerCustomTime}
-                                            onChange={e => { setTimerCustomTime(e.target.value); setTimerCustomSecs(0); }}
-                                        />
-                                        <button className="btn btn-primary" onClick={handleSetTimer} disabled={timerSaving}>
-                                            {timerSaving ? '…' : t('detail.set_timer')}
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {timerError && <p className="status-error" style={{ margin: 0 }}>{timerError}</p>}
+                            </span>
+                        )}
+                        {!online && (
+                            <div style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>
+                                <OfflineLabel since={device?.offline_since} />
                             </div>
                         )}
-                    </BottomSheet>
-                )}
+                        <div className="row gap-md">
+                            {/* Timer — opens the timer sheet; accent + countdown when one is set.
+                                A timer fires a command at the device, so offline it can't
+                                do its job and the button is disabled. An already-running
+                                timer stays cancellable from the Active Timers card below. */}
+                            {!isGroup && targetClusterCid && canRun(user, COMMANDS.TIMER_SET) && (
+                                <button
+                                    className="btn btn-icon"
+                                    disabled={!online}
+                                    title={t('detail.timer')}
+                                    onClick={() => { setTimerError(null); setTimerPanelOpen(true); }}
+                                >
+                                    {/* The accent is a TONE, not a color on the button: .icon
+                                        resolves its own color from --icon-color, so a parent
+                                        `color` never reaches the glyph — which is why a running
+                                        timer used to look exactly like an idle one. */}
+                                    <TimerIcon tone={adhocTimer ? 'accent' : undefined} />
+                                </button>
+                            )}
+                            {/* The service's one toggle — on/off, lock/unlock, an
+                                opener's press — held to fire (ToggleButton). */}
+                            {!isGroup && toggleSvc && (
+                                <ToggleButton svc={toggleSvc} send={send} online={online} />
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Timer sheet — set an adhoc on/off timer, or view/cancel the
+                        active one. Opened from the timer icon in the action row. */}
+                    {!isGroup && targetClusterCid && (
+                        <BottomSheet
+                            open={timerPanelOpen}
+                            title={t('detail.timer')}
+                            onClose={resetTimerPanel}
+                        >
+                            {adhocTimer ? (
+                                <div className="drawer-item drawer-item--spread">
+                                    <div>
+                                        <div className="font-md">
+                                            {t('detail.timer_turns_at', {
+                                                action: adhocTimer.action,
+                                                time: new Date(adhocTimer.fire_at).toLocaleTimeString(undefined, {
+                                                    hour:    'numeric',
+                                                    minute:  '2-digit',
+                                                    hour12:  settings?.time_format !== '24h',
+                                                    ...(settings?.timezone ? { timeZone: settings.timezone } : {}),
+                                                }),
+                                            })}
+                                        </div>
+                                        <div className="font-md row dim">
+                                            <span>{t('detail.countdown')}: {formatCountdown(adhocTimer.fire_at, t)}</span>
+                                            <button
+                                                className="btn btn-secondary font-sm py-xs px-sm"
+                                                onClick={() => handleCancelTimer(adhocTimer.timer_cid)}
+                                            >
+                                                {t('common.cancel')}
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="col gap-md pt-sm px-lg pb-md">
+
+                                    <div className="font-md row wrap gap-sm">
+                                        {t('detail.timer_turn')}
+                                        <button
+                                            type="button"
+                                            onClick={() => setTimerActionSheetOpen(true)}
+                                            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'var(--accent)', fontWeight: 'var(--font-weight-bold)', display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' }}
+                                        >
+                                            {timerAction === 'on' ? t('detail.timer_on') : t('detail.timer_off')}
+                                            <span style={{ color: 'var(--text-muted)', fontSize: '1.2em', lineHeight: 1 }}>▾</span>
+                                        </button>
+                                        {t('detail.timer_in')}
+                                    </div>
+
+                                    <BottomSheet
+                                        open={timerActionSheetOpen}
+                                        title={t('detail.timer_action')}
+                                        options={[
+                                            { value: 'on',  label: t('detail.timer_turn_on') },
+                                            { value: 'off', label: t('detail.timer_turn_off') },
+                                        ]}
+                                        value={timerAction}
+                                        onSelect={v => setTimerActionOverride(v)}
+                                        onClose={() => setTimerActionSheetOpen(false)}
+                                    />
+
+                                    <div className="field">
+                                        <DurationPicker
+                                            value={timerCustomSecs}
+                                            onChange={secs => { setTimerCustomSecs(secs); setTimerCustomTime(''); }}
+                                        />
+                                    </div>
+
+                                    <div className="field">
+                                        <label className="font-sm dim">{t('detail.or_specific_time')}</label>
+                                        <div className="row">
+                                            <input
+                                                className="input flex-1"
+                                                type="time"
+                                                value={timerCustomTime}
+                                                onChange={e => { setTimerCustomTime(e.target.value); setTimerCustomSecs(0); }}
+                                            />
+                                            <button className="btn btn-primary" onClick={handleSetTimer} disabled={timerSaving}>
+                                                {timerSaving ? '…' : t('detail.set_timer')}
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {timerError && <p className="status-error" style={{ margin: 0 }}>{timerError}</p>}
+                                </div>
+                            )}
+                        </BottomSheet>
+                    )}
+
+                </>)}
 
                 {/* Bars stack — Watches, Events */}
                 <div className="col gap-md p-md">
 
-                {/* Active Timers — same card as the home page, filtered to this
-                    device: adhoc/override timers, hold-watch countdowns, and
-                    manual holds. Navigation is disabled (devices=[]) since we're
-                    already on this device. */}
-                {(deviceTimers.length > 0 || deviceReminders.length > 0 || deviceManualHolds.length > 0) && (
-                    <ActiveTimerCard
-                        timers={deviceTimers}
-                        reminders={deviceReminders}
-                        manualHolds={deviceManualHolds}
-                        devices={[]}
-                        groups={groups}
-                        onCancel={handleCancelTimer}
-                        onCancelReminder={handleReminderCancel}
-                        onReleaseHold={handleReleaseHold}
-                        onNavigate={() => {}}
-                    />
-                )}
+                {/* The rest of the service's sections — none for a kit member
+                    (the pointer above stands in for them). */}
+                {!inKit && (<>
 
-                {/* The service's name, in the one control that draws an
-                    auto-namable field. Reused, not redrawn: the Auto toggle, the
-                    read-only-while-auto rule and the "the server owns this"
-                    placeholder are one behaviour, and the watch and routine
-                    editors already use this exact control for their own names.
-
-                    A sheet is what hosts it because the strip is a horizontal
-                    scroller — a text field inside one is a bad place to type —
-                    and because closing the sheet UNMOUNTS its children, which is
-                    what keeps useAutoName's "the user took this field back"
-                    claim from surviving a cancelled edit. */}
-                <BottomSheet
-                    open={serviceNameSheetOpen}
-                    title={targetService ? serviceLabel(targetService) : t('detail.rename_service')}
-                    // The sheet's own header button reads "Close", so dismissing
-                    // discards — a name field that saved on backdrop-tap would
-                    // commit an edit the user was backing out of. Done commits.
-                    onClose={() => setServiceNameSheetOpen(false)}
-                >
-                    <div className="col gap-md pt-sm px-lg pb-md">
-                        <AutoField
-                            label={t('common.name')}
-                            value={serviceNameInput}
-                            onChange={setServiceNameInput}
-                            placeholder={t('common.name_placeholder')}
-                            autoPlaceholder={t('common.name_auto_placeholder')}
+                    {/* Active Timers — same card as the home page, filtered to this
+                        device: adhoc/override timers, hold-watch countdowns, and
+                        manual holds. Navigation is disabled (devices=[]) since we're
+                        already on this device. */}
+                    {(deviceTimers.length > 0 || deviceReminders.length > 0 || deviceManualHolds.length > 0) && (
+                        <ActiveTimerCard
+                            timers={deviceTimers}
+                            reminders={deviceReminders}
+                            manualHolds={deviceManualHolds}
+                            devices={[]}
+                            groups={groups}
+                            onCancel={handleCancelTimer}
+                            onCancelReminder={handleReminderCancel}
+                            onReleaseHold={handleReleaseHold}
+                            onNavigate={() => {}}
                         />
-                        <button className="btn btn-primary" onClick={confirmServiceName}>
-                            {t('common.done')}
-                        </button>
-                    </div>
-                </BottomSheet>
+                    )}
 
-                {/* Service Settings — what we verify after commanding this service,
-                    what it looks like, and its readings. Verification and the
-                    image are DEVICE_UPDATE's; the Readings row shows to everyone
-                    (the sheet is read-only without device.manage), so a viewer
-                    can still see which Range grades a reading. The offline tier
-                    is the NODE's, so it lives under the header gear; User Override
-                    and Safety Interlocks are cards on the service's behaviors
-                    page. Not shown for groups, nor when no row applies. */}
-                {!isGroup && (() => {
-                    const canEdit = canRun(user, COMMANDS.DEVICE_UPDATE);
-                    // State verification is offered per service whose state is
-                    // reached by a COMMAND that lands on a concrete value — a
-                    // toggle (On/Off) or a state command (Lock/Unlock). Those are
-                    // exactly the commands processClusterCommand can verify: it
-                    // registers a waiter only when resolveCommandExpectedValue
-                    // returns an expected_value, which every state_command has by
-                    // construction. Gating on the toggle alone excluded the lock —
-                    // LockState is a DlLockState enum, not a mapped boolean — which
-                    // is the one service the feature was built for.
-                    const verifiableSvcs = canEdit ? serviceRows.filter(r => r.onOffAttr || r.stateAttr).map(r => r.svc) : [];
-                    const showImage   = canEdit && canPickServiceImage;
-                    const hasReadings = !!liveService
-                        && placements(liveService, { pictureSlot: hasPictureSlot(liveService) }).items.length > 0;
-                    // Implies hasReadings: the subject is one of the items.
-                    const showUnderPicture = !!liveService && canRun(user, COMMANDS.READING_SET_PLACEMENT)
-                        && !!pictureSubjectItem(liveService, { pictureSlot: hasPictureSlot(liveService) });
-                    if (verifiableSvcs.length === 0 && !showImage && !hasReadings) return null;
-                    return (
-                        <>
-                        <CollapseCard
-                            title={t('detail.settings')}
-                            titleIcon={<SettingsIcon />}
-                            expanded={deviceSettingsOpen}
-                            onToggle={() => setDeviceSettingsOpen(o => !o)}
-                            help={
-                                <HelpButton title={t('help.settings.title')}>
-                                    <HelpBody lead={t('help.settings.lead')}>
-                                        <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
-                                        <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
-                                        <HelpItem term={t('readings.show_under_image')} desc={t('help.settings.under_image')} />
-                                        <HelpItem term={t('readings.title')}            desc={t('help.settings.readings')} />
-                                    </HelpBody>
-                                </HelpButton>
-                            }
-                        >
-                            {/* State verification — confirm a command actually
-                                changed the device's state, not just that it was
-                                accepted. Opt-in per commandable service (locks,
-                                above all). */}
-                            {verifiableSvcs.map((svc, oi) => (
-                                <div key={`verify-${svc.endpoint_cid}`}>
-                                    {oi > 0 && <div className="drawer-divider" />}
-                                    <label className="drawer-item drawer-item--spread">
-                                        <span className="dim">{verifiableSvcs.length > 1
-                                            ? `${t('detail.state_verification')} · ${serviceLabel(svc)}`
-                                            : t('detail.state_verification')}</span>
-                                        <span className="toggle-switch">
-                                            <input
-                                                type="checkbox"
-                                                checked={svc.state_verification === true}
-                                                onChange={e => setStateVerification(svc, e.target.checked)}
-                                            />
-                                            <span className="toggle-slider" />
+                    {/* The service's name, in the one control that draws an
+                        auto-namable field. Reused, not redrawn: the Auto toggle, the
+                        read-only-while-auto rule and the "the server owns this"
+                        placeholder are one behaviour, and the watch and routine
+                        editors already use this exact control for their own names.
+
+                        A sheet is what hosts it because the strip is a horizontal
+                        scroller — a text field inside one is a bad place to type —
+                        and because closing the sheet UNMOUNTS its children, which is
+                        what keeps useAutoName's "the user took this field back"
+                        claim from surviving a cancelled edit. */}
+                    <BottomSheet
+                        open={serviceNameSheetOpen}
+                        title={targetService ? serviceLabel(targetService) : t('detail.rename_service')}
+                        // The sheet's own header button reads "Close", so dismissing
+                        // discards — a name field that saved on backdrop-tap would
+                        // commit an edit the user was backing out of. Done commits.
+                        onClose={() => setServiceNameSheetOpen(false)}
+                    >
+                        <div className="col gap-md pt-sm px-lg pb-md">
+                            <AutoField
+                                label={t('common.name')}
+                                value={serviceNameInput}
+                                onChange={setServiceNameInput}
+                                placeholder={t('common.name_placeholder')}
+                                autoPlaceholder={t('common.name_auto_placeholder')}
+                            />
+                            <button className="btn btn-primary" onClick={confirmServiceName}>
+                                {t('common.done')}
+                            </button>
+                        </div>
+                    </BottomSheet>
+
+                    {/* Service Settings — what we verify after commanding this service,
+                        what it looks like, and its readings. Verification and the
+                        image are DEVICE_UPDATE's; the Readings row shows to everyone
+                        (the sheet is read-only without device.manage), so a viewer
+                        can still see which Range grades a reading. The offline tier
+                        is the NODE's, so it lives under the header gear; User Override
+                        and Safety Interlocks are cards on the service's behaviors
+                        page. Not shown for groups, nor when no row applies. */}
+                    {!isGroup && (() => {
+                        const canEdit = canRun(user, COMMANDS.DEVICE_UPDATE);
+                        // Which services may verify a command: canVerifyState.
+                        const verifiableSvcs = canEdit ? serviceRows.map(r => r.svc).filter(canVerifyState) : [];
+                        const showImage   = canEdit && canPickServiceImage;
+                        const hasReadings = !!liveService
+                            && placements(liveService, { pictureSlot: hasPictureSlot(liveService) }).items.length > 0;
+                        // Implies hasReadings: the subject is one of the items.
+                        const showUnderPicture = !!liveService && canRun(user, COMMANDS.READING_SET_PLACEMENT)
+                            && !!pictureSubjectItem(liveService, { pictureSlot: hasPictureSlot(liveService) });
+                        if (verifiableSvcs.length === 0 && !showImage && !hasReadings) return null;
+                        return (
+                            <>
+                            <CollapseCard
+                                title={t('detail.settings')}
+                                titleIcon={<SettingsIcon />}
+                                expanded={deviceSettingsOpen}
+                                onToggle={() => setDeviceSettingsOpen(o => !o)}
+                                help={
+                                    <HelpButton title={t('help.settings.title')}>
+                                        <HelpBody lead={t('help.settings.lead')}>
+                                            <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
+                                            <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
+                                            <HelpItem term={t('readings.show_under_image')} desc={t('help.settings.under_image')} />
+                                            <HelpItem term={t('readings.title')}            desc={t('help.settings.readings')} />
+                                        </HelpBody>
+                                    </HelpButton>
+                                }
+                            >
+                                {/* State verification — opt-in per commandable
+                                    service (locks, above all). One part, shared
+                                    with a kit's settings for its members. */}
+                                <VerificationRows services={verifiableSvcs} onChange={setStateVerification} />
+
+                                {/* ("If this goes offline" is node-level, so it left
+                                    this card for the header gear's Device Settings.) */}
+
+                                {/* Service image — per-service override of the service's icon.
+                                    Only shown when viewing a single service (scoped by
+                                    ep_filter), and never for a type a custom control
+                                    renders — see canPickServiceImage. */}
+                                {showImage && (
+                                    <>
+                                    {verifiableSvcs.length > 0 && <div className="drawer-divider" />}
+                                    <div
+                                        className="drawer-item drawer-item--spread"
+                                        onClick={() => setImageSheetOpen(true)}
+                                    >
+                                        <span className="dim">{t('detail.service_image')}</span>
+                                        <span className="row">
+                                            <span className="font-md">{targetService.service_image ? targetService.service_image : t('detail.service_image_default')}</span>
+                                            <ForwardIcon />
                                         </span>
-                                    </label>
-                                </div>
-                            ))}
+                                    </div>
+                                    </>
+                                )}
 
-                            {/* ("If this goes offline" is node-level, so it left
-                                this card for the header gear's Device Settings.) */}
+                                {/* Under the picture — what the picture depicts, shown
+                                    there or nowhere. Beside the Image row: both are
+                                    about the picture. */}
+                                {showUnderPicture && (
+                                    <>
+                                    {(verifiableSvcs.length > 0 || showImage) && <div className="drawer-divider" />}
+                                    <UnderPictureRow svc={liveService} pictureSlot={hasPictureSlot(liveService)}
+                                                     send={send} showToast={showToast} />
+                                    </>
+                                )}
 
-                            {/* Service image — per-service override of the service's icon.
-                                Only shown when viewing a single service (scoped by
-                                ep_filter), and never for a type a custom control
-                                renders — see canPickServiceImage. */}
-                            {showImage && (
-                                <>
-                                {verifiableSvcs.length > 0 && <div className="drawer-divider" />}
-                                <div
-                                    className="drawer-item drawer-item--spread"
-                                    onClick={() => setImageSheetOpen(true)}
-                                >
-                                    <span className="dim">{t('detail.service_image')}</span>
-                                    <span className="row">
-                                        <span className="font-md">{targetService.service_image ? targetService.service_image : t('detail.service_image_default')}</span>
-                                        <ForwardIcon />
-                                    </span>
-                                </div>
-                                </>
-                            )}
+                                {/* Readings — where each shows, its Range, calculated
+                                    readings: the Readings sheet. */}
+                                {hasReadings && (
+                                    <>
+                                    {(verifiableSvcs.length > 0 || showImage || showUnderPicture) && <div className="drawer-divider" />}
+                                    <ReadingsRow svc={liveService} pictureSlot={hasPictureSlot(liveService)}
+                                                 onOpen={() => setReadingsOpen(true)} />
+                                    </>
+                                )}
 
-                            {/* Under the picture — what the picture depicts, shown
-                                there or nowhere. Beside the Image row: both are
-                                about the picture. */}
-                            {showUnderPicture && (
-                                <>
-                                {(verifiableSvcs.length > 0 || showImage) && <div className="drawer-divider" />}
-                                <UnderPictureRow svc={liveService} pictureSlot={hasPictureSlot(liveService)}
-                                                 send={send} showToast={showToast} />
-                                </>
-                            )}
+                                {/* (The brightness time-curve stays on the Behaviors
+                                    page: it DRIVES the service on a clock, which makes
+                                    it one of the things listed there, not a rule about
+                                    them.) */}
+                            </CollapseCard>
 
-                            {/* Readings — where each shows, its Range, calculated
-                                readings: the Readings sheet. */}
-                            {hasReadings && (
-                                <>
-                                {(verifiableSvcs.length > 0 || showImage || showUnderPicture) && <div className="drawer-divider" />}
-                                <ReadingsRow svc={liveService} pictureSlot={hasPictureSlot(liveService)}
-                                             onOpen={() => setReadingsOpen(true)} />
-                                </>
-                            )}
+                            <ServiceImagePicker
+                                open={imageSheetOpen && canPickServiceImage}
+                                currentImage={targetService?.service_image ?? null}
+                                defaultImage={targetService?.service_image_default ?? null}
+                                defaultLabel={t('detail.service_image_default')}
+                                onSelect={setServiceImage}
+                                onClose={() => setImageSheetOpen(false)}
+                            />
+                            </>
+                        );
+                    })()}
 
-                            {/* (The brightness time-curve stays on the Behaviors
-                                page: it DRIVES the service on a clock, which makes
-                                it one of the things listed there, not a rule about
-                                them.) */}
-                        </CollapseCard>
-
-                        <ServiceImagePicker
-                            open={imageSheetOpen && canPickServiceImage}
-                            currentImage={targetService?.service_image ?? null}
-                            defaultImage={targetService?.service_image_default ?? null}
-                            defaultLabel={t('detail.service_image_default')}
-                            onSelect={setServiceImage}
-                            onClose={() => setImageSheetOpen(false)}
+                    {/* Behaviors — below Service Settings, the order a group's and a
+                        kit's page use. Real devices use the per-service launcher: the
+                        device is a container, the service is the atomic subject, so
+                        each service taps through to its own two lenses (decision
+                        #10/#11). Groups keep the original single Watches section —
+                        their sources are group-shaped, not per-endpoint. A memberless
+                        group has no anchor endpoint, so skip it then. */}
+                    {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_INVOKERS) && (
+                        <BehaviorsSection
+                            device={device}
+                            send={send}
+                            active={active}
+                            watches={watches}
+                            routines={routines}
+                            groups={groups}
+                            modes={modes}
+                            ep_filter={serviceScoped ? activeEp : null}
+                            onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
                         />
-                        </>
-                    );
-                })()}
+                    )}
 
-                {/* Behaviors — below Service Settings, the order a group's and a
-                    kit's page use. Real devices use the per-service launcher: the
-                    device is a container, the service is the atomic subject, so
-                    each service taps through to its own two lenses (decision
-                    #10/#11). Groups keep the original single Watches section —
-                    their sources are group-shaped, not per-endpoint. A memberless
-                    group has no anchor endpoint, so skip it then. */}
-                {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_INVOKERS) && (
-                    <BehaviorsSection
-                        device={device}
+                    {/* The Readings sheet: where each reading shows, its Range,
+                        and calculated readings — dew point and the like, computed
+                        from the readings THIS service sends. Not for groups: a
+                        group has no readings of its own. */}
+                    {!isGroup && liveService && (
+                        <ReadingsSheet
+                            open={readingsOpen} onClose={() => setReadingsOpen(false)}
+                            svc={liveService} pictureSlot={hasPictureSlot(liveService)}
+                            ranges={ranges} send={send} showToast={showToast} onOpenRangeEdit={onOpenRangeEdit}
+                            onOpenGroup={onOpenGroup}
+                            calc={device?.is_kit ? null : {
+                                host_cid: liveService.endpoint_cid,
+                                device:   { ...liveDevice, services: [liveService] },
+                                readings: calcReadings,
+                                siblings: liveService.kit_cid ? [] : (liveDevice?.services || [])
+                                    .filter(s => s.endpoint_cid !== liveService.endpoint_cid && !s.kit_cid),
+                                onCombine: combineIntoKit,
+                            }} />
+                    )}
+
+                    {/* Sensor history — telemetry charts for numeric sensor attrs */}
+                    <TelemetrySection attrs={telemetryAttrs} send={send} />
+
+                    {/* Event Log — the page is scoped to one service (ep_filter), so
+                        the list covers that single endpoint and rows carry no
+                        service name. Hides itself entirely when there is nothing to
+                        show. */}
+                    <EventLogSection
                         send={send}
-                        active={active}
-                        watches={watches}
-                        routines={routines}
-                        groups={groups}
-                        modes={modes}
-                        ep_filter={serviceScoped ? activeEp : null}
-                        onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
+                        cids={[
+                            ...(scopedServices || []).map(s => s.endpoint_cid).filter(Boolean),
+                            // A calculated reading's band changes are logged against
+                            // its own cid, which no endpoint prefix reaches.
+                            ...calcReadings.map(c => c.calc_cid),
+                        ]}
+                        resetKey={activeEp ?? device_cid ?? node_cid ?? null}
                     />
-                )}
 
-                {/* The Readings sheet: where each reading shows, its Range,
-                    and calculated readings — dew point and the like, computed
-                    from the readings THIS service sends. Not for groups: a
-                    group has no readings of its own. */}
-                {!isGroup && liveService && (
-                    <ReadingsSheet
-                        open={readingsOpen} onClose={() => setReadingsOpen(false)}
-                        svc={liveService} pictureSlot={hasPictureSlot(liveService)}
-                        ranges={ranges} send={send} showToast={showToast} onOpenRangeEdit={onOpenRangeEdit}
-                        onOpenGroup={onOpenGroup}
-                        calc={device?.is_kit ? null : {
-                            host_cid: liveService.endpoint_cid,
-                            device:   { ...liveDevice, services: [liveService] },
-                            readings: calcReadings,
-                            siblings: liveService.kit_cid ? [] : (liveDevice?.services || [])
-                                .filter(s => s.endpoint_cid !== liveService.endpoint_cid && !s.kit_cid),
-                            onCombine: combineIntoKit,
-                        }} />
-                )}
-
-                {/* Sensor history — telemetry charts for numeric sensor attrs */}
-                <TelemetrySection attrs={telemetryAttrs} send={send} />
-
-                {/* Event Log — the page is scoped to one service (ep_filter), so
-                    the list covers that single endpoint and rows carry no
-                    service name. Hides itself entirely when there is nothing to
-                    show. */}
-                <EventLogSection
-                    send={send}
-                    cids={[
-                        ...(scopedServices || []).map(s => s.endpoint_cid).filter(Boolean),
-                        // A calculated reading's band changes are logged against
-                        // its own cid, which no endpoint prefix reaches.
-                        ...calcReadings.map(c => c.calc_cid),
-                    ]}
-                    resetKey={activeEp ?? device_cid ?? node_cid ?? null}
-                />
-
-                {/* Groups — join/leave this service to/from cluster groups. Only
-                    for real-device services (groups are typed on a node's cluster);
-                    needs a scoped endpoint to know which service is the subject. */}
-                {!isGroup && targetService?.endpoint_cid && canRun(user, COMMANDS.GROUP_ADD_MEMBER) && (
-                    <GroupMembershipPicker
-                        endpoint_cid={targetService.endpoint_cid}
-                        primaryClusterCid={targetPrimaryAttr?.cluster_cid ?? null}
-                        groups={groups}
-                        send={send}
-                        onGroupsChange={onGroupsChange}
-                        onOpenGroup={onOpenGroup}
-                    />
-                )}
+                    {/* Groups — join/leave this service to/from cluster groups. Only
+                        for real-device services (groups are typed on a node's cluster);
+                        needs a scoped endpoint to know which service is the subject. */}
+                    {!isGroup && targetService?.endpoint_cid && canRun(user, COMMANDS.GROUP_ADD_MEMBER) && (
+                        <GroupMembershipPicker
+                            endpoint_cid={targetService.endpoint_cid}
+                            primaryClusterCid={targetPrimaryAttr?.cluster_cid ?? null}
+                            groups={groups}
+                            send={send}
+                            onGroupsChange={onGroupsChange}
+                            onOpenGroup={onOpenGroup}
+                        />
+                    )}
+                </>)}
                 {/* (Sibling services now live in the horizontal tab strip under the
                     hero — an in-page scope swap, no longer a push-navigation card.) */}
 

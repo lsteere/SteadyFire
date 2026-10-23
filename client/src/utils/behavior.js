@@ -92,8 +92,9 @@ function sourceWatchesEndpoint(s, epCids) {
 /**
  * The cids a service's watches can read — what its Behaviors lenses are
  * asked about: the service itself and its calculated attributes; for a KIT,
- * each member and the kit's calculated attributes (a kit is a service
- * everywhere a service is, design/Ranges_Design.md §5.5).
+ * the kit itself (its Open / Close steps aim at it), each member and the
+ * kit's calculated attributes (a kit is a service everywhere a service is,
+ * design/Ranges_Design.md §5.5).
  *
  * @param {object}   svc     - service POJO
  * @param {object[]} devices - device list, to find a kit's members
@@ -103,7 +104,8 @@ export function serviceReadCids(svc, devices) {
     if (!svc?.endpoint_cid) return [];
     const kit = (devices || []).find(d => d.is_kit && d.device_cid === svc.endpoint_cid);
     return [
-        ...(kit ? (kit.members || []).map(m => m.endpoint_cid) : [svc.endpoint_cid]),
+        svc.endpoint_cid,
+        ...(kit ? (kit.members || []).map(m => m.endpoint_cid) : []),
         ...(svc.calc_readings || []).map(c => c.calc_cid),
     ];
 }
@@ -276,13 +278,15 @@ export function pruneRunsToActing(runs, acts) {
 }
 
 // True if ONE routine has an action that acts on a cluster of `epCids` —
-// directly, or via a group whose members include such a cluster. The '@watch'
+// directly, or via a group whose members include such a cluster — or on one
+// of `epCids` itself (a kit's Open / Close is aimed at the kit), the same
+// rule sourceWatchesEndpoint keeps. The '@watch'
 // sentinel resolves to whatever fired (the source), not a fixed service, so it
 // is skipped here — it controls this service only under a watch this service
 // fires, which watchRunsFiredBy + routineActsOnFirer answer.
 //   groups — group list ({cluster_group_cid, members:[cluster_cid]})
 export function routineControlsEndpoint(routine, epCids, groups) {
-    const onEp = (cid) => !!cid && cid !== '@watch' && epCids.some(ep => cid.startsWith(ep + '.'));
+    const onEp = (cid) => !!cid && cid !== '@watch' && epCids.some(ep => cid === ep || cid.startsWith(ep + '.'));
     const groupHitsEp = (cid) => {
         const g = (groups || []).find(g => g.cluster_group_cid === cid);
         return !!g && (g.members || []).some(m => epCids.some(ep => m.startsWith(ep + '.')));

@@ -13,6 +13,8 @@
 
 import { memberProblem, roleOf } from '../../../shared/KitTypes.js';
 import { isContainer } from './helpers.js';
+import { serviceLabel } from './labels.js';
+import { stripAutoName } from '../../../shared/Utils.js';
 
 /** A role and its count, in words. */
 export function kitRoleLabel(R_, t) {
@@ -49,6 +51,27 @@ export function resolveKitMember(devices, endpoint_cid) {
         if (svc) return { svc, dev: d };
     }
     return null;
+}
+
+/**
+ * A member's name INSIDE its kit — its own name, not the label resolver's
+ * "Garage Door → Door Sensor", which names a member through its kit and on
+ * the kit's own page says nothing.
+ */
+export function kitMemberLabel(svc) {
+    return stripAutoName(serviceLabel(svc));
+}
+
+/**
+ * A kit's members as { svc, dev }, live, in kit order — unresolvable ones
+ * dropped. ★ THE ONE LIST every per-member section on a kit's pages walks
+ * (design/Kit_Types_Design.md §11): a member has no service page of its own,
+ * so whatever it needs shown is drawn from here.
+ */
+export function kitMembers(kit, devices) {
+    return (kit?.members || [])
+        .map(m => resolveKitMember(devices, m.endpoint_cid))
+        .filter(Boolean);
 }
 
 /** Each member's headline cluster — what the type's roles are filled by. */

@@ -26,6 +26,13 @@
 //                      them from being a whole kit. The settings card and the
 //                      New Kit sheet (newContainerSheet.jsx) both draw these.
 //   KitMemberSheet   — pick services to fill a role.
+//   KitMemberGroups  — the groups its members are in, read-only.
+//
+// ★★ A MEMBER HAS NO SERVICE PAGE OF ITS OWN (design/Kit_Types_Design.md
+// §11): what only a member's page used to offer is drawn here, per member,
+// from kitMembers — access codes under the picture (KitSummary), state
+// verification in KitSettingsCard, its groups (KitMemberGroups); override and
+// interlocks on the kit's Behaviors page.
 //
 // Everything here saves AS YOU GO (design/Save_Rules_Design.md): a member
 // added or slid away is written at once by the page. The New Kit sheet holds
@@ -36,12 +43,11 @@ import { useState } from 'react';
 import { formatPascalCase, COMMANDS, canRun } from '../../../shared/Shared.js';
 import { kitProblem, memberProblem, roleOf } from '../../../shared/KitTypes.js';
 import { useT } from '../context/I18nContext.jsx';
-import { pickPrimaryAttr } from '../utils/attributes.js';
-import { kitRoleLabel, kitProblemText, resolveKitMember, kitClusters, kitCandidates } from '../utils/kitTypes.js';
+import { pickPrimaryAttr, canVerifyState } from '../utils/attributes.js';
+import { kitRoleLabel, kitProblemText, resolveKitMember, kitClusters, kitCandidates, kitMembers, kitMemberLabel } from '../utils/kitTypes.js';
 import { useLabel } from '../context/LabelContext.jsx';
 import { placements, pictureSubjectItem } from '../utils/placements.js';
-import { locationPathFull, serviceLabel } from '../utils/labels.js';
-import { stripAutoName } from '../../../shared/Utils.js';
+import { locationPathFull } from '../utils/labels.js';
 import { ForwardIcon, AddIcon, serviceImageKey } from '../utils/Icons.jsx';
 import SwipeRow from './swipeRow.jsx';
 import { ServiceArtwork, EndpointIcon, ReadingTags, ServiceOptionIcon } from './deviceComponents.jsx';
@@ -56,12 +62,14 @@ import BottomSheet from './bottomSheet.jsx';
 import CollapseCard from './collapseCard.jsx';
 import { ReadingsRow, UnderPictureRow } from './readingsSheet.jsx';
 import ToggleButton from './toggleButton.jsx';
+import VerificationRows from './verificationRows.jsx';
+import AccessCodesSection from './accessCodesSection.jsx';
 
 
 /** The kit as one service: picture, chips and last change, as a page hero. */
-export function KitSummary({ kit, send }) {
+export function KitSummary({ kit, devices, send }) {
     const { t }        = useT();
-    const { settings } = useUser();
+    const { settings, user } = useUser();
     const svc = kit?.services?.[0];
     if (!svc) return null;
     const online        = kit.status === 1;
@@ -94,6 +102,14 @@ export function KitSummary({ kit, send }) {
         <div className="row px-md pt-sm">
             <ToggleButton svc={svc} send={send} online={online} className="btn btn-icon ml-auto" />
         </div>
+        {/* A member's access codes (a lock), where a device page has them —
+            under the picture. Each section hides itself on a service that
+            cannot hold codes. */}
+        {canRun(user, COMMANDS.CREDENTIAL_LIST) && kitMembers(kit, devices).map(({ svc: m }) => (
+            <AccessCodesSection key={m.endpoint_cid}
+                cluster_cid={pickPrimaryAttr(m.primary_attrs)?.cluster_cid ?? null}
+                send={send} />
+        ))}
         </>
     );
 }
@@ -127,12 +143,32 @@ export function KitSettingsCard({ kit, devices, types = [], locations = [],
     const { user } = useUser();
     const svc      = kit.services?.[0] ?? null;
     const Type_    = types.find(T_ => T_.endpoint_type_id === svc?.endpoint_type_id) ?? null;
+    // A member's State verification, which no other page offers it now.
+    const verifiable = canRun(user, COMMANDS.DEVICE_UPDATE)
+        ? kitMembers(kit, devices).filter(M_ => canVerifyState(M_.svc)) : [];
+    async function setVerification(member, on) {
+        const M_ = verifiable.find(V_ => V_.svc.endpoint_cid === member.endpoint_cid);
+        try {
+            await send(COMMANDS.DEVICE_UPDATE, {
+                device_cid: M_.dev.device_cid, endpoint_cid: member.endpoint_cid, state_verification: on,
+            });
+        } catch (e) {
+            showToast?.(e?.message || t('common.save_failed'));
+        }
+    }
 
     return (
         <CollapseCard title={t('kit.settings_title')} defaultExpanded={true} persistKey="kit-settings">
             <KitRoleRows Type_={Type_} memberCids={(kit.members || []).map(m => m.endpoint_cid)}
                          devices={devices} locations={locations}
                          onAddMember={onAddMember} onRemoveMember={onRemoveMember} onOpenMember={onOpenMember} />
+            {verifiable.length > 0 && (
+                <>
+                <div className="drawer-divider" />
+                <VerificationRows services={verifiable.map(M_ => M_.svc)} label={kitMemberLabel}
+                                  onChange={setVerification} />
+                </>
+            )}
             {svc && canRun(user, COMMANDS.READING_SET_PLACEMENT)
                 && pictureSubjectItem(svc, { pictureSlot: hasPictureSlot(svc) }) && (
                 <>
@@ -165,13 +201,11 @@ export function KitRoleRows({ Type_, types = [], onPickType = null, memberCids, 
     const problem  = Type_ ? kitProblem(Type_, kitClusters(devices, memberCids)) : null;
     const without  = cid => Type_ ? kitProblem(Type_, kitClusters(devices, memberCids.filter(c => c !== cid))) : null;
 
-    // The services filling each role: "Door Sensor · Garage". The service's
-    // own name — not the label resolver's "Garage Door → Door Sensor", which
-    // names a member through its kit, and inside the kit says nothing.
+    // The services filling each role: "Door Sensor · Garage" (kitMemberLabel).
     const filling = R_ => memberCids.map(cid => resolveKitMember(devices, cid)).filter(Boolean)
         .filter(({ svc }) => roleOf(Type_, svc.headline_cluster_id)?.role === R_.role)
         .map(({ svc, dev }) => {
-            const name = stripAutoName(serviceLabel(svc));
+            const name = kitMemberLabel(svc);
             const loc  = locationPathFull(svc.location_id ?? dev.location_id ?? null, locations);
             return { key: svc.endpoint_cid, svc, text: loc ? `${name} · ${loc}` : name };
         });
@@ -275,5 +309,34 @@ export function KitMemberSheet({ open, Type_, memberCids, role = null, kit_cid =
             multiSelect values={picked}
             onSelect={cid => setPicked(prev => prev.includes(cid) ? prev.filter(c => c !== cid) : [...prev, cid])}
             onClose={done} onCancel={() => { setPicked([]); onCancel(); }} />
+    );
+}
+
+/**
+ * The groups a kit's members are in — read-only, each row opening its group.
+ * A member's own page used to show (and edit) this; it has none now
+ * (design/Kit_Types_Design.md §11), and a group still acts on its member, so
+ * the kit says so. Joining and leaving are the group page's. Nothing at all
+ * when no member is in a group.
+ */
+export function KitMemberGroups({ kit, devices, groups = [], onOpenGroup }) {
+    const { t } = useT();
+    const rows = kitMembers(kit, devices).flatMap(({ svc }) => (groups || [])
+        .filter(g => (g.members || []).some(c => c.startsWith(svc.endpoint_cid + '.')))
+        .map(g => ({ key: `${g.cluster_group_cid}|${svc.endpoint_cid}`, g, member: kitMemberLabel(svc) })));
+    if (rows.length === 0) return null;
+    return (
+        <CollapseCard title={t('groups.title')} defaultExpanded={true} persistKey="kit-member-groups">
+            {rows.map(({ key, g, member }, i) => (
+                <div key={key}>
+                    {i > 0 && <div className="drawer-divider" />}
+                    <div className={`drawer-item drawer-item--spread${onOpenGroup ? ' pointer' : ''}`}
+                         onClick={onOpenGroup ? () => onOpenGroup(g) : undefined}>
+                        <span className="font-md">{`${g.name} · ${member}`}</span>
+                        {onOpenGroup && <ForwardIcon />}
+                    </div>
+                </div>
+            ))}
+        </CollapseCard>
     );
 }

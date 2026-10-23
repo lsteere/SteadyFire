@@ -69,7 +69,9 @@ const OVERRIDE_PRESETS = [
     { value: 7200, key: 'detail.override_2hr' },
 ];
 
-export default function OverrideSection({ service, driven, device_cid, devices, send }) {
+// `member` — on a kit's page, the member this card is about, named beside the
+// title (design/Kit_Types_Design.md §11); absent on a service's own page.
+export default function OverrideSection({ service, driven, device_cid, devices, send, member = null }) {
     const { t }       = useT();
     const { user }    = useUser();
     const { fromCid } = useLabel();
@@ -157,6 +159,7 @@ export default function OverrideSection({ service, driven, device_cid, devices, 
     return (
         <CollapseCard
             title={t('detail.user_override')}
+            summary={member} summaryOpen
             defaultExpanded={true}
             persistKey="svc-override"
             help={

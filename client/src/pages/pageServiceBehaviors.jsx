@@ -105,11 +105,11 @@
 // toggle (infer-from-context).
 // ============================================================================
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
-import { watchFireMode, sourceGroupCid, watchWatchesEndpoint, watchWatchesGroup, serviceReadCids, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, routineChecksSubject, groupBySharedParents, expandRuns, pruneRunsToActing, reachableRoutineCids, watchRunsFiredBy, runActsOnSubject } from '../utils/behavior.js';
+import { watchFireMode, sourceGroupCid, watchWatchesEndpoint, watchWatchesGroup, serviceReadCids, subjectBehaviorCounts, watchRoutineRuns, linkedRoutineRuns, routineControlsEndpoint, routineControlsGroup, routineChecksSubject, groupBySharedParents, expandRuns, pruneRunsToActing, reachableRoutineCids, watchRunsFiredBy, runActsOnSubject } from '../utils/behavior.js';
 import { paramValueLabel } from '../utils/args.js';
 import { pickLevelAttr } from '../utils/attributes.js';
 import { deviceFromCid, compareLabels } from '../utils/labels.js';
@@ -122,6 +122,7 @@ import InterlockSection from '../parts/interlockSection.jsx';
 import { AddIcon, EyeIcon, ScheduleDoIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, usedByIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }      from '../context/I18nContext.jsx';
 import { useLabel }  from '../context/LabelContext.jsx';
+import { kitMembers, kitMemberLabel } from '../utils/kitTypes.js';
 import { useUser }   from '../context/UserContext.js';
 import { useFeature } from '../hooks/useFeature.js';
 import { isEnabled } from '../../../shared/Utils.js';
@@ -159,7 +160,8 @@ export default function ServiceBehaviorsPage({
     const epCids       = isGroup ? [] : serviceReadCids(service, devices);
     // A kit owns no settings and joins no group (its members do, on their own
     // pages), so the curve row and "add to group" are not offered for it.
-    const isKitSubject = !isGroup && (devices || []).some(d => d.is_kit && d.device_cid === endpoint_cid);
+    const kitDevice    = isGroup ? null : (devices || []).find(d => d.is_kit && d.device_cid === endpoint_cid) ?? null;
+    const isKitSubject = !!kitDevice;
     // Page subject identity, shown once at the top. The cards below are then just
     // "Watches" / "Controls" — naming the subject in every card title only
     // repeated what the header already says.
@@ -704,7 +706,7 @@ export default function ServiceBehaviorsPage({
                     driving it). No group: an override belongs to one service.
                     `driven` is the Controls lens below minus its used-by rows —
                     an override indicator is never suppressed by a hold. */}
-                {!isGroup && ownerDevice && liveService && (
+                {!isGroup && !isKitSubject && ownerDevice && liveService && (
                     <OverrideSection
                         service={liveService}
                         driven={controlCount > 0 || !!levelCurveCid}
@@ -717,7 +719,7 @@ export default function ServiceBehaviorsPage({
                 {/* Safety Interlocks — the other arbiter, so it sits with
                     Override above the lenses. It decides for itself what to show
                     (rules exist, or INTERLOCK_SET and the feature to add one). */}
-                {!isGroup && liveService && (
+                {!isGroup && !isKitSubject && liveService && (
                     <InterlockSection
                         service={liveService}
                         devices={devices}
@@ -725,6 +727,38 @@ export default function ServiceBehaviorsPage({
                         active={active}
                     />
                 )}
+
+                {/* ★ A KIT: both arbiters per MEMBER, each named — a member has
+                    no page of its own (design/Kit_Types_Design.md §11), and an
+                    override or interlock belongs to one service. Never the kit
+                    itself: an interlock is enforced on a member's cluster, which
+                    is where Kit.operate's press lands too. `driven` is the
+                    member's own controls, counted as its card counts them. */}
+                {isKitSubject && kitMembers(kitDevice, devices).map(({ svc, dev }) => {
+                    const counts = subjectBehaviorCounts(
+                        { endpoint_cids: [svc.endpoint_cid], level_curve_cid: svc.level_curve_cid },
+                        { watches, routines, groups, modes });
+                    const member = kitMemberLabel(svc);
+                    return (
+                        <Fragment key={svc.endpoint_cid}>
+                            <OverrideSection
+                                service={svc}
+                                driven={counts.routines + counts.schedules + counts.curves > 0}
+                                device_cid={dev.device_cid}
+                                devices={devices}
+                                send={send}
+                                member={member}
+                            />
+                            <InterlockSection
+                                service={svc}
+                                devices={devices}
+                                send={send}
+                                active={active}
+                                member={member}
+                            />
+                        </Fragment>
+                    );
+                })}
 
                 {/* "Control this" — invoker-rooted hierarchy, grouped by kind.
                     Each row links to the shared object's editor (affects all
