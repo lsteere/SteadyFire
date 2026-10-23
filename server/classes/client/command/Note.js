@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams } from './_shared.js';
-import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
-import { buildCid } from '../../../../shared/Utils.js';
+import { CommandError, requireParams, actingUserId } from './_shared.js';
+import { COMMANDS, ERRORS, EVENTS, CAP } from '../../../../shared/Shared.js';
+import { buildCid, log } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
+import { noteTextLocked } from '../../../../shared/Notes.js';
 import path from 'path';
 
 // ============================================================================
@@ -336,9 +337,20 @@ export function noteHandlers(app) {
     // guard). status / status_at are AI-owned and stay omitted from the columns
     // + SET, so a client push can never overwrite what the AI wrote. Shared by
     // NOTE_SYNC and the AI create/add-items tools so there's one write path.
-    async function _upsertCard(c, user_id) {
+    async function _upsertCard(c, user_id, can_flag) {
         const existing = await app.Database.get(`SELECT * FROM note WHERE card_id = ?`, [c.card_id]);
+        const stored   = existing ? await _storedCard(existing) : null;
+        // A card another person keeps private is not this caller's to write.
+        // Skipped rather than refused, so one stale card (unshared since the
+        // client last synced) does not fail the rest of the sync.
+        if (stored && !_canSee(stored, user_id)) {
+            log(app, 'WARN', 'Note', `Refused a write to card ${c.card_id}: not visible to ${user_id}`);
+            return null;
+        }
+        const locked = noteTextLocked(stored, can_flag);
         const m = await _resolveCard(c, existing, user_id);
+        if (!can_flag) _keepStoredFlags(stored, m);
+        if (locked)    _keepStoredText(stored, existing, m);
 
         await app.Database.run(
             `INSERT INTO note (card_id, owner_user_id, type, title, body, shared_with, sort, updated_at, deleted, flagged, reply, archived, archived_at, archived_by, edited_by, conflict)
@@ -359,7 +371,7 @@ export function noteHandlers(app) {
                  edited_by   = EXCLUDED.edited_by,
                  conflict    = EXCLUDED.conflict`,
             [
-                c.card_id, c.owner_user_id ?? user_id, m.type, m.title,
+                c.card_id, user_id, m.type, m.title,
                 m.body, m.shared_with_ser, m.sort,
                 m.updated_at, m.deleted, m.flagged, m.reply,
                 m.archived, m.archived_at, m.archived_by, m.edited_by, m.conflict,
@@ -371,7 +383,7 @@ export function noteHandlers(app) {
         if (m.type === 'todo' && !m.deleted) {
             // Archive any items the client tagged (offline-capable) before the
             // prune, so they're retired to history rather than deleted.
-            if (Array.isArray(c.archive_item_ids) && c.archive_item_ids.length) {
+            if (!locked && Array.isArray(c.archive_item_ids) && c.archive_item_ids.length) {
                 await _archiveItems(c.card_id, c.archive_item_ids, m.title, user_id);
             }
             await _writeItems(c.card_id, m.items, m.updated_at);
@@ -379,6 +391,48 @@ export function noteHandlers(app) {
             await app.Database.run(`DELETE FROM note_item WHERE card_id = ? AND archived = 0`, [c.card_id]);
         }
         return m;
+    }
+
+    function _canFlag(user) {
+        return !!user?.caps?.has?.(CAP.DEV_TOOLS);
+    }
+
+    // A flag hands a note to the code agent as work, so only a holder of
+    // dev.tools may set or clear one. The client hides the control from
+    // everyone else; this is where that rule is enforced. Everyone else's
+    // write keeps the flags as stored, and a new card or item starts unflagged.
+    function _keepStoredFlags(stored, m) {
+        m.flagged = stored?.flagged ? 1 : 0;
+        const flags = new Map((stored?.items || []).map(it => [it.item_id, it.flagged ? 1 : 0]));
+        for (const it of m.items) it.flagged = flags.get(it.item_id) ?? 0;
+    }
+
+    // On a flagged card (shared/Notes.js), someone without dev.tools keeps what
+    // the agent reads as it stood: the title, the body, and the to-do items —
+    // none added, removed or archived, no text changed. Their done and star
+    // still land, as does everything else on the card.
+    function _keepStoredText(stored, existing, m) {
+        const mine = new Map(m.items.map(it => [it.item_id, it]));
+        m.type     = stored.type;
+        m.title    = existing.title ?? null;
+        m.body     = existing.body ?? null;
+        m.conflict = existing.conflict ? 1 : 0;
+        m.items    = stored.items.map(s => {
+            const it = mine.get(s.item_id);
+            return it ? { ...s, done: it.done ? 1 : 0, high_priority: it.high_priority ? 1 : 0 } : s;
+        });
+    }
+
+    // A stored card with its active to-do rows as stored — edited_by and the
+    // conflict markers included, so a row written back unchanged stays unchanged.
+    async function _storedCard(row) {
+        const card = _deserialize(row);
+        if (card.type === 'todo') {
+            card.items = await app.Database.all(
+                `SELECT item_id, text, done, flagged, high_priority, conflict, edited_by, conflict_group
+                   FROM note_item WHERE card_id = ? AND archived = 0 ORDER BY sort`, [row.card_id]);
+        }
+        return card;
     }
 
     // Read one card back (deserialized + items) for an AI write tool to return,
@@ -397,13 +451,14 @@ export function noteHandlers(app) {
         // updated_at), then return every card visible to the user — including
         // tombstones so deletes propagate to their other devices.
         [COMMANDS.NOTE_SYNC]: async (params, user) => {
-            requireParams(params, ['user_id']);
-            const user_id  = params.user_id;
+            const user_id  = actingUserId(params, user);
+            if (!user_id) throw new CommandError(ERRORS.MISSING_PARAMS, 'user_id required');
+            const can_flag = _canFlag(user);
             const incoming = Array.isArray(params.cards) ? params.cards : [];
 
             for (const c of incoming) {
                 if (!c.card_id || c.updated_at == null) continue;
-                await _upsertCard(c, user_id);   // read → 3-way merge → write (shared path)
+                await _upsertCard(c, user_id, can_flag);   // read → 3-way merge → write (shared path)
             }
 
             // Active sync window: only non-archived cards (incl. tombstones so
@@ -434,8 +489,8 @@ export function noteHandlers(app) {
                 },
                 returns: { card: 'the created card' },
             },
-            handler: async (params, _user) => {
-                const user_id = params.user_id;
+            handler: async (params, user) => {
+                const user_id = actingUserId(params, user);
                 if (!user_id) throw new CommandError(ERRORS.MISSING_PARAMS, 'user_id required');
                 const now   = Date.now();
                 const items = params.type === 'todo' && Array.isArray(params.items)
@@ -456,7 +511,7 @@ export function noteHandlers(app) {
                     items,
                     updated_at:    now,
                 };
-                await _upsertCard(card, user_id);
+                await _upsertCard(card, user_id, _canFlag(user));
                 return { card: await _returnCard(card.card_id, user_id) };
             },
         },
@@ -476,8 +531,8 @@ export function noteHandlers(app) {
                 },
                 returns: { card: 'the updated card' },
             },
-            handler: async (params, _user) => {
-                const user_id = params.user_id;
+            handler: async (params, user) => {
+                const user_id = actingUserId(params, user);
                 const row     = await app.Database.get(`SELECT * FROM note WHERE card_id = ?`, [params.card_id]);
                 if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'card not found');
                 const existing = _deserialize(row);
@@ -485,6 +540,9 @@ export function noteHandlers(app) {
                 if (existing.type !== 'todo')    throw new CommandError(ERRORS.INVALID_REQUEST, 'card is not a to-do');
 
                 await _attachItems([existing]);                 // current items (note_item is authoritative)
+                if (noteTextLocked(existing, _canFlag(user))) {
+                    throw new CommandError(ERRORS.FORBIDDEN, 'card is flagged for the AI; only a developer can change its items');
+                }
                 const added = (Array.isArray(params.items) ? params.items : [])
                     .filter(it => it && it.text != null).map(it => ({
                         item_id:       buildCid(ENTITY.ITEM),
@@ -502,7 +560,7 @@ export function noteHandlers(app) {
                     items:         [...existing.items, ...added],
                     updated_at:    Date.now(),
                 };
-                await _upsertCard(card, user_id);
+                await _upsertCard(card, user_id, _canFlag(user));
                 return { card: await _returnCard(card.card_id, existing.owner_user_id) };
             },
         },
@@ -521,8 +579,8 @@ export function noteHandlers(app) {
                 },
                 returns: { cards: 'array of active cards, each with id, title, type and items' },
             },
-            handler: async (params, _user) => {
-                const user_id = params.user_id;
+            handler: async (params, user) => {
+                const user_id = actingUserId(params, user);
                 const rows    = await app.Database.all(
                     `SELECT * FROM note WHERE archived = 0 AND deleted = 0 ORDER BY updated_at DESC`
                 );
@@ -544,8 +602,8 @@ export function noteHandlers(app) {
                 },
                 returns: { cards: 'array of flagged cards, each with a flagged_items array' },
             },
-            handler: async (params, _user) => {
-                const user_id = params.user_id;
+            handler: async (params, user) => {
+                const user_id = actingUserId(params, user);
                 const rows    = await app.Database.all(`SELECT * FROM note WHERE deleted = 0`);
                 const visible = rows.map(_deserialize).filter(c => _canSee(c, user_id));
                 await _attachItems(visible);   // items from note_item (cutover)
@@ -577,8 +635,8 @@ export function noteHandlers(app) {
                 },
                 returns: { cards: 'array of archived cards, newest-archived first' },
             },
-            handler: async (params, _user) => {
-                const user_id = params.user_id;
+            handler: async (params, user) => {
+                const user_id = actingUserId(params, user);
                 const limit   = Math.min(params.limit ?? 50, 200);
                 const offset  = params.offset ?? 0;
                 const rows    = await app.Database.all(
@@ -598,8 +656,18 @@ export function noteHandlers(app) {
 
         // Restore an archived item — it rejoins its card's active list on the next
         // sync (active reads include only archived = 0).
-        [COMMANDS.NOTE_UNARCHIVE_ITEM]: async (params, _user) => {
+        [COMMANDS.NOTE_UNARCHIVE_ITEM]: async (params, user) => {
             requireParams(params, ['item_id']);
+            const card = await app.Database.get(
+                `SELECT n.* FROM note_item ni JOIN note n ON n.card_id = ni.card_id WHERE ni.item_id = ?`,
+                [params.item_id]);
+            const stored = card ? await _storedCard(card) : null;
+            if (!stored || !_canSee(stored, actingUserId(params, user))) {
+                throw new CommandError(ERRORS.NOT_FOUND, 'Item not found');
+            }
+            if (noteTextLocked(stored, _canFlag(user))) {
+                throw new CommandError(ERRORS.FORBIDDEN, 'That list is flagged for the AI; only a developer can change it');
+            }
             await app.Database.run(
                 `UPDATE note_item SET archived = 0, archived_at = NULL, archived_by = NULL, card_title = NULL
                   WHERE item_id = ?`,
@@ -612,8 +680,8 @@ export function noteHandlers(app) {
         // see. Each carries its source card title for context — the live title
         // from the note table (so renames are reflected), falling back to the
         // card_title snapshot taken when the item was archived.
-        [COMMANDS.NOTE_GET_ARCHIVED_ITEMS]: async (params, _user) => {
-            const user_id = params.user_id;
+        [COMMANDS.NOTE_GET_ARCHIVED_ITEMS]: async (params, user) => {
+            const user_id = actingUserId(params, user);
             const limit   = Math.min(params.limit ?? 100, 300);
             const offset  = params.offset ?? 0;
             const rows = await app.Database.all(

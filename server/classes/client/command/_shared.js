@@ -73,6 +73,18 @@ export function actingPerson(user) {
     return { user_id: user.user_id, name: user.display_name || user.email || user.user_id };
 }
 
+// Whose notes and chat a command acts on. A person acts only as themselves:
+// the user_id they send is ignored, or anyone holding `notes` could read and
+// write another person's private cards. The agent (the 'ai' role) has no notes
+// of its own and names the person it acts for.
+export function isAgent(user) {
+    return user?.role === 'ai';
+}
+
+export function actingUserId(params, user) {
+    return isAgent(user) ? params?.user_id : user?.user_id;
+}
+
 // Minimum length for any password the user sets. Single source of truth so the
 // invite/bootstrap claim path and the self-service change path share one policy.
 export const MIN_PASSWORD_LENGTH = 8;

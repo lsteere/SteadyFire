@@ -61,7 +61,7 @@ function _ceSetText(el, text) {
     if (text) el.appendChild(document.createTextNode(text));
 }
 
-export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onToggle, onText, onRemove, onArchive, onBlockedArchive, onFlag, onStar, onMove, onSlide, follow, focusId, clearFocus }) {
+export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, locked = false, onToggle, onText, onRemove, onArchive, onBlockedArchive, onFlag, onStar, onMove, onSlide, follow, focusId, clearFocus }) {
     const { t } = useT();
     // Slide-left removes the item; slide-right archives it (retire to history).
     // A 3s undo window lets the user recover from an accidental swipe. An item
@@ -72,12 +72,14 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
     // must be armed by a hold first, but here sliding IS the primary way to work
     // a list (remove / archive, item after item), and these rows already spend
     // the hold gesture on rename.
-    const swipe = useSwipeRow(onRemove, {
-        onSwipeRight: onArchive,
-        onBlockedRight: onArchive ? null : onBlockedArchive,
+    // A locked row (on a card flagged for the AI, shared/Notes.js) can still be
+    // ticked and starred, but not retyped, removed, archived or moved.
+    const swipe = useSwipeRow(locked ? null : onRemove, {
+        onSwipeRight: locked ? null : onArchive,
+        onBlockedRight: locked || onArchive ? null : onBlockedArchive,
         undo: true,
         holdMs: 0,
-        onSlide,
+        onSlide: locked ? null : onSlide,
         follow,
     });
     const taRef = useRef(null);
@@ -148,7 +150,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
                                 {item.flagged ? <FlagFilledIcon tone="accent-amber" /> : <FlagIcon />}
                             </button>
                         )}
-                        {onMove && (
+                        {onMove && !locked && (
                             <button
                                 className="btn btn-icon"
                                 onClick={onMove}
@@ -182,7 +184,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
                     <div
                         ref={taRef}
                         className={`editable-text ${styles.todoInput}${item.done ? ` dim ${styles.todoInputDone}` : ''}`}
-                        contentEditable
+                        contentEditable={!locked}
                         suppressContentEditableWarning
                         role="textbox"
                         onInput={e => onText(_ceText(e.currentTarget))}
@@ -205,7 +207,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, onTo
 
 // ── NoteCard ─────────────────────────────────────────────────────────────────
 
-export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, canFlag, onTitle, onBody, onAddItem, onMarkAllComplete, onItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onFlag, onItemFlag, onItemStar, onBlockedDelete, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, canFlag, locked = false, onTitle, onBody, onAddItem, onMarkAllComplete, onItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onFlag, onItemFlag, onItemStar, onBlockedDelete, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     const [editing,   setEditing]   = useState(false);
     const [titleDraft, setTitleDraft] = useState(card.title);
@@ -219,6 +221,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     const canReorderItems = reorderEnabled && (card.items || []).length > 1;
 
     function startEdit() {
+        if (locked) return;
         setTitleDraft(card.title);
         setEditing(true);
     }
@@ -345,7 +348,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                         </button>
                     )}
 
-                    {card.type === 'todo' && (
+                    {card.type === 'todo' && !locked && (
                         <button className="btn btn-icon" title={t('fab.add_item')} onClick={onAddItem}><AddIcon /></button>
                     )}
 
@@ -382,9 +385,11 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
 
             {!collapsed && (
             <div className="card-body">
+                {locked && <p className="dim">{t('notes.locked_flagged')}</p>}
                 {card.type === 'text' ? (
                     <AutoTextarea
                         ref={bodyRef}
+                        readOnly={locked}
                         minRows={3}
                         value={card.body}
                         placeholder={t('fab.body_placeholder')}
@@ -411,6 +416,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                                 dnd={itemDnd}
                                 canReorder={canReorderItems}
                                 canFlag={canFlag}
+                                locked={locked}
                                 onToggle={() => onItem(item.item_id, item.done ? { done: 0 } : { done: 1, flagged: 0, high_priority: 0 })}
                                 onText={text => onItem(item.item_id, { text })}
                                 onRemove={() => onRemoveItems(slideTargets(item))}

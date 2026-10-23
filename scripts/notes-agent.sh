@@ -92,8 +92,20 @@ export AUTO_MCP_AGENT_MODEL="$MODEL_LABEL"
 # agent also commit work you left uncommitted before leaving the workstation.
 APPLY_ALLOWED=false
 branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
-if [ "$branch" = "main" ]; then
+if [ "$branch" = "main" ] && [ "$TIER" != "propose" ]; then
     APPLY_ALLOWED=true
+fi
+
+# What the run may touch. A propose run can only read: it is woken by flagged
+# notes, not by an approval, so it gets no tool that edits or commits — its
+# prompt saying "read-only" is not the only thing keeping it so.
+TOOLS=(
+    "mcp__auto-home__note_getFlagged" "mcp__auto-home__chat_get" "mcp__auto-home__chat_post"
+    "Read" "Grep" "Glob"
+    "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)"
+)
+if [ "$APPLY_ALLOWED" = true ]; then
+    TOOLS+=("Edit" "Write" "Bash(git add:*)" "Bash(git commit:*)")
 fi
 
 RUNTIME="RUNTIME: APPLY_ALLOWED=${APPLY_ALLOWED}. Current branch=${branch}. \
@@ -112,13 +124,7 @@ $RUNTIME" \
     --strict-mcp-config \
     --model "$MODEL_ID" \
     --permission-mode default \
-    --allowedTools \
-        "mcp__auto-home__note_getFlagged" \
-        "mcp__auto-home__chat_get" \
-        "mcp__auto-home__chat_post" \
-        "Read" "Grep" "Glob" "Edit" "Write" \
-        "Bash(git status:*)" "Bash(git diff:*)" "Bash(git add:*)" \
-        "Bash(git commit:*)" "Bash(git log:*)" \
+    --allowedTools "${TOOLS[@]}" \
     --append-system-prompt "You are an unattended agent woken by a chat post. Make code changes ONLY when a user message approves AND APPLY_ALLOWED is true. Commit each applied note as its own atomic commit on main; stage ONLY the files you changed (never 'git add -A'/'git add .'). Never git push. Never run non-git shell commands. Reply via chat_post; keep messages concise." \
     2>&1)"
 rc=$?

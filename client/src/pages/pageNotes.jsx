@@ -21,6 +21,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
 import { COMMANDS, userCan, CAP } from '../../../shared/Shared.js';
+import { noteTextLocked } from '../../../shared/Notes.js';
 import {
     loadCards, saveCards, syncNotes, visibleCards, filterCards, flaggedCount, makeCard, makeItem, now,
     NOTE_FILTERS, archiveCard, unarchiveCard, fetchArchived, hydrateCards,
@@ -82,6 +83,8 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
     // never the right question: flagging a note FOR an agent is meaningless
     // without the agent, and that is true of a developer's box too.
     const showAi = userCan(user, CAP.DEV_TOOLS) && aiAgent;
+    // Whether this person may change what the AI reads on a flagged card.
+    const canEditFlagged = userCan(user, CAP.DEV_TOOLS);
 
     const [cards, setCards] = useState(() => loadCards());
     const [users, setUsers] = useState([]);
@@ -410,9 +413,11 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
             .filter(it => it.high_priority && !it.done)
             .map(item => ({ card: c, item })));
     // Eligible move targets: every visible to-do list except the item's own card
-    // (owned or shared — recipients can already edit shared to-do lists' items).
+    // (owned or shared — recipients can already edit shared to-do lists' items),
+    // and none flagged for the AI that this person may not change.
     const moveTargets = moveTarget
-        ? visible.filter(c => c.type === 'todo' && c.card_id !== moveTarget.card_id)
+        ? visible.filter(c => c.type === 'todo' && c.card_id !== moveTarget.card_id
+                           && !noteTextLocked(c, canEditFlagged))
         : [];
     // Drag-reorder maps rendered indices onto the stored arrays, which only holds
     // when the rendered list mirrors the unfiltered order — so disable it filtered.
@@ -499,6 +504,7 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
                     <HighPriorityCard
                         entries={highPriority}
                         canFlag={showAi}
+                        canEditFlagged={canEditFlagged}
                         onItem={patchItem}
                         onItemFlag={(card_id, item_id) => toggleItemField(card_id, item_id, 'flagged')}
                         onItemStar={(card_id, item_id) => toggleItemField(card_id, item_id, 'high_priority')}
@@ -524,6 +530,7 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
                         canReorderCards={!filtersActive && shown.length > 1}
                         reorderEnabled={!filtersActive}
                         canFlag={showAi}
+                        locked={noteTextLocked(card, canEditFlagged)}
                         isOwner={card.owner_user_id === user_id}
                         onTitle={title => patchCard(card.card_id, { title })}
                         onBody={body => patchCard(card.card_id, { body })}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, ROOT_PATH } from './_shared.js';
+import { CommandError, ROOT_PATH, isAgent, actingUserId } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid, log } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
@@ -43,11 +43,6 @@ export function chatHandlers(app) {
         };
     }
 
-    // Resolve who is posting: callers holding the 'ai' role (the agent via the
-    // bridge, and the wrapper) post as the AI side; everyone else as the user.
-    function _isAgent(user) {
-        return user?.role === 'ai';
-    }
 
     return {
 
@@ -64,7 +59,7 @@ export function chatHandlers(app) {
                 returns: { messages: 'array of { message_id, sender, text, created_at, agent_label, agent_model }' },
             },
             handler: async (params, user) => {
-                const owner  = _isAgent(user) ? params.user_id : user.user_id;
+                const owner  = actingUserId(params, user);
                 const limit  = Math.min(params.limit ?? 100, 500);
                 const before = params.before;
                 // Newest `limit` rows (optionally older than the cursor), then
@@ -97,9 +92,9 @@ export function chatHandlers(app) {
                 returns: { message: '{ message_id, sender, text, created_at, agent_label, agent_model }' },
             },
             handler: async (params, user) => {
-                const isAgent = _isAgent(user);
-                const owner   = isAgent ? params.user_id : user.user_id;
-                const sender  = isAgent ? (params.sender === 'system' ? 'system' : 'ai') : 'user';
+                const agent   = isAgent(user);
+                const owner   = actingUserId(params, user);
+                const sender  = agent ? (params.sender === 'system' ? 'system' : 'ai') : 'user';
                 if (!owner) throw new CommandError(ERRORS.MISSING_PARAMS, 'owner user_id required');
 
                 // Identity is display-only attribution for 'ai' replies. Trusted
@@ -110,8 +105,8 @@ export function chatHandlers(app) {
                     sender,
                     text:        String(params.text),
                     created_at:  Date.now(),
-                    agent_label: (isAgent && sender === 'ai' && params.agent_label) ? String(params.agent_label) : null,
-                    agent_model: (isAgent && sender === 'ai' && params.agent_model) ? String(params.agent_model) : null,
+                    agent_label: (agent && sender === 'ai' && params.agent_label) ? String(params.agent_label) : null,
+                    agent_model: (agent && sender === 'ai' && params.agent_model) ? String(params.agent_model) : null,
                 };
                 await app.Database.run(
                     `INSERT INTO note_message (message_id, owner_user_id, sender, text, created_at, agent_label, agent_model)
