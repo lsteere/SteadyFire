@@ -56,7 +56,7 @@ import { blockSlides, blockFollow } from '../utils/blockSlides.js';
 import { AskableArg } from '../parts/argInput.jsx';
 import AskMark from '../parts/askMark.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
-import RoutineValueField from '../parts/routineValue.jsx';
+import RoutineValueField, { useRoutineRun } from '../parts/routineValue.jsx';
 import { PARAM_MARK, isMark, marksCommand, marksTarget, routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgApplies,
          notifyProblem, normalizeAudience, soundArg, playArgsOf, AUDIENCE_EVERYONE,
@@ -2474,6 +2474,12 @@ export default function RoutineEditPage({
         bodyKey: 'routineedit.discard_body',
     });
 
+    // Run runs the SAVED routine, so it waits while there are changes on the
+    // page — otherwise it would run something other than what is on screen.
+    // Same hook as the card and the Home tiles: value prompt, toast, Stop.
+    const { runRoutine, prompt: runPrompt } = useRoutineRun(send, routines, showToast);
+    const runnable = !isNew && enabled && !isDirty;
+
 
     // ── Render ────────────────────────────────────────────────────────────────
     // Closed (or no routine yet): render nothing. All hooks above run every
@@ -2489,6 +2495,13 @@ export default function RoutineEditPage({
             onClose={onClose}
             actions={<>
                 {auto?.routine_cid && <FavoriteButton cid={auto.routine_cid} favorites={favorites} onToggle={onToggleFavorite} />}
+                {!isNew && canRun(user, COMMANDS.ROUTINE_RUN) && (
+                    <button className="btn btn-icon" disabled={!runnable}
+                            title={isDirty ? t('routineedit.run_save_first') : t('cardroutine.run')}
+                            onClick={() => runRoutine(auto.routine_cid)}>
+                        <RunIcon />
+                    </button>
+                )}
                 <SaveButton onSave={saveEditor} ready={isDirty && !blocksProblem} />
             </>}
         >
@@ -2827,6 +2840,7 @@ export default function RoutineEditPage({
 
             {/* Discard unsaved changes */}
             {dirtyModal}
+            {runPrompt}
 
             <BottomSheet
                 open={actionTypeSheetOpen}

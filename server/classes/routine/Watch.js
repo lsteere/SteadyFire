@@ -195,7 +195,6 @@ export class Watch {
      *   source_group_cid     — group_cid if fired via a group source, else null
      *   source_group_name    — display name of the group, else null
      *   depth                    — recursion counter, starts at 0
-     *   dry_run                  — always false for watch-driven execution
      *   started_at               — ISO timestamp for log correlation
      *
      * @param {object} watch               - watches row
@@ -240,7 +239,6 @@ export class Watch {
             source_group_cid,
             source_group_name,
             depth:                   0,
-            dry_run:                 false,
             started_at:              new Date().toISOString(),
             user_initiated,
             user_initiated_at,
@@ -826,7 +824,6 @@ export class Watch {
             source_group_cid:    null,
             source_group_name:   null,
             depth:                   0,
-            dry_run:                 false,
             started_at:              new Date().toISOString(),
             user_initiated:          0,
             user_initiated_at:       null,

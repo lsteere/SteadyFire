@@ -143,7 +143,7 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
                                 watches={watches}
                                 onOpenEdit={onOpenRoutineEdit}
                                 onDelete={cid => { const r = routines.find(x => x.routine_cid === cid); if (r) requestDelete(r); }}
-                                onRun={(cid, dryRun) => runRoutine(cid, dryRun)}
+                                onRun={runRoutine}
                                 onDuplicate={dup => setRoutines(prev => [...prev, dup])}
                                 onUpdate={updated => setRoutines(prev => prev.map(r =>
                                     r === auto || r.routine_cid === updated.routine_cid

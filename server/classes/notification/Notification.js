@@ -887,7 +887,7 @@ export class Notification {
         if (!report?.problems) return;
         report.problems = report.problems.filter(P_ => !this._confirmedSince(P_));
 
-        if (context?.dry_run || context?.run_by === 'system') return;
+        if (context?.run_by === 'system') return;
         if (report.watched && !undelivered) return;
 
         const Due_ = report.problems.filter(P_ => P_.notify && !this._runProblemSuppressed(P_));

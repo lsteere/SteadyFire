@@ -7,7 +7,7 @@
 // The problems a run reported, as one block of text for the toast, or null
 // when nothing went wrong.
 //
-// routine.run, routine.dryRun, mode.set and mode.clear each answer with a
+// routine.run, mode.set and mode.clear each answer with a
 // `run_report` (server: RunReport.newRunReport). Each problem is an entry whose
 // `text` already names devices, never cids; the rest of the entry is what the
 // server's notice reads, and none of it is for display — except `running_cid`,

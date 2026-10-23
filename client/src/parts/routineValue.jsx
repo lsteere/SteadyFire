@@ -69,7 +69,7 @@ function fetchParam(send, routine_cid) {
  */
 export function useRoutineRun(send, routines, showToast) {
     const { t } = useT();
-    const [ask, setAsk] = useState(null);   // { routine_cid, dryRun, name, value }
+    const [ask, setAsk] = useState(null);   // { routine_cid, name, value }
 
     // Which routines are mid-run. Kept here rather than in each caller because
     // the run's lifetime is this hook's — a caller that timed it itself would be
@@ -80,20 +80,20 @@ export function useRoutineRun(send, routines, showToast) {
     // ROUTINE_RUN is acked on COMPLETION, not on start, and a routine carrying a
     // delay action can hold that ack for minutes — so the in-flight message is
     // sticky and the settled one is not.
-    async function doRun(routine_cid, dryRun, value) {
-        showToast?.(dryRun ? t('routines.running_dry') : t('routines.running'), { sticky: true });
+    async function doRun(routine_cid, value) {
+        showToast?.(t('routines.running'), { sticky: true });
         setRunning(prev => new Set(prev).add(routine_cid));
         try {
-            const result = await send(dryRun ? COMMANDS.ROUTINE_DRY_RUN : COMMANDS.ROUTINE_RUN,
+            const result = await send(COMMANDS.ROUTINE_RUN,
                        value === undefined ? { routine_cid } : { routine_cid, value });
             // ★ What went wrong is said HERE, to the person who pressed Run, and
             // held until they dismiss it — a skipped lock is not a 4.5s message.
             const problems = runProblems(result);
             if (problems) {
-                showToast?.(t(dryRun ? 'routines.dry_problems' : 'routines.run_problems', { problems }),
+                showToast?.(t('routines.run_problems', { problems }),
                             { sticky: true, action: stopOffer(result, { send, t, showToast }) });
             } else {
-                showToast?.(dryRun ? t('routines.dry_started') : t('routines.started'));
+                showToast?.(t('routines.started'));
             }
         } catch (err) {
             // ★ OUTLASTING THE WAIT IS NOT A FAILURE. A routine with a Wait in it
@@ -109,13 +109,13 @@ export function useRoutineRun(send, routines, showToast) {
         }
     }
 
-    function runRoutine(routine_cid, dryRun = false) {
+    function runRoutine(routine_cid) {
         const routine = (routines || []).find(r => r.routine_cid === routine_cid);
         if (routine?.is_parameterized) {
-            setAsk({ routine_cid, dryRun, name: routine.name, value: undefined });
+            setAsk({ routine_cid, name: routine.name, value: undefined });
             return;
         }
-        return doRun(routine_cid, dryRun, undefined);
+        return doRun(routine_cid, undefined);
     }
 
     const prompt = (
@@ -141,9 +141,9 @@ export function useRoutineRun(send, routines, showToast) {
             // the absence; null stays a legitimate answer for a nullable arg.
             confirmDisabled={ask?.value === undefined}
             onConfirm={async () => {
-                const { routine_cid, dryRun, value } = ask;
+                const { routine_cid, value } = ask;
                 setAsk(null);
-                await doRun(routine_cid, dryRun, value);
+                await doRun(routine_cid, value);
             }}
             onCancel={() => setAsk(null)}
         />

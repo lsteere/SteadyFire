@@ -59,7 +59,7 @@ function localImports(f) {
 const WIRE = Object.fromEntries([...fs.readFileSync(path.join(ROOT, 'shared', 'Shared.js'), 'utf8')
     .matchAll(/^\s+([A-Z_]+):\s+'([^']+)'/gm)].map(m => [m[1], m[2]]));
 
-const READ = /\.(get[A-Za-z]*|dryRun|status)$/;
+const READ = /\.(get[A-Za-z]*|status)$/;
 // Rule 6: these happen at once, in an editor too.
 const ACTIONS = [
     /^routine\.(run|stop)$/,                                      // run a routine

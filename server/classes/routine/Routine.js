@@ -13,7 +13,6 @@
 //   - Context threading through the full action chain
 //   - Depth-guarded recursion for run_routine actions
 //   - Repeat blocks (a count or a duration, capped by config.routines)
-//   - dry_run support (validates the full chain without sending commands)
 //   - Per-action on_error policy (continue | abort)
 //   - Stop with error, and a stopped routine failing its caller's Run Routine step
 //   - Template resolution for notification and log messages
@@ -27,7 +26,7 @@
 //
 // Call chain:
 //   Event → Watch.evaluateWatch() → Routine.executeRoutine()
-//   Commands (manual / dry_run)       → Routine.executeRoutine()
+//   Commands (manual)                 → Routine.executeRoutine()
 //
 // Does NOT know about:
 //   - How watches are matched or modifiers evaluated (that's Watch)
@@ -328,7 +327,6 @@ export class Routine {
                 metadata:        {
                     routine_name: routine.name,
                     depth:        context.depth,
-                    dry_run:      context.dry_run,
                     ...(param_value !== undefined ? { param_value } : {}),
                     // Who pressed Run, or switched the mode that ran it — see
                     // actingPerson. Inherited down the chain with the context.
@@ -337,7 +335,7 @@ export class Routine {
             });
 
             log(this.app, 'INFO', 'Routine',
-                `${context.dry_run ? '[DRY RUN] ' : ''}Starting "${routine.name}" ` +
+                `Starting "${routine.name}" ` +
                 `(${actions.length} action(s), depth=${context.depth}, ` +
                 `run_by=${context.run_by})`);
 
@@ -476,13 +474,12 @@ export class Routine {
                 }
                 // ── Stop with error ───────────────────────────────────────────
                 // Answered here rather than dispatched: it ends the loop, which
-                // no handler can do. A dry run stops too — nothing is sent, and
-                // where the routine WOULD stop is what a dry run is for.
+                // no handler can do.
                 if (action.action_type === STOP_WITH_ERROR) {
                     const said = await this.app.Notification._renderText(stopMessage(action), context)
                         || 'no reason given';
                     log(this.app, 'WARN', 'Routine',
-                        `${context.dry_run ? '[DRY RUN] ' : ''}"${routine.name}" stopped with error ` +
+                        `"${routine.name}" stopped with error ` +
                         `at action [order ${action.execution_order}]: ${said}`);
                     aborted_order = this._stopHere(context, action, `stopped the routine — ${said}`);
                     break;
@@ -650,7 +647,6 @@ export class Routine {
             }
 
             const allSkipped = actionsSkipped > 0 && actionsRun === 0;
-            const prefix = context.dry_run ? '[DRY RUN] ' : '';
             const suffix = actionsSkipped > 0 ? ` (${actionsSkipped} skipped)` : '';
             // Named, not counted: three lines launched at once and "1 failed"
             // does not say which. Aborting is reported the same way, because a
@@ -659,7 +655,7 @@ export class Routine {
             const failed  = Failures_.length ? ` — failed: ${Failures_.join('; ')}` : '';
             const stopped = aborted_order !== null ? ` — stopped at action ${aborted_order}` : '';
             log(this.app, (allSkipped || failed || stopped) ? 'WARN' : 'INFO', 'Routine',
-                `${prefix}${allSkipped ? 'No actions succeeded' : 'Completed'} "${routine.name}"${suffix}${stopped}${failed}`);
+                `${allSkipped ? 'No actions succeeded' : 'Completed'} "${routine.name}"${suffix}${stopped}${failed}`);
 
             return report;
         } finally {
@@ -743,7 +739,7 @@ export class Routine {
         };
         const said = times != null ? `${times} time(s)` : `${seconds}s`;
         log(this.app, Loop_.capped ? 'WARN' : 'INFO', 'Routine',
-            `${context.dry_run ? '[DRY RUN] ' : ''}"${routine.name}" repeating ${said} from step ${action.step}` +
+            `"${routine.name}" repeating ${said} from step ${action.step}` +
             (Loop_.capped ? ` — capped from ${Spec_.times ?? Spec_.seconds} by the server's Repeat limit` : ''));
 
         if (Loop_.owns_log) {
@@ -757,7 +753,7 @@ export class Routine {
                 initiated_by:    context.origin ?? ORIGIN.ROUTINE,
                 target_cid:      context.routine_cid,
                 metadata:        { phase: 'started', routine_name: routine.name, step: action.step,
-                                   times, seconds, capped: Loop_.capped, dry_run: !!context.dry_run },
+                                   times, seconds, capped: Loop_.capped },
             });
             this.app.EventLog.openLoop(Loop_.loop_event_id, Loop_.finished_event_id);
             context.loop_event_id = Loop_.loop_event_id;
@@ -773,12 +769,8 @@ export class Routine {
      * been sent cannot be unsent, and cutting a pass off between "go red" and
      * "go blue" would leave the light on whichever half the clock landed in. So
      * "for 30 seconds" means "for at least 30", overshooting by up to one pass.
-     *
-     * A dry run goes through once: it sends nothing, and would only spin the
-     * clock.
      */
     async _loopAgain(Loop_, context, report) {
-        if (context.dry_run) return false;
         const more = Loop_.times != null
             ? Loop_.passes < Loop_.times
             : Date.now() - Loop_.started_at < Loop_.seconds * 1000;
@@ -807,7 +799,7 @@ export class Routine {
         const stopped_by = outcome === 'stopped_by_hand' ? (context.report?.stopped_by ?? null) : null;
 
         log(this.app, outcome === 'done' ? 'INFO' : 'WARN', 'Routine',
-            `${context.dry_run ? '[DRY RUN] ' : ''}Repeat at step ${Loop_.step} ${outcome === 'done' ? 'finished' : outcome} — ` +
+            `Repeat at step ${Loop_.step} ${outcome === 'done' ? 'finished' : outcome} — ` +
             `${Loop_.passes} pass(es) over ${elapsed_ms}ms`);
 
         if (!Loop_.owns_log) return;
@@ -822,7 +814,7 @@ export class Routine {
             metadata:        { phase: 'finished', routine_name: routine?.name ?? context.routine_name,
                                step: Loop_.step, passes: Loop_.passes, elapsed_ms,
                                times: Loop_.times, seconds: Loop_.seconds, capped: Loop_.capped,
-                               outcome, stopped_by, dry_run: !!context.dry_run },
+                               outcome, stopped_by },
         });
         this.app.EventLog.closeLoop(Loop_.loop_event_id);
     }
@@ -1025,9 +1017,6 @@ export class Routine {
      * is exactly where "these doors are open" is wanted — and they describe the
      * If's own check in both, since that is the question "otherwise" answers.
      *
-     * ★ A dry run evaluates for real. Reading a sensor sends nothing, and the
-     * branch a routine WOULD take is the most useful thing a dry run can say.
-     *
      * @param {object} action  - the If row, with `conditions` attached
      * @param {object} context
      * @returns {Promise<{answer: boolean|null, tokens: object|null}>}
@@ -1051,7 +1040,7 @@ export class Routine {
 
         const said = answer === null ? 'could not tell' : answer ? 'yes' : 'no';
         log(this.app, 'INFO', 'Routine',
-            `${context.dry_run ? '[DRY RUN] ' : ''}"${context.routine_name}" If at step ` +
+            `"${context.routine_name}" If at step ` +
             `${action.step}: ${said}`);
         if (answer !== null) return { answer, tokens: await this._ifTokens(action, Tests_, answer) };
 
@@ -1174,7 +1163,7 @@ export class Routine {
                 // The switch this run is part of (Mode._runModeActions). A run
                 // no switch started has no from or to — it cannot tell, and
                 // "no" would be a guess; the editor offers these tests only on
-                // a routine a mode runs, so this is a hand-run or a dry run of one.
+                // a routine a mode runs, so this is a hand-run of one.
                 const from = condition.test_kind === 'mode_from';
                 const label = from ? 'Switching from' : 'Switching to';
                 const Switch_ = context?.mode_switch;
@@ -1567,10 +1556,9 @@ export class Routine {
      * Watch._buildContext() is used for all watch-driven execution.
      *
      * @param {string}  routine_cid
-     * @param {boolean} [dry_run=false]
      * @returns {object}
      */
-    _buildDefaultContext(routine_cid, dry_run = false) {
+    _buildDefaultContext(routine_cid) {
         return {
             routine_cid,
             origin:                  ORIGIN.ROUTINE,
@@ -1582,14 +1570,12 @@ export class Routine {
             source_group_cid:    null,
             source_group_name:   null,
             depth:                   0,
-            dry_run,
             started_at:              new Date().toISOString(),
             event_id:                buildCid(ENTITY.EVENT),
             parent_event_id:         null,
             user_initiated:          1,
-            // ★ THE ONLY PLACE THIS IS SET. This context is built for exactly two
-            // callers — routine.run and routine.dryRun — and both of them are a
-            // person pressing something. Every other way in supplies its own
+            // ★ THE ONLY PLACE THIS IS SET. This context is built for exactly one
+            // caller — routine.run — and that is a person pressing something. Every other way in supplies its own
             // context (a watch's, a mode's, fireSystem's) and none of them
             // mentions the flag, so autonomous stays the default by omission
             // rather than by anyone remembering to say so. _executeRunRoutine
@@ -1760,13 +1746,6 @@ export class Routine {
             return await this._executeKitOperate(action, context);
         }
 
-        if (context.dry_run) {
-            log(this.app, 'INFO', 'Routine',
-                `[DRY RUN] Would send command "${action.command}" ` +
-                `to ${action.target_cid} with args: ${JSON.stringify(args)}`);
-            return;
-        }
-
         const cmdResult = await this.app.DeviceService.processClusterCommand(
             action.target_cid, action.command, value, 'routine', context
         );
@@ -1805,11 +1784,6 @@ export class Routine {
      * the step's "If this fails" reads it like any failed command.
      */
     async _executeKitOperate(action, context) {
-        if (context.dry_run) {
-            log(this.app, 'INFO', 'Routine',
-                `[DRY RUN] Would move ${action.target_cid} to "${action.command}"`);
-            return;
-        }
         const result = await this.app.Kit.operateTo(action.target_cid, action.command, 'routine', context);
         if (result.already) {
             log(this.app, 'INFO', 'Routine',
@@ -1854,7 +1828,6 @@ export class Routine {
         const what = `Command "${action.command}"`;
         return this._fanOutToGroup(action, context, {
             skipped: `command "${action.command}"`,
-            dry_run: `send command "${action.command}"`,
             settled: what,
         }, async cluster_cid => {
             const result = await this.app.DeviceService.processClusterCommand(
@@ -1910,13 +1883,6 @@ export class Routine {
             return await this._executeWriteAttributeOnGroup(action, context, attribute_id, value);
         }
 
-        if (context.dry_run) {
-            log(this.app, 'INFO', 'Routine',
-                `[DRY RUN] Would write attribute ${attribute_id}=${value} ` +
-                `to ${action.target_cid}`);
-            return;
-        }
-
         const writeResult = await this.app.DeviceService.writeClusterAttribute(
             action.target_cid, attribute_id, value, 'routine', context
         );
@@ -1940,7 +1906,6 @@ export class Routine {
     async _executeWriteAttributeOnGroup(action, context, attribute_id, value) {
         return this._fanOutToGroup(action, context, {
             skipped: `write_attribute ${attribute_id}=${value}`,
-            dry_run: `write attribute ${attribute_id}=${value}`,
             settled: `Write attribute ${attribute_id}=${value}`,
         }, async cluster_cid => {
             const result = await this.app.DeviceService.writeClusterAttribute(
@@ -1956,7 +1921,7 @@ export class Routine {
      *
      * ★ THE SCAFFOLD WAS THE DUPLICATION, NOT THE STEP. Both callers resolved
      * the group, refused a missing one, logged and bailed on an empty one,
-     * short-circuited a dry run, ran Promise.allSettled over the members and
+     * ran Promise.allSettled over the members and
      * handed the results to settleGroupResults — identically. Only the per-member
      * body and the wording differ, so only those are still written out.
      *
@@ -1965,16 +1930,16 @@ export class Routine {
      * step ends with the last member, which is the same rule a single target
      * follows, applied to every member.
      *
-     * ⚠ THE THREE WORDINGS ARE NOT ONE STRING. `settled` reaches
+     * ⚠ THE TWO WORDINGS ARE NOT ONE STRING. `settled` reaches
      * settleGroupResults, which builds the Error a failed group throws — and
      * that message travels out through the action's on_error policy to a person.
-     * The other two are log lines. They read differently on purpose and are
+     * The other is a log line. They read differently on purpose and are
      * passed separately rather than derived, so tidying one cannot silently
      * reword what a user is told.
      *
      * @param {object}   action
      * @param {object}   context
-     * @param {{skipped: string, dry_run: string, settled: string}} labels
+     * @param {{skipped: string, settled: string}} labels
      * @param {Function} perMember  cluster_cid → Promise, rejecting on failure
      * @returns {Promise<false|undefined>} false when the group is empty
      */
@@ -1992,28 +1957,15 @@ export class Routine {
             return false;
         }
 
-        if (context.dry_run) {
-            log(this.app, 'INFO', 'Routine',
-                `[DRY RUN] Would ${labels.dry_run} to ` +
-                `${group.members.length} member(s) of group "${group.name}"`);
-            return;
-        }
-
         const results = await Promise.allSettled(group.members.map(perMember));
         await settleGroupResults(this.app, results, group, labels.settled);
     }
 
     /**
      * Pause execution for the specified number of milliseconds.
-     * Skipped entirely in dry_run to keep validation fast.
      */
     async _executeDelay(action, context) {
         const ms = action.delay_ms ?? 0;
-
-        if (context.dry_run) {
-            log(this.app, 'INFO', 'Routine', `[DRY RUN] Would delay ${ms}ms`);
-            return;
-        }
 
         log(this.app, 'INFO', 'Routine', `Delay ${ms}ms`);
         await new Promise(resolve => setTimeout(resolve, ms));
@@ -2049,7 +2001,6 @@ export class Routine {
         }
 
         log(this.app, 'INFO', 'Routine',
-            `${context.dry_run ? '[DRY RUN] ' : ''}` +
             `Invoking nested routine ${target_cid} at depth ${context.depth + 1}`);
 
         const nested_context = {
@@ -2089,11 +2040,6 @@ export class Routine {
         const mode_cid = action.target_cid;
         if (!mode_cid) throw new Error(`set_mode action requires a target mode`);
 
-        if (context.dry_run) {
-            log(this.app, 'INFO', 'Routine', `[DRY RUN] Would set mode ${mode_cid}`);
-            return;
-        }
-
         // Cascade guard: a mode change runs the mode's select/deselect routines,
         // which may themselves change mode. Bail before the flip once the chain
         // reaches MAX_DEPTH so a routine↔mode loop can't run away.
@@ -2120,11 +2066,6 @@ export class Routine {
      * Deactivate the current mode with no replacement.
      */
     async _executeClearMode(action, context) {
-        if (context.dry_run) {
-            log(this.app, 'INFO', 'Routine', `[DRY RUN] Would clear active mode`);
-            return;
-        }
-
         // Cascade guard — see _executeSetMode.
         if (context.depth >= MAX_DEPTH) {
             log(this.app, 'ERROR', 'Routine',
@@ -2262,15 +2203,6 @@ export class Routine {
         // nothing must not blank what a later {message} argument reads.
         const Said_ = { ...context, message };
 
-        // ★ A DRY RUN MUST NOT SEND. This is the one action whose side effect
-        // leaves the building — an email cannot be recalled after the fact —
-        // so the guard sits before anything reaches Notification, not inside it.
-        if (context.dry_run) {
-            log(this.app, 'INFO', 'Routine',
-                `[DRY RUN] Would notify via ${channels.join(' + ')}: "${message}"`);
-            return;
-        }
-
         // Concurrent, because no channel depends on another and email can block
         // for as long as an SMTP round-trip takes. The app notification is the
         // delivery that always works; queueing it behind a hung mail server would
@@ -2310,7 +2242,7 @@ export class Routine {
      * reachability is answered here, for the speaker channels alone.
      *
      * ★ IT BUILDS A Play AND HANDS IT TO _executeCommand, which is the whole
-     * point of the merge. Group fan-out, the '@speaker' sentinel, dry-run and
+     * point of the merge. Group fan-out, the '@speaker' sentinel and
      * "not done until the noise is" all already live there; a second dispatch
      * path would be a second set of those rules to keep in agreement.
      */

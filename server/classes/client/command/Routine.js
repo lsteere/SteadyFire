@@ -1225,21 +1225,6 @@ export function routineHandlers(app) {
             return { routine_cid, enabled };
         },
 
-        [COMMANDS.ROUTINE_DRY_RUN]: async (params, user) => {
-            requireParams(params, ['routine_cid']);
-            await _requireParamValue(app, params);
-
-            // Dry run is awaited — the caller wants the full result synchronously
-            const context = {
-                ...app.Routine._buildDefaultContext(params.routine_cid, true),  // dry_run = true
-                report: newRunReport({ watched: true }),
-            };
-
-            const run_report = await app.Routine.executeRoutine(params.routine_cid, context, params.value);
-
-            return { routine_cid: params.routine_cid, status: 'dry_run_complete', run_report };
-        },
-
         // ----------------------------------------------------------------
         // Copy
         // ----------------------------------------------------------------
