@@ -5,7 +5,7 @@
 // pageSystemMonitor.jsx
 // ============================================================================
 // The machine itself: what this server is, how it is faring, and its upkeep —
-// the System card (version, schema, RAM, disk, source link), the Monitor's
+// the System card (version, schema, memory, disk, temperatures, source link), the Monitor's
 // cards, Power and Backup. How the HOUSE behaves is System Settings; this page
 // is the box it runs on. Backup carries its own schedule and disk choice, and
 // they live here anyway: one backup is one card, and splitting its status from
@@ -33,7 +33,7 @@ import PowerCard               from '../parts/powerCard.jsx';
 import BackupCard              from '../parts/backupCard.jsx';
 import { subsystemRoute }      from '../utils/subsystemRoutes.js';
 import { useSystemStatus }     from '../hooks/useSystemStatus.js';
-import { formatBytes }         from '../utils/display.js';
+import { ResourceTable }       from '../parts/hostResources.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 
 // ---- Helpers ----------------------------------------------------------------
@@ -44,25 +44,6 @@ function UpdateBadge({ version }) {
         <span className="badge-warning">
             {t('matter.update_available', { version })}
         </span>
-    );
-}
-
-// One RAM or disk row on the System card. The percentage is used over
-// used + available — for RAM that is used over total; for disk it is `df`'s Use%,
-// which leaves out the blocks only root may write.
-function ResourceLine({ figures, lineKey }) {
-    const { t } = useT();
-    const { total, used, available } = figures;
-    const percent = Math.round(100 * used / ((used + available) || 1));
-    return (
-        <div>
-            <div className="font-md">
-                {t(lineKey, { used: formatBytes(used), total: formatBytes(total), percent })}
-            </div>
-            <div className="font-md">
-                {t('matter.available_line', { available: formatBytes(available) })}
-            </div>
-        </div>
     );
 }
 
@@ -120,7 +101,7 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
     };
 
     // The Monitor's tick. The strip renders most of it; the System card reads
-    // `host` (RAM and disk) from the same answer, so both update together.
+    // the `resources` subsystems from the same answer, so both update together.
     const systemStatus = useSystemStatus(send, open && active);
 
     // Once per open, not on the tick — SYSTEM_INFO's update notice is a GitHub
@@ -163,13 +144,10 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                                     {t('matter.app_update_hint')}
                                 </span>
                             )}
-                            {/* Blank until the first tick answers. */}
-                            {systemStatus?.host && (<>
-                                <ResourceLine figures={systemStatus.host.memory} lineKey="matter.ram_line" />
-                                {systemStatus.host.disk
-                                    ? <ResourceLine figures={systemStatus.host.disk} lineKey="matter.disk_line" />
-                                    : <span className="font-md dim">{t('matter.disk_unreadable')}</span>}
-                            </>)}
+                            {/* Memory, disk, temperatures and fans — the Health
+                                Monitor's own read, judged by it. Blank until the
+                                first tick answers. */}
+                            <ResourceTable subsystems={systemStatus?.subsystems} />
                             {info.device_counts?.length > 0 && <DeviceCounts rows={info.device_counts} />}
                             {/* AGPL s13: remote users must be offered the source.
                                 mt-md on top of the stack's gap is one blank line. */}

@@ -404,6 +404,14 @@ export function retentionDays(retentionConfig) {
 // config.state_verification_hold_seconds overrides it (System Settings > Advanced).
 export const STATE_VERIFY_HOLD_SECONDS_DEFAULT = 8;
 
+// When this machine counts as strained — the memory, disk and temperature
+// subsystems (HealthMonitor). config.health overrides each (System Settings ›
+// Advanced › Health). 80 °C is where a Pi 5 starts slowing itself down; a
+// sensor that states its own limit (an NVMe's max) is judged by that instead.
+export const HEALTH_TEMP_LIMIT_C_DEFAULT        = 80;
+export const HEALTH_MEMORY_LOW_PERCENT_DEFAULT  = 10;
+export const HEALTH_DISK_LOW_PERCENT_DEFAULT    = 10;
+
 // The safety cap on a pairing. The protocol's own reply is the answer and is
 // waited for — a sleepy Thread lock took ~6.5 min — so this bounds only the case
 // where no reply ever comes (a node paired but never reachable), which then

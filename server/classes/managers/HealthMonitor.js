@@ -59,6 +59,14 @@
 //   backup         — the bootable copy on an adopted disk (App.Backup.health).
 //                    not_configured until a disk is adopted. Degraded and down
 //                    are judged from past runs, not probed: see Backup.health.
+//   memory / disk / temperature
+//                  — this machine's own figures (HostResources.js), read once
+//                    per check and judged against config.health limits. Each
+//                    reading's verdict (`low` / `hot`) rides on its row's
+//                    `detail` with the figures, so the System card shows what
+//                    the notice was judged on. A reading must recover PAST its
+//                    limit by RECOVERY_MARGIN to clear, so a CPU sitting at the
+//                    limit does not announce "too hot / normal" every check.
 //
 // Only `alerting` subsystems announce transitions (via Notification
 // .fireSubsystem, severity-gated). The rest are status-only: they surface in
@@ -83,6 +91,9 @@ import { SUBSYSTEMS }     from '../../../shared/Subsystems.js';
 import { bleReadiness, matterReadiness } from '../../../shared/CommissionReadiness.js';
 import { readRadio } from '../Bluetooth.js';
 import { Periodic }  from '../Periodic.js';
+import { readHostResources } from '../HostResources.js';
+import { HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT,
+         HEALTH_DISK_LOW_PERCENT_DEFAULT } from '../../../shared/Shared.js';
 
 // Every shell-out here is bounded. `ping` self-limits, but `ip` and anything
 // added later do not, and a probe that never returns holds a check pass open —
@@ -121,7 +132,7 @@ export class HealthMonitor {
     // A client-side list of "the protocol ones" would be a second copy of it,
     // free to put a newly added protocol on the wrong card with nothing to
     // notice; that is precisely the shape subsystemRoutes.js exists to prevent.
-    static GROUPS = ['host', 'protocol'];
+    static GROUPS = ['host', 'protocol', 'resources'];
 
     // The list itself lives in shared/Subsystems.js, because a routine's If can
     // test a subsystem and the editor offering that test is on the other side
@@ -133,6 +144,10 @@ export class HealthMonitor {
     // cadence read from config needs a floor rather than trust.
     static DEFAULT_POLL_SECONDS = 30;
     static MIN_POLL_SECONDS     = 5;
+
+    // How far past its limit a strained reading must come back before it
+    // clears — °C for a temperature, percentage points for memory and disk.
+    static RECOVERY_MARGIN = 5;
 
     constructor(app) {
         this.App = app;
@@ -175,6 +190,13 @@ export class HealthMonitor {
         // Medium + signal behind the default route, refreshed by the network
         // probe. Null until the first check completes.
         this._Network_Link = null;
+
+        // This machine's figures, re-read once per check cycle (see _check);
+        // the judged copy each resource subsystem reports as its `detail`; and
+        // which readings are past their limit right now (see _strain).
+        this._Host     = null;
+        this._Readings = {};
+        this._Strained = new Set();
     }
 
     start() {
@@ -225,6 +247,14 @@ export class HealthMonitor {
                   })
             : {};
 
+        // ONE read of this machine's figures per cycle, for the three resource
+        // subsystems — and the System card, which shows the same read.
+        this._Host = await readHostResources(this.App)
+            .catch(err => {
+                log(this.App, 'ERROR', 'HealthMonitor', 'Host resources unreadable', err);
+                return null;
+            });
+
         for (const { key, alerting } of HealthMonitor.SUBSYSTEMS) {
             await this._evaluate(key, await this._probe(key), alerting);
         }
@@ -258,6 +288,14 @@ export class HealthMonitor {
                 return this._areSpeakersPresent();
             case 'tts':
                 return await this._isSpeechReady();
+            case 'memory':
+                return this._judgeShare('memory', this._Host?.memory,
+                    this._limit('memory_low_percent', HEALTH_MEMORY_LOW_PERCENT_DEFAULT));
+            case 'disk':
+                return this._judgeShare('disk', this._Host?.disk,
+                    this._limit('disk_low_percent', HEALTH_DISK_LOW_PERCENT_DEFAULT));
+            case 'temperature':
+                return this._judgeTemperatures();
             case 'backup': {
                 // App.Backup judges its own health from runs it already has in
                 // memory; nothing is spawned here. Degraded rides on gaps, like
@@ -298,6 +336,58 @@ export class HealthMonitor {
                 log(this.App, 'ERROR', 'HealthMonitor', 'Audio output probe failed', err);
                 return null;
             });
+    }
+
+    // A config.health limit, or its default when absent or nonsense.
+    _limit(name, fallback) {
+        const n = Number(this.App.config?.health?.[name]);
+        return Number.isFinite(n) && n > 0 ? n : fallback;
+    }
+
+    // Is `key` past its limit? It becomes so the moment it crosses, and stops
+    // only once it is back by RECOVERY_MARGIN — in between it stays as it was.
+    _strain(key, over, clear) {
+        if (over) this._Strained.add(key);
+        else if (clear) this._Strained.delete(key);
+        return this._Strained.has(key);
+    }
+
+    /**
+     * Is enough of this share — RAM or disk — still available? Records the
+     * figures, with the verdict as `low`, for the System card.
+     *
+     * @returns {boolean|null} null = could not be read (not_configured)
+     */
+    _judgeShare(key, Figures, limit_percent) {
+        if (!Figures) { delete this._Readings[key]; return null; }
+        const percent = 100 * Figures.available / ((Figures.used + Figures.available) || 1);
+        const low = this._strain(key, percent < limit_percent,
+                                 percent >= limit_percent + HealthMonitor.RECOVERY_MARGIN);
+        this._Readings[key] = { ...Figures, low };
+        return !low;
+    }
+
+    /**
+     * Is every temperature sensor under its limit — its own stated limit when
+     * it has one, else the house's? Each sensor carries its verdict as `hot`,
+     * so the card names WHICH part is hot. The fans ride along: a hot CPU with
+     * a stopped fan is the reading worth seeing, but a stopped fan alone is
+     * normal on a cool machine, so they are never judged.
+     *
+     * @returns {boolean|null} null = no sensor on this machine (not_configured)
+     */
+    _judgeTemperatures() {
+        const Sensors = this._Host?.temperatures ?? [];
+        if (Sensors.length === 0) { delete this._Readings.temperature; return null; }
+        const fallback = this._limit('temp_limit_c', HEALTH_TEMP_LIMIT_C_DEFAULT);
+        const Judged = Sensors.map(S => {
+            const limit_c = S.max_c ?? fallback;
+            const hot = this._strain(`temperature.${S.key}`, S.celsius >= limit_c,
+                                     S.celsius <= limit_c - HealthMonitor.RECOVERY_MARGIN);
+            return { ...S, limit_c, hot };
+        });
+        this._Readings.temperature = { sensors: Judged, fans: this._Host.fans ?? [] };
+        return !Judged.some(S => S.hot);
     }
 
     // Apply debounce + fire transition alerts for one subsystem.
@@ -381,6 +471,8 @@ export class HealthMonitor {
             // Reasons ride on `detail` alongside network's medium/RSSI — the
             // same channel, meaning "what this subsystem needs the UI to know".
             if (Gaps.length > 0) Row.detail = { ...(Row.detail ?? {}), gaps: Gaps };
+            // A resource's figures and verdicts — what the System card draws.
+            if (this._Readings[key]) Row.detail = { ...(Row.detail ?? {}), ...this._Readings[key] };
             return Row;
         });
     }

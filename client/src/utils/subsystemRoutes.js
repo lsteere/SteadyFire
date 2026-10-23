@@ -53,6 +53,10 @@ export const SUBSYSTEM_ROUTE = {
     // repaired, on the Backup card — which hides itself from `read` users on a
     // page they can otherwise open, hence `run`.
     backup:        { page: 'system_monitor', focus: 'backup', run: COMMANDS.SYSTEM_BACKUP_STATUS },
+    // This machine's figures live on the Monitor's System card, its first.
+    memory:        { page: 'system_monitor', run: COMMANDS.SYSTEM_STATUS },
+    disk:          { page: 'system_monitor', run: COMMANDS.SYSTEM_STATUS },
+    temperature:   { page: 'system_monitor', run: COMMANDS.SYSTEM_STATUS },
 };
 
 /**

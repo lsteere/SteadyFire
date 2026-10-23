@@ -35,6 +35,15 @@ export const SUBSYSTEMS = Object.freeze([
     // it is needed. Its down/recovered notices are the system routines
     // backup.unreachable / backup.reachable.
     { key: 'backup',        label: 'Backup',    i18n: 'serverconfig.sub_backup',       alerting: true,  group: 'host'     },
+    // This machine's own figures (HostResources.js), judged against
+    // config.health limits. ★ group 'resources' is drawn as LINES on the
+    // Monitor's System card — the figure beside its word (Good / Low / Too
+    // hot) — not as icons, and Home names one only while it is wrong.
+    // Separate subsystems, not one: a disk filling while the box is already
+    // too hot would otherwise never be announced, and the repairs differ.
+    { key: 'memory',        label: 'Memory',      i18n: 'serverconfig.sub_memory',      alerting: true,  group: 'resources' },
+    { key: 'disk',          label: 'Disk',        i18n: 'serverconfig.sub_disk',        alerting: true,  group: 'resources' },
+    { key: 'temperature',   label: 'Temperature', i18n: 'serverconfig.sub_temperature', alerting: true,  group: 'resources' },
 ]);
 
 // ⚠ `label` IS THE SERVER'S ENGLISH NAME, for sentences the server writes (a

@@ -7,43 +7,6 @@ import { cidName } from '../../../../shared/Utils.js';
 import { REPO } from '../../../../shared/Brand.js';
 import { inventoryCounts, inventoryList } from '../../storage/Inventory.js';
 import { networkMap, deviceConnections } from '../../domain/NetworkMap.js';
-import os   from 'os';
-import fs   from 'fs';
-import path from 'path';
-
-// ============================================================================
-// HOST RESOURCES — RAM and disk for the System card, on the SYSTEM_STATUS tick
-// ============================================================================
-// Bytes on the wire; the client formats them.
-//
-// ★ RAM "available" is os.freemem(), which on Linux is MemAvailable — what the
-// kernel can hand out without swapping, page cache included. Used is
-// total − available. MemFree would read a healthy Pi as nearly full, because
-// Linux spends idle RAM on cache.
-//
-// ★ Disk is the filesystem holding the DATABASE FILE — the one whose filling up
-// actually breaks the server — falling back to the working directory when the
-// database is not a local file (Postgres). The figures match `df`: available
-// is what this process may write, so used + available is short of total by
-// the blocks reserved for root. That gap is df's too.
-function hostResources(app) {
-    const total     = os.totalmem();
-    const available = os.freemem();
-    const memory    = { total, used: total - available, available };
-
-    const dbPath = app.Database?.config?.path;
-    let disk = null;
-    try {
-        const s = fs.statfsSync(dbPath ? path.dirname(dbPath) : process.cwd());
-        disk = {
-            total:     s.blocks * s.bsize,
-            used:      (s.blocks - s.bfree) * s.bsize,
-            available: s.bavail * s.bsize,
-        };
-    } catch { /* unreadable — the card says so rather than showing zeros */ }
-
-    return { memory, disk };
-}
 
 // Protocols with a mesh this server can map. DERIVED from the adapters, never a
 // list: one that gains the ability joins by answering can_map_mesh.
@@ -279,11 +242,6 @@ export function systemHandlers(app) {
                 // fetched on expand (SYSTEM_INVENTORY_LIST). That payload has no
                 // business on a 12s loop.
                 inventory:        await inventoryCounts(app),
-
-                // RAM and disk for the System Monitor's System card. Rides this
-                // tick so the card updates with the Monitor beneath it — two
-                // syscalls, nothing worth a command of its own.
-                host:             hostResources(app),
             };
         },
 

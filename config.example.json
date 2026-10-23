@@ -90,7 +90,10 @@
     "health": {
         "poll_seconds": 30,
         "fail_threshold": 2,
-        "gateway": null
+        "gateway": null,
+        "temp_limit_c": 80,
+        "memory_low_percent": 10,
+        "disk_low_percent": 10
     },
 
     "telemetry": {

@@ -121,24 +121,12 @@ import {
     ICON_SIZE, ICON_SIZE_SM, ICON_SIZE_XS,
 } from '../utils/Icons.jsx';
 import SectionHeader from './sectionHeader.jsx';
+import StatusPip, { PIP_STATES } from './statusPip.jsx';
 import CollapseCard  from './collapseCard.jsx';
 
 // Disableable.LEVEL.RECORD, on the wire. Not imported: that registry is server
 // code, and the level is already a plain string in the payload the client reads.
 const LEVEL_RECORD = 'record';
-
-// Fixed, theme-independent palette + redundant glyph per state, from the shared
-// --status-* tokens in index.css (same hues as the Thread badge). Colors are the
-// owner's locked scheme: Sage green=Up, Red=Down, Amber=Degraded, Dark gray=Not
-// configured. The ✓/✕ glyphs carry Up/Down redundantly so the green pip never
-// depends on hue (owner is red/green color impaired). `ink` is the glyph color
-// drawn on the colored pip.
-const STATES = {
-    up:             { color: 'var(--status-up)',       ink: 'var(--status-ink-dark)', glyph: '✓' },
-    down:           { color: 'var(--status-down)',     ink: 'var(--text-on-accent)',  glyph: '✕' },
-    degraded:       { color: 'var(--status-degraded)', ink: 'var(--status-ink-dark)', glyph: '!' },
-    not_configured: { color: 'var(--status-off)',      ink: 'var(--status-ink-mut)',  glyph: '–' },
-};
 
 // Subsystem icons render at the DEFAULT token — one step down from the large
 // one they used to carry. Off the shared scale, never a number: an icon size
@@ -492,7 +480,6 @@ export default function SubsystemStatusStrip({
 // rules below to be half-applied.
 function SubsystemPip({ Row_, name, onOpenSubsystem, user, t }) {
     const { key, state, detail } = Row_;
-    const s = STATES[state] ?? STATES.not_configured;
     const clickable = hasSubsystemRoute(key, user) && typeof onOpenSubsystem === 'function';
     const openIt = () => onOpenSubsystem(key);
     // Matter carries the BLE gaps now — see CommissionReadiness.
@@ -533,23 +520,13 @@ function SubsystemPip({ Row_, name, onOpenSubsystem, user, t }) {
                     className="status-pip status-pip--secondary"
                     title={`${name} — Bluetooth: ${t('serverconfig.state_degraded')}`}
                     aria-label={`${name} Bluetooth: ${t('serverconfig.state_degraded')}`}
-                    style={{ '--pip-bg': STATES.degraded.color, '--icon-color': STATES.degraded.ink }}
+                    style={{ '--pip-bg': PIP_STATES.degraded.color, '--icon-color': PIP_STATES.degraded.ink }}
                 >
                     <BluetoothIcon size={ICON_SIZE_XS} strokeWidth={2.5} />
                 </span>
             )}
 
-            <span
-                aria-hidden="true"
-                className="status-pip"
-                // Geometry lives in .status-pip (shared with the Thread repeater
-                // badge); only the per-state colors are set here. The ring
-                // defaults to the page background, so the pip reads as a cutout
-                // over the icon on any theme.
-                style={{ '--pip-bg': s.color, color: s.ink }}
-            >
-                {s.glyph}
-            </span>
+            <StatusPip state={state} />
         </span>
     );
 }

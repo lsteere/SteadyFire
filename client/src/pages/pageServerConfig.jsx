@@ -14,7 +14,7 @@
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useRef, useEffect, useId } from 'react';
-import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT, HEALTH_DISK_LOW_PERCENT_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
 import { repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
@@ -34,6 +34,7 @@ import { useConfigSave }   from '../hooks/useConfigSave.jsx';
 import { patchRestarts }   from '../../../shared/ConfigRestart.js';
 import { useT }                from '../context/I18nContext.jsx';
 import { loadString, saveString } from '../utils/localPrefs.js';
+import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
 import { NAME as BRAND } from '../../../shared/Brand.js';
 
 // The IANA zone list, built once on first use. ~400 entries and constant for
@@ -72,12 +73,12 @@ function InlineTestError({ msg }) {
 // help bottom-sheet with a concise, plain-English description of the setting.
 // Used for every element on the Advanced card. `className` defaults to the dim
 // small-caps label style; pass "" for a plain toggle-row label.
-function FieldInfo({ labelKey, descKey, className = 'dim font-sm' }) {
+function FieldInfo({ labelKey, descKey, labelVars = undefined, className = 'dim font-sm' }) {
     const { t } = useT();
     return (
         <span className={className} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
-            {t(labelKey)}
-            <HelpButton title={t(labelKey)}>
+            {t(labelKey, labelVars)}
+            <HelpButton title={t(labelKey, labelVars)}>
                 <HelpBody lead={t(descKey)} />
             </HelpButton>
         </span>
@@ -161,7 +162,8 @@ function uiFromConfig(c) {
 // Flatten the "advanced" tuning groups into one editable draft. Numeric
 // fields are strings for the <input type=number> controls; booleans stay
 // boolean. Mirrors config.health / telemetry / notification_defaults and the rest.
-function advancedFromConfig(c) {
+// The temperature limit is stored in °C and edited in the person's own unit.
+function advancedFromConfig(c, settings) {
     return {
         session_token_expiry_days:  String(c?.session?.token_expiry_days ?? 90),
         verify_hold_seconds:        String(c?.state_verification_hold_seconds ?? STATE_VERIFY_HOLD_SECONDS_DEFAULT),
@@ -169,6 +171,9 @@ function advancedFromConfig(c) {
         health_poll_seconds:        String(c?.health?.poll_seconds        ?? 30),
         health_fail_threshold:      String(c?.health?.fail_threshold      ?? 2),
         health_gateway:             c?.health?.gateway ?? '',
+        health_temp_limit:          String(Math.round(toDisplayTemp(c?.health?.temp_limit_c ?? HEALTH_TEMP_LIMIT_C_DEFAULT, settings) * 10) / 10),
+        health_memory_low_percent:  String(c?.health?.memory_low_percent ?? HEALTH_MEMORY_LOW_PERCENT_DEFAULT),
+        health_disk_low_percent:    String(c?.health?.disk_low_percent   ?? HEALTH_DISK_LOW_PERCENT_DEFAULT),
         telemetry_enabled:          c?.telemetry?.enabled === true,
         telemetry_poll_seconds:     String(c?.telemetry?.poll_seconds     ?? 900),
         debug_logging:              c?.logging?.debug === true,
@@ -197,7 +202,7 @@ function retentionFromConfig(c) {
 // ---- Main component ---------------------------------------------------------
 
 export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenSeverityColors, onOpenDeviceCatalog, onOpenSubsystem, focus = null, navGuardRef, active, showToast }) {
-    const { user } = useUser();
+    const { user, settings } = useUser();
     const { t } = useT();
 
     // Deep-link focus. The `focus` prop arms a section once, when the page is
@@ -383,7 +388,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                     reset_expiry_hours: String(c.invite?.reset_expiry_hours ?? 24),
                 });
                 setPublicUrl(result.public_url_effective ?? '');
-                setAdvancedDraft(advancedFromConfig(c));
+                setAdvancedDraft(advancedFromConfig(c, settings));
                 setUiDraft(uiFromConfig(c));
                 setRetentionDraft(retentionFromConfig(c));
                 setFeaturesDraft(featuresFromConfig(c));
@@ -441,7 +446,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     );
 
     const advancedDirty = configRef !== null && advancedDraft !== null
-        && JSON.stringify(advancedDraft) !== JSON.stringify(advancedFromConfig(configRef));
+        && JSON.stringify(advancedDraft) !== JSON.stringify(advancedFromConfig(configRef, settings));
 
     const uiDirty = configRef !== null && uiDraft !== null
         && JSON.stringify(uiDraft) !== JSON.stringify(uiFromConfig(configRef));
@@ -734,6 +739,14 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                 poll_seconds:   Math.max(1, parseInt(d.health_poll_seconds, 10)   || 30),
                 fail_threshold: Math.max(1, parseInt(d.health_fail_threshold, 10) || 2),
                 gateway:        d.health_gateway.trim() || null,
+                // Floor above 0 — a limit of 0 would never fire. Stored to
+                // 0.01 °C so a whole-degree °F limit reads back as typed.
+                temp_limit_c: (() => {
+                    const c = fromDisplayTemp(d.health_temp_limit, settings);
+                    return c != null && c > 0 ? Math.round(c * 100) / 100 : HEALTH_TEMP_LIMIT_C_DEFAULT;
+                })(),
+                memory_low_percent: Math.min(99, Math.max(1, parseInt(d.health_memory_low_percent, 10) || HEALTH_MEMORY_LOW_PERCENT_DEFAULT)),
+                disk_low_percent:   Math.min(99, Math.max(1, parseInt(d.health_disk_low_percent, 10)   || HEALTH_DISK_LOW_PERCENT_DEFAULT)),
             },
             telemetry: {
                 enabled:      !!d.telemetry_enabled,
@@ -1773,6 +1786,22 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         <FieldInfo labelKey="serverconfig.adv_health_gateway" descKey="serverconfig.help_health_gateway" />
                         <input type="text" placeholder={t('serverconfig.adv_health_gateway_ph')} value={advancedDraft.health_gateway}
                             onChange={e => setAdvancedDraft(p => ({ ...p, health_gateway: e.target.value }))} />
+                    </div>
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.adv_temp_limit" labelVars={{ unit: tempUnitLabel(settings) }}
+                            descKey="serverconfig.help_temp_limit" />
+                        <input type="number" min={1} step={0.5} value={advancedDraft.health_temp_limit}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, health_temp_limit: e.target.value }))} />
+                    </div>
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.adv_memory_low" descKey="serverconfig.help_memory_low" />
+                        <input type="number" min={1} max={99} value={advancedDraft.health_memory_low_percent}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, health_memory_low_percent: e.target.value }))} />
+                    </div>
+                    <div className="drawer-item drawer-item--stack">
+                        <FieldInfo labelKey="serverconfig.adv_disk_low" descKey="serverconfig.help_disk_low" />
+                        <input type="number" min={1} max={99} value={advancedDraft.health_disk_low_percent}
+                            onChange={e => setAdvancedDraft(p => ({ ...p, health_disk_low_percent: e.target.value }))} />
                     </div>
 
                     {/* Telemetry */}
