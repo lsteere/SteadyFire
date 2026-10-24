@@ -287,9 +287,11 @@ export function TelemetrySection({ attrs, send }) {
 
             {open && attrs.map(a => {
                 // A reading no service owns (a calculated one) carries its own
-                // second line; its cid would only resolve to itself.
+                // second line; its cid would only resolve to itself. A kit page
+                // passes the member's own name (`service_name`).
                 const { label, location } = fromCid(a.target_cid);
-                const svcLine = a.note ?? (location ? `${label} · ${location}` : label);
+                const svcLine = a.note ?? [`${t('detail.service_label')} ${a.service_name ?? label}`, location]
+                    .filter(Boolean).join(' · ');
                 return (
                     <div key={a.target_cid}
                          style={{
@@ -297,15 +299,13 @@ export function TelemetrySection({ attrs, send }) {
                              paddingTop: 'var(--space-lg)',
                              borderTop:  '1px solid var(--border)',
                          }}>
-                        <div className="row mb-xs">
-                            <span className="font-md dim flex-1">{a.label}</span>
-                            {/* The Range its band lines come from (rangePicker.jsx
-                                withRanges) — chosen in the Readings sheet. */}
-                            {a.range_name && (
-                                <span className="font-sm dim">{t('range.label')} {a.range_name}</span>
-                            )}
-                        </div>
+                        <div className="font-md dim mb-xs">{a.label}</div>
                         <div className="font-sm dim mb-xs">{svcLine}</div>
+                        {/* The Range its band lines come from (rangePicker.jsx
+                            withRanges) — chosen in the Readings sheet. */}
+                        {a.range_name && (
+                            <div className="font-sm dim mb-xs">{t('range.label')} {a.range_name}</div>
+                        )}
                         <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type}
                                         rangeKey={rangeKey} send={send}
                                         range={a.range ?? null} reading={a.reading ?? null} />

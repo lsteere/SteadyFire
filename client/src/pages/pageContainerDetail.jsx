@@ -160,17 +160,21 @@ export default function ContainerDetailPage({
         }));
 
     // Read-only observability sections. Sensor history aggregates telemetry
-    // across all member endpoints (a kit's: its one service, labelled by member,
-    // plus its calculated readings); the event log tabs per member.
+    // across all member endpoints (a kit's: its one service, plus its
+    // calculated readings); the event log tabs per member.
+    // A kit member's line under the title is its OWN service name — the
+    // usual one goes through the kit ("Kit → Member"), and the kit is this
+    // page. That line names the member, so the title carries no member_name.
     const kitReadings = kitSvc?.calc_readings ?? [];
     const telemetryAttrs = withRanges([
         ...(device?.services || []).flatMap(s =>
             (s.primary_attrs || [])
                 .filter(a => a.is_telemetry && a.cluster_cid && a.attribute_id != null)
                 .map(a => ({
-                    target_cid: `${a.cluster_cid}.${a.attribute_id}`,
-                    label:      [a.member_name, telemetryChartLabel(a, t('detail.sensor_fallback'))].filter(Boolean).join(' · '),
-                    type:       a.type ?? null,
+                    target_cid:   `${a.cluster_cid}.${a.attribute_id}`,
+                    label:        telemetryChartLabel(a, t('detail.sensor_fallback')),
+                    type:         a.type ?? null,
+                    service_name: isKit ? serviceLabel(s) : undefined,
                 }))),
         ...calcChartAttrs(kitReadings, t, settings),
     ], [...(kitSvc?.primary_attrs || []), ...kitReadings], ranges);
