@@ -104,7 +104,7 @@ const REFRESH_AFTER = new Set([
     COMMANDS.CATALOG_UPDATE,
     // A holiday-anchored Allow segment quotes the holiday BY NAME, so renaming
     // one in the calendar is a rename an Allow's description is quoting.
-    COMMANDS.CALENDAR_ADD_CUSTOM, COMMANDS.CALENDAR_UPDATE_CUSTOM, COMMANDS.CALENDAR_DELETE_CUSTOM,
+    COMMANDS.CALENDAR_SET_CUSTOM,
 ]);
 
 // Sweeps coalesce: a save that fires several commands in a row should rebuild

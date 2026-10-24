@@ -24,6 +24,7 @@ import SaveButton              from '../parts/saveButton.jsx';
 import BottomSheet             from '../parts/bottomSheet.jsx';
 import SwipeRow           from '../parts/swipeRow.jsx';
 import CollapseCard            from '../parts/collapseCard.jsx';
+import SpecialDatesSection     from '../parts/specialDatesSection.jsx';
 import Gate                    from '../parts/gate.jsx';
 import PasswordInput           from '../parts/passwordInput.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
@@ -201,7 +202,7 @@ function retentionFromConfig(c) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDates, onOpenSecurityPolicy, onOpenSeverityColors, onOpenDeviceCatalog, onOpenSubsystem, focus = null, navGuardRef, active, showToast }) {
+export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPolicy, onOpenSeverityColors, onOpenDeviceCatalog, onOpenSubsystem, focus = null, navGuardRef, active, showToast }) {
     const { user, settings } = useUser();
     const { t } = useT();
 
@@ -238,6 +239,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const [uiDraft,       setUiDraft]       = useState(null);
     const [retentionDraft, setRetentionDraft] = useState(null);
     const [featuresDraft, setFeaturesDraft] = useState(null);
+    // Scheduling card: the Calendar as last saved ({ sets, enabled, custom,
+    // holidays }) and its two drafts. The header Save keeps both — the sets in
+    // the config patch, the dates as one list (calendar.setCustom).
+    const [calendarRef, setCalendarRef] = useState(null);
+    const [setsDraft,   setSetsDraft]   = useState([]);
+    const [customDraft, setCustomDraft] = useState([]);
     // A password being changed: null while not, else what has been typed.
     const [dbPassword,    setDbPassword]    = useState(null);
     const [emailPassword, setEmailPassword] = useState(null);
@@ -311,9 +318,28 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     // written out as a setting.
     const [outputPresent, setOutputPresent] = useState({});
 
+    // The holidays are the server's to compute, so the card shows them as last
+    // saved; a read, sent again after a Save that changed the sets.
+    function loadCalendar() {
+        if (!canRun(user, COMMANDS.CALENDAR_GET_ALL)) return Promise.resolve();
+        return send(COMMANDS.CALENDAR_GET_ALL, {}).then(res => {
+            const Ref_ = {
+                sets:     res.sets || [],
+                enabled:  res.holiday_sets || [],
+                custom:   res.custom || [],
+                holidays: (res.dates || []).filter(d => d.source === 'set'),
+            };
+            setCalendarRef(Ref_);
+            setSetsDraft(Ref_.enabled);
+            setCustomDraft(Ref_.custom);
+        });
+    }
+
     // Load config each time the page opens
     useEffect(() => {
         if (!open) return;
+
+        loadCalendar().catch(() => setCalendarRef(null));
 
         setLoading(true);
         setLoadError(null);
@@ -454,6 +480,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
     const featuresDirty = configRef !== null && featuresDraft !== null
         && JSON.stringify(featuresDraft) !== JSON.stringify(featuresFromConfig(configRef));
 
+    const sortedSets  = codes => JSON.stringify([...codes].sort());
+    const dateFields  = rows => JSON.stringify(rows.map(r => [r.holiday_id ?? null, r.name, r.month, r.day, r.year ?? null]));
+    const setsDirty   = calendarRef !== null && sortedSets(setsDraft) !== sortedSets(calendarRef.enabled);
+    const customDirty = calendarRef !== null && dateFields(customDraft) !== dateFields(calendarRef.custom);
+
     const retentionDirty = configRef !== null && retentionDraft !== null
         && JSON.stringify(retentionDraft) !== JSON.stringify(retentionFromConfig(configRef));
     const locationDirty = configRef !== null && (
@@ -485,9 +516,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         advanced: { dirty: advancedDirty,  patch: advancedPatch },
         ui: { dirty: uiDirty,        patch: uiPatch },
         features: { dirty: featuresDirty,  patch: () => ({ features: featuresDraft }) },
+        holidays: { dirty: setsDirty,      patch: () => ({ holiday_sets: setsDraft }) },
         retention: { dirty: retentionDirty, patch: retentionPatch },
     };
-    const anyDirty = Object.values(Sections_).some(S_ => S_.dirty);
+    // The user's dates are rows, not config, so they are not a patch part.
+    const anyDirty = Object.values(Sections_).some(S_ => S_.dirty) || customDirty;
 
     // The zone in force — what a timezone change is measured against.
     const currentTz = configRef?.location?.timezone ?? null;
@@ -518,8 +551,25 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
         save({
             restarts: patchRestarts(patch, currentTz),
             write: async () => {
-                await send(COMMANDS.SYSTEM_CONFIG_SET, { patch });
-                afterSave(patch);
+                // The dates first: they never restart, and a refused one stops
+                // the Save before any config is written. Their baseline is the
+                // answer, so new rows carry their ids before anything else can
+                // fail — or a second Save would add them again.
+                if (customDirty) {
+                    const res = await send(COMMANDS.CALENDAR_SET_CUSTOM, {
+                        custom: customDraft.map(({ _key, ...row }) => row),
+                    });
+                    setCalendarRef(prev => ({ ...prev, custom: res.custom || [] }));
+                    setCustomDraft(res.custom || []);
+                }
+                if (Object.keys(patch).length > 0) {
+                    await send(COMMANDS.SYSTEM_CONFIG_SET, { patch });
+                    afterSave(patch);
+                    if (patch.holiday_sets) {
+                        setCalendarRef(prev => ({ ...prev, enabled: patch.holiday_sets }));
+                        loadCalendar().catch(() => {});
+                    }
+                }
             },
         });
     }
@@ -1663,15 +1713,17 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSpecialDat
                         {t('serverconfig.scheduling_hint')}
                     </div>
 
-                    <Gate run={COMMANDS.CALENDAR_GET_ALL}>
-                        <div
-                            className="drawer-item drawer-item--spread"
-                            onClick={onOpenSpecialDates}
-                        >
-                            <span>{t('serverconfig.special_dates')}</span>
-                            <span className="font-lg dim">›</span>
-                        </div>
-                    </Gate>
+                    {calendarRef && (
+                        <SpecialDatesSection
+                            sets={calendarRef.sets}
+                            enabled={setsDraft}
+                            onEnabledChange={setSetsDraft}
+                            custom={customDraft}
+                            onCustomChange={setCustomDraft}
+                            holidays={calendarRef.holidays}
+                            setsDirty={setsDirty}
+                        />
+                    )}
                 </CollapseCard>
 
                 {/* ── Invites & Links ──────────────────────────────────────── */}

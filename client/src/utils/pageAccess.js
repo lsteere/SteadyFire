@@ -35,7 +35,6 @@ const PAGE_COMMAND = {
     curve_edit:        COMMANDS.CURVE_GET_ALL,
     ranges:            COMMANDS.RANGE_GET_ALL,
     range_edit:        COMMANDS.RANGE_CREATE,
-    special_dates:     COMMANDS.CALENDAR_GET_ALL,
     mode_edit:         COMMANDS.MODE_UPDATE,
     system_monitor:    COMMANDS.SYSTEM_STATUS,
     network:           COMMANDS.SYSTEM_MESH_TOPOLOGY,

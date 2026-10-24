@@ -163,7 +163,7 @@ export class Calendar {
 
     /**
      * The full set catalog plus which codes are enabled — everything the
-     * Special Dates admin needs to render its picker. Sole publisher of the
+     * Scheduling card (System Settings) needs to render its picker. Sole publisher of the
      * catalog, so the client never hardcodes a copy.
      *
      * @returns {{sets:{code:string,label:string}[], enabled:string[]}}
@@ -280,57 +280,65 @@ export class Calendar {
     // CUSTOM DATE CRUD
     // ========================================================================
 
-    /** All custom dates (for the Special Dates admin and pickers). */
+    /** All custom dates (for the Scheduling card and pickers). */
     getCustom() {
         return this._custom;
     }
 
     /**
-     * Add a user date. year omitted/null → recurs annually.
-     * @returns the created row.
+     * Replace the user's dates with this list, in one transaction — the whole
+     * of what the Scheduling card's header Save keeps. A row carrying a
+     * holiday_id already on file is updated in place; one without (or naming
+     * one that is gone) is added; every row on file the list leaves out is
+     * deleted. Every row is checked before anything is written, so a refused
+     * Save changes nothing.
+     *
+     * Ids carry nothing outside this table — a schedule names its date by NAME
+     * (ScheduleDoEngine's special_date.name) — so replacing is safe.
+     *
+     * @param {{holiday_id?:string, name:string, month:number, day:number, year?:number|null}[]} rows
+     * @returns the rows now on file.
      */
-    async addCustom(name, month, day, year = null) {
-        if (!name?.trim())                 throw new Error('Date name cannot be empty');
-        if (!(month >= 1 && month <= 12))  throw new Error('Month must be 1-12');
-        if (!(day   >= 1 && day   <= 31))  throw new Error('Day must be 1-31');
+    async setCustom(rows) {
+        if (!Array.isArray(rows)) throw new Error('Dates must be a list');
+        const clean = rows.map(r => {
+            const name  = typeof r?.name === 'string' ? r.name.trim() : '';
+            const month = Number(r?.month);
+            const day   = Number(r?.day);
+            if (!name)                         throw new Error('Date name cannot be empty');
+            if (!(month >= 1 && month <= 12))  throw new Error('Month must be 1-12');
+            if (!(day   >= 1 && day   <= 31))  throw new Error('Day must be 1-31');
+            return { holiday_id: r.holiday_id ?? null, name, month, day,
+                     year: r.year != null && r.year !== '' ? Number(r.year) : null };
+        });
 
-        const holiday_id = buildCid(ENTITY.HOLIDAY);
-        await this.App.Database.run(
-            `INSERT INTO holiday_custom (holiday_id, name, month, day, year) VALUES (?, ?, ?, ?, ?)`,
-            [holiday_id, name.trim(), month, day, year ?? null]
-        );
+        await this.App.Database.transaction(async (tx) => {
+            const onFile = new Set((await tx.all(`SELECT holiday_id FROM holiday_custom`)).map(r => r.holiday_id));
+            const kept   = new Set();
+            for (const r of clean) {
+                if (r.holiday_id && onFile.has(r.holiday_id) && !kept.has(r.holiday_id)) {
+                    kept.add(r.holiday_id);
+                    await tx.run(
+                        `UPDATE holiday_custom SET name = ?, month = ?, day = ?, year = ? WHERE holiday_id = ?`,
+                        [r.name, r.month, r.day, r.year, r.holiday_id]
+                    );
+                } else {
+                    await tx.run(
+                        `INSERT INTO holiday_custom (holiday_id, name, month, day, year) VALUES (?, ?, ?, ?, ?)`,
+                        [buildCid(ENTITY.HOLIDAY), r.name, r.month, r.day, r.year]
+                    );
+                }
+            }
+            for (const holiday_id of onFile) {
+                if (!kept.has(holiday_id)) {
+                    await tx.run(`DELETE FROM holiday_custom WHERE holiday_id = ?`, [holiday_id]);
+                }
+            }
+        });
 
         await this.reload();
-        log(this.App, 'INFO', 'Calendar', `Custom date added: ${name}`);
-        return this._custom.find(r => r.holiday_id === holiday_id);
-    }
-
-    /**
-     * Edit a user date in place. year omitted/null → recurs annually.
-     * @returns the updated row.
-     */
-    async updateCustom(holiday_id, name, month, day, year = null) {
-        if (!name?.trim())                 throw new Error('Date name cannot be empty');
-        if (!(month >= 1 && month <= 12))  throw new Error('Month must be 1-12');
-        if (!(day   >= 1 && day   <= 31))  throw new Error('Day must be 1-31');
-
-        await this.App.Database.run(
-            `UPDATE holiday_custom SET name = ?, month = ?, day = ?, year = ? WHERE holiday_id = ?`,
-            [name.trim(), month, day, year ?? null, holiday_id]
-        );
-
-        await this.reload();
-        log(this.App, 'INFO', 'Calendar', `Custom date updated: ${name}`);
-        return this._custom.find(r => r.holiday_id === holiday_id);
-    }
-
-    /** Remove a user date. */
-    async deleteCustom(holiday_id) {
-        await this.App.Database.run(
-            `DELETE FROM holiday_custom WHERE holiday_id = ?`, [holiday_id]
-        );
-        await this.reload();
-        log(this.App, 'INFO', 'Calendar', `Custom date deleted: ${holiday_id}`);
+        log(this.App, 'INFO', 'Calendar', `Custom dates saved: ${this._custom.length}`);
+        return this._custom;
     }
 
     // ========================================================================

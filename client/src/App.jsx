@@ -79,7 +79,6 @@ const ScheduleAllowEditPage = lazyPage(() => import('./pages/pageScheduleAllowEd
 const CurveEditPage        = lazyPage(() => import('./pages/pageCurveEdit.jsx'));
 const RangesPage           = lazyPage(() => import('./pages/pageRanges.jsx'));
 const RangeEditPage        = lazyPage(() => import('./pages/pageRangeEdit.jsx'));
-const SpecialDatesPage     = lazyPage(() => import('./pages/pageSpecialDates.jsx'));
 const UserSettingsPage     = lazyPage(() => import('./pages/pageUserSettings.jsx'));
 const AccountPage          = lazyPage(() => import('./pages/pageAccount.jsx'));
 const ServerConfigPage     = lazyPage(() => import('./pages/pageServerConfig.jsx'));
@@ -1065,7 +1064,6 @@ export default function App() {
         page: 'range_edit', range: opts?.range ?? null, preset: opts?.preset ?? null,
         attachTo: opts?.attachTo ?? null, _editKey: Date.now(),
     });
-    const openSpecialDates          = () => pushPage({ page: 'special_dates' });
     const openRoutineManager        = () => pushPage({ page: 'routine' });
     const openRoutineEdit           = (routine_cid = null, opts = {}) => pushPage({ page: 'routine_edit', routine_cid, ...opts });
     // Open the watch editor page. `opts` carries the watch summary to edit
@@ -1857,8 +1855,6 @@ export default function App() {
                     />
                 );
 
-            case 'special_dates':
-                return <SpecialDatesPage open send={send} onClose={popPage} />;
 
             case 'settings':
                 return <UserSettingsPage open send={send} onClose={popPage} />;
@@ -1891,7 +1887,6 @@ export default function App() {
                         open
                         send={send}
                         onClose={popPage}
-                        onOpenSpecialDates={openSpecialDates}
                         onOpenSecurityPolicy={() => pushPage({ page: 'security_policy' })}
                         onOpenSeverityColors={() => pushPage({ page: 'severity_colors' })}
                         onOpenDeviceCatalog={() => pushPage({ page: 'device_catalog' })}

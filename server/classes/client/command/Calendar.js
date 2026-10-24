@@ -30,33 +30,10 @@ export function calendarHandlers(app) {
             };
         },
 
-        [COMMANDS.CALENDAR_ADD_CUSTOM]: async (params, _user) => {
-            requireParams(params, ['name', 'month', 'day']);
-            const row = await app.Calendar.addCustom(
-                params.name,
-                Number(params.month),
-                Number(params.day),
-                params.year != null ? Number(params.year) : null
-            );
-            return { custom_date: row, custom: app.Calendar.getCustom() };
-        },
-
-        [COMMANDS.CALENDAR_UPDATE_CUSTOM]: async (params, _user) => {
-            requireParams(params, ['holiday_id', 'name', 'month', 'day']);
-            const row = await app.Calendar.updateCustom(
-                params.holiday_id,
-                params.name,
-                Number(params.month),
-                Number(params.day),
-                params.year != null ? Number(params.year) : null
-            );
-            return { custom_date: row, custom: app.Calendar.getCustom() };
-        },
-
-        [COMMANDS.CALENDAR_DELETE_CUSTOM]: async (params, _user) => {
-            requireParams(params, ['holiday_id']);
-            await app.Calendar.deleteCustom(params.holiday_id);
-            return { holiday_id: params.holiday_id, custom: app.Calendar.getCustom() };
+        // The whole list, as the Scheduling card's header Save keeps it.
+        [COMMANDS.CALENDAR_SET_CUSTOM]: async (params, _user) => {
+            requireParams(params, ['custom']);
+            return { custom: await app.Calendar.setCustom(params.custom) };
         },
 
     };
