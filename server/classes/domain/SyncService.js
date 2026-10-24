@@ -1058,7 +1058,7 @@ export class SyncService {
             if (wasOffline) {
                 // Its readings back in their bands, and its states timed again
                 // — a door that stayed open sends no value to say so — BEFORE
-                // the refetch, so the counter chip comes back with them.
+                // the refetch, so its bands come back with them.
                 await this._refreshTimedNode(Node.node_cid);
                 this.App.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
             }

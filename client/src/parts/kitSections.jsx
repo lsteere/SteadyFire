@@ -46,7 +46,7 @@ import { useT } from '../context/I18nContext.jsx';
 import { pickPrimaryAttr, canVerifyState } from '../utils/attributes.js';
 import { kitRoleLabel, kitProblemText, resolveKitMember, kitClusters, kitCandidates, kitMembers, kitMemberLabel } from '../utils/kitTypes.js';
 import { useLabel } from '../context/LabelContext.jsx';
-import { placements, pictureSubjectItem } from '../utils/placements.js';
+import { placements } from '../utils/placements.js';
 import { locationPathFull } from '../utils/labels.js';
 import { ForwardIcon, AddIcon, serviceImageKey } from '../utils/Icons.jsx';
 import SwipeRow from './swipeRow.jsx';
@@ -60,7 +60,7 @@ import { serviceTimestampLabel } from '../utils/display.js';
 import heroStyles from '../pages/pageDeviceDetail.module.css';
 import BottomSheet from './bottomSheet.jsx';
 import CollapseCard from './collapseCard.jsx';
-import { ReadingsRow, UnderPictureRow } from './readingsSheet.jsx';
+import { ReadingsRow } from './readingsSheet.jsx';
 import ToggleButton from './toggleButton.jsx';
 import VerificationRows from './verificationRows.jsx';
 import AccessCodesSection from './accessCodesSection.jsx';
@@ -167,13 +167,6 @@ export function KitSettingsCard({ kit, devices, types = [], locations = [],
                 <div className="drawer-divider" />
                 <VerificationRows services={verifiable.map(M_ => M_.svc)} label={kitMemberLabel}
                                   onChange={setVerification} />
-                </>
-            )}
-            {svc && canRun(user, COMMANDS.READING_SET_PLACEMENT)
-                && pictureSubjectItem(svc, { pictureSlot: hasPictureSlot(svc) }) && (
-                <>
-                <div className="drawer-divider" />
-                <UnderPictureRow svc={svc} pictureSlot={hasPictureSlot(svc)} send={send} showToast={showToast} />
                 </>
             )}
             {svc && (

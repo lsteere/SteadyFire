@@ -443,7 +443,7 @@ export function readingDescriptor(reading) {
  * Can this reading wear a Range at all? A measurement (charted or
  * calculated), or one already wearing one. A state, a rating or a descriptor
  * ("Open", "Device rating", "AC") cannot — how long a state has lasted is a
- * watch's "for at least" and the counter chip, never a Range.
+ * watch's "for at least", never a Range.
  */
 export function canWearRange(reading) {
     return !!reading && !!(reading.calc_cid || reading.is_telemetry || reading.band);

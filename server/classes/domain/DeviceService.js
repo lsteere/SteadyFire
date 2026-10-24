@@ -731,8 +731,8 @@ export class DeviceService {
         if (old_value === new_value) return { old_value: new_value, new_value };
 
         Cluster.applyResolvedValue(attribute_id, Resolved_Values);
-        // Since when it has been in this state — the counter chip and a When
-        // that waits read it — timed before anybody hears of the change.
+        // Since when it has been in this state — a When that waits reads it —
+        // timed before anybody hears of the change.
         this.app.StateClock?.onValue(attribute_cid, old_value);
 
         log(this.app, 'INFO', 'DeviceService.processAttributeChange',
@@ -753,8 +753,6 @@ export class DeviceService {
             is_active: is_active ?? null,
             cluster_system_name,
             attribute_system_name,
-            // A timed headline's new start, for its counter chip ("Open · <1m").
-            state_since: this.app.StateClock?.sinceNow(attribute_cid) ?? null,
         });
 
         return { old_value, new_value };
@@ -2267,8 +2265,8 @@ export class DeviceService {
      * BooleanState says Open/Closed, a leak sensor's says Leak Detected) — or
      * null when it is not timeable (shared/Ranges.js isTimeable) or is not the
      * service's HEADLINE — what a service is about is what is worth timing (a
-     * door's Open, a light's On). The one rule for the counter chip, the clock
-     * and which states offer a watch's "for at least".
+     * door's Open, a light's On). The one rule for the clock and which states
+     * offer a watch's "for at least".
      *
      * @param {string} attribute_cid  cluster_cid.attribute_id
      * @returns {string[]|null}

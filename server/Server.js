@@ -577,7 +577,7 @@ class AutoServer {
             // Every reading wearing a Range, put in its band now that the index
             // holds current values. Silent — the server started, nothing changed.
             // Since when each service has been in its state (its last logged
-            // change), for the counter chip and every When that waits on it.
+            // change), for every When that waits on it.
             await this.StateClock.start();
             await this.Range.start();
             // Every When that waits on how long a state lasts, timed from the

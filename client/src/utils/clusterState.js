@@ -55,8 +55,7 @@ export function applyClusterStateToNodes(nodes, data, parsed) {
 // picture would freeze at whatever it was when the list loaded. A cluster cid
 // names its endpoint, so it is the same on the member and on the kit's copy.
 export function applyClusterStateToDevices(devices, data, parsed) {
-    const { display_name, new_value, hot_value, is_active, cluster_system_name, attribute_system_name, last_changed,
-            state_since } = data;
+    const { display_name, new_value, hot_value, is_active, cluster_system_name, attribute_system_name, last_changed } = data;
     const { node_cid, cluster_cid, endpoint_cid, attribute_id } = parsed;
 
     const carries = svc => (svc.primary_attrs || []).some(a => a.cluster_cid === cluster_cid);
@@ -101,9 +100,6 @@ export function applyClusterStateToDevices(devices, data, parsed) {
                     // The changed attribute carries its OWN change time, so the
                     // card's timestamp tracks the attribute it's shown beside.
                     last_changed:  last_changed ?? attr.last_changed ?? null,
-                    // A timed headline's counter starts again: the server's
-                    // clock says from when (App.StateClock).
-                    ...(attr.is_timed ? { state_since: state_since ?? null } : {}),
                 };
             });
             return {

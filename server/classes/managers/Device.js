@@ -791,11 +791,6 @@ export class Device {
                 // The band its Range puts it in right now — decided by the
                 // server alone (App.Range); BAND_CHANGED patches it live.
                 band:                this.App.Range?.bandOf(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`) ?? null,
-                // A headline whose state is timed (DeviceService.timedStates):
-                // since when it has been in the state it is in — the counter
-                // chip ("Open · 23m"), from the clock a watch's "for at least"
-                // reads. state_since is null while it is not known (offline).
-                ...this._timeInState(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`),
                 precision:           attrDef.precision ?? null,
                 min_value:           attrDef.min_value ?? null,
                 max_value:           attrDef.max_value ?? null,
@@ -1573,15 +1568,6 @@ export class Device {
         Device_.cluster_system_name = cluster_system_name;
         Device_.group_reading = this._groupReading(group, Device_.services);
         return Device_;
-    }
-
-    /**
-     * `{ is_timed, state_since }` for a headline whose state is timed — the
-     * counter chip (design/Time_In_State_Design.md §9) — or nothing at all.
-     */
-    _timeInState(attribute_cid) {
-        if (!this.App.DeviceService.timedStates(attribute_cid)) return {};
-        return { is_timed: true, state_since: this.App.StateClock?.sinceNow(attribute_cid) ?? null };
     }
 
     /**

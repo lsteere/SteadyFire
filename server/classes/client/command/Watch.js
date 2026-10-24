@@ -522,8 +522,7 @@ export function watchHandlers(app) {
 
     // A state its service's headline can be TIMED in offers "for at least" on
     // its When ("is Open · for at least 10 minutes", design/Time_In_State_
-    // Design.md §5) — DeviceService.timedStates, the rule the counter chip is
-    // offered by too.
+    // Design.md §5) — DeviceService.timedStates.
     function markTimeable(attrs, statesOf) {
         return attrs.map(a => a.internal_value != null && !a.calc_cid
             && statesOf(a.attribute_cid)?.includes(String(a.internal_value)) ? { ...a, timeable: true } : a);

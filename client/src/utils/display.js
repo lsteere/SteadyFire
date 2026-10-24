@@ -78,15 +78,6 @@ export function readingValueText(reading, settings) {
         : primaryAttrText(reading, settings);
 }
 
-// A timed headline's counter chip: the state it is in and how long it has been
-// ("Open · 23m", design/Time_In_State_Design.md §9), or null while that is not
-// known (offline). A caller that shows it re-renders with useMinuteTick.
-export function timeInStateText(headline, settings) {
-    if (!headline?.is_timed || !headline.state_since) return null;
-    const state = primaryAttrText(headline, settings);
-    return state ? `${state} · ${formatElapsedSince(headline.state_since)}` : null;
-}
-
 // Should this attribute's value render in the active ("hot") color on a card?
 // True when the attribute is explicitly hot (hot_value === 1) OR when it has no
 // hot/cold concept at all (hot_value == null) — i.e. telemetry/measurement

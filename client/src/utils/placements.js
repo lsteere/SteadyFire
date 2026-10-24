@@ -9,7 +9,7 @@
 // service page and the kit page all ask this, and nothing else decides it.
 //
 // ★★ ONLY WHAT THE PICTURE DEPICTS MAY SIT UNDER IT, AND IT IS A SWITCH
-// (decided 2026-10-20, made a switch on Service/Kit Settings 2026-10-21): the
+// (decided 2026-10-20; its switch is the starred row of the Attributes sheet): the
 // subject is under the picture or nowhere — never a chip, so it never says the
 // same thing twice. Every other reading is a chip or hidden. The subject is
 // (shared/ImageStates.js pictureSubject):
@@ -30,8 +30,7 @@
 //   · a chip — a calculated reading, a reading wearing a Range, a reading the
 //     catalog shows (display_in_ui) and that has a value, a kit member's own
 //     headline,
-//   · hidden — everything else, the time-in-state counter ("Open · 23m",
-//     on a timed headline) included.
+//   · hidden — everything else.
 //
 // Only what is displayed is decided here. The headline — what the service is
 // ABOUT, which its image rules test and its "last changed" follows — stays the
@@ -43,7 +42,7 @@
 // shows is hidden by default rather than repeated as a chip.
 // ============================================================================
 
-import { PLACEMENT, LEVEL_ITEM, TIME_IN_STATE_ITEM } from '../../../shared/Placements.js';
+import { PLACEMENT, LEVEL_ITEM } from '../../../shared/Placements.js';
 import { typeCaptionsHeadline, pictureSubject, isLevelPicture, isRatingAttr, IMAGE_SUBJECT } from '../../../shared/ImageStates.js';
 import { pickPrimaryAttr, readingCid, serviceWorstBand, wearsRange } from './attributes.js';
 
@@ -55,10 +54,9 @@ const levelItem = Worst_ => ({ key: LEVEL_ITEM, kind: 'level',
 
 /**
  * @typedef {object} PlacedItem
- * @property {string}  key        - the reading's cid, 'level' or 'time_in_state'
- * @property {string}  kind       - 'reading' | 'level' | 'time'
- * @property {object}  [reading]  - the reading (kind 'reading'), or the timed
- *                                  headline (kind 'time')
+ * @property {string}  key        - the reading's cid, or 'level'
+ * @property {string}  kind       - 'reading' | 'level'
+ * @property {object}  [reading]  - the reading (kind 'reading')
  * @property {?number} [level]    - the worst level in force (kind 'level'), null when none
  * @property {?string} [band_name] - the band at that level, by its own name — what the
  *                                  chip says; the level is only its shade
@@ -97,8 +95,6 @@ export function placements(svc, { pictureSlot = true } = {}) {
                 && (a.is_telemetry || a.display_in_ui || a.band || a.member_headline || a === rating
                     || (a === headline && pictureSlot)))
             .map(a => ({ key: readingCid(a), kind: 'reading', reading: a })),
-        // "Open · 23m" — how long the headline has been in its state.
-        ...(headline?.is_timed ? [{ key: TIME_IN_STATE_ITEM, kind: 'time', reading: headline }] : []),
         ...(svc?.calc_readings || []).map(c => ({ key: c.calc_cid, kind: 'reading', reading: c })),
         ...(byLevel && ranged ? [levelItem(serviceWorstBand(svc))] : []),
     ];
@@ -142,22 +138,9 @@ export function placements(svc, { pictureSlot = true } = {}) {
 function _default(it, { headlineKey, captioned, pictureSlot }) {
     // A custom layout's art already shows the headline its type captions.
     if (!pictureSlot && captioned && it.key === headlineKey) return PLACEMENT.HIDDEN;
-    if (it.kind === 'level' || it.kind === 'time') return PLACEMENT.HIDDEN;
+    if (it.kind === 'level') return PLACEMENT.HIDDEN;
     const r = it.reading;
     if (r.calc_cid || r.band) return PLACEMENT.CHIP;
     if ((r.display_in_ui || r.member_headline) && r.value != null) return PLACEMENT.CHIP;
     return PLACEMENT.HIDDEN;
-}
-
-/**
- * The item the picture depicts — the one the "Under the picture" switch
- * moves — or null when the picture can show nothing.
- *
- * @param {object}  svc
- * @param {object}  [opts] - as placements()
- * @returns {?PlacedItem}
- */
-export function pictureSubjectItem(svc, opts) {
-    const P_ = placements(svc, opts);
-    return P_.subject ? P_.items.find(i => i.key === P_.subject) ?? null : null;
 }

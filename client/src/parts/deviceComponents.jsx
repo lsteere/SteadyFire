@@ -11,8 +11,7 @@ import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBad
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { pickImageState } from '../../../shared/ImageStates.js';
-import { readingValueText, timeInStateText } from '../utils/display.js';
-import { useMinuteTick } from '../hooks/useMinuteTick.js';
+import { readingValueText } from '../utils/display.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
 import { readingCid, readingLabel, serviceWorstBand, wearsRange } from '../utils/attributes.js';
 import { placements } from '../utils/placements.js';
@@ -328,18 +327,11 @@ export function PictureChip({ svc, online = true }) {
 export function ReadingTags({ items }) {
     const { settings } = useUser();
     const { t } = useT();
-    useMinuteTick(!!items?.some(it => it.kind === 'time'));
     if (!items?.length) return null;
     return (
         <div className="reading-tags">
             {items.map(it => {
                 const r = it.reading;
-                // How long it has been in its state ("Open · 23m"): its own
-                // words name it, and while that is not known it says nothing.
-                if (it.kind === 'time') {
-                    const text = timeInStateText(r, settings);
-                    return text && <span key={it.key} className="reading-tag font-sm">{text}</span>;
-                }
                 const value = readingValueText(r, settings);
                 // Named when it is a measurement, or the catalog gives it a
                 // reading name ("Device rating"); a bare descriptor ("AC") is not.

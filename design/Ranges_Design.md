@@ -685,10 +685,11 @@ test, the "last changed" time and the level-slider rule, and is not movable per
 service. A kit's headline is its look-like member's.
 
 - ★★ **Only what the picture depicts may sit under it, and it is a switch**
-  (decided 2026-10-20; moved to Service/Kit Settings 2026-10-21): the subject
-  is under the picture or NOWHERE — never a chip, so it never says the same
-  thing twice. `UnderPictureRow` sits beside the Image row ("Under the picture
-  — Temperature"); the Attributes sheet only says where it is. The subject
+  (decided 2026-10-20; moved to Service/Kit Settings 2026-10-21; into the
+  Attributes sheet 2026-10-23): the subject is under the picture or NOWHERE —
+  never a chip, so it never says the same thing twice. It is the sheet's first
+  row, wearing a star, and its switch means under the image rather than chip;
+  the settings cards have no row of their own for it. The subject
   (`pictureSubject` in `shared/ImageStates.js`) is the headline on an ordinary
   picture; on a level picture it is the worst level once a Range is attached,
   otherwise the device's own rating.

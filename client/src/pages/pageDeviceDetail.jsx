@@ -48,10 +48,10 @@ import { AutoField }                from '../parts/autoNameFields.jsx';
 import DisabledBanner               from '../parts/disabledBanner.jsx';
 import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import RepairSection            from '../parts/repairSection.jsx';
-import ReadingsSheet, { ReadingsRow, UnderPictureRow } from '../parts/readingsSheet.jsx';
+import ReadingsSheet, { ReadingsRow } from '../parts/readingsSheet.jsx';
 import { withRanges }           from '../parts/rangePicker.jsx';
 import { controlFor, hasPictureSlot } from '../controls/index.js';
-import { placements, pictureSubjectItem } from '../utils/placements.js';
+import { placements } from '../utils/placements.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
@@ -1552,9 +1552,6 @@ export default function ServiceDetailPage({
                         const showImage   = canEdit && canPickServiceImage;
                         const hasReadings = !!liveService
                             && placements(liveService, { pictureSlot: hasPictureSlot(liveService) }).items.length > 0;
-                        // Implies hasReadings: the subject is one of the items.
-                        const showUnderPicture = !!liveService && canRun(user, COMMANDS.READING_SET_PLACEMENT)
-                            && !!pictureSubjectItem(liveService, { pictureSlot: hasPictureSlot(liveService) });
                         if (verifiableSvcs.length === 0 && !showImage && !hasReadings) return null;
                         return (
                             <>
@@ -1568,7 +1565,6 @@ export default function ServiceDetailPage({
                                         <HelpBody lead={t('help.settings.lead')}>
                                             <HelpItem term={t('detail.state_verification')} desc={t('help.settings.verification')} />
                                             <HelpItem term={t('detail.service_image')}      desc={t('help.settings.image')} />
-                                            <HelpItem term={t('readings.show_under_image')} desc={t('help.settings.under_image')} />
                                             <HelpItem term={t('readings.title')}            desc={t('help.settings.readings')} />
                                         </HelpBody>
                                     </HelpButton>
@@ -1602,22 +1598,11 @@ export default function ServiceDetailPage({
                                     </>
                                 )}
 
-                                {/* Under the picture — what the picture depicts, shown
-                                    there or nowhere. Beside the Image row: both are
-                                    about the picture. */}
-                                {showUnderPicture && (
-                                    <>
-                                    {(verifiableSvcs.length > 0 || showImage) && <div className="drawer-divider" />}
-                                    <UnderPictureRow svc={liveService} pictureSlot={hasPictureSlot(liveService)}
-                                                     send={send} showToast={showToast} />
-                                    </>
-                                )}
-
                                 {/* Readings — where each shows, its Range, calculated
                                     readings: the Readings sheet. */}
                                 {hasReadings && (
                                     <>
-                                    {(verifiableSvcs.length > 0 || showImage || showUnderPicture) && <div className="drawer-divider" />}
+                                    {(verifiableSvcs.length > 0 || showImage) && <div className="drawer-divider" />}
                                     <ReadingsRow svc={liveService} pictureSlot={hasPictureSlot(liveService)}
                                                  onOpen={() => setReadingsOpen(true)} />
                                     </>

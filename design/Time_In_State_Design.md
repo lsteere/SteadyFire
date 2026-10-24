@@ -4,8 +4,9 @@ Status: **BUILT 2026-10-20** (migration 3050). **§5 Watches REVISED and
 BUILT 2026-10-22 (Roadmap D9, migration 3060):** the time is typed into the
 When, and band Whens on durations are retired. As-built notes in §5.8.
 **§9 BUILT 2026-10-23 (migration 3065): durations are no longer readings** —
-no "Open for" attribute, no duration Range; one plain counter chip per timed
-service. ⚠ §2–§4 and §6–§7 below describe the 3050 design and are kept as its
+no "Open for" attribute, no duration Range. **§9.1 (same day, migration
+3066): the counter chip is gone too** — the timestamp under the image already
+says when the state began. ⚠ §2–§4 and §6–§7 below describe the 3050 design and are kept as its
 record; §5 and §9 are what stands. Roadmap step 3 (`design/Roadmap.md`,
 decision D4 = option A). Replaces `Ranges_Design.md` §6.3 (time Ranges,
 migrations 3044/3045).
@@ -448,3 +449,22 @@ editor's duration mode, and their strings. `MAX_DWELL_HOURS` and
 placement chosen for a duration, are deleted; log rows and watch sources that
 named a `~<State>` cid are pointed at the attribute it timed. Measured on this
 box: no duration Range left, 1 placement, 9 log rows.
+
+### 9.1 The counter goes too (2026-10-23, migration 3066)
+
+**Why.** Seen on the page, "Open · 23m" sat beside the timestamp under the
+image, which is the headline's last change — the same moment the counter
+started (a repeated report of the same value moves neither). The timestamp
+also says something where the counter could not: after a restart, a state
+with no logged change still shows its "Added …" date. The user chose to drop
+the chip.
+
+**What went.** The `time_in_state` placement item (`shared/Placements.js`,
+`Placement.belongsTo`, the resolver, the chip and the Attributes sheet row),
+the headline's `is_timed` / `state_since`, `state_since` on
+`cluster.stateChange`, `StateClock.sinceNow` and the `known` flag only it
+read, `timeInStateText`, `useMinuteTick`, and the "Time in state" string.
+Migration 3066 deletes any choice stored for the item.
+
+**What stands.** `App.StateClock` and `DeviceService.timedStates`, for a
+When's "for at least" (§5).

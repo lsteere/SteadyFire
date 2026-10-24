@@ -9,10 +9,10 @@
 // the service could show (design/Ranges_Design.md §5.6):
 //
 //   · per reading — its value as its chip shows it, shown or hidden, and
-//     "Range: X ›" for one that can wear a Range. The one thing the picture
-//     depicts says where it is and has no switch here: it is under the
-//     picture or nowhere, switched by UnderPictureRow on the settings card
-//     beside the Image row (2026-10-21) — one control for one choice,
+//     "Range: X ›" for one that can wear a Range,
+//   · the headline — the one thing the picture depicts — first, wearing a
+//     star: its switch puts it under the image or nowhere, never a chip
+//     (2026-10-23; it was a switch of its own on the settings card),
 //   · per calculated reading — rename (tap its name), ⓘ, slide left to delete,
 //   · "＋ Calculated reading…", and "combine into a kit" when only that can
 //     make one.
@@ -35,7 +35,6 @@
 // A component, opened by page state: the page's hooks run before it knows its
 // live service, so the sheet takes the service as a prop instead.
 //
-//   <UnderPictureRow svc={…} send={send} showToast={showToast} />
 //   <ReadingsRow svc={…} onOpen={() => setReadingsOpen(true)} />
 //   <ReadingsSheet open={readingsOpen} onClose={() => setReadingsOpen(false)} svc={…} … />
 // ============================================================================
@@ -48,11 +47,10 @@ import SwipeRow    from './swipeRow.jsx';
 import HelpButton, { HelpBody, HelpItem } from './helpBody.jsx';
 import { useRangePicker } from './rangePicker.jsx';
 import { useCalcWalk }    from './calcWalk.jsx';
-import { AddIcon, ForwardIcon, CalcIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
-import { placements, pictureSubjectItem } from '../utils/placements.js';
+import { AddIcon, ForwardIcon, CalcIcon, StarFilledIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { placements } from '../utils/placements.js';
 import { readingLabel, canWearRange } from '../utils/attributes.js';
-import { useMinuteTick } from '../hooks/useMinuteTick.js';
-import { readingValueText, timeInStateText } from '../utils/display.js';
+import { readingValueText } from '../utils/display.js';
 import { useT }    from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
@@ -76,45 +74,11 @@ function usePlaceAt(svc, send, showToast) {
 }
 
 /**
- * "Show headline attribute under image": the one switch for what the image
- * depicts (utils/placements.js `subject`), on its settings card beside the
- * Image row. On puts it under the image; off shows it nowhere. One label for
- * every subject (user decision, 2026-10-21) — even the worst level an
- * air-quality image follows once a Range is attached. Nothing when
- * the picture can show nothing — a custom layout, or a level picture with
- * neither a Range nor a rating of the device's own — or for someone who may
- * not choose.
- *
- * @param {object}   props
- * @param {?object}  props.svc          - the LIVE service (a kit's one service)
- * @param {boolean}  [props.pictureSlot]
- * @param {Function} props.send
- * @param {Function} [props.showToast]
- */
-export function UnderPictureRow({ svc, pictureSlot = true, send, showToast }) {
-    const { t }    = useT();
-    const { user } = useUser();
-    const placeAt  = usePlaceAt(svc, send, showToast);
-    const it       = svc ? pictureSubjectItem(svc, { pictureSlot }) : null;
-    if (!it || !canRun(user, COMMANDS.READING_SET_PLACEMENT)) return null;
-    return (
-        <label className="drawer-item drawer-item--spread">
-            <span className="dim">{t('readings.show_under_image')}</span>
-            <span className="toggle-switch">
-                <input type="checkbox" checked={it.placement === PLACEMENT.PICTURE}
-                       onChange={e => placeAt(it, e.target.checked ? PLACEMENT.PICTURE : PLACEMENT.HIDDEN)} />
-                <span className="toggle-slider" />
-            </span>
-        </label>
-    );
-}
-
-/**
  * The row a settings card opens the sheet from, saying what is there now on a
  * line of its own under the name, so it wraps on a phone: "9 available ·
  * 3 shown · 2 calculated · 4 with ranges". Calculated and ranged are left out
  * at zero — on a door sensor they would only be noise. The worst level is not
- * an attribute and is not counted (its switch is UnderPictureRow). Nothing
+ * an attribute and is not counted (its switch is the headline's). Nothing
  * when the service has no reading to show.
  *
  * @param {object}   props
@@ -241,13 +205,17 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
     });
 
     const P_ = svc ? placements(svc, { pictureSlot }) : { items: [], picture: null, subject: null, defaultPicture: null };
-    useMinuteTick(isOpen && P_.items.some(it => it.kind === 'time'));
 
     const placeAt  = usePlaceAt(svc, send, showToast);
-    const setShown = (it, shown) => placeAt(it, shown ? PLACEMENT.CHIP : PLACEMENT.HIDDEN);
+    // The headline's switch puts it under the image; every other one, a chip.
+    const setShown = (it, shown) => placeAt(it, !shown ? PLACEMENT.HIDDEN
+        : it.key === P_.subject ? PLACEMENT.PICTURE : PLACEMENT.CHIP);
+    const shownWord = (it, shown) => !shown ? t('readings.hidden')
+        : it.key === P_.subject ? t('readings.under_image') : t('readings.shown');
+    // The headline first: it is what the service is about.
+    const listed = [...P_.items].sort((a, b) => (b.key === P_.subject) - (a.key === P_.subject));
 
     const nameOf = it => it.kind === 'level' ? t('readings.level')
-        : it.kind === 'time' ? t('readings.time_in_state')
         : (it.reading.member_name ?? readingLabel(it.reading, t));
 
     // ---- The list ---------------------------------------------------------
@@ -258,9 +226,6 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                 : <span className="reading-tag font-sm" data-level={it.level}>{it.band_name}</span>;
         }
         const r = it.reading;
-        if (it.kind === 'time') {
-            return <span className="reading-tag font-sm">{timeInStateText(r, settings) || t('calc.no_reading')}</span>;
-        }
         return (
             <span className="reading-tag font-sm" data-level={r.band?.band_id != null ? r.band.level : undefined}
                   title={r.band?.name ?? undefined}>
@@ -283,25 +248,20 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                         reads as worked out, not reported. */}
                     <span className={`row gap-xs font-md grow${isCalc && Calc_.canRename ? ' pointer' : ''}`}
                           onClick={isCalc && Calc_.canRename ? () => Calc_.startRename(r) : undefined}>
+                        {it.key === P_.subject && <StarFilledIcon size={ICON_SIZE_SM} tone="accent-amber" />}
                         {isCalc && <CalcIcon size={ICON_SIZE_SM} />}
                         {nameOf(it)}
                     </span>
                     {valueChip(it)}
-                    {/* The picture's subject is switched on the settings card
-                        (UnderPictureRow); here it only says where it is. */}
-                    {it.key === P_.subject
-                        ? <span className="font-sm dim shrink-0">
-                              {it.placement === PLACEMENT.PICTURE ? t('readings.under_image') : t('readings.hidden')}
-                          </span>
-                        : canPlace
-                            ? (
-                                <label className="toggle-switch" title={shown ? t('readings.shown') : t('readings.hidden')}>
-                                    <input type="checkbox" checked={shown}
-                                           onChange={e => setShown(it, e.target.checked)} />
-                                    <span className="toggle-slider" />
-                                </label>
-                            )
-                            : <span className="font-sm dim shrink-0">{shown ? t('readings.shown') : t('readings.hidden')}</span>}
+                    {canPlace
+                        ? (
+                            <label className="toggle-switch" title={shownWord(it, shown)}>
+                                <input type="checkbox" checked={shown}
+                                       onChange={e => setShown(it, e.target.checked)} />
+                                <span className="toggle-slider" />
+                            </label>
+                        )
+                        : <span className="font-sm dim shrink-0">{shownWord(it, shown)}</span>}
                 </div>
                 {(rangeable || isCalc) && (
                     <div className="row wrap gap-sm">
@@ -336,7 +296,8 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                                  <HelpBody lead={t('help.readings.lead')}>
                                      <HelpItem term={t('help.readings.value_term')} desc={t('help.readings.value')} />
                                      <HelpItem term={`${t('readings.shown')} / ${t('readings.hidden')}`} desc={t('help.readings.shown')} />
-                                     <HelpItem term={t('readings.under_image')} desc={t('help.readings.under_image')} />
+                                     <HelpItem term={<span className="row gap-xs"><StarFilledIcon size={ICON_SIZE_SM} tone="accent-amber" />{t('readings.headline')}</span>}
+                                               desc={t('help.readings.under_image')} />
                                      <HelpItem term={`${t('range.label')} …`} desc={t('help.readings.range')} />
                                      <HelpItem term={<span className="row gap-xs"><CalcIcon size={ICON_SIZE_SM} />{t('help.readings.calc_term')}</span>}
                                                desc={t('help.readings.calc')} />
@@ -347,7 +308,7 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                          onClose={onClose}>
                 <div className="col">
                     {P_.items.length === 0 && <p className="detail-empty px-md">{t('readings.none')}</p>}
-                    {P_.items.map(row)}
+                    {listed.map(row)}
 
                     {Calc_.offerAdd && (
                         <div className="drawer-item pointer" onClick={Calc_.startAdd}>

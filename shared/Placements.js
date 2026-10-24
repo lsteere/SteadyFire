@@ -19,9 +19,3 @@ export const PLACEMENTS = Object.freeze(Object.values(PLACEMENT));
 
 /** The item key of the worst level across a service's Ranges. */
 export const LEVEL_ITEM = 'level';
-
-/**
- * The item key of a timed headline's counter — "Open · 23m", how long the
- * service has been in the state it is in (design/Time_In_State_Design.md §9).
- */
-export const TIME_IN_STATE_ITEM = 'time_in_state';

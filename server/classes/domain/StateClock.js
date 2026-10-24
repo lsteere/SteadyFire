@@ -4,24 +4,21 @@
 // ============================================================================
 // STATE CLOCK — since when a service has been in its state
 // ============================================================================
-// "Open for 23 minutes" is asked in two places: the service's counter chip
-// ("Open · 23m", sent on the headline as `state_since`), and App.Watch, timing
-// a When that waits ("is Open · for at least 10 minutes",
-// design/Time_In_State_Design.md). One clock answers both, so the chip and the
-// watch cannot disagree about when the door opened.
+// "Open for 23 minutes" is asked by App.Watch, timing a When that waits
+// ("is Open · for at least 10 minutes", design/Time_In_State_Design.md §5).
+// (A counter chip read it too until 2026-10-23: the timestamp under the image
+// already says when the state began.)
 //
-// Memory only:  SINCE  attribute_cid → { state, since (ms), known }
+// Memory only:  SINCE  attribute_cid → { state, since (ms) }
 //
 // ★ A CHANGE SEEN LIVE IS TIMED FROM NOW (onValue, called by DeviceService the
 // moment the index takes the new value, before it is broadcast). A state
 // nobody saw begin — boot, back online, a watch just saved — is timed from its
 // last logged change (establish), which `is_timeable` guarantees is logged.
 //
-// ★ NOTHING IN THE LOG IS "FROM NOW" FOR A WATCH, AND "UNKNOWN" FOR A PERSON.
-// A leak sensor dry for months has no change left in the log. A watch may
-// count from now — it can only fire late, never early — but a chip saying
-// "No Leak · <1m" after every restart would be false, so sinceNow (what the
-// chip reads) answers null until a change is seen.
+// ★ NOTHING IN THE LOG IS "FROM NOW". A leak sensor dry for months has no
+// change left in the log; a watch counts from now — it can only fire late,
+// never early.
 //
 // ★ OFFLINE IS NO STATE. readState answers null for a node out of the index,
 // and since() answers null with it. Back online, refreshNode drops what was
@@ -81,7 +78,7 @@ export class StateClock {
         if (state == null) { this.SINCE.delete(attribute_cid); return; }
         if (Known_?.state === state) return;
         if (Known_ || (old_value != null && String(old_value) !== state && this.times(attribute_cid))) {
-            this.SINCE.set(attribute_cid, { state, since: Date.now(), known: true });
+            this.SINCE.set(attribute_cid, { state, since: Date.now() });
         }
     }
 
@@ -90,15 +87,6 @@ export class StateClock {
         const Known_ = this.SINCE.get(attribute_cid);
         if (Known_?.state !== state) return null;
         return this.App.DeviceService?.readState(attribute_cid) === state ? Known_.since : null;
-    }
-
-    /**
-     * Since when the attribute has been in the state it is in now, as ISO —
-     * what the counter chip reads. Null unless that is KNOWN: seen, or logged.
-     */
-    sinceNow(attribute_cid) {
-        const since = this.since(attribute_cid, this.App.DeviceService?.readState(attribute_cid) ?? null);
-        return since != null && this.SINCE.get(attribute_cid)?.known ? new Date(since).toISOString() : null;
     }
 
     /**
@@ -117,13 +105,11 @@ export class StateClock {
         const Again_ = this.SINCE.get(attribute_cid);
         if (Again_) return Again_.state === state ? Again_.since : null;
         if (this.App.DeviceService?.readState(attribute_cid) !== state) return null;
-        const known = since != null;
-        if (!known) {
+        if (since == null) {
             since = Date.now();
-            log(this.App, 'DEBUG', 'StateClock',
-                `${attribute_cid}: no logged change into ${state} — a watch counts from now; the chip says nothing`);
+            log(this.App, 'DEBUG', 'StateClock', `${attribute_cid}: no logged change into ${state} — a watch counts from now`);
         }
-        this.SINCE.set(attribute_cid, { state, since, known });
+        this.SINCE.set(attribute_cid, { state, since });
         return since;
     }
 
