@@ -2716,8 +2716,16 @@ button.reading-tag { border: none; font: inherit; cursor: pointer; }
    nearest of three — the innermost CARD (top edge), the TILE BAR (top edge),
    else the page HEADER (hanging under it, so it stays in view while the page
    scrolls). The :not(:has()) clauses keep it to that one: a card toggle on
-   Home lights its card, not the header as well. */
+   Home lights its card, not the header as well.
+   ★ A CARD WITH A STICKY HEADER (device, group) draws it on that header, on
+   phones: there the header is opaque, carries a z-index and bleeds up over the
+   card's top edge — the bar was drawn, then painted over (the armed ring's top
+   line, above, had the same culprit). The header sits at that same edge at
+   rest, and stays in view when pinned, where the card's own top has scrolled
+   away. Above 559px it is unpositioned and inside the padding, so it is off
+   there and the card's edge carries the bar. */
 .card:has(.hold-btn.pressing):not(:has(.card .hold-btn.pressing))::before,
+.card:has(.hold-btn.pressing):not(:has(.card .hold-btn.pressing)) .card-header--sticky::before,
 .tile-bar:has(.hold-btn.pressing)::before,
 .nav-pane:has(.hold-btn.pressing):not(:has(:is(.card, .tile-bar) .hold-btn.pressing)) :is(header, .page-header)::after {
     content: '';
@@ -2729,7 +2737,11 @@ button.reading-tag { border: none; font: inherit; cursor: pointer; }
     animation: hold-fill var(--hold-ms, 600ms) linear forwards;
     pointer-events: none;
 }
-.card:has(.hold-btn.pressing)::before { top: 0; border-top-left-radius: var(--radius); }
+.card:has(.hold-btn.pressing)::before,
+.card:has(.hold-btn.pressing) .card-header--sticky::before { top: 0; border-top-left-radius: var(--radius); }
+@media (min-width: 560px) {
+    .card:has(.hold-btn.pressing):not(:has(.card .hold-btn.pressing)) .card-header--sticky::before { content: none; }
+}
 .tile-bar:has(.hold-btn.pressing)::before { top: 0; }
 .nav-pane :is(header, .page-header)::after { top: 100%; }
 .tile-bar { position: relative; }
