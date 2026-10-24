@@ -26,6 +26,7 @@ import { ChevyRightIcon, SensorHistoryIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser }        from '../context/UserContext.js';
 import { useLabel }       from '../context/LabelContext.jsx';
+import { qualifyLabel }   from '../utils/labels.js';
 import { formatTime, formatAttributeValue, isTemperatureType, tempUnitLabel } from '../utils/display.js';
 import { sortedBands, fromRangeUnit } from '../../../shared/Ranges.js';
 
@@ -290,8 +291,7 @@ export function TelemetrySection({ attrs, send }) {
                 // second line; its cid would only resolve to itself. A kit page
                 // passes the member's own name (`service_name`).
                 const { label, location } = fromCid(a.target_cid);
-                const svcLine = a.note ?? [`${t('detail.service_label')} ${a.service_name ?? label}`, location]
-                    .filter(Boolean).join(' · ');
+                const svcLine = a.note ?? `${t('detail.service_label')} ${qualifyLabel(a.service_name ?? label, location)}`;
                 return (
                     <div key={a.target_cid}
                          style={{

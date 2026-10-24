@@ -15,7 +15,7 @@ import BottomSheet    from '../parts/bottomSheet.jsx';
 import CardLocation from '../cards/cardLocation.jsx';
 import { ServiceOptionIcon } from '../parts/deviceComponents.jsx';
 import { serviceImageKey } from '../utils/Icons.jsx';
-import { deviceLabel, compareLabels } from '../utils/labels.js';
+import { deviceLabel, compareLabels, qualifyLabel } from '../utils/labels.js';
 import { isContainer } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -103,7 +103,7 @@ export default function LocationManagerPage({
                 value: d.device_cid,
                 // Surface a device's current home so toggling it on (which pulls
                 // it out of that location) isn't a silent surprise.
-                label: elsewhere ? `${deviceLabel(d)} · ${getFullPath(d.location_id)}` : deviceLabel(d),
+                label: qualifyLabel(deviceLabel(d), elsewhere ? getFullPath(d.location_id) : null),
                 icon: <ServiceOptionIcon image_key={serviceImageKey(d.services?.[0])} />,
             };
         })

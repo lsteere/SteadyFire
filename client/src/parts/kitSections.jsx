@@ -47,7 +47,7 @@ import { pickPrimaryAttr, canVerifyState } from '../utils/attributes.js';
 import { kitRoleLabel, kitProblemText, resolveKitMember, kitClusters, kitCandidates, kitMembers, kitMemberLabel } from '../utils/kitTypes.js';
 import { useLabel } from '../context/LabelContext.jsx';
 import { placements } from '../utils/placements.js';
-import { locationPathFull } from '../utils/labels.js';
+import { locationPathFull, qualifyLabel } from '../utils/labels.js';
 import { ForwardIcon, AddIcon, serviceImageKey } from '../utils/Icons.jsx';
 import SwipeRow from './swipeRow.jsx';
 import { ServiceArtwork, EndpointIcon, ReadingTags, ServiceOptionIcon } from './deviceComponents.jsx';
@@ -194,13 +194,13 @@ export function KitRoleRows({ Type_, types = [], onPickType = null, memberCids, 
     const problem  = Type_ ? kitProblem(Type_, kitClusters(devices, memberCids)) : null;
     const without  = cid => Type_ ? kitProblem(Type_, kitClusters(devices, memberCids.filter(c => c !== cid))) : null;
 
-    // The services filling each role: "Door Sensor · Garage" (kitMemberLabel).
+    // The services filling each role: "Door Sensor (Garage)" (kitMemberLabel).
     const filling = R_ => memberCids.map(cid => resolveKitMember(devices, cid)).filter(Boolean)
         .filter(({ svc }) => roleOf(Type_, svc.headline_cluster_id)?.role === R_.role)
         .map(({ svc, dev }) => {
             const name = kitMemberLabel(svc);
             const loc  = locationPathFull(svc.location_id ?? dev.location_id ?? null, locations);
-            return { key: svc.endpoint_cid, svc, text: loc ? `${name} · ${loc}` : name };
+            return { key: svc.endpoint_cid, svc, text: qualifyLabel(name, loc) };
         });
 
     // ONE block, tight: the type and the parts it needs are one thing, so the
@@ -283,7 +283,7 @@ export function KitMemberSheet({ open, Type_, memberCids, role = null, kit_cid =
     const options = kitCandidates(devices, Type_, memberCids, { role, kit_cid }).map(({ svc, dev }) => {
         const name = labelService(svc, dev).label;
         const loc  = locationPathFull(svc.location_id ?? dev.location_id ?? null, locations);
-        return { value: svc.endpoint_cid, label: loc ? `${name} · ${loc}` : name,
+        return { value: svc.endpoint_cid, label: qualifyLabel(name, loc),
                  icon: <ServiceOptionIcon image_key={serviceImageKey(svc)} /> };
     });
 

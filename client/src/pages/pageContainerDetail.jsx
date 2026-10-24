@@ -38,7 +38,7 @@ import { useLabel } from '../context/LabelContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel, calcChartAttrs } from '../utils/attributes.js';
 import { hasPictureSlot } from '../controls/index.js';
-import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
+import { deviceLabel, serviceLabel, locationPathFull, qualifyLabel } from '../utils/labels.js';
 import { resolveKitMember, kitProblemText, containerRefusal } from '../utils/kitTypes.js';
 import Header from '../parts/header.jsx';
 import PageHero from '../parts/pageHero.jsx';
@@ -517,7 +517,7 @@ export default function ContainerDetailPage({
                     const name    = svc ? labelService(svc, parent).label : c.service_name;
                     const fullLoc = locationPathFull(svc?.location_id ?? parent?.location_id ?? null, locations)
                                     || (svc ? '' : c.device_name);
-                    const label   = fullLoc ? `${name} · ${fullLoc}` : name;
+                    const label   = qualifyLabel(name, fullLoc);
                     // Cold (state 0) device-type image to the left, same picklist
                     // icon the device cards use.
                     const icon    = <ServiceOptionIcon image_key={serviceImageKey(svc)} />;
