@@ -5,7 +5,8 @@
 // HOST
 // ============================================================================
 // Power control for the machine this server runs on (reboot and shutdown),
-// and the root half of a bootable backup (deploy/backup-clone.sh).
+// the root half of a bootable backup (deploy/backup-clone.sh), and asking
+// NetworkManager to reconnect a WiFi adapter it has given up on.
 //
 // Mounted on App.Host. No initialize() — methods are called on demand.
 //
@@ -37,6 +38,11 @@ import { SLUG }   from '../../shared/Brand.js';
 // rule that grants one command and a rule that grants whatever a hijacked PATH
 // resolves that name to.
 const _SYSTEMCTL = '/usr/bin/systemctl';
+const _NMCLI     = '/usr/bin/nmcli';
+
+// A network interface name as the kernel allows it (IFNAMSIZ is 16 with the
+// NUL). Checked before a name read from nmcli is put on a command line.
+const _IFACE = /^[A-Za-z0-9_.-]{1,15}$/;
 
 // Installed root-owned by deploy/setup-backup.sh — OPT-IN, so it is absent on
 // most boxes — with its OWN sudoers file granting it with ANY arguments (the
@@ -68,9 +74,15 @@ const _BACKUP_TIMEOUT_MS = {
  * sudoersRule() takes them as `extra` rather than listing them — a unit name
  * belonging to one protocol has no business in agnostic code.
  */
+// The nmcli entry ends in a wildcard because adapter names differ between
+// machines. What it grants is still one verb: connect a device, with the
+// network and secret NetworkManager already holds. It cannot read a password,
+// change a connection or create one. `--wait 0` returns as soon as the request
+// is queued — whether it worked is seen on the next health check, not assumed.
 export const PRIVILEGED_COMMANDS = [
     `${_SYSTEMCTL} reboot`,
     `${_SYSTEMCTL} poweroff`,
+    `${_NMCLI} --wait 0 device connect *`,
 ];
 
 export function sudoersRule(os_user, extra = []) {
@@ -201,6 +213,61 @@ export class Host {
     /** Has the operator run setup-backup.sh? The tool's presence is the opt-in. */
     backupInstalled() {
         return fs.existsSync(_BACKUP);
+    }
+
+    /**
+     * Every WiFi adapter NetworkManager manages. Unprivileged — reads only.
+     *
+     *   [{ device, state, autoconnect, available }]
+     *
+     * `state` is NetworkManager's numeric device state (30 disconnected, 100
+     * connected; 40–90 are the steps of connecting). `autoconnect` is false
+     * after `nmcli device disconnect` — a person switched it off. `available`
+     * is true when a saved network for it is in range.
+     *
+     * Null when NetworkManager is not what runs this machine's network
+     * (dhcpcd, systemd-networkd, no nmcli at all). Those leave wpa_supplicant
+     * retrying on its own, so there is nothing for the caller to do.
+     */
+    async readWifi() {
+        try {
+            const running = await this._exec(`${_NMCLI} -t -f RUNNING general`);
+            if (running.trim() !== 'running') return null;
+
+            const list = await this._exec(`${_NMCLI} -t -f DEVICE,TYPE device`);
+            const devices = list.split('\n')
+                .map(line => line.split(':'))
+                .filter(([device, type]) => type === 'wifi' && _IFACE.test(device))
+                .map(([device]) => device);
+
+            const Adapters = [];
+            for (const device of devices) {
+                const show = await this._exec(
+                    `${_NMCLI} -t -f GENERAL.STATE,GENERAL.AUTOCONNECT,CONNECTIONS.AVAILABLE-CONNECTIONS device show ${device}`);
+                const lines = show.split('\n');
+                const value = (key) => lines.find(l => l.startsWith(`${key}:`))?.slice(key.length + 1) ?? '';
+                Adapters.push({
+                    device,
+                    state:       parseInt(value('GENERAL.STATE'), 10),
+                    autoconnect: value('GENERAL.AUTOCONNECT') === 'yes',
+                    available:   lines.some(l => l.startsWith('CONNECTIONS.AVAILABLE-CONNECTIONS')),
+                });
+            }
+            return Adapters;
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * Ask NetworkManager to connect this WiFi adapter to the saved network it
+     * would pick itself. Needs no network name and no password.
+     */
+    async reconnectWifi(device) {
+        if (!_IFACE.test(device)) throw new Error(`Not an interface name: ${device}`);
+        const argv = `${_NMCLI} --wait 0 device connect ${device}`;
+        await this._requirePermission(argv);
+        await this._sudo(argv);
     }
 
     // ========================================================================

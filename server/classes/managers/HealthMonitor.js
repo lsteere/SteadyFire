@@ -93,7 +93,8 @@ import { readRadio } from '../Bluetooth.js';
 import { Periodic }  from '../Periodic.js';
 import { readHostResources } from '../HostResources.js';
 import { HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT,
-         HEALTH_DISK_LOW_PERCENT_DEFAULT } from '../../../shared/Shared.js';
+         HEALTH_DISK_LOW_PERCENT_DEFAULT, LOG_EVENT, ORIGIN,
+         formatDurationWords } from '../../../shared/Shared.js';
 
 // Every shell-out here is bounded. `ping` self-limits, but `ip` and anything
 // added later do not, and a probe that never returns holds a check pass open —
@@ -102,6 +103,11 @@ import { HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT,
 const _EXEC_TIMEOUT_MS = 15_000;
 const _exec     = promisify(exec);
 const execAsync = (cmd, options = {}) => _exec(cmd, { timeout: _EXEC_TIMEOUT_MS, ...options });
+
+// NetworkManager device states that _recoverWifi acts on. Everything between
+// them (40–90) is a connection in progress.
+const _NM_DISCONNECTED = 30;
+const _NM_CONNECTED    = 100;
 
 export class HealthMonitor {
     // Ordered registry — also the display order of the status strip.
@@ -148,6 +154,10 @@ export class HealthMonitor {
     // How far past its limit a strained reading must come back before it
     // clears — °C for a temperature, percentage points for memory and disk.
     static RECOVERY_MARGIN = 5;
+
+    // How long a WiFi adapter sits disconnected, with a saved network in range,
+    // before it is called stuck — and the spacing of each retry after that.
+    static WIFI_STUCK_SECONDS = 300;
 
     constructor(app) {
         this.App = app;
@@ -197,6 +207,11 @@ export class HealthMonitor {
         this._Host     = null;
         this._Readings = {};
         this._Strained = new Set();
+
+        // WiFi adapters seen disconnected, by device name: when it was first
+        // seen, when a reconnect was last asked for, how many times, and
+        // whether permission was refused (said once, not every retry).
+        this._Wifi = new Map();
     }
 
     start() {
@@ -263,6 +278,99 @@ export class HealthMonitor {
         // anything in the house stuck? Synchronous — it never waits on the
         // notice it raises. See Routine.reportStuckRuns.
         this.App.Routine?.reportStuckRuns();
+
+        // The same question about the host's own WiFi. See _recoverWifi.
+        await this._recoverWifi()
+            .catch(err => log(this.App, 'ERROR', 'HealthMonitor', 'WiFi recovery check failed', err));
+    }
+
+    /**
+     * Ask NetworkManager to reconnect a WiFi adapter it has given up on.
+     *
+     * ★ ONE FAILED HANDSHAKE STRANDS A HEADLESS BOX FOR GOOD. When a WPA
+     * handshake fails mid-session — a router radio hiccup during a roam is
+     * enough — wpa_supplicant guesses "pre-shared key may be incorrect", and
+     * NetworkManager believes it: it stops retrying and asks a secret agent for
+     * a new password. A headless machine has no agent, so two minutes later the
+     * request fails with no-secrets, which blocks autoconnect until a person
+     * steps in. On 2026-10-23 that held the dev Pi off its network for 7h 50m
+     * with the correct password stored the whole time.
+     *
+     * Acts only when all three hold for WIFI_STUCK_SECONDS straight:
+     *   - disconnected — not unavailable, which is the radio switched off;
+     *   - the device still autoconnects — `nmcli device disconnect` turns that
+     *     off, and a person who disconnected it on purpose is not overruled;
+     *   - a saved network for it is in range.
+     * NetworkManager reconnects by itself within seconds whenever it can, so
+     * five minutes of all three is a block, not a slow join. Retried at the same
+     * spacing while it stays stuck — a password that really did change fails
+     * each time, harmlessly, until somebody enters the new one.
+     */
+    async _recoverWifi() {
+        const Adapters = await this.App.Host?.readWifi();
+        if (!Adapters) return;
+
+        const now = Date.now();
+        const seen = new Set();
+        for (const { device, state, autoconnect, available } of Adapters) {
+            seen.add(device);
+            const Stuck_ = this._Wifi.get(device);
+
+            if (state === _NM_CONNECTED) {
+                if (Stuck_?.tries) this._recordWifiReconnect(device, Stuck_, now);
+                this._Wifi.delete(device);
+                continue;
+            }
+            // Mid-connection (including the one we asked for), or passing through
+            // failed on its way back to disconnected — keep the clock.
+            if (state > _NM_DISCONNECTED) continue;
+
+            if (state !== _NM_DISCONNECTED || !autoconnect || !available) {
+                this._Wifi.delete(device);
+                continue;
+            }
+            if (!Stuck_) {
+                this._Wifi.set(device, { since: now, tried_at: null, tries: 0, denied: false });
+                continue;
+            }
+            if (now - (Stuck_.tried_at ?? Stuck_.since) < HealthMonitor.WIFI_STUCK_SECONDS * 1000) continue;
+
+            Stuck_.tried_at = now;
+            Stuck_.tries++;
+            const stuck_for = formatDurationWords((now - Stuck_.since) / 1000);
+            try {
+                await this.App.Host.reconnectWifi(device);
+                // Said once per outage; a password that really changed would
+                // otherwise repeat it every five minutes for as long as it lasts.
+                log(this.App, Stuck_.tries === 1 ? 'WARN' : 'DEBUG', 'HealthMonitor',
+                    `WiFi ${device} disconnected for ${stuck_for} with a saved network in range — asked NetworkManager to reconnect (try ${Stuck_.tries})`);
+            } catch (err) {
+                if (err.code !== 'PERMISSION_DENIED') {
+                    log(this.App, 'WARN', 'HealthMonitor', `WiFi ${device} reconnect request failed`, err);
+                } else if (!Stuck_.denied) {
+                    Stuck_.denied = true;
+                    log(this.App, 'ERROR', 'HealthMonitor',
+                        `WiFi ${device} is stuck disconnected, but sudo will not let this server reconnect it — re-run the installer to update the sudoers rule`);
+                }
+            }
+        }
+        for (const device of this._Wifi.keys()) {
+            if (!seen.has(device)) this._Wifi.delete(device);
+        }
+    }
+
+    _recordWifiReconnect(device, Stuck_, now) {
+        const stuck_seconds = Math.round((now - Stuck_.since) / 1000);
+        log(this.App, 'INFO', 'HealthMonitor',
+            `WiFi ${device} reconnected after ${formatDurationWords(stuck_seconds)} stuck (${Stuck_.tries} ${Stuck_.tries === 1 ? 'try' : 'tries'})`);
+        this.App.EventLog?.record({
+            event_type:   LOG_EVENT.WIFI_RECONNECT,
+            source:       'system',
+            target_cid:   null,
+            new_value:    'connected',
+            initiated_by: ORIGIN.TIMER,
+            metadata:     { device, stuck_seconds, tries: Stuck_.tries },
+        });
     }
 
     // Reachability probe for one subsystem.

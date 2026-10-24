@@ -181,7 +181,9 @@ render_unit() {
 # Deliberately NOT a blanket rule. Each entry names an absolute path and its
 # full argument list, so this grants precisely: restart one named unit, reboot,
 # power off. It cannot start an arbitrary unit, edit a unit, or run systemctl
-# with any other verb. `sudo -n -l <cmd>` against these exact strings is how
+# with any other verb. The one wildcard is the WiFi adapter's name, which
+# differs between machines: `nmcli device connect` joins a saved network with
+# the secret NetworkManager already holds, and cannot read or change either. `sudo -n -l <cmd>` against these exact strings is how
 # Host.js checks permission before promising the user anything.
 #
 # Written 0440 root:root via a temp file + visudo -c: a sudoers file that fails
@@ -210,8 +212,9 @@ install_sudoers() {
 #   Matter.readThreadDataset()  — Matter -> Thread -> Fetch from Border Router
 #   Host.reboot()               — Server Config -> Reboot
 #   Host.shutdown()             — Server Config -> Shut Down
+#   Host.reconnectWifi()        — health check: WiFi NetworkManager gave up on
 # (Bootable backups have their OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/bin/systemctl stop matterjs-server, /usr/bin/systemctl start matterjs-server, /usr/sbin/ot-ctl dataset active -x, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/bin/systemctl stop matterjs-server, /usr/bin/systemctl start matterjs-server, /usr/sbin/ot-ctl dataset active -x, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/nmcli --wait 0 device connect *
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -223,7 +226,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (restart/stop/start matterjs-server, read Thread dataset, reboot, poweroff)."
+    say "Installed $dest (restart/stop/start matterjs-server, read Thread dataset, reboot, poweroff, reconnect WiFi)."
 }
 
 # ----------------------------------------------------------------------------
