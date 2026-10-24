@@ -1781,7 +1781,8 @@ export class Routine {
      * Kit.operateTo presses the opener only when the door is in the other
      * state, refuses while that state is unknown, and is done when the door
      * sensor says so. A refusal or a door that never arrives is thrown, so
-     * the step's "If this fails" reads it like any failed command.
+     * the step's "If this fails" reads it like any failed command — a press
+     * the house declined comes back as a status, judged like a command's.
      */
     async _executeKitOperate(action, context) {
         const result = await this.app.Kit.operateTo(action.target_cid, action.command, 'routine', context);
@@ -1789,6 +1790,7 @@ export class Routine {
             log(this.app, 'INFO', 'Routine',
                 `Kit step "${action.command}" skipped — already in state on ${action.target_cid}`);
         }
+        throwIfStepFailed(result, `Kit step "${action.command}"`, action.target_cid);
     }
 
     /**

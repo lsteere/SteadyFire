@@ -18,12 +18,17 @@
 import { MemberContainer } from './MemberContainer.js';
 import { log } from '../../../shared/Utils.js';
 import { parseId } from '../../../shared/cid.js';
+import { COMMAND_STATUS } from '../../../shared/Shared.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
 import { fittingTypes, memberProblem, kitProblem, headlineCluster } from '../../../shared/KitTypes.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
 
 // A garage door takes 15–30 s to travel; the door sensor's report is the proof.
 const _OPERATE_TIMEOUT_MS = 60000;
+
+// The outcomes after which a press is on its way — coalesced included, since a
+// press already in flight moves the door the same way.
+const _PRESSED = new Set([COMMAND_STATUS.SENT, COMMAND_STATUS.VERIFIED, COMMAND_STATUS.COMMAND_PENDING]);
 
 /**
  * A refusal whose i18n key the client says in its own words. `text` is the
@@ -286,7 +291,8 @@ export class Kit extends MemberContainer {
     /**
      * Press the kit's opener to move its headline to the other state.
      *
-     * @returns {Promise<{ state: string }>} the state it reached
+     * @returns {Promise<{ state: string } | { status: string, message?: string }>}
+     *          the state it reached, or the status of a press the house declined
      */
     async operate(kit_cid, source, context = null) {
         const Op_ = await this._operableNow(kit_cid);
@@ -299,7 +305,7 @@ export class Kit extends MemberContainer {
      * the opener is a toggle, so pressing a closed door to "close" it opens it.
      *
      * @param {string} want - one of the headline's two states (operable().states)
-     * @returns {Promise<{ state: string, already?: true }>}
+     * @returns {Promise<{ state: string, already?: true } | { status: string, message?: string }>}
      */
     async operateTo(kit_cid, want, source, context = null) {
         const Op_ = await this._operableNow(kit_cid);
@@ -326,16 +332,28 @@ export class Kit extends MemberContainer {
         return { ...Op_, now: String(now) };
     }
 
-    /** Press once; the proof is the headline reaching `want`, not the press's ack. */
+    /**
+     * Press once; the proof is the headline reaching `want`, not the press's ack.
+     *
+     * ★ A PRESS THE HOUSE DECLINED IS ANSWERED AT ONCE, with its status — an
+     * interlock's refusal, a disabled opener, an override. Nothing was pressed,
+     * so nothing will arrive to prove; waiting the full proof time hid the
+     * refusal behind a timeout, from the card's toast and a routine's report.
+     */
     async _pressTo(kit_cid, Op_, want, source, context) {
         const DS = this.app.DeviceService;
         const { cluster_cid, attribute_id } = parseId(Op_.head_cid);
         const proof = this.app.Event.awaitStateVerification(cluster_cid, attribute_id, want, _OPERATE_TIMEOUT_MS);
+        let sent;
         try {
-            await DS.processClusterCommand(Op_.press_cid, 'Toggle', null, source, context);
+            sent = await DS.processClusterCommand(Op_.press_cid, 'Toggle', null, source, context);
         } catch (error) {
             this.app.Event.clearVerifyWaiter(cluster_cid, attribute_id);
             throw error;
+        }
+        if (!_PRESSED.has(sent?.status)) {
+            this.app.Event.clearVerifyWaiter(cluster_cid, attribute_id);
+            return sent;
         }
         const outcome = await proof;
         if (outcome.result !== 'verified') {

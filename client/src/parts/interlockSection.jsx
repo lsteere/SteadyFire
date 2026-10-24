@@ -40,6 +40,7 @@
 import { useState, useEffect } from 'react';
 import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { invalidInterlockReason } from '../../../shared/Interlock.js';
+import { commandLabel } from '../utils/args.js';
 import { compareLabels, serviceRows, comparisonWords } from '../utils/labels.js';
 import BottomSheet  from './bottomSheet.jsx';
 import ConditionSheets from './conditionSheets.jsx';
@@ -66,6 +67,12 @@ const guardKey = (kind, cluster_cid, operation) => `${kind}|${cluster_cid}|${ope
 
 // `member` — on a kit's page, the member this card is about, named beside the
 // title (design/Kit_Types_Design.md §11); absent on a service's own page.
+//
+// ★ A KIT THAT CAN BE OPERATED has a card of its own, guarding its Open /
+// Closed on the kit cid — the same cid and state a routine's kit step stores.
+// A press of the opener is checked as the state it will move the kit to
+// (DeviceService._kitPressOutcomes), so the opener's raw Toggle is not offered
+// on its member card: a rule on it could not tell opening from closing.
 export default function InterlockSection({ service, devices, send, active, member = null }) {
     const { t }        = useT();
     const { user }     = useUser();
@@ -85,10 +92,6 @@ export default function InterlockSection({ service, devices, send, active, membe
     // ADDING one is the feature switch's to offer; a rule that exists is still
     // shown, edited and deleted with canConfigure alone (see FEATURES).
     const offered      = useFeature('interlocks');
-    // ★ has_commands is built from the same list the Block What sheet shows
-    // (ROUTINE_GET_ENDPOINT_ACTIONS), so a sensor — nothing it can be told to
-    // do — is offered no ＋ that opens an empty sheet.
-    const canAdd       = canConfigure && offered && service?.has_commands === true;
 
     // ---- Load ---------------------------------------------------------------
     async function refresh() {
@@ -162,15 +165,35 @@ export default function InterlockSection({ service, devices, send, active, membe
     // The value is the same triple the server keys a rule on (kind, cluster,
     // operation), so what the user tapped is recoverable without a lookup by
     // identity — two clusters on one service can offer the same command name.
+    //
+    // Only this subject's OWN actions — its clusters, or the kit cid itself.
+    // A kit's list also carries every member's actions, which each member's
+    // own card guards; and an operated kit's opener press is the kit's.
+    const kitOfSvc   = service?.kit_cid ? (devices || []).find(d => d.device_cid === service.kit_cid) : null;
+    const pressByKit = kitOfSvc?.services?.[0]?.kit_operable ? service.press_cluster_cid : null;
+    // A command wears its WORD (commandLabel — a kit's Closed is "Close", an
+    // annunciator's On is "Start"), the same word the routine editor shows;
+    // what is stored stays the name.
+    const word = (kind, name, type_name) => kind === 'attribute'
+        ? formatPascalCase(name ?? '')
+        : commandLabel(name, t, type_name ?? service?.endpoint_type_name);
     const guardOptions = actions
+        .filter(a => (a.cluster_cid === endpoint_cid || a.cluster_cid?.startsWith(`${endpoint_cid}.`))
+                  && a.cluster_cid !== pressByKit)
         .map(a => ({
             value: guardKey(a.kind, a.cluster_cid, a.kind === 'attribute' ? a.attribute_id : a.action_name),
             label: a.cluster_name
-                ? `${formatPascalCase(a.action_name)} (${formatPascalCase(a.cluster_name)})`
-                : formatPascalCase(a.action_name),
+                ? `${word(a.kind, a.action_name, a.endpoint_type_name)} (${formatPascalCase(a.cluster_name)})`
+                : word(a.kind, a.action_name, a.endpoint_type_name),
             guarded: a,
         }))
         .sort((a, b) => compareLabels(a.label, b.label));
+
+    // ★ has_commands is built from the same list the Block What sheet shows
+    // (ROUTINE_GET_ENDPOINT_ACTIONS), so a sensor — nothing it can be told to
+    // do — is offered no ＋ that opens an empty sheet. ⚠ The filtered list
+    // must hold something too: an operated kit's opener offers nothing here.
+    const canAdd = canConfigure && offered && service?.has_commands === true && guardOptions.length > 0;
 
     // Every service that could supply a condition — the same rows the watch
     // editor's source picker is built from, for the same reason: a condition is
@@ -182,15 +205,17 @@ export default function InterlockSection({ service, devices, send, active, membe
         imageKey: serviceImageKey,
         // ★ Its own services are not offered, because a rule read at the moment
         // of the command would be judged against the very state the command is
-        // about to change. The server refuses it too.
-        include:  s => s.has_watch_attrs && s.endpoint_cid !== endpoint_cid,
+        // about to change. The server refuses it too. A kit's own parts are its
+        // own for the same reason — the kit already presses only toward the
+        // other state of its door.
+        include:  s => s.has_watch_attrs && s.endpoint_cid !== endpoint_cid && s.kit_cid !== endpoint_cid,
     }).sort(byDeviceName).map(deviceOrGroupOption);
 
     // ---- Rendering a saved rule as a sentence -------------------------------
     // A rule read back as columns is a rule nobody audits. The sentence is the
     // same one the refusal will produce at the door.
     function sentence(rule) {
-        const action = formatPascalCase(rule.command_name ?? '');
+        const action = word(rule.guard_kind, rule.command_name);
         const target = fromCid(rule.target_cid)?.qualified ?? rule.target_cid;
         const cmp    = comparisonWords(t)(rule.comparison_operator);
         const value  = rule.threshold_value != null

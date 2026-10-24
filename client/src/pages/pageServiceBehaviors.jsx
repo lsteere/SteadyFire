@@ -728,11 +728,22 @@ export default function ServiceBehaviorsPage({
                     />
                 )}
 
+                {/* ★ A KIT THAT CAN BE OPERATED guards its own Open / Closed —
+                    keyed on the kit cid, checked wherever the opener is pressed
+                    (DeviceService._kitPressOutcomes), deleted with the kit. */}
+                {isKitSubject && liveService?.kit_operable && (
+                    <InterlockSection
+                        service={liveService}
+                        devices={devices}
+                        send={send}
+                        active={active}
+                    />
+                )}
+
                 {/* ★ A KIT: both arbiters per MEMBER, each named — a member has
                     no page of its own (design/Kit_Types_Design.md §11), and an
-                    override or interlock belongs to one service. Never the kit
-                    itself: an interlock is enforced on a member's cluster, which
-                    is where Kit.operate's press lands too. `driven` is the
+                    override or interlock belongs to one service. The opener's
+                    press is the kit's card above, not its own. `driven` is the
                     member's own controls, counted as its card counts them. */}
                 {isKitSubject && kitMembers(kitDevice, devices).map(({ svc, dev }) => {
                     const counts = subjectBehaviorCounts(

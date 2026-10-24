@@ -331,12 +331,14 @@ export const CID_REFERENCES = Object.freeze([
     // safety guard, so both are spelled out.
     //
     // The GUARDED service going away makes the rule meaningless — there is
-    // nothing left to refuse a command to — so the row goes with it.
+    // nothing left to refuse a command to — so the row goes with it. A KIT is
+    // guarded like a service (its Open / Closed, keyed on the kit cid), so a
+    // deleted kit takes its rules too, named in the delete's confirm.
     { table: 'service_interlock', column: 'cluster_cid', keys: ['interlock_cid'],
-      policy: 'delete',   accepts: ['endpoint'],
+      policy: 'delete',   accepts: ['endpoint', 'kit'],
       on_remap: 'block',
 
-      used_by: { shown_by: 'Safety Interlocks card on the guarded service' },
+      used_by: { shown_by: 'Safety Interlocks card on the guarded service or kit' },
       note: 'interlock guarding a removed service' },
 
     // ★★ THE CONDITION'S TARGET IS `keep`, AND MUST NEVER BE `delete`. Deleting
@@ -1168,6 +1170,7 @@ async function _refreshMemory(App, summary) {
         // A kit that lost a member keeps only the calculated attributes it can still make.
         if (summary.has('kit_member') || summary.has('kit')) await App.Kit?.syncAllTypeCalcs();
         if (summary.has('reading_placement')) await App.Placement?.reload();
+        if (summary.has('service_interlock')) await App.DeviceService?.loadInterlocks();
 
         if (DEVICE_FACING.some(table => summary.has(table))) {
             App.broadcastEvent?.(EVENTS.DEVICE_LIST_CHANGED, {});

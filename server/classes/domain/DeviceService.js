@@ -25,7 +25,7 @@
 import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, formatDurationWords } from '../../../shared/Shared.js';
 import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
 import { log, buildCid, markReported, cidName, enabledFlag, isEnabled } from '../../../shared/Utils.js';
-import { ENTITY, parseId, nodeCidOf, splitAttrSuffix, buildId, TARGET } from '../../../shared/cid.js';
+import { ENTITY, parseId, isKitCid, nodeCidOf, splitAttrSuffix, buildId, TARGET } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 import { isTimeable } from '../../../shared/Ranges.js';
 
@@ -2136,16 +2136,20 @@ export class DeviceService {
     hasInterlock(endpoint_cid) {
         const prefix = `${endpoint_cid}.`;
         return Object.values(this.INTERLOCKS ?? {})
-            .some(rows => rows.some(r => r.cluster_cid?.startsWith(prefix)));
+            .some(rows => rows.some(r => r.cluster_cid === endpoint_cid || r.cluster_cid?.startsWith(prefix)));
     }
 
-    /** Every rule guarding one service, for its editor. */
+    /**
+     * Every rule guarding one service, for its editor. A service's rules are
+     * keyed on its clusters; a KIT's Open / Close on the kit cid itself, so
+     * both the exact cid and anything under it are its own.
+     */
     async getInterlocksFor(endpoint_cid) {
         return await this.app.Database.all(
             `SELECT * FROM service_interlock
-              WHERE cluster_cid LIKE ? || '.%'
+              WHERE cluster_cid = ? OR cluster_cid LIKE ? || '.%'
               ORDER BY evaluation_order, interlock_cid`,
-            [endpoint_cid]
+            [endpoint_cid, endpoint_cid]
         );
     }
 
@@ -2367,9 +2371,14 @@ export class DeviceService {
         const verdict = evaluateInterlocks(rules, cid => this.readConditionValue(cid).value ?? null);
         if (!verdict.blocked) return null;
 
-        const guarded = await cidName(this.app, parseId(cluster_cid).endpoint_cid);
-        const message = `${await this._interlockOpLabel(cluster_cid, guard_kind, op)} on ` +
-                        `${guarded} was refused — ${await this._interlockReason(verdict.target_cid)}`;
+        // A kit's rule names the state it was asked to reach — "Closed on" a
+        // door reads as nonsense, "to Closed" does not.
+        const message = isKitCid(cluster_cid)
+            ? `Moving ${await cidName(this.app, cluster_cid)} to ${op} was refused — ` +
+              `${await this._interlockReason(verdict.target_cid)}`
+            : `${await this._interlockOpLabel(cluster_cid, guard_kind, op)} on ` +
+              `${await cidName(this.app, parseId(cluster_cid).endpoint_cid)} was refused — ` +
+              `${await this._interlockReason(verdict.target_cid)}`;
 
         if (initiated_by !== ORIGIN.UI && !context?.report) {
             // ⚠ NOT AWAITED, DELIBERATELY. The refusal is the answer to a command
@@ -2396,6 +2405,7 @@ export class DeviceService {
      *     will act as, judged from the current reading
      *   · MoveToLevelWithOnOff: On on the sibling on/off cluster for a level
      *     above 0, Off for 0
+     *   · a press of a kit's opener: the state it moves the kit to, on the kit
      *
      * ★ FAIL-CLOSED, like every interlock reading: when the current state or the
      * level cannot be told, the command is checked as EVERY outcome it could
@@ -2407,7 +2417,7 @@ export class DeviceService {
      * @param {object} resolved      - resolveCommand + _applyLevelCurve result
      * @returns {Array<{cluster_cid: string, op: string}>}
      */
-    _interlockGuards(cluster_cid, command_name, value, resolved) {
+    async _interlockGuards(cluster_cid, command_name, value, resolved) {
         const guards = [];
         const add = (cid, op) => {
             if (!guards.some(g => g.cluster_cid === cid && g.op === op)) guards.push({ cluster_cid: cid, op });
@@ -2421,7 +2431,35 @@ export class DeviceService {
         // could disagree with it and refuse for nothing.
         for (const op of this._invertedOutcomes(resolved.cluster_cid, resolved.command_name)) add(resolved.cluster_cid, op);
         for (const Guard_ of this._levelOnOffOutcomes(cluster_cid, command_name, value)) add(Guard_.cluster_cid, Guard_.op);
+        for (const Guard_ of await this._kitPressOutcomes(cluster_cid)) add(Guard_.cluster_cid, Guard_.op);
         return guards;
+    }
+
+    /**
+     * What a press of a kit's opener will DO: move the kit's headline to its
+     * other state — checked on the KIT, where a rule on Open or Closed is keyed
+     * (the same cid and state a routine's kit step stores). Covers every way
+     * the opener is pressed, the kit's own toggle and a raw Toggle alike,
+     * because both arrive here.
+     *
+     * ★ FAIL-CLOSED: when the headline cannot be read, or the kit can no longer
+     * say what a press does (a part gone), the press is checked as every state
+     * the kit's rules name.
+     */
+    async _kitPressOutcomes(cluster_cid) {
+        const endpoint_cid = parseId(cluster_cid).endpoint_cid;
+        const Kit_ = endpoint_cid ? this.app.Kit?.kitOf(endpoint_cid) : null;
+        if (!Kit_ || !this.hasInterlock(Kit_.kit_cid)) return [];
+        if (this.getPressClusterCid(endpoint_cid) !== cluster_cid) return [];
+
+        const named = Object.values(this.INTERLOCKS)
+            .flat()
+            .filter(r => r.cluster_cid === Kit_.kit_cid)
+            .map(r => r.command_name);
+        const Op_ = await this.app.Kit.operable(Kit_.kit_cid);
+        const now = Op_ ? this.readState(Op_.head_cid) : null;
+        const ops = now == null ? named : Op_.states.filter(s => s !== String(now));
+        return [...new Set(ops)].map(op => ({ cluster_cid: Kit_.kit_cid, op }));
     }
 
     /**
@@ -2768,7 +2806,7 @@ export class DeviceService {
         // tap open a valve the rule was written to keep shut. _interlockGuards
         // asks under the original, the resolved command, its side effects, the
         // command a Toggle will act as, and the On/Off a dim-with-on/off implies.
-        for (const Guard_ of this._interlockGuards(cluster_cid, command_name, value, resolved)) {
+        for (const Guard_ of await this._interlockGuards(cluster_cid, command_name, value, resolved)) {
             const refusal = await this.interlockRefusal(Guard_.cluster_cid, 'command', Guard_.op, initiated_by, context);
             if (refusal) {
                 log(this.app, 'INFO', 'DeviceService.processClusterCommand',

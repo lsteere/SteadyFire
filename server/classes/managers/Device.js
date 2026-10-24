@@ -1727,7 +1727,7 @@ export class Device {
             override_engages_hold:   false,
             override_indicator_cid:  null,
             override_indicator_type: 'cluster',
-            has_interlock:           parts.some(p => p.svc.has_interlock),
+            has_interlock:           parts.some(p => p.svc.has_interlock) || this.App.DeviceService.hasInterlock(Kit_.kit_cid),
             level_curve_cid:         null,
             level_curve_name:        null,
             state_verification:      false,
