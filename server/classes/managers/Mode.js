@@ -24,6 +24,8 @@
 import { EVENTS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { log, buildCid, enabledFlag }    from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
+import { TEST_KIND } from '../../../shared/RoutineBlocks.js';
+import { anyReferenceTo } from '../storage/CidReferences.js';
 
 export class Mode {
     constructor(app) {
@@ -40,6 +42,37 @@ export class Mode {
 
     async getAllModes() {
         return await this.app.Database.all(`SELECT * FROM mode ORDER BY COALESCE(sort, 9999), name`);
+    }
+
+    /**
+     * Is anything built around modes? With the Modes feature switched off they
+     * show only while this answers true (useModesOffer in the client). A fresh
+     * install is SEEDED with Home, Away and Sleep, so "a mode exists" cannot be
+     * the test the other switches use: off would then never hide anything.
+     * While nothing uses a mode, which one is active changes nothing, so hiding
+     * them hides nothing that works.
+     *
+     * The registry answers for every column that names a mode. The rest name
+     * none: a Change Mode step that asks for its mode, a Clear, a "switching
+     * from / to no mode" test, and a mode's own routines.
+     *
+     * ⚠ A failed read answers TRUE — hiding modes in use is the harmful way.
+     */
+    async inUse() {
+        if (await anyReferenceTo(this.app, 'mode')) return true;
+        try {
+            const row = await this.app.Database.get(
+                `SELECT 1 AS used WHERE
+                        EXISTS (SELECT 1 FROM routine_action WHERE action_type IN ('set_mode', 'clear_mode'))
+                     OR EXISTS (SELECT 1 FROM routine_condition WHERE test_kind IN (?, ?))
+                     OR EXISTS (SELECT 1 FROM action a JOIN mode m ON m.mode_cid = a.owner_cid)`,
+                [TEST_KIND.MODE_FROM, TEST_KIND.MODE_TO]
+            );
+            return !!row;
+        } catch (error) {
+            log(this.app, 'ERROR', 'Mode', 'Mode usage check failed', error);
+            return true;
+        }
     }
 
     async getModeById(mode_cid) {

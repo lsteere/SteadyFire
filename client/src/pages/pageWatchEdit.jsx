@@ -94,7 +94,7 @@ import { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError
          scheduleDoRowSig } from '../parts/scheduleDoRow.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }            from '../context/I18nContext.jsx';
-import { useFeature }      from '../hooks/useFeature.js';
+import { useFeature, useModesOffer } from '../hooks/useFeature.js';
 import { useLabel }        from '../context/LabelContext.jsx';
 import { useSeverity }     from '../context/SeverityContext.jsx';
 
@@ -188,6 +188,7 @@ export default function WatchEditPage({
     send,
     showToast,
     devices = [], locations = [], modes = [], routines = [],
+    modesInUse = true,
     onSaved,
     // Add a quick-action-created routine into App's shared list so it is reusable
     // and appears everywhere (the run picker's "Lamp — On" one-tap flow).
@@ -415,6 +416,10 @@ export default function WatchEditPage({
     // Membership only — for the picker and the dirty signature, neither of which
     // cares whether a member is currently in force.
     const selectedModeCids = useMemo(() => selectedModes.map(m => m.cid), [selectedModes]);
+    // A watch already gated on a mode keeps its rows in sight whatever the
+    // Modes switch says (see useModesOffer).
+    const Modes_ = useModesOffer(modesInUse || selectedModes.length > 0);
+    const createMode = Modes_.create ? onCreateMode : null;
     // Buffered picks in the open mode sheet — committed on Done, discarded on
     // Cancel (the Kit member / Run buffered multi-select pattern). Reset each open.
     const [pendingModeCids, setPendingModeCids] = useState([]);
@@ -2000,7 +2005,7 @@ export default function WatchEditPage({
 
                     {/* ── Mode modifier ── (shown even with no modes yet so the
                         picker can create the first one) */}
-                    {((modes || []).length > 0 || onCreateMode) && (
+                    {Modes_.shown && ((modes || []).length > 0 || createMode) && (
                         <div className="separator-line">
                             <div className="section-header">
                                 <div className="name font-lg dim">
@@ -2142,7 +2147,7 @@ export default function WatchEditPage({
             <BottomSheet open={modeSheetOpen} title={t('watchedit.mode_sheet_title')}
                 options={[
                     ...(modes || []).map(m => ({ value: m.mode_cid, label: m.name, icon: <ModeGlyph mode={m} /> })),
-                    ...newItemOption(ADD_MODE, t('noun.mode'), !!onCreateMode),
+                    ...newItemOption(ADD_MODE, t('noun.mode'), !!createMode),
                 ]} multiSelect
                 values={pendingModeCids} onSelect={handlePickMode}
                 onClose={commitModeSheet} onCancel={() => setModeSheetOpen(false)} />

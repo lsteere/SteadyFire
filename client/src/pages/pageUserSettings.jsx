@@ -96,20 +96,6 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
                     <div className="drawer-divider" />
 
-                    <label className="drawer-item drawer-item--spread">
-                        <span>{t('settings.show_modes')}</span>
-                        <span className="toggle-switch">
-                            <input
-                                type="checkbox"
-                                checked={s.hide_modes !== 1}
-                                onChange={e => updateSetting('hide_modes', e.target.checked ? 0 : 1)}
-                            />
-                            <span className="toggle-slider" />
-                        </span>
-                    </label>
-
-                    <div className="drawer-divider" />
-
                     {/* The monitor always lives on its own page; this puts a
                         copy on Home, behind the page's own gate.
 

@@ -17,3 +17,19 @@ export function useFeature(key) {
     const { settings } = useUser();
     return featureOn(settings?.features, key);
 }
+
+/**
+ * Modes, with the Modes switch: are they SHOWN, and may one be CREATED?
+ *
+ * ★ The one switch whose records exist before anyone builds one — a fresh
+ * install is seeded with Home, Away and Sleep — so "show what exists" would
+ * never hide anything. Off, modes show only while something uses one (the
+ * server's `in_use` on MODE_GET_ALL, Mode.inUse).
+ *
+ * @param {boolean} in_use
+ * @returns {{ shown: boolean, create: boolean }}
+ */
+export function useModesOffer(in_use) {
+    const on = useFeature('modes');
+    return { shown: on || !!in_use, create: on };
+}

@@ -27,6 +27,7 @@ import { useT }     from '../context/I18nContext.jsx';
 
 export default function ModeBar({
     modes, activeModeCid, changingModeCid, onModeActivate, onModeDeactivate, onModesChange, send, onOpenModeEdit, showToast,
+    canCreate = true,
 }) {
     const { t } = useT();
 
@@ -106,7 +107,7 @@ export default function ModeBar({
                 editTitle={t('modebar.edit_modes')}
                 trailing={editMode => (
                     <>
-                        {editMode && (
+                        {editMode && canCreate && (
                             <button
                                 className="btn btn-icon"
                                 title={t('modebar.add_mode')}

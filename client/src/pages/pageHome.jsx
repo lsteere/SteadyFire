@@ -39,6 +39,7 @@ import DiscoverySection from '../parts/discoverySection.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
 import { kitProblemText } from '../utils/kitTypes.js';
+import { useModesOffer } from '../hooks/useFeature.js';
 
 // ── formatOffline — Current Issues header helper ─────────────────────────────
 
@@ -90,6 +91,7 @@ export default function HomePage({
     routines,
     watches,
     modes,
+    modesInUse = true,
     activeModeCid,
     changingModeCid,
     onModeActivate,
@@ -118,7 +120,7 @@ export default function HomePage({
     const { settings } = useUser();
     const { t } = useT();
     const { forDevice, forRecord, rollup, of: severityOf } = useSeverity();
-    const hideModes  = settings?.hide_modes === 1;
+    const Modes_     = useModesOffer(modesInUse);
     // Three-way, not a flag: Always / Never / Only When Needed. Home only
     // decides whether to mount the strip at all — WHICH of its three cards
     // survive in when-needed mode is the strip's own call, since it owns the
@@ -513,7 +515,7 @@ export default function HomePage({
 
     // Mode activation (and everything else the bar offers) is authoring-tier
     // policy, so the whole bar is hidden from accounts that can't run mode.set.
-    const modeBar = hideModes ? null : (
+    const modeBar = !Modes_.shown ? null : (
         <Gate run={COMMANDS.MODE_SET}>
             <ModeBar
                 modes={modes}
@@ -523,6 +525,7 @@ export default function HomePage({
                 onModeDeactivate={onModeDeactivate}
                 onModesChange={onModesChange}
                 onOpenModeEdit={onOpenModeEdit}
+                canCreate={Modes_.create}
                 send={send}
                 showToast={showToast}
             />

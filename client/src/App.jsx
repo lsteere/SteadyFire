@@ -322,6 +322,10 @@ export default function App() {
     const [favoritesOrder, setFavoritesOrder] = useState(() => readCache('favoritesOrder', []));
     const [modes,         setModes]         = useState(() => readCache('modes',     []));
     const [activeModeCid, setActiveModeCid] = useState(() => readCache('activeModeCid', null));
+    // Is anything built around modes (Mode.inUse)? With the Modes switch off
+    // they show only while it is — see useModesOffer. Starts TRUE: hiding
+    // modes in use is the harmful way to be wrong.
+    const [modesInUse,    setModesInUse]    = useState(() => readCache('modesInUse', true));
     // The mode a switch is currently working towards. Not cached: a reload lands
     // in a fresh session where the only honest answer is whatever the server's
     // next MODE_GET_ALL says.
@@ -342,6 +346,7 @@ export default function App() {
     useEffect(() => { writeCache('favoritesOrder', favoritesOrder); }, [favoritesOrder]);
     useEffect(() => { writeCache('modes',          modes);          }, [modes]);
     useEffect(() => { writeCache('activeModeCid',  activeModeCid);  }, [activeModeCid]);
+    useEffect(() => { writeCache('modesInUse',     modesInUse);     }, [modesInUse]);
 
     useEffect(() => {
         if (!changingModeCid) return;
@@ -811,6 +816,9 @@ export default function App() {
         } else if (event === EVENTS.SITE_SETTINGS_CHANGED) {
             // An admin saved one of them; the payload is the whole object.
             setSite(data ?? null);
+            // The Modes switch may have just gone off, and whether they still
+            // show rests on what is built NOW — not on the answer from load.
+            refetchModes();
         } else if (event === EVENTS.USER_ROLE_CHANGED) {
             // An admin changed someone's role. If it's us, update our role in
             // place so role-gated UI (e.g. the Developer cards) reacts live —
@@ -875,19 +883,24 @@ export default function App() {
             .catch(() => {});
     }
 
+    function refetchModes() {
+        send(COMMANDS.MODE_GET_ALL)
+            .then(result => {
+                setModes(result.modes || []);
+                setActiveModeCid(result.activeMode?.mode_cid ?? null);
+                setChangingModeCid(null);
+                setModesInUse(result.in_use !== false);
+            })
+            .catch(() => {});
+    }
+
     function loadAuthenticatedData(authed_user) {
         refetchFavorites(authed_user.user_id);
         send(COMMANDS.DEVICE_GET_ALL)
             .then(result => setDevices(result.devices || []))
             .catch(() => showToast(t('app.load_devices_failed')));
         fetchInto(COMMANDS.GROUP_GET_ALL, 'groups', setGroups);
-        send(COMMANDS.MODE_GET_ALL)
-            .then(result => {
-                setModes(result.modes || []);
-                setActiveModeCid(result.activeMode?.mode_cid ?? null);
-                setChangingModeCid(null);
-            })
-            .catch(() => {});
+        refetchModes();
         fetchInto(COMMANDS.LOCATION_GET_ALL, 'locations', setLocations);
         fetchInto(COMMANDS.ROUTINE_GET_ALL, 'routines', setRoutines);
         refetchWatches(authed_user);
@@ -1433,6 +1446,7 @@ export default function App() {
                         routines={routines}
                         watches={watches}
                         modes={modes}
+                        modesInUse={modesInUse}
                         activeModeCid={activeModeCid}
                         changingModeCid={changingModeCid}
                         onModeActivate={handleModeActivate}
@@ -1714,6 +1728,7 @@ export default function App() {
                         devices={devices}
                         locations={locations}
                         modes={modes}
+                        modesInUse={modesInUse}
                         routines={routines}
                         onRoutinesChange={setRoutines}
                         active={active}

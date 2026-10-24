@@ -433,16 +433,20 @@ export const COMMISSION_TIMEOUT_MS = 15 * 60_000;
 // 2026-09-28). Off, groups / kits / curves cannot be CREATED; every one that
 // already exists stays listed, editable and pickable everywhere. A surface
 // that would then be empty (a tab with nothing in it and no New) is hidden.
+// The order is the Features card's order.
 export const FEATURES = [
-    'groups', 'kits', 'user_override', 'interlocks',
-    'curves',
-    'nested_locations',
-    'run_routine', 'routine_conditions', 'routine_repeat', 'routine_parameters',
-    'watch_each',
+    // ★ Modes exist before anyone builds one (a fresh install is seeded with
+    // three), so off hides them until something USES one — Mode.inUse.
+    'modes',
     // ★ The one switch over an ACTIVITY rather than a kind of record: off
     // stops scheduled backups, not just the offer to adopt a disk
     // (design/Backup_Design.md §6, user decision 2026-10-06).
     'backup',
+    'groups', 'kits', 'user_override', 'interlocks',
+    'curves',
+    'nested_locations',
+    'routine_parameters', 'run_routine', 'routine_conditions', 'routine_repeat',
+    'watch_each',
 ];
 
 // ⚠ ABSENT reads as ON: an install that predates the switch already uses these,

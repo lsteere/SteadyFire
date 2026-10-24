@@ -57,6 +57,7 @@
         "groups":             false,
         "kits":               false,
         "curves":             false,
+        "modes":              false,
         "nested_locations":   false,
         "backup":             false
     },

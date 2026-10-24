@@ -66,7 +66,7 @@ import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { stopRun }   from '../utils/runReport.js';
 import { useT }      from '../context/I18nContext.jsx';
 import { useUser }   from '../context/UserContext.js';
-import { useFeature } from '../hooks/useFeature.js';
+import { useFeature, useModesOffer } from '../hooks/useFeature.js';
 import { useLabel }  from '../context/LabelContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 
@@ -103,9 +103,11 @@ const ACTION_TYPE_OPTIONS = [
 
 // The System Settings › User Interface › Features switch that offers each advanced type. Stop with
 // Error rides with Run Another Routine: failing a caller only means something
-// when a routine has one.
+// when a routine has one. Change Mode answers to useModesOffer's `shown`, not
+// to the bare switch.
 const FEATURE_OF_TYPE = {
     run_routine:       'run_routine',
+    set_mode:          'modes',
     [STOP_WITH_ERROR]: 'run_routine',
     [BLOCK.IF]:        'routine_conditions',
     [BLOCK.REPEAT]:    'routine_repeat',
@@ -392,7 +394,11 @@ export default function RoutineEditPage({
     const { t } = useT();
     const { fromCid, service: labelService } = useLabel();
     const { user, settings } = useUser();
+    // From this editor's own MODE_GET_ALL (below). TRUE until it answers: hiding
+    // modes in use is the harmful way to be wrong.
+    const [modesInUse, setModesInUse] = useState(true);
     const offers = {
+        modes:              useModesOffer(modesInUse).shown,
         run_routine:        useFeature('run_routine'),
         routine_conditions: useFeature('routine_conditions'),
         routine_repeat:     useFeature('routine_repeat'),
@@ -713,7 +719,11 @@ export default function RoutineEditPage({
             send(COMMANDS.WATCH_GET_ALL).then(r => !cancelled && setWatches(r.watches || [])).catch(() => {});
         }
         send(COMMANDS.GROUP_GET_ALL).then(r => !cancelled && setGroups(r.groups || [])).catch(() => {});
-        send(COMMANDS.MODE_GET_ALL).then(r => !cancelled && setModes(r.modes || [])).catch(() => {});
+        send(COMMANDS.MODE_GET_ALL).then(r => {
+            if (cancelled) return;
+            setModes(r.modes || []);
+            setModesInUse(r.in_use !== false);
+        }).catch(() => {});
         // Everything that can be told to Play — the server answers "can it
         // sound?" from the cluster's own Play declaration, so this list never
         // needs a device type written down here.
@@ -3024,7 +3034,7 @@ export default function RoutineEditPage({
                 options={[
                     { value: TEST_KIND.ATTRIBUTE, label: t('routineedit.test_attribute') },
                     { value: TEST_KIND.ONLINE,    label: t('routineedit.test_online') },
-                    { value: TEST_KIND.MODE,      label: t('routineedit.test_mode') },
+                    ...(offers.modes ? [{ value: TEST_KIND.MODE, label: t('routineedit.test_mode') }] : []),
                     ...(runByModeSwitch ? [
                         { value: TEST_KIND.MODE_FROM, label: t('routineedit.test_mode_from') },
                         { value: TEST_KIND.MODE_TO,   label: t('routineedit.test_mode_to') },

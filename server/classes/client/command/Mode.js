@@ -34,6 +34,8 @@ export function modeHandlers(app) {
             return {
                 modes,
                 activeMode: app.Mode ? await app.Mode.getActiveMode() : null,
+                // Whether the Modes switch, off, still shows them (Mode.inUse).
+                in_use:     app.Mode ? await app.Mode.inUse() : false,
             };
         },
 

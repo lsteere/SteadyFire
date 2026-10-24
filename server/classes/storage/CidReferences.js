@@ -829,6 +829,42 @@ export async function referencesTo(App, cid) {
 }
 
 /**
+ * Does anything stored point at ANY record of this authority — any mode, say,
+ * rather than one given mode? The registry read backwards, like referencesTo,
+ * but only asking whether, so it stops at the first hit.
+ *
+ * Every column whose `accepts` names the authority is read, usage edge or not
+ * (a watch's mode modifier is `shown_by`, not a lens). A dangling row counts:
+ * it is still something built around that kind of record, and re-pointing it
+ * needs the picker for it.
+ *
+ * ⚠ An unreadable table answers TRUE. The one caller hides a whole surface on
+ * false, and hiding what is in use is the direction that does harm.
+ *
+ * @param {AutoServer} App
+ * @param {string}     authority - a key of AUTHORITIES ('mode', 'range', …)
+ * @returns {Promise<boolean>}
+ */
+export async function anyReferenceTo(App, authority) {
+    for (const Reference of CID_REFERENCES) {
+        if (!Reference.accepts?.includes(authority)) continue;
+        const where = Reference.where ? ` AND ${Reference.where}` : '';
+        try {
+            const rows = await App.Database.all(
+                `SELECT ${Reference.column} AS cid FROM ${Reference.table}
+                 WHERE ${Reference.column} IS NOT NULL${where}`
+            );
+            if (rows.some(row => referenceOf(row.cid)?.authority === authority)) return true;
+        } catch (error) {
+            log(App, 'ERROR', 'CidReferences',
+                `Reference check failed on ${Reference.table}.${Reference.column}`, error);
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
  * Re-derive ONE watch's dangling flag from what is currently stored for it.
  *
  * A watch dangles when anything it names no longer exists — either a SOURCE
