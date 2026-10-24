@@ -57,13 +57,12 @@
 // (config.swipe_hold_ms, System Settings › User Interface), at which point
 // the row ARMS — it ticks the haptic, rings itself with `.swipe-armed`, and only
 // then does dragging move it. This is what keeps a thumb travelling down a list
-// from peeling rows open by accident: VERTICAL movement before the arm forfeits
-// the whole gesture for that touch, so the list scrolls exactly as if the row had
-// no swipe on it at all. Sideways drift does not — it waits for the hold and is
-// absorbed, because a list does not scroll sideways and an early slide is intent,
-// not a miss. Arming claims the press, so releasing without sliding does nothing
-// rather than reading as a tap; and the slide is measured from where the finger
-// sits AT the arm, not where it first landed.
+// from peeling rows open by accident: movement in ANY direction before the arm
+// forfeits the whole gesture for that touch, so the list scrolls exactly as if
+// the row had no swipe on it at all, and a finger swept across the card during
+// the hold does not arm it either. Arming claims the press, so releasing without
+// sliding does nothing rather than reading as a tap; and the slide is measured
+// from where the finger sits AT the arm, not where it first landed.
 // Pass `holdMs` to override the house's delay; `holdMs: 0` opts out and gets
 // the old touch-and-slide behaviour — the notes page does this, where
 // slide-to-archive is the primary interaction and the rows carry their own
@@ -100,8 +99,8 @@ import { useUser } from '../context/UserContext.js';
 import { SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT } from '../../../shared/Shared.js';
 import { MOVE_SLOP as _ARM_SLOP } from './useLongPress.js';
 
-// _ARM_SLOP — VERTICAL movement (px) tolerated between touch-down and the arm;
-// past it the finger is scrolling, not holding, and the touch is forfeit.
+// _ARM_SLOP — straight-line movement (px) tolerated between touch-down and the
+// arm; past it the finger is travelling, not holding, and the touch is forfeit.
 // Comes from useLongPress because it is the same question that hook asks, and
 // two answers to it is what made this gesture feel unreliable: a finger resting
 // on a phone drifts several px over 350ms, and the old local 10px limit
@@ -369,19 +368,15 @@ export function useSwipeRow(
 
         // Not armed yet: the finger is meant to be holding still.
         //
-        // ★ ONLY VERTICAL TRAVEL FORFEITS. The forfeit exists for exactly one
-        // thing — a thumb scrolling the list must see these rows as if they had
-        // no gesture at all — and a list scrolls DOWN. Counting sideways travel
-        // toward it bought nothing and cost the impatient user everything: start
-        // the slide at 250ms instead of 350 and the touch was dead, with no cue,
-        // for as long as the finger stayed down. Now that drift simply waits for
-        // the hold to land and is absorbed by the re-base above.
-        //
-        // This does NOT re-open touch-and-slide: nothing arms early, nothing
-        // moves, and the row is as inert during those 350ms as it ever was.
+        // ★ TRAVEL IN EITHER AXIS FORFEITS, measured the way useLongPress
+        // measures it. Sideways drift was once exempt so an early start would
+        // not kill the touch — but then a finger swept across the whole card
+        // during the hold still armed it, and the hold meant nothing on that
+        // axis. Starting early now forfeits; the missing ring is the cue to lift
+        // and press again. Drift inside the slop is absorbed by the re-base.
         if (!armedRef.current) {
             lastPosRef.current = { x: e.clientX, y: e.clientY };
-            if (Math.abs(ddy) > _ARM_SLOP) { startRef.current = null; disarm(); }
+            if (Math.hypot(ddx, ddy) > _ARM_SLOP) { startRef.current = null; disarm(); }
             return;
         }
 
