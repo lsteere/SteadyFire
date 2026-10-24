@@ -64,7 +64,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENTITY_ID_COLUMNS = [
     ['cluster_group',  'cluster_group_cid', ENTITY.GROUP],
     ['curve',          'curve_cid',         ENTITY.CURVE],
-    ['holiday_custom', 'holiday_id',        ENTITY.HOLIDAY],
+    ['special_date',   'special_date_cid',  ENTITY.SPECIAL_DATE],
     ['kit',            'kit_cid',           ENTITY.KIT],
     ['location',       'location_id',       ENTITY.LOCATION],
     ['mode',           'mode_cid',          ENTITY.MODE],

@@ -26,8 +26,8 @@ import { useT } from '../context/I18nContext.jsx';
 
 let _newKey = 0;
 
-/** A draft row's identity: its holiday_id once saved, a local key until then. */
-export const dateKey = row => row.holiday_id ?? row._key;
+/** A draft row's identity: its cid once saved, a local key until then. */
+export const dateKey = row => row.special_date_cid ?? row._key;
 
 /**
  * @param {object}   props
@@ -71,7 +71,7 @@ export default function SpecialDatesSection({ sets, enabled, onEnabledChange, cu
         const fields = { name: form.name.trim(), month, day, year: form.year ?? null };
         onCustomChange(form.mode === 'edit'
             ? custom.map(c => dateKey(c) === form.key ? { ...c, ...fields } : c)
-            : [...custom, { holiday_id: null, _key: `new-${++_newKey}`, ...fields }]);
+            : [...custom, { special_date_cid: null, _key: `new-${++_newKey}`, ...fields }]);
         setForm(null);
         setFormError(null);
     }
@@ -147,7 +147,7 @@ export default function SpecialDatesSection({ sets, enabled, onEnabledChange, cu
                     <div className="px-lg pb-sm">
                         {setsDirty && <p className="font-sm dim mt-0 mb-xs">{t('specialdates.updates_on_save')}</p>}
                         {holidays.map(h => (
-                            <div key={h.name} className="font-sm py-xs px-0">
+                            <div key={h.special_date_cid} className="font-sm py-xs px-0">
                                 {h.name} <span className="dim">— {new Date(h.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
                                 {/* Which set contributed it — only meaningful once
                                     more than one is on. */}

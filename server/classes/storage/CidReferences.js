@@ -180,6 +180,8 @@ const SWEEP_AFTER = new Set([
     COMMANDS.CURVE_DELETE,
     COMMANDS.MODE_DELETE,
     COMMANDS.SCHEDULE_ALLOW_DELETE,
+    // The user's dates are saved as one list, so a Save can remove some.
+    COMMANDS.CALENDAR_SET_CUSTOM,
 ]);
 
 // ============================================================================
@@ -197,6 +199,7 @@ const AUTHORITIES = Object.freeze({
     calc:     { table: 'calc_reading',   column: 'calc_cid'          },
     range:    { table: 'range_',         column: 'range_cid'         },
     mode:     { table: 'mode',           column: 'mode_cid'          },
+    special_date: { table: 'special_date', column: 'special_date_cid' },
     schedule_allow: { table: 'schedule_allow', column: 'schedule_allow_cid' },
 });
 
@@ -211,6 +214,7 @@ const _AUTHORITY_BY_PREFIX = Object.freeze({
     [ENTITY.CALC]:           'calc',
     [ENTITY.RANGE]:          'range',
     [ENTITY.MODE]:           'mode',
+    [ENTITY.SPECIAL_DATE]:   'special_date',
     [ENTITY.SCHEDULE_ALLOW]: 'schedule_allow',
 });
 
@@ -505,6 +509,8 @@ export const CID_REFERENCES = Object.freeze([
 
     { table: 'range_', column: 'range_cid',
       policy: 'keep', used_by: false, note: 'identity of the Range itself' },
+    { table: 'special_date', column: 'special_date_cid',
+      policy: 'keep', used_by: false, note: 'identity of the special date itself' },
 
     // ---- user state -------------------------------------------------------
     // ★ `endpoint`, not `device`. A real device's favorite is stored at SERVICE
@@ -605,6 +611,28 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'keep', accepts: ['range'],
       used_by: { shown_by: 'the Range delete confirm — watches that fire on its bands' },
       note: 'band When on a Range that was removed — reported as needs_band' },
+
+    // A Do moment's special date (migration 3069). It was a NAME inside
+    // time_spec, which nothing could see — a rename silently stopped the
+    // schedule. `flag`: a moment that loses its date must not fall back to
+    // every day, so the watch dangles and the engine finds no day to fire on.
+    // `owner` names the record a "what uses this date?" answer lists.
+    { table: 'watch_source',   column: 'special_date_cid', keys: ['watch_cid'],
+      owner: 'watch_cid',
+      policy: 'flag', accepts: ['special_date'],
+      used_by: { shown_by: "the Scheduling card's Save confirm" },
+      flag_table: 'watch', flag_column: 'is_dangling', broken_column: 'dangling_cid',
+      note: 'Do moment anchored to a special date that was removed' },
+
+    // An Allow segment's special date. KEPT, the routine_mod argument: a
+    // segment whose date is gone qualifies on no day, so the gate NARROWS —
+    // the safe direction — and the Save that removed the date named this
+    // schedule before it happened.
+    { table: 'schedule_allow_segment', column: 'special_date_cid', keys: ['segment_id'],
+      owner: 'schedule_allow_cid',
+      policy: 'keep', accepts: ['special_date'],
+      used_by: { shown_by: "the Scheduling card's Save confirm" },
+      note: 'Allow segment on a special date that was removed — it qualifies on no day' },
 
     // The gating half of the same watch: delete a Mode or a Schedule and every
     // watch that gated on it is pointing at something gone. An OR-set, so which
@@ -865,6 +893,41 @@ export async function anyReferenceTo(App, authority) {
 }
 
 /**
+ * Who uses these records: for every registry column that accepts their kind
+ * and declares an `owner`, the owning record of each row naming one of them —
+ * what a confirm lists before something is removed.
+ *
+ * @param {AutoServer}      App
+ * @param {string|string[]} cids
+ * @returns {Promise<{target_cid: string, owner_cid: string}[]>}
+ */
+export async function ownersReferencing(App, cids) {
+    const wanted = new Map();   // "authority\u0000key" → the cid as passed
+    for (const one of [cids].flat()) {
+        const target = referenceOf(one);
+        if (target) wanted.set(`${target.authority}\u0000${target.key}`, one);
+    }
+    if (wanted.size === 0) return [];
+    const authorities = new Set([...wanted.keys()].map(k => k.split('\u0000')[0]));
+
+    const out = [];
+    for (const Reference of CID_REFERENCES) {
+        if (!Reference.owner || !Reference.accepts?.some(a => authorities.has(a))) continue;
+        const where = Reference.where ? ` AND ${Reference.where}` : '';
+        const rows = await App.Database.all(
+            `SELECT ${Reference.column} AS cid, ${Reference.owner} AS owner_cid FROM ${Reference.table}
+             WHERE ${Reference.column} IS NOT NULL${where}`
+        );
+        for (const row of rows) {
+            const ref    = referenceOf(row.cid);
+            const target = ref && wanted.get(`${ref.authority}\u0000${ref.key}`);
+            if (target && row.owner_cid) out.push({ target_cid: target, owner_cid: row.owner_cid });
+        }
+    }
+    return out;
+}
+
+/**
  * Re-derive ONE watch's dangling flag from what is currently stored for it.
  *
  * A watch dangles when anything it names no longer exists — either a SOURCE
@@ -900,7 +963,7 @@ export async function anyReferenceTo(App, authority) {
 export async function deriveWatchDangling(App, watch_cid, db = App.Database) {
     const [current, sources, mods] = await Promise.all([
         db.get(`SELECT is_dangling, dangling_cid FROM watch WHERE watch_cid = ?`, [watch_cid]),
-        db.all(`SELECT target_cid FROM watch_source WHERE watch_cid = ?`, [watch_cid]),
+        db.all(`SELECT target_cid, special_date_cid FROM watch_source WHERE watch_cid = ?`, [watch_cid]),
         db.all(`SELECT ref_cid FROM watch_mod WHERE watch_cid = ?`, [watch_cid]),
     ]);
     if (!current) return false;
@@ -909,7 +972,7 @@ export async function deriveWatchDangling(App, watch_cid, db = App.Database) {
     // for. A value naming nothing an authority vouches for (a legacy mode NAME,
     // say) answers "exists" in cidExists and cannot flag a working watch.
     const referenced = [
-        ...sources.map(source => source.target_cid),
+        ...sources.flatMap(source => [source.target_cid, source.special_date_cid]),
         ...mods.map(mod => mod.ref_cid),
     ];
 

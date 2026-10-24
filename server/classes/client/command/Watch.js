@@ -11,6 +11,7 @@ import { isLevelPicture, isRatingAttr } from '../../../../shared/ImageStates.js'
 import { KIT_PROTOCOL } from '../../../../shared/KitTypes.js';
 import { parseId, buildId, ENTITY, subjectsOf, splitAttrSuffix } from '../../../../shared/cid.js';
 import { MAX_WAIT_HOURS } from '../../../../shared/Ranges.js';
+import { momentSpec, momentColumns } from '../../../../shared/TimeSpec.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { deriveWatchDangling } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
@@ -120,8 +121,17 @@ export function watchHandlers(app) {
             }
         }
 
+        // A moment's spec as the editor reads it, its special date named by
+        // what that date is called NOW.
+        const momentOf = s => {
+            const spec = momentSpec(s);
+            if (spec?.special_date) spec.special_date.name = app.Calendar?.nameOf(spec.special_date.special_date_cid) ?? null;
+            return spec;
+        };
+
         return await Promise.all(sourceRows.map(async s => ({
             ...s,
+            ...(s.fire_mode === 'schedule_do' ? { time_spec: momentOf(s) } : {}),
             display_value: await resolveSourceDisplayValue(app, s),
             // A band When's band, for the editor to word in its own language;
             // null when it names none the Ranges hold.
@@ -247,16 +257,16 @@ export function watchHandlers(app) {
             // Reminders belong to a band or a held state: "while it stays"
             // needs something to stay in.
             const remindInt  = (v) => (isBand || held_seconds) && v != null ? (parseInt(v, 10) || null) : null;
-            const time_spec  = s.time_spec == null ? null
-                : (typeof s.time_spec === 'string' ? s.time_spec : JSON.stringify(s.time_spec));
+            // A moment's special date goes to its own columns (momentColumns).
+            const Moment_    = isSchedule ? momentColumns(s.time_spec) : null;
 
             await tx.run(
                 `INSERT INTO watch_source
                        (source_cid, watch_cid, target_cid, target_type, internal_value,
                         enabled, created_at, evaluation_order, comparison_operator, threshold_value,
                         range_cid, held_seconds, fire_mode, recurring_interval_minutes, max_repeats,
-                        time_spec)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        time_spec, special_date_cid, special_offset_days)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     source_cid, watch_cid,
                     s.target_cid ?? null,
@@ -271,7 +281,9 @@ export function watchHandlers(app) {
                     fire_mode,
                     remindInt(s.recurring_interval_minutes),
                     remindInt(s.recurring_interval_minutes) ? remindInt(s.max_repeats) : null,
-                    isSchedule ? time_spec : null,
+                    Moment_?.time_spec ?? null,
+                    Moment_?.special_date_cid ?? null,
+                    Moment_?.special_offset_days ?? null,
                 ]
             );
 

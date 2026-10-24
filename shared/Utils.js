@@ -422,6 +422,7 @@ const _ENTITY_SOURCES = {
     // Mode's accessor is getModeById, not getById — the optional call made the
     // mismatch silent, so every mode cid fell through to the raw-cid fallback.
     [ENTITY.MODE]:     async (app, cid) => (await app?.Mode?.getModeById?.(cid))?.name,
+    [ENTITY.SPECIAL_DATE]: (app, cid)   => app?.Calendar?.nameOf?.(cid),
     [ENTITY.SCHEDULE_ALLOW]: async (app, cid) => (await app?.Schedule?.getById?.(cid))?.name,
     [ENTITY.LOCATION]: async (app, cid) => (await app?.Location?.getById?.(cid))?.name,
     [ENTITY.ROUTINE]:  async (app, cid) => (await app?.Routine?.getById?.(cid))?.name,
@@ -455,7 +456,6 @@ const _ENTITY_SOURCES = {
 export const NAMELESS_ENTITIES = Object.freeze({
     [ENTITY.ACTION]:    'a link row, named by the routine it points at',
     [ENTITY.EVENT]:     'an event-log row — a correlation handle, never prose',
-    [ENTITY.HOLIDAY]:   'a date row; the SET is what carries a name',
     [ENTITY.INTERLOCK]: 'a rule on a service, named by what it guards and what it reads',
     [ENTITY.INVITE]:    'a single-use token, deliberately opaque',
     [ENTITY.ITEM]:      'a line inside a note — the item IS its own text',

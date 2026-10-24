@@ -306,7 +306,7 @@ export default function WatchEditPage({
     // Do rows (one per schedule source). Seeded from the summary for the
     // pre-load view; the full-detail load effect re-seeds with per-row runs.
     const [scheduleDoRows, setScheduleDoRows] = useState(() => scheduleDoRowsFromSources(watch.sources));
-    const [holidayNames, setHolidayNames] = useState([]);   // for the Do schedule special-date picker
+    const [specialDates, setSpecialDates] = useState([]);   // for the Do schedule special-date picker
 
     // Run picklist scoping: when a Do schedule is authored against a device service
     // (controlTarget), restrict its Run picklist to routines that act on that
@@ -482,7 +482,7 @@ export default function WatchEditPage({
             // offers). Failure just leaves the picker with "None" — a Do schedule can
             // always fall back to weekdays.
             send(COMMANDS.CALENDAR_GET_ALL, {})
-                .then(cal => setHolidayNames([...new Set((cal.dates || []).map(d => d.name))]))
+                .then(cal => setSpecialDates(cal.special_dates || []))
                 .catch(() => {});
 
             if (!isNew && watch.watch_cid) {
@@ -1843,7 +1843,7 @@ export default function WatchEditPage({
                             rows={scheduleDoRows}
                             onChange={setScheduleDoRows}
                             active={active}
-                            holidayNames={holidayNames}
+                            specialDates={specialDates}
                             routines={gridRoutines}
                             onCreateRoutine={onCreateRoutine}
                             onOpenItem={onOpenItem}

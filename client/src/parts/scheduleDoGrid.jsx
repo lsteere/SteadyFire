@@ -31,7 +31,7 @@
 
 import { useState } from 'react';
 import { TimeSpecField, DayChips } from './timeSpec.jsx';
-import { specLabel, specValid, DAY_LABELS, HOLIDAY_RULES, holidayRuleLabel } from './timeSpec.js';
+import { specLabel, specValid, DAY_LABELS, HOLIDAY_RULES, holidayRuleLabel, specialDateOptions } from './timeSpec.js';
 import RoutineList from './routineList.jsx';
 import RunPreview from './runPreview.jsx';
 import { newScheduleDoRow, sortScheduleDoRows, maskToDays } from './scheduleDoRow.js';
@@ -47,7 +47,8 @@ const NO_SPECIAL = '__none__';
 
 export default function ScheduleDoGrid({
     rows, onChange, active,
-    holidayNames = [],
+    // CALENDAR_GET_ALL's special_dates — what the special-date picker offers.
+    specialDates = [],
     routines = [],
     onCreateRoutine, newRoutineId, onConsumeNewRoutine,
     // Tapping a run row — nested under a time-frame, or in a row's Run list —
@@ -87,17 +88,22 @@ export default function ScheduleDoGrid({
         patchRow(key, { enabled: enabledFlag(on) });
     }
 
+    // A date that names nothing (deleted) says so rather than going blank.
+    function specialName(row) {
+        return row.special_date?.name ?? t('scheddo.special_missing');
+    }
+
     function timeSummary(row) {
         return specValid(row.spec) ? specLabel(row.spec, settings, t) : t('scheddo.pick_time');
     }
     // What gates this row's days, for the collapsed summary. A special date
     // replaces the weekday set, so it is reported instead of it — never both.
     function daysSummary(row) {
-        if (row.special_date?.name) {
+        if (row.special_date?.special_date_cid) {
             // Same "Name +2d" shorthand the Allow editor uses for its anchors.
             const off  = row.special_date.offset_days || 0;
             const tail = off === 0 ? '' : ` ${off > 0 ? '+' : '−'}${Math.abs(off)}d`;
-            return `${row.special_date.name}${tail}`;
+            return `${specialName(row)}${tail}`;
         }
         const mask = row.days;
         const base = mask === 0x7F ? t('scheddo.every_day')
@@ -112,7 +118,7 @@ export default function ScheduleDoGrid({
     const sheetRow    = key => rows.find(r => r._key === key) ?? null;
     const specialOpts = [
         { value: NO_SPECIAL, label: t('scheddo.special_none') },
-        ...holidayNames.map(n => ({ value: n, label: n })),
+        ...specialDateOptions(specialDates, [sheetRow(specialSheetFor)?.special_date?.special_date_cid]),
     ];
 
     return (
@@ -168,7 +174,7 @@ export default function ScheduleDoGrid({
                                         {/* Which days it may land on. A special date anchors the
                                             row outright, so the weekday gate is hidden while one
                                             is set rather than sitting there doing nothing. */}
-                                        {!row.special_date?.name && (
+                                        {!row.special_date?.special_date_cid && (
                                             <>
                                                 <div className="field">
                                                     <label className="dim">{t('scheddo.on_days')}</label>
@@ -189,10 +195,10 @@ export default function ScheduleDoGrid({
                                         <div className="field">
                                             <label className="dim">{t('scheddo.special_date')}</label>
                                             <button className="sheet-trigger" onClick={() => setSpecialSheetFor(row._key)}>
-                                                <span>{row.special_date?.name ?? t('scheddo.special_none')}</span>
+                                                <span>{row.special_date?.special_date_cid ? specialName(row) : t('scheddo.special_none')}</span>
                                                 <span className="sheet-trigger-arrow">▾</span>
                                             </button>
-                                            {row.special_date?.name && (
+                                            {row.special_date?.special_date_cid && (
                                                 <div className="row wrap mt-xs">
                                                     <input
                                                         className="name-edit" type="number" style={{ width: 90 }}
@@ -250,12 +256,14 @@ export default function ScheduleDoGrid({
                 open={specialSheetFor !== null}
                 title={t('scheddo.special_date')}
                 options={specialOpts}
-                value={sheetRow(specialSheetFor)?.special_date?.name ?? NO_SPECIAL}
+                value={sheetRow(specialSheetFor)?.special_date?.special_date_cid ?? NO_SPECIAL}
                 onSelect={v => {
                     patchRow(specialSheetFor, {
                         special_date: v === NO_SPECIAL
                             ? null
-                            : { name: v, offset_days: sheetRow(specialSheetFor)?.special_date?.offset_days ?? 0 },
+                            : { special_date_cid: v,
+                                name:        specialOpts.find(o => o.value === v)?.label ?? null,
+                                offset_days: sheetRow(specialSheetFor)?.special_date?.offset_days ?? 0 },
                     });
                     setSpecialSheetFor(null);
                 }}

@@ -6,16 +6,14 @@
 // ============================================================================
 // Named-date resolver — the date-anchor counterpart to Sun's time anchors.
 // Where Sun answers "what instant is sunrise on day D?" (driven by
-// config.location), Calendar answers "is day D a holiday, and which one?"
-// and "what date does <named holiday> fall on this year?" (driven by
-// config.holiday_sets, plus the user's own holiday_custom rows).
+// config.location), Calendar answers "is day D a holiday?" and "what date does
+// this special date fall on this year?".
 //
-// Two date sources, merged into one set:
-//   - Holiday sets — opt-in, any combination, COMPUTED here: pure math, no
-//     packages, no table. Fixed dates are trivial; floating ones use small
-//     weekday/Easter helpers.
-//   - Custom dates — user rows in holiday_custom (birthdays, anniversaries),
-//     loaded into memory at startup and refreshed by reload().
+// EVERY date is a `special_date` row with a cid (migration 3069): the holiday
+// sets' rows (seeded, with fixed cids — Thanksgiving is the same cid on every
+// install) and the user's own (birthdays, anniversaries). A schedule refers to
+// its date BY CID, in a column the cid registry can see — never by name, which
+// broke silently on a rename.
 //
 // To a caller (and to the user in a picker) "Thanksgiving" and "Mom's
 // Birthday" are the same kind of thing: a named anchor that resolves to a
@@ -25,13 +23,16 @@
 // Sets are deliberately NOT derived from config.location. Where you live
 // predicts which offices are shut; it does not predict what your household
 // observes. A home may keep Diwali and Thanksgiving both, or neither, so the
-// sets are opted into directly and may be combined freely.
+// sets are opted into directly (config.holiday_sets) and may be combined.
 //
-// No sets enabled → the computed set is empty (graceful, like Sun with no
-// location); custom dates still resolve.
+// ★★ A SET'S SWITCH DECIDES WHAT IS OFFERED, NEVER WHAT RESOLVES. Off, a set's
+// dates leave the pickers and stop counting as holidays for "skip / only
+// holidays" — but a schedule anchored to one of them keeps finding it
+// (dateOf). Switching a set off must not silence a schedule someone built on
+// Thanksgiving; the same rule the Features switches follow.
 //
-// Mounted on App.Calendar. load() pulls custom rows; methods are otherwise
-// on-demand. Calendar knows nothing about schedules, watches, or notes.
+// Mounted on App.Calendar. load() reads both tables into memory; reload()
+// refreshes them. Calendar knows nothing about schedules, watches, or notes.
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
@@ -74,49 +75,22 @@ function _easter(year) {
     return _date(year, month, day);
 }
 
-// ----------------------------------------------------------------------------
-// HOLIDAY SET REGISTRY — the single source of truth for what a user can opt
-// into. The client does NOT keep its own copy: it reads this catalog over
-// CALENDAR_GET_ALL, so adding a set here is the whole job of adding a set.
-//
-// Each entry is { label, build(year) -> [{ name, date }] }. A builder is pure
-// and must be cheap; results are cached per year by the union below.
-//
-// Civic and cultural sets are kept apart on purpose. "The bank is shut" and
-// "we celebrate this" are different questions, and bundling them forces
-// somebody who wants Thanksgiving to also take Halloween.
-// ----------------------------------------------------------------------------
-const HOLIDAY_SETS = {
-    US_FEDERAL: {
-        label: 'US Federal',
-        build: (y) => [
-            { name: "New Year's Day",             date: _date(y, 1, 1)          },
-            { name: 'Martin Luther King Jr. Day', date: _nthWeekday(y, 1, 1, 3) },
-            { name: "Presidents' Day",            date: _nthWeekday(y, 2, 1, 3) },
-            { name: 'Memorial Day',               date: _lastWeekday(y, 5, 1)   },
-            { name: 'Juneteenth',                 date: _date(y, 6, 19)         },
-            { name: 'Independence Day',           date: _date(y, 7, 4)          },
-            { name: 'Labor Day',                  date: _nthWeekday(y, 9, 1, 1) },
-            { name: 'Columbus Day',               date: _nthWeekday(y, 10, 1, 2) },
-            { name: 'Veterans Day',               date: _date(y, 11, 11)        },
-            { name: 'Thanksgiving',               date: _nthWeekday(y, 11, 4, 4) },
-            { name: 'Christmas',                  date: _date(y, 12, 25)        },
-        ],
-    },
-    US_CULTURAL: {
-        label: 'US Cultural',
-        build: (y) => [
-            { name: "Valentine's Day",   date: _date(y, 2, 14)         },
-            { name: "St. Patrick's Day", date: _date(y, 3, 17)         },
-            { name: 'Easter',            date: _easter(y)              },
-            { name: "Mother's Day",      date: _nthWeekday(y, 5, 0, 2) },
-            { name: "Father's Day",      date: _nthWeekday(y, 6, 0, 3) },
-            { name: 'Halloween',         date: _date(y, 10, 31)        },
-            { name: 'Christmas Eve',     date: _date(y, 12, 24)        },
-            { name: "New Year's Eve",    date: _date(y, 12, 31)        },
-        ],
-    },
-};
+/**
+ * The day a special_date row falls on in `year`, or null when it does not
+ * occur that year (a one-off for another year, or a rule this build does not
+ * know). The one place a row's `rule` is read.
+ */
+function _dateFor(row, year) {
+    switch (row.rule) {
+        case 'fixed':
+            if (row.year != null && row.year !== year) return null;
+            return _date(year, row.month, row.day);
+        case 'nth_weekday':  return _nthWeekday(year, row.month, row.weekday, row.nth);
+        case 'last_weekday': return _lastWeekday(year, row.month, row.weekday);
+        case 'easter':       return _easter(year);
+        default:             return null;
+    }
+}
 
 // Legacy config.region values → the set codes that reproduce them exactly.
 // Lets an install predating opt-in sets keep its dates without a rewrite.
@@ -127,29 +101,37 @@ const _LEGACY_REGION_SETS = {
 export class Calendar {
     constructor(App) {
         this.App = App;
-        this._custom    = [];        // holiday_custom rows, in memory
-        this._setsCache = new Map(); // year -> merged holiday-set array
+        this._sets     = [];          // holiday_set rows, in sort order
+        this._dates    = [];          // every special_date row
+        this._byCid    = new Map();   // special_date_cid → row
+        this._yearCache = new Map();  // year → offered occurrences
     }
 
     // ========================================================================
     // LIFECYCLE
     // ========================================================================
 
-    /** Load user custom dates into memory. Called once by Server.js at startup. */
+    /** Load both tables into memory. Called once by Server.js at startup. */
     async load() {
         await this.reload();
-        log(this.App, 'INFO', 'Calendar', `${this._custom.length} custom date(s) loaded`);
+        log(this.App, 'INFO', 'Calendar',
+            `${this._dates.length} special date(s) loaded, ${this.getCustom().length} of them the user's`);
     }
 
     /**
-     * Refresh custom dates from the DB and drop the computed cache. Called by
-     * Config when config.holiday_sets changes, and after any custom-date edit.
+     * Refresh from the DB and drop the computed cache. Called by Config when
+     * config.holiday_sets changes, and after the user's dates are saved.
      */
     async reload() {
-        this._custom = await this.App.Database.all(
-            `SELECT holiday_id, name, month, day, year FROM holiday_custom ORDER BY month, day`
+        this._sets = await this.App.Database.all(
+            `SELECT set_code, label FROM holiday_set ORDER BY sort, set_code`
         );
-        this._setsCache.clear();
+        this._dates = await this.App.Database.all(
+            `SELECT special_date_cid, name, set_code, rule, month, day, weekday, nth, year
+               FROM special_date ORDER BY set_code, sort, month, day`
+        );
+        this._byCid = new Map(this._dates.map(row => [row.special_date_cid, row]));
+        this._yearCache.clear();
     }
 
     // ========================================================================
@@ -162,45 +144,96 @@ export class Calendar {
     }
 
     /**
-     * The full set catalog plus which codes are enabled — everything the
-     * Scheduling card (System Settings) needs to render its picker. Sole publisher of the
-     * catalog, so the client never hardcodes a copy.
+     * The set catalog plus which codes are enabled — everything the Scheduling
+     * card needs to render its picker. Sole publisher of the catalog, so the
+     * client never hardcodes a copy.
      *
      * @returns {{sets:{code:string,label:string}[], enabled:string[]}}
      */
     listSets() {
         return {
-            sets: Object.entries(HOLIDAY_SETS).map(([code, s]) => ({ code, label: s.label })),
+            sets:    this._sets.map(s => ({ code: s.set_code, label: s.label })),
             enabled: this._enabledCodes(),
         };
     }
 
-    /**
-     * Every named date for a calendar year — enabled holiday sets plus custom
-     * dates that apply to that year. Each entry resolves to a local-midnight
-     * Date; the Schedule layer applies any time-spec / day offset on top.
-     *
-     * @param {number} year
-     * @returns {{name:string, date:Date, source:'set'|'custom', set_code?:string, holiday_id?:string}[]}
-     */
-    listDates(year) {
-        const dates = this._computed(year).map(h => ({ ...h, source: 'set' }));
-
-        for (const row of this._custom) {
-            if (row.year != null && row.year !== year) continue;   // one-off, other year
-            dates.push({
-                name:       row.name,
-                date:       _date(year, row.month, row.day),
-                source:     'custom',
-                holiday_id: row.holiday_id,
-            });
-        }
-        return dates;
+    /** The name of a special date, or null when the cid names none. */
+    nameOf(special_date_cid) {
+        return this._byCid.get(special_date_cid)?.name ?? null;
     }
 
     /**
-     * The holiday name falling on a given calendar day, or null. First match
-     * wins when several share a day (holiday sets before custom).
+     * Every special date, each saying whether it is OFFERED — in an enabled
+     * set, or the user's own. Pickers offer those; a schedule already anchored
+     * to one that is not still names it, so the editors need them all.
+     *
+     * @returns {{special_date_cid:string, name:string, set_code:?string, offered:boolean}[]}
+     */
+    allDates() {
+        const enabled = new Set(this._enabledCodes());
+        return this._dates.map(row => ({
+            special_date_cid: row.special_date_cid,
+            name:             row.name,
+            set_code:         row.set_code ?? null,
+            offered:          row.set_code == null || enabled.has(row.set_code),
+        }));
+    }
+
+    /**
+     * Every OFFERED date that falls in a calendar year — enabled sets plus the
+     * user's own dates. Each resolves to a local-midnight Date; the Schedule
+     * layer applies any time-spec / day offset on top.
+     *
+     * Sets may legitimately overlap (New Year's Day lands in plenty of
+     * traditions), so identical name+day pairs collapse to the first one seen.
+     *
+     * @param {number} year
+     * @returns {{special_date_cid:string, name:string, date:Date, source:'set'|'custom', set_code?:string}[]}
+     */
+    listDates(year) {
+        let cached = this._yearCache.get(year);
+        if (cached) return cached;
+
+        const enabled = this._enabledCodes();
+        const unknown = enabled.filter(code => !this._sets.some(s => s.set_code === code));
+        if (unknown.length) {
+            log(this.App, 'WARN', 'Calendar', `Unknown holiday set(s) "${unknown.join(', ')}" — skipped`);
+        }
+
+        const seen = new Set();
+        cached = [];
+        // Sets in the order they were switched on, then the user's dates — the
+        // order a day's name is chosen in (isHoliday: first match wins).
+        const rows = [
+            ...enabled.flatMap(code => this._dates.filter(row => row.set_code === code)),
+            ...this._dates.filter(row => row.set_code == null),
+        ];
+        for (const row of rows) {
+            const date = _dateFor(row, year);
+            if (!date) continue;
+            const key = `${row.name}|${date.getMonth()}-${date.getDate()}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            cached.push({
+                special_date_cid: row.special_date_cid,
+                name:             row.name,
+                date,
+                source:           row.set_code == null ? 'custom' : 'set',
+                ...(row.set_code ? { set_code: row.set_code } : {}),
+            });
+        }
+
+        // By date. Stable, so on a shared day a set's date stays ahead of a
+        // user's — the order isHoliday picks a name in.
+        cached.sort((a, b) => a.date - b.date);
+        this._yearCache.set(year, cached);
+        return cached;
+    }
+
+    /**
+     * The name of the holiday falling on a given calendar day, or null. First
+     * match wins when several share a day (holiday sets before custom). Offered
+     * dates only — this is what "skip / only holidays" asks.
      *
      * @param {Date} date
      * @returns {string|null}
@@ -214,18 +247,17 @@ export class Calendar {
     }
 
     /**
-     * Resolve a named holiday to its local-midnight Date in a given year, or
-     * null when the name is unknown that year. Used by holiday-anchored
-     * schedule segments ("the day before Thanksgiving").
+     * The day a special date falls on in a year, or null when the cid names
+     * none or the date does not occur that year. ANY date — a set switched off
+     * included (see the file header).
      *
-     * @param {string} name
+     * @param {string} special_date_cid
      * @param {number} year
      * @returns {Date|null}
      */
-    getHolidayDate(name, year) {
-        const target = String(name).toLowerCase();
-        const hit = this.listDates(year).find(h => h.name.toLowerCase() === target);
-        return hit ? hit.date : null;
+    dateOf(special_date_cid, year) {
+        const row = this._byCid.get(special_date_cid);
+        return row ? _dateFor(row, year) : null;
     }
 
     // ========================================================================
@@ -254,19 +286,19 @@ export class Calendar {
     }
 
     /**
-     * Is `day` the named date shifted by offset_days? Neighbouring years are
+     * Is `day` the special date shifted by offset_days? Neighbouring years are
      * checked too — an offset can push the effective date across a year
      * boundary ("the day before New Year's Day" resolves into December).
      *
-     * @param {Date} day
-     * @param {string} name         holiday or custom-date name
+     * @param {Date}   day
+     * @param {string} special_date_cid
      * @param {number} [offset_days]
      * @returns {boolean}
      */
-    matchesHolidayAnchor(day, name, offset_days = 0) {
-        if (!name) return false;
+    matchesDateAnchor(day, special_date_cid, offset_days = 0) {
+        if (!special_date_cid) return false;
         for (const year of [day.getFullYear() - 1, day.getFullYear(), day.getFullYear() + 1]) {
-            const base = this.getHolidayDate(name, year);
+            const base = this.dateOf(special_date_cid, year);
             if (!base) continue;
             const shifted = new Date(base.getFullYear(), base.getMonth(), base.getDate() + (offset_days || 0));
             if (shifted.getFullYear() === day.getFullYear()
@@ -277,68 +309,85 @@ export class Calendar {
     }
 
     // ========================================================================
-    // CUSTOM DATE CRUD
+    // THE USER'S DATES
     // ========================================================================
 
-    /** All custom dates (for the Scheduling card and pickers). */
+    /** The user's own dates (for the Scheduling card and pickers). */
     getCustom() {
-        return this._custom;
+        return this._dates
+            .filter(row => row.set_code == null)
+            .map(({ special_date_cid, name, month, day, year }) => ({ special_date_cid, name, month, day, year }));
     }
 
     /**
      * Replace the user's dates with this list, in one transaction — the whole
      * of what the Scheduling card's header Save keeps. A row carrying a
-     * holiday_id already on file is updated in place; one without (or naming
-     * one that is gone) is added; every row on file the list leaves out is
-     * deleted. Every row is checked before anything is written, so a refused
-     * Save changes nothing.
+     * special_date_cid already on file is updated in place (so every schedule
+     * anchored to it follows a rename); one without (or naming one that is
+     * gone) is added; every user date the list leaves out is deleted. Every
+     * row is checked before anything is written, so a refused Save changes
+     * nothing.
      *
-     * Ids carry nothing outside this table — a schedule names its date by NAME
-     * (ScheduleDoEngine's special_date.name) — so replacing is safe.
+     * A one-off year already past is refused on a row that is new or whose
+     * date changed: it would never occur, and nothing anchored to it would
+     * ever fire. A row on file is not refused for a year it already had — the
+     * card sends every row on each Save, and one old mistake must not block
+     * every other change.
      *
-     * @param {{holiday_id?:string, name:string, month:number, day:number, year?:number|null}[]} rows
-     * @returns the rows now on file.
+     * @param {{special_date_cid?:string, name:string, month:number, day:number, year?:number|null}[]} rows
+     * @returns the user's dates now on file.
      */
     async setCustom(rows) {
         if (!Array.isArray(rows)) throw new Error('Dates must be a list');
+        const thisYear = new Date().getFullYear();
         const clean = rows.map(r => {
             const name  = typeof r?.name === 'string' ? r.name.trim() : '';
             const month = Number(r?.month);
             const day   = Number(r?.day);
+            const year  = r?.year != null && r.year !== '' ? Number(r.year) : null;
             if (!name)                         throw new Error('Date name cannot be empty');
             if (!(month >= 1 && month <= 12))  throw new Error('Month must be 1-12');
             if (!(day   >= 1 && day   <= 31))  throw new Error('Day must be 1-31');
-            return { holiday_id: r.holiday_id ?? null, name, month, day,
-                     year: r.year != null && r.year !== '' ? Number(r.year) : null };
+            const was = this._byCid.get(r.special_date_cid);
+            const own = was && was.set_code == null ? was : null;
+            const moved = !own || own.month !== month || own.day !== day || (own.year ?? null) !== year;
+            if (year != null && year < thisYear && moved) {
+                throw new Error(`"${name}" is set for ${year}, which has passed — leave the year blank to repeat every year`);
+            }
+            return { special_date_cid: own?.special_date_cid ?? null, name, month, day, year };
         });
 
+        const now = new Date().toISOString();
         await this.App.Database.transaction(async (tx) => {
-            const onFile = new Set((await tx.all(`SELECT holiday_id FROM holiday_custom`)).map(r => r.holiday_id));
-            const kept   = new Set();
+            const onFile = new Set((await tx.all(
+                `SELECT special_date_cid FROM special_date WHERE set_code IS NULL`
+            )).map(r => r.special_date_cid));
+            const kept = new Set();
             for (const r of clean) {
-                if (r.holiday_id && onFile.has(r.holiday_id) && !kept.has(r.holiday_id)) {
-                    kept.add(r.holiday_id);
+                if (r.special_date_cid && onFile.has(r.special_date_cid) && !kept.has(r.special_date_cid)) {
+                    kept.add(r.special_date_cid);
                     await tx.run(
-                        `UPDATE holiday_custom SET name = ?, month = ?, day = ?, year = ? WHERE holiday_id = ?`,
-                        [r.name, r.month, r.day, r.year, r.holiday_id]
+                        `UPDATE special_date SET name = ?, month = ?, day = ?, year = ? WHERE special_date_cid = ?`,
+                        [r.name, r.month, r.day, r.year, r.special_date_cid]
                     );
                 } else {
                     await tx.run(
-                        `INSERT INTO holiday_custom (holiday_id, name, month, day, year) VALUES (?, ?, ?, ?, ?)`,
-                        [buildCid(ENTITY.HOLIDAY), r.name, r.month, r.day, r.year]
+                        `INSERT INTO special_date (special_date_cid, name, set_code, rule, month, day, year, created_at)
+                         VALUES (?, ?, NULL, 'fixed', ?, ?, ?, ?)`,
+                        [buildCid(ENTITY.SPECIAL_DATE), r.name, r.month, r.day, r.year, now]
                     );
                 }
             }
-            for (const holiday_id of onFile) {
-                if (!kept.has(holiday_id)) {
-                    await tx.run(`DELETE FROM holiday_custom WHERE holiday_id = ?`, [holiday_id]);
+            for (const special_date_cid of onFile) {
+                if (!kept.has(special_date_cid)) {
+                    await tx.run(`DELETE FROM special_date WHERE special_date_cid = ?`, [special_date_cid]);
                 }
             }
         });
 
         await this.reload();
-        log(this.App, 'INFO', 'Calendar', `Custom dates saved: ${this._custom.length}`);
-        return this._custom;
+        log(this.App, 'INFO', 'Calendar', `Custom dates saved: ${this.getCustom().length}`);
+        return this.getCustom();
     }
 
     // ========================================================================
@@ -358,41 +407,5 @@ export class Calendar {
 
         const legacy = this.App?.config?.region;
         return legacy ? (_LEGACY_REGION_SETS[legacy] ?? []) : [];
-    }
-
-    /**
-     * Computed holidays for a year — the union of every enabled set, cached.
-     * [] when no set is enabled.
-     *
-     * Sets may legitimately overlap (New Year's Day lands in plenty of
-     * traditions), so identical name+day pairs collapse to the first one seen
-     * and the picker shows one "New Year's Day", not four.
-     */
-    _computed(year) {
-        let cached = this._setsCache.get(year);
-        if (cached) return cached;
-
-        const seen = new Set();
-        cached = [];
-
-        for (const code of this._enabledCodes()) {
-            const set = HOLIDAY_SETS[code];
-            if (!set) {
-                log(this.App, 'WARN', 'Calendar',
-                    `Unknown holiday set "${code}" — skipped. Known: ${Object.keys(HOLIDAY_SETS).join(', ')}`);
-                continue;
-            }
-
-            for (const holiday of set.build(year)) {
-                const key = `${holiday.name}|${holiday.date.getMonth()}-${holiday.date.getDate()}`;
-                if (seen.has(key)) continue;
-                seen.add(key);
-                cached.push({ ...holiday, set_code: code });
-            }
-        }
-
-        cached.sort((a, b) => a.date - b.date);
-        this._setsCache.set(year, cached);
-        return cached;
     }
 }

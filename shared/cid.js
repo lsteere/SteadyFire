@@ -34,7 +34,7 @@ export const ENTITY = Object.freeze({
     DEVICE:       'Device',
     EVENT:        'Event',
     GROUP:        'Group',
-    HOLIDAY:      'Hol',
+    SPECIAL_DATE: 'Hol',       // a special date: a holiday set's, or the user's own
     INTERLOCK:    'Ilock',   // a safety interlock rule (service_interlock)
     INVITE:       'Invite',
     ITEM:         'Item',      // note item

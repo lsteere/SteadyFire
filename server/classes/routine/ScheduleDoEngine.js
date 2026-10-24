@@ -36,7 +36,7 @@
 
 import { log, scrubCids } from '../../../shared/Utils.js';
 import { EVENTS } from '../../../shared/Shared.js';
-import { parseSpec } from '../../../shared/TimeSpec.js';
+import { momentSpec } from '../../../shared/TimeSpec.js';
 import { startOfDay, addDays, clockLabel, LOOKAHEAD_DAYS } from '../../../shared/Day.js';
 import { newRunReport, addProblem } from './RunReport.js';
 
@@ -77,6 +77,7 @@ export class ScheduleDoEngine {
 
         const sources = await this.app.Database.all(
             `SELECT ts.source_cid, ts.target_cid, ts.target_type, ts.time_spec,
+                    ts.special_date_cid, ts.special_offset_days,
                     t.name
              FROM watch_source ts
              JOIN watch t ON t.watch_cid = ts.watch_cid
@@ -156,7 +157,7 @@ export class ScheduleDoEngine {
      * Arm the next edge for a single schedule source.
      *
      * @param {{watch_cid: string, name: string}} watch
-     * @param {object} source  - { source_cid, target_cid, target_type, time_spec }
+     * @param {object} source  - { source_cid, target_cid, target_type, time_spec, special_date_cid, special_offset_days }
      */
     async _armSource(watch, source) {
         const next = await this._nextEdge(source);
@@ -195,7 +196,7 @@ export class ScheduleDoEngine {
         // A schedule source fires only on an inline clock moment. (A named Schedule
         // is a gating predicate, never a watch — App.ScheduleAllow.isActive.)
         if (source.time_spec) {
-            return this.nextMomentEdge(parseSpec(source.time_spec), new Date());
+            return this.nextMomentEdge(momentSpec(source), new Date());
         }
         return null;
     }
@@ -205,7 +206,7 @@ export class ScheduleDoEngine {
      * (fixed / sunrise / sunset ± offset) whose TIME-of-day is resolved by Sun;
      * which DAYS it may land on is gated one of two ways:
      *
-     *   special_date: { name, offset_days }  — fires only on that named date,
+     *   special_date: { special_date_cid, offset_days }  — fires only on that date,
      *       shifted by the offset. The date IS the anchor, so `days`/`holidays`
      *       do not apply.
      *   days: [0..6] (0=Sun), absent = every day — optionally narrowed by
@@ -225,15 +226,15 @@ export class ScheduleDoEngine {
     nextMomentEdge(spec, after) {
         if (!spec) return null;
         const days    = Array.isArray(spec.days) ? spec.days : null;
-        const special = spec.special_date?.name ? spec.special_date : null;
+        const special = spec.special_date?.special_date_cid ? spec.special_date : null;
         const base    = startOfDay(after);
 
         for (let d = 0; d <= LOOKAHEAD_DAYS; d++) {
             const day = addDays(base, d);
 
             if (special) {
-                if (!this.app.Calendar?.matchesHolidayAnchor(
-                    day, special.name, special.offset_days)) continue;
+                if (!this.app.Calendar?.matchesDateAnchor(
+                    day, special.special_date_cid, special.offset_days)) continue;
             } else {
                 if (days && !days.includes(day.getDay())) continue;
                 if (!(this.app.Calendar?.passesHolidayRule(day, spec.holidays) ?? true)) continue;
@@ -253,6 +254,7 @@ export class ScheduleDoEngine {
     async _fire(source_cid, label) {
         const row = await this.app.Database.get(
             `SELECT ts.source_cid, ts.target_cid, ts.target_type, ts.time_spec,
+                    ts.special_date_cid, ts.special_offset_days,
                     ts.watch_cid, t.name
              FROM watch_source ts
              JOIN watch t ON t.watch_cid = ts.watch_cid

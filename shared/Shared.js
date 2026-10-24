@@ -212,6 +212,7 @@ export const COMMANDS = {
     // Calendar (regional holidays + user special dates)
     CALENDAR_GET_ALL:       'calendar.getAll',
     CALENDAR_SET_CUSTOM:    'calendar.setCustom',
+    CALENDAR_GET_USES:      'calendar.getUses',
 
     // Watches
     WATCH_GET_ALL:            'watch.getAll',

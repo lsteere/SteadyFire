@@ -20,10 +20,10 @@
 // shown in the editor, but skipped by every predicate above. Hold them all and
 // the schedule matches nothing, so every gate pointing at it closes.
 //
-//   recurrence — which days qualify (see add_schedule.sql):
+//   recurrence — which days qualify, stored as columns (migration 3069):
 //     weekly  : day-of-week bitmask + holiday rule (ignore|skip|only)
 //     date    : a calendar month/day (annual unless year given)
-//     holiday : a named holiday +/- a day offset
+//     holiday : a special date, by cid, +/- a day offset
 //   start_spec / end_spec — the window, resolved by Sun (fixed / sunrise /
 //     sunset). NULL start = 00:00, NULL end = 24:00. end <= start = overnight.
 //
@@ -292,8 +292,8 @@ export class ScheduleAllow {
                 return recurrence.year == null || recurrence.year === day.getFullYear();
 
             case 'holiday':
-                return this.App.Calendar?.matchesHolidayAnchor(
-                    day, recurrence.name, recurrence.offset_days) ?? false;
+                return this.App.Calendar?.matchesDateAnchor(
+                    day, recurrence.special_date_cid, recurrence.offset_days) ?? false;
             default:
                 return false;
         }
@@ -331,15 +331,20 @@ export class ScheduleAllow {
      */
     async _loadAllSegments(schedule_allow_cid) {
         const rows = await this.App.Database.all(
-            `SELECT segment_id, recurrence, start_spec, end_spec, label, enabled
+            `SELECT segment_id, recurrence_type, days_mask, holiday_rule, month, day, year,
+                    special_date_cid, offset_days, start_spec, end_spec, label, enabled
              FROM schedule_allow_segment WHERE schedule_allow_cid = ?`,
             [schedule_allow_cid]
         );
 
         const segments = [];
         for (const row of rows) {
-            const recurrence = this._parse(row.recurrence, schedule_allow_cid);
-            if (!recurrence) continue;   // malformed — already logged
+            const recurrence = this._recurrenceOf(row);
+            if (!recurrence) {
+                log(this.App, 'ERROR', 'Schedule',
+                    `Unknown recurrence "${row.recurrence_type}" in segment ${row.segment_id} of ${schedule_allow_cid}`);
+                continue;
+            }
             segments.push({
                 segment_id: row.segment_id,
                 recurrence,
@@ -352,16 +357,56 @@ export class ScheduleAllow {
         return segments;
     }
 
+    /**
+     * A segment's recurrence from its columns (migration 3069 — it was JSON,
+     * and a holiday's date was a NAME inside it). A holiday carries the date's
+     * name as it is called NOW, for the editor and the description; the name
+     * is never stored.
+     */
+    _recurrenceOf(row) {
+        switch (row.recurrence_type) {
+            case 'weekly':
+                return { type: 'weekly', days: row.days_mask, holidays: row.holiday_rule ?? 'ignore' };
+            case 'date':
+                return { type: 'date', month: row.month, day: row.day, year: row.year ?? null };
+            case 'holiday':
+                return {
+                    type:             'holiday',
+                    special_date_cid: row.special_date_cid,
+                    offset_days:      row.offset_days ?? 0,
+                    name:             this.App.Calendar?.nameOf(row.special_date_cid) ?? null,
+                };
+            default:
+                return null;
+        }
+    }
+
+    /** The reverse: a recurrence's columns, in _writeSegments' order. */
+    _recurrenceColumns(r) {
+        return [
+            r.type,
+            r.type === 'weekly'  ? r.days : null,
+            r.type === 'weekly'  ? (r.holidays || 'ignore') : null,
+            r.type === 'date'    ? r.month : null,
+            r.type === 'date'    ? r.day : null,
+            r.type === 'date'    ? (r.year ?? null) : null,
+            r.type === 'holiday' ? r.special_date_cid : null,
+            r.type === 'holiday' ? (Number(r.offset_days) || 0) : null,
+        ];
+    }
+
     async _writeSegments(schedule_allow_cid, segments) {
         for (const seg of segments) {
             await this.App.Database.run(
                 `INSERT INTO schedule_allow_segment
-                   (segment_id, schedule_allow_cid, recurrence, start_spec, end_spec, label, enabled)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                   (segment_id, schedule_allow_cid, recurrence_type, days_mask, holiday_rule,
+                    month, day, year, special_date_cid, offset_days,
+                    start_spec, end_spec, label, enabled)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     buildCid(ENTITY.SEGMENT),
                     schedule_allow_cid,
-                    JSON.stringify(seg.recurrence),
+                    ...this._recurrenceColumns(seg.recurrence),
                     seg.start_spec != null ? JSON.stringify(seg.start_spec) : null,
                     seg.end_spec   != null ? JSON.stringify(seg.end_spec)   : null,
                     seg.label ?? null,
@@ -385,8 +430,10 @@ export class ScheduleAllow {
         if (r.type === 'date' && !(r.month >= 1 && r.month <= 12 && r.day >= 1 && r.day <= 31)) {
             throw new Error('Date segment needs a valid month and day');
         }
-        if (r.type === 'holiday' && !r.name?.trim()) {
-            throw new Error('Holiday segment needs a holiday name');
+        // A date by NAME is refused, not stored without one: a client from
+        // before migration 3069 sends it that way.
+        if (r.type === 'holiday' && !r.special_date_cid) {
+            throw new Error('A special date must be chosen again — reload the app and pick it from the list');
         }
     }
 

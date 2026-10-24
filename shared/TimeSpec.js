@@ -108,6 +108,46 @@ export function parseSpec(raw) {
 }
 
 /**
+ * A Do moment's spec from its watch_source row: the stored time spec plus its
+ * special date, which lives in its own columns (migration 3069) so the cid
+ * registry can see it. The one reader of those columns' shape — the engine and
+ * the editor's projection both ask this.
+ *
+ * @param {{time_spec:*, special_date_cid?:?string, special_offset_days?:?number}} row
+ * @returns {?object} the spec, with special_date: {special_date_cid, offset_days}
+ */
+export function momentSpec(row) {
+    const spec = parseSpec(row?.time_spec);
+    if (!spec) return null;
+    if (!row.special_date_cid) return spec;
+    return { ...spec, special_date: { special_date_cid: row.special_date_cid, offset_days: row.special_offset_days ?? 0 } };
+}
+
+/**
+ * The reverse: what a moment's spec writes to its row.
+ *
+ * ⚠ A special date that names no cid is REFUSED, never dropped. Dropped, the
+ * moment would have no date and no days — and fire every day. A client from
+ * before 3069 sends the date by name.
+ *
+ * @param {*} raw - the spec as sent (object or JSON text)
+ * @returns {{time_spec: ?string, special_date_cid: ?string, special_offset_days: ?number}}
+ */
+export function momentColumns(raw) {
+    const spec = parseSpec(raw);
+    if (!spec) return { time_spec: null, special_date_cid: null, special_offset_days: null };
+    const { special_date, ...rest } = spec;
+    if (special_date && !special_date.special_date_cid) {
+        throw new Error('A special date must be chosen again — reload the app and pick it from the list');
+    }
+    return {
+        time_spec:           JSON.stringify(rest),
+        special_date_cid:    special_date?.special_date_cid ?? null,
+        special_offset_days: special_date ? (Number(special_date.offset_days) || 0) : null,
+    };
+}
+
+/**
  * A sun word with its offset: "Sunset −30m", "sunrise +15m", or the bare word
  * when the offset is zero.
  *

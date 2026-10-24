@@ -40,6 +40,18 @@ export const HOLIDAY_RULES = [
 export const holidayRuleLabel = (v, t) =>
     t(HOLIDAY_RULES.find(r => r.value === v)?.labelKey ?? 'timespec.holiday_ignore');
 
+// A special-date picker's rows, for the Do grid and the Allow editor alike:
+// every date OFFERED (CALENDAR_GET_ALL's special_dates — an enabled set's, or
+// the user's own), plus any the record already names, so a date whose set was
+// switched off still shows as chosen. By cid: a schedule names its date by cid
+// (migration 3069), never by name.
+export function specialDateOptions(special_dates, keep_cids = []) {
+    const keep = new Set(keep_cids.filter(Boolean));
+    return (special_dates || [])
+        .filter(d => d.offered || keep.has(d.special_date_cid))
+        .map(d => ({ value: d.special_date_cid, label: d.name }));
+}
+
 export function specValid(spec) {
     if (!spec) return false;
     if (spec.type === 'fixed') return /^\d{1,2}:\d{2}$/.test(spec.time ?? '');

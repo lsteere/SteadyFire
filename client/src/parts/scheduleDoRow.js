@@ -11,7 +11,7 @@
 //
 // Row shape (client):
 //   { _key, spec:{type,time|offset_minutes}, days:bitmask,
-//     holidays:'ignore'|'skip'|'only', special_date:{name,offset_days}|null,
+//     holidays:'ignore'|'skip'|'only', special_date:{special_date_cid,offset_days,name}|null,
 //     run:[linkedAction], enabled:0|1 }
 //
 // This file owns the row: how one is made (newScheduleDoRow), identified
@@ -85,7 +85,7 @@ export function scheduleDoRowsError(rows) {
         if (!specValid(r.spec))     return 'scheddo.need_time';
         if (!(r.run?.length))       return 'scheddo.need_run';
         // A lit chip is a day it fires, literally — none lit is no day at all.
-        if (!r.special_date?.name && !r.days) return 'scheddo.need_days';
+        if (!r.special_date?.special_date_cid && !r.days) return 'scheddo.need_days';
     }
     return null;
 }
@@ -121,8 +121,12 @@ export function scheduleDoRowsFromSources(sources) {
             spec:         _specOnly(spec),
             days:         spec?.days ? daysToMask(spec.days) : 0x7F,   // absent = every day
             holidays:     spec?.holidays ?? 'ignore',
-            special_date: spec?.special_date?.name
-                ? { name: spec.special_date.name, offset_days: spec.special_date.offset_days ?? 0 }
+            // By cid (migration 3069); the name is the server's, as the date is
+            // called now — shown, never sent back.
+            special_date: spec?.special_date?.special_date_cid
+                ? { special_date_cid: spec.special_date.special_date_cid,
+                    offset_days:      spec.special_date.offset_days ?? 0,
+                    name:             spec.special_date.name ?? null }
                 : null,
             run:          (s.run || []).map(a => linkedFromAction(a)),
             enabled:      enabledFlag(s.enabled),
@@ -137,8 +141,8 @@ export function scheduleDoRowsToSources(rows) {
         // A special date anchors the row outright — the weekday gate and its
         // holiday rule don't apply, so they're left off the spec entirely
         // rather than stored as dead fields.
-        const special = r.special_date?.name
-            ? { name: r.special_date.name, offset_days: r.special_date.offset_days || 0 }
+        const special = r.special_date?.special_date_cid
+            ? { special_date_cid: r.special_date.special_date_cid, offset_days: r.special_date.offset_days || 0 }
             : null;
         // All seven is stored as no `days` (the engine's "every day").
         const mask = r.days || 0;
@@ -168,7 +172,8 @@ export function scheduleDoRowsToSources(rows) {
 // what a changed link looks like.
 export function scheduleDoRowSig(r) {
     return [JSON.stringify(r.spec ?? null), r.days || 0,
-            r.holidays || 'ignore', JSON.stringify(r.special_date ?? null),
+            r.holidays || 'ignore',
+            JSON.stringify(r.special_date ? [r.special_date.special_date_cid, r.special_date.offset_days || 0] : null),
             linkedSig(r.run),
             enabledFlag(r.enabled)];
 }

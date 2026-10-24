@@ -40,7 +40,7 @@ import SwipeRow from '../parts/swipeRow.jsx';
 import { TimeSpecField, DayChips } from '../parts/timeSpec.jsx';
 import DateFields   from '../parts/dateFields.jsx';
 import { DAY_LABELS, normalizeSpec, specValid, specLabel, specMinutes,
-         HOLIDAY_RULES, holidayRuleLabel } from '../parts/timeSpec.js';
+         HOLIDAY_RULES, holidayRuleLabel, specialDateOptions } from '../parts/timeSpec.js';
 import { useUser }   from '../context/UserContext.js';
 import { formatClock } from '../utils/display.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
@@ -157,11 +157,13 @@ function FrameList({ frames, onChange, settings }) {
 }
 
 // ── one special-date row label ──────────────────────────────────────────────
-function specialLabel(recurrence) {
+// A holiday row's name is the server's, as the date is called now; one that
+// names nothing (deleted) says so rather than going blank.
+function specialLabel(recurrence, t) {
     if (recurrence.type === 'holiday') {
         const off = recurrence.offset_days || 0;
         const tail = off === 0 ? '' : ` ${off > 0 ? '+' : '−'}${Math.abs(off)}d`;
-        return `${recurrence.name}${tail}`;
+        return `${recurrence.name ?? t('scheddo.special_missing')}${tail}`;
     }
     if (recurrence.type === 'date') {
         const y = recurrence.year ? `/${recurrence.year}` : '';
@@ -208,7 +210,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
     const [groups,    setGroups]    = useState(() => [defaultGroup()]);
     const [specials,  setSpecials]  = useState([]);
 
-    const [holidayNames, setHolidayNames] = useState([]);   // for the special-date picker
+    const [specialDates, setSpecialDates] = useState([]);   // for the special-date picker
     const [holidaySheet, setHolidaySheet] = useState(false);
     const [ruleSheetFor, setRuleSheetFor] = useState(null); // group index whose holiday-rule sheet is open
     const [openGroup,    setOpenGroup]    = useState(null);  // expanded day-group drawer
@@ -234,8 +236,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
         (async () => {
             try {
                 const cal = await send(COMMANDS.CALENDAR_GET_ALL, {});
-                const names = [...new Set((cal.dates || []).map(d => d.name))];
-                setHolidayNames(names);
+                setSpecialDates(cal.special_dates || []);
             } catch { /* picker just shows the specific-date option */ }
 
             if (!isNew) {
@@ -307,11 +308,12 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
         setSpecialsBackup(null);
         setOpenSpecial(null);
     }
-    function addSpecialDate(name) {
+    function addSpecialDate(value) {
         setHolidaySheet(false);
-        const recurrence = name === ADD_SPECIFIC
+        const recurrence = value === ADD_SPECIFIC
             ? { type: 'date', month: 1, day: 1, year: null }
-            : { type: 'holiday', name, offset_days: 0 };
+            : { type: 'holiday', special_date_cid: value, offset_days: 0,
+                name: holidayOptions.find(o => o.value === value)?.label ?? null };
         setSpecialsBackup(specials);   // pre-add snapshot
         setSpecials(prev => {
             setOpenSpecial(prev.length);   // open the new row's drawer
@@ -363,7 +365,7 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
     }
 
     const holidayOptions = [
-        ...holidayNames.map(n => ({ value: n, label: n })),
+        ...specialDateOptions(specialDates),
         { value: ADD_SPECIFIC, label: t('schedallow.specific_date') },
     ];
 

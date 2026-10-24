@@ -102,8 +102,9 @@ const REFRESH_AFTER = new Set([
     COMMANDS.DEVICE_UPDATE,
     // Service type labels come from the catalog, so editing it renames devices
     COMMANDS.CATALOG_UPDATE,
-    // A holiday-anchored Allow segment quotes the holiday BY NAME, so renaming
-    // one in the calendar is a rename an Allow's description is quoting.
+    // A holiday-anchored Allow segment's description quotes the date's name,
+    // so renaming one of the user's dates is a rename an Allow's description
+    // is quoting.
     COMMANDS.CALENDAR_SET_CUSTOM,
 ]);
 

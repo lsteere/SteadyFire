@@ -25,6 +25,7 @@ import BottomSheet             from '../parts/bottomSheet.jsx';
 import SwipeRow           from '../parts/swipeRow.jsx';
 import CollapseCard            from '../parts/collapseCard.jsx';
 import SpecialDatesSection     from '../parts/specialDatesSection.jsx';
+import ModalConfirm            from '../parts/modalConfirm.jsx';
 import Gate                    from '../parts/gate.jsx';
 import PasswordInput           from '../parts/passwordInput.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
@@ -245,6 +246,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const [calendarRef, setCalendarRef] = useState(null);
     const [setsDraft,   setSetsDraft]   = useState([]);
     const [customDraft, setCustomDraft] = useState([]);
+    // Dates the draft removes that something still uses: { uses, go } while
+    // the confirm naming them is up.
+    const [datesInUse,  setDatesInUse]  = useState(null);
     // A password being changed: null while not, else what has been typed.
     const [dbPassword,    setDbPassword]    = useState(null);
     const [emailPassword, setEmailPassword] = useState(null);
@@ -481,7 +485,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         && JSON.stringify(featuresDraft) !== JSON.stringify(featuresFromConfig(configRef));
 
     const sortedSets  = codes => JSON.stringify([...codes].sort());
-    const dateFields  = rows => JSON.stringify(rows.map(r => [r.holiday_id ?? null, r.name, r.month, r.day, r.year ?? null]));
+    const dateFields  = rows => JSON.stringify(rows.map(r => [r.special_date_cid ?? null, r.name, r.month, r.day, r.year ?? null]));
     const setsDirty   = calendarRef !== null && sortedSets(setsDraft) !== sortedSets(calendarRef.enabled);
     const customDirty = calendarRef !== null && dateFields(customDraft) !== dateFields(calendarRef.custom);
 
@@ -542,12 +546,30 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         catch { return null; }
     }
 
-    function saveAll() {
+    async function saveAll() {
         let patch;
         // A card that cannot say what it would write (a half-typed location)
         // refuses the whole Save, before anything is sent.
         try { patch = Object.assign({}, ...Object.values(Sections_).filter(S_ => S_.dirty).map(S_ => S_.patch())); }
         catch (e) { showToast?.(e.message); return; }
+
+        // A date the Save removes may be what a schedule is anchored to. Asked
+        // first, so the confirm can name them — and a Save that cannot ask does
+        // not go ahead unasked.
+        const dropped = customDirty
+            ? calendarRef.custom.map(c => c.special_date_cid)
+                .filter(cid => !customDraft.some(d => d.special_date_cid === cid))
+            : [];
+        if (dropped.length > 0) {
+            try {
+                const { uses } = await send(COMMANDS.CALENDAR_GET_USES, { special_date_cids: dropped });
+                if (uses?.length) { setDatesInUse({ uses, go: () => writeAll(patch) }); return; }
+            } catch (e) { showToast?.(e.message); return; }
+        }
+        writeAll(patch);
+    }
+
+    function writeAll(patch) {
         save({
             restarts: patchRestarts(patch, currentTz),
             write: async () => {
@@ -1978,6 +2000,26 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
             />
 
             {restartModal}
+            <ModalConfirm
+                open={!!datesInUse}
+                title={t('specialdates.in_use_title')}
+                body={<>
+                    <p className="mb-sm">{t('specialdates.in_use_body')}</p>
+                    <ul className="pl-lg mb-sm">
+                        {(datesInUse?.uses ?? []).map(u => (
+                            <li key={`${u.special_date_cid}|${u.owner_cid}`}>
+                                {t('specialdates.in_use_line', {
+                                    date:  calendarRef?.custom.find(c => c.special_date_cid === u.special_date_cid)?.name ?? '?',
+                                    owner: u.name,
+                                })}
+                            </li>
+                        ))}
+                    </ul>
+                </>}
+                confirmLabel={t('common.remove')}
+                onConfirm={() => { const { go } = datesInUse; setDatesInUse(null); go(); }}
+                onCancel={() => setDatesInUse(null)}
+            />
             {/* Discard unsaved changes — owned by useDirtyNavGuard */}
             {dirtyModal}
         </Page>
