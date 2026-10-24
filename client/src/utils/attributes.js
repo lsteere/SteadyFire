@@ -15,7 +15,7 @@
 
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
-import { worstBand, DURATION } from '../../../shared/Ranges.js';
+import { worstBand } from '../../../shared/Ranges.js';
 import { kelvinRange } from './color.js';
 import { formatDate } from './display.js';
 
@@ -365,7 +365,7 @@ export function serviceWorstBand(svc) {
 
 /**
  * Is a Range attached to any of a service's readings? `band` is there whenever
- * one is — on a door's "Open for" even while it is Closed and in no band. What
+ * one is, even while the reading is in no band. What
  * hands a level picture from the device's own rating to the Ranges
  * (shared/ImageStates.js pictureSubject).
  */
@@ -374,29 +374,7 @@ export function wearsRange(svc) {
 }
 
 function serviceReadings(svc) {
-    return [...(svc?.primary_attrs || []), ...(svc?.calc_readings || []), ...durationReadings(svc)];
-}
-
-/**
- * A service's durations — "Open for", "Closed for" (design/Time_In_State_Design.md)
- * — each as a reading the way a calculated one is: its own cid (`value_cid`,
- * "<attribute_cid>~Open"), its band, and the state it times. From the
- * headline's `durations`, as the server ships them.
- */
-export function durationReadings(svc) {
-    return (svc?.primary_attrs || []).flatMap(a => (a.durations || []).map(d => durationReading(a, d)));
-}
-
-/** One duration of a reading (an attribute, or a group's reading) as a reading. */
-export function durationReading(reading, d) {
-    return {
-        value_cid:           d.value_cid,
-        duration_state:      d.state,
-        band:                d.band,
-        cluster_system_name: reading.cluster_system_name,
-        member_name:         reading.member_name ?? null,
-        member_endpoint_cid: reading.member_endpoint_cid ?? null,
-    };
+    return [...(svc?.primary_attrs || []), ...(svc?.calc_readings || [])];
 }
 
 /**
@@ -409,7 +387,6 @@ export function durationReading(reading, d) {
  */
 export function readingLabel(reading, t) {
     if (reading.calc_cid) return reading.name;
-    if (reading.duration_state != null) return t('reading.duration', { state: formatPascalCase(reading.duration_state) });
     const cluster = reading.cluster_system_name ?? '';
     const key     = `reading.${cluster}`;
     const said    = t(key);
@@ -458,26 +435,24 @@ export function eventLabel(event_name, t) {
  */
 export function readingDescriptor(reading) {
     if (reading.calc_cid) return { measures: `calc.${reading.kind}`, unit: '°C', type: reading.type };
-    if (reading.duration_state != null) return { measures: DURATION.MEASURES, unit: DURATION.UNIT, type: null };
     return { measures: `${reading.cluster_id}.${reading.attribute_id}`, unit: reading.unit ?? null,
              type: reading.type ?? null };
 }
 
 /**
  * Can this reading wear a Range at all? A measurement (charted or
- * calculated), a duration ("Open for"), or one already wearing one. A state, a
- * rating or a descriptor ("Open", "Device rating", "AC") cannot — how long a
- * state has lasted is its duration's to grade.
+ * calculated), or one already wearing one. A state, a rating or a descriptor
+ * ("Open", "Device rating", "AC") cannot — how long a state has lasted is a
+ * watch's "for at least" and the counter chip, never a Range.
  */
 export function canWearRange(reading) {
-    return !!reading && !!(reading.calc_cid || reading.is_telemetry || reading.band || reading.duration_state != null);
+    return !!reading && !!(reading.calc_cid || reading.is_telemetry || reading.band);
 }
 
 /**
  * Every reading in the house that could wear a Range: each real device's
  * telemetry readings (the headline included — a thermometer's temperature is
- * the reading most worth banding), its durations ("Open for"), and its
- * calculated readings, plus the calculated readings a KIT hosts. A kit's other
+ * the reading most worth banding) and its calculated readings, plus the calculated readings a KIT hosts. A kit's other
  * readings are its members', already listed under their own devices, so each
  * reading is listed once.
  *
@@ -497,7 +472,6 @@ export function houseReadings(devices) {
             for (const a of s.primary_attrs || []) {
                 if (a.is_telemetry && !a.is_utility) out.push({ ...a, device: d, service: s });
             }
-            for (const r of durationReadings(s)) out.push({ ...r, device: d, service: s });
             for (const c of s.calc_readings || []) out.push({ ...c, device: d, service: s });
         }
     }
@@ -514,9 +488,7 @@ export function measuresOptions(devices, t) {
     for (const r of houseReadings(devices)) {
         const descriptor = readingDescriptor(r);
         if (byMeasures.has(descriptor.measures)) continue;
-        const label = r.calc_cid ? t(`calc.kind_${r.kind}`)
-            : r.duration_state != null ? t('range.measures_duration')
-            : readingLabel(r, t);
+        const label = r.calc_cid ? t(`calc.kind_${r.kind}`) : readingLabel(r, t);
         byMeasures.set(descriptor.measures, { measures: descriptor.measures, label, descriptor });
     }
     return [...byMeasures.values()].sort((a, b) => a.label.localeCompare(b.label));
@@ -525,7 +497,6 @@ export function measuresOptions(devices, t) {
 /** What a Range's `measures` is, in words — from the house's readings, or the calculated kind. */
 export function measuresLabel(measures, devices, t) {
     if (measures?.startsWith('calc.')) return t(`calc.kind_${measures.slice(5)}`);
-    if (measures === DURATION.MEASURES) return t('range.measures_duration');
     return measuresOptions(devices, t).find(o => o.measures === measures)?.label ?? measures;
 }
 

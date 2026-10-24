@@ -8,7 +8,7 @@
 // from a timestamp at render time ("Open · 23m") keeps counting. Nothing runs
 // while inactive — most chips count nothing.
 //
-//   useMinuteTick(readings.some(r => r.band?.since));
+//   useMinuteTick(items.some(it => it.kind === 'time'));
 
 import { useState, useEffect } from 'react';
 

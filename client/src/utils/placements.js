@@ -18,7 +18,7 @@
 //     attached, otherwise the device's own rating.
 //
 // ★★ THE WORST LEVEL EXISTS ONLY ON A LEVEL PICTURE (2026-10-21). On a door
-// it would only repeat the band its own "Open for" chip already wears. And
+// there is no band to show: how long it has been open is its counter. And
 // once a level picture's Ranges take over, the device's rating is offered
 // nowhere — two verdicts on one service is what the Ranges were attached to
 // settle.
@@ -30,7 +30,8 @@
 //   · a chip — a calculated reading, a reading wearing a Range, a reading the
 //     catalog shows (display_in_ui) and that has a value, a kit member's own
 //     headline,
-//   · hidden — everything else.
+//   · hidden — everything else, the time-in-state counter ("Open · 23m",
+//     on a timed headline) included.
 //
 // Only what is displayed is decided here. The headline — what the service is
 // ABOUT, which its image rules test and its "last changed" follows — stays the
@@ -42,9 +43,9 @@
 // shows is hidden by default rather than repeated as a chip.
 // ============================================================================
 
-import { PLACEMENT, LEVEL_ITEM } from '../../../shared/Placements.js';
+import { PLACEMENT, LEVEL_ITEM, TIME_IN_STATE_ITEM } from '../../../shared/Placements.js';
 import { typeCaptionsHeadline, pictureSubject, isLevelPicture, isRatingAttr, IMAGE_SUBJECT } from '../../../shared/ImageStates.js';
-import { pickPrimaryAttr, readingCid, serviceWorstBand, durationReadings, wearsRange } from './attributes.js';
+import { pickPrimaryAttr, readingCid, serviceWorstBand, wearsRange } from './attributes.js';
 
 // The worst level as an item: its level for the shade, the band's name for
 // the words. A level is a number (0–5) and says nothing by itself; "Left Open"
@@ -54,9 +55,10 @@ const levelItem = Worst_ => ({ key: LEVEL_ITEM, kind: 'level',
 
 /**
  * @typedef {object} PlacedItem
- * @property {string}  key        - the reading's cid, or 'level'
- * @property {string}  kind       - 'reading' | 'level'
- * @property {object}  [reading]  - the reading (kind 'reading')
+ * @property {string}  key        - the reading's cid, 'level' or 'time_in_state'
+ * @property {string}  kind       - 'reading' | 'level' | 'time'
+ * @property {object}  [reading]  - the reading (kind 'reading'), or the timed
+ *                                  headline (kind 'time')
  * @property {?number} [level]    - the worst level in force (kind 'level'), null when none
  * @property {?string} [band_name] - the band at that level, by its own name — what the
  *                                  chip says; the level is only its shade
@@ -82,7 +84,6 @@ export function placements(svc, { pictureSlot = true } = {}) {
     const rows      = svc?.image_states;
     const headline  = pickPrimaryAttr(svc?.primary_attrs);
     const captioned = typeCaptionsHeadline(svc, headline);
-    const durations = durationReadings(svc);
     const ranged    = wearsRange(svc);
     const byLevel   = isLevelPicture(rows);
     // A level picture's rating: what it follows with no Range attached, and
@@ -96,8 +97,8 @@ export function placements(svc, { pictureSlot = true } = {}) {
                 && (a.is_telemetry || a.display_in_ui || a.band || a.member_headline || a === rating
                     || (a === headline && pictureSlot)))
             .map(a => ({ key: readingCid(a), kind: 'reading', reading: a })),
-        // "Open for", "Closed for" — under the headline they time.
-        ...durations.map(d => ({ key: d.value_cid, kind: 'reading', reading: d })),
+        // "Open · 23m" — how long the headline has been in its state.
+        ...(headline?.is_timed ? [{ key: TIME_IN_STATE_ITEM, kind: 'time', reading: headline }] : []),
         ...(svc?.calc_readings || []).map(c => ({ key: c.calc_cid, kind: 'reading', reading: c })),
         ...(byLevel && ranged ? [levelItem(serviceWorstBand(svc))] : []),
     ];
@@ -141,7 +142,7 @@ export function placements(svc, { pictureSlot = true } = {}) {
 function _default(it, { headlineKey, captioned, pictureSlot }) {
     // A custom layout's art already shows the headline its type captions.
     if (!pictureSlot && captioned && it.key === headlineKey) return PLACEMENT.HIDDEN;
-    if (it.kind === 'level') return PLACEMENT.HIDDEN;
+    if (it.kind === 'level' || it.kind === 'time') return PLACEMENT.HIDDEN;
     const r = it.reading;
     if (r.calc_cid || r.band) return PLACEMENT.CHIP;
     if ((r.display_in_ui || r.member_headline) && r.value != null) return PLACEMENT.CHIP;

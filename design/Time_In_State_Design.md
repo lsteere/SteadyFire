@@ -2,14 +2,17 @@
 
 Status: **BUILT 2026-10-20** (migration 3050). **§5 Watches REVISED and
 BUILT 2026-10-22 (Roadmap D9, migration 3060):** the time is typed into the
-When, and band Whens on durations are retired. As-built notes in §5.8. Q1–Q4 decided as recommended. Roadmap step 3
-(`design/Roadmap.md`, decision D4 = option A). Replaces `Ranges_Design.md`
-§6.3 (time Ranges, migrations 3044/3045) once built.
+When, and band Whens on durations are retired. As-built notes in §5.8.
+**§9 BUILT 2026-10-23 (migration 3065): durations are no longer readings** —
+no "Open for" attribute, no duration Range; one plain counter chip per timed
+service. ⚠ §2–§4 and §6–§7 below describe the 3050 design and are kept as its
+record; §5 and §9 are what stands. Roadmap step 3 (`design/Roadmap.md`,
+decision D4 = option A). Replaces `Ranges_Design.md` §6.3 (time Ranges,
+migrations 3044/3045).
 
-> **"Open for" is an attribute.** Every service whose headline is a state
-> worth timing automatically has one duration attribute per state: "Open
-> for", "Closed for", "Unlocked for". It is an ordinary number of seconds,
-> graded by an ordinary Range, watched like any other attribute.
+> **How long a state has lasted is not a reading.** A watch says how long is
+> too long ("is Open · for at least 10 minutes", §5); a person sees it on a
+> counter chip ("Open · 23m", §9). Both read one clock, `App.StateClock`.
 
 ---
 
@@ -318,7 +321,7 @@ was down while the door sat open, and band moves already behave this way.
 - The watch picker no longer receives duration rows, so the routine If's
   filter for them (`conditionSheets.jsx`) and `watchAttrLabel`'s duration
   branch are gone.
-- `MAX_HELD_HOURS` (168) lives in `shared/Ranges.js`, read by the editor and
+- `MAX_WAIT_HOURS` (168, was `MAX_HELD_HOURS` — §9) lives in `shared/Ranges.js`, read by the editor and
   the save.
 - Verified with a scratch simulation driving the real `Watch` + `StateClock`:
   fires at the time; reminders keep the cap; a short stay never fires; a
@@ -403,3 +406,45 @@ All four decided 2026-10-20, as recommended:
 because "3m" read aloud is wrong (`formatDurationWords` in `shared/Shared.js`).
 Compact "23m" stays on chips and in lists, where space is short and nothing is
 spoken.
+
+---
+
+## 9. The counter — durations stop being readings (2026-10-23, migration 3065)
+
+**Why.** After §5 no watch read a Range on an "Open for" duration, so such a
+Range was a second "too long" that nothing acted on, free to disagree with the
+watch's own (Left open at 10 minutes on the chip, a notice at 30 on the
+watch). Without a Range an "Open for" row did nothing at all: its counter only
+ran inside a Range. The user chose a plain counter over dropping it (option 2).
+
+**What stands.**
+- **One counter per timed service**, not one per state: the state it is in and
+  for how long — "Open · 23m", "Closed · 3d". Placement item
+  `time_in_state` (`shared/Placements.js`), a chip or hidden, **hidden by
+  default**; on the service and kit pages like every chip (cards carry only
+  the image chip). Named "Time in state" in the Attributes sheet.
+- **Projection:** a timed headline (`DeviceService.timedStates`) carries
+  `is_timed: true` and `state_since` (ISO). `cluster.stateChange` carries the
+  new `state_since`, so the chip restarts live.
+- **One clock.** `StateClock.onValue` now runs in
+  `DeviceService.processAttributeChange` — where the index takes the value,
+  before it is broadcast — instead of in Event. `StateClock.start()` times
+  every timed headline at boot (before Range and the held Whens);
+  `refreshNode` forgets and re-times a device going offline or coming back,
+  ahead of the device-list refetch.
+- ★ **Unknown is unknown.** A state with no change left in the log (a leak
+  sensor dry for months) is timed FROM NOW for a watch — it can only fire late
+  — but `sinceNow`, what the chip reads, answers null until a change is seen:
+  "No Leak · <1m" after every restart would be false.
+
+**What went.** The `~<State>` cid and its helpers (`shared/cid.js`),
+`measures 'duration'` and `DURATION` (`shared/Ranges.js`), Range's duration
+engine (per-edge countdown, late crossings, `elapsed_seconds` quotes,
+`band.since`), the headline's `durations` and the group reading's, the Range
+editor's duration mode, and their strings. `MAX_DWELL_HOURS` and
+`MAX_HELD_HOURS` became one `MAX_WAIT_HOURS`.
+
+**Migration 3065.** Duration Ranges with their bands and attachments, and any
+placement chosen for a duration, are deleted; log rows and watch sources that
+named a `~<State>` cid are pointed at the attribute it timed. Measured on this
+box: no duration Range left, 1 placement, 9 log rows.

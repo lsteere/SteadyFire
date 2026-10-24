@@ -55,7 +55,8 @@ export function applyClusterStateToNodes(nodes, data, parsed) {
 // picture would freeze at whatever it was when the list loaded. A cluster cid
 // names its endpoint, so it is the same on the member and on the kit's copy.
 export function applyClusterStateToDevices(devices, data, parsed) {
-    const { display_name, new_value, hot_value, is_active, cluster_system_name, attribute_system_name, last_changed } = data;
+    const { display_name, new_value, hot_value, is_active, cluster_system_name, attribute_system_name, last_changed,
+            state_since } = data;
     const { node_cid, cluster_cid, endpoint_cid, attribute_id } = parsed;
 
     const carries = svc => (svc.primary_attrs || []).some(a => a.cluster_cid === cluster_cid);
@@ -100,6 +101,9 @@ export function applyClusterStateToDevices(devices, data, parsed) {
                     // The changed attribute carries its OWN change time, so the
                     // card's timestamp tracks the attribute it's shown beside.
                     last_changed:  last_changed ?? attr.last_changed ?? null,
+                    // A timed headline's counter starts again: the server's
+                    // clock says from when (App.StateClock).
+                    ...(attr.is_timed ? { state_since: state_since ?? null } : {}),
                 };
             });
             return {
@@ -137,26 +141,18 @@ export function applyCalcValueToDevices(devices, { calc_cid, value }) {
 
 // Updates the device list when a reading changes band (EVENTS.BAND_CHANGED).
 // The band rides on the reading itself — a primary_attrs entry, keyed by its
-// attribute cid, a duration on its headline ("<attribute_cid>~Open"), or a
-// calculated reading — wherever that reading appears. `band` is null when the
-// reading wears no Range; a Range with the reading in no band right now
-// (offline, or a duration out of its state) keeps its range_cid with a null
-// band_id.
+// attribute cid, or a calculated reading — wherever that reading appears.
+// `band` is null when the reading wears no Range; a Range with the reading in
+// no band right now (offline) keeps its range_cid with a null band_id.
 export function applyBandToDevices(devices, data) {
     const { value_cid } = data;
     const band = data.range_cid
         ? { range_cid: data.range_cid, range_name: data.range_name, band_id: data.band_id,
-            name: data.name, level: data.level, since: data.since ?? null,
-            group_cid: data.group_cid ?? null }
+            name: data.name, level: data.level, group_cid: data.group_cid ?? null }
         : null;
-    const patchDurations = list => list?.some(d => d.value_cid === value_cid)
-        ? list.map(d => d.value_cid === value_cid ? { ...d, band } : d) : list;
     const patchAttrs = attrs => {
-        if (!attrs?.some(a => `${a.cluster_cid}.${a.attribute_id}` === value_cid
-                           || a.durations?.some(d => d.value_cid === value_cid))) return attrs;
-        return attrs.map(a => `${a.cluster_cid}.${a.attribute_id}` === value_cid ? { ...a, band }
-            : a.durations?.some(d => d.value_cid === value_cid) ? { ...a, durations: patchDurations(a.durations) }
-            : a);
+        if (!attrs?.some(a => `${a.cluster_cid}.${a.attribute_id}` === value_cid)) return attrs;
+        return attrs.map(a => `${a.cluster_cid}.${a.attribute_id}` === value_cid ? { ...a, band } : a);
     };
     const patchCalcs = list => {
         if (!list?.some(c => c.calc_cid === value_cid)) return list;
@@ -171,12 +167,9 @@ export function applyBandToDevices(devices, data) {
             servicesChanged = true;
             return { ...svc, primary_attrs, calc_readings: svc_calcs };
         });
-        // A group's own reading ("Group.<uuid>:0"), or one of its durations
-        // ("Group.<uuid>:0~Open") — what the group wears.
+        // A group's own reading ("Group.<uuid>:0") — what the group wears.
         const gr = device.group_reading;
-        const group_reading = gr?.value_cid === value_cid ? { ...gr, band }
-            : gr?.durations?.some(d => d.value_cid === value_cid) ? { ...gr, durations: patchDurations(gr.durations) }
-            : gr;
+        const group_reading = gr?.value_cid === value_cid ? { ...gr, band } : gr;
         if (!servicesChanged && group_reading === device.group_reading) return device;
         return { ...device, services, group_reading };
     });

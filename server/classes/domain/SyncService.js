@@ -1056,10 +1056,11 @@ export class SyncService {
             // blank attribute values. Tell them to refetch now that the data is
             // complete.
             if (wasOffline) {
-                this.App.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
-                // Its readings back in their bands, and its timed Whens counting:
-                // a door that stayed open sends no value to say so.
+                // Its readings back in their bands, and its states timed again
+                // — a door that stayed open sends no value to say so — BEFORE
+                // the refetch, so the counter chip comes back with them.
                 await this._refreshTimedNode(Node.node_cid);
+                this.App.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
             }
 
             // A node that has just appeared for the first time may be a device
@@ -1346,11 +1347,11 @@ export class SyncService {
     /**
      * A device went offline or came back: how long each of its states has
      * lasted is not known any more (it may have changed while nobody could
-     * see), so the clock forgets, and the Ranges and timed Whens that read it
-     * are worked out again — from the log, back online; as nothing, offline.
+     * see), so the clock times them again — from the log, back online; as
+     * nothing, offline — and the Ranges and timed Whens are worked out again.
      */
     async _refreshTimedNode(node_cid) {
-        this.App.StateClock?.forgetNode(node_cid);
+        await this.App.StateClock?.refreshNode(node_cid);
         await this.App.Range?.refreshNode(node_cid);
         await this.App.Watch?.refreshHeld(node_cid);
     }

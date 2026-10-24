@@ -30,11 +30,6 @@
 // ★ SWITCHING °C/°F CONVERTS every edge and the settle — the numbers keep
 // their meaning, they do not keep their digits.
 //
-// ★ A DURATION RANGE is one that measures how long a state has lasted ("Open
-// for", design/Time_In_State_Design.md). It is an ordinary Range, chosen like
-// any other measure; its edges are picked as durations, and it has no Must stay
-// and no settle — a duration only rises, then empties.
-//
 // The rule the save refuses with is shared/Ranges.js rangeProblem — the editor
 // asks it first, so a Range that cannot be saved says so here, in the same
 // words.
@@ -46,7 +41,7 @@ import { baseCid } from '../../../shared/cid.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
 import {
     LEVELS, unitsFor, rangeProblem, sortedBands, bandForValue, toRangeUnit,
-    convertRangeUnit, attachProblem, DURATION,
+    convertRangeUnit, attachProblem, MAX_WAIT_HOURS,
 } from '../../../shared/Ranges.js';
 import { AddIcon, DeleteIcon, ForwardIcon } from '../utils/Icons.jsx';
 import SaveButton from '../parts/saveButton.jsx';
@@ -59,16 +54,12 @@ import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import ModalConfirm   from '../parts/modalConfirm.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import {
-    measuresOptions, measuresLabel, houseReadings, readingCid, readingDescriptor, readingLabel,
+    measuresOptions, measuresLabel, houseReadings, readingCid, readingDescriptor,
 } from '../utils/attributes.js';
 import { readingValueText } from '../utils/display.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useUser }  from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
-
-// A dwell long enough for "above 60% for two days": the engine rebuilds a wait
-// from up to 14 days of raw telemetry, so a week is well inside it.
-const MAX_DWELL_HOURS = 168;
 
 // A band as the form holds it: the starting value as the string being typed.
 function bandForm(B_, i) {
@@ -102,21 +93,10 @@ function rangeSig(name, measures, unit, settle, description, bands) {
 // One decimal is as fine as a band edge is ever written.
 const round1 = v => String(+v.toFixed(1));
 
-// A duration band's edge — seconds, as the form holds them — in words ("10m").
-const _durationText = s => {
-    const v = parseInt(s, 10);
-    return Number.isFinite(v) ? formatDurationHMS(v) : '…';
-};
-
 // Every kind of reading a Range can measure: the house's readings, plus each
-// calculated kind and a duration, so a Range can be made before the reading
-// that will use it.
+// calculated kind, so a Range can be made before the reading that will use it.
 function measureChoices(devices, t) {
     const out = measuresOptions(devices, t);
-    if (!out.some(o => o.measures === DURATION.MEASURES)) {
-        out.push({ measures: DURATION.MEASURES, label: t('range.measures_duration'),
-                   descriptor: { measures: DURATION.MEASURES, unit: DURATION.UNIT, type: null } });
-    }
     for (const [kind, K_] of Object.entries(CALC_KINDS)) {
         const measures = `calc.${kind}`;
         if (out.some(o => o.measures === measures)) continue;
@@ -148,7 +128,6 @@ export default function RangeEditPage({
 
     const [name,        setName]        = useState(initialRange?.name ?? '');
     const [measures,    setMeasures]    = useState(initialMeasures);
-    const time = measures === DURATION.MEASURES;
     const [unit,        setUnit]        = useState(initialRange?.unit
         ?? (initialMeasures ? defaultUnit(initialMeasures) : null));
     const [settle,      setSettle]      = useState(initialRange?.settle ? String(initialRange.settle) : '');
@@ -166,7 +145,6 @@ export default function RangeEditPage({
     const [measuresOpen, setMeasuresOpen] = useState(false);
     const [levelFor,    setLevelFor]    = useState(null);   // band index whose level sheet is open
     const [dwellFor,    setDwellFor]    = useState(null);   // band index whose dwell sheet is open
-    const [endFor,      setEndFor]      = useState(null);   // duration Range: band index whose end sheet is open
     const [addOpen,     setAddOpen]     = useState(false);
     const addSnapshot = useRef(null);                   // the list as it was when "Add" opened
     const [saving,      setSaving]      = useState(false);
@@ -200,12 +178,8 @@ export default function RangeEditPage({
     const units      = descriptor ? unitsFor(descriptor) : [];
 
     // What it measures, chosen (only while new): who uses it belongs to the
-    // measure, and moving to or from a duration changes what every edge means.
+    // measure.
     function chooseMeasures(m) {
-        if ((m === DURATION.MEASURES) !== time) {
-            setSettle('');
-            setBands(prev => prev.map(b => ({ ...b, lower_bound: '', dwell_seconds: null })));
-        }
         setMeasures(m);
         setUnit(defaultUnit(m));
         setWearers([]);
@@ -261,14 +235,6 @@ export default function RangeEditPage({
         })),
     };
     const previewBand = reading => {
-        // A duration is in a band only while its state lasts — known only
-        // from a Range it already wears.
-        if (time) {
-            const since = reading.band?.since;
-            if (!since) return null;
-            const i = bandForValue(previewRange, (Date.now() - new Date(since).getTime()) / 1000);
-            return i == null ? null : { name: bands[i].name || t('range.band_name_placeholder'), level: bands[i].level };
-        }
         const value = toRangeUnit(reading?.value, readingDescriptor(reading), unit);
         // Settle counts from the band it is in now, when that band is still here.
         const now = reading.band?.range_cid === range_cid
@@ -280,7 +246,6 @@ export default function RangeEditPage({
     // The last band has no end: it is everything from its start up.
     const openTop = () => {
         const from = parseFloat(bands.at(-1).lower_bound);
-        if (time) return t('range.time_span_above', { from: Number.isFinite(from) ? formatDurationHMS(from) : '…' });
         return t('range.span_above', { from: Number.isFinite(from) ? from : '…', unit: unit ?? '' });
     };
 
@@ -296,7 +261,6 @@ export default function RangeEditPage({
         if (g) return `${Label.fromCid(cid).qualified} (${g.services?.length ?? 0})`;
         if (!r) return Label.fromCid(cid).qualified;
         if (r.calc_cid) return `${r.name} · ${placeName(r)}`;
-        if (r.duration_state != null) return `${readingLabel(r, t)} · ${placeName(r)}`;
         return placeName(r);
     };
     // What "Add readings" offers: every reading this Range fits.
@@ -318,7 +282,7 @@ export default function RangeEditPage({
         setLosing(null);
         const Range_ = {
             name, measures, unit,
-            settle: settle === '' || time ? 0 : parseFloat(settle),
+            settle: settle === '' ? 0 : parseFloat(settle),
             description,
             bands: bands.map(bandWire),
         };
@@ -401,7 +365,7 @@ export default function RangeEditPage({
                     {/* The bands, lowest first. Each is set by its end; the last
                         has none — it is everything from its start up. */}
                     <div className="separator-line">
-                        <div className="drawer-item font-md dim">{t(time ? 'range.time_bands_hint' : 'range.bands_hint')}</div>
+                        <div className="drawer-item font-md dim">{t('range.bands_hint')}</div>
                         {bands.map((b, i) => (
                             <Fragment key={b.key}>
                             {/* Each band is a card that slides left to delete, like a
@@ -429,23 +393,7 @@ export default function RangeEditPage({
                                 {/* Each band sets where it ENDS, which is where the next one
                                     starts — so the input is the next band's lower_bound.
                                     The words never wrap; the input gives up the width. */}
-                                {i < bands.length - 1 && time && (
-                                    <div className="row gap-sm">
-                                        <span className="font-lg dim shrink-0">{i === 0
-                                            ? t('range.time_end_under')
-                                            : t('range.time_end_from', { from: _durationText(bands[i].lower_bound) })}</span>
-                                        <button className="sheet-trigger name-edit" onClick={() => setEndFor(i)}>
-                                            <span className={bands[i + 1].lower_bound ? undefined : 'sheet-trigger-placeholder'}>
-                                                {bands[i + 1].lower_bound
-                                                    ? _durationText(bands[i + 1].lower_bound)
-                                                    : t('range.measures_pick')}
-                                            </span>
-                                            <span className="sheet-trigger-arrow">▾</span>
-                                        </button>
-                                    </div>
-                                )}
-                                {time && i === bands.length - 1 && <span className="font-lg dim">{openTop()}</span>}
-                                {!time && (i < bands.length - 1
+                                {i < bands.length - 1
                                     ? (
                                         <label className="row gap-sm">
                                             <span className="font-lg dim shrink-0">{i === 0
@@ -458,8 +406,7 @@ export default function RangeEditPage({
                                             {unit && <span className="font-lg dim shrink-0">{unit}</span>}
                                         </label>
                                     )
-                                    : <span className="font-lg dim">{openTop()}</span>)}
-                                {!time && (
+                                    : <span className="font-lg dim">{openTop()}</span>}
                                 <div className="row gap-sm">
                                     <span className="font-sm dim shrink-0">{t('range.dwell_label')}</span>
                                     {/* name-edit: the inline field's padding, so it sits as
@@ -471,7 +418,6 @@ export default function RangeEditPage({
                                         <span className="sheet-trigger-arrow">▾</span>
                                     </button>
                                 </div>
-                                )}
                             </SwipeRow>
                             {/* Between two bands: insert one here, splitting the band above. */}
                             {i < bands.length - 1 && (
@@ -542,20 +488,17 @@ export default function RangeEditPage({
                             )}
                     </div>
 
-                    {/* Settle — a measured value's only; a time range has none. */}
-                    {!time && (
-                        <div className="separator-line">
-                            <div className="field">
-                                <label className="row gap-sm">
-                                    <span className="font-sm dim shrink-0">{t('range.settle_label', { unit: unit ?? '' })}</span>
-                                    <input type="number" inputMode="decimal" className="name-edit font-md grow"
-                                           value={settle} placeholder="0"
-                                           onChange={e => setSettle(e.target.value)} />
-                                </label>
-                                <span className="font-sm dim">{t('range.settle_hint')}</span>
-                            </div>
+                    <div className="separator-line">
+                        <div className="field">
+                            <label className="row gap-sm">
+                                <span className="font-sm dim shrink-0">{t('range.settle_label', { unit: unit ?? '' })}</span>
+                                <input type="number" inputMode="decimal" className="name-edit font-md grow"
+                                       value={settle} placeholder="0"
+                                       onChange={e => setSettle(e.target.value)} />
+                            </label>
+                            <span className="font-sm dim">{t('range.settle_hint')}</span>
                         </div>
-                    )}
+                    </div>
 
                     {!isNew && (
                         <EditorFooter
@@ -590,20 +533,6 @@ export default function RangeEditPage({
                 onClose={() => setMeasuresOpen(false)}
             />
 
-            {/* A duration band's end: how long into the state the next band starts. */}
-            <BottomSheet
-                open={endFor != null}
-                title={t('range.time_end_label')}
-                onClose={() => setEndFor(null)}
-            >
-                {endFor != null && bands[endFor + 1] && (
-                    <div className="col gap-sm px-md pb-md">
-                        <DurationPicker value={parseInt(bands[endFor + 1].lower_bound, 10) || 0} maxHours={MAX_DWELL_HOURS}
-                                        onChange={sec => setBand(endFor + 1, { lower_bound: sec > 0 ? String(sec) : '' })} />
-                    </div>
-                )}
-            </BottomSheet>
-
             {/* Each level drawn as the shade it gives a tag. */}
             <BottomSheet
                 open={levelFor != null}
@@ -626,7 +555,7 @@ export default function RangeEditPage({
                 {dwellFor != null && bands[dwellFor] && (
                     <div className="col gap-sm px-md pb-md">
                         <span className="font-sm dim">{t('range.dwell_hint')}</span>
-                        <DurationPicker value={bands[dwellFor].dwell_seconds ?? 0} maxHours={MAX_DWELL_HOURS}
+                        <DurationPicker value={bands[dwellFor].dwell_seconds ?? 0} maxHours={MAX_WAIT_HOURS}
                                         onChange={s => setBand(dwellFor, { dwell_seconds: s > 0 ? s : null })} />
                     </div>
                 )}

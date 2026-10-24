@@ -14,11 +14,9 @@
 // [{ band_id, sort, name, level, lower_bound, dwell_seconds }] }, bands in any
 // order.
 //
-// ★ ONE KIND OF RANGE. How long a state has lasted is a reading of its own —
-// a DURATION ("Open for", design/Time_In_State_Design.md), seconds since the
-// service entered that state, empty in any other — and a Range on it is an
-// ordinary one that measures DURATION: "under 10 min, Left open, Left open
-// long". It only rises and then empties, so it has no settle and no waits.
+// ★ A RANGE GRADES A MEASURED VALUE. How long a state has lasted is not graded
+// by one: "left open" is a time typed on the watch's When, and "Open · 23m" is
+// a plain counter (design/Time_In_State_Design.md §5, §9).
 // ============================================================================
 
 /**
@@ -44,16 +42,16 @@ export function bandAnswers(Source_, Band_, Range_) {
         : Band_.band_id === Want_.band_id;
 }
 
-/** What a duration measures — any state's, so one "Left open" fits "Unlocked for" too. */
-export const DURATION = Object.freeze({ MEASURES: 'duration', UNIT: 's' });
-
-/** Does this Range grade a duration ("Open for") rather than a measured value? */
-export function isDurationRange(Range_) {
-    return Range_?.measures === DURATION.MEASURES;
-}
+/**
+ * The longest any wait may be: a band's Must stay ("above 60% for two days")
+ * and a watch's "for at least" on a state (design/Time_In_State_Design.md §5).
+ * A week — the engine rebuilds a Must stay from up to 14 days of raw
+ * telemetry, so a week is well inside it.
+ */
+export const MAX_WAIT_HOURS = 168;
 
 /**
- * Can a time Range time this attribute? The catalog says it is a SITUATION
+ * Can this attribute's state be timed? The catalog says it is a SITUATION
  * that lasts (`is_timeable`, migration 3047: a door open, a light on), it is a
  * named state (mapped — that is where its states come from), and its changes
  * are LOGGED — a restart recovers when the state began from its last logged
@@ -65,12 +63,6 @@ export function isDurationRange(Range_) {
  *
  * @param {object} attrDef - an attribute_dict row
  */
-/**
- * The longest a watch may wait on a state ("is Open · for at least …",
- * design/Time_In_State_Design.md §5) — a week, the Range editor's longest wait.
- */
-export const MAX_HELD_HOURS = 168;
-
 export function isTimeable(attrDef) {
     return !!attrDef?.is_timeable && attrDef.value_category === 'mapped' && !!attrDef.log_changes;
 }
@@ -218,12 +210,9 @@ export function attachProblem(Range_, reading) {
 export function rangeProblem(Range_) {
     if (!Range_?.name?.trim()) return 'range.problem_name';
     if (!Range_.measures) return 'range.problem_no_measures';
-    const time  = isDurationRange(Range_);
     const bands = sortedBands(Range_);
     if (bands.length < 2) return 'range.problem_two_bands';
     if (!(Number(Range_.settle) >= 0)) return 'range.problem_settle';
-    // A duration only rises, then empties: nothing to settle, nothing to wait for.
-    if (time && (Number(Range_.settle) > 0 || bands.some(b => b.dwell_seconds))) return 'range.problem_duration_wait';
     const ids = new Set();
     for (let i = 0; i < bands.length; i++) {
         const B_ = bands[i];
@@ -239,8 +228,6 @@ export function rangeProblem(Range_) {
         }
         if (i === 0) continue;
         if (!Number.isFinite(B_.lower_bound)) return 'range.problem_bound';
-        // A duration band starts some whole number of seconds into the state.
-        if (time && !(Number.isInteger(B_.lower_bound) && B_.lower_bound > 0)) return 'range.problem_bound';
         // The first band has no lower edge, so order starts at the second.
         if (i > 1 && B_.lower_bound <= bands[i - 1].lower_bound) return 'range.problem_order';
     }

@@ -71,17 +71,20 @@ export function primaryAttrText(primaryAttr, settings) {
 }
 
 // A reading's value as its chip prints it: a calculated reading by its type, a
-// sent one as its attribute formats ("21.5 °C", "48 %"). A state a time Range
-// is timing also says how long it has lasted ("Open · 23m") — a caller that
-// shows it re-renders with useMinuteTick.
+// sent one as its attribute formats ("21.5 °C", "48 %").
 export function readingValueText(reading, settings) {
-    // A duration IS the time: how long since its state began, nothing out of it.
-    if (reading?.duration_state != null) return reading.band?.since ? formatElapsedSince(reading.band.since) : null;
-    const text = reading?.calc_cid
+    return reading?.calc_cid
         ? formatAttributeValue(reading.value, reading.type, settings, 1)
         : primaryAttrText(reading, settings);
-    const since = reading?.band?.since;
-    return since && text ? `${text} · ${formatElapsedSince(since)}` : text;
+}
+
+// A timed headline's counter chip: the state it is in and how long it has been
+// ("Open · 23m", design/Time_In_State_Design.md §9), or null while that is not
+// known (offline). A caller that shows it re-renders with useMinuteTick.
+export function timeInStateText(headline, settings) {
+    if (!headline?.is_timed || !headline.state_since) return null;
+    const state = primaryAttrText(headline, settings);
+    return state ? `${state} · ${formatElapsedSince(headline.state_since)}` : null;
 }
 
 // Should this attribute's value render in the active ("hot") color on a card?

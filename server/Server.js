@@ -411,7 +411,7 @@ class AutoServer {
             await this.Calc.load();
             // Ranges: loaded with the calculated readings they may be worn by;
             // put in their bands once the adapters have synced (below).
-            // The clock both "Open for" and a watch's "for at least" read.
+            // The clock the "Open · 23m" chip and a watch's "for at least" read.
             this.StateClock = new StateClock(this);
             this.Range    = new Range(this);
             await this.Range.load();
@@ -576,6 +576,9 @@ class AutoServer {
 
             // Every reading wearing a Range, put in its band now that the index
             // holds current values. Silent — the server started, nothing changed.
+            // Since when each service has been in its state (its last logged
+            // change), for the counter chip and every When that waits on it.
+            await this.StateClock.start();
             await this.Range.start();
             // Every When that waits on how long a state lasts, timed from the
             // log — one whose time passed while the server was down fires once.

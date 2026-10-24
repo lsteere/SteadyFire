@@ -11,7 +11,7 @@ import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBad
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { pickImageState } from '../../../shared/ImageStates.js';
-import { readingValueText } from '../utils/display.js';
+import { readingValueText, timeInStateText } from '../utils/display.js';
 import { useMinuteTick } from '../hooks/useMinuteTick.js';
 import { deviceLabel, qualifyLabel, compareLabels } from '../utils/labels.js';
 import { readingCid, readingLabel, serviceWorstBand, wearsRange } from '../utils/attributes.js';
@@ -296,7 +296,6 @@ export function PictureChip({ svc, online = true }) {
     const { settings } = useUser();
     const { t } = useT();
     const picture = placements(svc).picture;
-    useMinuteTick(!!picture?.reading?.band?.since);
     if (!picture) return null;
     if (picture.kind === 'level') {
         if (!online || picture.level == null) return null;
@@ -329,18 +328,22 @@ export function PictureChip({ svc, online = true }) {
 export function ReadingTags({ items }) {
     const { settings } = useUser();
     const { t } = useT();
-    useMinuteTick(!!items?.some(it => it.reading?.band?.since));
+    useMinuteTick(!!items?.some(it => it.kind === 'time'));
     if (!items?.length) return null;
     return (
         <div className="reading-tags">
             {items.map(it => {
                 const r = it.reading;
-                // "Open for" says nothing while the door is closed.
-                if (r.duration_state != null && !r.band?.since) return null;
+                // How long it has been in its state ("Open · 23m"): its own
+                // words name it, and while that is not known it says nothing.
+                if (it.kind === 'time') {
+                    const text = timeInStateText(r, settings);
+                    return text && <span key={it.key} className="reading-tag font-sm">{text}</span>;
+                }
                 const value = readingValueText(r, settings);
                 // Named when it is a measurement, or the catalog gives it a
                 // reading name ("Device rating"); a bare descriptor ("AC") is not.
-                const named = !!r.calc_cid || !!r.is_telemetry || !!r.band || r.duration_state != null
+                const named = !!r.calc_cid || !!r.is_telemetry || !!r.band
                     || t(`reading.${r.cluster_system_name}`) !== `reading.${r.cluster_system_name}`;
                 const level = r.band?.band_id != null ? r.band.level : undefined;
                 return (

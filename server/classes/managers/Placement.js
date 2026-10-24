@@ -21,7 +21,7 @@
 import { log } from '../../../shared/Utils.js';
 import { ENTITY, parseId } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
-import { PLACEMENT, PLACEMENTS, LEVEL_ITEM } from '../../../shared/Placements.js';
+import { PLACEMENT, PLACEMENTS, LEVEL_ITEM, TIME_IN_STATE_ITEM } from '../../../shared/Placements.js';
 
 export class Placement {
     constructor(App) {
@@ -77,13 +77,14 @@ export class Placement {
     }
 
     /**
-     * Whether `item_key` is something this host shows: the worst level, one of
-     * its own (or, on a kit, a member's) attributes, or a calculated reading it
-     * or a member hosts. The refusal a stray key gets, rather than a row that
-     * names a reading the service does not have.
+     * Whether `item_key` is something this host shows: the worst level, the
+     * time-in-state counter, one of its own (or, on a kit, a member's)
+     * attributes, or a calculated reading it or a member hosts. The refusal a
+     * stray key gets, rather than a row that names a reading the service does
+     * not have.
      */
     belongsTo(host_cid, item_key) {
-        if (item_key === LEVEL_ITEM) return true;
+        if (item_key === LEVEL_ITEM || item_key === TIME_IN_STATE_ITEM) return true;
         const endpoints = parseId(host_cid).type_id === ENTITY.KIT
             ? (this.App.Kit?.getKit(host_cid)?.members ?? [])
             : [host_cid];

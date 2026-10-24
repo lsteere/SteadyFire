@@ -50,9 +50,9 @@ import { useRangePicker } from './rangePicker.jsx';
 import { useCalcWalk }    from './calcWalk.jsx';
 import { AddIcon, ForwardIcon, CalcIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { placements, pictureSubjectItem } from '../utils/placements.js';
-import { readingLabel, canWearRange, durationReading } from '../utils/attributes.js';
+import { readingLabel, canWearRange } from '../utils/attributes.js';
 import { useMinuteTick } from '../hooks/useMinuteTick.js';
-import { readingValueText } from '../utils/display.js';
+import { readingValueText, timeInStateText } from '../utils/display.js';
 import { useT }    from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
@@ -126,10 +126,10 @@ export function ReadingsRow({ svc, pictureSlot = true, onOpen }) {
     const { t } = useT();
     const items = svc ? placements(svc, { pictureSlot }).items : [];
     if (items.length === 0) return null;
-    const attrs  = items.filter(it => it.kind === 'reading');
+    const attrs  = items.filter(it => it.kind !== 'level');
     const shown  = attrs.filter(it => it.placement !== PLACEMENT.HIDDEN).length;
-    const calc   = attrs.filter(it => it.reading.calc_cid).length;
-    const ranged = attrs.filter(it => it.reading.band).length;
+    const calc   = attrs.filter(it => it.kind === 'reading' && it.reading.calc_cid).length;
+    const ranged = attrs.filter(it => it.kind === 'reading' && it.reading.band).length;
     const parts  = [
         t('readings.summary_available', { count: attrs.length }),
         t('readings.summary_shown',     { count: shown }),
@@ -180,19 +180,15 @@ export function RangeLines({ reading, pick, onPick }) {
  * A group's Range lines, drawn straight on its settings card: the Ranges the
  * GROUP wears, which every member wears with it — including members added
  * later — unless a member has its own. No sheet of its own: a group has no
- * picture and no calculated readings, so all there is to show is the lines,
- * one per reading every member shares — its measurement, and each state's
- * duration ("Open for") — and a line opens the Range picker.
+ * picture and no calculated readings, so all there is to show is the line for
+ * the measurement every member shares, and it opens the Range picker.
  * `group.group_reading` is what all its members share (Device.js _groupReading).
  */
 export function GroupRanges({ group, ranges, send, showToast, onOpenRangeEdit }) {
     const { t } = useT();
     const Ranges_ = useRangePicker({ ranges, send, showToast, onOpenRangeEdit });
     const r = group?.group_reading;
-    const readings = r ? [
-        ...(canWearRange(r) ? [r] : []),
-        ...(r.durations || []).map(d => durationReading(r, d)),
-    ] : [];
+    const readings = r && canWearRange(r) ? [r] : [];
     if (readings.length === 0) return <p className="detail-empty px-md">{t('readings.group_none')}</p>;
     return (
         <>
@@ -245,13 +241,13 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
     });
 
     const P_ = svc ? placements(svc, { pictureSlot }) : { items: [], picture: null, subject: null, defaultPicture: null };
-    useMinuteTick(isOpen && P_.items.some(it => it.reading?.band?.since));
+    useMinuteTick(isOpen && P_.items.some(it => it.kind === 'time'));
 
     const placeAt  = usePlaceAt(svc, send, showToast);
     const setShown = (it, shown) => placeAt(it, shown ? PLACEMENT.CHIP : PLACEMENT.HIDDEN);
 
-    const nameOf = it => it.kind === 'level'
-        ? t('readings.level')
+    const nameOf = it => it.kind === 'level' ? t('readings.level')
+        : it.kind === 'time' ? t('readings.time_in_state')
         : (it.reading.member_name ?? readingLabel(it.reading, t));
 
     // ---- The list ---------------------------------------------------------
@@ -262,6 +258,9 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                 : <span className="reading-tag font-sm" data-level={it.level}>{it.band_name}</span>;
         }
         const r = it.reading;
+        if (it.kind === 'time') {
+            return <span className="reading-tag font-sm">{timeInStateText(r, settings) || t('calc.no_reading')}</span>;
+        }
         return (
             <span className="reading-tag font-sm" data-level={r.band?.band_id != null ? r.band.level : undefined}
                   title={r.band?.name ?? undefined}>
@@ -274,7 +273,7 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
         const r      = it.reading;
         const isCalc = !!r?.calc_cid;
         const shown  = it.placement !== PLACEMENT.HIDDEN;
-        const rangeable = canWearRange(r);
+        const rangeable = it.kind === 'reading' && canWearRange(r);
         return (
             <SwipeRow key={it.key} disabled={!isCalc || !Calc_.canDelete}
                       onDelete={isCalc ? () => Calc_.remove(r.calc_cid) : undefined}

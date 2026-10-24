@@ -85,7 +85,7 @@ import RunPreview  from '../parts/runPreview.jsx';
 import { actionsFromLinked, linkedFromAction, linkedSig } from '../parts/routineLink.js';
 import SwipeRow       from '../parts/swipeRow.jsx';
 import NumericCondition    from '../parts/numericCondition.jsx';
-import { sortedBands, MAX_HELD_HOURS } from '../../../shared/Ranges.js';
+import { sortedBands, MAX_WAIT_HOURS } from '../../../shared/Ranges.js';
 import DurationPicker from '../parts/durationPicker.jsx';
 import { houseReadings, readingCid, readingDescriptor, readingLabel, eventLabel, watchAttrLabel } from '../utils/attributes.js';
 import ScheduleAllowPicker      from '../parts/scheduleAllowPicker.jsx';
@@ -2127,7 +2127,7 @@ export default function WatchEditPage({
                 {heldSheetOpen && (
                     <div className="col gap-sm px-md pb-md">
                         <span className="font-sm dim">{t('watchedit.held_hint')}</span>
-                        <DurationPicker value={pickerHeld} maxHours={MAX_HELD_HOURS} onChange={setPickerHeld} />
+                        <DurationPicker value={pickerHeld} maxHours={MAX_WAIT_HOURS} onChange={setPickerHeld} />
                     </div>
                 )}
             </BottomSheet>

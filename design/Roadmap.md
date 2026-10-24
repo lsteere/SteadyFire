@@ -330,8 +330,13 @@ too many steps: pick "Open for", find it wears no Range, build one in the
 Range editor, come back and pick its band. Now the When is "Back door · is
 Open · for at least [10 min]", stored as `watch_source.held_seconds`, and timed
 by one duration clock shared with Range, so a restart neither forgets the door
-nor misses the time. Band Whens on durations are retired; duration Ranges stay
-for the chip. Numbers are still watched only by their Range's bands.
+nor misses the time. Band Whens on durations are retired. Numbers are still
+watched only by their Range's bands.
+
+**2026-10-23 (migration 3065):** durations stopped being readings altogether —
+no "Open for" attribute and no duration Range (a second "too long" nothing
+acted on). One plain counter chip per timed service, "Open · 23m", hidden by
+default. `Time_In_State_Design.md` §9.
 
 ---
 

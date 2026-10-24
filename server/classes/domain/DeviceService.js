@@ -731,6 +731,9 @@ export class DeviceService {
         if (old_value === new_value) return { old_value: new_value, new_value };
 
         Cluster.applyResolvedValue(attribute_id, Resolved_Values);
+        // Since when it has been in this state — the counter chip and a When
+        // that waits read it — timed before anybody hears of the change.
+        this.app.StateClock?.onValue(attribute_cid, old_value);
 
         log(this.app, 'INFO', 'DeviceService.processAttributeChange',
             `${cluster_cid}  attr=${attribute_id}  ` +
@@ -750,6 +753,8 @@ export class DeviceService {
             is_active: is_active ?? null,
             cluster_system_name,
             attribute_system_name,
+            // A timed headline's new start, for its counter chip ("Open · <1m").
+            state_since: this.app.StateClock?.sinceNow(attribute_cid) ?? null,
         });
 
         return { old_value, new_value };
@@ -2257,14 +2262,13 @@ export class DeviceService {
     }
 
     /**
-     * The states this attribute has a DURATION for ("Open for",
-     * design/Time_In_State_Design.md) — its internal
-     * values for THIS service's type (a contact sensor's BooleanState says
-     * Open/Closed, a leak sensor's says Leak Detected) — or null when it is not
-     * timeable (shared/Ranges.js isTimeable) or is not the service's HEADLINE —
-     * what a service is about is what is worth timing (a door's Open, a
-     * light's On). The device projection ships it and App.Range fits a Range
-     * against it, so the two cannot disagree.
+     * The states this attribute can be TIMED in (design/Time_In_State_Design.md)
+     * — its internal values for THIS service's type (a contact sensor's
+     * BooleanState says Open/Closed, a leak sensor's says Leak Detected) — or
+     * null when it is not timeable (shared/Ranges.js isTimeable) or is not the
+     * service's HEADLINE — what a service is about is what is worth timing (a
+     * door's Open, a light's On). The one rule for the counter chip, the clock
+     * and which states offer a watch's "for at least".
      *
      * @param {string} attribute_cid  cluster_cid.attribute_id
      * @returns {string[]|null}

@@ -9,8 +9,8 @@ import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, 
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { isLevelPicture, isRatingAttr } from '../../../../shared/ImageStates.js';
 import { KIT_PROTOCOL } from '../../../../shared/KitTypes.js';
-import { parseId, buildId, ENTITY, subjectsOf, splitAttrSuffix, isDurationCid } from '../../../../shared/cid.js';
-import { MAX_HELD_HOURS } from '../../../../shared/Ranges.js';
+import { parseId, buildId, ENTITY, subjectsOf, splitAttrSuffix } from '../../../../shared/cid.js';
+import { MAX_WAIT_HOURS } from '../../../../shared/Ranges.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { deriveWatchDangling } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
@@ -447,12 +447,6 @@ export function watchHandlers(app) {
             throw new CommandError(ERRORS.INVALID_REQUEST,
                 `A band watch enters a band or worse, not "${s.comparison_operator}".`);
         }
-        // How long a state lasts is typed on the state When now, not watched
-        // through an "Open for" Range's bands (design/Time_In_State_Design.md §5).
-        if (s.target_type === 'band' && isDurationCid(s.target_cid)) {
-            throw new CommandError(ERRORS.INVALID_REQUEST,
-                'This app is out of date — reload it and save again.');
-        }
     }
 
     // "Is Open · for at least 10 minutes": seconds a state must last before its
@@ -461,9 +455,9 @@ export function watchHandlers(app) {
     function heldSecondsOf(s) {
         if (s.held_seconds == null || s.held_seconds === '' || Number(s.held_seconds) === 0) return null;
         const held = Number(s.held_seconds);
-        if (!Number.isInteger(held) || held < 0 || held > MAX_HELD_HOURS * 3600) {
+        if (!Number.isInteger(held) || held < 0 || held > MAX_WAIT_HOURS * 3600) {
             throw new CommandError(ERRORS.INVALID_REQUEST,
-                `A When can wait at most ${MAX_HELD_HOURS} hours.`);
+                `A When can wait at most ${MAX_WAIT_HOURS} hours.`);
         }
         const isGroup = s.target_type === 'group';
         let attribute_cid = s.target_cid;
@@ -528,9 +522,8 @@ export function watchHandlers(app) {
 
     // A state its service's headline can be TIMED in offers "for at least" on
     // its When ("is Open · for at least 10 minutes", design/Time_In_State_
-    // Design.md §5) — DeviceService.timedStates, the rule the "Open for"
-    // attributes are made from. How long it lasts is not watched through an
-    // "Open for" Range's bands any more, so the durations are not offered.
+    // Design.md §5) — DeviceService.timedStates, the rule the counter chip is
+    // offered by too.
     function markTimeable(attrs, statesOf) {
         return attrs.map(a => a.internal_value != null && !a.calc_cid
             && statesOf(a.attribute_cid)?.includes(String(a.internal_value)) ? { ...a, timeable: true } : a);

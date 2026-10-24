@@ -19,27 +19,21 @@
 //   ATTACH  value_cid → [range_cid]      (one Range per reading)
 //   STATE   value_cid → { range_cid, band_id, entered_at, machine }
 //           (machine: the waiting rule's runs per edge — see _newMachine
-//           below — or, for a duration, { since }; null until rebuilt)
+//           below; null until rebuilt)
 //
 // ★ A GROUP WEARS A RANGE FOR ITS MEMBERS, LIVE (decided 2026-10-16). Its
 // attachment is stored against the group's reading, "Group.<uuid>:<attr_id>"
 // (cid.js withAttrSuffix — the shape a watch source on a group uses), and every
 // member's reading INHERITS it: a member added later wears it, a member taken
 // out stops. A member's OWN Range for the same slot wins over the group's. A
-// Range fits a group only when it fits every member, so a group of door and
-// leak sensors has no "Open for" to grade. INHERIT (member reading → [group
+// Range fits a group only when it fits every member, so a group of
+// temperature and humidity sensors has nothing to grade. INHERIT (member reading → [group
 // reading]) is rebuilt from ATTACH and App.Group whenever either changes
 // (_index).
 //
-// ★ A DURATION ("Open for", design/Time_In_State_Design.md) is a reading of
-// its own — "<attribute_cid>~Open", cid.js durationCid — whose value is the
-// seconds since the service entered that state, and nothing in any other. It
-// changes without being reported, so it is driven here: into the state → its
-// first band and one countdown to the next edge; each edge → the next band;
-// out of it → no band. Only the NEXT edge is ever armed. After a restart or a
-// return from offline the state is timed from when it really began — its last
-// logged change (App.StateClock) — and an edge that passed while nobody was
-// looking is logged LATE, once.
+// ★ A RANGE GRADES A MEASURED VALUE. How long a state has lasted is not a
+// reading: "left open" is a time on the watch's When, and "Open · 23m" a plain
+// counter, both read from App.StateClock (design/Time_In_State_Design.md).
 //
 // ★ A WAIT COUNTS "AT THIS BAND OR BEYOND" — in the direction the VALUE moves,
 // so a two-sided Range (too dry · good · too damp) waits the same way on both
@@ -60,13 +54,11 @@
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
-import { ENTITY, parseId, nodeCidOf, baseCid, splitAttrSuffix, attrSuffixOf,
-         splitDuration, isDurationCid } from '../../../shared/cid.js';
+import { ENTITY, parseId, nodeCidOf, baseCid, splitAttrSuffix, attrSuffixOf } from '../../../shared/cid.js';
 import { EVENTS, LOG_EVENT, ORIGIN } from '../../../shared/Shared.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
 import {
     bandForValue, bandById, sortedBands, toRangeUnit, attachProblem, rangeProblem, settleBelow,
-    isDurationRange, DURATION,
 } from '../../../shared/Ranges.js';
 
 const _countdownKey = value_cid => `range:${value_cid}`;
@@ -113,7 +105,7 @@ export class Range {
      */
     async start() {
         for (const value_cid of this._readings()) {
-            await this._establish(value_cid, { silent: true, recover: true });
+            await this._establish(value_cid, { silent: true });
             await this.App.Watch?.resumeReminders(value_cid);
         }
     }
@@ -130,9 +122,8 @@ export class Range {
     /**
      * A device went offline or came back. An offline node's clusters leave the
      * index, so each reading on it is in no band; back online, each is put in
-     * its band again from scratch — a door that stayed open is timed from when
-     * it opened, not from now. Nothing else would tell a reading: a door sends
-     * no value while it stays open.
+     * its band again from scratch. Nothing else would tell a reading: a sensor
+     * whose value has not moved sends nothing.
      */
     async refreshNode(node_cid) {
         for (const value_cid of this._readings()) {
@@ -141,7 +132,7 @@ export class Range {
             if (State_) this.STATE.set(value_cid, { ...State_, machine: null });
             // Called from the sync path: one reading's trouble must not stop it.
             try {
-                await this._establish(value_cid, { silent: true, recover: true });
+                await this._establish(value_cid, { silent: true });
                 await this.App.Watch?.resumeReminders(value_cid);
             } catch (error) {
                 log(this.App, 'ERROR', 'Range', `Could not re-establish ${value_cid}`, error);
@@ -207,11 +198,7 @@ export class Range {
      *
      * A GROUP's reading is what all of its members share: one measurement, and
      * the unit they all report in (none when they differ). Null with no
-     * members — nothing to fit — or when any member lacks it: a group of door
-     * and leak sensors has no "Open for".
-     *
-     * A DURATION measures 'duration' in seconds, and exists only for a state
-     * its reading can be in (DeviceService.timedStates).
+     * members — nothing to fit — or when any member lacks it.
      */
     readingOf(value_cid) {
         if (this._isGroup(value_cid)) {
@@ -224,12 +211,6 @@ export class Range {
                 unit:     members.every(m => m.unit === first.unit) ? first.unit : null,
                 type:     members.every(m => m.type === first.type) ? first.type : null,
             };
-        }
-        const { cid: reading_cid, state } = splitDuration(value_cid);
-        if (state != null) {
-            return this.App.DeviceService?.timedStates(reading_cid)?.includes(state)
-                ? { measures: DURATION.MEASURES, unit: DURATION.UNIT, type: null }
-                : null;
         }
         const { type_id } = parseId(value_cid);
         if (type_id === ENTITY.CALC) {
@@ -291,12 +272,6 @@ export class Range {
             .map(R_ => R_.range_cid);
     }
 
-    /** The worn durations of one attribute — what its state change moves. */
-    _durationsOf(attribute_cid) {
-        const prefix = `${attribute_cid}~`;
-        return this._readings().filter(v => v.startsWith(prefix));
-    }
-
     /** The readings a change to this cid's Ranges reaches: a group's members, or itself. */
     _reach(value_cid) {
         return this._isGroup(value_cid) ? this._membersOf(value_cid) : [value_cid];
@@ -316,11 +291,7 @@ export class Range {
      * Calc for every calculated value; a reading with no Range costs one lookup.
      */
     onValue(value_cid) {
-        // A state change moves its durations: one leaves its state, one enters.
-        for (const duration_cid of this._durationsOf(value_cid)) this._onDuration(duration_cid);
         if (!this._wears(value_cid)) return;
-        // A duration's own countdown came due.
-        if (isDurationCid(value_cid)) { this._onDuration(value_cid); return; }
         const Range_ = this._inForce(value_cid);
         const State_ = this.STATE.get(value_cid);
         if (!Range_) return;
@@ -350,14 +321,11 @@ export class Range {
      * @param {object}  opts
      * @param {boolean} opts.silent   no event row (boot, attach, back online)
      * @param {boolean} opts.by_edit  the Range was edited (logged, marked so)
-     * @param {boolean} opts.recover  boot or back online: a duration band
-     *                                reached while nobody was looking is logged late
      */
-    async _establish(value_cid, { silent = false, by_edit = false, recover = false } = {}) {
+    async _establish(value_cid, { silent = false, by_edit = false } = {}) {
         if (!this._wears(value_cid)) return;
         const Range_ = this._inForce(value_cid);
         if (!Range_) return;
-        if (isDurationCid(value_cid)) return this._establishTime(value_cid, Range_, { silent, by_edit, recover });
         const reading = this.readingOf(value_cid);
         const value   = toRangeUnit(this._valueNow(value_cid), reading, Range_.unit);
         if (value == null) { this._offline(value_cid); return; }
@@ -411,97 +379,6 @@ export class Range {
         else this.App.Timer?.startCountdown(_countdownKey(value_cid), new Date(at), async () => this.onValue(value_cid));
     }
 
-    // ── Durations ───────────────────────────────────────────────────────────
-
-    /**
-     * A duration's state changed, or its next edge came due. Still in its
-     * state: keep timing from when it began. Into it: timing starts now. Out of
-     * it: no band.
-     */
-    _onDuration(value_cid) {
-        const Range_ = this._inForce(value_cid);
-        if (!Range_) return;
-        const { cid: reading_cid, state } = splitDuration(value_cid);
-        const now_state = this.App.DeviceService?.readState(reading_cid) ?? null;
-        if (now_state == null) { this._offline(value_cid); return; }
-        const State_ = this.STATE.get(value_cid);
-        if (!State_?.machine) {
-            if (!this._establishing.has(value_cid)) this._establish(value_cid, { silent: true });
-            return;
-        }
-        const since = now_state !== state ? null
-            : (this.App.StateClock?.since(reading_cid, state) ?? State_.machine.since ?? Date.now());
-        this._settleTime(value_cid, Range_, { since });
-    }
-
-    /**
-     * Put a duration in its band from scratch: in its state → timed from the
-     * last logged change into it. At boot or back online (`recover`), a band
-     * past the first was reached while nobody was looking — logged LATE, unless
-     * that crossing is already in the log. Attaching a Range is not that:
-     * nothing was missed, the Range was not there.
-     */
-    async _establishTime(value_cid, Range_, { silent, by_edit, recover }) {
-        const { cid: reading_cid, state } = splitDuration(value_cid);
-        const now_state = this.App.DeviceService?.readState(reading_cid) ?? null;
-        if (now_state == null) { this._offline(value_cid); return; }
-        if (now_state !== state) {
-            this._settleTime(value_cid, Range_, { since: null }, { silent, by_edit });
-            return;
-        }
-        let moved = false;
-        this._establishing.add(value_cid);
-        try {
-            // App.StateClock: the clock a watch's "for at least" reads too.
-            const since = await this.App.StateClock.establish(reading_cid);
-            // The state changed, or the Range came off, during the read — the
-            // report that said so was skipped while this ran, so start again.
-            if (since == null || this._inForce(value_cid) !== Range_
-                || this.App.DeviceService?.readState(reading_cid) !== state) { moved = true; return; }
-            const late = recover && await this._crossedUnseen(value_cid, Range_, since);
-            this._settleTime(value_cid, Range_, { since }, { silent: silent && !late, by_edit, late });
-        } finally {
-            this._establishing.delete(value_cid);
-            if (moved) await this._establish(value_cid, { silent: true });
-        }
-    }
-
-    /** Is the band this reading has reached past its first, and not yet logged? */
-    async _crossedUnseen(value_cid, Range_, since) {
-        const band_id = bandForValue(Range_, (Date.now() - since) / 1000);
-        if (band_id == null || band_id === sortedBands(Range_)[0]?.band_id) return false;
-        const row = await this.App.Database.get(
-            `SELECT metadata FROM event_log
-              WHERE event_type = ? AND target_cid = ? AND timestamp >= ?
-              ORDER BY timestamp DESC LIMIT 1`,
-            [LOG_EVENT.BAND, value_cid, new Date(since).toISOString()]);
-        let logged = null;
-        try { logged = row?.metadata ? JSON.parse(row.metadata) : null; } catch { /* unreadable: log it again */ }
-        return logged?.range_cid !== Range_.range_cid || logged?.band_id !== band_id;
-    }
-
-    /**
-     * The band from the time spent in the state — bandForValue of the seconds
-     * elapsed, none while out of it — and one countdown to the next edge.
-     */
-    _settleTime(value_cid, Range_, M_, opts = {}) {
-        const now       = Date.now();
-        const range_cid = Range_?.range_cid ?? null;
-        const band_id   = !Range_ || M_.since == null ? null : bandForValue(Range_, (now - M_.since) / 1000);
-        const State_    = this.STATE.get(value_cid);
-        if (State_ && State_.range_cid === range_cid && State_.band_id === band_id) {
-            this.STATE.set(value_cid, { ...State_, machine: M_ });
-        } else {
-            this._commit(value_cid, range_cid, band_id, { ...opts, machine: M_ });
-        }
-
-        const next = !Range_ || M_.since == null ? null
-            : sortedBands(Range_).find(b => b.lower_bound != null && M_.since + b.lower_bound * 1000 > now);
-        if (!next) this.App.Timer?.cancelCountdown(_countdownKey(value_cid));
-        else this.App.Timer?.startCountdown(_countdownKey(value_cid),
-            new Date(M_.since + next.lower_bound * 1000), async () => this.onValue(value_cid));
-    }
-
     /** No value: no band, every wait dropped — silently, the offline row says it. */
     _offline(value_cid) {
         this.App.Timer?.cancelCountdown(_countdownKey(value_cid));
@@ -512,11 +389,10 @@ export class Range {
 
     /**
      * The one way a reading changes band. Logged only when it moves between two
-     * real bands OF ONE RANGE — entering or leaving "no band" is offline, attach
-     * or boot, or a duration entering or leaving its state: a state change,
-     * already logged as one.
+     * real bands OF ONE RANGE — entering or leaving "no band" is offline,
+     * attach or boot.
      */
-    _commit(value_cid, range_cid, band_id, { silent = false, by_edit = false, late = false, machine = null } = {}) {
+    _commit(value_cid, range_cid, band_id, { silent = false, by_edit = false, machine = null } = {}) {
         const old    = this.STATE.get(value_cid);
         const Range_ = this.RANGES[range_cid] ?? null;
         this.STATE.set(value_cid, { range_cid, band_id, entered_at: new Date().toISOString(), machine });
@@ -524,19 +400,13 @@ export class Range {
         this._announceBand(value_cid);
 
         const New_ = band_id != null ? bandById(Range_, band_id) : null;
-        // A late crossing was seen by nobody: it moved from the band before it.
-        const Old_ = old?.band_id != null && old.range_cid === range_cid ? bandById(Range_, old.band_id)
-            : late && New_ ? sortedBands(Range_)[sortedBands(Range_).findIndex(b => b.band_id === band_id) - 1] ?? null
-            : null;
+        const Old_ = old?.band_id != null && old.range_cid === range_cid ? bandById(Range_, old.band_id) : null;
         const logged = !silent && !!Old_ && !!New_ && Old_.band_id !== New_.band_id;
         let event_id = null;
         if (logged) {
-            // A duration quotes how long the state has lasted; a reading, its
-            // value in the SYSTEM's unit, like every other logged reading, so
-            // the timeline formats it the way it formats the reading itself.
-            const quote = isDurationCid(value_cid)
-                ? { elapsed_seconds: machine?.since != null ? Math.round((Date.now() - machine.since) / 1000) : null }
-                : { value: this._valueNow(value_cid) };
+            // The value in the SYSTEM's unit, like every other logged reading,
+            // so the timeline formats it the way it formats the reading itself.
+            const quote = { value: this._valueNow(value_cid) };
             event_id = buildCid(ENTITY.EVENT);
             this.App.EventLog?.record({
                 event_id,
@@ -547,8 +417,7 @@ export class Range {
                 new_value:    New_.name,
                 initiated_by: ORIGIN.DEVICE,
                 metadata:     { range_cid: Range_.range_cid, band_id, level: New_.level, ...quote,
-                                ...(by_edit ? { by_edit: true } : {}),
-                                ...(late ? { late: true } : {}) },
+                                ...(by_edit ? { by_edit: true } : {}) },
             });
         }
 
@@ -575,14 +444,12 @@ export class Range {
     }
 
     /**
-     * Since when the reading has been in its band (ms): on a duration, when
-     * its state BEGAN — "open for 23 minutes" — and otherwise when it entered
-     * the band. A restart re-enters a reading's band at boot.
+     * Since when the reading has been in its band (ms). A restart re-enters a
+     * reading's band at boot.
      */
     bandSince(value_cid) {
         const State_ = this.STATE.get(value_cid);
         if (State_?.band_id == null) return null;
-        if (isDurationCid(value_cid)) return State_.machine?.since ?? null;
         return State_.entered_at ? new Date(State_.entered_at).getTime() : null;
     }
 
@@ -613,7 +480,7 @@ export class Range {
 
     /**
      * The band a reading is in, as the client draws it, or null when it wears no
-     * Range. A duration out of its state wears its Range in no band.
+     * Range.
      */
     bandOf(value_cid) {
         const [From_] = this._wornFrom(value_cid);
@@ -622,7 +489,6 @@ export class Range {
         const Range_  = From_.Range_;
         const band_id = State_?.range_cid === Range_.range_cid ? State_.band_id ?? null : null;
         const Band_   = band_id != null ? bandById(Range_, band_id) : null;
-        const since   = Band_ && isDurationCid(value_cid) ? State_?.machine?.since ?? null : null;
         return {
             range_cid:   Range_?.range_cid ?? null,
             range_name:  Range_?.name ?? null,
@@ -631,8 +497,6 @@ export class Range {
             band_id:     Band_?.band_id ?? null,
             name:        Band_?.name ?? null,
             level:       Band_?.level ?? null,
-            // A duration: when its state began — the live counter.
-            since:       since != null ? new Date(since).toISOString() : null,
         };
     }
 
@@ -873,8 +737,7 @@ export class RangeProblem extends Error {
 }
 
 function _noBand() {
-    return { range_cid: null, range_name: null, group_cid: null, band_id: null, name: null, level: null,
-             since: null };
+    return { range_cid: null, range_name: null, group_cid: null, band_id: null, name: null, level: null };
 }
 
 function _band(b) {
@@ -894,10 +757,7 @@ function _band(b) {
  * minted where not.
  */
 function _normalize(F_) {
-    const time  = isDurationRange(F_);
-    // A duration band starts a whole number of seconds in, and never waits.
-    const given = (F_.bands || []).map(_band)
-        .map(b => time ? { ...b, dwell_seconds: null } : b);
+    const given = (F_.bands || []).map(_band);
     let next_id = Math.max(0, ...given.filter(b => Number.isInteger(b.band_id)).map(b => b.band_id)) + 1;
     const bands = given
         .map(b => ({ ...b, band_id: Number.isInteger(b.band_id) && b.band_id > 0 ? b.band_id : next_id++ }))
@@ -908,8 +768,8 @@ function _normalize(F_) {
         range_cid:   F_.range_cid,
         name:        (F_.name ?? '').trim(),
         measures:    F_.measures,
-        unit:        time ? DURATION.UNIT : F_.unit ?? null,
-        settle:      time ? 0 : Number(F_.settle) || 0,
+        unit:        F_.unit ?? null,
+        settle:      Number(F_.settle) || 0,
         description: F_.description?.trim() || null,
         bands,
     };
