@@ -18,6 +18,7 @@ import { serviceImageKey } from '../utils/Icons.jsx';
 import { deviceLabel, compareLabels, qualifyLabel } from '../utils/labels.js';
 import { isContainer } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
+import { useFeature } from '../hooks/useFeature.js';
 
 export default function LocationManagerPage({
     open, locations, devices = [], onClose, onCreate, onUpdate, onDelete, onMove, onSetDeviceLocation,
@@ -62,8 +63,11 @@ export default function LocationManagerPage({
         subLocationCounts[l.parent_id] = (subLocationCounts[l.parent_id] || 0) + 1;
     }
 
+    // Sub-locations switched off: a move can only take a location OUT to Root,
+    // never under another (the card hides Move where Root is all there is).
+    const nests       = useFeature('nested_locations');
     const movingLoc   = movingId != null ? locations.find(l => l.location_id === movingId) : null;
-    const moveTargets = locations.filter(l => l.location_id !== movingId);
+    const moveTargets = nests ? locations.filter(l => l.location_id !== movingId) : [];
 
     function getFullPath(location_id) {
         const parts = [];

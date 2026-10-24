@@ -1647,6 +1647,8 @@
   "serverconfig.help_feature_kits": "Several services shown as one device — a door's lock and its contact sensor, say. Off, no new kit can be made; existing kits stay and keep working.",
   "serverconfig.feature_curves": "Schedules: Time-Curves",
   "serverconfig.help_feature_curves": "A brightness or colour that follows the time of day. Off, no new curve can be made; existing curves stay and keep working.",
+  "serverconfig.feature_nested_locations": "Locations: Sub-Locations",
+  "serverconfig.help_feature_nested_locations": "Locations inside other locations — the Kitchen inside the First Floor, say. Off, no location can be added inside or moved under another; existing sub-locations stay and keep working.",
   "serverconfig.advanced": "Advanced",
   "serverconfig.ui": "User Interface",
   "serverconfig.ui_hint": "How buttons and swipes behave, on every signed-in device in the house.",

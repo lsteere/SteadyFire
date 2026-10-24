@@ -436,6 +436,7 @@ export const COMMISSION_TIMEOUT_MS = 15 * 60_000;
 export const FEATURES = [
     'groups', 'kits', 'user_override', 'interlocks',
     'curves',
+    'nested_locations',
     'run_routine', 'routine_conditions', 'routine_repeat', 'routine_parameters',
     'watch_each',
     // ★ The one switch over an ACTIVITY rather than a kind of record: off

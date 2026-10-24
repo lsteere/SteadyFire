@@ -29,6 +29,7 @@ import SwipeRow from '../parts/swipeRow.jsx';
 import NameInput from '../parts/nameInput.jsx';
 import { cardActivate } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
+import { useFeature } from '../hooks/useFeature.js';
 
 // Location name span: plain row content. Tapping it drills/toggles by falling
 // through to the ROW's own click handler — the span carries no handler of its
@@ -54,14 +55,15 @@ function LocName({ name, count = 0, showArrow, arrowOpen = false, className, sty
 
 // Trailing action buttons shown on every non-editing location row (root, child,
 // grandchild): rename this location, pick the devices assigned here, and move the
-// location itself. One place so all three row levels stay identical.
+// location itself. One place so all three row levels stay identical. No onMove:
+// nowhere to move it to (a top-level location with sub-locations switched off).
 function RowActions({ onRename, onDevices, onMove }) {
     const { t } = useT();
     return (
         <div className="row-actions">
             <button className="btn btn-icon" title={t('location.rename')} onClick={onRename}><EditIcon /></button>
             <button className="btn btn-icon" title={t('location.devices_here')} onClick={onDevices}><DeviceIcon /></button>
-            <button className="btn btn-icon" title={t('location.move')} onClick={onMove}><MoveIcon /></button>
+            {onMove && <button className="btn btn-icon" title={t('location.move')} onClick={onMove}><MoveIcon /></button>}
         </div>
     );
 }
@@ -72,6 +74,9 @@ export default function CardLocation({
 }) {
     const { t } = useT();
     const isNew = !loc.location_id;
+    // Sub-locations switched off: nothing in the drawer can ADD one, but every
+    // existing sub-location stays reachable (see FEATURES in shared/Shared.js).
+    const nests = useFeature('nested_locations');
 
     // ── Drawer ────────────────────────────────────────────────────────────────
     const [isOpen,       setIsOpen]       = useState(defaultOpen);
@@ -283,7 +288,10 @@ export default function CardLocation({
     // ── Render helpers ────────────────────────────────────────────────────────
 
 
+    // Every add row in the drawer makes a sub-location — the root card's own
+    // add is the page's ＋.
     function renderAddForm(parentId, isChild = false) {
+        if (!nests) return null;
         const isAdding = addingParentId === parentId;
         const rowClass = `${styles.row}${isChild ? ` ${styles.rowChild}` : ''}`;
         if (isAdding) {
@@ -315,7 +323,8 @@ export default function CardLocation({
 
     // ── Render ────────────────────────────────────────────────────────────────
 
-    const rowLive = !editingName && !isNew;
+    // A drawer with no sub-locations and no way to add one would open empty.
+    const rowLive = !editingName && !isNew && (nests || hasChildren(loc));
 
     return (
         <>
@@ -363,7 +372,7 @@ export default function CardLocation({
                             : <RowActions
                                 onRename={() => { setNameValue(loc.name || ''); setEditingName(true); }}
                                 onDevices={() => onDevicesRequest?.(loc.location_id)}
-                                onMove={() => onMoveRequest?.(loc.location_id)}
+                                onMove={nests ? () => onMoveRequest?.(loc.location_id) : null}
                               />
                         }
                     </div>

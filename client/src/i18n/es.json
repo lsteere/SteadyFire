@@ -1648,6 +1648,8 @@
   "serverconfig.help_feature_kits": "Varios servicios mostrados como un solo dispositivo — la cerradura de una puerta y su sensor de contacto, por ejemplo. Desactivado, no se pueden crear kits nuevos; los existentes siguen y funcionan.",
   "serverconfig.feature_curves": "Horarios: Curvas horarias",
   "serverconfig.help_feature_curves": "Un brillo o color que sigue la hora del día. Desactivado, no se pueden crear curvas nuevas; las existentes siguen y funcionan.",
+  "serverconfig.feature_nested_locations": "Ubicaciones: Sub-ubicaciones",
+  "serverconfig.help_feature_nested_locations": "Ubicaciones dentro de otras — la Cocina dentro de la Planta Baja, por ejemplo. Desactivado, no se puede añadir una ubicación dentro de otra ni moverla bajo otra; las sub-ubicaciones existentes siguen y funcionan.",
   "serverconfig.advanced": "Avanzado",
   "serverconfig.ui": "Interfaz de usuario",
   "serverconfig.ui_hint": "Cómo se comportan los botones y los deslizamientos, en todos los dispositivos con sesión iniciada de la casa.",
