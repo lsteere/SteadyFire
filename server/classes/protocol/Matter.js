@@ -128,7 +128,7 @@ export class Matter extends ProtocolAdapter {
         ON_OFF:            6,  // On/Off
         LEVEL_CONTROL:     8,  // Dimming (CurrentLevel 0–254)
         WIFI_DIAGNOSTICS: 54,  // Wi-FiNetworkDiagnostics (RSSI etc.) — Wi-Fi nodes only
-        GENERAL_DIAGNOSTICS: 51,  // NetworkInterfaces — carries the radio's hardware address
+        GENERAL_DIAGNOSTICS: 51,  // NetworkInterfaces (the radio's hardware address), RebootCount
         DOOR_LOCK:       257,  // DoorLock — the only cluster carrying user credentials
         OTA_REQUESTOR:    42,  // OtaSoftwareUpdateRequestor — firmware update progress
         SWITCH:           59,  // Switch — buttons: presses arrive as events
@@ -164,6 +164,7 @@ export class Matter extends ProtocolAdapter {
         },
         GENERAL_DIAGNOSTICS: {
             NETWORK_INTERFACES: 0,  // list of interface structs — see _getHardwareId
+            REBOOT_COUNT:       1,  // uint16 — moves on every restart; see _noteRebootCount
         },
         OTA_REQUESTOR: {
             UPDATE_STATE:          2,  // OtaUpdateStateEnum — see _FIRMWARE_STATE
@@ -534,6 +535,11 @@ export class Matter extends ProtocolAdapter {
                     if (attribute_id === Matter.ATTRIBUTE.OTA_REQUESTOR.UPDATE_STATE) {
                         this._countFirmwareAttempt(node_id, raw_value);
                     }
+                }
+
+                if (cluster_id   === Matter.CLUSTER.GENERAL_DIAGNOSTICS
+                 && attribute_id === Matter.ATTRIBUTE.GENERAL_DIAGNOSTICS.REBOOT_COUNT) {
+                    this._noteRebootCount(node_id, raw_value);
                 }
 
                 log(this.app, 'DEBUG', 'Matter.normalizeMessage',
@@ -2579,6 +2585,28 @@ export class Matter extends ProtocolAdapter {
         const Seen   = this._FIRMWARE_ATTEMPTS.get(key) ?? { phase: 'idle', attempt: 0 };
         const begins = phase === 'downloading' && Seen.phase !== 'downloading';
         this._FIRMWARE_ATTEMPTS.set(key, { phase, attempt: Seen.attempt + (begins ? 1 : 0) });
+    }
+
+    /**
+     * Tell the core a node just restarted, from its RebootCount moving.
+     *
+     * ★ A sensor's first report after power-on can be a placeholder, not a
+     * measurement. Measured on an IKEA ALPSTUGA (2026-10-22, PowerOnReboot):
+     * at one second of uptime it sent 0 °C / 0 % / 0 ppm, then real values two
+     * seconds later — and the 0 °C put the room in its "Pipe Freeze" band. The
+     * count rides on endpoint 0, AHEAD of the endpoint readings in the same
+     * report; the StartUp event arrives after them, too late to use.
+     *
+     * Compared with the indexed value, so the first count heard after OUR
+     * restart (nothing indexed yet) or a resubscribe (unchanged) is not a
+     * reboot. Any change counts: a factory reset starts the count from 0.
+     */
+    _noteRebootCount(node_id, raw_value) {
+        const cluster_cid = buildId(this.Fabric.fabric_cid, node_id, 0, Matter.CLUSTER.GENERAL_DIAGNOSTICS);
+        const previous    = this.app.DeviceService?.getCluster(cluster_cid)
+            ?.getAttribute(Matter.ATTRIBUTE.GENERAL_DIAGNOSTICS.REBOOT_COUNT);
+        if (previous == null || Number(previous) === Number(raw_value)) return;
+        this.dispatchEvent({ event: 'node_rebooted', node_cid: buildId(this.Fabric.fabric_cid, node_id) });
     }
 
     /**

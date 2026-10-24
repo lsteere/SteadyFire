@@ -79,6 +79,7 @@ export class ProtocolAdapter {
      *     resolved_value, display_name, attr_def
      *   }
      *   node_added/updated/removed: { event, node_id }
+     *   node_rebooted: { event, node_cid }
      *   unknown: { event, raw }
      *
      * @param {object} Normalized - Clean typed event from normalizeEvent()
@@ -112,6 +113,13 @@ export class ProtocolAdapter {
                         this.protocol,
                         Normalized.node_id
                     ));
+                break;
+
+            case 'node_rebooted':
+                // The device restarted, so its first measurements may be
+                // placeholders (Event.onNodeRebooted). Telling a restart apart
+                // is the adapter's job; an adapter that cannot never sends this.
+                this.app.Event?.onNodeRebooted(Normalized.node_cid);
                 break;
 
             case 'node_event':

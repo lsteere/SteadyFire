@@ -45,7 +45,7 @@
 // ============================================================================
 
 import { EVENTS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
-import { log, buildCid } from '../../../shared/Utils.js';
+import { log, buildCid, cidName } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 
 // How long an origin stamp waits for the echo it expects before expiring. A
@@ -68,6 +68,13 @@ const ORIGIN_STAMP_TTL_MS = 15000;
 // (measured at ~26ms) — and every extra second here is a second in which a real
 // physical touch would be miscredited to us.
 const COLLATERAL_ORIGIN_WINDOW_MS = 3000;
+
+// How long after a device restarts its first reading of each measurement is
+// still read as a placeholder and dropped (see onNodeRebooted). Long enough to
+// cover the report the device sends on rejoining; short enough that a sensor
+// silent for hours does not lose a real reading when it finally speaks.
+// config.reboot_settle_seconds overrides it.
+const REBOOT_SETTLE_SECONDS_DEFAULT = 60;
 
 export class Event {
     constructor(app) {
@@ -114,6 +121,11 @@ export class Event {
         // Value: { origin: string, command_event_id: string|null, loop_event_id: string|null,
         //          undeclared: boolean, at: number, timer: Timeout }
         this._commandMarks = new Map();
+        // Devices that just restarted, and which of their measurements have
+        // since been heard. See onNodeRebooted.
+        // Key:   node_cid
+        // Value: { at: number, heard: Set<target_cid> }
+        this._rebootedNodes = new Map();
     }
 
     // ========================================================================
@@ -422,6 +434,50 @@ export class Event {
     }
 
     // ========================================================================
+    // DEVICE RESTARTS
+    // ========================================================================
+
+    /**
+     * A device restarted. Its first reading of each measurement inside the
+     * settle window is dropped before it reaches state, Ranges, watches or
+     * telemetry.
+     *
+     * ★ Dropped by WHEN it arrives, never by its value: a sensor rebooting
+     * reported 0 °C at one second of uptime, but 0 °C is also a real reading
+     * outdoors or in a freezer. Measurements only (is_telemetry) — a door that
+     * opened while its sensor restarted really did open.
+     *
+     * @param {string} node_cid
+     */
+    onNodeRebooted(node_cid) {
+        // Set synchronously: the readings it guards arrive right behind it.
+        this._rebootedNodes.set(node_cid, { at: Date.now(), heard: new Set() });
+        cidName(this.app, node_cid)
+            .then(name => log(this.app, 'INFO', 'Event.onNodeRebooted',
+                `${name} restarted — holding back its first readings`))
+            .catch(() => {});
+    }
+
+    /**
+     * Is this the first reading of target_cid since its device restarted?
+     * Answering yes spends it: the next reading passes.
+     */
+    _isFirstReadingAfterReboot(node_cid, target_cid) {
+        const Reboot = this._rebootedNodes.get(node_cid);
+        if (!Reboot) return false;
+
+        const secs   = Number(this.app.config?.reboot_settle_seconds);
+        const settle = Number.isFinite(secs) && secs >= 0 ? secs : REBOOT_SETTLE_SECONDS_DEFAULT;
+        if (Date.now() - Reboot.at > settle * 1000) {
+            this._rebootedNodes.delete(node_cid);
+            return false;
+        }
+        if (Reboot.heard.has(target_cid)) return false;
+        Reboot.heard.add(target_cid);
+        return true;
+    }
+
+    // ========================================================================
     // DEVICE ATTRIBUTE CHANGES
     // ========================================================================
 
@@ -484,10 +540,19 @@ export class Event {
             return;
         }
 
-        const { protocol, cluster_id, attribute_id, cluster_cid, attribute_cid } = parseId(event_cid);
+        const { protocol, cluster_id, attribute_id, node_cid, cluster_cid, attribute_cid, raw_value } = parseId(event_cid);
 
         // Look up attribute definition first — needed for source and log_changes checks.
         const attrDef = this.app.Dictionaries.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
+
+        // A device's first measurement after it restarts may be a placeholder
+        // (see onNodeRebooted) — gone before anything reads it.
+        if (this.app.TelemetryLog.isTelemetry(attrDef)
+         && this._isFirstReadingAfterReboot(node_cid, `${cluster_cid}.${attribute_id}`)) {
+            log(this.app, 'INFO', 'Event.onEndpointAttributeChange',
+                `Dropped first reading after restart: ${cluster_cid}.${attribute_id} raw=${raw_value}`);
+            return;
+        }
 
         // Four-way source detection, most specific claim first:
         //   'system' — echo of a command we sent (a stamp claims this report)
