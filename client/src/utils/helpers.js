@@ -304,18 +304,11 @@ export function canRunInParallel(action, devices) {
     if (steersFlow(action)) return false;
 
     // ⚠ A TELL SOMEONE STEP THAT SOUNDS IS AIMED AT A NOISEMAKER TOO, and it
-    // does not say so through target_cid — the speaker rides in params, so the
-    // cid check below cannot see it (Routine._executeNotify explains why it must
-    // not). Same rule, asked of the channels: one output has one queue, so the
-    // flag would buy no concurrency and only an ambiguous order.
-    if (action.action_type === 'notify') {
-        // The draft carries `channels`; a stored row carries them inside params.
-        let channels = action.channels;
-        if (!channels && typeof action.params === 'string') {
-            try { channels = JSON.parse(action.params).channels; } catch { channels = null; }
-        }
-        return !usesSpeaker(channels ?? action.params?.channels);
-    }
+    // does not say so through target_cid — the speaker is annunciator_cid, so
+    // the cid check below cannot see it (Routine._executeNotify explains why it
+    // must not). Same rule, asked of the channels: one output has one queue, so
+    // the flag would buy no concurrency and only an ambiguous order.
+    if (action.action_type === 'notify') return !usesSpeaker(action.channels);
 
     const target_cid = action.target_cid;
     if (!target_cid) return true;

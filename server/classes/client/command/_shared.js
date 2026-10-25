@@ -19,6 +19,7 @@ import { markedAction, answerColumns } from '../../../../shared/RoutineParam.js'
 import { parseJsonObject, enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
 import { SLUG } from '../../../../shared/Brand.js';
 import { CID_REFERENCES } from '../../storage/CidReferences.js';
+import { loadSteps } from '../../routine/Steps.js';
 import { offeredToWatches } from '../../storage/Dictionaries.js';
 import { reachesNobody, notifyGap as _notifyGapRule } from '../../../../shared/ChannelAvailability.js';
 
@@ -56,6 +57,9 @@ export function requireParams(params, fields) {
     }
 }
 
+/** What a client from before a storage change is told when it saves. */
+export const OUT_OF_DATE = 'This app is out of date — reload it and save again.';
+
 /**
  * The answer columns for a link or a Run Routine step as a client sent it —
  * the one translation every writer of an answer goes through (3072).
@@ -68,10 +72,7 @@ export function requireParams(params, fields) {
  * @returns {{answer: string|null, answer_type: string|null}}
  */
 export function answerFields(item) {
-    if (item?.params != null) {
-        throw new CommandError(ERRORS.INVALID_REQUEST,
-            'This app is out of date — reload it and save again.');
-    }
+    if (item?.params != null) throw new CommandError(ERRORS.INVALID_REQUEST, OUT_OF_DATE);
     try {
         return answerColumns(item?.answer);
     } catch (error) {
@@ -1230,10 +1231,7 @@ export function _groupAttrValueOptions(rows) {
  *                                asks for nothing.
  */
 export async function _buildRoutineParam(app, routine_cid, seen = new Set()) {
-    const actions = await app.Database.all(
-        `SELECT * FROM routine_action WHERE routine_cid = ? ORDER BY execution_order`,
-        [routine_cid]
-    );
+    const actions = await loadSteps(app.Database, routine_cid);
 
     // The mark may sit on several action lines — they all take the same value,
     // so ONE of them defines the question. Which one is markedAction's to say,
@@ -1245,6 +1243,11 @@ export async function _buildRoutineParam(app, routine_cid, seen = new Set()) {
     const { action, slot, key } = marked;
     if (slot === 'command') return _describeCommandChoice(app, action);
     if (slot === 'target')  return await _describeModeChoice(app);
+    // input_type 'message', not 'text': the sentence a caller supplies is a
+    // TEMPLATE the executor renders, so it is answered with the token-picker
+    // field the routine editor writes it in. Described here rather than looked
+    // up — it is what the step IS, and no dictionary holds it.
+    if (slot === 'message') return { name: 'Message', input_type: 'message' };
     // A Run Routine step handing its "?" down asks the called routine's
     // question. `seen` ends a chain of routines that call each other.
     if (slot === 'answer') {
@@ -1265,30 +1268,12 @@ export async function _buildRoutineParam(app, routine_cid, seen = new Set()) {
 }
 
 /**
- * The "?" on a Tell Someone step.
- *
- * ★ THE TWO KINDS OF FIELD ARE TOLD APART BY CASE, which is Notify.js's own rule
- * rather than a second one invented here (see playArgsOf): the step's own fields
- * are snake_case and the Play arguments it carries arrive from the command
- * dictionary PascalCase. So a speaker that grows an argument becomes askable
- * with nothing in this file to update.
- *
- * The sentence is described here rather than looked up, because it is not an
- * argument of anything — it is what the step IS, and no dictionary holds it.
- * Everything else is a real Play argument, so it is described from the Play
- * command of the annunciator this step speaks through, which is exactly what the
- * routine editor renders for the same field.
+ * The "?" on a Play argument of a Tell Someone step, described from the Play
+ * command of the annunciator this step speaks through — exactly what the
+ * routine editor renders for the same field. (A "?" on the sentence is the
+ * `message` slot, described in _buildRoutineParam.)
  */
 async function _describeNotifyParam(app, action, key) {
-    // input_type 'message', not 'text': the sentence a caller supplies is a
-    // TEMPLATE the executor renders, so it is answered with the token-picker
-    // field the routine editor writes it in. ArgInput's whole reason for
-    // existing is that a routine's question offers the control the routine
-    // editor would have shown.
-    if (!/^[A-Z]/.test(key)) {
-        return { name: 'Message', input_type: 'message' };
-    }
-
     const cluster_cid = annunciatorClusterCid(app, action.annunciator_cid);
     if (!cluster_cid) return null;
 
@@ -1337,7 +1322,8 @@ export function annunciatorClusterCid(app, annunciator_cid) {
  * switched-off records, and a routine whose only speaking step is parked is not
  * broken by a missing speaker.
  *
- * `actions` rows need `action_type`, `params`, `annunciator_cid` and `enabled`.
+ * `actions` rows need `action_type`, `channels` (loadSteps / attachNotifyRows),
+ * `annunciator_cid` and `enabled`.
  */
 export function notifyGap(app, actions) {
     const Base_ = app.Notification?.channelFacts?.() ?? {};
@@ -1346,16 +1332,15 @@ export function notifyGap(app, actions) {
         if (action.action_type !== 'notify') continue;
         if (!isEnabled(action.enabled)) continue;
 
-        const Params_ = parseJsonObject(action.params);
         const Facts_  = {
             ...Base_,
             // Resolved the same way the executor resolves it, so the card cannot
             // call a step broken that would in fact have sounded.
             speaker_configured: !!annunciatorClusterCid(app, action.annunciator_cid),
         };
-        if (!reachesNobody(Params_.channels, Facts_)) continue;
+        if (!reachesNobody(action.channels, Facts_)) continue;
 
-        const gap = _notifyGapRule(Params_.channels, Facts_);
+        const gap = _notifyGapRule(action.channels, Facts_);
         if (gap) return gap;
     }
     return null;

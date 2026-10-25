@@ -44,13 +44,18 @@
 // An answer of "?" (answer_type 'mark') is this routine's question handed on:
 // the caller's value reaches the called routine unchanged.
 //
+// ── And a fifth: a Tell Someone step's sentence ───────────────────────────────
+// The sentence is a column since 3073 (routine_action.message), so its mark
+// is too: message "?" asks the caller what to say.
+//
 // ⚠ THE MARK IS READ PER ACTION TYPE, NEVER PER COLUMN, and that is the rule
-// that keeps all four homes honest. `command` holds an ATTRIBUTE's name on a
+// that keeps all five homes honest. `command` holds an ATTRIBUTE's name on a
 // write_attribute row, and `target_cid` holds a device on almost every other
 // row — so an attribute named "?" must not read as a question, and neither must
 // a mark in target_cid be taken as "ask which DEVICE", which is a different
-// feature nobody has asked for. marksCommand, marksTarget and marksAnswer each
-// gate on the action type that gives their column this meaning.
+// feature nobody has asked for. marksCommand, marksTarget, marksAnswer and
+// marksMessage each gate on the action type that gives their column this
+// meaning.
 //
 // ── Why the mark is a bare "?" and not a tagged object ──────────────────────
 // It is in-band: the mark sits in the slot, and has the type, of the data it
@@ -147,9 +152,9 @@ export function answerOf(row) {
 /**
  * Does this routine ask for a value?
  *
- * Any of the four slots counts — a marked argument, a marked command, a marked
- * mode, a Run Routine step passing its own "?" down — because they are the same
- * question and a routine may only ask one.
+ * Any of the five slots counts — a marked argument, a marked command, a marked
+ * mode, a Run Routine step passing its own "?" down, a marked sentence — because
+ * they are the same question and a routine may only ask one.
  *
  * ⚠ THE ROWS MUST BE SELECTED WITH EVERY SLOT'S COLUMN. A query that reads only
  * `params` answers "no question here" for every routine whose question is which
@@ -157,7 +162,8 @@ export function answerOf(row) {
  * unanswered — every marked action skipped, the run reported as a success.
  *
  * @param {Array<{action_type?: string, command?: string, target_cid?: string,
- *                answer_type?: string, params?: string|object}>} actions
+ *                answer_type?: string, message?: string,
+ *                params?: string|object}>} actions
  *                routine_action rows
  * @returns {boolean}
  */
@@ -182,10 +188,11 @@ export function hasParam(actions) {
  *
  * The order is the one the descriptor already used, and it is the whole
  * definition of which mark wins when an author leaves more than one: the first
- * action in execution order, and within it command → target → answer → params.
+ * action in execution order, and within it command → target → answer →
+ * message → params.
  *
  * @param {Array<object>} actions - routine_action rows, in execution order
- * @returns {{action: object, slot: 'command'|'target'|'answer'|'params', key?: string}|null}
+ * @returns {{action: object, slot: 'command'|'target'|'answer'|'message'|'params', key?: string}|null}
  *          null when this routine asks for nothing.
  */
 export function markedAction(actions) {
@@ -205,12 +212,13 @@ export function markedAction(actions) {
  * may sit on several lines and every one of them is bound.
  *
  * @param {object} action - a routine_action row
- * @returns {{slot: 'command'|'target'|'answer'|'params', key?: string}|null}
+ * @returns {{slot: 'command'|'target'|'answer'|'message'|'params', key?: string}|null}
  */
 export function markedSlot(action) {
     if (marksCommand(action)) return { slot: 'command' };
     if (marksTarget(action))  return { slot: 'target'  };
     if (marksAnswer(action))  return { slot: 'answer'  };
+    if (marksMessage(action)) return { slot: 'message' };
     const keys = _marksIn(_parse(action?.params));
     return keys.length > 0 ? { slot: 'params', key: keys[0] } : null;
 }
@@ -288,6 +296,16 @@ export function marksAnswer(action) {
 }
 
 /**
+ * Does this Tell Someone step leave its SENTENCE to the caller?
+ *
+ * @param {{action_type?: string, message?: string}} action - a routine_action row
+ * @returns {boolean}
+ */
+export function marksMessage(action) {
+    return action?.action_type === 'notify' && isMark(action.message);
+}
+
+/**
  * Which params keys on one action row carry the mark ([] when none do).
  *
  * Used by the descriptor builder to find the argument being asked for, and by
@@ -328,7 +346,7 @@ export function bindParams(params, value) {
 /**
  * Fill in whatever mark ONE action row carries, as a patch to apply to it.
  *
- * ★★ THE FOUR SLOTS BIND IN ONE PLACE. The engine used to test each of them
+ * ★★ THE FIVE SLOTS BIND IN ONE PLACE. The engine used to test each of them
  * itself, in a chain that restated the precedence markedSlot already owns — the
  * fifth copy of the same rule, and the one that decides what actually reaches a
  * device. The fourth home (a Run Routine step's answer, 3072) was added here
@@ -358,6 +376,9 @@ export function bindMark(action, value) {
     }
     if (marked.slot === 'answer') {
         return value === undefined ? { unbound: true } : { patch: answerColumns(value) };
+    }
+    if (marked.slot === 'message') {
+        return value === undefined ? { unbound: true } : { patch: { message: String(value ?? '') } };
     }
 
     const bound = marked.slot === 'command' ? bindCommand(action, value) : bindTarget(action, value);

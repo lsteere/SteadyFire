@@ -223,6 +223,12 @@ function stepFields(a) {
         annunciator_cid:      a.annunciator_cid      ?? null,
         // A Run Routine step's answer to the routine it calls (3072).
         answer:               a.answer,
+        // A Tell Someone step's settings (3073); absent on every other step.
+        ...(a.action_type === 'notify' ? {
+            channels:        a.channels ?? [],
+            message:         a.message  ?? null,
+            audience:        a.audience ?? [],
+        } : {}),
         on_error:             a.on_error             ?? 'continue',
         enabled:              enabledFlag(a.enabled),
         is_parallel:          a.is_parallel ? 1 : 0,
@@ -344,19 +350,18 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             // step's own now, but a summary that prints the whole sentence stops
             // being a summary — the row already sits above the form that shows
             // it, and the routine's list would become a wall of prose.
-            const p = tryParse(action.params);
-            const list = p.channels ?? [];
+            const list = action.channels ?? [];
             const channel = list.map(c => t(`routineedit.channel_${c}`, {}) || c).join(' + ') || '?';
             // An app-only step stores no audience because it has none — say
             // "everyone" rather than printing a default nothing chose.
             const audience = !list.includes('email')
                 ? t('routineedit.audience_everyone')
-                : (p.audience?.length
+                : (action.audience?.length
                     // ⚠ RESOLVED THROUGH THE PICKER'S OWN OPTIONS, never by
                     // slicing the token. 'user:User.019de…' would otherwise put
                     // a cid in front of a person, which is the one thing a name
                     // may never contain.
-                    ? p.audience.map(a =>
+                    ? action.audience.map(a =>
                         audienceOptions.find(o => o.value === a)?.label
                         ?? (a.startsWith(AUDIENCE_ROLE_PREFIX) ? a.slice(AUDIENCE_ROLE_PREFIX.length) : '?')
                       ).join(', ')
@@ -980,20 +985,17 @@ export default function RoutineEditPage({
         setActionsList([]); setArgSchema(null); setArgValues({});
 
         if (a.action_type === 'notify') {
+            // params holds the Play arguments alone; the channels, sentence and
+            // audience are the step's own columns and rows since 3073.
             const p = tryParse(a.params);
-            // `channel` is the pre-merge spelling; no stored row uses it, but a
-            // row written by a stale tab would otherwise open with no channel.
-            draft.channels        = p.channels ?? [];
-            draft.message         = p.message ?? '';
+            draft.channels        = a.channels ?? [];
+            draft.message         = a.message ?? '';
             draft.annunciator_cid = a.annunciator_cid ?? '';
             // The Play arguments ride at the top level so each is a leaf a "?"
             // can be written on — see playArgsOf. Spread onto the draft the same
             // way, so AskableArg reads and writes them exactly as a Play row's.
             Object.assign(draft, playArgsOf(p));
-            // A row from before the audience became one list still carries the
-            // three separate fields. Read forward from them rather than making
-            // the user re-pick an audience that is already stored.
-            draft.audience = p.audience ?? [];
+            draft.audience = a.audience ?? [];
             // Reopening a step that speaks must show what it says it will play.
             // The schema is the annunciator's, so it can only be fetched once the
             // stored cid is known — which is here, not at mount.
@@ -1576,9 +1578,11 @@ export default function RoutineEditPage({
                 // side. The visibility rules answer it, so what is stored is by
                 // construction what was on screen.
                 const channels = draft.channels || [];
-                const p = { channels };
-                if (needsMessage(channels))  p.message  = draft.message || '';
-                if (needsAudience(channels)) p.audience = normalizeAudience(draft.audience);
+                action.channels = channels;
+                action.message  = needsMessage(channels)  ? (draft.message || '') : null;
+                action.audience = needsAudience(channels) ? normalizeAudience(draft.audience) : [];
+                // params holds the Play arguments alone — PascalCase leaves.
+                const p = {};
                 if (usesSpeaker(channels)) {
                     action.annunciator_cid = draft.annunciator_cid || null;
                     // ⚠ A MARK IS A VALUE AND MUST SURVIVE THE FILTER. '?' is
@@ -1592,7 +1596,7 @@ export default function RoutineEditPage({
                                             && argApplies(playArgSchema?.args?.find(x => x.name === name),
                                                           draft))));
                 }
-                action.params = JSON.stringify(p);
+                action.params = Object.keys(p).length > 0 ? JSON.stringify(p) : null;
                 break;
             }
             case BLOCK.IF:

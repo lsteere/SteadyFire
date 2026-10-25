@@ -42,6 +42,7 @@ import { cidExists }                    from '../storage/CidReferences.js';
 import { PARAM_MARK, marksTarget, answerOf, routineDisplayName } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS }              from '../../../shared/Notify.js';
 import { withOffset }                   from '../../../shared/TimeSpec.js';
+import { loadSteps }                    from '../routine/Steps.js';
 
 // What a name says when the thing it describes has been deleted. The record is
 // flagged dangling too (CID_REFERENCES), so this is the wording that flag reads
@@ -566,10 +567,7 @@ export class AutoName {
     }
 
     async _deriveRoutine(routine_cid) {
-        const actions = await this.App.Database.all(
-            `SELECT * FROM routine_action WHERE routine_cid = ? ORDER BY execution_order`,
-            [routine_cid]
-        );
+        const actions = await loadSteps(this.App.Database, routine_cid);
         if (actions.length === 0) return { name: null, description: null };
 
         // The name leads with the DEVICE ("Lamp - Kitchen — On") because a list
@@ -663,9 +661,8 @@ export class AutoName {
             // "notify" — the code word, leaked through `default` onto a screen.
             case 'notify': {
                 if (forName) return 'Tell Someone';
-                const ticked = parseJsonObject(action.params).channels;
                 const how = NOTIFY_CHANNELS
-                    .filter(c => Array.isArray(ticked) && ticked.includes(c))
+                    .filter(c => (action.channels ?? []).includes(c))
                     .map(c => _CHANNEL_WORDS[c])
                     .join(' + ');
                 // No readable channel (an unsaveable row, or one written around

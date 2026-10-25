@@ -44,6 +44,7 @@ import { ORIGIN, COMMAND_STATUS, EVENT_TYPE, LOG_EVENT, STUCK_MINUTES_DEFAULT, f
 import { bindMark, answerOf, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
 import { unavailableChannels } from '../../../shared/ChannelAvailability.js';
+import { loadSteps } from './Steps.js';
 import { newRunReport, addProblem, failureFields, throwIfStepFailed, isExpectedOfflineSkip,
          settleGroupResults } from './RunReport.js';
 
@@ -79,32 +80,6 @@ const _UNKNOWN_WORDS = Object.freeze({
     no_subsystem:   'is not a subsystem this server has',
     no_switch:      'was not started by a mode change',
 });
-
-/**
- * Hang each If row's tests on it, as `conditions`, in their saved order.
- *
- * ★ ONE READER for the engine and the routine projection, so the editor and
- * the run see the same tests. Keyed by execution_order, which is safe only
- * because a routine's steps are always replaced wholesale (migration 3007).
- *
- * @param {object}   db       - Database or a transaction handle
- * @param {string}   routine_cid
- * @param {object[]} actions  - routine_action rows, mutated in place
- */
-export async function attachConditions(db, routine_cid, actions) {
-    const Ifs_ = (actions || []).filter(a => a.action_type === BLOCK.IF);
-    if (Ifs_.length === 0) return actions;
-
-    const rows = await db.all(
-        `SELECT * FROM routine_condition WHERE routine_cid = ?
-          ORDER BY execution_order, seq`,
-        [routine_cid]
-    );
-    for (const If_ of Ifs_) {
-        If_.conditions = rows.filter(row => row.execution_order === If_.execution_order);
-    }
-    return actions;
-}
 
 // Shortest a single pass of a Repeat may occupy. A spin floor, not a pacing
 // choice: a body whose steps all fail fast (every target deleted) returns in
@@ -285,13 +260,7 @@ export class Routine {
                 ..._IF_TOKENS,
             };
 
-            const actions = await this.app.Database.all(
-                `SELECT * FROM routine_action
-                 WHERE routine_cid = ?
-                 ORDER BY execution_order`,
-                [routine_cid]
-            );
-            await attachConditions(this.app.Database, routine_cid, actions);
+            const actions = await loadSteps(this.app.Database, routine_cid);
 
             // ★★ A MALFORMED LIST DOES NOT RUN AT ALL. An If with no End, or an
             // Else outside any If, leaves the engine guessing where a block
@@ -1450,10 +1419,7 @@ export class Routine {
         // The client half of this is canRunInParallel, and it now has a third
         // exclusion to mirror: a Tell Someone step whose channels include a
         // speaker is aimed at a noisemaker without saying so through target_cid.
-        if (action.action_type === 'notify') {
-            try { return !usesSpeaker(JSON.parse(action.params || '{}').channels); }
-            catch { return true; }
-        }
+        if (action.action_type === 'notify') return !usesSpeaker(action.channels);
 
         // ⚠ THE SENTINEL IS RESOLVED FIRST, AND IT WAS NOT. '@speaker' is a
         // literal string here, so isAnnunciatorService never matched it and a
@@ -2176,8 +2142,9 @@ export class Routine {
      * @param {object} context
      */
     async _executeNotify(action, context) {
-        const params = this._parseParams(action, 'notify');
-        const channels = params.channels ?? [];
+        // The Play arguments are all params still holds (phase 3 moves them).
+        const params   = this._parseParams(action, 'notify');
+        const channels = action.channels ?? [];
 
         // One predicate, asked here and by the editor's Save button, so a row
         // written by a stale tab is refused by the same rule that would have
@@ -2193,11 +2160,11 @@ export class Routine {
         // {message} still reads what fireSystem passed in (System Fault's fault
         // text). The local copy below is what every channel then sees.
         const message = await this.app.Notification._renderText(
-            params.message ?? '', context);
+            action.message ?? '', context);
 
         const problem = notifyProblem({
             channels,
-            audience:        params.audience,
+            audience:        action.audience,
             annunciator_cid: action.annunciator_cid,
             message,
         });
@@ -2223,7 +2190,7 @@ export class Routine {
             .map(channel => this.app.Notification.notify({
                 source_cid: context.routine_cid,
                 name:       context.routine_name ?? '',
-                action:     { ...params, channel },
+                action:     { audience: action.audience, channel },
                 context:    Said_,
             }));
 

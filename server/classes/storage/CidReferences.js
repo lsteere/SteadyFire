@@ -182,6 +182,8 @@ const SWEEP_AFTER = new Set([
     COMMANDS.CURVE_DELETE,
     COMMANDS.MODE_DELETE,
     COMMANDS.SCHEDULE_ALLOW_DELETE,
+    // A Tell Someone step's audience can name the person (migration 3073).
+    COMMANDS.USER_DELETE,
     // The user's dates are saved as one list, so a Save can remove some.
     COMMANDS.CALENDAR_SET_CUSTOM,
 ]);
@@ -203,6 +205,8 @@ const AUTHORITIES = Object.freeze({
     mode:     { table: 'mode',           column: 'mode_cid'          },
     special_date: { table: 'special_date', column: 'special_date_cid' },
     schedule_allow: { table: 'schedule_allow', column: 'schedule_allow_cid' },
+    // The account's key is named user_id but holds a cid ('User.…').
+    user:     { table: 'user_account',   column: 'user_id'           },
 });
 
 // Entity cid prefix → authority. Prefixes absent here name records nothing
@@ -218,6 +222,7 @@ const _AUTHORITY_BY_PREFIX = Object.freeze({
     [ENTITY.MODE]:           'mode',
     [ENTITY.SPECIAL_DATE]:   'special_date',
     [ENTITY.SCHEDULE_ALLOW]: 'schedule_allow',
+    [ENTITY.USER]:           'user',
 });
 
 /**
@@ -615,6 +620,16 @@ export const CID_REFERENCES = Object.freeze([
       flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'Run Routine step answering with a mode that was removed' },
 
+    // A person a Tell Someone step emails (migration 3073 — a "user:User.…"
+    // token inside params before). `delete`: an account removed is one fewer
+    // recipient, not a broken step; the step still reaches everyone else it
+    // names. A step left addressed to nobody is refused by notifyProblem.
+    { table: 'routine_action_audience', column: 'user_cid',
+      keys: ['routine_cid', 'execution_order', 'seq'],
+      policy: 'delete', accepts: ['user'],
+      used_by: { shown_by: "the routine editor — the Tell Someone step's audience" },
+      note: 'Tell Someone audience naming an account that was removed' },
+
     { table: 'routine_action', column: 'target_routine_cid',
       keys: ['routine_cid', 'execution_order'],
       policy: 'flag', accepts: ['routine'],
@@ -743,6 +758,10 @@ export const CID_REFERENCES = Object.freeze([
     { table: 'routine_action', column: 'routine_cid',
       policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
     { table: 'routine_condition', column: 'routine_cid',
+      policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
+    { table: 'routine_action_channel', column: 'routine_cid',
+      policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
+    { table: 'routine_action_audience', column: 'routine_cid',
       policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
     { table: 'watch',          column: 'dangling_cid',
       policy: 'keep', used_by: false, note: 'records WHAT broke — deliberately outlives its target' },

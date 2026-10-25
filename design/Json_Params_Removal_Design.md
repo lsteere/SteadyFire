@@ -97,6 +97,26 @@ step settings.
   column, so deleting a person can clean their rows (needs a `user` authority
   in the registry; see D4).
 
+**As built (3073):**
+
+- **One reader, one writer, one delete.** `server/classes/routine/Steps.js`:
+  `loadSteps` (the engine, the routine projection, AutoName, the question
+  descriptor; the inventory calls `attachNotifyRows` over every step at once),
+  `insertNotifyRows` (called by `_insertAction`), `deleteSteps` (the one list
+  of a step's child tables). `attachConditions` moved there too.
+- **On a loaded step** `channels` is a list in `NOTIFY_CHANNELS` order (not the
+  order ticked — nothing reads that order, and the editor already shows it
+  this way) and `audience` the editor's tokens in the order picked.
+- **The sentence's "?" is a slot, `message`**, beside command / target /
+  answer. `_describeNotifyParam` no longer tells the sentence from a Play
+  argument by key case; params holds only Play arguments, so it need not.
+- **A user is an authority** (`user_account.user_id`, prefix `User`), the
+  audience entry's policy is `delete`, and `user.delete` now sweeps. A step
+  whose only recipient is deleted is left with no audience and is refused at
+  run time by `notifyProblem` (before, the email silently went to nobody).
+- **A stale client** is refused when a notify step's params carries any
+  lowercase key — since 3073 params holds PascalCase Play arguments alone.
+
 ### 3.3 Arguments become rows
 
 **`routine_action_arg`** (`routine_cid`, `execution_order`, `name`, `value`,

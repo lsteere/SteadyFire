@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, answerFields, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, notifyGap, actingPerson, kitMemberName } from './_shared.js';
+import { CommandError, OUT_OF_DATE, requireParams, answerFields, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, notifyGap, actingPerson, kitMemberName } from './_shared.js';
 import { hasParam, markedAction, answerOf } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY, isGroupCid as isGroupCidOf, baseCid, splitAttrSuffix } from '../../../../shared/cid.js';
-import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
+import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled, parseJsonObject } from '../../../../shared/Utils.js';
+import { normalizeAudience } from '../../../../shared/Notify.js';
 import { cidExists } from '../../storage/CidReferences.js';
-import { attachConditions } from '../../routine/Routine.js';
+import { loadSteps, deleteSteps, insertNotifyRows } from '../../routine/Steps.js';
 import { newRunReport, replyLost } from '../../routine/RunReport.js';
 import { BLOCK, isBlockMarker, opensBlock, steersFlow, invalidBlocksReason, repeatLimits, repeatsOverLimit } from '../../../../shared/RoutineBlocks.js';
 import { AutoName } from '../../managers/AutoName.js';
@@ -227,14 +228,16 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
     // 3072, which is how a client sending the old shape is caught.
     const runs   = a.action_type === 'run_routine';
     const answer = runs ? answerFields(a) : { answer: null, answer_type: null };
+    const notify = a.action_type === 'notify';
+    if (notify) _refuseOldNotifyParams(a);
     await tx.run(
         `INSERT INTO routine_action
              (routine_cid, execution_order, action_type, target_cid,
               command, params, delay_ms,
               target_routine_cid, on_error, enabled,
               is_parallel, is_dangling, dangling_cid, condition_match,
-              annunciator_cid, answer, answer_type)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              annunciator_cid, answer, answer_type, message)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [routine_cid, order, a.action_type,
          a.target_cid ?? null, a.command ?? null, runs ? null : (a.params ?? null),
          a.delay_ms ?? null,
@@ -249,10 +252,25 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
          a.action_type === BLOCK.IF ? (a.condition_match === 'any' ? 'any' : 'all') : null,
          // A Tell Someone step's speaker — a column since 3071, so the
          // registry can see it.
-         a.action_type === 'notify' ? (a.annunciator_cid ?? null) : null,
-         answer.answer, answer.answer_type]
+         notify ? (a.annunciator_cid ?? null) : null,
+         answer.answer, answer.answer_type,
+         // A Tell Someone step's sentence, a column since 3073.
+         notify ? (a.message ?? null) : null]
     );
     if (a.action_type === BLOCK.IF) await _insertConditions(tx, routine_cid, order, a.conditions);
+    if (notify) await insertNotifyRows(tx, routine_cid, order, a.channels, normalizeAudience(a.audience));
+}
+
+/**
+ * ★ A client from before 3073 sends a Tell Someone step's channels, sentence
+ * and audience inside params. Storing the step without them would save one that
+ * tells nobody, so it is refused, and a reload fixes it. Since 3073 params
+ * holds the Play arguments alone — PascalCase, Notify.js's own rule.
+ */
+function _refuseOldNotifyParams(a) {
+    if (Object.keys(parseJsonObject(a.params)).some(key => !/^[A-Z]/.test(key))) {
+        throw new CommandError(ERRORS.INVALID_REQUEST, OUT_OF_DATE);
+    }
 }
 
 /**
@@ -313,7 +331,7 @@ async function _storedParamFields(app, routine_cid) {
  * The action rows a routine's QUESTION can be read from — every column a mark
  * can occupy, and nothing else.
  *
- * ⚠ THIS EXISTS SO THE COLUMN LIST CANNOT BE GOT WRONG. The mark has four
+ * ⚠ THIS EXISTS SO THE COLUMN LIST CANNOT BE GOT WRONG. The mark has five
  * homes, and a query that omits one answers "no question here" for every
  * routine asking through it — silently, because the routine then runs with
  * every marked action skipped and reports success. That is not hypothetical:
@@ -323,7 +341,7 @@ async function _storedParamFields(app, routine_cid) {
  */
 function _askingRows(app, routine_cid) {
     return app.Database.all(
-        `SELECT action_type, command, target_cid, target_routine_cid, answer_type, params
+        `SELECT action_type, command, target_cid, target_routine_cid, answer_type, message, params
            FROM routine_action WHERE routine_cid = ? ORDER BY execution_order`,
         [routine_cid]
     );
@@ -527,13 +545,7 @@ export function routineHandlers(app) {
         const needLocation = ctx?.needLocation ?? (await app.Sun?.routinesNeedingLocation()) ?? new Set();
         routine.needs_home_location = needLocation.has(routine.routine_cid) ? 1 : 0;
 
-        routine.actions = await app.Database.all(
-            `SELECT * FROM routine_action
-             WHERE routine_cid = ?
-             ORDER BY execution_order`,
-            [routine.routine_cid]
-        );
-        await attachConditions(app.Database, routine.routine_cid, routine.actions);
+        routine.actions = await loadSteps(app.Database, routine.routine_cid);
         _stampConditionNames(app, routine.actions);
         await _stampActionTypes(app, routine.actions);
         // An If's device tests count: a routine that cannot see the door it
@@ -1118,14 +1130,7 @@ export function routineHandlers(app) {
                 await _replaceAllowMods(tx, params.routine_cid, params.schedule_allow_cids);
 
                 if (params.actions !== undefined) {
-                    await tx.run(
-                        `DELETE FROM routine_action WHERE routine_cid = ?`,
-                        [params.routine_cid]
-                    );
-                    await tx.run(
-                        `DELETE FROM routine_condition WHERE routine_cid = ?`,
-                        [params.routine_cid]
-                    );
+                    await deleteSteps(tx, params.routine_cid);
                     for (let i = 0; i < params.actions.length; i++) {
                         const a = params.actions[i];
                         // Re-derived, not carried over: this DELETE + INSERT is
@@ -1179,8 +1184,7 @@ export function routineHandlers(app) {
             }
 
             await app.Routine.flagActionsDanglingByRoutine(app.Database, params.routine_cid);
-            await app.Database.run(`DELETE FROM routine_action  WHERE routine_cid = ?`, [params.routine_cid]);
-            await app.Database.run(`DELETE FROM routine_condition WHERE routine_cid = ?`, [params.routine_cid]);
+            await deleteSteps(app.Database, params.routine_cid);
             await app.Database.run(`DELETE FROM routine_mod     WHERE routine_cid = ?`, [params.routine_cid]);
             await app.Database.run(`DELETE FROM action          WHERE action_cid = ?`, [params.routine_cid]);
             await app.Database.run(`DELETE FROM routine         WHERE routine_cid = ?`, [params.routine_cid]);

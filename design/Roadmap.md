@@ -340,7 +340,7 @@ default. `Time_In_State_Design.md` §9.
 
 ---
 
-## Step 11 — Remove JSON params — 🔨 PHASE 1 BUILT 2026-10-25 (3072)
+## Step 11 — Remove JSON params — 🔨 PHASES 1–2 BUILT 2026-10-25 (3072, 3073)
 
 Spec: `design/Json_Params_Removal_Design.md`. A routine step's settings
 (`routine_action.params`) and a link's answer to a routine's "?"
@@ -355,7 +355,8 @@ reference, a mode answer; (2) notify; (3) arguments and the "?" machinery;
 (4) drop `params`. Decisions D1–D7 answered 2026-10-25 (spec §7, all as
 recommended). Phase 1 built: `action.answer` / `routine_action.answer` +
 `answer_type`, migration 3072 — the mode answer is now a registered reference.
-Next: phase 2 (notify).
+Phase 2 built: a Tell Someone step's sentence is a column and its channels
+and audience are rows (3073). Next: phase 3 (arguments + the "?" machinery).
 
 ---
 

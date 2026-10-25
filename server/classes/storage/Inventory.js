@@ -64,6 +64,7 @@ import { recordSituations } from '../../../shared/Broken.js';
 import { repeatLimits, repeatsOverLimit } from '../../../shared/RoutineBlocks.js';
 import { unavailableCids, buildUnavailableContext, WATCH_ROUTINE_COUNTS_SQL, notifyGap } from '../client/command/_shared.js';
 import { listDisabled, classifyWatches, FUNCTION } from './Disableable.js';
+import { attachNotifyRows } from '../routine/Steps.js';
 
 // ============================================================================
 // OFFLINE
@@ -273,14 +274,15 @@ async function _broken(App) {
     // One query for every action row the rule needs to see, grouped in JS. The
     // rule reads `actions[].is_dangling` for deleted targets and needs the
     // target cids to decide which are merely offline.
-    // `action_type`, `params` and `annunciator_cid` ride along for notifyGap — a Tell Someone step
-    // has to be read to know which channels it uses, and reading them in the
-    // same sweep keeps this at one query rather than one per routine.
+    // `action_type`, `annunciator_cid` and the channels ride along for notifyGap — a Tell Someone
+    // step has to be read to know which channels it uses, and reading them in
+    // the same sweep keeps this at one query per table rather than one per routine.
     const actionRows = await App.Database.all(
-        `SELECT routine_cid, enabled, is_dangling, dangling_cid, target_cid,
-                action_type, params, annunciator_cid
+        `SELECT routine_cid, execution_order, enabled, is_dangling, dangling_cid, target_cid,
+                action_type, annunciator_cid
            FROM routine_action`
     );
+    await attachNotifyRows(App.Database, actionRows);
     const actionsByRoutine = new Map();
     for (const row of actionRows) {
         if (!actionsByRoutine.has(row.routine_cid)) actionsByRoutine.set(row.routine_cid, []);
