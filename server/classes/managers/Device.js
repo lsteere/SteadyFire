@@ -568,7 +568,7 @@ export class Device {
      */
     hardwareIdentity(cid) {
         if (!cid) return null;
-        return this.App[parseId(cid).protocol]?.hardwareIdentity?.(cid) ?? null;
+        return this.App.adapterFor(parseId(cid).protocol)?.hardwareIdentity?.(cid) ?? null;
     }
 
     /**
@@ -1119,7 +1119,7 @@ export class Device {
             // gave the same hardware elsewhere (the Pi's audio device card), and
             // the display shows it in parentheses so two identical services are
             // told apart by something meaningful instead of an ordinal.
-            provided_name:          this.App[ep.protocol]?.getServiceName?.(ep.endpoint_cid) ?? null,
+            provided_name:          this.App.adapterFor(ep.protocol)?.getServiceName?.(ep.endpoint_cid) ?? null,
             // Is THIS service reachable, independently of its device?
             //
             // ★ A THIRD, SEPARATE FLAG, and the same argument as `enabled` above:
@@ -1218,7 +1218,7 @@ export class Device {
      * @returns {boolean}
      */
     canRemove(protocol) {
-        const Adapter = protocol ? this.App[protocol] : null;
+        const Adapter = protocol ? this.App.adapterFor(protocol) : null;
         return Adapter ? Adapter.can_remove_node : true;
     }
 

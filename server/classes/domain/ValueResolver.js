@@ -168,7 +168,7 @@ export class ValueResolver {
             // Protocol-specific encodings are the adapter's to invert, exactly as
             // they are its to resolve. An adapter that has not needed to write one
             // yet says so by having no method, and the value passes through.
-            const Adapter = this.app[Attribute_.protocol ?? protocol];
+            const Adapter = this.app.adapterFor(Attribute_.protocol ?? protocol);
             return Adapter?.toWireConversion
                 ? Adapter.toWireConversion(Attribute_, value)
                 : value;
@@ -392,13 +392,13 @@ export class ValueResolver {
             case 'level':
                 // Protocol-specific encodings — delegate to the protocol adapter
                 // so ValueResolver stays free of protocol wire-format knowledge.
-                return this.app[Attribute_.protocol]
+                return this.app.adapterFor(Attribute_.protocol)
                     .resolveConversion(Attribute_, raw_value);
 
             case 'custom':
                 // Concrete custom encodings are registered in the adapter's
                 // resolveConversion() method as new device types require them.
-                return this.app[Attribute_.protocol]
+                return this.app.adapterFor(Attribute_.protocol)
                     .resolveConversion(Attribute_, raw_value);
 
             default:
@@ -439,7 +439,7 @@ export class ValueResolver {
      */
     unitOf(Attribute_, cluster_cid = null) {
         const reported = cluster_cid
-            ? this.app[Attribute_.protocol]?.reportedUnit?.(cluster_cid, Attribute_.attribute_id)
+            ? this.app.adapterFor(Attribute_.protocol)?.reportedUnit?.(cluster_cid, Attribute_.attribute_id)
             : null;
         return reported ?? Attribute_.unit ?? null;
     }

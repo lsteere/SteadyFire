@@ -515,7 +515,7 @@ class AutoServer {
 
             // Initialize the YoLink protocol adapter (cloud REST + MQTT) when
             // configured. Same adapter contract as Matter — SyncService.syncAdapter
-            // and this.app[protocol] routing handle it generically. Opt-in via
+            // and adapterFor(protocol) routing handle it generically. Opt-in via
             // config.yolink.enabled so deployments without YoLink are unaffected.
             //
             // ★ The secret is checked HERE, at the point of use, and a missing
@@ -766,7 +766,7 @@ class AutoServer {
      * Every protocol adapter this server actually has, in one place.
      *
      * ★ DERIVED, NEVER A LIST AT THE CALL SITE. This is the same ruling
-     * Firmware._sweep() already makes when it reaches for this.App[Node.protocol]
+     * Firmware._sweep() already makes when it reaches for adapterFor(Node.protocol)
      * instead of naming protocols: a caller that hardcodes
      * `[this.App.Matter, this.App.YoLink]` keeps working after a third adapter
      * lands, it just silently stops covering it — no error, no failed test, the
@@ -786,6 +786,21 @@ class AutoServer {
      */
     get Adapters() {
         return [this.Matter, this.YoLink, this.Local].filter(Boolean);
+    }
+
+    /**
+     * The adapter that speaks `protocol`, or null when this server has none.
+     *
+     * ★★ EVERY LOOKUP BY PROTOCOL NAME COMES HERE, never `this[protocol]`. The
+     * name is usually parsed out of a cid, and a cid can arrive from a client,
+     * so `App[name]` hands back whatever App property it names — `Database`,
+     * `Session` — to a caller that goes on to invoke a method on it.
+     *
+     * @param {string} protocol
+     * @returns {ProtocolAdapter|null}
+     */
+    adapterFor(protocol) {
+        return this.Adapters.find(Adapter => Adapter.protocol === protocol) ?? null;
     }
 
     // ========================================================================

@@ -426,7 +426,7 @@ export class RemapService {
         // old fabric entry must not start at all: it would commit the whole
         // remap and then leave the ghost it exists to prevent. Checked before
         // the transaction so the refusal costs nothing.
-        const Adapter = this.App[OldNode.protocol];
+        const Adapter = this.App.adapterFor(OldNode.protocol);
         if (!Adapter) {
             throw new Error(
                 `RemapService.remap: no adapter registered for ${OldNode.protocol} — ` +

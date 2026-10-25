@@ -609,7 +609,7 @@ export class SyncService {
      * matterjs-server's node events; YoLink has no equivalent, so a device that
      * failed its startup ping stayed offline until the next server restart.
      *
-     * Adapters are resolved per row through App[protocol] — the same convention
+     * Adapters are resolved per row through App.adapterFor(protocol) — the same convention
      * Event.onNodeChange() uses — so a protocol added later is covered here
      * with no change.
      */
@@ -627,7 +627,7 @@ export class SyncService {
             if (this._pendingVerification.has(row.node_cid)) continue;
 
             // No adapter mounted at all — the protocol is disabled.
-            const Adapter = this.App[row.protocol];
+            const Adapter = this.App.adapterFor(row.protocol);
             if (!Adapter) continue;
 
             let reachable = false;

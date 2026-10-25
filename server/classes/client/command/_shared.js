@@ -454,7 +454,7 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
     // schema callers come through here and both are a person opening an editor,
     // so this is the one place that has to ask. getArgOptions stays synchronous
     // (the adapter reads its own map); refreshing that map is the async half.
-    await app[protocol]?.refreshArgOptions?.();
+    await app.adapterFor(protocol)?.refreshArgOptions?.();
 
     const args = [];
     for (const row of arg_rows) {
@@ -479,7 +479,7 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
         // themselves, so the declared type only says how the VALUE travels
         // (a sound is a char_string) and the control becomes a picklist
         // regardless. See ProtocolAdapter.getArgOptions.
-        const Live_options_ = app[protocol]?.getArgOptions?.(cluster_id, row.name) ?? null;
+        const Live_options_ = app.adapterFor(protocol)?.getArgOptions?.(cluster_id, row.name) ?? null;
         if (Live_options_) input_type = 'option';
 
         const arg = {
@@ -490,7 +490,7 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
             // Null (the default) leaves the client spacing `name` as it always
             // has — see ProtocolAdapter.getArgLabel for why this is a qualifier
             // and never a rename.
-            label:       app[protocol]?.getArgLabel?.(cluster_id, row.name) ?? null,
+            label:       app.adapterFor(protocol)?.getArgLabel?.(cluster_id, row.name) ?? null,
             // Shown in the LABEL, once — "Duration (seconds)". The control never
             // repeats it beneath itself; see argLabel/argUnit in _argInput.jsx.
             unit:        _ARG_UNIT_MAP[type_lc] ?? null,
@@ -503,12 +503,12 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
             // own `notes` answer for everything else. Those notes were written
             // when each argument was seeded and then shown to nobody; a field
             // whose meaning is already written down should not need guessing at.
-            hint:        app[protocol]?.getArgHint?.(cluster_id, row.name) ?? row.notes ?? null,
+            hint:        app.adapterFor(protocol)?.getArgHint?.(cluster_id, row.name) ?? row.notes ?? null,
             // Conditional arguments — an argument the command declares but which
             // only means anything for certain values of another one. The adapter
             // states the rule; the editor evaluates it (argApplies) as the user
             // fills the form in. See ProtocolAdapter.getArgApplies.
-            applies_when: app[protocol]?.getArgApplies?.(cluster_id, row.name) ?? null,
+            applies_when: app.adapterFor(protocol)?.getArgApplies?.(cluster_id, row.name) ?? null,
         };
         if (['integer', 'percent', 'percent100ths', 'level', 'color_temp'].includes(input_type)) {
             arg.min = row.min_value != null ? parseInt(row.min_value, 10) : null;
@@ -522,7 +522,7 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
             // an untouched Volume resolves to the configured default volume,
             // which no dictionary row can keep true. Falling through to the
             // minimum is what "nobody said" means.
-            const live  = app[protocol]?.getArgDefault?.(cluster_id, row.name);
+            const live  = app.adapterFor(protocol)?.getArgDefault?.(cluster_id, row.name);
             arg.default = live != null ? Math.round(live)
                         : row.default_value != null ? parseInt(row.default_value, 10)
                         : null;
@@ -531,7 +531,7 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
             arg.options = Live_options_;
             // Same promise as the numeric default above — what the control is
             // parked on has to be what leaving it alone would actually play.
-            const live = app[protocol]?.getArgDefault?.(cluster_id, row.name);
+            const live = app.adapterFor(protocol)?.getArgDefault?.(cluster_id, row.name);
             arg.default = live ?? row.default_value ?? null;
         }
         if (input_type === 'enum') {
@@ -546,7 +546,7 @@ export async function _buildArgList(app, protocol, cluster_id, arg_rows) {
     // The adapter's last word on the SHAPE of the list, once every descriptor is
     // built — it may collapse several wire fields into the one decision they
     // actually represent. See ProtocolAdapter.reviseArgList.
-    return app[protocol]?.reviseArgList?.(cluster_id, args) ?? args;
+    return app.adapterFor(protocol)?.reviseArgList?.(cluster_id, args) ?? args;
 }
 
 /**
@@ -743,7 +743,7 @@ export function watchEventField(app, cluster_cid, event_id, field_id) {
     if (!Field_) return null;
 
     const base = { field_id: Number(field_id), name: Field_.name };
-    const choices = app[protocol]?.eventFieldChoices?.(cluster_cid, Number(event_id), Field_.name) ?? null;
+    const choices = app.adapterFor(protocol)?.eventFieldChoices?.(cluster_cid, Number(event_id), Field_.name) ?? null;
     if (choices) return { ...base, values: choices.map(c => c.value), numeric: false, choices };
 
     // Enum-only, and Dictionaries.getEnumValues enforces that: a struct field
@@ -786,7 +786,7 @@ export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
                 event_name:   Event_.name,
                 fields,
                 // What to know before choosing it — ProtocolAdapter.watchEventNote.
-                note:         app[protocol]?.watchEventNote?.(cluster_cid, Number(event_id)) ?? null,
+                note:         app.adapterFor(protocol)?.watchEventNote?.(cluster_cid, Number(event_id)) ?? null,
             });
         }
     }
@@ -1138,7 +1138,7 @@ export function eventSubjectWhere(cids) {
  */
 export function _liveAttrBounds(app, Cluster, protocol, cluster_id, attribute_id) {
     const empty  = { min: null, max: null };
-    const limits = app[protocol]?.getAttrLimits?.(cluster_id, attribute_id);
+    const limits = app.adapterFor(protocol)?.getAttrLimits?.(cluster_id, attribute_id);
     if (!limits || !Cluster) return empty;
 
     const min = Cluster.getAttribute(limits.min_attr_id);

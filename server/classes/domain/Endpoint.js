@@ -50,7 +50,7 @@ export class Endpoint {
         this.node_id      = node_id;
         this.endpoint_id  = endpoint_id;
 
-        // Protocol — used to route to the correct adapter (app[ep.protocol])
+        // Protocol — used to route to the correct adapter (app.adapterFor(ep.protocol))
         // without hardcoding adapter names anywhere in the system.
         this.protocol = protocol;  // 'matter', 'zigbee', etc.
 

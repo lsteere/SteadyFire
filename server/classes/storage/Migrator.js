@@ -61,6 +61,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 //     user_favorites.cid) — they legitimately hold several kinds at once.
 //   - High-volume history (event_log, notification_log) — retired prefixes are
 //     expected there, and scanning them at every boot buys nothing.
+//   - session_token.token_id — it holds a digest of the token, not the cid
+//     (Session.js).
 const ENTITY_ID_COLUMNS = [
     ['cluster_group',  'cluster_group_cid', ENTITY.GROUP],
     ['curve',          'curve_cid',         ENTITY.CURVE],
@@ -73,7 +75,6 @@ const ENTITY_ID_COLUMNS = [
     ['note_message',   'message_id',        ENTITY.MESSAGE],
     ['routine',        'routine_cid',       ENTITY.ROUTINE],
     ['service_interlock', 'interlock_cid',  ENTITY.INTERLOCK],
-    ['session_token',  'token_id',          ENTITY.TOKEN],
     ['timer',          'timer_cid',         ENTITY.TIMER],
     ['user_account',   'user_id',           ENTITY.USER],
     ['watch',          'watch_cid',         ENTITY.WATCH],

@@ -28,13 +28,17 @@ install) via the `sqlite3` CLI. For a PostgreSQL install run the same SQL throug
 3. Mint a long-lived token for the bridge and keep it secret. Generate a value
    and insert it against the running server's database:
    ```bash
-   TOKEN=$(uuidgen)
+   TOKEN=$(openssl rand -hex 32)
+   DIGEST="sha256:$(printf %s "$TOKEN" | sha256sum | cut -d' ' -f1)"
    sqlite3 ./data/auto.db "INSERT INTO session_token (token_id, user_id, expires_at, created_at)
-     VALUES ('$TOKEN', 'User-ai-agent', '2099-01-01T00:00:00.000Z', '2026-06-02T00:00:00.000Z');"
+     VALUES ('$DIGEST', 'User-ai-agent', '2099-01-01T00:00:00.000Z', '2026-06-02T00:00:00.000Z');"
    echo "AUTO_MCP_TOKEN=$TOKEN"   # copy this into .env (step below)
    ```
    `token_id` / `expires_at` / `created_at` are TEXT (ISO 8601) — plain string
-   literals, DB-neutral.
+   literals, DB-neutral. `token_id` holds the token's DIGEST, never the token,
+   so the database (and every backup of it) holds no working sign-in. A raw
+   token inserted by mistake still works after the next restart, which digests
+   it.
 
 4. Find the `user_id` of the human whose notes the AI should manage — its
    `AUTO_MCP_OWNER`. On a single-user home this is just your admin account:

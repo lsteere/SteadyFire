@@ -541,7 +541,7 @@ export function deviceHandlers(app) {
                 throw new CommandError(ERRORS.COMMAND_FAILED, 'No Identify cluster found on this device');
             }
 
-            const adapter = app[node.protocol];
+            const adapter = app.adapterFor(node.protocol);
             if (!adapter) {
                 throw new CommandError(ERRORS.COMMAND_FAILED, `No adapter for protocol: ${node.protocol}`);
             }
@@ -607,7 +607,7 @@ export function deviceHandlers(app) {
             );
             for (const cluster_cid of eventClusters) {
                 const { protocol } = parseId(cluster_cid);
-                try { await app[protocol]?.credentialNames?.(cluster_cid); }
+                try { await app.adapterFor(protocol)?.credentialNames?.(cluster_cid); }
                 catch { /* named by method instead of by person */ }
             }
 
@@ -635,7 +635,7 @@ export function deviceHandlers(app) {
                 if (ev.event_type === LOG_EVENT.CLUSTER_EVENT) {
                     const meta = parseJsonObject(ev.metadata) ?? {};
                     const { protocol } = parseId(ev.target_cid ?? '');
-                    const described = app[protocol]?.describeClusterEvent?.(
+                    const described = app.adapterFor(protocol)?.describeClusterEvent?.(
                         ev.target_cid, ev.new_value, meta.fields ?? []);
                     // Nothing protocol-specific to say → say what the device
                     // SENT, field by field, named. A button's MultiPressComplete
@@ -694,7 +694,7 @@ export function deviceHandlers(app) {
             for (const ev of enriched) {
                 if (ev.event_type !== LOG_EVENT.ATTRIBUTE_CHANGE || !ev.target_cid) continue;
                 const { protocol, cluster_id, attribute_id, cluster_cid } = parseId(ev.target_cid);
-                const reading_id = app[protocol]?.readingBehind?.(cluster_id, attribute_id);
+                const reading_id = app.adapterFor(protocol)?.readingBehind?.(cluster_id, attribute_id);
                 if (reading_id == null) continue;
                 const at = Date.parse(ev.timestamp);
                 if (isNaN(at)) continue;

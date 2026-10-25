@@ -24,7 +24,7 @@ export function nodeHandlers(app) {
             throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${node_cid}`);
         }
 
-        const adapter = app[node.protocol];
+        const adapter = app.adapterFor(node.protocol);
         if (!adapter) {
             throw new CommandError(ERRORS.COMMAND_FAILED,
                 `No adapter registered for protocol: ${node.protocol}`);
@@ -221,8 +221,8 @@ export function nodeHandlers(app) {
                                     options = valueRows.map(r => ({ value: r.item_id, label: r.name }));
                                     // Allow the protocol adapter to constrain options based on
                                     // live device capabilities (e.g. thermostat SystemMode).
-                                    if (app[protocol]?.filterEnumOptions) {
-                                        options = app[protocol].filterEnumOptions(cl, cluster_id, attribute_id, options);
+                                    if (app.adapterFor(protocol)?.filterEnumOptions) {
+                                        options = app.adapterFor(protocol).filterEnumOptions(cl, cluster_id, attribute_id, options);
                                     }
                                 }
                             }
@@ -340,7 +340,7 @@ export function nodeHandlers(app) {
             // for a node_removed event from matterjs-server, which may not arrive
             // reliably. Event.js will handle the event if it does arrive — running
             // against already-deleted records is a harmless no-op.
-            const adapter = app[node.protocol];
+            const adapter = app.adapterFor(node.protocol);
             if (!adapter) {
                 throw new CommandError(ERRORS.COMMAND_FAILED,
                     `No adapter registered for protocol: ${node.protocol}`);

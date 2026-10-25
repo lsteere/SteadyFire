@@ -151,7 +151,7 @@ export class Firmware {
         const Found = new Map();
 
         for (const Node of Object.values(this.App.DeviceService?.getAllNodes() ?? {})) {
-            const Adapter = this.App[Node.protocol];
+            const Adapter = this.App.adapterFor(Node.protocol);
             if (!Adapter?.can_update_firmware) continue;
 
             // Only ask a device we believe is up. A check that fails because
@@ -311,7 +311,7 @@ export class Firmware {
      * @returns {{version, version_string, state, progress, reported_at, stalled, as_of}}
      */
     progressOf(Node_) {
-        const Fw = { ...this.App[Node_.protocol].getFirmware(Node_.node_id) };
+        const Fw = { ...this.App.adapterFor(Node_.protocol).getFirmware(Node_.node_id) };
         if (Fw.state === 'idle' && this._STARTED.has(Node_.node_cid)) Fw.state = 'checking';
         // as_of lets a client holding two readings (the status poll and its
         // own faster one) keep the newer instead of whichever arrived last.
@@ -354,7 +354,7 @@ export class Firmware {
     _dropInstalled() {
         for (const [node_cid, Row] of this.UPDATES) {
             const Node      = this.App.DeviceService?.getNode(node_cid);
-            const installed = Node ? this.App[Node.protocol]?.getFirmware(Node.node_id)?.version : null;
+            const installed = Node ? this.App.adapterFor(Node.protocol)?.getFirmware(Node.node_id)?.version : null;
             if (typeof installed === 'number' && installed >= Row.available.version) {
                 this.UPDATES.delete(node_cid);
                 this._STARTED.delete(node_cid);
@@ -380,7 +380,7 @@ export class Firmware {
     unmanagedProtocols() {
         const Protocols = new Set();
         for (const Node of Object.values(this.App.DeviceService?.getAllNodes() ?? {})) {
-            if (Node.protocol && !this.App[Node.protocol]?.can_update_firmware) {
+            if (Node.protocol && !this.App.adapterFor(Node.protocol)?.can_update_firmware) {
                 Protocols.add(Node.protocol);
             }
         }

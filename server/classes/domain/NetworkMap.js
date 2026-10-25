@@ -59,7 +59,7 @@ export async function deviceConnections(app) {
         row.services   = Number(row.services);
         row.connection = row.bridge_cid
             ? 'bridged'
-            : (app[row.protocol]?.connectionOf(row) ?? null);
+            : (app.adapterFor(row.protocol)?.connectionOf(row) ?? null);
     }
     return rows;
 }
@@ -134,7 +134,7 @@ export async function networkMap(app) {
         By_Protocol_.get(Row.protocol).push(Row);
     }
     for (const [protocol, Protocol_Rows_] of By_Protocol_) {
-        const Segment = app[protocol]?.networkSegment(Protocol_Rows_)
+        const Segment = app.adapterFor(protocol)?.networkSegment(Protocol_Rows_)
             ?? { nodes: [], devices: {}, links: Protocol_Rows_.map(Row => ({ from: SERVER_ID, to: Row.device_cid, kind: Row.connection })) };
 
         // A node two protocols share (the LAN) gathers what each knows of it.

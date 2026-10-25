@@ -68,6 +68,14 @@ import { isBackedUp }               from './Backpressure.js';
 // certainly killed the socket"), which is the other reason it is stated once.
 const HEARTBEAT_MS = 30_000;
 
+// The largest message a client may send. ws defaults to 100 MiB, and a socket
+// can send before it has signed in. Measured 2026-10-25: the whole device
+// catalog serialises to ~2 MB (catalog.update sends only changed rows) and
+// every note card with its items to ~17 KB, so this is four times the worst
+// real case. Over it, ws closes the socket with 1009 and the 'error' handler
+// logs it.
+const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
+
 // The server doing its job, not failing at it — a caller turned away. Logged as
 // WARN so a mistyped password or setup code never reads as a server fault.
 const _REFUSALS = new Set([ERRORS.FORBIDDEN, ERRORS.LOGIN_THROTTLED, ERRORS.SETUP_CODE_INVALID]);
@@ -140,7 +148,7 @@ export class SocketHub {
      * the same connections.
      */
     _socketOptions() {
-        return { verifyClient: (info) => this._allowsOrigin(info.req) };
+        return { verifyClient: (info) => this._allowsOrigin(info.req), maxPayload: MAX_PAYLOAD_BYTES };
     }
 
     /**
@@ -310,14 +318,16 @@ export class SocketHub {
 
     /**
      * Stop sending to sockets whose session was just revoked — one token
-     * (sign-out) or every token a person holds (forced reset, deleted account).
+     * (sign-out) or every token a person holds (forced reset, deleted account),
+     * less the one that asked (a password change keeps its own session).
      * The socket stays open; its next command is refused and it signs in again.
      *
-     * @param {{token?: string, user_id?: string}} match
+     * @param {{token?: string, user_id?: string, except_token?: string}} match
      */
-    forgetSessions({ token = null, user_id = null } = {}) {
+    forgetSessions({ token = null, user_id = null, except_token = null } = {}) {
         for (const ws of this._clients) {
             if (!ws.session) continue;
+            if (except_token && ws.session.token === except_token) continue;
             if ((token && ws.session.token === token) || (user_id && ws.session.user_id === user_id)) {
                 ws.session = null;
             }

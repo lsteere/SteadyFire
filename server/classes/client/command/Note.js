@@ -248,7 +248,9 @@ export function noteHandlers(app) {
     // Reconcile a card's note_item rows to the merged item set. Upserts each
     // (carrying conflict / edited_by) and prunes active rows no longer present —
     // archived rows are never pruned, preserving per-item archive history.
-    async function _writeItems(card_id, items, updated_at) {
+    async function _writeItems(card_id, items, updated_at, user_id, can_flag) {
+        const barred = await _barredMoves(card_id, items, user_id, can_flag);
+        items = items.filter(it => !barred.has(it.item_id));
         for (let i = 0; i < items.length; i++) {
             const it = items[i];
             if (!it.item_id) continue;
@@ -279,6 +281,36 @@ export function noteHandlers(app) {
         } else {
             await app.Database.run(`DELETE FROM note_item WHERE card_id = ? AND archived = 0`, [card_id]);
         }
+    }
+
+    // An item id already living on ANOTHER card is a move (pageNotes' moveItem
+    // keeps the id), and the upsert above takes it off that card. That is only
+    // the caller's to do where they could have written the source card
+    // themselves — visible to them, and not a flagged card whose items they may
+    // not change — or knowing an id would pull an item out of anyone's private
+    // or flagged card. Barred ids are dropped from this write, so the source
+    // keeps its item.
+    async function _barredMoves(card_id, items, user_id, can_flag) {
+        const ids = items.map(it => it.item_id).filter(Boolean);
+        const barred = new Set();
+        if (!ids.length) return barred;
+        const ph   = ids.map(() => '?').join(', ');
+        const rows = await app.Database.all(
+            `SELECT item_id, card_id FROM note_item WHERE card_id <> ? AND item_id IN (${ph})`,
+            [card_id, ...ids]);
+        const allowed = new Map();
+        for (const r of rows) {
+            if (!allowed.has(r.card_id)) {
+                const src = await app.Database.get(`SELECT * FROM note WHERE card_id = ?`, [r.card_id]);
+                const stored = src ? await _storedCard(src) : null;
+                allowed.set(r.card_id, !stored || (_canSee(stored, user_id) && !noteTextLocked(stored, can_flag)));
+            }
+            if (!allowed.get(r.card_id)) {
+                log(app, 'WARN', 'Note', `Refused moving item ${r.item_id} out of card ${r.card_id} for ${user_id}`);
+                barred.add(r.item_id);
+            }
+        }
+        return barred;
     }
 
     // Archive specific to-do items (the card's `archive_item_ids`, which ride the
@@ -386,7 +418,7 @@ export function noteHandlers(app) {
             if (!locked && Array.isArray(c.archive_item_ids) && c.archive_item_ids.length) {
                 await _archiveItems(c.card_id, c.archive_item_ids, m.title, user_id);
             }
-            await _writeItems(c.card_id, m.items, m.updated_at);
+            await _writeItems(c.card_id, m.items, m.updated_at, user_id, can_flag);
         } else {
             await app.Database.run(`DELETE FROM note_item WHERE card_id = ? AND archived = 0`, [c.card_id]);
         }

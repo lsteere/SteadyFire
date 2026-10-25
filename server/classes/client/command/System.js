@@ -12,7 +12,7 @@ import { networkMap, deviceConnections } from '../../domain/NetworkMap.js';
 // list: one that gains the ability joins by answering can_map_mesh.
 function meshProtocols(app) {
     return [...new Set(Object.values(app.DeviceService?.getAllNodes() ?? {}).map(N => N.protocol))]
-        .filter(protocol => app[protocol]?.can_map_mesh)
+        .filter(protocol => app.adapterFor(protocol)?.can_map_mesh)
         .sort();
 }
 

@@ -782,7 +782,7 @@ export class Event {
             `Node event: event=${event} protocol=${protocol} node=${node_id}`
         );
 
-        const adapter = this.app[protocol];
+        const adapter = this.app.adapterFor(protocol);
         if (!adapter) {
             log(this.app, 'WARN', 'Event', `No adapter found for protocol "${protocol}"`);
             return;

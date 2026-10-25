@@ -219,7 +219,9 @@ export default function FirmwareCard({ firmware, send, onOpenCid, t }) {
                             })}
                         </span>
 
-                        {Row_.available.release_notes_url && (
+                        {/* The URL comes from the vendor's DCL entry, and React
+                            would render a javascript: href as given. */}
+                        {/^https:\/\//i.test(Row_.available.release_notes_url ?? '') && (
                             <a className="text-accent font-sm"
                                href={Row_.available.release_notes_url}
                                target="_blank" rel="noreferrer">

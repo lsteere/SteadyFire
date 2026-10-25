@@ -436,7 +436,7 @@ export function userHandlers(app) {
         // USER_SET_PASSWORD (invite/reset/bootstrap only), this always verifies
         // the CURRENT password first, so a hijacked session cannot silently
         // change it. Row-level: operates solely on the caller's own account.
-        [COMMANDS.USER_CHANGE_PASSWORD]: async (params, user) => {
+        [COMMANDS.USER_CHANGE_PASSWORD]: async (params, user, token) => {
             requireParams(params, ['current_password', 'new_password']);
 
             if (user.password_hash == null) {
@@ -458,6 +458,7 @@ export function userHandlers(app) {
                 `UPDATE user_account SET password_hash = ? WHERE user_id = ?`,
                 [hash, user.user_id]
             );
+            await app.Session.invalidateOthersForUser(user.user_id, token);
             return {};
         },
 

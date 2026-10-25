@@ -12,14 +12,33 @@
 //
 // session_token columns:
 //   token_id, user_id, expires_at, created_at
+//
+// ★★ token_id HOLDS A DIGEST, NEVER THE TOKEN (session_token and invite_token
+// alike). The database and every bootable backup of it would otherwise hold a
+// working sign-in for every account. The caller keeps the token; a lookup
+// digests what it was shown. A row inserted by hand (mcp-bridge/README.md's
+// bridge token) is digested at the next boot by _digestStoredTokens.
 // ============================================================================
 
+import { createHash } from 'node:crypto';
 import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 
 // Minimum staleness before validateToken rewrites last_seen_at, so "last active"
 // tracking costs at most one DB write per user per window (not one per request).
 const _SEEN_THROTTLE_MS = 5 * 60 * 1000;
+
+// Marks a stored digest, so a raw token left in a row is told apart from one.
+const _DIGEST_PREFIX = 'sha256:';
+
+// The tables whose token_id is a bearer secret.
+const _TOKEN_TABLES = ['session_token', 'invite_token'];
+
+// A token is a random string, not a password, so one unsalted hash is enough:
+// nothing short enough to guess is ever fed to it.
+function _digest(token) {
+    return _DIGEST_PREFIX + createHash('sha256').update(String(token)).digest('hex');
+}
 
 export class Session {
     constructor(App) {
@@ -31,8 +50,11 @@ export class Session {
     // ========================================================================
 
     async initialize() {
-        const pruned = await this.pruneExpired();
-        log(this.App, 'INFO', 'Session', `Initialized — pruned ${pruned} expired token(s)`);
+        const pruned   = await this.pruneExpired();
+        const digested = await this._digestStoredTokens();
+        log(this.App, 'INFO', 'Session',
+            `Initialized — pruned ${pruned} expired token(s)` +
+            (digested ? `, digested ${digested} stored in the clear` : ''));
     }
 
     // ========================================================================
@@ -49,7 +71,7 @@ export class Session {
         await this.App.Database.run(
             `INSERT INTO session_token (token_id, user_id, expires_at, created_at)
              VALUES (?, ?, ?, ?)`,
-            [token, user_id, expires_at, created_at]
+            [_digest(token), user_id, expires_at, created_at]
         );
 
         // Every token creation is a credential auth — record it as a login.
@@ -69,11 +91,11 @@ export class Session {
                FROM session_token s
                JOIN user_account u ON u.user_id = s.user_id
               WHERE s.token_id = ?`,
-            [token]
+            [_digest(token)]
         );
 
         if (!row) {
-            throw new Error(`Session token not found: ${token}`);
+            throw new Error('Session token not found');
         }
 
         const expires_at = row._token_expires_at;
@@ -109,9 +131,21 @@ export class Session {
     async invalidateToken(token) {
         await this.App.Database.run(
             `DELETE FROM session_token WHERE token_id = ?`,
-            [token]
+            [_digest(token)]
         );
         this.App.forgetSessions?.({ token });
+    }
+
+    // Sign a user out everywhere except the session asking — a password change
+    // keeps the device it was made on and ends every other one, or a stolen
+    // session would outlive the password it was stolen with.
+    async invalidateOthersForUser(user_id, keep_token) {
+        const result = await this.App.Database.run(
+            `DELETE FROM session_token WHERE user_id = ? AND token_id <> ?`,
+            [user_id, _digest(keep_token)]
+        );
+        this.App.forgetSessions?.({ user_id, except_token: keep_token });
+        return result?.changes ?? 0;
     }
 
     // Delete every session token for a user — used by admin force-reset to log
@@ -157,7 +191,7 @@ export class Session {
         await this.App.Database.run(
             `INSERT INTO invite_token (token_id, user_id, kind, expires_at, created_at)
              VALUES (?, ?, ?, ?, ?)`,
-            [token, user_id, kind, expires_at, now.toISOString()]
+            [_digest(token), user_id, kind, expires_at, now.toISOString()]
         );
         return token;
     }
@@ -166,7 +200,7 @@ export class Session {
     // token is unknown or expired.
     async validateInviteToken(token) {
         const row = await this.App.Database.get(
-            `SELECT * FROM invite_token WHERE token_id = ?`, [token]
+            `SELECT * FROM invite_token WHERE token_id = ?`, [_digest(token)]
         );
         if (!row) {
             throw new Error('Invite link is invalid');
@@ -182,5 +216,26 @@ export class Session {
         await this.App.Database.run(
             `DELETE FROM invite_token WHERE user_id = ?`, [user_id]
         );
+    }
+
+    // ========================================================================
+    // PRIVATE
+    // ========================================================================
+
+    // Replace any token stored in the clear with its digest: rows written
+    // before tokens were digested, and a bridge token inserted by hand. Every
+    // holder stays signed in, because what they present digests to the new row.
+    async _digestStoredTokens() {
+        let count = 0;
+        for (const table of _TOKEN_TABLES) {
+            const rows = await this.App.Database.all(
+                `SELECT token_id FROM ${table} WHERE token_id NOT LIKE ?`, [`${_DIGEST_PREFIX}%`]);
+            for (const { token_id } of rows) {
+                await this.App.Database.run(
+                    `UPDATE ${table} SET token_id = ? WHERE token_id = ?`, [_digest(token_id), token_id]);
+                count++;
+            }
+        }
+        return count;
     }
 }

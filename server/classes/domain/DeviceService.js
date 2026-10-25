@@ -154,7 +154,7 @@ export class DeviceService {
 
         if (attrMappings.length === 0) return {};
 
-        const Adapter = this.app[Endpoint.protocol];
+        const Adapter = this.app.adapterFor(Endpoint.protocol);
         if (Adapter) {
             return await Adapter.readEndpointState(Endpoint.node_id, Endpoint.endpoint_id, attrMappings);
         }
@@ -321,7 +321,7 @@ export class DeviceService {
     allowedAttrValues(cluster_cid, attribute_id) {
         const { protocol, cluster_id, endpoint_cid } = parseId(cluster_cid);
 
-        const gate = this.app[protocol]?.getAttrOptionGate?.(cluster_id, attribute_id) ?? null;
+        const gate = this.app.adapterFor(protocol)?.getAttrOptionGate?.(cluster_id, attribute_id) ?? null;
         if (!gate) return null;
 
         const Dict            = this.app.Dictionaries;
@@ -565,7 +565,7 @@ export class DeviceService {
     }
 
     async _walkMesh(protocol) {
-        const Mesh = await this.app[protocol].getMeshTopology();
+        const Mesh = await this.app.adapterFor(protocol).getMeshTopology();
         this.MESH_LAST[protocol] = Mesh;
 
         const Of_ = new Map(Mesh.devices.map(D => [D.id, D]));
@@ -620,7 +620,7 @@ export class DeviceService {
      * @returns {boolean}
      */
     hasMeshNodes(protocol) {
-        if (!this.app[protocol]?.can_map_mesh) return false;
+        if (!this.app.adapterFor(protocol)?.can_map_mesh) return false;
         return Object.values(this.NODES).some(N => N.protocol === protocol && this.isThread(N.node_cid, protocol));
     }
 
@@ -1338,7 +1338,7 @@ export class DeviceService {
      */
     isStatelessCluster(cluster_cid) {
         const { protocol } = parseId(cluster_cid);
-        return !!this.app[protocol]?.isStateless?.(cluster_cid);
+        return !!this.app.adapterFor(protocol)?.isStateless?.(cluster_cid);
     }
 
     /**
@@ -2607,7 +2607,7 @@ export class DeviceService {
         const { protocol, node_id, endpoint_id } = parseId(cid);
         if (endpoint_id === undefined) return true;
 
-        const Adapter = this.app[protocol];
+        const Adapter = this.app.adapterFor(protocol);
         if (!Adapter?.isEndpointAvailable) return true;
         return Adapter.isEndpointAvailable(node_id, endpoint_id) !== false;
     }
@@ -2736,12 +2736,12 @@ export class DeviceService {
      */
     async whenSilent(cluster_cid) {
         const { protocol } = parseId(cluster_cid);
-        await this.app[protocol]?.whenSilent?.(cluster_cid);
+        await this.app.adapterFor(protocol)?.whenSilent?.(cluster_cid);
     }
 
     async processClusterCommand(cluster_cid, command_name, value = null, source, context = null) {
         const { protocol, node_cid } = parseId(cluster_cid);
-        const Adapter = this.app[protocol];
+        const Adapter = this.app.adapterFor(protocol);
 
         if (!Adapter) {
             throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
@@ -3003,7 +3003,7 @@ export class DeviceService {
      */
     credentialsSupported(cluster_cid) {
         const { protocol } = parseId(cluster_cid);
-        return this.app[protocol]?.supportsCredentials?.(cluster_cid) === true;
+        return this.app.adapterFor(protocol)?.supportsCredentials?.(cluster_cid) === true;
     }
 
     /**
@@ -3015,7 +3015,7 @@ export class DeviceService {
      */
     async listCredentials(cluster_cid, include_codes = true) {
         const { protocol, node_cid } = parseId(cluster_cid);
-        const Adapter = this.app[protocol];
+        const Adapter = this.app.adapterFor(protocol);
 
         if (!Adapter) {
             throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
@@ -3130,7 +3130,7 @@ export class DeviceService {
      */
     _credentialAdapter(cluster_cid) {
         const { protocol, node_cid } = parseId(cluster_cid);
-        const Adapter = this.app[protocol];
+        const Adapter = this.app.adapterFor(protocol);
 
         if (!Adapter)                             throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
         if (!this.credentialsSupported(cluster_cid)) throw new Error(`Service ${cluster_cid} does not hold access codes`);
@@ -3148,7 +3148,7 @@ export class DeviceService {
 
     async writeClusterAttribute(cluster_cid, attribute_id, value, source, context = null) {
         const { protocol, cluster_id, node_cid } = parseId(cluster_cid);
-        const Adapter = this.app[protocol];
+        const Adapter = this.app.adapterFor(protocol);
 
         if (!Adapter) {
             throw new Error(`No adapter found for protocol "${protocol}" on ${cluster_cid}`);
