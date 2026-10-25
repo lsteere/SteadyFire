@@ -22,6 +22,7 @@ import { COMMAND_STATUS } from '../../../shared/Shared.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
 import { fittingTypes, memberProblem, kitProblem, headlineCluster } from '../../../shared/KitTypes.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
+import { REMOVED_HOW } from './RemovedNames.js';
 
 // A garage door takes 15–30 s to travel; the door sensor's report is the proof.
 const _OPERATE_TIMEOUT_MS = 60000;
@@ -81,7 +82,7 @@ export class Kit extends MemberContainer {
                 Kit_.endpoint_type_id = Type_.endpoint_type_id;
                 log(this.app, 'INFO', 'Kit', `Kit "${Kit_.name}" is a ${Type_.name}`);
             } else {
-                await this.remove(Kit_.kit_cid);
+                await this.remove(Kit_.kit_cid, REMOVED_HOW.MISSING);
                 dropped++;
                 log(this.app, 'WARN', 'Kit',
                     `Kit "${Kit_.name}" fits no kit type and was dissolved — its services are on their own again`);
@@ -236,7 +237,7 @@ export class Kit extends MemberContainer {
             }
         }
         for (const C_ of hosted) {
-            if (!keep.has(C_.calc_cid)) await Calc.delete(C_.calc_cid);
+            if (!keep.has(C_.calc_cid)) await Calc.delete(C_.calc_cid, REMOVED_HOW.MISSING);
         }
     }
 
@@ -376,7 +377,7 @@ export class Kit extends MemberContainer {
     getAllKits()                 { return this.getAll(); }
 
     async createKit(kit_cid, name, endpoint_type_id, members) { return this.create(kit_cid, name, endpoint_type_id, members); }
-    async deleteKit(kit_cid)             { return this.remove(kit_cid); }
+    async deleteKit(kit_cid)             { return this.remove(kit_cid, REMOVED_HOW.DELETED); }
 }
 
 function _clusterOf(attribute_cid) {

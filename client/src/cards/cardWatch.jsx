@@ -93,8 +93,8 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
     // this surfaces WHY inline. Suppressed for unsaved drafts still being built.
     // The reason line takes its tone from the LEVEL, so an inert watch on an
     // unimportant device doesn't read as loudly as a dangling critical one.
-    const { reasonKey, reasonVars } = isNew
-        ? { reasonKey: null, reasonVars: {} }
+    const { reasonKey, reasonVars, reasonParts } = isNew
+        ? { reasonKey: null, reasonVars: {}, reasonParts: null }
         : severity.forRecord(watch, devices, routines);
 
     return (
@@ -130,7 +130,7 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
                             : `(${t('watch.source_count', { count: srcCount })}) (${t('watch.routine_count', { count: autoCount })})`}
                 </div>
             )}
-            <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
+            <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} reasonParts={reasonParts} />
             {viaGroup && (
                 <div className="font-sm dim row gap-xs">
                     <GroupIcon size={ICON_SIZE_SM} /> {t('watch.via', { group: viaGroup })}

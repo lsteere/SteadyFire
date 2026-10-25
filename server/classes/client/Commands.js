@@ -29,6 +29,7 @@ import { nodeHandlers }          from './command/Node.js';
 import { endpointHandlers }      from './command/Endpoint.js';
 import { deviceHandlers }        from './command/Device.js';
 import { locationHandlers }      from './command/Location.js';
+import { removedHandlers }       from './command/Removed.js';
 import { modeHandlers }          from './command/Mode.js';
 import { scheduleAllowHandlers } from './command/ScheduleAllow.js';
 import { curveHandlers }        from './command/Curve.js';
@@ -79,6 +80,7 @@ export class Commands {
         this.register(endpointHandlers(this.app));
         this.register(deviceHandlers(this.app));
         this.register(locationHandlers(this.app));
+        this.register(removedHandlers(this.app));
         this.register(modeHandlers(this.app));
         this.register(scheduleAllowHandlers(this.app));
         this.register(curveHandlers(this.app));

@@ -4,6 +4,7 @@
 import { CommandError, requireParams, _buildArgList, _liveAttrBounds, nodeLastSeen, danglingIfDeleted, discardsIfDeleted } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { log, cidName } from '../../../../shared/Utils.js';
+import { REMOVED_HOW } from '../../managers/RemovedNames.js';
 
 // ============================================================================
 // NODE HANDLERS — protocol-agnostic node management
@@ -379,12 +380,18 @@ export function nodeHandlers(app) {
             // had already done — the only exit from a device that could be seen,
             // could not work, and could not be deleted. Removing it here is then
             // purely forgetting our own records, which is exactly what is wanted.
+            if (still_paired && !adapter.can_remove_node) {
+                throw new CommandError(ERRORS.INVALID_OPERATION,
+                    `${node.protocol} devices are paired in the ${node.protocol} account, ` +
+                    `not here — remove it in the ${node.protocol} app instead.`);
+            }
+
+            // A person is removing it, so it is DELETED — on record before the
+            // unpair, because the protocol's node-removed event can arrive while
+            // that call is still out, and that path can only say 'missing'.
+            await app.Device.recordNodeRemoval(params.node_cid, REMOVED_HOW.DELETED);
+
             if (still_paired) {
-                if (!adapter.can_remove_node) {
-                    throw new CommandError(ERRORS.INVALID_OPERATION,
-                        `${node.protocol} devices are paired in the ${node.protocol} account, ` +
-                        `not here — remove it in the ${node.protocol} app instead.`);
-                }
                 await adapter.removeNode(node.node_id);
             } else {
                 log(app, 'INFO', 'NODE_REMOVE',
@@ -392,7 +399,7 @@ export function nodeHandlers(app) {
                     `removing our records only (nothing to unpair)`);
             }
 
-            await app.SyncService.removeNode(adapter, node.node_id);
+            await app.SyncService.removeNode(adapter, node.node_id, REMOVED_HOW.DELETED);
             app.broadcastEvent(EVENTS.DEVICE_REMOVED, { node_cid: params.node_cid });
             return { node_cid: params.node_cid };
         },

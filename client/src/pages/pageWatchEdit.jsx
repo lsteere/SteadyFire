@@ -229,7 +229,7 @@ export default function WatchEditPage({
     // Suppressed while new: a record still being built has nothing wrong with it
     // yet, and coloring the page the user is mid-way through filling in reports
     // their unfinished work as a fault.
-    const { level: sevLevel, reasonKey, reasonVars } = severity.forRecord(isNew ? null : watch, devices, routines);
+    const { level: sevLevel, reasonKey, reasonVars, reasonParts } = severity.forRecord(isNew ? null : watch, devices, routines);
 
     // Source device is locked to the current device/group on the device page.
     const presetGroupCid = presetSource?.cluster_group_cid ?? null;
@@ -1819,7 +1819,7 @@ export default function WatchEditPage({
                         card cannot do — so the names of the devices that broke
                         this record come out right here even when the card shows
                         the sentence alone. */}
-                    <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
+                    <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} reasonParts={reasonParts} />
 
                     {/* Name + description. The Auto toggle hands a field to the
                         server or takes it back; shared with the routine editor,

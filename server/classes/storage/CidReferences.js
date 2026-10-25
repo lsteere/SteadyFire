@@ -142,10 +142,15 @@
 // Safety rule: an authority table that is entirely empty is read as "unknown",
 // never as "everything is gone". A protocol that failed to start or a partly
 // restored database must not be able to trigger a mass purge.
+// ★ The removed-records ledger (managers/RemovedNames.js) breaks the tie: in an
+// empty table, a key the ledger names as removed IS gone. Without that, deleting
+// the LAST kit, group or mode flagged nothing — the table was empty, so every
+// routine aimed at it read as fine. Every ledger row is a delete we performed,
+// so it cannot vouch for a purge that did not happen.
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
-import { parseId, isProtocolCid, baseCid, ENTITY } from '../../../shared/cid.js';
+import { parseId, isProtocolCid, recordCidOf, ENTITY } from '../../../shared/cid.js';
 import { EVENTS, COMMANDS } from '../../../shared/Shared.js';
 
 // Commands that delete a record an AUTHORITY vouches for. Every one of them
@@ -246,16 +251,12 @@ const _AUTHORITY_BY_PREFIX = Object.freeze({
  * @returns {{authority: string, key: string}|null} null = not a cid we track
  */
 export function referenceOf(cid) {
-    if (typeof cid !== 'string' || cid === '') return null;
-
-    const key = baseCid(cid);
-    if (key === '') return null;
+    // A fabric cid comes back null — nothing below it to orphan.
+    const key = recordCidOf(cid);
+    if (!key) return null;
 
     if (isProtocolCid(key)) {
-        const { endpoint_cid, node_cid } = parseId(key);
-        if (endpoint_cid) return { authority: 'endpoint', key: endpoint_cid };
-        if (node_cid)     return { authority: 'node',     key: node_cid };
-        return null;                    // fabric cid — nothing below it to orphan
+        return { authority: parseId(key).endpoint_cid ? 'endpoint' : 'node', key };
     }
 
     const authority = _AUTHORITY_BY_PREFIX[key.split('.', 1)[0]];
@@ -794,6 +795,10 @@ export const CID_REFERENCES = Object.freeze([
     { table: 'telemetry_rollup', column: 'target_cid', policy: 'keep', used_by: false, note: 'history' },
     { table: 'notification_log', column: 'target_cid', policy: 'keep', used_by: false, note: 'history' },
     { table: 'notification_log', column: 'source_cid', policy: 'keep', used_by: false, note: 'history' },
+    // What a removed record was called, so a reference left pointing at it can
+    // still name it (managers/RemovedNames.js). It is the record of the removal
+    // itself, never wiring.
+    { table: 'removed_record',   column: 'cid',        policy: 'keep', used_by: false, note: 'history' },
 ]);
 
 // ============================================================================
@@ -1221,7 +1226,9 @@ async function _repairReference(App, Reference) {
 
     // Ask each authority what still exists. An empty authority table means we
     // cannot tell — treat every key it governs as present rather than purge on
-    // a database that is mid-restore or a protocol that never came up.
+    // a database that is mid-restore or a protocol that never came up — unless
+    // the removed-records ledger says that exact record was removed (see the
+    // safety rule in the header).
     const Live = new Map();
     for (const authority of keysByAuthority.keys()) {
         const source = AUTHORITIES[authority];
@@ -1234,7 +1241,10 @@ async function _repairReference(App, Reference) {
     let repaired = 0;
     for (const Candidate of Candidates) {
         const existing = Live.get(Candidate.authority);
-        if (existing === null || existing.has(Candidate.key)) continue;
+        const gone = existing === null
+            ? !!App.RemovedNames?.get(Candidate.key)
+            : !existing.has(Candidate.key);
+        if (!gone) continue;
         repaired += await _applyPolicy(App, Reference, Candidate.row);
     }
     return repaired;

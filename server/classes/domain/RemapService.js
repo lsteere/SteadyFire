@@ -471,6 +471,7 @@ export class RemapService {
             //    the whole re-pair rolls back. The columns WITHOUT a constraint
             //    are worse, because nothing errors — the row survives, still
             //    naming a cid that now means the OLD device's role.
+            // removed-names: not a removal — the old rows take these cids over.
             await tx.run(`DELETE FROM device_service WHERE device_cid IN
                           (SELECT device_cid FROM device WHERE node_cid = ?)`, [new_node_cid]);
             await tx.run('DELETE FROM device WHERE node_cid = ?', [new_node_cid]);
@@ -501,6 +502,7 @@ export class RemapService {
             //    one thing that must be handled by hand.
             // One unit, two rows — collapse to one, keeping the OLD row so its
             // user settings survive (see the header note).
+            // removed-names: not a removal — the old row takes this cid over.
             await tx.run('DELETE FROM node WHERE node_cid = ?', [new_node_cid]);
             await tx.run(
                 `UPDATE node

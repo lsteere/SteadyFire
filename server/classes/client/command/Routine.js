@@ -13,6 +13,7 @@ import { newRunReport, replyLost } from '../../routine/RunReport.js';
 import { BLOCK, STOP_WITH_ERROR, isBlockMarker, opensBlock, steersFlow, invalidBlocksReason, repeatLimits, repeatsOverLimit } from '../../../../shared/RoutineBlocks.js';
 import { AutoName } from '../../managers/AutoName.js';
 import path from 'path';
+import { REMOVED_HOW } from '../../managers/RemovedNames.js';
 
 // ============================================================================
 // ROUTINE HANDLERS — routine queries
@@ -1161,6 +1162,7 @@ export function routineHandlers(app) {
                 };
             }
 
+            await app.RemovedNames.record([params.routine_cid], REMOVED_HOW.DELETED);
             await app.Routine.flagActionsDanglingByRoutine(app.Database, params.routine_cid);
             await deleteSteps(app.Database, params.routine_cid);
             await app.Database.run(`DELETE FROM routine_mod     WHERE routine_cid = ?`, [params.routine_cid]);

@@ -41,6 +41,7 @@ import { ENTITY } from '../../../shared/cid.js';
 import { AutoName }   from './AutoName.js';
 import { DAYS }           from '../../../shared/Shared.js';
 import { startOfDay, addDays, LOOKAHEAD_DAYS } from '../../../shared/Day.js';
+import { REMOVED_HOW } from './RemovedNames.js';
 
 // getDay() (0=Sun..6=Sat) -> the matching DAYS bit.
 const _DAY_BITS = [
@@ -234,6 +235,7 @@ export class ScheduleAllow {
     }
 
     async delete(schedule_allow_cid) {
+        await this.App.RemovedNames.record([schedule_allow_cid], REMOVED_HOW.DELETED);
         await this.App.Database.run(
             `DELETE FROM schedule_allow_segment WHERE schedule_allow_cid = ?`, [schedule_allow_cid]
         );

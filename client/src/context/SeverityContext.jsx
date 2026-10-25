@@ -77,9 +77,14 @@ export function SeverityProvider({ children }) {
             // cards so every surface names the same devices the same way; a card
             // passes it straight to t(reasonKey, reasonVars) and needs to know
             // nothing about which situations have names to give.
+            //
+            // reasonParts is set when targets are GONE: one clause per way they
+            // went (deleted, missing), which ReasonLine joins with "and". Each
+            // carries its own count, so each clause goes plural on its own.
             forRecord(record, devices, routines) {
-                if (!record) return { ...NOMINAL, reasonKey: null, reasonVars: NO_VARS };
-                const { situations, response, reasonKey, causeCids } = recordSituations(record, devices, routines);
+                if (!record) return { ...NOMINAL, reasonKey: null, reasonVars: NO_VARS, reasonParts: null };
+                const { situations, response, reasonKey, causeCids, reasonParts } =
+                    recordSituations(record, devices, routines, label.removedHow);
                 const names = label.fromCids(causeCids);
                 return {
                     ...of(situations, response),
@@ -87,6 +92,11 @@ export function SeverityProvider({ children }) {
                     reasonVars: names.length
                         ? { devices: names.join(', '), count: names.length }
                         : NO_VARS,
+                    reasonParts: reasonParts?.map(Part_ => ({
+                        key:      Part_.reasonKey,
+                        thingKey: Part_.thingKey,
+                        count:    Part_.cids.length,
+                    })) ?? null,
                 };
             },
         };

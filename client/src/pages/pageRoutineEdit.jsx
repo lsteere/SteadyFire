@@ -30,7 +30,7 @@ import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.
 import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY,
          askableCommandsOn, askableClusters } from '../utils/behavior.js';
 import { commandLabel, paramValueLabel, argApplies, isArgShown, argName, argToDisplay, argUnit, COMPOSED_ARG_INPUT_TYPES } from '../utils/args.js';
-import { deviceNameFromCid, qualifyLabel, serviceRows, subsystemName, comparisonWords } from '../utils/labels.js';
+import { deviceNameFromCid, qualifyLabel, serviceRows, subsystemName, comparisonWords, brokenRefsText } from '../utils/labels.js';
 import { comparisonText } from '../../../shared/Severity.js';
 import { newKey, canRunInParallel, kitOfMember } from '../utils/helpers.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
@@ -432,7 +432,8 @@ export default function RoutineEditPage({
     onOpenRoutineEdit,
 }) {
     const { t } = useT();
-    const { fromCid, service: labelService } = useLabel();
+    const labeler = useLabel();
+    const { fromCid, service: labelService } = labeler;
     const { user, settings } = useUser();
     // From this editor's own MODE_GET_ALL (below). TRUE until it answers: hiding
     // modes in use is the harmful way to be wrong.
@@ -452,7 +453,7 @@ export default function RoutineEditPage({
     // Suppressed while new: a record still being built has nothing wrong with it
     // yet, and coloring the page the user is mid-way through filling in reports
     // their unfinished work as a fault.
-    const { level: sevLevel, reasonKey, reasonVars } = severity.forRecord(isNew ? null : auto, devices, routines);
+    const { level: sevLevel, reasonKey, reasonVars, reasonParts } = severity.forRecord(isNew ? null : auto, devices, routines);
 
     // ── Self-loaded picker context ───────────────────────────────────────────
     // Watches (for the Run by rows' names and icons) and groups (for the action
@@ -2550,7 +2551,7 @@ export default function RoutineEditPage({
                         card cannot do — so the names of the devices that broke
                         this record come out right here even when the card shows
                         the sentence alone. */}
-                    <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
+                    <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} reasonParts={reasonParts} />
 
                     {/* Running right now, and what it is doing. A run started by
                         a watch or a schedule that is skipped raises no toast, so
@@ -2683,7 +2684,7 @@ export default function RoutineEditPage({
                                                     </div>
                                                     <div className="pl-xs">
                                                         {action.is_dangling
-                                                            ? <span className={styles.broken}>{t('common.broken_missing', { refs: action.dangling_cid || t('common.unknown_ref') })}</span>
+                                                            ? <span className={styles.broken}>{brokenRefsText(action.dangling_cid ? [action.dangling_cid] : [], labeler, t)}</span>
                                                             : action.action_type !== BLOCK.END && action.action_type !== BLOCK.ELSE
                                                                 && action.action_type !== BLOCK.END_REPEAT
                                                                 && <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid, audienceOptions, settings }, t)}</span>

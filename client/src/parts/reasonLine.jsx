@@ -53,14 +53,27 @@
 // list is where such a row is actually clickable, and it shows this same
 // sentence — one key, so the two can never word it differently.
 //
-// Props: reasonKey / reasonVars, straight from severity.forRecord().
+// ★ GONE TARGETS ARE ONE CLAUSE PER WAY THEY WENT — "A kit this routine uses
+// was deleted and a device it uses is missing:" — from `reasonParts`. Each
+// clause names its own noun and goes plural on its own count; the names under
+// it follow the clauses in order. A clause after the first is lowercased at its
+// first letter, which is right for every language the app ships.
+//
+// Props: reasonKey / reasonVars / reasonParts, straight from severity.forRecord().
 
 import { IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
-export default function ReasonLine({ reasonKey, reasonVars = {} }) {
+export default function ReasonLine({ reasonKey, reasonVars = {}, reasonParts = null }) {
     const { t } = useT();
     if (!reasonKey) return null;
+
+    const sentence = reasonParts?.length
+        ? reasonParts.map((Part_, i) => {
+            const clause = t(Part_.key, { thing: t(Part_.thingKey, { count: Part_.count }), count: Part_.count });
+            return i === 0 ? clause : clause.charAt(0).toLowerCase() + clause.slice(1);
+        }).join(` ${t('common.and')} `) + ':'
+        : t(reasonKey, reasonVars);
 
     return (
         <>
@@ -70,7 +83,7 @@ export default function ReasonLine({ reasonKey, reasonVars = {} }) {
                     a float (see _card.jsx) — a row here would be a box and would
                     sit beside them instead. */}
                 <IssueIcon size={ICON_SIZE_SM} className="severity-mark" />
-                {t(reasonKey, reasonVars)}
+                {sentence}
             </div>
             {reasonVars.devices && (
                 <div className="font-sm severity-text">

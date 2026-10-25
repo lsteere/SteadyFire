@@ -78,6 +78,7 @@ import { Location }          from './classes/managers/Location.js';
 import { Mode }              from './classes/managers/Mode.js';
 import { Sun }               from './classes/managers/Sun.js';
 import { Calendar }          from './classes/managers/Calendar.js';
+import { RemovedNames }      from './classes/managers/RemovedNames.js';
 import { ScheduleAllow }    from './classes/managers/ScheduleAllow.js';
 import { Curve }             from './classes/managers/Curve.js';
 import { Calc }              from './classes/managers/Calc.js';
@@ -321,6 +322,7 @@ class AutoServer {
         this.Mode            = null;
         this.Sun             = null;
         this.Calendar        = null;
+        this.RemovedNames    = null;   // what removed records were called (managers/RemovedNames.js)
         this.Device          = null;
         this.AutoName        = null;   // derives "*"-marked names/descriptions (managers/AutoName.js)
         this.User            = null;
@@ -387,6 +389,12 @@ class AutoServer {
 
             // Initialize device service — protocol-agnostic service layer
             this.DeviceService = new DeviceService(this);
+
+            // What removed records were called. Before every manager that can
+            // remove one — Kit.loadKits below already dissolves a kit that fits
+            // no type.
+            this.RemovedNames = new RemovedNames(this);
+            await this.RemovedNames.load();
 
             // Initialize group manager and load groups
             this.Group = new Group(this);

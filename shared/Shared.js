@@ -153,6 +153,9 @@ export const COMMANDS = {
     MODE_REMOVE_ACTION:         'mode.removeAction',
     MODE_REORDER_ACTIONS:       'mode.reorderActions',
 
+    // What removed records were called (managers/RemovedNames.js)
+    REMOVED_GET_ALL:        'removed.getAll',
+
     // Locations
     LOCATION_GET_ALL:       'location.getAll',
     LOCATION_CREATE:        'location.create',
@@ -463,6 +466,10 @@ export function featureOn(features, key) {
 export const EVENTS = {
     // Device hierarchy (protocol-agnostic)
     DEVICE_LIST_CHANGED:    'device.listChanged',
+
+    // A record was removed and its name written down (managers/RemovedNames.js).
+    // Carries nothing — a client re-asks removed.getAll.
+    REMOVED_CHANGED:        'removed.changed',
 
     // A newly commissioned node carries the identity of a node already on file
     // (design/Recommissioning_Design.md §0). Fired once, when the new node's

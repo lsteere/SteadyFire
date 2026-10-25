@@ -57,6 +57,7 @@ import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY, parseId, nodeCidOf, baseCid, splitAttrSuffix, attrSuffixOf } from '../../../shared/cid.js';
 import { EVENTS, LOG_EVENT, ORIGIN } from '../../../shared/Shared.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
+import { REMOVED_HOW } from './RemovedNames.js';
 import {
     bandForValue, bandById, sortedBands, toRangeUnit, attachProblem, rangeProblem, settleBelow,
 } from '../../../shared/Ranges.js';
@@ -631,6 +632,7 @@ export class Range {
         const R_ = this.RANGES[range_cid];
         if (!R_) return;
         const worn = this.wornBy(range_cid);
+        await this.App.RemovedNames.record([range_cid], REMOVED_HOW.DELETED);
         await this.App.Database.transaction(async (tx) => {
             await tx.run(`DELETE FROM range_attach WHERE range_cid = ?`, [range_cid]);
             await tx.run(`DELETE FROM range_band WHERE range_cid = ?`, [range_cid]);

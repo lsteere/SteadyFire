@@ -467,6 +467,16 @@ export const NAMELESS_ENTITIES = Object.freeze({
     [ENTITY.TOKEN]:     'a credential — must never be rendered at all',
 });
 
+/**
+ * What a removed record was called (server/classes/managers/RemovedNames.js),
+ * already qualified by its location. Read only once a live lookup has found
+ * nothing, so a reference to something deleted is named rather than printed
+ * as a cid. Null on the client and before the ledger loads.
+ */
+function _removedName(app, cid) {
+    return app?.RemovedNames?.nameOf?.(cid) ?? null;
+}
+
 /** True when this entity prefix can be turned into a human name. */
 export function hasNameResolver(prefix) {
     return Object.hasOwn(_ENTITY_SOURCES, prefix);
@@ -504,9 +514,9 @@ export async function cidName(app, cid) {
             // is not part of the name, and a log line reading "Hold countdown
             // cleared for ·All Door Sensors" shows the bookkeeping to the person.
             // Every resolver above would otherwise have to remember to do it.
-            return stripAutoName(name) || cid;
+            return stripAutoName(name) || _removedName(app, cid) || cid;
         } catch {
-            return cid;
+            return _removedName(app, cid) || cid;
         }
     }
 
@@ -522,39 +532,49 @@ export async function cidName(app, cid) {
     // --- Identity segment: service type (endpoint) or node/fabric label ---
     if (depth >= 4) {
         const Endpoint = DS?.getEndpoint?.(endpoint_cid);
-        if (!Endpoint) return cid;                       // not ours — leave untouched
-        // A NAME A PERSON WROTE OUTRANKS ONE WE DERIVED. The card shows the
-        // custom name, so a message that quotes the type instead describes one
-        // service two ways — and the person reading the alert is looking at the
-        // card. identityForEndpoint returns only the custom name (null for a
-        // derived one), so the fallback below stays the normal path.
-        const Identity = await app?.Device?.identityForEndpoint?.(endpoint_cid) ?? {};
-        identity = Identity.service_name || endpointIdentity(app, Endpoint);
-        location = Identity.location;
-        // A kit member reads as its kit, then its own name: "Crawl space
-        // (Crawl Space) - Humidity Sensor". The kit is what its card shows.
-        if (Identity.kit_name) {
-            member   = identity;
-            identity = Identity.kit_name;
+        if (!Endpoint) {
+            // A removed service still has its name; anything else is not ours —
+            // leave it untouched. The stored name is already qualified.
+            identity = _removedName(app, endpoint_cid);
+            if (!identity) return cid;
+        } else {
+            // A NAME A PERSON WROTE OUTRANKS ONE WE DERIVED. The card shows the
+            // custom name, so a message that quotes the type instead describes one
+            // service two ways — and the person reading the alert is looking at the
+            // card. identityForEndpoint returns only the custom name (null for a
+            // derived one), so the fallback below stays the normal path.
+            const Identity = await app?.Device?.identityForEndpoint?.(endpoint_cid) ?? {};
+            identity = Identity.service_name || endpointIdentity(app, Endpoint);
+            location = Identity.location;
+            // A kit member reads as its kit, then its own name: "Crawl space
+            // (Crawl Space) - Humidity Sensor". The kit is what its card shows.
+            if (Identity.kit_name) {
+                member   = identity;
+                identity = Identity.kit_name;
+            }
         }
     } else if (depth === 3) {
-        if (!DS?.getNode?.(node_cid)) return cid;
-        // A node self-labels from its first REPRESENTATIVE service's type —
-        // matching the device label — falling back to product/vendor, then the
-        // protocol. getEndpointsByNode is the raw index, so it still holds the
-        // root/administrative endpoint and the node-scoped utility types; taking
-        // [0] blindly labelled every Matter node after its root endpoint
-        // ("Root Node"), since that endpoint sorts first on every node.
-        const Node = DS.getNode(node_cid);
-        const Endpoint = DS.getEndpointsByNode?.(node_cid)
-            ?.find(ep => dict?.isRepresentativeEndpointType?.(protocol, ep.endpoint_type_id));
-        // Same rule as the endpoint branch: a person's name first, then what we
-        // can derive. Only the location comes back for a derived one.
-        const Identity = await app?.Device?.identityForNode?.(node_cid) ?? {};
-        location = Identity.location;
-        identity = Identity.device_name
-            || (Endpoint && _endpointTypeLabel(Endpoint) !== 'Service' && _endpointTypeLabel(Endpoint))
-            || Node.product_name || Node.vendor_name || protocol;
+        if (!DS?.getNode?.(node_cid)) {
+            identity = _removedName(app, node_cid);
+            if (!identity) return cid;
+        } else {
+            // A node self-labels from its first REPRESENTATIVE service's type —
+            // matching the device label — falling back to product/vendor, then the
+            // protocol. getEndpointsByNode is the raw index, so it still holds the
+            // root/administrative endpoint and the node-scoped utility types; taking
+            // [0] blindly labelled every Matter node after its root endpoint
+            // ("Root Node"), since that endpoint sorts first on every node.
+            const Node = DS.getNode(node_cid);
+            const Endpoint = DS.getEndpointsByNode?.(node_cid)
+                ?.find(ep => dict?.isRepresentativeEndpointType?.(protocol, ep.endpoint_type_id));
+            // Same rule as the endpoint branch: a person's name first, then what we
+            // can derive. Only the location comes back for a derived one.
+            const Identity = await app?.Device?.identityForNode?.(node_cid) ?? {};
+            location = Identity.location;
+            identity = Identity.device_name
+                || (Endpoint && _endpointTypeLabel(Endpoint) !== 'Service' && _endpointTypeLabel(Endpoint))
+                || Node.product_name || Node.vendor_name || protocol;
+        }
     } else if (depth === 2) {
         // Fabric-level: only resolve when a node actually lives under this fabric,
         // so a stray "Matter.js" in a message is never rewritten.

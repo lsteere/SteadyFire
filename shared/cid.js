@@ -296,6 +296,30 @@ export function nodeCidOf(cid) {
 }
 
 /**
+ * The cid of the RECORD a reference names — what can be created and deleted.
+ *
+ * An entity cid is its own record (its ":<attribute_id>" suffix stripped). A
+ * protocol cid is its ENDPOINT, or its node when it stops at node depth:
+ * clusters and attributes live only in memory, so the endpoint is the persistent
+ * thing that exists or does not. Null for a fabric cid or anything unparseable.
+ *
+ * Shared because both sides key on it — the server's existence check
+ * (CidReferences.referenceOf) and the removed-records ledger the client and
+ * cidName read when a reference names something gone.
+ *
+ * @param {string} cid
+ * @returns {string|null}
+ */
+export function recordCidOf(cid) {
+    if (typeof cid !== 'string' || cid === '') return null;
+    const key = baseCid(cid);
+    if (key === '') return null;
+    if (!isProtocolCid(key)) return key;
+    const { endpoint_cid, node_cid } = parseId(key);
+    return endpoint_cid || node_cid || null;
+}
+
+/**
  * What a watch source is ABOUT: its group (suffix stripped), a KIT, or, for a
  * protocol target, its NODE — the user's "device", not the service, because a
  * Matter multi-button remote puts each button on its own endpoint. Null for

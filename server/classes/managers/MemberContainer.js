@@ -126,7 +126,9 @@ export class MemberContainer {
         return item;
     }
 
-    async remove(cid) {
+    /** @param {'deleted'|'missing'} how - see RemovedNames */
+    async remove(cid, how) {
+        await this.app.RemovedNames.record([cid], how);
         await this.app.Database.run(
             `DELETE FROM ${this._member_table} WHERE ${this._id_column} = ?`, [cid]);
         await this.app.Database.run(

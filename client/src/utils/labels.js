@@ -259,6 +259,28 @@ export function subsystemName(key, t) {
 }
 
 /**
+ * "⚠ Broken — deleted: Garage Door" / "— missing: …" / both, for the targets
+ * of a broken step: the routine editor's step line and a linked routine's row
+ * say it the same way. Deleted means a person removed it here; anything else
+ * gone is missing (the removed-records ledger, through useLabel().removedHow).
+ *
+ * @param {string[]} cids  - the gone targets (dangling_cid); may be empty
+ * @param {object}   labeler - useLabel()
+ * @param {Function} t
+ * @returns {string}
+ */
+export function brokenRefsText(cids, labeler, t) {
+    const names = deleted => [...new Set(cids
+        .filter(cid => (labeler.removedHow(cid) === 'deleted') === deleted)
+        .map(cid => labeler.fromCid(cid).qualified))].join(', ');
+    const deleted = names(true);
+    const missing = names(false);
+    if (deleted && missing) return t('common.broken_deleted_missing', { deleted, missing });
+    if (deleted) return t('common.broken_deleted', { refs: deleted });
+    return t('common.broken_missing', { refs: missing || t('common.unknown_ref') });
+}
+
+/**
  * A comparison operator in the app's words — "is above", "is not". The one
  * table is shared/Severity.js COMPARISONS; every editor that asks for a
  * comparison says it through here, so a watch and an If cannot word one

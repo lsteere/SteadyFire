@@ -33,6 +33,7 @@
 // ============================================================================
 
 import { MemberContainer } from './MemberContainer.js';
+import { REMOVED_HOW } from './RemovedNames.js';
 
 export class Group extends MemberContainer {
     constructor(app) {
@@ -77,7 +78,7 @@ export class Group extends MemberContainer {
     }
 
     async deleteGroup(cluster_group_cid) {
-        return this.remove(cluster_group_cid);
+        return this.remove(cluster_group_cid, REMOVED_HOW.DELETED);
     }
 
     // ========================================================================

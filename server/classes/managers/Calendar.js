@@ -37,6 +37,7 @@
 
 import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
+import { REMOVED_HOW } from './RemovedNames.js';
 
 // Local-midnight Date for a calendar day (month is 1-12).
 const _date = (year, month, day) => new Date(year, month - 1, day);
@@ -358,6 +359,16 @@ export class Calendar {
         });
 
         const now = new Date().toISOString();
+
+        // The dates this save drops, named while they are still on file — the
+        // same rule as `kept` below, read ahead of the transaction because
+        // RemovedNames cannot run inside one.
+        const keeping = new Set(clean.map(r => r.special_date_cid).filter(Boolean));
+        const dropping = (await this.App.Database.all(
+            `SELECT special_date_cid FROM special_date WHERE set_code IS NULL`
+        )).map(r => r.special_date_cid).filter(cid => !keeping.has(cid));
+        await this.App.RemovedNames.record(dropping, REMOVED_HOW.DELETED);
+
         await this.App.Database.transaction(async (tx) => {
             const onFile = new Set((await tx.all(
                 `SELECT special_date_cid FROM special_date WHERE set_code IS NULL`

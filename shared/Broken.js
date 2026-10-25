@@ -54,7 +54,7 @@
 // class input here, not a degraded one.
 // ============================================================================
 
-import { nodeCidOf } from './cid.js';
+import { nodeCidOf, baseCid, isProtocolCid, parseId, ENTITY } from './cid.js';
 import { SITUATIONS, DEFAULT_RESPONSE, inheritResponse } from './Severity.js';
 import { isEnabled } from './Utils.js';
 import { blockStructure } from './RoutineBlocks.js';
@@ -273,8 +273,15 @@ function _routineActionsAllDisabled(record) {
 // other situation, which references nothing that can be listed). Resolving those
 // cids to labels is the caller's job — see SeverityContext.forRecord().
 //
-// @returns {{situations: string[], response: object, reasonKey: string|null, causeCids: string[]}}
-export function recordSituations(record, devices, routines) {
+// `reasonParts` is set only when targets are GONE: one clause per way they went
+// ("A kit this routine uses was deleted", "a device it uses is missing"), each
+// with the noun for what its cids are and the cids themselves, deleted first.
+// `howOf` (cid → 'deleted' | 'missing' | null) is the removed-records ledger; a
+// caller without one gets every gone target as missing. causeCids is in the
+// same order, so the names listed under the sentence follow its clauses.
+//
+// @returns {{situations: string[], response: object, reasonKey: string|null, causeCids: string[], reasonParts: ?object[]}}
+export function recordSituations(record, devices, routines, howOf = null) {
     // ★ ONE response for the record, resolved before any branch below, from
     // every device it touches. Each branch used to answer this for itself —
     // _doesNothing() with a hardcoded default, brokenSituations() from the
@@ -394,13 +401,22 @@ export function recordSituations(record, devices, routines) {
         // missing" tells the user to go re-add a device that is sitting right
         // there. Dangling claims the line when a record has both: it is the
         // permanent one, and the only one that needs a human edit.
-        const kind   = dangling.length > 0 ? 'orphaned' : 'offline';
         const prefix = record.watch_cid ? 'watch' : 'cardroutine';
+        if (dangling.length > 0) {
+            const reasonParts = _goneParts(dangling, prefix, howOf);
+            return {
+                situations,
+                response,
+                reasonKey:  reasonParts[0].reasonKey,
+                causeCids:  reasonParts.flatMap(Part_ => Part_.cids),
+                reasonParts,
+            };
+        }
         return {
             situations,
             response,
-            reasonKey: `${prefix}.broken_${kind}`,
-            causeCids: dangling.length > 0 ? dangling : unavailable,
+            reasonKey: `${prefix}.broken_offline`,
+            causeCids: unavailable,
         };
     }
 
@@ -416,6 +432,43 @@ export function recordSituations(record, devices, routines) {
     }
 
     return { situations: [], response, reasonKey: null, causeCids: [] };
+}
+
+// The gone targets of a record as one clause per way they went — deleted by a
+// person first, then missing — each naming what its cids ARE, so a deleted kit
+// is not called "a device". Mixed kinds in one clause fall to the general noun.
+function _goneParts(cids, prefix, howOf) {
+    const byHow = { deleted: [], missing: [] };
+    for (const cid of cids) byHow[howOf?.(cid) === 'deleted' ? 'deleted' : 'missing'].push(cid);
+    return Object.entries(byHow).filter(([, list]) => list.length > 0).map(([how, list]) => {
+        const kinds = new Set(list.map(_goneKind));
+        return {
+            reasonKey: `${prefix}.broken_${how}`,
+            thingKey:  `broken.thing_${kinds.size === 1 ? [...kinds][0] : 'thing'}`,
+            cids:      list,
+        };
+    });
+}
+
+// The noun for what a target cid is. A protocol cid and a Device cid are both
+// what the user calls a device; anything unlisted is the general "thing".
+const _GONE_KINDS = {
+    [ENTITY.DEVICE]:         'device',
+    [ENTITY.KIT]:            'kit',
+    [ENTITY.GROUP]:          'group',
+    [ENTITY.MODE]:           'mode',
+    [ENTITY.ROUTINE]:        'routine',
+    [ENTITY.SPECIAL_DATE]:   'date',
+    [ENTITY.SCHEDULE_ALLOW]: 'schedule',
+    [ENTITY.RANGE]:          'range',
+    [ENTITY.CALC]:           'attribute',
+    [ENTITY.CURVE]:          'curve',
+    [ENTITY.USER]:           'person',
+};
+function _goneKind(cid) {
+    const key = baseCid(cid);
+    if (isProtocolCid(key)) return 'device';
+    return _GONE_KINDS[parseId(key).type_id] ?? 'thing';
 }
 
 // A record that does nothing is as loud as the devices it was BUILT to act on —

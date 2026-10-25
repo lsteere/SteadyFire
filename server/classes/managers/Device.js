@@ -31,6 +31,7 @@ import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
 import { offeredToWatches } from '../storage/Dictionaries.js';
 import { inheritResponse, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
+import { REMOVED_HOW } from './RemovedNames.js';
 import { KIT_PROTOCOL, headlineCluster, kitProblem } from '../../../shared/KitTypes.js';
 
 /**
@@ -261,6 +262,16 @@ export class Device {
             // ahead of its motion — so the type's service_rank decides, and the
             // endpoint number only breaks ties. Nothing sets a hand order today;
             // one would need its own marker so this pass leaves it alone.
+            //
+            // A service about to vanish is named first, while its row can still
+            // say what it was called — and here rather than beside its DELETE,
+            // because RemovedNames cannot be called inside the transaction.
+            const listed = new Set(g.endpoint_cids);
+            const leaving = (await this.App.Database.all(
+                `SELECT endpoint_cid FROM device_service WHERE device_cid = ?`, [device_cid]
+            )).map(r => r.endpoint_cid).filter(ep_cid => !listed.has(ep_cid));
+            await this.App.RemovedNames.record(leaving, REMOVED_HOW.MISSING);
+
             await this.App.Database.transaction(async (tx) => {
                 const rankOf = (ep_cid) => this.App.Dictionaries.serviceRank(parseId(ep_cid).protocol,
                     this.App.DeviceService.getEndpoint(ep_cid)?.endpoint_type_id);
@@ -307,7 +318,8 @@ export class Device {
                     }
                 }
 
-                // Delete endpoints that disappeared
+                // Delete endpoints that disappeared.
+                // removed-names: named above, as `leaving`, outside this transaction.
                 for (const ep_cid of existingByEp.keys()) {
                     await tx.run(
                         `DELETE FROM device_service WHERE device_cid = ? AND endpoint_cid = ?`,
@@ -324,6 +336,8 @@ export class Device {
         // ----------------------------------------------------------------
         for (const device_cid of allExistingByCid.keys()) {
             if (keptDeviceCids.has(device_cid)) continue;
+            await this.App.RemovedNames.record(
+                [device_cid, ...await this._endpointCidsOf([device_cid])], REMOVED_HOW.MISSING);
             await this.App.Database.run(
                 `DELETE FROM device_service WHERE device_cid = ?`, [device_cid]
             );
@@ -473,12 +487,67 @@ export class Device {
      * the device deriver in AutoName: the three have to agree, or one record
      * gets described three ways. Null when nothing can name it — the caller
      * decides what an unnameable device is called (cidName leaves the cid alone
-     * so scrubbing free text stays lossless; a NAME must say "(deleted)" or
-     * refuse — see AutoName._label).
+     * so scrubbing free text stays lossless; a NAME refuses to change — see
+     * AutoName._label).
      */
     async labelForDevice(device_cid) {
         const Name_ = await this._deviceName('d.device_cid = ?', device_cid);
         return Name_?.name ? qualifyLabel(Name_.name, Name_.location) : null;
+    }
+
+    /**
+     * The same label for a NODE — its representative device's (see
+     * identityForNode) — read from the rows alone, for a node the device index
+     * has not got. Null when nothing can name it.
+     */
+    async labelForNode(node_cid) {
+        const Name_ = await this._deviceName('d.node_cid = ? AND d.bridge_cid IS NULL', node_cid);
+        return Name_?.name ? qualifyLabel(Name_.name, Name_.location) : null;
+    }
+
+    /**
+     * A SERVICE's label read from its rows alone, in the shape cidName gives an
+     * indexed one — "Name (Location)", or "Kit (Location) - Name" for a kit
+     * member. For a service the index no longer holds: one that just vanished
+     * from its device, named by RemovedNames before its row goes. The stored
+     * name is the derived one when nobody typed one (AutoName names services
+     * by the same rule cidName derives with). Null when there is no name.
+     */
+    async labelForService(endpoint_cid) {
+        const row = await this.App.Database.get(
+            `SELECT name FROM device_service WHERE endpoint_cid = ?`, [endpoint_cid]);
+        const name = stripAutoName(row?.name);
+        if (!name) return null;
+        const Identity = await this.identityForEndpoint(endpoint_cid);
+        return Identity.kit_name
+            ? `${qualifyLabel(Identity.kit_name, Identity.location)} - ${name}`
+            : qualifyLabel(name, Identity.location);
+    }
+
+    /**
+     * Name a node and everything on it in RemovedNames — before it goes.
+     * NODE_REMOVE calls this before it unpairs, so the deletion is on record
+     * ahead of any node-removed event the protocol sends back.
+     *
+     * @returns {Promise<string[]>} the node's device cids
+     */
+    async recordNodeRemoval(node_cid, how) {
+        const rows = await this.App.Database.all(
+            `SELECT device_cid FROM device WHERE node_cid = ?`, [node_cid]
+        );
+        const device_cids = rows.map(r => r.device_cid);
+        await this.App.RemovedNames.record(
+            [node_cid, ...device_cids, ...await this._endpointCidsOf(device_cids)], how);
+        return device_cids;
+    }
+
+    // Every service cid on these devices.
+    async _endpointCidsOf(device_cids) {
+        if (device_cids.length === 0) return [];
+        const rows = await this.App.Database.all(
+            `SELECT endpoint_cid FROM device_service
+              WHERE device_cid IN (${device_cids.map(() => '?').join(', ')})`, device_cids);
+        return rows.map(r => r.endpoint_cid);
     }
 
     // A device's own name as its card shows it (see labelForDevice for the
@@ -665,15 +734,14 @@ export class Device {
 
     /**
      * Cascade-delete every device and device_service row for a node.
-     * Called from SyncService.removeNode() before the node row itself is deleted.
+     * Called from SyncService.removeNode() before the node row itself is deleted,
+     * so the node is named here too — everything it takes with it, at once.
      *
      * @param {string} node_cid
+     * @param {'deleted'|'missing'} how - see RemovedNames
      */
-    async deleteByNode(node_cid) {
-        const rows = await this.App.Database.all(
-            `SELECT device_cid FROM device WHERE node_cid = ?`, [node_cid]
-        );
-        const device_cids = rows.map(r => r.device_cid);
+    async deleteByNode(node_cid, how) {
+        const device_cids = await this.recordNodeRemoval(node_cid, how);
 
         for (const device_cid of device_cids) {
             await this.App.Database.run(

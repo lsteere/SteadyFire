@@ -15,6 +15,12 @@
 //   service(svc, parent) → { label, location, qualified }
 //   fromCid(cid)         → { label, location, qualified }
 //   fromCids(cids)       → ['Lamp (Kitchen)', …]  (deduped, for messages)
+//   removedHow(cid)      → 'deleted' | 'missing' | null
+//
+// A cid whose record is GONE is named from `removed` — the server's ledger of
+// what each removed record was called (managers/RemovedNames.js), the twin of
+// the fallback in cidName. Only when the ledger has nothing either does the
+// raw cid come through.
 //
 // The resolver closures are rebuilt only when device/location *identity*
 // changes — not on every live state tick — so labels stay cheap.
@@ -28,12 +34,12 @@
 import { createContext, useContext, useMemo } from 'react';
 import { deviceLabel, serviceLabel, resolveLabel, deviceFromCid } from '../utils/labels.js';
 import { isContainer } from '../utils/helpers.js';
-import { parseId, baseCid, isProtocolCid, ENTITY } from '../../../shared/cid.js';
+import { parseId, baseCid, isProtocolCid, recordCidOf, ENTITY } from '../../../shared/cid.js';
 
 const LabelContext = createContext(null);
 const EMPTY = { label: '', location: '', qualified: '' };
 
-export function LabelProvider({ devices = [], locations = [], children }) {
+export function LabelProvider({ devices = [], locations = [], removed = {}, children }) {
     // Identity signature — changes only when something that affects a label
     // changes (cid, base label, location). Live state ticks don't touch it, so
     // label consumers don't re-render on every device update.
@@ -41,7 +47,9 @@ export function LabelProvider({ devices = [], locations = [], children }) {
         devices.map(d => `${d.device_cid}~${deviceLabel(d)}~${d.location_id}`
             + (d.is_kit ? '~' + (d.members || []).map(m => m.endpoint_cid).join(',') : '')).join('|') +
         '#' +
-        locations.map(l => `${l.location_id}~${l.parent_id}~${l.name}`).join('|');
+        locations.map(l => `${l.location_id}~${l.parent_id}~${l.name}`).join('|') +
+        '#' +
+        Object.keys(removed).join('|');
 
     const value = useMemo(() => {
         const kitsById = new Map(devices.filter(d => d.is_kit).map(d => [d.device_cid, d]));
@@ -76,6 +84,14 @@ export function LabelProvider({ devices = [], locations = [], children }) {
                 svcEntries.push(serviceIdentity(s, d));
             }
         }
+        // A cid nothing live can name: the name its record had when it was
+        // removed, already qualified, else the cid itself.
+        function unresolved(cid) {
+            const Removed_ = removed[recordCidOf(cid)];
+            const text = Removed_?.name ?? cid ?? '';
+            return { label: text, location: '', qualified: text };
+        }
+
         // Location-aware label for any composite CID (cluster/endpoint/attr).
         // A cid names a specific endpoint (service), so resolve to that SERVICE
         // — even a multi-service device shows the exact service (location) here.
@@ -106,7 +122,7 @@ export function LabelProvider({ devices = [], locations = [], children }) {
                                             [], locations);
                     }
                 }
-                return { label: cid ?? '', location: '', qualified: cid ?? '' };
+                return unresolved(cid);
             }
             if (key && !isProtocolCid(key)) {
                 const container = devices.find(d => d.device_cid === key);
@@ -115,13 +131,16 @@ export function LabelProvider({ devices = [], locations = [], children }) {
                         { baseLabel: deviceLabel(container), location_id: container.location_id ?? null, key: container.device_cid },
                         devEntries, locations,
                       )
-                    : { label: cid ?? '', location: '', qualified: cid ?? '' };
+                    : unresolved(cid);
             }
             const d = deviceFromCid(key, devices);
-            if (!d) return { label: cid ?? '', location: '', qualified: cid ?? '' };
+            if (!d) return unresolved(cid);
             const endpoint_cid = parseId(key).endpoint_cid;
             const svc = (d.services || []).find(s => s.endpoint_cid === endpoint_cid);
             if (svc) return resolveLabel(serviceIdentity(svc, d), svcEntries, locations);
+            // A service gone from a device that is still here is named as the
+            // service it was, not as the device it was on.
+            if (endpoint_cid && removed[endpoint_cid]) return unresolved(cid);
             return resolveLabel(
                 { baseLabel: deviceLabel(d), location_id: d.location_id ?? null, key: d.device_cid },
                 devEntries, locations,
@@ -148,16 +167,22 @@ export function LabelProvider({ devices = [], locations = [], children }) {
             // same service (two clusters of one endpoint) collapse to one label
             // and must be said once.
             //
-            // A cid we cannot resolve falls through as itself, via fromCid. That
-            // is deliberate here and nowhere else: the target is already deleted,
-            // so no label exists to print, and the raw reference is the only
-            // handle left for the person who has to go find what broke.
+            // A cid whose record is gone is named from the removed-records
+            // ledger, via fromCid. Only one removed before the ledger existed
+            // falls through as itself — the one handle left for the person who
+            // has to go find what broke.
             fromCids(cids) {
                 const labels = (cids || [])
                     .filter(Boolean)
                     .map(cid => fromCid(cid).qualified)
                     .filter(Boolean);
                 return [...new Set(labels)];
+            },
+
+            // How the record a cid names went — 'deleted' (a person removed it
+            // here) or 'missing' — or null when the ledger has no entry.
+            removedHow(cid) {
+                return removed[recordCidOf(cid)]?.how ?? null;
             },
         };
     }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps

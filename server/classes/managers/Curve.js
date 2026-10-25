@@ -30,6 +30,7 @@ import { log, buildCid }   from '../../../shared/Utils.js';
 import { AutoName }        from './AutoName.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { evaluateCurveRows } from '../domain/Curve.js';
+import { REMOVED_HOW } from './RemovedNames.js';
 
 export class Curve {
     constructor(App) {
@@ -192,6 +193,7 @@ export class Curve {
         // pointing at a curve that no longer exists.
         await this.App.DeviceService.clearCurveReferences(curve_cid);
         this.App.CurveFollower?.cancel(curve_cid);   // references gone → nothing to follow
+        await this.App.RemovedNames.record([curve_cid], REMOVED_HOW.DELETED);
         await this.App.Database.run(`DELETE FROM curve WHERE curve_cid = ?`, [curve_cid]);
         delete this.CURVES[curve_cid];
         log(this.App, 'INFO', 'Curve', `Curve deleted: ${curve_cid}`);

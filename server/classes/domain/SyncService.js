@@ -66,6 +66,7 @@ import { Node as NodeDef }          from './Node.js';
 import { Endpoint as EndpointDef }  from './Endpoint.js';
 import { Cluster as ClusterDef }    from './Cluster.js';
 import { sweepCidReferences }       from '../storage/CidReferences.js';
+import { REMOVED_HOW }              from '../managers/RemovedNames.js';
 import { refreshNeighbor }          from '../Network.js';
 import { Periodic }                 from '../Periodic.js';
 
@@ -1128,8 +1129,10 @@ export class SyncService {
      *
      * @param {ProtocolAdapter} Adapter
      * @param {number}          node_id
+     * @param {'deleted'|'missing'} [how] - RemovedNames: 'deleted' only when a
+     *        person removed it here (NODE_REMOVE); a protocol event is 'missing'
      */
-    async removeNode(Adapter, node_id) {
+    async removeNode(Adapter, node_id, how = REMOVED_HOW.MISSING) {
         const node_cid = buildId(Adapter.protocol, Adapter.Fabric.fabric_id, node_id);
 
         log(this.App, 'INFO', 'SyncService.removeNode', `Removing node: ${node_cid}`);
@@ -1151,7 +1154,7 @@ export class SyncService {
         }
 
         try {
-            await this.App.Device.deleteByNode(node_cid);
+            await this.App.Device.deleteByNode(node_cid, how);
         } catch (error) {
             log(this.App, 'ERROR', 'SyncService.removeNode', `Failed to delete devices: ${node_cid}`, error);
         }

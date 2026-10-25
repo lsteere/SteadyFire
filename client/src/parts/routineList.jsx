@@ -37,6 +37,8 @@ import { pickableRoutines } from '../utils/behavior.js';
 import { newKey } from '../utils/helpers.js';
 import { itemKind, itemId, encodeItem, linkedName } from './routineLink.js';
 import { useT }             from '../context/I18nContext.jsx';
+import { useLabel }         from '../context/LabelContext.jsx';
+import { brokenRefsText }   from '../utils/labels.js';
 import { useUser }          from '../context/UserContext.js';
 import { enabledFlag, isEnabled } from '../../../shared/Utils.js';
 
@@ -80,6 +82,7 @@ export default function RoutineList({
     send,
 }) {
     const { t } = useT();
+    const labeler = useLabel();
     const { settings } = useUser();
     const [sheetOpen, setSheetOpen] = useState(false);
     // Ids picked in the currently-open sheet, committed together on close — the
@@ -219,13 +222,13 @@ export default function RoutineList({
     // Full routine lookup so a linked routine that is broken can be flagged
     // inline — the same way the routine editor flags a broken action.
     const routineByCid = new Map((routines || []).map(r => [r.routine_cid, r]));
-    function brokenMissing(item) {
+    function brokenRefs(item) {
         if (itemKind(item) !== 'routine') return null;
         const full = routineByCid.get(itemId(item));
         if (!full) return null;
         const refs = (full.actions || []).filter(a => a.is_dangling && a.dangling_cid).map(a => a.dangling_cid);
         if (full.is_dangling !== 1 && refs.length === 0) return null;
-        return refs.length > 0 ? refs.join(', ') : t('common.unknown_ref');
+        return refs;
     }
 
     // What this list already points at. Read from `linked` rather than from the
@@ -274,7 +277,7 @@ export default function RoutineList({
             )}
 
             {linked.map((item, index) => {
-                const missing = brokenMissing(item);
+                const missing = brokenRefs(item);
                 const canOpen = !!onOpenItem;
                 return (
                 <div key={item._key ?? encodeItem(item)}
@@ -308,7 +311,7 @@ export default function RoutineList({
                         </div>
                         {missing && (
                             <div className="pl-xs">
-                                <span className="font-sm text-attention">{t('common.broken_missing', { refs: missing })}</span>
+                                <span className="font-sm text-attention">{brokenRefsText(missing, labeler, t)}</span>
                             </div>
                         )}
                         {/* The routine's question, asked here because here is

@@ -44,11 +44,6 @@ import { NOTIFY_CHANNELS }              from '../../../shared/Notify.js';
 import { withOffset }                   from '../../../shared/TimeSpec.js';
 import { loadSteps }                    from '../routine/Steps.js';
 
-// What a name says when the thing it describes has been deleted. The record is
-// flagged dangling too (CID_REFERENCES), so this is the wording that flag reads
-// as in a list — deliberately plain, and never the raw cid.
-const _DELETED_TARGET = '(deleted)';
-
 // How a Tell Someone step reaches a person, in English — this deriver's language
 // (see the header: stored text is single-language, so it uses plain literals
 // where the editor uses i18n). The words are the editor's own labels for the
@@ -198,6 +193,7 @@ export class AutoName {
         if (auto.length === 0) return unchanged;
 
         let derived;
+        let writes = auto;
         try {
             derived = await deriver.derive(cid);
         } catch (err) {
@@ -208,21 +204,30 @@ export class AutoName {
             // is how a sweep landing mid-boot turns a self-healing wait into a
             // page of red — one line per row, on a channel that can notify a
             // person. _label throws that case tagged, and the next sweep fixes
-            // it; anything else is a real failure and still says so.
+            // it; anything else is a real failure and still says so. A deleted
+            // reference (`gone`) is not a failure either — the dangling flag is
+            // what reports it.
             // ⚠ THE CID RIDES IN `data`, NOT IN THE SENTENCE. This branch fires
             // precisely when nothing can name the record, so no resolver can
             // rescue a cid written into the prose — scrubbing hands it straight
             // back. 736 of one live log's 20,000 lines were this one message.
             // The sentence says what happened; the handle stays a diagnostic.
-            log(this.App, err.transient ? 'DEBUG' : 'ERROR', 'autoname',
+            log(this.App, (err.transient || err.gone) ? 'DEBUG' : 'ERROR', 'autoname',
                 `Could not derive a name for this ${entity}: ${err.message}`, { cid });
-            return unchanged;
+            if (!err.gone) return unchanged;
+
+            // A name that is only the bare marker has nothing to keep (a copy of
+            // a broken routine, left on Auto), so it takes the fallback rather
+            // than reading as blank until somebody fixes the reference.
+            writes = auto.filter(f => f === 'name' && deriver.fallback && !stripAutoName(row[f]));
+            if (writes.length === 0) return unchanged;
+            derived = {};
         }
 
         // Only `name` takes the fallback: a record has to be called something in
         // a list, while a description it cannot write is better left empty.
         const text = { ...current };
-        for (const field of auto) {
+        for (const field of writes) {
             text[field] = markAutoName(
                 field === 'name' ? (derived.name || deriver.fallback) : derived[field]
             );
@@ -360,9 +365,18 @@ export class AutoName {
      * The two ways a lookup comes back empty are different facts, and this is
      * where they are told apart:
      *
-     *   gone         the authority says the record was deleted. Worth writing:
-     *                the name says so, and the record is flagged dangling by
-     *                CID_REFERENCES, which is what the wording reads as.
+     *   gone         the authority says the record was deleted. THROW, tagged
+     *                `gone`, so _refreshRow keeps the text the record already
+     *                has. That text is the only place left that says what the
+     *                record acted on — writing "(deleted)" over it turned two
+     *                routines on one garage kit into "(deleted) — Open" and
+     *                "(deleted) — Close" — and CID_REFERENCES has already flagged
+     *                the record dangling, which is what says it is broken.
+     *                Re-pointing or removing the reference re-derives it.
+     *                ★ Rare since RemovedNames: cidName answers a removed
+     *                record with the name it had, so a name quoting it keeps
+     *                deriving the same words. Only a record removed before
+     *                that ledger existed — no name on file — reaches here.
      *   unresolvable the record exists but nothing can name it right now — an
      *                index still loading, a protocol that has not come up. THROW,
      *                so _refreshRow keeps the text the record already has. A cold
@@ -376,7 +390,12 @@ export class AutoName {
      */
     async _label(cid, resolved) {
         if (resolved && resolved !== cid) return stripAutoName(resolved);
-        if (!(await cidExists(this.App, cid))) return _DELETED_TARGET;
+        if (!(await cidExists(this.App, cid))) {
+            const gone = new Error('something it names was deleted');
+            gone.gone = true;
+            gone.cid  = cid;
+            throw gone;
+        }
 
         // Tagged, because this branch is transient BY DEFINITION — the record is
         // there and only the naming is not ready yet. _refreshRow logs it
@@ -802,7 +821,7 @@ export class AutoName {
      *
      * So an unindexed or untyped endpoint resolves to nothing and _label throws,
      * which makes _refreshRow keep the text the row already has. The next sweep
-     * names it. (The (deleted) branch is unreachable from the sweep — the row
+     * names it. (The `gone` branch is unreachable from the sweep — the row
      * came from device_service, which is the authority for whether a service
      * exists — but refresh() can be called with anything, so _label still asks.)
      */

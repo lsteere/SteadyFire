@@ -36,6 +36,7 @@ import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY, parseId } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
 import { CALC_KINDS, computeCalc } from '../../../shared/Calc.js';
+import { REMOVED_HOW } from './RemovedNames.js';
 
 // How long a reading waits for its partner input before it is recorded.
 const _SETTLE_MS = 2000;
@@ -237,10 +238,14 @@ export class Calc {
     /**
      * Its telemetry stays, as all history does (CidReferences: telemetry is
      * `keep`), and ages out through retention.
+     *
+     * @param {'deleted'|'missing'} [how] - RemovedNames: 'missing' when a kit's
+     *        type retires it as its members change, rather than a person
      */
-    async delete(calc_cid) {
+    async delete(calc_cid, how = REMOVED_HOW.DELETED) {
         const Calc_ = this.CALCS[calc_cid];
         if (!Calc_) return;
+        await this.App.RemovedNames.record([calc_cid], how);
         await this.App.Database.transaction(async (tx) => {
             await tx.run(`DELETE FROM calc_input WHERE calc_cid = ?`, [calc_cid]);
             await tx.run(`DELETE FROM calc_reading WHERE calc_cid = ?`, [calc_cid]);

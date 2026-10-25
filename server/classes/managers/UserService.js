@@ -42,6 +42,7 @@
 
 import { log, buildCid, parseJsonObject } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
+import { REMOVED_HOW } from './RemovedNames.js';
 
 function defaultSettings() {
     return {
@@ -197,6 +198,7 @@ export class UserService {
      */
     async delete(user_id) {
         await this._requireUser(user_id);
+        await this.app.RemovedNames.record([user_id], REMOVED_HOW.DELETED);
         await this.app.Database.run(`DELETE FROM user_account WHERE user_id = ?`, [user_id]);
         // Their tokens cascade with the row; their open sockets must stop
         // hearing broadcasts too (SocketHub).

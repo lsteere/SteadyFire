@@ -28,6 +28,7 @@ import { TEST_KIND } from '../../../shared/RoutineBlocks.js';
 import { isScheduleSql } from '../../../shared/WatchKind.js';
 import { PARAM_MARK, answerOf } from '../../../shared/RoutineParam.js';
 import { anyReferenceTo, ownersReferencing } from '../storage/CidReferences.js';
+import { REMOVED_HOW } from './RemovedNames.js';
 
 export class Mode {
     constructor(app) {
@@ -368,6 +369,7 @@ export class Mode {
     async deleteMode(mode_cid) {
         const mode = await this.getModeById(mode_cid);
         if (!mode) throw new Error(`Mode not found: ${mode_cid}`);
+        await this.app.RemovedNames.record([mode_cid], REMOVED_HOW.DELETED);
         await this.app.Database.run(`DELETE FROM action WHERE owner_cid = ?`, [mode_cid]);
         await this.app.Database.run(`DELETE FROM mode WHERE mode_cid = ?`, [mode_cid]);
         log(this.app, 'INFO', 'Mode', `Mode deleted: ${mode.name}`);

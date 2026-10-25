@@ -251,6 +251,8 @@ export class Node {
      * @param {string} node_cid
      */
     static async deleteRecord(db, node_cid) {
+        // removed-names: named by Device.recordNodeRemoval, which SyncService
+        // .removeNode reaches before this.
         await db.run(
             `DELETE FROM node WHERE node_cid = ?`,
             [node_cid]

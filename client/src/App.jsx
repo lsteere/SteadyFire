@@ -303,6 +303,8 @@ export default function App() {
     // Range picker, refetched on RANGES_CHANGED.
     const [ranges,        setRanges]        = useState([]);
     const [locations,     setLocations]     = useState(() => readCache('locations', []));
+    // What removed records were called — cid → { name, how } (RemovedNames).
+    const [removed,       setRemoved]       = useState({});
     // location_id of the most recently created location, so a device's location
     // picker can auto-select it after the user returns from the location editor.
     const [lastCreatedLocationId, setLastCreatedLocationId] = useState(null);
@@ -603,6 +605,14 @@ export default function App() {
         fetchInto(COMMANDS.WATCH_GET_ALL, 'watches', setWatches);
     }
 
+    // The removed-records ledger: what a deleted or missing record was called,
+    // so a reference left pointing at it is named rather than shown as a cid.
+    function refetchRemoved() {
+        send(COMMANDS.REMOVED_GET_ALL)
+            .then(result => setRemoved(result.removed || {}))
+            .catch(() => {});
+    }
+
     // The Range library, behind the same kind of gate.
     function refetchRanges(who = userRef.current) {
         if (!canRun(who, COMMANDS.RANGE_GET_ALL)) return;
@@ -842,6 +852,8 @@ export default function App() {
             setDevices(prev => applyBandToDevices(prev, data));
         } else if (event === EVENTS.PLACEMENTS_CHANGED) {
             setDevices(prev => applyPlacementsToDevices(prev, data));
+        } else if (event === EVENTS.REMOVED_CHANGED) {
+            refetchRemoved();
         } else if (event === EVENTS.RANGES_CHANGED) {
             refetchRanges();
             // A watch fires on a Range's bands: one renamed, or taken out, or
@@ -901,6 +913,7 @@ export default function App() {
         fetchInto(COMMANDS.GROUP_GET_ALL, 'groups', setGroups);
         refetchModes();
         fetchInto(COMMANDS.LOCATION_GET_ALL, 'locations', setLocations);
+        refetchRemoved();
         fetchInto(COMMANDS.ROUTINE_GET_ALL, 'routines', setRoutines);
         refetchWatches(authed_user);
         refetchRanges(authed_user);
@@ -2023,7 +2036,7 @@ export default function App() {
         <ClusterStateContext.Provider value={subscribeClusterState}>
         <NotesEventsContext.Provider value={subscribeNotesEvents}>
         <NotificationEventsContext.Provider value={subscribeNotificationEvents}>
-        <LabelProvider devices={devices} locations={locations}>
+        <LabelProvider devices={devices} locations={locations} removed={removed}>
         <SeverityProvider>
             <ConnectionNotice status={connStatus} />
 

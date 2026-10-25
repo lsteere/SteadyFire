@@ -55,9 +55,9 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
     // default. That is exactly what painted a level-3 routine's ⚠ amber while
     // IssueCard — which does get the devices — drew the border red. The reason
     // TEXT needs none of that, which is why the argument is still safe to omit.
-    const { reasonKey, reasonVars } = auto.routine_cid
+    const { reasonKey, reasonVars, reasonParts } = auto.routine_cid
         ? severity.forRecord(auto)
-        : { reasonKey: null, reasonVars: {} };
+        : { reasonKey: null, reasonVars: {}, reasonParts: null };
 
     // ★★ A SYSTEM ROUTINE OFFERS NEITHER GESTURE, AND THE CARD DECIDES THAT —
     // not each page that renders one. HealthMonitor, SyncService and the fault
@@ -157,7 +157,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
                     {`(${t('cardroutine.action_count', { count: actionCount })}) (${t('cardroutine.watch_count', { count: watchCount })})`}
                 </div>
             )}
-            <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} />
+            <ReasonLine reasonKey={reasonKey} reasonVars={reasonVars} reasonParts={reasonParts} />
             {/* The auto-derived description is the auto-derived NAME reordered
                 ("*Dimmer Switch (razeed) — On" / "*On — Dimmer Switch (razeed)"),
                 so while the card is naming an offline device it would print that
