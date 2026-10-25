@@ -556,8 +556,10 @@ export const CID_REFERENCES = Object.freeze([
     // rule it now follows was already written above — this is the same leak, and
     // the same fix, as watch_mod's `value` array (see that entry).
     // A KIT is a target too: a garage kit's Open / Close (Kit.operateTo).
+    // `owner` names the routine a mode's "Used by" lists (Mode.usedBy).
     { table: 'routine_action', column: 'target_cid',
       keys: ['routine_cid', 'execution_order'],
+      owner: 'routine_cid',
       policy: 'flag', accepts: ['endpoint', 'group', 'kit', 'mode'],
       on_remap: 'block',
       used_by: { shown_by: 'behaviors Controls lens' },
@@ -575,6 +577,7 @@ export const CID_REFERENCES = Object.freeze([
     // a subsystem is not a record that can be deleted.
     { table: 'routine_condition', column: 'target_cid',
       keys: ['routine_cid', 'execution_order'],
+      owner: 'routine_cid',
       policy: 'flag', accepts: ['endpoint', 'group', 'mode'],
       on_remap: 'block',
       used_by: { lens: 'watches', kind: 'routine_condition', owner: 'routine_cid' },
@@ -895,11 +898,12 @@ export async function anyReferenceTo(App, authority) {
 /**
  * Who uses these records: for every registry column that accepts their kind
  * and declares an `owner`, the owning record of each row naming one of them —
- * what a confirm lists before something is removed.
+ * what a confirm lists before something is removed. `table` is the column the
+ * row came from, so a caller can say HOW each owner uses the record.
  *
  * @param {AutoServer}      App
  * @param {string|string[]} cids
- * @returns {Promise<{target_cid: string, owner_cid: string}[]>}
+ * @returns {Promise<{target_cid: string, owner_cid: string, table: string}[]>}
  */
 export async function ownersReferencing(App, cids) {
     const wanted = new Map();   // "authority\u0000key" → the cid as passed
@@ -921,7 +925,7 @@ export async function ownersReferencing(App, cids) {
         for (const row of rows) {
             const ref    = referenceOf(row.cid);
             const target = ref && wanted.get(`${ref.authority}\u0000${ref.key}`);
-            if (target && row.owner_cid) out.push({ target_cid: target, owner_cid: row.owner_cid });
+            if (target && row.owner_cid) out.push({ target_cid: target, owner_cid: row.owner_cid, table: Reference.table });
         }
     }
     return out;

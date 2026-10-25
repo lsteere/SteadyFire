@@ -1870,6 +1870,9 @@ export default function App() {
                         active={active}
                         send={send}
                         routines={routines}
+                        watches={watches}
+                        devices={devices}
+                        onOpenCid={navigateToCid}
                         onSaved={upsertMode}
                         onClose={popPage}
                         navGuardRef={navGuardRef}

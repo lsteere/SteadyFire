@@ -22,7 +22,7 @@
 
 import { CancelIcon, CheckIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, ChosenIcon, RunIcon, serviceImageKey } from '../utils/Icons.jsx';
 import SaveButton from '../parts/saveButton.jsx';
-import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon } from '../parts/deviceComponents.jsx';
+import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon, watchImageMaps } from '../parts/deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { parseId, isGroupCid, isKitCid, TARGET } from '../../../shared/cid.js';
@@ -50,6 +50,7 @@ import { SUBSYSTEMS, SUBSYSTEM_STATES } from '../../../shared/Subsystems.js';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import DisabledBanner  from '../parts/disabledBanner.jsx';
 import ReasonLine     from '../parts/reasonLine.jsx';
+import LinkRow        from '../parts/linkRow.jsx';
 import SwipeRow from '../parts/swipeRow.jsx';
 import { useSlideGroups } from '../hooks/useSwipeRow.js';
 import { blockSlides, blockFollow } from '../utils/blockSlides.js';
@@ -421,12 +422,9 @@ export default function RoutineEditPage({
     const [groups,   setGroups]   = useState([]);
     const [modes,    setModes]    = useState([]);   // for the Change Mode action picker
 
-    // Representative service icon per group, read from the synthetic is_group
-    // device DEVICE_GET_ALL emits alongside real devices. Shared by the action
-    // picker and the Run by watch icons.
-    const groupImageByCid = new Map((devices || []).filter(d => d.is_group).map(d => [d.device_cid, serviceImageKey(d.services?.[0])]));
-    // Resolved service image per endpoint — resolves a watch source's device image.
-    const serviceImageByEp = new Map((devices || []).flatMap(d => (d.services || []).map(s => [s.endpoint_cid, serviceImageKey(s)])));
+    // Representative service icon per group, and resolved image per service.
+    // Shared by the action picker and the Run by watch icons.
+    const { groupImageByCid, serviceImageByEp } = watchImageMaps(devices);
 
     // Flat action-target list: ONE entry per commandable SERVICE (labelled
     // "Service (Location)" via the shared resolver) plus each commandable group.
@@ -813,21 +811,9 @@ export default function RoutineEditPage({
         return () => { cancelled = true; };
     }, [open, auto?.routine_cid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // One READ-ONLY "Run by" row — a watch, a mode, or a routine that calls this
-    // one. The link lives on that other record, so there is no swipe and nothing
-    // to save; the tap goes to where it is authored.
+    // One "Run by" row — a watch, a mode, or a routine that calls this one.
     function invokerRow(key, icon, name, labelKey, onOpen) {
-        return (
-            <div key={key} className="item-row item-row--compact">
-                <div className="item-header">
-                    <span className={`font-md row-inline gap-sm${onOpen ? ' pointer' : ''}`}
-                        onClick={onOpen ?? undefined}>
-                        {icon}{name}
-                        <span className="font-sm dim">{t(labelKey)}</span>
-                    </span>
-                </div>
-            </div>
-        );
+        return <LinkRow key={key} icon={icon} name={name} labelKey={labelKey} onOpen={onOpen} />;
     }
 
     // ── Name / description ───────────────────────────────────────────────────

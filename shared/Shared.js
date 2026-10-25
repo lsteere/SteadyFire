@@ -148,6 +148,7 @@ export const COMMANDS = {
     MODE_DELETE:            'mode.delete',
     MODE_SAVE_ORDER:        'mode.saveOrder',
     MODE_GET_ACTIONS:           'mode.getActions',
+    MODE_GET_USED_BY:           'mode.getUsedBy',
     MODE_ADD_ACTION:            'mode.addAction',
     MODE_REMOVE_ACTION:         'mode.removeAction',
     MODE_REORDER_ACTIONS:       'mode.reorderActions',

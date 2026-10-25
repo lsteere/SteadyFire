@@ -203,6 +203,16 @@ export function ServiceOptionLabel({ image_key, label, isGroup = false }) {
 // shared deviceOrGroupOption so row and picker never diverge. Accepts optional
 // serviceImageByEp (endpoint_cid → resolved image key) to avoid re-deriving from
 // devices; both maps hold serviceImageKey values, not bare type keys.
+// The two maps getWatchIcon reads, from the device list: each group's
+// representative service image (read off the synthetic is_group device
+// DEVICE_GET_ALL emits) and each service's resolved image.
+export function watchImageMaps(devices) {
+    return {
+        groupImageByCid:  new Map((devices || []).filter(d => d.is_group).map(d => [d.device_cid, serviceImageKey(d.services?.[0])])),
+        serviceImageByEp: new Map((devices || []).flatMap(d => (d.services || []).map(s => [s.endpoint_cid, serviceImageKey(s)]))),
+    };
+}
+
 export function getWatchIcon(watch, groupImageByCid, serviceImageByEp) {
     const src = (watch?.sources || []).find(s => s.target_cid);
     if (!src) return <ScheduleDoIcon />;

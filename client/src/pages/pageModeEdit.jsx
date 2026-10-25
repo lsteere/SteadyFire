@@ -13,7 +13,9 @@
 //
 // List management (activate / reorder / delete) stays in ModeBar on Home; this
 // page only edits one mode's name, description, and linked select/deselect
-// actions.
+// actions — and SHOWS, read-only, everything that uses the mode (Used By). That
+// list is the server's (mode.getUsedBy), the same reader the delete confirm
+// asks, so the two can never disagree about what a mode is holding up.
 //
 // Props:
 //   open           — whether the page is visible
@@ -29,6 +31,9 @@
 //                    "＋ New routine / alert…" flow (from App)
 //   onOpenItem     — tap a linked row to open what it runs in its own editor
 //                    (from App; routes on the row's kind)
+//   watches/devices — for the Used By rows: a watch opens with its record, and
+//                    its icon is read from its first source's service
+//   onOpenCid      — tap a Used By row (App's navigateToCid)
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -37,16 +42,21 @@ import Page         from '../parts/page.jsx';
 import NameInput    from '../parts/nameInput.jsx';
 import IconPicker   from '../parts/iconPicker.jsx';
 import RoutineList from '../parts/routineList.jsx';
+import LinkRow     from '../parts/linkRow.jsx';
+import { getWatchIcon, watchImageMaps } from '../parts/deviceComponents.jsx';
+import { ChosenIcon, RunIcon } from '../utils/Icons.jsx';
+import { KIND_LABEL_KEY } from '../utils/behavior.js';
+import { routineDisplayName } from '../../../shared/RoutineParam.js';
 import { linkedFromAction, linkedSig } from '../parts/routineLink.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { enabledFlag } from '../../../shared/Utils.js';
 
 export default function ModeEditPage({
-    open, mode, active, send, routines = [],
+    open, mode, active, send, routines = [], watches = [], devices = [],
     onSaved, onClose, navGuardRef, showToast,
     onCreateRoutine, newRoutineId,
-    onConsumeNewRoutine, onOpenItem,
+    onConsumeNewRoutine, onOpenItem, onOpenCid,
 }) {
     const { t } = useT();
     const editing = mode ?? { mode_cid: null };
@@ -110,6 +120,21 @@ export default function ModeEditPage({
         })();
         return () => { cancelled = true; };
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // ── Used By (read-only) ───────────────────────────────────────────────────
+    // Fetched again whenever the page comes back to the top: a row opens the
+    // record that uses this mode, and the edit made there may have changed the
+    // answer. null = not known (new draft, or the read failed), which hides the
+    // section rather than claiming nothing uses the mode.
+    const [usedBy, setUsedBy] = useState(null);
+    useEffect(() => {
+        if (!open || !active || !cid) return;
+        let cancelled = false;
+        send(COMMANDS.MODE_GET_USED_BY, { mode_cid: cid })
+            .then(result => { if (!cancelled) setUsedBy(result); })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, [open, active, cid]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Save (memory-only edits committed here) ───────────────────────────────
     // Commit one event's linked actions against the as-loaded snapshot: drop what
@@ -189,6 +214,38 @@ export default function ModeEditPage({
         onConsumeNewRoutine,
     };
 
+    // A row is tappable only when the client holds the record, since that is
+    // what opens it — a watch list this user may not read yields plain rows.
+    const { groupImageByCid, serviceImageByEp } = watchImageMaps(devices);
+    const watchRow = row => {
+        const watch = watches.find(w => w.watch_cid === row.watch_cid);
+        return (
+            <LinkRow key={row.watch_cid} name={watch?.name ?? row.name}
+                icon={getWatchIcon(watch, groupImageByCid, serviceImageByEp)}
+                labelKey={KIND_LABEL_KEY[row.kind] ?? KIND_LABEL_KEY.watch}
+                onOpen={watch ? () => onOpenCid?.(row.watch_cid) : null} />
+        );
+    };
+    // A routine that ASKS which mode is listed under every mode, its name
+    // carrying the "?" that says this mode is one it can be given.
+    const routineRow = row => {
+        const routine = routines.find(r => r.routine_cid === row.owner_cid);
+        const name    = routine?.name ?? row.name;
+        return (
+            <LinkRow key={row.owner_cid} name={row.asks ? routineDisplayName(name, true) : name}
+                icon={routine?.icon ? <ChosenIcon icon={routine.icon} /> : <RunIcon />}
+                labelKey={KIND_LABEL_KEY.routine}
+                onOpen={routine ? () => onOpenCid?.(row.owner_cid) : null} />
+        );
+    };
+    const modeName = nameValue.trim() || editing.name || '';
+    const usedByGroups = usedBy ? [
+        { key: 'watches',  heading: t('modeedit.used_by_watches',  { name: modeName }), rows: usedBy.watches  ?? [], row: watchRow },
+        { key: 'switches', heading: t('modeedit.used_by_switches', { name: modeName }), rows: usedBy.switches ?? [], row: routineRow },
+        { key: 'checks',   heading: t('modeedit.used_by_checks',   { name: modeName }), rows: usedBy.checks   ?? [], row: routineRow },
+        { key: 'others',   heading: t('modeedit.used_by_others'),                       rows: usedBy.others   ?? [], row: routineRow },
+    ].filter(group => group.rows.length > 0) : [];
+
     return (
         <Page open={open} title={isNew ? t('modeedit.title_new') : t('modeedit.title_edit')} onClose={onClose}
             actions={
@@ -229,6 +286,23 @@ export default function ModeEditPage({
                         send={send}
                         {...actionListProps}
                     />
+
+                    {usedBy && (
+                        <div className="separator-line">
+                            <div className="section-header">
+                                <div className="name font-lg dim">{t('modeedit.used_by')}</div>
+                            </div>
+                            {usedByGroups.length === 0 && (
+                                <p className="detail-empty">{t('modeedit.used_by_none')}</p>
+                            )}
+                            {usedByGroups.map(group => (
+                                <div key={group.key}>
+                                    <div className="font-sm dim mt-md">{group.heading}</div>
+                                    {group.rows.map(group.row)}
+                                </div>
+                            ))}
+                        </div>
+                    )}
 
                 </div>
             </main>

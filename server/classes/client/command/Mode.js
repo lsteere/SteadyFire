@@ -87,20 +87,29 @@ export function modeHandlers(app) {
 
             const force = params.force ?? true;
 
-            // Probe: which watches gate on this mode, and which of them this
-            // deletion actually silences. A watch listing several modes keeps
-            // firing in the others — only one whose sole mode this is goes quiet.
+            // Probe: everything the deletion breaks, from the same reader as the
+            // editor's Used By. A watch listing several modes keeps firing in
+            // the others — only one whose sole mode this is goes quiet. A routine
+            // that switches to or tests this mode is flagged and stops at that step.
+            // One that ASKS which mode loses nothing but a choice, so it is not named.
             if (!force) {
-                const watches = await app.Watch.watchesReferencingMod('mode', params.mode_cid);
+                const { watches, switches, checks, others } = await app.Mode.usedBy(params.mode_cid);
+                const routines = [...switches.filter(item => !item.asks), ...checks, ...others]
+                    .filter((item, i, all) => all.findIndex(x => x.owner_cid === item.owner_cid) === i);
 
                 return {
-                    confirm_required: watches.length > 0,
-                    watches,
+                    confirm_required: watches.length + routines.length > 0,
+                    watches, routines,
                 };
             }
 
             await app.Mode.deleteMode(params.mode_cid);
             return { mode_cid: params.mode_cid };
+        },
+
+        [COMMANDS.MODE_GET_USED_BY]: async (params, _user) => {
+            requireParams(params, ['mode_cid']);
+            return await app.Mode.usedBy(params.mode_cid);
         },
 
         [COMMANDS.MODE_SAVE_ORDER]: async (params, user) => {

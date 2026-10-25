@@ -21,7 +21,7 @@ import { getIconUrl, AddIcon, LogsIcon } from '../utils/Icons.jsx';
 import TileBar      from './tileBar.jsx';
 import BottomSheet  from './bottomSheet.jsx';
 import { EventLogList } from './eventLogSection.jsx';
-import { useDeleteConfirm, WatchImpacts } from './editorFooter.jsx';
+import { useDeleteConfirm, WatchImpacts, ImpactList } from './editorFooter.jsx';
 import Gate         from './gate.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
@@ -48,11 +48,15 @@ export default function ModeBar({
             <p>{t('modebar.delete_q1')}<strong>{mode?.name}</strong>{t('modebar.delete_q2')}</p>
         ),
         renderImpacts: impacts => (
-            <WatchImpacts
-                records={impacts.watches}
-                soleHeading={t('modebar.impact_sole')}
-                sharedHeading={t('modebar.impact_shared')}
-            />
+            <>
+                <WatchImpacts
+                    records={impacts.watches}
+                    soleHeading={t('modebar.impact_sole')}
+                    sharedHeading={t('modebar.impact_shared')}
+                />
+                <ImpactList heading={t('devices.routines_break')}
+                    items={impacts.routines} keyOf={x => x.owner_cid} />
+            </>
         ),
     });
 

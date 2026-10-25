@@ -22,10 +22,11 @@
 // ============================================================================
 
 import { EVENTS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
-import { log, buildCid, enabledFlag }    from '../../../shared/Utils.js';
+import { log, buildCid, enabledFlag, cidName } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { TEST_KIND } from '../../../shared/RoutineBlocks.js';
-import { anyReferenceTo } from '../storage/CidReferences.js';
+import { PARAM_MARK } from '../../../shared/RoutineParam.js';
+import { anyReferenceTo, ownersReferencing } from '../storage/CidReferences.js';
 
 export class Mode {
     constructor(app) {
@@ -79,6 +80,49 @@ export class Mode {
         return await this.app.Database.get(
             `SELECT * FROM mode WHERE mode_cid = ?`, [mode_cid]
         );
+    }
+
+    /**
+     * Everything that uses this mode, by HOW it uses it: the watches and Do
+     * schedules that fire only in it, the routines whose Change Mode step
+     * switches to it, and the routines whose If tests it. Read by the mode
+     * editor's Used By section AND by the delete probe, so the confirm names
+     * every record the delete would break — it used to ask only the watches.
+     *
+     * Watches come from watchesReferencingMod, which also answers whether this
+     * is the watch's ONLY mode. The rest is the registry read backwards, so a
+     * new column naming a mode lands in `others` rather than nowhere.
+     *
+     * ★ A routine whose Change Mode step ASKS which mode ('?' in target_cid)
+     * can switch to this one too, so it is listed under EVERY mode, marked
+     * `asks`. It names no mode, which is why the registry cannot find it — and
+     * why it is no loss to delete: the routine just has one fewer to offer.
+     *
+     * @param {string} mode_cid
+     * @returns {Promise<{watches: object[], switches: object[], checks: object[], others: object[]}>}
+     */
+    async usedBy(mode_cid) {
+        const [watches, rows] = await Promise.all([
+            this.app.Watch.watchesReferencingMod('mode', mode_cid),
+            ownersReferencing(this.app, mode_cid),
+        ]);
+        const lists = { switches: [], checks: [], others: [] };
+        const listOf = { routine_action: lists.switches, routine_condition: lists.checks };
+        for (const { owner_cid, table } of rows) {
+            if (table === 'watch_mod') continue;
+            const list = listOf[table] ?? lists.others;
+            if (list.some(item => item.owner_cid === owner_cid)) continue;
+            list.push({ owner_cid, name: await cidName(this.app, owner_cid) });
+        }
+        const asking = await this.app.Database.all(
+            `SELECT DISTINCT routine_cid FROM routine_action
+              WHERE action_type = 'set_mode' AND target_cid = ?`, [PARAM_MARK]);
+        for (const { routine_cid } of asking) {
+            if (lists.switches.some(item => item.owner_cid === routine_cid)) continue;
+            lists.switches.push({ owner_cid: routine_cid, name: await cidName(this.app, routine_cid), asks: true });
+        }
+        for (const list of Object.values(lists)) list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        return { watches, ...lists };
     }
 
     // ========================================================================
