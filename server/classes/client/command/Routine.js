@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, OUT_OF_DATE, requireParams, answerFields, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, notifyGap, actingPerson, kitMemberName } from './_shared.js';
+import { CommandError, OUT_OF_DATE, requireParams, answerFields, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, askableChoice, notifyGap, actingPerson, kitMemberName } from './_shared.js';
 import { hasParam, markedAction, answerOf } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY, isGroupCid as isGroupCidOf, baseCid, splitAttrSuffix } from '../../../../shared/cid.js';
@@ -591,18 +591,9 @@ export function routineHandlers(app) {
             const cluster_name    = clusterEntry?.name ?? null;
             const dictCmds        = app.DeviceService.eligibleCommands(cl.cluster_cid);
             // Which of this cluster's commands a CALLER may be asked to name —
-            // the option list a "?" in the command slot will offer. A command
-            // with a sibling here is one of a mutually exclusive set
-            // (Lock/Unlock, On/Off/Toggle), which is what makes "let the caller
-            // choose" meaningful: there is a picklist to choose FROM.
-            //
-            // ⚠ THE SAME FIRST GROUP _describeCommandChoice DESCRIBES, not
-            // every group flattened. The editor decides whether to OFFER the
-            // mark by counting these, so counting a second attribute's
-            // commands would offer a question the answer list never asks.
-            const Choices_ = new Set((Object.values(
-                app.DeviceService.getCommandChoicesByAttribute(cl.cluster_cid))[0] ?? [])
-                .map(c => c.command_name));
+            // the option list a "?" in the command slot will offer, from the
+            // same rule that builds it (askableChoice).
+            const Choices_ = new Set((await askableChoice(app, cl.cluster_cid))?.commands ?? []);
             for (const cmd of dictCmds) {
                 if (cmd.suppress_routine && cmd.name !== keep_command) continue;
                 commandActions.push({
@@ -699,6 +690,7 @@ export function routineHandlers(app) {
                 owners.set(key, (owners.get(key) ?? 0) + 1);
             }
         }
+        const Choices_ = new Set((await askableChoice(app, kit_cid))?.commands ?? []);
         const out = (Op_?.states ?? []).map(state => ({
             kind:               'command',
             cluster_cid:        kit_cid,
@@ -706,7 +698,7 @@ export function routineHandlers(app) {
             action_name:        state,
             description:        null,
             has_args:           false,
-            is_askable:         false,
+            is_askable:         Choices_.has(state),
             endpoint_type_name: app.Kit.typeOf(kit_cid)?.name ?? null,
         }));
         for (const { member_cid, endpoint_type_name, actions } of parts) {
@@ -846,9 +838,8 @@ export function routineHandlers(app) {
         // one protocol's arg rows answer for another's same-numbered command).
         //
         // ⚠ NO `is_askable`: a group is never asked. Not an oversight —
-        // _describeCommandChoice resolves the target through
-        // DeviceService.getCluster and returns null for anything that is not a
-        // real cluster, so a "?" on a group target would be undescribable:
+        // askableChoice answers only a cluster or an operable kit and returns
+        // null for a group, so a "?" on a group target would be undescribable:
         // is_parameterized true, descriptor null, and a question in the run list
         // with nothing to answer it.
         [COMMANDS.ROUTINE_GET_GROUP_ACTIONS]: async (params, user) => {

@@ -13,7 +13,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { ERRORS, CAP, LOG_EVENT, formatPascalCase, formatDurationWords } from '../../../../shared/Shared.js';
-import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid } from '../../../../shared/cid.js';
+import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid, isKitCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse, comparisonText } from '../../../../shared/Severity.js';
 import { markedAction, answerColumns } from '../../../../shared/RoutineParam.js';
 import { enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
@@ -1241,7 +1241,7 @@ export async function _buildRoutineParam(app, routine_cid, seen = new Set()) {
     if (!marked) return null;
 
     const { action, slot, key } = marked;
-    if (slot === 'command') return _describeCommandChoice(app, action);
+    if (slot === 'command') return await _describeCommandChoice(app, action);
     if (slot === 'target')  return await _describeModeChoice(app);
     // input_type 'message', not 'text': the sentence a caller supplies is a
     // TEMPLATE the executor renders, so it is answered with the token-picker
@@ -1347,45 +1347,69 @@ export function notifyGap(app, actions) {
 }
 
 /**
- * The "?" in place of the COMMAND — a picklist of the commands the caller may
- * name (Lock/Unlock, On/Off/Toggle).
+ * The commands a caller may be asked to NAME for one step target — what a "?"
+ * in the command slot offers — or null when there is no such choice.
  *
- * The option set is getCommandChoicesByAttribute, so a cluster that grows a
- * command grows an option with no code here changing. Commands that take
- * arguments never appear — an answer is a bare NAME and carries no Level — and
- * that limit is a property of the catalog row, not a list kept in this file.
+ * ★★ ONE RULE FOR BOTH SIDES OF THE QUESTION. The editor offers the mark by
+ * counting these (is_askable, ROUTINE_GET_ENDPOINT_ACTIONS) and the caller's
+ * picklist is built from them (_describeCommandChoice). They were two copies
+ * kept in step by comments, and a kit fell between them: it was never offered,
+ * and could not have been answered if it had been.
  *
- * ⚠ NOT getStateCommandsByAttribute, which this used to call. That one answers
- * which STATES a service can be put into, which is the device page's buttons
- * and not this question: Toggle names no state, so a plug whose picklist
- * offered On, Off and Toggle could only be ANSWERED On or Off. See that pair of
- * methods for why they stay two.
+ * A KIT that can be operated (an opener and a door) is asked between the
+ * door's two states — the names a kit step stores, which Kit.operateTo reaches
+ * by pressing only when the door is in the other one.
  *
- * The options carry command NAMES with no labels. 'LockDoor' is an identifier
- * and has no business in front of a person, but the word that replaces it is
- * i18n and lives on the client; input_type 'command' is how this says so.
+ * A CLUSTER is asked between getCommandChoicesByAttribute's commands, so a
+ * cluster that grows a command grows an option with no code here changing.
+ * Commands that take arguments never appear — an answer is a bare NAME and
+ * carries no Level. ⚠ NOT getStateCommandsByAttribute, which answers which
+ * STATES a service can be put into: Toggle names no state and is still a good
+ * answer. One commanded attribute per cluster in every case built so far; if a
+ * cluster ever commands two, the first is the question and the rest are not.
+ *
+ * A group is never asked: it is neither, so this answers null.
+ *
+ * @returns {Promise<{name: string, commands: string[]}|null>}
  */
-function _describeCommandChoice(app, action) {
-    const Cluster = app.DeviceService.getCluster(action.target_cid);
-    if (!Cluster) return null;
+export async function askableChoice(app, target_cid) {
+    if (isKitCid(target_cid)) {
+        const Op_ = await app.Kit?.operable(target_cid);
+        if (!Op_) return null;
+        const { protocol, cluster_id, attribute_id } = parseId(Op_.head_cid);
+        const ad = app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
+        return { name: ad?.name ?? 'State', commands: Op_.states };
+    }
 
-    const { protocol, cluster_id } = parseId(action.target_cid);
-    const byAttribute = app.DeviceService.getCommandChoicesByAttribute(action.target_cid);
-
-    // One cluster, one commanded attribute in every case built so far; if a
-    // cluster ever commands two different attributes, the first is the one the
-    // routine was authored against and the rest are a separate question. ★ THE
-    // EDITOR TAKES THE SAME FIRST GROUP (is_askable, ROUTINE_GET_ENDPOINT_ACTIONS)
-    // — it used to count every group, so it could offer a mark whose picklist
-    // was narrower than the count that justified offering it.
+    if (!app.DeviceService.getCluster(target_cid)) return null;
+    const { protocol, cluster_id } = parseId(target_cid);
+    const byAttribute = app.DeviceService.getCommandChoicesByAttribute(target_cid);
     const [attribute_id, commands] = Object.entries(byAttribute)[0] ?? [];
     if (!commands || commands.length === 0) return null;
 
     const ad = app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[Number(attribute_id)];
     return {
-        name:       ad?.name ?? app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? 'State',
+        name:     ad?.name ?? app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? 'State',
+        commands: commands.map(c => c.command_name),
+    };
+}
+
+/**
+ * The "?" in place of the COMMAND — a picklist of the commands the caller may
+ * name (Lock/Unlock, On/Off/Toggle, a garage door's Open/Closed). Which ones is
+ * askableChoice's to say.
+ *
+ * The options carry command NAMES with no labels. 'LockDoor' is an identifier
+ * and has no business in front of a person, but the word that replaces it is
+ * i18n and lives on the client; input_type 'command' is how this says so.
+ */
+async function _describeCommandChoice(app, action) {
+    const choice = await askableChoice(app, action.target_cid);
+    if (!choice) return null;
+    return {
+        name:       choice.name,
         input_type: 'command',
-        options:    commands.map(c => ({ value: c.command_name })),
+        options:    choice.commands.map(value => ({ value })),
     };
 }
 
