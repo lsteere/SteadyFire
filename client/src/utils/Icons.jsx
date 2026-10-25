@@ -683,6 +683,7 @@ export function getGenericServiceIcon(variant) {
 const _USED_BY_ICON = {
     override_indicator: HandIcon,
     interlock_target:   LockIcon,
+    annunciator:        VolumeIcon,
 };
 
 export function usedByIcon(kind) {

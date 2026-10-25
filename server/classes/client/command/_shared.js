@@ -808,7 +808,7 @@ export async function danglingIfDeleted(app, cid, prefix = false) {
             `SELECT DISTINCT r.routine_cid, r.name
              FROM routine r
              JOIN routine_action ra ON ra.routine_cid = r.routine_cid
-             WHERE ra.target_cid ${match}`, [value]),
+             WHERE ra.target_cid ${match} OR ra.annunciator_cid ${match}`, [value, value]),
     ]);
 
     return {
@@ -1259,7 +1259,7 @@ async function _describeNotifyParam(app, action, key) {
         return { name: 'Message', input_type: 'message' };
     }
 
-    const cluster_cid = annunciatorClusterCid(app, parseJsonObject(action.params).annunciator_cid);
+    const cluster_cid = annunciatorClusterCid(app, action.annunciator_cid);
     if (!cluster_cid) return null;
 
     return await _describeCommandParam(
@@ -1307,7 +1307,7 @@ export function annunciatorClusterCid(app, annunciator_cid) {
  * switched-off records, and a routine whose only speaking step is parked is not
  * broken by a missing speaker.
  *
- * `actions` rows need `action_type`, `params` and `enabled`.
+ * `actions` rows need `action_type`, `params`, `annunciator_cid` and `enabled`.
  */
 export function notifyGap(app, actions) {
     const Base_ = app.Notification?.channelFacts?.() ?? {};
@@ -1321,7 +1321,7 @@ export function notifyGap(app, actions) {
             ...Base_,
             // Resolved the same way the executor resolves it, so the card cannot
             // call a step broken that would in fact have sounded.
-            speaker_configured: !!annunciatorClusterCid(app, Params_.annunciator_cid),
+            speaker_configured: !!annunciatorClusterCid(app, action.annunciator_cid),
         };
         if (!reachesNobody(Params_.channels, Facts_)) continue;
 

@@ -939,6 +939,7 @@
   "behaviors.used_override_indicator": "Indicador de anulación de {name}",
   "behaviors.used_interlock_target": "Enclavamiento de seguridad en {name}",
   "behaviors.used_routine_condition": "Comprobado por {name}",
+  "behaviors.used_annunciator": "Lo hace sonar {name}",
   "routineedit.type_control": "Controlar un dispositivo",
   "routineedit.icon_label": "Icono",
   "routineedit.type_delay": "Esperar",

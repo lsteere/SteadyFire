@@ -938,6 +938,7 @@
   "behaviors.used_override_indicator": "Override indicator for {name}",
   "behaviors.used_interlock_target": "Safety interlock on {name}",
   "behaviors.used_routine_condition": "Checked by {name}",
+  "behaviors.used_annunciator": "Sounded by {name}",
   "routineedit.type_control": "Control a Device",
   "routineedit.icon_label": "Icon",
   "routineedit.type_delay": "Wait",

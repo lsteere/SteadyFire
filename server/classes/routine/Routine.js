@@ -2114,12 +2114,13 @@ export class Routine {
     /**
      * Tell a PERSON — the routine action that replaces an alert's channels.
      *
-     * params JSON: { channels, audience, annunciator_cid, play }
+     * params JSON: { channels, audience, play }
      *   channels         any of app_notification | email | sound | tts
      *   audience         ['all'] | ['role:admin', 'user:User.x'] — EMAIL ONLY
-     *   annunciator_cid  the speaker, group or '@speaker' — SPEAKER CHANNELS ONLY
      *   Sound/Volume/…   the Play arguments, at the TOP LEVEL and PascalCase so
      *                    each is a leaf a "?" can be written on (see playArgsOf)
+     * action.annunciator_cid  the speaker, group or '@speaker' — SPEAKER
+     *                    CHANNELS ONLY. Its own column (3071), never params.
      *
      * ★★ SOUND AND SPEECH ARE CHANNELS, NOT A SEPARATE STEP. They used to be a
      * `command` row aimed at an annunciator, sitting immediately after this one:
@@ -2162,12 +2163,14 @@ export class Routine {
      * so "the email was skipped because a speaker was unplugged" is not merely
      * avoided here — it is unreachable. Do not give this action a target.
      *
-     * ⚠⚠ THAT RULE SURVIVED GAINING A SPEAKER, WHICH IS WHY THE CID IS IN params.
-     * The obvious shape for the merged step — put the annunciator in target_cid,
-     * it is what the action aims at — reintroduces exactly the outcome above, and
-     * silently: the step would vanish from the run with the email unsent because
-     * a speaker in another room was unplugged. `annunciator_cid` lives in params
-     * and its reachability is asked in _announceOnSpeaker, for that channel only.
+     * ⚠⚠ THAT RULE SURVIVED GAINING A SPEAKER, WHICH IS WHY THE CID HAS A COLUMN
+     * OF ITS OWN. The obvious shape for the merged step — put the annunciator in
+     * target_cid, it is what the action aims at — reintroduces exactly the
+     * outcome above, and silently: the step would vanish from the run with the
+     * email unsent because a speaker in another room was unplugged. So it is
+     * `annunciator_cid` (it lived in params until 3071, where the cid registry
+     * could not see it), and its reachability is asked in _announceOnSpeaker,
+     * for that channel only.
      *
      * @param {object} action
      * @param {object} context
@@ -2195,7 +2198,7 @@ export class Routine {
         const problem = notifyProblem({
             channels,
             audience:        params.audience,
-            annunciator_cid: params.annunciator_cid,
+            annunciator_cid: action.annunciator_cid,
             message,
         });
         if (problem) throw new Error(`notify action is not deliverable: ${problem}`);
@@ -2224,7 +2227,7 @@ export class Routine {
                 context:    Said_,
             }));
 
-        if (usesSpeaker(channels)) Sends_.push(this._announceOnSpeaker(channels, params, Said_));
+        if (usesSpeaker(channels)) Sends_.push(this._announceOnSpeaker(channels, params, Said_, action.annunciator_cid));
 
         // ⚠ Promise.all, SO ANY CHANNEL FAILING FAILS THE STEP. Deliberate, and
         // narrower than it looks: an annunciator that is merely OFFLINE never
@@ -2236,11 +2239,11 @@ export class Routine {
     /**
      * Say and/or sound this routine's announcement on the chosen annunciator.
      *
-     * ⚠ THE ANNUNCIATOR RIDES IN params, NEVER IN action.target_cid, and the
-     * reason is written on _executeNotify: the offline-target skip in
+     * ⚠ THE ANNUNCIATOR IS action.annunciator_cid, NEVER action.target_cid, and
+     * the reason is written on _executeNotify: the offline-target skip in
      * executeRoutine is keyed on target_cid, so giving this action one would let
-     * an unplugged speaker skip the EMAIL. Keeping the cid in params is what
-     * keeps that outcome unreachable rather than merely unlikely — the speaker's
+     * an unplugged speaker skip the EMAIL. A column of its own is what keeps
+     * that outcome unreachable rather than merely unlikely — the speaker's
      * reachability is answered here, for the speaker channels alone.
      *
      * ★ IT BUILDS A Play AND HANDS IT TO _executeCommand, which is the whole
@@ -2248,8 +2251,7 @@ export class Routine {
      * "not done until the noise is" all already live there; a second dispatch
      * path would be a second set of those rules to keep in agreement.
      */
-    async _announceOnSpeaker(channels, params, context) {
-        const target_cid = params.annunciator_cid;
+    async _announceOnSpeaker(channels, params, context, target_cid) {
 
         // ── Is this server able to make this noise at all? ───────────────────
         // ★★ ASKED FIRST, BEFORE OFFLINE AND BEFORE THE REPEAT GATE, because it

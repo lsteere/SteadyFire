@@ -226,8 +226,9 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
              (routine_cid, execution_order, action_type, target_cid,
               command, params, delay_ms,
               target_routine_cid, on_error, enabled,
-              is_parallel, is_dangling, dangling_cid, condition_match)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              is_parallel, is_dangling, dangling_cid, condition_match,
+              annunciator_cid)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [routine_cid, order, a.action_type,
          a.target_cid ?? null, a.command ?? null, a.params ?? null,
          a.delay_ms ?? null,
@@ -239,7 +240,10 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
          // steps run next.
          (!steersFlow(a) && a.is_parallel) ? 1 : 0,
          dangling.is_dangling, dangling.dangling_cid,
-         a.action_type === BLOCK.IF ? (a.condition_match === 'any' ? 'any' : 'all') : null]
+         a.action_type === BLOCK.IF ? (a.condition_match === 'any' ? 'any' : 'all') : null,
+         // A Tell Someone step's speaker — a column since 3071, so the
+         // registry can see it.
+         a.action_type === 'notify' ? (a.annunciator_cid ?? null) : null]
     );
     if (a.action_type === BLOCK.IF) await _insertConditions(tx, routine_cid, order, a.conditions);
 }

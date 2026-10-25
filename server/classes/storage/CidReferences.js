@@ -26,6 +26,8 @@
 //   auditCidCoverage   boot check — warns about any cid column the schema has
 //                      and the registry does not, so the next such column
 //                      cannot leak unnoticed
+//   auditJsonCids      boot check — warns about any cid stored INSIDE one of
+//                      the JSON columns, which hold values only
 //   referencesTo       the registry read BACKWARDS — everything currently
 //                      pointing AT one cid, which is what "what is using this
 //                      service?" means
@@ -583,6 +585,21 @@ export const CID_REFERENCES = Object.freeze([
       used_by: { lens: 'watches', kind: 'routine_condition', owner: 'routine_cid' },
       flag_table: 'routine_action', flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'routine If testing something removed' },
+
+    // A Tell Someone step's speaker or group (migration 3071). It lived inside
+    // params, where nothing here could see it: removing the siren warned about
+    // nothing, and a re-pair left every step pointing at the old cid.
+    // ⚠ NEVER target_cid: an offline target skips the whole step, and an
+    // unplugged speaker must not skip the email (Routine._executeNotify). `keep`
+    // rather than `flag` for the same reason — a flagged step is skipped whole.
+    // A step whose speaker is gone still sends its other channels.
+    // ★ It DRIVES the speaker, so it is a 'controls' edge on the speaker's page.
+    { table: 'routine_action', column: 'annunciator_cid',
+      keys: ['routine_cid', 'execution_order'],
+      policy: 'keep', accepts: ['endpoint', 'group'],
+      on_remap: 'block',
+      used_by: { lens: 'controls', kind: 'annunciator', owner: 'routine_cid', enabled_column: 'enabled' },
+      note: 'Tell Someone step whose speaker was removed — its other channels still deliver' },
 
     { table: 'routine_action', column: 'target_routine_cid',
       keys: ['routine_cid', 'execution_order'],
@@ -1397,4 +1414,81 @@ export async function auditCidCoverage(App, db = App.Database) {
     }
 
     return undeclared;
+}
+
+// ============================================================================
+// NO CID INSIDE JSON
+// ============================================================================
+// A reference inside a JSON blob is invisible to everything in this file: the
+// coverage audit finds cid columns by NAME, and a cid inside a blob has none.
+// So nothing warns before its record is removed, nothing flags it after, a
+// re-pair does not carry it over, and no "used by" can list it. That leak was
+// closed three times, one value at a time — a Change Mode step's mode (2091), a
+// schedule's special date (3069), a Tell Someone step's speaker (3071) — so the
+// rule is now checked rather than remembered: these columns hold VALUES only. A
+// new reference is a column with an entry above.
+//
+// ⚠ ONE KNOWN EXCEPTION, NAMED SO THE WARNING IS NOT A SURPRISE: a caller's
+// answer to a routine that asks WHICH MODE is a mode cid in params
+// ({"value":"Mode.…"}). Giving it a column of its own would split one answer
+// across two homes by question type; it waits for params to go entirely, and
+// until then this check names every row that holds one.
+//
+// Flagged: a key ending in `_cid` holding anything, and a string that names a
+// record an authority vouches for. Protocol-shaped strings are NOT tested — a
+// message such as "Hi. Door. Open." splits into an endpoint-depth "cid".
+const JSON_VALUE_COLUMNS = Object.freeze([
+    { table: 'routine_action', column: 'params'    },
+    { table: 'action',         column: 'params'    },
+    { table: 'watch_source',   column: 'time_spec' },
+]);
+
+function _cidPathsIn(value, path, out) {
+    if (Array.isArray(value)) {
+        value.forEach(item => _cidPathsIn(item, `${path}[]`, out));
+    } else if (value && typeof value === 'object') {
+        for (const [key, item] of Object.entries(value)) {
+            const at = path ? `${path}.${key}` : key;
+            if (key.endsWith('_cid') && item != null && item !== '') out.add(at);
+            else _cidPathsIn(item, at, out);
+        }
+    } else if (typeof value === 'string' && !isProtocolCid(value) && referenceOf(value)) {
+        out.add(path || '(whole value)');
+    }
+}
+
+/**
+ * Warn about every cid stored inside a JSON_VALUE_COLUMNS blob, by column and
+ * key — once per key, not per row.
+ *
+ * @param {AutoServer} App
+ * @param {object}     [db] - database handle (defaults to App.Database)
+ * @returns {Promise<string[]>} "table.column → key" for each one found
+ */
+export async function auditJsonCids(App, db = App.Database) {
+    const found = [];
+    for (const { table, column } of JSON_VALUE_COLUMNS) {
+        let rows;
+        try {
+            rows = await db.all(`SELECT ${column} AS blob FROM ${table} WHERE ${column} IS NOT NULL`);
+        } catch { continue; }   // a table this database has not migrated yet
+
+        const paths = new Set();
+        for (const { blob } of rows) {
+            let parsed;
+            try { parsed = JSON.parse(blob); } catch { continue; }
+            _cidPathsIn(parsed, '', paths);
+        }
+        for (const path of paths) found.push(`${table}.${column} → ${path}`);
+    }
+
+    if (found.length > 0) {
+        log(App, 'WARN', 'CidReferences',
+            `${found.length} cid(s) stored inside JSON, where nothing can see them — move each ` +
+            `into a column of its own with a CID_REFERENCES entry: ${found.join('; ')}`);
+    } else {
+        log(App, 'INFO', 'CidReferences',
+            `JSON cid audit clean — ${JSON_VALUE_COLUMNS.length} JSON column(s) hold values only`);
+    }
+    return found;
 }

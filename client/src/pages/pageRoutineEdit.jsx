@@ -979,7 +979,7 @@ export default function RoutineEditPage({
             // row written by a stale tab would otherwise open with no channel.
             draft.channels        = p.channels ?? [];
             draft.message         = p.message ?? '';
-            draft.annunciator_cid = p.annunciator_cid ?? '';
+            draft.annunciator_cid = a.annunciator_cid ?? '';
             // The Play arguments ride at the top level so each is a leaf a "?"
             // can be written on — see playArgsOf. Spread onto the draft the same
             // way, so AskableArg reads and writes them exactly as a Play row's.
@@ -992,7 +992,7 @@ export default function RoutineEditPage({
             // The schema is the annunciator's, so it can only be fetched once the
             // stored cid is known — which is here, not at mount.
             setPlayArgSchema(null);
-            if (p.annunciator_cid) loadPlayArgs(p.annunciator_cid, playArgsOf(p));
+            if (a.annunciator_cid) loadPlayArgs(a.annunciator_cid, playArgsOf(p));
         }
 
         // set_mode and clear_mode share one "Change Mode" draft type: normalize
@@ -1499,6 +1499,9 @@ export default function RoutineEditPage({
             params:                null,
             delay_ms:              null,
             target_routine_cid:    null,
+            // A Tell Someone step's speaker: its own column, never target_cid
+            // (an offline target would skip the whole step) and never params.
+            annunciator_cid:       null,
             is_dangling:           0,
         };
 
@@ -1571,7 +1574,7 @@ export default function RoutineEditPage({
                 if (needsMessage(channels))  p.message  = draft.message || '';
                 if (needsAudience(channels)) p.audience = normalizeAudience(draft.audience);
                 if (usesSpeaker(channels)) {
-                    p.annunciator_cid = draft.annunciator_cid || null;
+                    action.annunciator_cid = draft.annunciator_cid || null;
                     // ⚠ A MARK IS A VALUE AND MUST SURVIVE THE FILTER. '?' is
                     // neither undefined nor '', so it passes — but an argument
                     // stranded by a changed channel is dropped even when marked,
