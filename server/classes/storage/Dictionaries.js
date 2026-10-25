@@ -138,8 +138,6 @@ export class Dictionaries {
 
         await this.loadClusterBitDict();
 
-        await this.loadNodeQuirkMap();
-
         // ====================================================================
         // CLUSTER EVENT DICTIONARIES
         // ====================================================================
@@ -900,37 +898,6 @@ export class Dictionaries {
         const Merged_ = { ...generic, ...override };
         this._adapter_value_cache?.set(key, Merged_);
         return Merged_;
-    }
-
-    // ========================================================================
-    // NODE QUIRK MAP LOADING
-    // ========================================================================
-    // Some manufacturers deliberately report incorrect endpoint type IDs.
-    // node_quirk provides a per-model correction keyed by protocol + vendor_id +
-    // product_id + endpoint_id. One row covers every physical unit of that model.
-    //
-    // Map structure: NODE_QUIRK_MAP[protocol][vendor_id][product_id][endpoint_id]
-    //   → correct_type_id (integer)
-    // ========================================================================
-    async loadNodeQuirkMap() {
-        try {
-            const Rows = await this.app.Database.all(`SELECT * FROM node_quirk`);
-
-            const map = {};
-            for (const Row of Rows) {
-                if (!map[Row.protocol])                                        map[Row.protocol]                                        = {};
-                if (!map[Row.protocol][Row.vendor_id])                         map[Row.protocol][Row.vendor_id]                         = {};
-                if (!map[Row.protocol][Row.vendor_id][Row.product_id])         map[Row.protocol][Row.vendor_id][Row.product_id]         = {};
-                map[Row.protocol][Row.vendor_id][Row.product_id][Row.endpoint_id] = Row.correct_type_id;
-            }
-
-            this.NODE_QUIRK_MAP = map;
-            log(this.app, 'INFO', 'Dictionaries', `Loaded node_quirk: ${Rows.length} row(s)`);
-
-        } catch (error) {
-            log(this.app, 'ERROR', 'Dictionaries', `Failed to load node_quirk`, error);
-            this.NODE_QUIRK_MAP = {};
-        }
     }
 
     // ========================================================================

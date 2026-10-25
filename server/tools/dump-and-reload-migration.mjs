@@ -19,7 +19,7 @@
 // the DB it was captured from is a no-op.
 //
 // ONLY use this for product-owned tables that hold no user rows (the Bucket-1
-// catalog: *_dict, yolink *_map, node_quirk). Never dump user/runtime tables
+// catalog: *_dict, yolink *_map). Never dump user/runtime tables
 // (nodes, routines, users, …) — those start empty on a fresh install.
 //
 // Usage:

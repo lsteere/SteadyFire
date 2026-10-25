@@ -1455,40 +1455,31 @@ export class SyncService {
         for (const Ep_Info of Endpoint_List) {
             const endpoint_cid = buildId(Node.protocol, Node.fabric_id, Node.node_id, Ep_Info.endpoint_id);
 
-            // Check for a known manufacturer quirk — some devices deliberately report
-            // incorrect endpoint type IDs. The corrected value is transparent to all
-            // downstream logic; nothing else in the system knows about the quirk.
-            const quirked_type_id = this.App.Dictionaries?.NODE_QUIRK_MAP
-                ?.[Node.protocol]?.[Node.vendor_id]?.[Node.product_id]?.[Ep_Info.endpoint_id];
-            const effective_type_id = quirked_type_id ?? Ep_Info.endpoint_type_id;
-            if (quirked_type_id != null) {
-                log(this.App, 'INFO', 'SyncService._syncEndpoints',
-                    `Quirk: ${endpoint_cid} type ${Ep_Info.endpoint_type_id} → ${quirked_type_id}`);
-            }
+            const endpoint_type_id = Ep_Info.endpoint_type_id;
 
             // Sync clusters for every endpoint — including root endpoint 0
             // which holds node-level attributes (WiFi RSSI etc.)
-            // Pass effective_type_id so ValueResolver can select the correct
+            // Pass endpoint_type_id so ValueResolver can select the correct
             // adapter row even before the endpoint is indexed into DeviceService.
-            await this._syncClusters(Adapter, Node, Ep_Info.endpoint_id, effective_type_id ?? 0);
+            await this._syncClusters(Adapter, Node, Ep_Info.endpoint_id, endpoint_type_id ?? 0);
 
-            if (effective_type_id == null) {
+            if (endpoint_type_id == null) {
                 log(this.App, 'WARN', 'SyncService', `Endpoint type missing for ${endpoint_cid} — skipped`);
                 continue;
             }
 
             const Ep = EndpointDef.fromProtocolData(
                 endpoint_cid,
-                effective_type_id,
+                endpoint_type_id,
                 Ep_Info.endpoint_type_revision,
             );
 
             // Resolve human-readable type name and category from the dictionary.
             const Dict_Entry = this.App.Dictionaries
                 ?.ENDPOINT_TYPE_DICT?.[Node.protocol]
-                ?.[effective_type_id];
+                ?.[endpoint_type_id];
             if (!Dict_Entry?.name) {
-                log(this.App, 'MISSING_DATA', 'SyncService._syncEndpoints', `Dictionary endpoint_type_dict missing for protocol=${Node.protocol}, endpoint_type_id=${effective_type_id} — skipped`);
+                log(this.App, 'MISSING_DATA', 'SyncService._syncEndpoints', `Dictionary endpoint_type_dict missing for protocol=${Node.protocol}, endpoint_type_id=${endpoint_type_id} — skipped`);
             }
             Ep.endpoint_type_name     = Dict_Entry?.name     || Ep.endpoint_type_name;
             Ep.endpoint_type_category = Dict_Entry?.category || Ep.endpoint_type_category;

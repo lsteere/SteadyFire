@@ -105,7 +105,7 @@ far back to adopt.
 
 ## What's seeded (three buckets)
 
-- **Bucket 1 — product catalog** (`*_dict`, `node_quirk`): developer-curated
+- **Bucket 1 — product catalog** (`*_dict`): developer-curated
   lookup data loaded into memory at startup. Ships as product data.
   *Not* in this bucket: YoLink's device definitions, which are adapter-private
   and version-locked to `YoLink.js`, so they ship as committed JSON
