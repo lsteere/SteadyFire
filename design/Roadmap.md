@@ -340,6 +340,23 @@ default. `Time_In_State_Design.md` §9.
 
 ---
 
+## Step 11 — Remove JSON params — 📝 DESIGN DRAFT 2026-10-25, not started
+
+Spec: `design/Json_Params_Removal_Design.md`. A routine step's settings
+(`routine_action.params`) and a link's answer to a routine's "?"
+(`action.params`) are JSON text, where a reference hides from the cid
+registry, a value loses its type, and the "?" machinery has to scan text. The
+leak was closed three times, one value at a time (2091, 3069, 3071). This
+removes the blob: fixed fields become columns, lists and arguments become
+child rows, and every answer goes in one column.
+
+Four phases, each one migration: (1) the answer, which closes the last known
+reference, a mode answer; (2) notify; (3) arguments and the "?" machinery;
+(4) drop `params`. Design decisions D1–D6 are in the spec, §7. **Ask before
+starting**, and where it falls against step 5's release.
+
+---
+
 ## Not in this plan
 
 Parked or undecided; each has its own note:
