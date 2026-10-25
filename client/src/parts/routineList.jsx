@@ -32,7 +32,7 @@ import { DragIcon, AddIcon, ActionIcon } from '../utils/Icons.jsx';
 import RoutineValueField    from './routineValue.jsx';
 // routineDisplayName is used directly for the PICKER label, which names a
 // routine rather than a link: there is no caller yet, so no value to show.
-import { routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
+import { routineDisplayName } from '../../../shared/RoutineParam.js';
 import { pickableRoutines } from '../utils/behavior.js';
 import { newKey } from '../utils/helpers.js';
 import { itemKind, itemId, encodeItem, linkedName } from './routineLink.js';
@@ -203,7 +203,7 @@ export default function RoutineList({
     // This link's answer to a parameterized routine. Buffered like everything
     // else here and written by the caller's Save.
     function setItemValue(index, value) {
-        onChange(linked.map((a, i) => i === index ? { ...a, params: referenceParams(value) } : a));
+        onChange(linked.map((a, i) => i === index ? { ...a, answer: value ?? undefined } : a));
     }
 
     /** Does this linked routine ask for a value? */
@@ -322,11 +322,11 @@ export default function RoutineList({
                                     ? <RoutineValueField
                                         send={send}
                                         routine_cid={itemId(item)}
-                                        value={referenceValue(item.params)}
+                                        value={item.answer}
                                         onChange={v => setItemValue(index, v)}
                                       />
                                     : null}
-                                {referenceValue(item.params) === undefined && (
+                                {item.answer === undefined && (
                                     <span className="font-sm text-attention">{t('routinelist.needs_value')}</span>
                                 )}
                             </div>

@@ -1,7 +1,7 @@
 # Removing JSON params — Design
 
-Status: **DRAFT 2026-10-25, for review before any code.** Decisions D1–D6
-(§7) need answers first. Roadmap step 11 (`design/Roadmap.md`). Follows
+Status: **DECIDED 2026-10-25** — D1–D7 answered (§7), all as recommended.
+Phase 1 is migration 3072. Roadmap step 11 (`design/Roadmap.md`). Follows
 migration 3071, which moved the first reference out and added the boot check.
 
 > **A routine step's settings are columns and rows, never a JSON blob.** A
@@ -52,6 +52,18 @@ From the code (every writer and reader) and the dev box's data on 2026-10-25.
 | `delay`, `set_mode`, `clear_mode`, `if`, `else`, `end_if`, `end_repeat` | nothing (their settings are columns already) | — |
 | `action.params` (a watch's, schedule's or mode's link) | `{"value": …}` — the link's answer to the routine's `?` | 5 links, 0 answers |
 
+**The remote Pi, measured read-only 2026-10-25 (schema 3034):** 67 steps,
+17 links. Four watch links answer "which mode?" (`{"value":"Mode.…"}`, three
+modes, one routine), so the known exception is live there. Four more links
+answer with a word or a message template. Four `write_attribute` steps ask
+for a setpoint (`"value":"?"`), four notify steps ask for their message, one
+notify step plays a sound with no message, a `repeat` uses `seconds`, and two
+`command` steps carry an OBJECT argument:
+`MoveToHueAndSaturation {"Color":{"hue_deg":239,"sat_pct":100}}` (colour is one
+argument by design, `Matter.reviseArgList`). The 23 notify steps still holding
+`annunciator_cid` in params move when 3071 reaches it. Channels and audience
+use the same values as here (`all`, `role:admin`; no `user:` yet).
+
 A `?` can sit on any leaf: an argument, `message` (2 live notify steps ask for
 their message), a Play argument, a `write_attribute` value. It can also sit in
 `command` or `target_cid`, which are columns already.
@@ -96,16 +108,41 @@ step's Play arguments, and a `write_attribute`'s value (name `value`).
   routine ask" becomes a query rather than a scan. See D1.
 - Keyed like `routine_condition`: by the step's `execution_order`, replaced
   wholesale with the steps, deleted with them.
+- **An object value is one row per part (D7).** A nullable `part` column:
+  `Color` arrives as (`Color`, `hue_deg`, `239`, `number`) and (`Color`,
+  `sat_pct`, `100`, `number`), and `loadSteps` puts the object back together. A
+  scalar argument has `part` NULL. Every stored value keeps a real type, and
+  there is no JSON left for a check to scan.
 
 ### 3.4 The answer becomes one column
 
 `action.answer` and `routine_action.answer` (text) plus `answer_type`, in the
-same `value_type` vocabulary. **One home for every answer.** It replaces
+same `value_type` vocabulary (`number` / `string` / `boolean` / `mark`; a link
+with no answer has both NULL, and a NULL `answer` reads as no answer whatever
+the type says). **One home for every answer.** It replaces
 `{"value": …}`, and it is the reason the `param_cid` split (one answer, two
 homes by question type) was rejected on 2026-10-25. The registry gets one
 entry per column with `accepts: ['mode']`. A number or a word names nothing an
 authority vouches for, so `referenceOf` passes over it. A mode answer is
 visible to Used By, to the delete confirm and to the sweep.
+
+As built (3072):
+
+- **On the wire a link and a Run Routine step carry `answer`, a plain value**
+  (D2), absent when there is none. `{"value":…}` is gone from the wire too.
+- **A Run Routine step can pass its own `?` down.** That worked by accident
+  (`markedSlot` found `value:"?"` among the params leaves); it is now a slot of
+  its own, `answer` (Run Routine only, as `target` is Change Mode only), and
+  the question it asks is the called routine's question.
+- **When the named mode is deleted:** a step's answer is `flag`ged (the
+  `target_cid` policy on the same table — a step switching to a deleted mode
+  one hop away is the same break). A link's answer is `null_out`: a link has
+  no flag column, and a cleared answer is visibly unanswered in the editor
+  ("needs a value") and reported as skipped at run time. Both owners appear in
+  the mode's Used By under "Change mode to", so the delete confirm names them.
+- **A colour is not askable.** An answer is one value, and a colour is an
+  object; asking for one already printed `[object Object]` in every run list.
+  The editor no longer offers the `?` on a colour argument.
 
 ### 3.5 Then `params` goes
 
@@ -173,6 +210,9 @@ included, and logs (never drops) a row it cannot move.
 
 ## 7. Decisions
 
+Answered 2026-10-25: **D1 (a), D2 (a), D3 (a), D4 yes, D5 not now, D6 phased,
+D7 (a).**
+
 **D1. How a value keeps its type.** (a) store `value_type` beside the text;
 (b) derive it from the device catalog's argument type at read time.
 *Recommended: (a).* A step reads the same after a catalog change, the engine
@@ -207,6 +247,11 @@ one step family, and a regression points at one migration.
 
 ---
 
+**D7. An object value (the `Color` argument).** (a) a nullable `part`
+column, one row per part; (b) an `object` value type holding JSON text;
+(c) dotted names (`Color.hue_deg`). *Chosen: (a)* — every value keeps a real
+type and nothing new needs scanning (§3.3).
+
 ## 8. Risks
 
 - **Types.** The main way this goes wrong: `"72"` reaching a device that wants
@@ -216,8 +261,9 @@ one step family, and a regression points at one migration.
   steps skipped and reports success (the `_askingRows` trap). Phase 3 changes
   every reader at once through `loadSteps`. Check it against both live
   asking notify steps before and after.
-- **The remote Pi's data is unmeasured.** It is read-only from here and may
-  hold shapes the dev box does not. The migration therefore moves every
+- **The remote Pi's data** was measured read-only on 2026-10-25 (§2). It
+  held shapes the dev box does not (an object argument, asking
+  `write_attribute` steps, mode answers), and it may hold more by release. The migration therefore moves every
   spelling the code reads, and LOGS what it cannot move rather than dropping
   it. The first boot after release is the measurement.
 - **A stale PWA** sends the old `params` shape after an update. Refuse it with

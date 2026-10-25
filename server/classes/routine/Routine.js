@@ -41,7 +41,7 @@ import { BLOCK, STOP_WITH_ERROR, steersFlow, stopMessage, blockStructure, combin
          repeatSpec, repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { subsystemLabel } from '../../../shared/Subsystems.js';
 import { ORIGIN, COMMAND_STATUS, EVENT_TYPE, LOG_EVENT, STUCK_MINUTES_DEFAULT, formatDurationWords } from '../../../shared/Shared.js';
-import { bindMark, referenceValue, runKey } from '../../../shared/RoutineParam.js';
+import { bindMark, answerOf, runKey } from '../../../shared/RoutineParam.js';
 import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } from '../../../shared/Notify.js';
 import { unavailableChannels } from '../../../shared/ChannelAvailability.js';
 import { newRunReport, addProblem, failureFields, throwIfStepFailed, isExpectedOfflineSkip,
@@ -1481,7 +1481,7 @@ export class Routine {
      * Every row is a 'Rout.…' and runs through executeRoutine, each with its own
      * event_id, all sharing the caller's parent_event_id.
      *
-     * `a.params` is this reference's answer to a parameterized routine's
+     * `a.answer` is this reference's answer to a parameterized routine's
      * question — the value THIS watch, time-frame or mode wants it run with. It
      * belongs to the reference rather than the routine precisely because the
      * next time-frame down wants the same routine run with a different one.
@@ -1493,7 +1493,7 @@ export class Routine {
      */
     async runActions(owner_cid, on_event = '', context = {}) {
         const rows = await this.app.Database.all(
-            `SELECT a.action_cid, a.execution_order, a.params, r.enabled AS routine_enabled
+            `SELECT a.action_cid, a.execution_order, a.answer, a.answer_type, r.enabled AS routine_enabled
              FROM action a
              LEFT JOIN routine r ON r.routine_cid = a.action_cid
              WHERE a.owner_cid = ? AND a.on_event = ? AND a.enabled = 1
@@ -1537,7 +1537,7 @@ export class Routine {
             await this.executeRoutine(
                 row.action_cid,
                 { ...context, event_id: buildCid(ENTITY.EVENT) },
-                referenceValue(row.params)
+                answerOf(row)
             );
             dispatched++;
         }
@@ -1979,10 +1979,10 @@ export class Routine {
      * The depth guard in executeRoutine catches runaway chains.
      *
      * A nested routine is a caller like any other, so it answers the callee's
-     * question from its own params. This needs no param-passing machinery: the
+     * question from its own `answer`. This needs no param-passing machinery: the
      * bind pass has already run over THIS action, so a run_routine row whose
-     * params read {"value":"?"} arrives here holding the outer routine's value,
-     * and one holding a literal passes that literal down.
+     * answer is the mark arrives here holding the outer routine's value, and
+     * one holding a literal passes that literal down.
      *
      * ★★ A CALLED ROUTINE THAT STOPPED ITSELF FAILS THIS STEP, so this step's
      * own on_error decides whether the caller stops too — and, if it does, the
@@ -2016,7 +2016,7 @@ export class Routine {
             // _stopHere marks it. Never inherited: a grandchild gets its own.
             outcome:         { stopped: false },
         };
-        await this.executeRoutine(target_cid, nested_context, referenceValue(action.params));
+        await this.executeRoutine(target_cid, nested_context, answerOf(action));
         await this._throwIfStopped(target_cid, nested_context);
     }
 

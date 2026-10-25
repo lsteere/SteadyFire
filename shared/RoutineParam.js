@@ -14,7 +14,7 @@
 // watch, a Do-schedule time-frame, a mode, a person tapping Run — supplies it.
 //
 //   routine_action.params   {"attribute_id":17,"value":"?"}   the mark
-//   action.params           {"value":72}                      the binding
+//   action.answer           72        (answer_type 'number')  the binding
 //
 // ── The value is not always inside params ───────────────────────────────────
 // A setpoint is an argument, so its mark sits in params. But the two things a
@@ -24,7 +24,7 @@
 // between them. The value being varied IS the command.
 //
 //   routine_action.command  "?"              the mark
-//   action.params           {"value":"LockDoor"}   the binding
+//   action.answer           "LockDoor"       the binding
 //
 // So the mark has a second home — the `command` column — and it is the same
 // mark, answered by the same one value, bound at the same single point. The
@@ -36,16 +36,21 @@
 // A Change Mode step names its mode in `target_cid`, the column every action
 // names its subject in (migration 2091). So the mark goes there:
 //
-//   routine_action.target_cid  "?"                       the mark
-//   action.params              {"value":"Mode.019d…"}    the binding
+//   routine_action.target_cid  "?"                 the mark
+//   action.answer              "Mode.019d…"        the binding
+//
+// ── And a fourth: a Run Routine step passing its OWN "?" down ────────────────
+// A Run Routine step answers the routine it calls, in routine_action.answer.
+// An answer of "?" (answer_type 'mark') is this routine's question handed on:
+// the caller's value reaches the called routine unchanged.
 //
 // ⚠ THE MARK IS READ PER ACTION TYPE, NEVER PER COLUMN, and that is the rule
-// that keeps all three homes honest. `command` holds an ATTRIBUTE's name on a
+// that keeps all four homes honest. `command` holds an ATTRIBUTE's name on a
 // write_attribute row, and `target_cid` holds a device on almost every other
 // row — so an attribute named "?" must not read as a question, and neither must
 // a mark in target_cid be taken as "ask which DEVICE", which is a different
-// feature nobody has asked for. marksCommand and marksTarget each gate on the
-// action type that gives their column this meaning.
+// feature nobody has asked for. marksCommand, marksTarget and marksAnswer each
+// gate on the action type that gives their column this meaning.
 //
 // ── Why the mark is a bare "?" and not a tagged object ──────────────────────
 // It is in-band: the mark sits in the slot, and has the type, of the data it
@@ -79,48 +84,81 @@ export function isMark(value) {
     return value === PARAM_MARK;
 }
 
-// ── The reference's answer ───────────────────────────────────────────────────
-// A routine asks for one value, so a reference needs to carry one. It is still
-// stored as an object under a key rather than as a bare scalar: `action.params`
-// reads as params everywhere else in this schema, a bare `72` in that column
-// would be the only column in the system whose JSON is not an object, and the
-// shape leaves room without a migration if a second question ever earns itself.
+// ── The caller's answer ──────────────────────────────────────────────────────
+// A routine asks for one value, so a caller supplies one: a link (action row) or
+// a Run Routine step (routine_action row) stores it in `answer`, with
+// `answer_type` saying how to read the text back (migration 3072). A column
+// rather than {"value": …} inside params, because an answer naming a MODE is a
+// reference, and the cid registry sees columns only. On the wire it is a plain
+// value, absent when there is none.
 
-/** The key a reference stores its answer under. */
-export const PARAM_KEY = 'value';
+/** How a stored value's text is read back. */
+export const VALUE_TYPES = Object.freeze(['number', 'string', 'boolean', 'mark']);
 
-/** Pack a caller's value for storage on the reference row. */
-export function referenceParams(value) {
-    return value === undefined || value === null ? null : JSON.stringify({ [PARAM_KEY]: value });
+/**
+ * One value as text and the type to read it back as.
+ *
+ * Only a scalar can be one value. A colour is an object and is never asked for
+ * (AskableArg), so an object here is a caller bug and refused, not stringified.
+ *
+ * @param {*} value
+ * @returns {{text: string|null, type: string|null}} both null for no value
+ */
+export function storedValue(value) {
+    if (value === undefined || value === null) return { text: null, type: null };
+    if (isMark(value))               return { text: PARAM_MARK, type: 'mark' };
+    if (typeof value === 'number')   return { text: String(value), type: 'number' };
+    if (typeof value === 'boolean')  return { text: value ? 'true' : 'false', type: 'boolean' };
+    if (typeof value === 'string')   return { text: value, type: 'string' };
+    throw new Error(`A routine's answer must be one value, not ${Array.isArray(value) ? 'a list' : 'an object'}`);
 }
 
 /**
- * The value a reference supplies, or undefined when it supplies none.
+ * The value storedValue wrote. undefined when there is none — undefined rather
+ * than null, because absence is what makes the bind refuse to run a marked step.
  *
- * undefined rather than null is deliberate: null is a legitimate value for a
- * nullable argument, while undefined is the absence of an answer — which is
- * what makes bindParams refuse to run the action.
- *
- * @param {string|object|null} params - an action.params value
+ * @param {string|null} text
+ * @param {string|null} type - one of VALUE_TYPES
  */
-export function referenceValue(params) {
-    const parsed = _parse(params);
-    return Object.hasOwn(parsed, PARAM_KEY) ? parsed[PARAM_KEY] : undefined;
+export function readValue(text, type) {
+    if (text === undefined || text === null) return undefined;
+    if (type === 'number')  return Number(text);
+    if (type === 'boolean') return text === 'true';
+    return String(text);
+}
+
+/** The answer columns for a value, ready to write. */
+export function answerColumns(value) {
+    const { text, type } = storedValue(value);
+    return { answer: text, answer_type: type };
+}
+
+/**
+ * The answer a stored link or step row supplies, or undefined when it supplies
+ * none. A NULL `answer` is no answer whatever `answer_type` says — the cid
+ * sweep clears the one column.
+ *
+ * @param {{answer?: string|null, answer_type?: string|null}} row
+ */
+export function answerOf(row) {
+    return readValue(row?.answer, row?.answer_type);
 }
 
 /**
  * Does this routine ask for a value?
  *
- * Any of the three slots counts — a marked argument, a marked command, a marked
- * mode — because they are the same question and a routine may only ask one.
+ * Any of the four slots counts — a marked argument, a marked command, a marked
+ * mode, a Run Routine step passing its own "?" down — because they are the same
+ * question and a routine may only ask one.
  *
- * ⚠ THE ROWS MUST BE SELECTED WITH ALL THREE COLUMNS. A query that reads only
+ * ⚠ THE ROWS MUST BE SELECTED WITH EVERY SLOT'S COLUMN. A query that reads only
  * `params` answers "no question here" for every routine whose question is which
  * command to send or which mode to switch to, and the caller then runs it
  * unanswered — every marked action skipped, the run reported as a success.
  *
  * @param {Array<{action_type?: string, command?: string, target_cid?: string,
- *                params?: string|object}>} actions   routine_action rows
+ *                answer_type?: string, params?: string|object}>} actions
+ *                routine_action rows
  * @returns {boolean}
  */
 export function hasParam(actions) {
@@ -144,10 +182,10 @@ export function hasParam(actions) {
  *
  * The order is the one the descriptor already used, and it is the whole
  * definition of which mark wins when an author leaves more than one: the first
- * action in execution order, and within it command → target → params.
+ * action in execution order, and within it command → target → answer → params.
  *
  * @param {Array<object>} actions - routine_action rows, in execution order
- * @returns {{action: object, slot: 'command'|'target'|'params', key?: string}|null}
+ * @returns {{action: object, slot: 'command'|'target'|'answer'|'params', key?: string}|null}
  *          null when this routine asks for nothing.
  */
 export function markedAction(actions) {
@@ -167,11 +205,12 @@ export function markedAction(actions) {
  * may sit on several lines and every one of them is bound.
  *
  * @param {object} action - a routine_action row
- * @returns {{slot: 'command'|'target'|'params', key?: string}|null}
+ * @returns {{slot: 'command'|'target'|'answer'|'params', key?: string}|null}
  */
 export function markedSlot(action) {
     if (marksCommand(action)) return { slot: 'command' };
     if (marksTarget(action))  return { slot: 'target'  };
+    if (marksAnswer(action))  return { slot: 'answer'  };
     const keys = _marksIn(_parse(action?.params));
     return keys.length > 0 ? { slot: 'params', key: keys[0] } : null;
 }
@@ -237,6 +276,18 @@ export function bindTarget(action, value) {
 }
 
 /**
+ * Does this Run Routine step hand its own routine's question on to the one it
+ * calls? Read from the stored type, so a message answer that happens to be a
+ * lone "?" typed by hand is still a mark — the same collision PARAM_MARK accepts.
+ *
+ * @param {{action_type?: string, answer_type?: string}} action - a routine_action row
+ * @returns {boolean}
+ */
+export function marksAnswer(action) {
+    return action?.action_type === 'run_routine' && action.answer_type === 'mark';
+}
+
+/**
  * Which params keys on one action row carry the mark ([] when none do).
  *
  * Used by the descriptor builder to find the argument being asked for, and by
@@ -277,12 +328,12 @@ export function bindParams(params, value) {
 /**
  * Fill in whatever mark ONE action row carries, as a patch to apply to it.
  *
- * ★★ THE THREE SLOTS BIND IN ONE PLACE. The engine used to test each of them
+ * ★★ THE FOUR SLOTS BIND IN ONE PLACE. The engine used to test each of them
  * itself, in a chain that restated the precedence markedSlot already owns — the
  * fifth copy of the same rule, and the one that decides what actually reaches a
- * device. A fourth home would have had to be added here, in markedAction, in
- * the descriptor and in param_type, correctly, or the parts would disagree
- * about which mark a routine is asking through.
+ * device. The fourth home (a Run Routine step's answer, 3072) was added here
+ * and in markedSlot only; the descriptor and param_type read it through
+ * markedAction, so the parts cannot disagree about which mark is asking.
  *
  * Three answers, deliberately distinguishable, because the caller must treat
  * them differently:
@@ -304,6 +355,9 @@ export function bindMark(action, value) {
     if (marked.slot === 'params') {
         const bound = bindParams(action.params, value);
         return bound === null ? { unbound: true } : { patch: { params: JSON.stringify(bound) } };
+    }
+    if (marked.slot === 'answer') {
+        return value === undefined ? { unbound: true } : { patch: answerColumns(value) };
     }
 
     const bound = marked.slot === 'command' ? bindCommand(action, value) : bindTarget(action, value);

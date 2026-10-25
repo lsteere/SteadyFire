@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _buildWatchAttrs, watchEventField, kitMemberName,
+import { CommandError, requireParams, answerFields, _resolveEndpointAttrRows, clusterSupport, _buildWatchAttrs, watchEventField, kitMemberName,
          unavailableCids, buildUnavailableContext, resolveSourceDisplayValue, _buildWatchEvents,
          replaceMods,
          WATCH_ROUTINE_COUNTS_SQL,
@@ -13,6 +13,7 @@ import { parseId, buildId, ENTITY, subjectsOf, splitAttrSuffix } from '../../../
 import { MAX_WAIT_HOURS } from '../../../../shared/Ranges.js';
 import { momentSpec, momentColumns } from '../../../../shared/TimeSpec.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
+import { answerOf, runKey } from '../../../../shared/RoutineParam.js';
 import { deriveWatchDangling } from '../../storage/CidReferences.js';
 import { AutoName } from '../../managers/AutoName.js';
 
@@ -154,8 +155,8 @@ export function watchHandlers(app) {
         if (sourceCids.length === 0) return;
         const ph      = sourceCids.map(() => '?').join(', ');
         const runRows = await app.Database.all(
-            `SELECT a.owner_cid, a.action_cid, a.execution_order, a.enabled, a.params,
-                    r.name AS routine_name
+            `SELECT a.owner_cid, a.action_cid, a.execution_order, a.enabled,
+                    a.answer, a.answer_type, r.name AS routine_name
              FROM action a
              LEFT JOIN routine r  ON r.routine_cid = a.action_cid
              WHERE a.owner_cid IN (${ph})
@@ -172,7 +173,7 @@ export function watchHandlers(app) {
                 enabled:         row.enabled,
                 // This time-frame's answer to a parameterized routine — what
                 // makes 08:00 run "Cool To" at 72 and 11:30 run it at 73.
-                params:          row.params,
+                answer:          answerOf(row),
             });
         }
         for (const s of watch.sources) s.run = runBySource[s.source_cid] ?? [];
@@ -184,7 +185,7 @@ export function watchHandlers(app) {
     // types (a type switch must not leave stale fire times).
     // Insert a source's run-list in list order. on_event is '' for watch
     // sources (the only owner that bulk-writes here today). `actions` is an
-    // array of { id, enabled, params } in user order.
+    // array of { id, enabled, answer } in user order.
     async function insertOwnerActions(tx, owner_cid, actions, on_event = '') {
         // (owner_cid, action_cid, on_event) is unique — an owner never runs the
         // same action twice, so dedupe by id (keeping first order) rather than let
@@ -199,10 +200,12 @@ export function watchHandlers(app) {
         for (const a of actions) {
             if (seen.has(a.id)) continue;
             seen.add(a.id);
+            const { answer, answer_type } = answerFields(a);
             await tx.run(
-                `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled, params)
-                 VALUES (?, ?, ?, ?, ?, ?)`,
-                [owner_cid, a.id, on_event, ++order, enabledFlag(a.enabled), a.params ?? null]
+                `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled,
+                                     answer, answer_type)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                [owner_cid, a.id, on_event, ++order, enabledFlag(a.enabled), answer, answer_type]
             );
         }
     }
@@ -393,7 +396,7 @@ export function watchHandlers(app) {
     // the same routine from two buttons — each is one thing the watch runs.
     async function attachRoutineLinks(watch) {
         const rows = await app.Database.all(
-            `SELECT a.action_cid AS routine_cid, a.params
+            `SELECT a.action_cid AS routine_cid, a.answer, a.answer_type
              FROM action a
              JOIN watch_source s ON s.source_cid = a.owner_cid
              JOIN routine r      ON r.routine_cid = a.action_cid
@@ -403,8 +406,9 @@ export function watchHandlers(app) {
         );
         const links = new Map();
         for (const r of rows) {
-            const key = `${r.routine_cid}\u0000${r.params ?? ''}`;
-            if (!links.has(key)) links.set(key, { routine_cid: r.routine_cid, params: r.params });
+            const answer = answerOf(r);
+            const key    = runKey(r.routine_cid, answer);
+            if (!links.has(key)) links.set(key, { routine_cid: r.routine_cid, answer });
         }
         watch.routine_runs = [...links.values()];
         watch.routine_cids = [...new Set(rows.map(r => r.routine_cid))];
@@ -1105,7 +1109,7 @@ export function watchHandlers(app) {
             // Run back on.
             const sources = (watch.sources ?? []).map(s => ({
                 ...s,
-                actions: (s.run ?? []).map(r => ({ id: r.action_cid, enabled: r.enabled, params: r.params })),
+                actions: (s.run ?? []).map(r => ({ id: r.action_cid, enabled: r.enabled, answer: r.answer })),
             }));
 
             const { watch_cid } = await handlers[COMMANDS.WATCH_CREATE]({

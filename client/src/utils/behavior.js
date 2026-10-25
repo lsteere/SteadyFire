@@ -18,7 +18,7 @@ import { baseCid, splitAttrSuffix, parseId, ENTITY, TARGET } from '../../../shar
 import { BLOCK } from '../../../shared/RoutineBlocks.js';
 import { isEnabled } from '../../../shared/Utils.js';
 import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
-import { PARAM_MARK, referenceValue, runKey } from '../../../shared/RoutineParam.js';
+import { PARAM_MARK, runKey } from '../../../shared/RoutineParam.js';
 import { formatPascalCase } from '../../../shared/Shared.js';
 
 // The watch's overall "type" derived from its sources' per-source fire_mode.
@@ -131,8 +131,7 @@ export function sourceGroupCid(s) {
 // to its "?" — keyed so that the same routine at two values stays two things.
 // A routine's value belongs to the LINK, so "run this routine" is not a
 // complete answer to what an owner does; this is.
-function routineRun(routine_cid, params) {
-    const value = referenceValue(params);
+function routineRun(routine_cid, value) {
     return { key: runKey(routine_cid, value), routine_cid, value };
 }
 
@@ -143,8 +142,8 @@ function routineRun(routine_cid, params) {
 // pair of fields, so they are read the same way.
 export function linkedRoutineRuns(owner) {
     const links = owner?.routine_runs
-        ?? (owner?.routine_cids || []).map(routine_cid => ({ routine_cid, params: null }));
-    return links.filter(l => l.routine_cid).map(l => routineRun(l.routine_cid, l.params));
+        ?? (owner?.routine_cids || []).map(routine_cid => ({ routine_cid }));
+    return links.filter(l => l.routine_cid).map(l => routineRun(l.routine_cid, l.answer));
 }
 
 // Everything a watch runs: every When's own Run (a source is the only owner of
@@ -160,7 +159,7 @@ export function watchRoutineRuns(watch) {
     for (const r of linkedRoutineRuns(watch)) add(r);
     for (const s of (watch.sources || [])) {
         for (const r of (s.run || [])) {
-            if (r.kind === 'routine' && r.action_cid) add(routineRun(r.action_cid, r.params));
+            if (r.kind === 'routine' && r.action_cid) add(routineRun(r.action_cid, r.answer));
         }
     }
     return [...runs.values()];
@@ -177,7 +176,7 @@ export function watchRunsFiredBy(watch, epCids, memberGroupCids) {
             && !(memberGroupCids || []).includes(sourceGroupCid(s))) continue;
         for (const r of (s.run || [])) {
             if (r.kind !== 'routine' || !r.action_cid) continue;
-            const run = routineRun(r.action_cid, r.params);
+            const run = routineRun(r.action_cid, r.answer);
             if (!runs.has(run.key)) runs.set(run.key, run);
         }
     }
@@ -218,13 +217,13 @@ export function watchRoutineCids(watch) {
 // reachability question below goes through this walk so there is one answer to
 // "what does this owner reach".
 
-// The routines ONE routine runs itself, in execution order. A run_routine link
-// carries `params` like any other link, so a nested routine's "?" is answered
+// The routines ONE routine runs itself, in execution order. A run_routine step
+// carries an `answer` like any link, so a nested routine's "?" is answered
 // here exactly the way a watch answers one.
 export function nestedRoutineRuns(routine) {
     return (routine?.actions || [])
         .filter(a => a.action_type === 'run_routine' && a.target_routine_cid)
-        .map(a => routineRun(a.target_routine_cid, a.params));
+        .map(a => routineRun(a.target_routine_cid, a.answer));
 }
 
 // Everything a set of links REACHES, each run tagged with its `depth` — 0 for

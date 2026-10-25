@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, notifyGap, actingPerson, kitMemberName } from './_shared.js';
-import { hasParam, markedAction } from '../../../../shared/RoutineParam.js';
+import { CommandError, requireParams, answerFields, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, notifyGap, actingPerson, kitMemberName } from './_shared.js';
+import { hasParam, markedAction, answerOf } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY, isGroupCid as isGroupCidOf, baseCid, splitAttrSuffix } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
@@ -190,12 +190,14 @@ async function _danglingFields(app, action) {
         }
         return { is_dangling: 0, dangling_cid: null };
     }
-    const target = action.target_cid ?? action.target_routine_cid ?? null;
-    if (!target) return { is_dangling: 0, dangling_cid: null };
-
-    return await cidExists(app, target)
-        ? { is_dangling: 0, dangling_cid: null }
-        : { is_dangling: 1, dangling_cid: target };
+    // A Run Routine step's answer can name a mode too (the registry flags it
+    // the same way). cidExists answers true for a number or a word.
+    const answer = action.action_type === 'run_routine' && typeof action.answer === 'string'
+        ? action.answer : null;
+    for (const target of [action.target_cid ?? action.target_routine_cid ?? null, answer]) {
+        if (target && !await cidExists(app, target)) return { is_dangling: 1, dangling_cid: target };
+    }
+    return { is_dangling: 0, dangling_cid: null };
 }
 
 /**
@@ -221,16 +223,20 @@ async function _danglingFields(app, action) {
  */
 async function _insertAction(tx, routine_cid, order, a, dangling) {
     const marker = isBlockMarker(a);
+    // Only a Run Routine step answers anything; its params hold nothing since
+    // 3072, which is how a client sending the old shape is caught.
+    const runs   = a.action_type === 'run_routine';
+    const answer = runs ? answerFields(a) : { answer: null, answer_type: null };
     await tx.run(
         `INSERT INTO routine_action
              (routine_cid, execution_order, action_type, target_cid,
               command, params, delay_ms,
               target_routine_cid, on_error, enabled,
               is_parallel, is_dangling, dangling_cid, condition_match,
-              annunciator_cid)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              annunciator_cid, answer, answer_type)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [routine_cid, order, a.action_type,
-         a.target_cid ?? null, a.command ?? null, a.params ?? null,
+         a.target_cid ?? null, a.command ?? null, runs ? null : (a.params ?? null),
          a.delay_ms ?? null,
          a.target_routine_cid ?? null, a.on_error ?? 'continue',
          // An If or a Repeat held holds its block; an Else held holds its
@@ -243,7 +249,8 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
          a.action_type === BLOCK.IF ? (a.condition_match === 'any' ? 'any' : 'all') : null,
          // A Tell Someone step's speaker — a column since 3071, so the
          // registry can see it.
-         a.action_type === 'notify' ? (a.annunciator_cid ?? null) : null]
+         a.action_type === 'notify' ? (a.annunciator_cid ?? null) : null,
+         answer.answer, answer.answer_type]
     );
     if (a.action_type === BLOCK.IF) await _insertConditions(tx, routine_cid, order, a.conditions);
 }
@@ -306,7 +313,7 @@ async function _storedParamFields(app, routine_cid) {
  * The action rows a routine's QUESTION can be read from — every column a mark
  * can occupy, and nothing else.
  *
- * ⚠ THIS EXISTS SO THE COLUMN LIST CANNOT BE GOT WRONG. The mark has three
+ * ⚠ THIS EXISTS SO THE COLUMN LIST CANNOT BE GOT WRONG. The mark has four
  * homes, and a query that omits one answers "no question here" for every
  * routine asking through it — silently, because the routine then runs with
  * every marked action skipped and reports success. That is not hypothetical:
@@ -316,7 +323,7 @@ async function _storedParamFields(app, routine_cid) {
  */
 function _askingRows(app, routine_cid) {
     return app.Database.all(
-        `SELECT action_type, command, target_cid, params
+        `SELECT action_type, command, target_cid, target_routine_cid, answer_type, params
            FROM routine_action WHERE routine_cid = ? ORDER BY execution_order`,
         [routine_cid]
     );
@@ -349,9 +356,19 @@ function _askingRows(app, routine_cid) {
  * A group target has no cluster in its cid, so _attrType answers null there and
  * the value prints as stored. Same limit _describeAttrParam already has.
  */
-async function _paramFields(app, actions, ctx = {}) {
+async function _paramFields(app, actions, ctx = {}, seen = new Set()) {
     const marked = markedAction(actions);
     if (!marked) return { is_parameterized: false, param_type: null, param_options: null };
+
+    // A Run Routine step handing its "?" down asks what the called routine
+    // asks, typed the same. `seen` ends a chain of routines calling each other.
+    if (marked.slot === 'answer') {
+        const called = marked.action.target_routine_cid;
+        if (seen.has(called)) return { is_parameterized: true, param_type: null, param_options: null };
+        seen.add(called);
+        const inner = await _paramFields(app, await _askingRows(app, called), ctx, seen);
+        return { ...inner, is_parameterized: true };
+    }
 
     if (marked.slot === 'target') {
         // ⚠ ONE READ PER REQUEST, NOT PER ROUTINE. The list handler builds these
@@ -541,6 +558,12 @@ export function routineHandlers(app) {
         // descriptor behind it costs dictionary lookups per routine and is
         // fetched only when one is actually picked.
         Object.assign(routine, await _paramFields(app, routine.actions, ctx?.param ?? undefined));
+        // A Run Routine step's answer rides as a plain value; how it is stored
+        // is the server's business (answerFields reads it back on save).
+        for (const action of routine.actions) {
+            action.answer = answerOf(action);
+            delete action.answer_type;
+        }
         return routine;
     }
 

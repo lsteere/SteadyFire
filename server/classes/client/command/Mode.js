@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, actingPerson } from './_shared.js';
+import { CommandError, requireParams, answerFields, actingPerson } from './_shared.js';
 import { COMMANDS, ERRORS, ORIGIN } from '../../../../shared/Shared.js';
 import { enabledFlag } from '../../../../shared/Utils.js';
+import { answerOf } from '../../../../shared/RoutineParam.js';
 import { newRunReport, replyLost } from '../../routine/RunReport.js';
 
 // ============================================================================
@@ -22,13 +23,13 @@ export function modeHandlers(app) {
             // routine, routine_cids is the identity list derived from it.
             for (const mode of modes) {
                 const rows = await app.Database.all(
-                    `SELECT a.action_cid AS routine_cid, a.params
+                    `SELECT a.action_cid AS routine_cid, a.answer, a.answer_type
                      FROM action a
                      JOIN routine r ON r.routine_cid = a.action_cid
                      WHERE a.owner_cid = ?`,
                     [mode.mode_cid]
                 );
-                mode.routine_runs = rows;
+                mode.routine_runs = rows.map(r => ({ routine_cid: r.routine_cid, answer: answerOf(r) }));
                 mode.routine_cids = rows.map(r => r.routine_cid);
             }
             return {
@@ -92,14 +93,17 @@ export function modeHandlers(app) {
             // the others — only one whose sole mode this is goes quiet. A routine
             // that switches to or tests this mode is flagged and stops at that step.
             // One that ASKS which mode loses nothing but a choice, so it is not named.
+            // A watch or mode ANSWERING with this one (`kind`) loses its answer,
+            // and then runs that routine with its marked steps skipped.
             if (!force) {
                 const { watches, switches, checks, others } = await app.Mode.usedBy(params.mode_cid);
-                const routines = [...switches.filter(item => !item.asks), ...checks, ...others]
+                const answers  = switches.filter(item => item.kind);
+                const routines = [...switches.filter(item => !item.asks && !item.kind), ...checks, ...others]
                     .filter((item, i, all) => all.findIndex(x => x.owner_cid === item.owner_cid) === i);
 
                 return {
-                    confirm_required: watches.length + routines.length > 0,
-                    watches, routines,
+                    confirm_required: watches.length + routines.length + answers.length > 0,
+                    watches, routines, answers,
                 };
             }
 
@@ -135,7 +139,7 @@ export function modeHandlers(app) {
                 params.on_event,
                 params.execution_order ?? 0,
                 enabledFlag(params.enabled),
-                params.params ?? null
+                answerFields(params)
             );
             return { action: row };
         },

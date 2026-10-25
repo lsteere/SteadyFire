@@ -15,7 +15,7 @@ import { fileURLToPath } from 'url';
 import { ERRORS, CAP, LOG_EVENT, formatPascalCase, formatDurationWords } from '../../../../shared/Shared.js';
 import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse, comparisonText } from '../../../../shared/Severity.js';
-import { markedAction } from '../../../../shared/RoutineParam.js';
+import { markedAction, answerColumns } from '../../../../shared/RoutineParam.js';
 import { parseJsonObject, enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
 import { SLUG } from '../../../../shared/Brand.js';
 import { CID_REFERENCES } from '../../storage/CidReferences.js';
@@ -53,6 +53,29 @@ export function requireParams(params, fields) {
     );
     if (missing.length > 0) {
         throw new CommandError(ERRORS.MISSING_PARAMS, `Missing required: ${missing.join(', ')}`);
+    }
+}
+
+/**
+ * The answer columns for a link or a Run Routine step as a client sent it —
+ * the one translation every writer of an answer goes through (3072).
+ *
+ * ★ A client from before 3072 sends its answer inside `params`. Taking the rest
+ * and dropping that would save the link UNANSWERED, silently, so it is refused,
+ * and a reload fixes it — the 3009 precedent for watch-level run lists.
+ *
+ * @param {{answer?: *, params?: *}} item
+ * @returns {{answer: string|null, answer_type: string|null}}
+ */
+export function answerFields(item) {
+    if (item?.params != null) {
+        throw new CommandError(ERRORS.INVALID_REQUEST,
+            'This app is out of date — reload it and save again.');
+    }
+    try {
+        return answerColumns(item?.answer);
+    } catch (error) {
+        throw new CommandError(ERRORS.INVALID_REQUEST, error.message);
     }
 }
 
@@ -1206,7 +1229,7 @@ export function _groupAttrValueOptions(rows) {
  * @returns {Promise<object|null>} the descriptor, or null when this routine
  *                                asks for nothing.
  */
-export async function _buildRoutineParam(app, routine_cid) {
+export async function _buildRoutineParam(app, routine_cid, seen = new Set()) {
     const actions = await app.Database.all(
         `SELECT * FROM routine_action WHERE routine_cid = ? ORDER BY execution_order`,
         [routine_cid]
@@ -1222,6 +1245,13 @@ export async function _buildRoutineParam(app, routine_cid) {
     const { action, slot, key } = marked;
     if (slot === 'command') return _describeCommandChoice(app, action);
     if (slot === 'target')  return await _describeModeChoice(app);
+    // A Run Routine step handing its "?" down asks the called routine's
+    // question. `seen` ends a chain of routines that call each other.
+    if (slot === 'answer') {
+        if (seen.has(routine_cid)) return null;
+        seen.add(routine_cid);
+        return await _buildRoutineParam(app, action.target_routine_cid, seen);
+    }
 
     if (action.action_type === 'write_attribute') return await _describeAttrParam(app, action);
     // ⚠ NOT EVERY MARKED ROW IS A CLUSTER COMMAND, and assuming so is how the

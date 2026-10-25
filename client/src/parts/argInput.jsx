@@ -146,6 +146,10 @@ export function AskableArg({ arg, value, onChange, askedElsewhere = false }) {
     const { t }        = useT();
     const { settings } = useUser();
     if (!arg || isHiddenArg(arg)) return null;
+    // ★ A colour is never asked for. A caller's answer is ONE value (it is
+    // stored as one, RoutineParam.storedValue), and a colour is hue and
+    // saturation together — as an answer it printed "[object Object]".
+    if (arg.input_type === 'color_hs') return <ArgInput arg={arg} value={value} onChange={onChange} />;
 
     const asking = isMark(value);
 

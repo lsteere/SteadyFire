@@ -44,7 +44,7 @@ import IconPicker   from '../parts/iconPicker.jsx';
 import RoutineList from '../parts/routineList.jsx';
 import LinkRow     from '../parts/linkRow.jsx';
 import { getWatchIcon, watchImageMaps } from '../parts/deviceComponents.jsx';
-import { ChosenIcon, RunIcon } from '../utils/Icons.jsx';
+import { ChosenIcon, ModeIcon, RunIcon } from '../utils/Icons.jsx';
 import { KIND_LABEL_KEY } from '../utils/behavior.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
 import { linkedFromAction, linkedSig } from '../parts/routineLink.js';
@@ -159,7 +159,7 @@ export default function ModeEditPage({
                 mode_cid, action_cid: actionCidOf(it), on_event,
                 execution_order: it.execution_order,
                 enabled:         enabledFlag(it.enabled),
-                params:          it.params ?? null,
+                answer:          it.answer,
             });
         }
     }
@@ -238,10 +238,18 @@ export default function ModeEditPage({
                 onOpen={routine ? () => onOpenCid?.(row.owner_cid) : null} />
         );
     };
+    // A watch or a mode answering "which mode?" with this one switches to it
+    // through the routine it runs; the server says which (`kind`).
+    const switchRow = row => row.kind === 'watch' || row.kind === 'schedule_do'
+        ? watchRow({ watch_cid: row.owner_cid, name: row.name, kind: row.kind })
+        : row.kind === 'mode'
+            ? <LinkRow key={row.owner_cid} name={row.name} icon={<ModeIcon />}
+                  labelKey={KIND_LABEL_KEY.mode} onOpen={null} />
+            : routineRow(row);
     const modeName = nameValue.trim() || editing.name || '';
     const usedByGroups = usedBy ? [
         { key: 'watches',  heading: t('modeedit.used_by_watches',  { name: modeName }), rows: usedBy.watches  ?? [], row: watchRow },
-        { key: 'switches', heading: t('modeedit.used_by_switches', { name: modeName }), rows: usedBy.switches ?? [], row: routineRow },
+        { key: 'switches', heading: t('modeedit.used_by_switches', { name: modeName }), rows: usedBy.switches ?? [], row: switchRow },
         { key: 'checks',   heading: t('modeedit.used_by_checks',   { name: modeName }), rows: usedBy.checks   ?? [], row: routineRow },
         { key: 'others',   heading: t('modeedit.used_by_others'),                       rows: usedBy.others   ?? [], row: routineRow },
     ].filter(group => group.rows.length > 0) : [];

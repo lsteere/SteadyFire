@@ -1939,6 +1939,7 @@
   "modebar.delete_q2": "? This cannot be undone.",
   "modebar.impact_sole": "These run in this mode only — they will never fire again:",
   "modebar.impact_shared": "This mode is used by the following. They will keep running in the other modes they allow:",
+  "modebar.impact_answer": "These pick this mode for a routine they run — each will need a new choice:",
   "tilebar.sort_hint": "Long-press to sort",
   "deviceprops.title": "Device Properties",
   "deviceprops.available": "Available",

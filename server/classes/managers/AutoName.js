@@ -39,7 +39,7 @@ import { ENTITY, parseId, baseCid } from '../../../shared/cid.js';
 import { log, cidName, endpointIdentity, hardwareName, isAutoName, markAutoName, stripAutoName, parseJsonObject, AUTO_NAME_PREFIX, isEnabled } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
-import { PARAM_MARK, marksTarget, referenceValue, routineDisplayName } from '../../../shared/RoutineParam.js';
+import { PARAM_MARK, marksTarget, answerOf, routineDisplayName } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS }              from '../../../shared/Notify.js';
 import { withOffset }                   from '../../../shared/TimeSpec.js';
 
@@ -640,7 +640,7 @@ export class AutoName {
                 // "Run routine: Cool To (?=73)". Supplying nothing (an ordinary
                 // routine, or the mark passed straight down a chain) leaves the
                 // name as it stands.
-                const value = referenceValue(action.params);
+                const value = answerOf(action);
                 const name  = await this._routineName(action.target_routine_cid);
                 return `Run routine: ${routineDisplayName(name, value !== undefined, value)}`;
             }

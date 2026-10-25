@@ -1940,6 +1940,7 @@
   "modebar.delete_q2": "? Esto no se puede deshacer.",
   "modebar.impact_sole": "Estos solo se ejecutan en este modo — no volverán a dispararse nunca:",
   "modebar.impact_shared": "Este modo lo usan los siguientes. Seguirán ejecutándose en los otros modos que permiten:",
+  "modebar.impact_answer": "Estos eligen este modo para una rutina que ejecutan — cada uno necesitará otra opción:",
   "tilebar.sort_hint": "Mantén pulsado para ordenar",
   "deviceprops.title": "Propiedades del dispositivo",
   "deviceprops.available": "Disponible",

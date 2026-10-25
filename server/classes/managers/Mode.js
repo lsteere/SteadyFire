@@ -25,7 +25,8 @@ import { EVENTS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { log, buildCid, enabledFlag, cidName } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { TEST_KIND } from '../../../shared/RoutineBlocks.js';
-import { PARAM_MARK } from '../../../shared/RoutineParam.js';
+import { isScheduleSql } from '../../../shared/WatchKind.js';
+import { PARAM_MARK, answerOf } from '../../../shared/RoutineParam.js';
 import { anyReferenceTo, ownersReferencing } from '../storage/CidReferences.js';
 
 export class Mode {
@@ -93,6 +94,11 @@ export class Mode {
      * is the watch's ONLY mode. The rest is the registry read backwards, so a
      * new column naming a mode lands in `others` rather than nowhere.
      *
+     * ★ A link or a Run Routine step ANSWERING "which mode?" with this one
+     * switches to it through the routine it runs, so it is listed under
+     * `switches` too — a When by its watch, a mode by itself (`kind` says
+     * which; a routine row has none).
+     *
      * ★ A routine whose Change Mode step ASKS which mode ('?' in target_cid)
      * can switch to this one too, so it is listed under EVERY mode, marked
      * `asks`. It names no mode, which is why the registry cannot find it — and
@@ -110,6 +116,11 @@ export class Mode {
         const listOf = { routine_action: lists.switches, routine_condition: lists.checks };
         for (const { owner_cid, table } of rows) {
             if (table === 'watch_mod') continue;
+            if (table === 'action') {
+                const owner = await this._linkOwner(owner_cid);
+                if (!lists.switches.some(item => item.owner_cid === owner.owner_cid)) lists.switches.push(owner);
+                continue;
+            }
             const list = listOf[table] ?? lists.others;
             if (list.some(item => item.owner_cid === owner_cid)) continue;
             list.push({ owner_cid, name: await cidName(this.app, owner_cid) });
@@ -123,6 +134,23 @@ export class Mode {
         }
         for (const list of Object.values(lists)) list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
         return { watches, ...lists };
+    }
+
+    /**
+     * Who holds one `action` link, as Used By names it. A watch owns its links
+     * through its Whens, so a When is named as its watch; the only other owner
+     * is a mode. The JOIN says which, never the cid's prefix.
+     */
+    async _linkOwner(owner_cid) {
+        const watch = await this.app.Database.get(
+            `SELECT w.watch_cid, w.name, ${isScheduleSql('w')} AS is_schedule
+               FROM watch_source s JOIN watch w ON w.watch_cid = s.watch_cid
+              WHERE s.source_cid = ?`, [owner_cid]);
+        if (watch) {
+            return { owner_cid: watch.watch_cid, name: watch.name,
+                     kind: Number(watch.is_schedule) === 1 ? 'schedule_do' : 'watch' };
+        }
+        return { owner_cid, name: await cidName(this.app, owner_cid), kind: 'mode' };
     }
 
     // ========================================================================
@@ -357,9 +385,9 @@ export class Mode {
     // both target tables.
 
     async getModeActions(mode_cid) {
-        return await this.app.Database.all(
+        const rows = await this.app.Database.all(
             `SELECT a.owner_cid AS mode_cid, a.action_cid, a.on_event,
-                    a.execution_order, a.enabled, a.params,
+                    a.execution_order, a.enabled, a.answer, a.answer_type,
                     r.name AS name
              FROM action a
              LEFT JOIN routine r  ON r.routine_cid = a.action_cid
@@ -367,6 +395,7 @@ export class Mode {
              ORDER BY a.on_event, a.execution_order`,
             [mode_cid]
         );
+        return rows.map(_linkRow);
     }
 
     /**
@@ -385,33 +414,38 @@ export class Mode {
      * @param {number} [enabled=1] 0 parks the link — the mode still fires, this
      *                             one entry sits it out. Mode.js skips it at run
      *                             time and the System Monitor counts it.
-     * @param {string|null} [params=null] This mode's answer to a parameterized
-     *                             routine's question, as JSON. Part of the link,
-     *                             like position and enabled, so it is written by
-     *                             the same idempotent upsert.
+     * @param {{answer: string|null, answer_type: string|null}} [answer] This
+     *                             mode's answer to a parameterized routine's
+     *                             question, as answerFields stores it. Part of the
+     *                             link, like position and enabled, so it is
+     *                             written by the same idempotent upsert.
      */
-    async setModeAction(mode_cid, action_cid, on_event, execution_order, enabled = 1, params = null) {
+    async setModeAction(mode_cid, action_cid, on_event, execution_order, enabled = 1,
+                        { answer = null, answer_type = null } = {}) {
         if (on_event !== 'select' && on_event !== 'deselect') {
             throw new Error(`Invalid on_event: ${on_event}`);
         }
         await this.app.Database.run(
-            `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled, params)
-             VALUES (?, ?, ?, ?, ?, ?)
+            `INSERT INTO action (owner_cid, action_cid, on_event, execution_order, enabled,
+                                 answer, answer_type)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (owner_cid, action_cid, on_event)
              DO UPDATE SET execution_order = excluded.execution_order,
                            enabled         = excluded.enabled,
-                           params          = excluded.params`,
-            [mode_cid, action_cid, on_event, execution_order, enabledFlag(enabled), params]
+                           answer          = excluded.answer,
+                           answer_type     = excluded.answer_type`,
+            [mode_cid, action_cid, on_event, execution_order, enabledFlag(enabled), answer, answer_type]
         );
-        return await this.app.Database.get(
+        const row = await this.app.Database.get(
             `SELECT a.owner_cid AS mode_cid, a.action_cid, a.on_event,
-                    a.execution_order, a.enabled, a.params,
+                    a.execution_order, a.enabled, a.answer, a.answer_type,
                     r.name AS name
              FROM action a
              LEFT JOIN routine r  ON r.routine_cid = a.action_cid
              WHERE a.owner_cid = ? AND a.action_cid = ? AND a.on_event = ?`,
             [mode_cid, action_cid, on_event]
         );
+        return row ? _linkRow(row) : row;
     }
 
     async removeModeAction(mode_cid, action_cid, on_event) {
@@ -431,4 +465,9 @@ export class Mode {
             );
         }
     }
+}
+
+/** A mode's link row as the wire carries it: its answer as a plain value. */
+function _linkRow({ answer_type, ...row }) {
+    return { ...row, answer: answerOf({ answer: row.answer, answer_type }) };
 }

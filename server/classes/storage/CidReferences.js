@@ -601,6 +601,20 @@ export const CID_REFERENCES = Object.freeze([
       used_by: { lens: 'controls', kind: 'annunciator', owner: 'routine_cid', enabled_column: 'enabled' },
       note: 'Tell Someone step whose speaker was removed — its other channels still deliver' },
 
+    // A Run Routine step's answer to the routine it calls (migration 3072) — a
+    // mode cid when that routine asks WHICH MODE. It lived in params as
+    // {"value": …}, where nothing here could see it. `flag`, as target_cid on
+    // this table: a step switching into a deleted mode one hop away is the same
+    // break. A number or a word names nothing an authority vouches for, so the
+    // sweep passes over it.
+    { table: 'routine_action', column: 'answer',
+      keys: ['routine_cid', 'execution_order'],
+      owner: 'routine_cid',
+      policy: 'flag', accepts: ['mode'],
+      used_by: { shown_by: "the mode editor's Used By — Change mode to" },
+      flag_column: 'is_dangling', broken_column: 'dangling_cid',
+      note: 'Run Routine step answering with a mode that was removed' },
+
     { table: 'routine_action', column: 'target_routine_cid',
       keys: ['routine_cid', 'execution_order'],
       policy: 'flag', accepts: ['routine'],
@@ -707,6 +721,18 @@ export const CID_REFERENCES = Object.freeze([
       used_by: { shown_by: 'the routine editor — its Allow schedule card' },
       note: 'routine gated on an Allow schedule that was removed — the gate closes, ' +
             'the routine stops running on its own, and a hand-run still works' },
+
+    // A link's answer to the routine it runs (migration 3072) — a watch's
+    // When, a Do time-frame or a mode answering "which mode?". `null_out`, not
+    // `flag`: a link has no flag of its own, and a cleared answer is visibly
+    // unanswered in its editor and reported as skipped when it runs. `owner` is
+    // the When or the mode; Mode.usedBy names the watch a When belongs to.
+    { table: 'action',         column: 'answer',
+      keys: ['owner_cid', 'action_cid', 'on_event'],
+      owner: 'owner_cid',
+      policy: 'null_out', accepts: ['mode'],
+      used_by: { shown_by: "the mode editor's Used By — Change mode to" },
+      note: 'link answering with a mode that was removed — now unanswered' },
 
     // ---- already owned by another record: nothing for the sweep to do -----
     // Every one of these is the record's own identity, a column owned by its
@@ -1426,13 +1452,9 @@ export async function auditCidCoverage(App, db = App.Database) {
 // closed three times, one value at a time — a Change Mode step's mode (2091), a
 // schedule's special date (3069), a Tell Someone step's speaker (3071) — so the
 // rule is now checked rather than remembered: these columns hold VALUES only. A
-// new reference is a column with an entry above.
-//
-// ⚠ ONE KNOWN EXCEPTION, NAMED SO THE WARNING IS NOT A SURPRISE: a caller's
-// answer to a routine that asks WHICH MODE is a mode cid in params
-// ({"value":"Mode.…"}). Giving it a column of its own would split one answer
-// across two homes by question type; it waits for params to go entirely, and
-// until then this check names every row that holds one.
+// new reference is a column with an entry above. The last known exception, a
+// caller's answer to "which mode?" ({"value":"Mode.…"}), became the `answer`
+// columns in 3072 — every answer, not only a mode's, so one answer has one home.
 //
 // Flagged: a key ending in `_cid` holding anything, and a string that names a
 // record an authority vouches for. Protocol-shaped strings are NOT tested — a

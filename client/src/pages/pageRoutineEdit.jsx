@@ -59,7 +59,7 @@ import AskMark from '../parts/askMark.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import RoutineValueField, { useRoutineRun } from '../parts/routineValue.jsx';
 import RunButton from '../parts/runButton.jsx';
-import { PARAM_MARK, isMark, marksCommand, marksTarget, routineDisplayName, referenceValue, referenceParams } from '../../../shared/RoutineParam.js';
+import { PARAM_MARK, isMark, marksCommand, marksTarget, routineDisplayName } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgApplies,
          notifyProblem, normalizeAudience, soundArg, playArgsOf, AUDIENCE_EVERYONE,
          AUDIENCE_ROLE_PREFIX, AUDIENCE_USER_PREFIX } from '../../../shared/Notify.js';
@@ -207,6 +207,32 @@ function testFields(c) {
     };
 }
 
+// The fields one step is saved with — everything else on the row (its type
+// stamps, display names, keys) is for showing. ★ ONE LIST FOR THE SAVE AND THE
+// DIRTY SIGNATURE: each used to list the fields itself, and 3071 added
+// annunciator_cid to neither, so every Save wiped each Tell Someone step's
+// speaker and a speaker change alone left Save greyed out.
+function stepFields(a) {
+    return {
+        action_type:          a.action_type,
+        target_cid:           a.target_cid           ?? null,
+        command:              a.command              ?? null,
+        params:               a.params               ?? null,
+        delay_ms:             a.delay_ms             ?? null,
+        target_routine_cid:   a.target_routine_cid   ?? null,
+        annunciator_cid:      a.annunciator_cid      ?? null,
+        // A Run Routine step's answer to the routine it calls (3072).
+        answer:               a.answer,
+        on_error:             a.on_error             ?? 'continue',
+        enabled:              enabledFlag(a.enabled),
+        is_parallel:          a.is_parallel ? 1 : 0,
+        ...(a.action_type === BLOCK.IF ? {
+            condition_match: a.condition_match === 'any' ? 'any' : 'all',
+            conditions:      (a.conditions || []).map(testFields),
+        } : {}),
+    };
+}
+
 function tryParse(json) {
     if (!json) return {};
     try { return JSON.parse(json); } catch { return {}; }
@@ -304,12 +330,12 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             return t('routineedit.summary_wait', { count: s });
         }
         case 'run_routine': {
-            // This row's params ARE its answer to the called routine's "?", so the
-            // row names what it will actually run: "Run Cool To (?=73)".
+            // This row's answer is the called routine's "?", so the row names
+            // what it will actually run: "Run Cool To (?=73)".
             const target = routines?.find(r => r.routine_cid === action.target_routine_cid);
             const name   = target
                 ? routineDisplayName(target.name, !!target.is_parameterized,
-                                     paramValueLabel(referenceValue(action.params), t, settings, target.param_type, target.param_options))
+                                     paramValueLabel(action.answer, t, settings, target.param_type, target.param_options))
                 : (action.target_routine_cid ?? '?');
             return t('routineedit.summary_run', { name });
         }
@@ -629,21 +655,7 @@ export default function RoutineEditPage({
         // (AUTO_NAME_PREFIX) and server AutoName.js.
         const name = nameValue.trim();
         const description = descValue.trim();
-        const actions = currentActions.map(a => ({
-            action_type:          a.action_type,
-            target_cid:           a.target_cid           ?? null,
-            command:              a.command              ?? null,
-            params:               a.params               ?? null,
-            delay_ms:             a.delay_ms             ?? null,
-            target_routine_cid:   a.target_routine_cid   ?? null,
-            on_error:             a.on_error             ?? 'continue',
-            enabled:              enabledFlag(a.enabled),
-            is_parallel:          a.is_parallel ? 1 : 0,
-            ...(a.action_type === BLOCK.IF ? {
-                condition_match: a.condition_match === 'any' ? 'any' : 'all',
-                conditions:      (a.conditions || []).map(testFields),
-            } : {}),
-        }));
+        const actions = currentActions.map(stepFields);
         try {
             let cid = auto.routine_cid;
             // The response carries the text as STORED — derived when the field
@@ -696,13 +708,7 @@ export default function RoutineEditPage({
         return (list || []).map(a => `${a.cid}:${enabledFlag(a.enabled)}`).sort().join(',');
     }
     function actionsSig(list) {
-        return JSON.stringify((list || []).map(a => [
-            a.action_type, a.target_cid ?? null, a.command ?? null, a.params ?? null,
-            a.delay_ms ?? null, a.target_routine_cid ?? null, a.on_error ?? 'continue',
-            enabledFlag(a.enabled), a.is_parallel ? 1 : 0,
-            a.action_type === BLOCK.IF ? (a.condition_match ?? 'all') : null,
-            a.action_type === BLOCK.IF ? (a.conditions || []).map(testFields) : null,
-        ]));
+        return JSON.stringify((list || []).map(stepFields));
     }
 
     // Load the routine (and what runs it) whenever the page opens or the
@@ -900,7 +906,7 @@ export default function RoutineEditPage({
             params:                '',
             delay_secs:            '0',
             target_routine_cid:   '',
-            run_params:           null,   // answer to a called routine's "?"
+            run_answer:           undefined, // answer to a called routine's "?"
             mode_cid:             '',    // set_mode target; CLEAR_MODE sentinel = clear_mode
             ask_mode:             false, // the mark sits on target_cid (which mode)
             // ── Tell Someone ──
@@ -950,9 +956,9 @@ export default function RoutineEditPage({
             params:                a.params || '',
             delay_secs:            String((a.delay_ms ?? 0) / 1000),
             target_routine_cid:    a.target_routine_cid || '',
-            // A run_routine row's params ARE its answer to the callee — the same
-            // column, read as a reference rather than as command arguments.
-            run_params:            a.action_type === 'run_routine' ? (a.params || null) : null,
+            // A run_routine row's answer to the routine it calls (its own column
+            // since 3072, a plain value on the wire).
+            run_answer:            a.action_type === 'run_routine' ? a.answer : undefined,
             on_error:              a.on_error || 'continue',
             is_parallel:           a.is_parallel ? 1 : 0,
         };
@@ -1560,7 +1566,7 @@ export default function RoutineEditPage({
                 break;
             case 'run_routine':
                 action.target_routine_cid = draft.target_routine_cid || null;
-                action.params             = draft.run_params || null;
+                action.answer             = draft.run_answer;
                 break;
             case 'notify': {
                 // Only the fields that are actually applied get stored. An
@@ -2060,7 +2066,7 @@ export default function RoutineEditPage({
                             <button className="sheet-trigger" onClick={() => setRoutineSheetOpen(true)}>
                                 {selectedRoutine
                                     ? <span>{routineDisplayName(selectedRoutine.name, !!selectedRoutine.is_parameterized,
-                                                                paramValueLabel(referenceValue(draft.run_params), t, settings, selectedRoutine.param_type, selectedRoutine.param_options))}</span>
+                                                                paramValueLabel(draft.run_answer, t, settings, selectedRoutine.param_type, selectedRoutine.param_options))}</span>
                                     : <span className="sheet-trigger-placeholder">{t('routineedit.select_routine')}</span>}
                                 <span className="sheet-trigger-arrow">▾</span>
                             </button>
@@ -2073,8 +2079,8 @@ export default function RoutineEditPage({
                             <RoutineValueField
                                 send={send}
                                 routine_cid={draft.target_routine_cid}
-                                value={referenceValue(draft.run_params)}
-                                onChange={v => updateDraft('run_params', referenceParams(v))}
+                                value={draft.run_answer}
+                                onChange={v => updateDraft('run_answer', v ?? undefined)}
                             />
                         )}
                         <p className={styles.formNote}>{t('routineedit.recursion_note')}</p>

@@ -56,6 +56,8 @@ export default function ModeBar({
                 />
                 <ImpactList heading={t('devices.routines_break')}
                     items={impacts.routines} keyOf={x => x.owner_cid} />
+                <ImpactList heading={t('modebar.impact_answer')}
+                    items={impacts.answers} keyOf={x => x.owner_cid} />
             </>
         ),
     });

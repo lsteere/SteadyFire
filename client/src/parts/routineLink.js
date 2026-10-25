@@ -10,7 +10,7 @@
 // its wire translation, its dirty signature, and its name.
 //
 // Linked item shape:
-//   { kind:'routine', routine_cid, name, execution_order, enabled, params, _key }
+//   { kind:'routine', routine_cid, name, execution_order, enabled, answer, _key }
 //   (items with no `kind` are treated as routines — the mode editor's shape.)
 //
 // ★★ THERE USED TO BE TWO KINDS, and every function below forked on it. Phase 5
@@ -35,7 +35,7 @@
 // comment here, and asking is what failed.
 // ============================================================================
 
-import { routineDisplayName, referenceValue } from '../../../shared/RoutineParam.js';
+import { routineDisplayName } from '../../../shared/RoutineParam.js';
 import { paramValueLabel } from '../utils/args.js';
 import { newKey } from '../utils/helpers.js';
 import { enabledFlag } from '../../../shared/Utils.js';
@@ -50,7 +50,7 @@ export const itemId = (item) => item.routine_cid;
 export const encodeItem = (item) => `r:${itemId(item)}`;
 
 // ── Linked item ⇄ server `actions` shape ────────────────────────────────────
-// `params` is this link's answer to a parameterized routine's "?" — it belongs
+// `answer` is this link's answer to a parameterized routine's "?" — it belongs
 // to the LINK, not the routine, which is the whole point: one "Cool To ?" run
 // at 72 by one time-frame and at 73 by the next.
 //
@@ -67,7 +67,7 @@ export const encodeItem = (item) => `r:${itemId(item)}`;
 export function linkedFromAction(a) {
     return { kind: 'routine', routine_cid: a.action_cid ?? a.routine_cid, name: a.name,
              execution_order: a.execution_order, enabled: a.enabled,
-             params: a.params ?? null, _key: newKey('al') };
+             answer: a.answer, _key: newKey('al') };
 }
 
 export function actionsFromLinked(linked) {
@@ -75,7 +75,7 @@ export function actionsFromLinked(linked) {
         kind:    'routine',
         id:      itemId(it),
         enabled: enabledFlag(it.enabled),
-        params:  it.params ?? null,
+        answer:  it.answer,
     }));
 }
 
@@ -96,7 +96,7 @@ export function linkedSig(linked) {
     return (linked || []).map(it => [
         itemId(it),
         enabledFlag(it.enabled),
-        it.params ?? '',
+        it.answer ?? '',
     ]);
 }
 
@@ -126,5 +126,5 @@ export function linkedName(item, routine, t, settings) {
     const base = item.name || itemId(item);
     if (itemKind(item) !== 'routine' || !routine?.is_parameterized) return base;
     return routineDisplayName(base, true,
-        paramValueLabel(referenceValue(item.params), t, settings, routine.param_type, routine.param_options));
+        paramValueLabel(item.answer, t, settings, routine.param_type, routine.param_options));
 }
