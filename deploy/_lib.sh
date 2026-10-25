@@ -213,8 +213,9 @@ install_sudoers() {
 #   Host.reboot()               — Server Config -> Reboot
 #   Host.shutdown()             — Server Config -> Shut Down
 #   Host.reconnectWifi()        — health check: WiFi NetworkManager gave up on
+#   Host.unblockBluetooth()     — Server Config -> Bluetooth -> Turn on
 # (Bootable backups have their OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/bin/systemctl stop matterjs-server, /usr/bin/systemctl start matterjs-server, /usr/sbin/ot-ctl dataset active -x, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/nmcli --wait 0 device connect *
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/bin/systemctl stop matterjs-server, /usr/bin/systemctl start matterjs-server, /usr/sbin/ot-ctl dataset active -x, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/nmcli --wait 0 device connect *, /usr/sbin/rfkill unblock bluetooth
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -226,7 +227,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (restart/stop/start matterjs-server, read Thread dataset, reboot, poweroff, reconnect WiFi)."
+    say "Installed $dest (restart/stop/start matterjs-server, read Thread dataset, reboot, poweroff, reconnect WiFi, unblock Bluetooth)."
 }
 
 # ----------------------------------------------------------------------------
@@ -373,6 +374,60 @@ grant_ble_capability() {
     else
         say "WARNING: could not setcap $real — Bluetooth commissioning will not work."
     fi
+}
+
+# ----------------------------------------------------------------------------
+# enable_bluetooth — switch every Bluetooth radio on, and keep it on.
+#
+# ★ A new Pi can arrive with its radio off — rfkill-blocked, or simply not
+# powered — and pairing a new Matter device needs it. A warning in the install
+# summary was the old answer, and it is one line in a long scroll: the first
+# real symptom was a device that "would not pair", hours later. The installer
+# is root and is already granting Bluetooth access above, so it turns it on.
+#
+# EVERY radio, not BlueZ's default one: with a USB dongle beside the built-in
+# radio the default may not be the one the server picks (BluetoothChoice).
+# Both switches stay thrown across reboots — systemd-rfkill saves the unblock,
+# and BlueZ powers a known controller up when it starts (AutoEnable).
+#
+# INSTALL only, never update: on a box already in use, a radio that is off may
+# be somebody's decision. The System Monitor says so there, with a Turn on
+# button in Server Config → Bluetooth.
+#
+# Never fatal — a machine with no Bluetooth is a fine server.
+# ----------------------------------------------------------------------------
+enable_bluetooth() {
+    local dev name turned_on="" failed=""
+
+    [ "$(id -u)" -eq 0 ] || return 0
+    command -v bluetoothctl >/dev/null 2>&1 || return 0   # preflight already warned
+    ls -d /sys/class/bluetooth/hci* >/dev/null 2>&1 || return 0   # no radio
+
+    systemctl enable --now bluetooth.service >/dev/null 2>&1 \
+        || say "WARNING: could not start bluetooth.service — Bluetooth commissioning will not work."
+    command -v rfkill >/dev/null 2>&1 && rfkill unblock bluetooth 2>/dev/null
+
+    for dev in /sys/class/bluetooth/hci*; do
+        name=${dev##*/}
+        case "$name" in *:*) continue ;; esac   # hci0:12 is a connection, not a radio
+        if busctl get-property org.bluez /org/bluez/$name org.bluez.Adapter1 Powered 2>/dev/null | grep -q true; then
+            continue
+        fi
+        # A radio that was blocked since boot initialises first, and BlueZ
+        # refuses the power-on until it has — hence the short retry.
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            busctl set-property org.bluez /org/bluez/$name org.bluez.Adapter1 Powered b true 2>/dev/null && break
+            sleep 0.5
+        done
+        if busctl get-property org.bluez /org/bluez/$name org.bluez.Adapter1 Powered 2>/dev/null | grep -q true; then
+            turned_on="$turned_on $name"
+        else
+            failed="$failed $name"
+        fi
+    done
+
+    [ -z "$turned_on" ] || say "Turned Bluetooth on:$turned_on."
+    [ -z "$failed" ]    || say "WARNING: could not turn Bluetooth on:$failed — use Server Config → Bluetooth → Turn on."
 }
 
 # ----------------------------------------------------------------------------

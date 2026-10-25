@@ -45,6 +45,7 @@ export const COMMANDS = {
     SYSTEM_OTBR_DATASET_GET:  'system.otbr.datasetGet',
     SYSTEM_BT_INFO_GET:       'system.bt.infoGet',
     SYSTEM_SET_BT_ADAPTER:    'system.setBtAdapter',
+    SYSTEM_BT_POWER_ON:       'system.bt.powerOn',
     SYSTEM_GEOCODE:           'system.geocode',
     SYSTEM_TIMEZONE_AT:       'system.timezoneAt',
 

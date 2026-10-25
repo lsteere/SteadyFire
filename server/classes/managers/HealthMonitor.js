@@ -89,7 +89,8 @@ import { log }             from '../../../shared/Utils.js';
 import { SITUATIONS }     from '../../../shared/Severity.js';
 import { SUBSYSTEMS }     from '../../../shared/Subsystems.js';
 import { bleReadiness, matterReadiness } from '../../../shared/CommissionReadiness.js';
-import { readRadio } from '../Bluetooth.js';
+import { readRadio, listAdapters, findAdapter } from '../Bluetooth.js';
+import { reconcileBluetoothChoice } from '../BluetoothChoice.js';
 import { Periodic }  from '../Periodic.js';
 import { readHostResources } from '../HostResources.js';
 import { HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT,
@@ -243,6 +244,12 @@ export class HealthMonitor {
     // ========================================================================
 
     async _check() {
+        // Point Matter at the chosen radio's CURRENT hci number before reading
+        // anything about it: a dongle unplugged and plugged back comes back
+        // under a new number, and this is the clock that notices. Same shape as
+        // _recoverWifi — the monitor repairs what it can and reports the rest.
+        await reconcileBluetoothChoice(this.App);
+
         // ONE read of the Matter deployment facts per cycle, shared by the
         // bluetooth and matter probes. Both describe halves of the same failure
         // — can we reach a new device, and do we have a network to give it — so
@@ -858,7 +865,12 @@ export class HealthMonitor {
     // controller? Mixing in the middleware's problems is what made a healthy
     // radio report a fault under a heading that named the wrong owner.
     async _isBluetoothReady() {
-        const Radio = await readRadio();
+        // ★ THE CHOSEN RADIO, when one is chosen and present. BlueZ's default
+        // controller is only the radio pairing uses on a host with one radio;
+        // with a USB dongle beside the built-in one, the default can be on while
+        // the radio Matter pairs through is off.
+        const Chosen_ = findAdapter(this.App.config?.bluetooth_adapter ?? null, await listAdapters());
+        const Radio   = await readRadio(Chosen_?.address ?? null);
 
         const { state, gaps } = bleReadiness({
             radio_powered: Radio.powered,

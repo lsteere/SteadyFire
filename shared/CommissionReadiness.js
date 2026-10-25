@@ -45,7 +45,8 @@
 //                     the capability a non-root process scans and finds nothing.
 //                     It does not error. This is the one that cost a day: BLE
 //                     reported enabled and discovery returned empty forever.
-//   adapter_present — the adapter that was CHOSEN is still on this host. A USB
+//   adapter_present — the adapter that was CHOSEN is still on this host, and the
+//                     number the middleware runs on is that radio's. A USB
 //                     dongle selected and later unplugged leaves the config
 //                     pointing at nothing, and the middleware does not notice.
 //   middleware_ble  — the middleware accepted an adapter. This is the OBSERVED

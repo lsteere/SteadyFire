@@ -1522,6 +1522,7 @@ export default function App() {
                         onClose={popPage}
                         onCommission={handleCommission}
                         onCommissionTarget={handleCommissionTarget}
+                        send={send}
                         target={d.target ?? null}
                         devices={devices}
                     />

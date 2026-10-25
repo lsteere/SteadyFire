@@ -6,6 +6,13 @@
 // ============================================================================
 // Handles both QR scanning and manual code entry for Matter commissioning.
 //
+// ★ It says up front when Bluetooth cannot pair. A new device is reached over
+// Bluetooth first, and with the radio off (or anything else in the way) the
+// attempt runs for minutes and ends "No commissionable device was discovered",
+// which reads as a device fault. The System Monitor's reason is shown here,
+// before the attempt, with Turn on where that is the fix — and again in the
+// failure, as the likely cause.
+//
 // On success it shows a brief confirmation and closes. Naming and location are
 // no longer collected here — the device surfaces in the home page's "Newly
 // Commissioned Devices" section, where the user configures it at their leisure.
@@ -30,10 +37,13 @@ import { extractSetupCode, isContainer } from '../utils/helpers.js';
 import { loadString, saveString } from '../utils/localPrefs.js';
 
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
+import { useSystemStatus } from '../hooks/useSystemStatus.js';
+import { useUser } from '../context/UserContext.js';
 import { useTouchScrollContain } from '../hooks/useTouchScrollContain.js';
 import styles from './modalCommission.module.css';
 import { useT } from '../context/I18nContext.jsx';
-import { ERRORS } from '../../../shared/Shared.js';
+import { COMMANDS, ERRORS, canRun } from '../../../shared/Shared.js';
+import { isBleGap } from '../../../shared/CommissionReadiness.js';
 
 // ---------------------------------------------------------------------------
 // Camera helpers
@@ -87,8 +97,20 @@ const newDeviceCids = (devices) => (devices || [])
     .filter(d => d.is_new && !isContainer(d))
     .map(d => d.device_cid);
 
-export default function Commission({ open, onClose, onCommission, onCommissionTarget, target = null, devices = [] }) {
+// The first thing stopping Bluetooth pairing, from the System Monitor's rows —
+// the radio's own subsystem, then Matter's use of it. Null when nothing is.
+function firstBleGap(Status_) {
+    const Rows_ = Status_?.subsystems ?? [];
+    for (const key of ['bluetooth', 'matter']) {
+        const gap = Rows_.find(Row => Row.key === key)?.detail?.gaps?.find(isBleGap);
+        if (gap) return gap;
+    }
+    return null;
+}
+
+export default function Commission({ open, onClose, onCommission, onCommissionTarget, send, target = null, devices = [] }) {
     const { t, tError } = useT();
+    const { user } = useUser();
     const overlayRef = useRef(null);
     useBodyScrollLock(open);
     // Don't let a drag on the modal reach the viewport behind it.
@@ -115,6 +137,30 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     const [multipleCams, setMultipleCams] = useState(false);
 
     const pinValid = /^\d{8}$/.test(pinCode);
+
+    // A device picked from the discovered list was found on the NETWORK, so
+    // Bluetooth does not stand between it and pairing; only an untargeted add
+    // asks. `radioOn` hides a radio_off the health check has not caught up on.
+    const Status_      = useSystemStatus(send, open && !target);
+    const [radioOn,    setRadioOn]    = useState(false);
+    const [powering,   setPowering]   = useState(false);
+    const reported_gap = firstBleGap(Status_);
+    const ble_gap      = reported_gap === 'radio_off' && radioOn ? null : reported_gap;
+    const canTurnOn    = ble_gap === 'radio_off' && canRun(user, COMMANDS.SYSTEM_BT_POWER_ON);
+
+    async function turnBluetoothOn() {
+        setPowering(true);
+        try {
+            const r = await send(COMMANDS.SYSTEM_BT_POWER_ON);
+            if (r?.powered) setRadioOn(true);
+            else { setStatusMsg(t('serverconfig.bt_still_off')); setStatusType('error'); }
+        } catch (err) {
+            setStatusMsg(t('commission.failed', { error: err.message }));
+            setStatusType('error');
+        } finally {
+            setPowering(false);
+        }
+    }
 
     // Success flips this to swap the entry UI for a brief confirmation. Naming
     // and location happen later from the home page's "Newly Commissioned
@@ -321,7 +367,9 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
             // Unfinished is not refused — its own words say what to check.
             setStatusMsg(err?.code === ERRORS.COMMISSION_UNFINISHED
                 ? tError(err)
-                : t('commission.failed', { error: err.message }));
+                : ble_gap
+                    ? t('commission.failed_ble', { error: err.message, reason: t(`monitor.gap_${ble_gap}`) })
+                    : t('commission.failed', { error: err.message }));
             setStatusType('error');
             setBusy(false);
         }
@@ -388,6 +436,25 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     <p className="font-md dim my-0">
                         {t('commission.adding', { name: target.display_name })}
                     </p>
+                )}
+
+                {/* Bluetooth cannot pair — said before the attempt, not after. */}
+                {entering && !targeted && ble_gap && (
+                    <div className="col gap-sm">
+                        <p className="font-md text-warning my-0">
+                            {t('commission.ble_blocked', { reason: t(`monitor.gap_${ble_gap}`) })}
+                        </p>
+                        {canTurnOn && (
+                            <button
+                                className="btn btn-secondary"
+                                style={{ alignSelf: 'flex-start' }}
+                                onClick={turnBluetoothOn}
+                                disabled={powering}
+                            >
+                                {powering ? t('serverconfig.bt_turning_on') : t('serverconfig.bt_turn_on')}
+                            </button>
+                        )}
+                    </div>
                 )}
 
                 {/* Tab bar — hidden when only one entry path applies (e.g. no

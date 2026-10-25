@@ -280,6 +280,10 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     # and it teaches people to ignore the one message that is always true.
     if [ "$NO_MATTER" -eq 0 ]; then grant_ble_capability "$NODE_BIN"; fi
 
+    # Same ordering, same reason: matterjs-server should start on a radio that
+    # is already on. See enable_bluetooth.
+    if [ "$NO_MATTER" -eq 0 ]; then enable_bluetooth; fi
+
     if [ "$NO_START" -eq 0 ]; then
         if [ "$NO_MATTER" -eq 0 ]; then systemctl enable --now matterjs-server.service; fi
         systemctl enable --now $SLUG-server.service

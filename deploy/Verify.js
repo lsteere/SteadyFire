@@ -14,7 +14,8 @@
 //
 //   • the BLE adapter written to a path the unit never reads,
 //   • the capability granted after the process that needed it had started,
-//   • an adapter id naming a radio the host does not have.
+//   • an adapter id naming a radio the host does not have,
+//   • and a radio left switched off, which the installer now turns on.
 //
 // All three are silent at runtime. Discovery returns EMPTY rather than failing,
 // so the first symptom is a device that "won't pair" hours later, with nothing
@@ -30,8 +31,8 @@ import { promises as fsp } from 'fs';
 import path                from 'path';
 import { fileURLToPath }   from 'url';
 
-import { listAdapters, adapterPresent, readRadio } from '../server/classes/Bluetooth.js';
-import { bleReadiness, matterBleGaps }             from '../shared/CommissionReadiness.js';
+import { listAdapters, resolveAdapterChoice, readRadio } from '../server/classes/Bluetooth.js';
+import { bleReadiness, matterBleGaps }                   from '../shared/CommissionReadiness.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -56,45 +57,55 @@ async function readConfig() {
 }
 
 async function main() {
-    const Config = await readConfig();
+    const Config    = await readConfig();
+    const matter_on = Config.matter?.enabled !== false;
     console.log('\nChecking this install:');
 
-    // ── The host radio ──────────────────────────────────────────────────────
-    const Radio    = await readRadio();
+    // Ask the unit where its env file lives, which radio it was started on and
+    // whether the running process can scan, exactly as the server does.
+    // Imported lazily so a --no-matter install never pays for loading the adapter.
     const adapters = await listAdapters();
-    const host     = bleReadiness({ radio_powered: Radio.powered, radio_tooling: Radio.tooling });
+    let Probe = null, env_file = null, in_use = null;
+    if (matter_on) {
+        const { Matter } = await import('../server/classes/protocol/Matter.js');
+        Probe    = Object.create(Matter.prototype);
+        env_file = await Probe._envFilePath();
+        in_use   = await Probe._configuredAdapterId(env_file);
+    }
+
+    // The radio pairing goes through — resolved by the server's own rule, so a
+    // Pi with a USB dongle is judged on the dongle and not on BlueZ's default.
+    const { Adapter_, source } = resolveAdapterChoice(Config.bluetooth_adapter ?? null, in_use, adapters);
+
+    // ── The host radio ──────────────────────────────────────────────────────
+    const Radio = await readRadio(Adapter_?.address ?? null);
+    const host  = bleReadiness({ radio_powered: Radio.powered, radio_tooling: Radio.tooling });
+    const which = Adapter_ ? ` (${Adapter_.name}, ${Adapter_.bus})` : '';
 
     if (!Radio.tooling) {
         say(WARN, 'Bluetooth tools are missing, so the radio cannot be checked.',
             'sudo apt install bluez');
     } else if (host.state === 'up') {
-        say(PASS, `Bluetooth radio is on (${adapters?.length ?? 0} adapter(s) present).`);
+        say(PASS, `Bluetooth radio is on${which} — ${adapters?.length ?? 0} adapter(s) present.`);
     } else if (host.state === 'down') {
-        say(WARN, 'The Bluetooth radio is switched off.', 'sudo rfkill unblock bluetooth');
+        say(WARN, `The Bluetooth radio${which} is switched off, so new devices cannot be paired.`,
+            'Server Config → Bluetooth → Turn on, or: sudo rfkill unblock bluetooth && bluetoothctl power on');
     } else {
         say(INFO, 'No Bluetooth adapter on this machine — pairing over Bluetooth is unavailable.');
     }
 
     // ── Matter's use of it ──────────────────────────────────────────────────
-    if (Config.matter?.enabled === false) {
+    if (!matter_on) {
         say(INFO, 'Matter is disabled — skipping its Bluetooth checks.');
         return;
     }
 
-    // Ask the unit where its env file lives and whether the running process can
-    // scan, exactly as the server does. Imported lazily so a --no-matter install
-    // never pays for loading the adapter.
-    const { Matter } = await import('../server/classes/protocol/Matter.js');
-    const Probe      = Object.create(Matter.prototype);
-    const env_file   = await Probe._envFilePath();
-    const can_scan   = await Probe._nodeCanScanBle();
-    const chosen     = await Probe._configuredAdapterId(env_file);
-
+    const can_scan = await Probe._nodeCanScanBle();
     const gaps = matterBleGaps({
         can_scan,
         env_wired:       env_file !== null,
-        adapter_chosen:  chosen !== null,
-        adapter_present: adapterPresent(chosen, adapters),
+        adapter_chosen:  in_use !== null,
+        adapter_present: adapters === null || in_use === null ? null : Adapter_?.hci_id === in_use,
         // Deliberately NOT probed: the middleware was started seconds ago and may
         // still be coming up, so its own answer would be noise here. Everything
         // above is a deployment fact that is true the moment the files are on
@@ -119,13 +130,18 @@ async function main() {
         say(INFO, 'Could not read the Matter service capabilities (it may not be running yet).');
     }
 
-    if (chosen === null) {
-        say(INFO, 'No Bluetooth adapter chosen yet — pick one in Server Config before pairing.');
-    } else if (gaps.includes('adapter_missing')) {
-        say(WARN, `Matter is set to use hci${chosen}, which is not present on this machine.`,
+    // Which radio. The server chooses on its first health check when nobody has
+    // (BluetoothChoice), so a fresh install that has not got there yet is told
+    // what it WILL use rather than asked to choose.
+    if (source === 'missing') {
+        say(WARN, `Matter is set to use Bluetooth adapter ${Config.bluetooth_adapter}, which is not on this machine.`,
             'Choose an adapter that exists in Server Config → Bluetooth');
-    } else {
-        say(PASS, `Matter is set to use hci${chosen}.`);
+    } else if (source === 'none' && adapters?.length > 1) {
+        say(INFO, 'There are several Bluetooth adapters — choose one in Server Config → Bluetooth before pairing.');
+    } else if (Adapter_ && Adapter_.hci_id === in_use && !gaps.includes('adapter_missing')) {
+        say(PASS, `Matter pairs through ${Adapter_.name} (${Adapter_.bus}).`);
+    } else if (Adapter_) {
+        say(INFO, `Matter will pair through ${Adapter_.name} (${Adapter_.bus}) once the server has started — change it in Server Config → Bluetooth.`);
     }
 }
 

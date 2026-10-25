@@ -24,18 +24,23 @@
 // The fix is not a special case, it is refusing to coalesce: unset is `null`,
 // and `null` is not adapter 0. Every reading of the applied value goes through
 // appliedAdapter() so a future `?? 0` cannot quietly reintroduce this.
+//
+// ★ The choice is now the radio's ADDRESS, not its hci number — the numbers
+// move between boots (server/classes/Bluetooth.js, findAdapter). A number left
+// in config.json from before is rewritten as the address by the server's first
+// health check; until then it reads here as nothing applied.
 // ============================================================================
 
 /**
- * The adapter index actually applied to the middleware, or null if none ever was.
+ * The address of the adapter actually applied, or null if none ever was.
  *
- * ⚠ NEVER default this to 0. That is the whole bug — see the file header.
- * A missing key, an explicit null, and a non-numeric value all mean "nothing has
- * been applied", which is a genuinely different state from "adapter 0 is applied".
+ * ⚠ NEVER default this to the first adapter. That is the whole bug — see the
+ * file header. A missing key, an explicit null, and anything that is not an
+ * address all mean "nothing has been applied".
  */
 export function appliedAdapter(Config) {
     const raw = Config?.bluetooth_adapter;
-    return Number.isInteger(raw) ? raw : null;
+    return typeof raw === 'string' && raw ? raw.toUpperCase() : null;
 }
 
 /**
@@ -45,7 +50,7 @@ export function appliedAdapter(Config) {
  * its only adapter) or when the draft differs from what is applied.
  */
 export function isAdapterDirty(selected, applied) {
-    if (!Number.isInteger(selected)) return false;   // nothing selected yet
+    if (!selected)                   return false;   // nothing selected yet
     if (applied === null)            return true;    // never applied → always offerable
     return selected !== applied;
 }
@@ -57,6 +62,6 @@ export function isAdapterDirty(selected, applied) {
  * must not decorate any row as active, which is precisely the false reassurance
  * the old `?? 0` produced.
  */
-export function isAdapterActive(index, applied) {
-    return applied !== null && index === applied;
+export function isAdapterActive(address, applied) {
+    return applied !== null && address === applied;
 }

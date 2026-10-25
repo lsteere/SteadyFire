@@ -45,7 +45,7 @@ import { ProtocolAdapter }        from './ProtocolAdapter.js';
 import { log }                     from '../../../shared/Utils.js';
 import { COMMISSION_TIMEOUT_MS, ERRORS } from '../../../shared/Shared.js';
 import { buildId, parseId }        from '../../../shared/cid.js';
-import { listAdapters, adapterPresent } from '../Bluetooth.js';
+import { listAdapters, resolveAdapterChoice } from '../Bluetooth.js';
 import { unitProperty, parseEnvironmentFiles, parseMainPid, parseExecArg } from '../Systemd.js';
 import { Fabric }                 from '../domain/Fabric.js';
 import { Thread }                 from './Thread.js';
@@ -3320,14 +3320,20 @@ export class Matter extends ProtocolAdapter {
         // Can the middleware's node actually open a raw HCI socket?
         Facts.can_scan = await this._nodeCanScanBle();
 
-        // ★ Is the adapter we told it to use still on this host? A USB dongle
-        // chosen and later unplugged leaves the env file naming a radio that no
-        // longer exists, and the middleware goes on reporting BLE enabled about
-        // it — the false green this whole area exists to prevent. Reads the
-        // CONFIGURED value from the env file, not from config.json, because the
-        // env file is what the middleware was actually started with.
-        Facts.adapter_present = adapterPresent(
-            await this._configuredAdapterId(env_file), await listAdapters());
+        // ★ Is the radio we told it to use the one that was CHOSEN, and still
+        // on this host? A USB dongle chosen and later unplugged leaves the env
+        // file naming a radio that no longer exists, and the middleware goes on
+        // reporting BLE enabled about it — the false green this whole area
+        // exists to prevent. The env file says what the middleware was started
+        // with; the choice (an address, config.json) says which radio that
+        // number has to be. A number that now belongs to the OTHER radio is
+        // false too — BluetoothChoice re-points it on the next health check.
+        const in_use_id = await this._configuredAdapterId(env_file);
+        const adapters  = await listAdapters();
+        const { Adapter_ } = resolveAdapterChoice(this.app.config?.bluetooth_adapter ?? null, in_use_id, adapters);
+        Facts.adapter_present = adapters === null || in_use_id === null
+            ? null
+            : Adapter_?.hci_id === in_use_id;
 
         return Facts;
     }
@@ -3391,11 +3397,14 @@ export class Matter extends ProtocolAdapter {
     }
 
     // Stage the host's chosen Bluetooth adapter for matterjs-server — the sole
-    // BLE consumer today (SystemConfig owns persisting the choice). Writes the
+    // BLE consumer today (BluetoothChoice owns persisting the choice). Writes the
     // env file the unit reads at startup; the restart to pick it up is a separate
     // step so the caller can persist between staging and restart. Throws
     // 'SETUP_REQUIRED' if the unit doesn't pull in the env file.
-    async prepareBluetoothAdapter(adapter) {
+    //
+    // Returns whether the number CHANGED, so a check that finds everything as
+    // it was does not restart the middleware for nothing.
+    async prepareBluetoothAdapter(hci_id) {
         // ★ The same path getCommissionFacts() probes and the unit actually
         // reads — one question, asked once, so the writer and the reader cannot
         // disagree about where the answer goes.
@@ -3405,7 +3414,14 @@ export class Matter extends ProtocolAdapter {
             err.code = 'SETUP_REQUIRED';
             throw err;
         }
-        await this._setEnvKey(env_file, 'BLUETOOTH_ADAPTER', adapter);
+        if (await this._configuredAdapterId(env_file) === hci_id) return false;
+        await this._setEnvKey(env_file, 'BLUETOOTH_ADAPTER', hci_id);
+        return true;
+    }
+
+    // The hci number matterjs-server was started with, or null when none is set.
+    async bluetoothAdapterInUse() {
+        return this._configuredAdapterId(await this._envFilePath());
     }
 
     /**

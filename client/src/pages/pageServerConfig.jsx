@@ -270,7 +270,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const [sudoersRule, setSudoersRule] = useState(null);  // server-composed NOPASSWD line
     const [btSetup,    setBtSetup]    = useState(null);  // { envFile, service } | null
     const [btAdapters, setBtAdapters] = useState(null);  // null = not loaded yet
-    const [btAdapter,  setBtAdapter]  = useState(null);  // selected hci id (null = none yet)
+    const [btAdapter,  setBtAdapter]  = useState(null);  // selected address (null = none yet)
     const [btSaving,   setBtSaving]   = useState(false);
     const [btError,    setBtError]    = useState('');
     const [btSetupErr, setBtSetupErr] = useState(false); // service not wired for env file
@@ -280,6 +280,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     // never a failure to react to. See shared/CommissionReadiness.js.
     const [btGaps,     setBtGaps]     = useState([]);
     const [btPermErr,  setBtPermErr]  = useState(false);
+    const [btPowering, setBtPowering] = useState(false);
 
     // The repair line for a Bluetooth PERMISSION_DENIED. See sudoersSetupCmd
     // for why the rule comes from the server.
@@ -355,8 +356,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 setBtAdapters(r.adapters || []);
                 // Preselect the first radio actually present when nothing has
                 // been applied yet, so the Apply button is reachable on a
-                // single-adapter host without hunting for it.
-                setBtAdapter(prev => prev ?? r.adapters?.[0]?.hci_id ?? null);
+                // single-adapter host without hunting for it. A radio that has
+                // not read its address yet cannot be chosen.
+                setBtAdapter(prev => prev ?? r.adapters?.find(a => a.address)?.address ?? null);
                 setBtSetup(r.setup ?? null);
                 setBtGaps(r.gaps || []);
             })
@@ -381,8 +383,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 // (btApplied) — conflating the two is what hid the Apply button.
                 //
                 // ⚠ Falls back to whatever the adapter load preselected, NOT to
-                // 0: these two requests race, and 0 is a guess that a host with
-                // only hci1 gets wrong.
+                // a guess: these two requests race.
                 setBtAdapter(prev => appliedAdapter(c) ?? prev);
                 setDbDraft     ({
                     host:     c.db?.host     ?? '',
@@ -626,6 +627,27 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const btDirty   = configRef !== null && isAdapterDirty(btAdapter, btApplied);
 
     // ---- Save handlers ------------------------------------------------------
+
+    // Switch the pairing radio on. The answer is the radio read back, so a
+    // request BlueZ took and did not act on says so instead of "done".
+    async function turnBtOn() {
+        setBtPowering(true); setBtError(''); setBtPermErr(false);
+        try {
+            const r = await send(COMMANDS.SYSTEM_BT_POWER_ON);
+            if (!r?.powered) { setBtError(t('serverconfig.bt_still_off')); return; }
+            // The gap list is the health check's, which runs on its own clock;
+            // the radio was just read back on, so this card stops saying off.
+            setBtGaps(gaps => gaps.filter(gap => gap !== 'radio_off'));
+            const info = await send(COMMANDS.SYSTEM_BT_INFO_GET);
+            setBtAdapters(info.adapters || []);
+            setBtAdapter(prev => prev ?? info.adapters?.find(a => a.address)?.address ?? null);
+        } catch (e) {
+            if (e.message === 'PERMISSION_DENIED') setBtPermErr(true);
+            else setBtError(e.message || t('serverconfig.bt_still_off'));
+        } finally {
+            setBtPowering(false);
+        }
+    }
 
     async function saveBtAdapter() {
         setBtSaving(true); setBtError(''); setBtSetupErr(false); setBtPermErr(false);
@@ -1180,6 +1202,22 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                         </div>
                     ))}
 
+                    {/* A radio that is off is the one gap this card can fix by
+                        itself: rfkill's switch through the sudoers rule, the
+                        power through BlueZ. */}
+                    {btGaps.includes('radio_off') && (
+                        <div className="px-lg pb-md">
+                            <button
+                                className="btn btn-primary"
+                                style={{ padding: 'var(--space-xs) var(--space-lg)', fontSize: 'var(--font-size-md)' }}
+                                onClick={turnBtOn}
+                                disabled={btPowering}
+                            >
+                                {btPowering ? t('serverconfig.bt_turning_on') : t('serverconfig.bt_turn_on')}
+                            </button>
+                        </div>
+                    )}
+
                     {/* The one gap the app can never fix for itself: granting a
                         capability needs root, and the server deliberately holds
                         no such privilege. So it hands over the command instead. */}
@@ -1201,18 +1239,19 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     {btAdapters !== null && btAdapters.length === 0 && (
                         <div className="drawer-item font-md dim">{t('serverconfig.bt_no_adapters')}</div>
                     )}
-                    {/* ⚠ Keyed on adapter.hci_id, never the map index. The row
-                        POSITION and the adapter's IDENTITY are different numbers
-                        the moment a host has hci1 without hci0 — and the one the
-                        middleware wants is the identity. */}
+                    {/* ⚠ Chosen by ADDRESS, never the hci number or the map
+                        index. Both numbers move — the row position the moment a
+                        host has hci1 without hci0, the hci number between boots
+                        when a dongle sits beside the built-in radio. A radio
+                        that has not read its address yet cannot be chosen. */}
                     {btAdapters !== null && btAdapters.map((adapter) => {
-                        const isActive   = isAdapterActive(adapter.hci_id, btApplied);
-                        const isSelected = adapter.hci_id === btAdapter;
+                        const isActive   = isAdapterActive(adapter.address, btApplied);
+                        const isSelected = !!adapter.address && adapter.address === btAdapter;
                         return (
                             <div
                                 key={adapter.name}
                                 className="drawer-item drawer-item--stack"
-                                onClick={() => { setBtAdapter(adapter.hci_id); setBtError(''); setBtSetupErr(false); setBtPermErr(false); }}
+                                onClick={() => { if (!adapter.address) return; setBtAdapter(adapter.address); setBtError(''); setBtSetupErr(false); setBtPermErr(false); }}
                                 style={{ cursor: 'pointer', background:  isSelected ? 'var(--accent-bg)' : 'transparent', borderLeft:  isSelected ? '3px solid var(--accent)' : '3px solid transparent', paddingLeft: 'var(--space-md)' }}
                             >
                                 <div className="row w-full">
@@ -1232,7 +1271,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                                     )}
                                 </div>
                                 <span className="dim mono" style={{ fontSize: 'var(--font-size-md)' }}>
-                                    {adapter.address}
+                                    {adapter.address ?? '—'}
                                 </span>
                             </div>
                         );

@@ -8,7 +8,8 @@
 import { requireParams, requireMatter, getLatestRelease, isNewerVersion } from './_shared.js';
 import { sudoersRule } from '../../Host.js';
 import { currentTimezone, isValidTimezone, isDebugForced, RUNTIME_SECRETS } from '../../Config.js';
-import { listAdapters, adapterPresent } from '../../Bluetooth.js';
+import { listAdapters, findAdapter, readBlock, powerOn } from '../../Bluetooth.js';
+import { chooseBluetoothAdapter } from '../../BluetoothChoice.js';
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
@@ -271,31 +272,53 @@ export function systemConfigHandlers(app) {
             return { adapters: await listAdapters() ?? [], setup, gaps };
         },
 
-        // Bluetooth is a HOST radio setting. Converge the BLE consumer(s) around
-        // persisting the choice: Matter (the only consumer today) owns staging the
-        // matterjs-server env and the restart, and those stay in the Matter adapter.
-        // Order mirrors a single transaction — stage, persist, restart — so a
-        // SETUP_REQUIRED never leaves a persisted-but-unstaged choice behind.
-        // A no-op convergence when Matter is disabled: the preference is still recorded.
+        // Bluetooth is a HOST radio setting; BluetoothChoice converges the BLE
+        // consumer(s) around it. The choice is the radio's ADDRESS, never its
+        // hci number — the numbers move between boots (Bluetooth.findAdapter).
         [COMMANDS.SYSTEM_SET_BT_ADAPTER]: async (params, user) => {
-            // An hci id (the number in `hci0`), NOT a row position — see
-            // Bluetooth.parseHciAdapters. The middleware takes this verbatim.
-            const adapter = parseInt(params.adapter, 10);
-            if (isNaN(adapter) || adapter < 0) throw new Error('Invalid adapter id');
-
-            // ★ Refuse an id this host does not have. Accepting one is silent:
-            // matterjs-server reports bluetooth_enabled TRUE for an adapter that
-            // does not exist, so the monitor goes green and discovery finds
-            // nothing. `null` (cannot enumerate) is not a refusal — only a
-            // definite absence is.
-            if (adapterPresent(adapter, await listAdapters()) === false) {
-                throw new Error(`No Bluetooth adapter hci${adapter} on this server`);
-            }
-
-            if (app.Matter?.prepareBluetoothAdapter) await app.Matter.prepareBluetoothAdapter(adapter);
-            await app.Config.write({ bluetooth_adapter: adapter });
-            if (app.Matter?.restartServer) await app.Matter.restartServer();
+            if (typeof params.adapter !== 'string') throw new Error('Invalid adapter');
+            await chooseBluetoothAdapter(app, params.adapter);
             return { success: true };
+        },
+
+        // Switch the radio pairing uses back on: the chosen one, or every radio
+        // when none is chosen yet. rfkill's switch needs root (Host); powering
+        // the controller up does not (Bluetooth.powerOn).
+        //
+        // ★ Answers with the radio's state READ BACK, not with "done". BlueZ can
+        // take the request and still leave the radio off, and the card should
+        // say what happened rather than what was asked for.
+        [COMMANDS.SYSTEM_BT_POWER_ON]: async (_params, user) => {
+            const adapters = await listAdapters();
+            if (!adapters?.length) throw new Error('No Bluetooth adapter on this server');
+            const Chosen_  = findAdapter(app.config.bluetooth_adapter ?? null, adapters);
+            const Targets_ = Chosen_ ? [Chosen_] : adapters;
+
+            const Blocks_ = await Promise.all(Targets_.map(Adapter_ => readBlock(Adapter_.hci_id)));
+            if (Blocks_.some(Block_ => Block_?.hard)) {
+                throw new Error('The Bluetooth radio is switched off by a hardware switch');
+            }
+            if (Blocks_.some(Block_ => Block_?.soft)) await app.Host.unblockBluetooth();
+
+            for (const Adapter_ of Targets_) await powerOn(Adapter_.hci_id);
+
+            log(app, 'INFO', 'SystemConfig',
+                `Bluetooth turned on (${Targets_.map(Adapter_ => Adapter_.name).join(', ')}) by ${user?.email || user?.user_id || 'unknown'}`);
+
+            // ★ Restart the middleware onto the radio rather than leave it to
+            // notice. On the dev Pi (2026-10-25), switching the radio off and on
+            // under a running matterjs-server wedged it three seconds later —
+            // main thread parked in a netlink recvmsg, every Matter device
+            // unreachable until systemd killed it. The cause is not pinned down;
+            // a restart is ~10s of Matter and can never leave it wedged.
+            if (app.Matter) await app.Matter.restartServer();
+
+            // Read back by NUMBER: a radio blocked since boot has only now read
+            // its address, so the address it was found by may not match yet.
+            const After_ = await listAdapters();
+            const up     = Targets_.every(Adapter_ =>
+                After_?.find(Now_ => Now_.hci_id === Adapter_.hci_id)?.up === true);
+            return { powered: up };
         },
 
         // ── System power ────────────────────────────────────────────────────

@@ -5,8 +5,9 @@
 // HOST
 // ============================================================================
 // Power control for the machine this server runs on (reboot and shutdown),
-// the root half of a bootable backup (deploy/backup-clone.sh), and asking
-// NetworkManager to reconnect a WiFi adapter it has given up on.
+// the root half of a bootable backup (deploy/backup-clone.sh), asking
+// NetworkManager to reconnect a WiFi adapter it has given up on, and switching
+// the Bluetooth radio back on when rfkill has it off.
 //
 // Mounted on App.Host. No initialize() — methods are called on demand.
 //
@@ -39,6 +40,7 @@ import { SLUG }   from '../../shared/Brand.js';
 // resolves that name to.
 const _SYSTEMCTL = '/usr/bin/systemctl';
 const _NMCLI     = '/usr/bin/nmcli';
+const _RFKILL    = '/usr/sbin/rfkill';
 
 // A network interface name as the kernel allows it (IFNAMSIZ is 16 with the
 // NUL). Checked before a name read from nmcli is put on a command line.
@@ -79,10 +81,14 @@ const _BACKUP_TIMEOUT_MS = {
 // network and secret NetworkManager already holds. It cannot read a password,
 // change a connection or create one. `--wait 0` returns as soon as the request
 // is queued — whether it worked is seen on the next health check, not assumed.
+// The rfkill entry unblocks every Bluetooth radio rather than one by number:
+// the numbers move (see Bluetooth.findAdapter), and a rule naming one would be
+// granting the wrong radio after the next reboot.
 export const PRIVILEGED_COMMANDS = [
     `${_SYSTEMCTL} reboot`,
     `${_SYSTEMCTL} poweroff`,
     `${_NMCLI} --wait 0 device connect *`,
+    `${_RFKILL} unblock bluetooth`,
 ];
 
 export function sudoersRule(os_user, extra = []) {
@@ -266,6 +272,18 @@ export class Host {
     async reconnectWifi(device) {
         if (!_IFACE.test(device)) throw new Error(`Not an interface name: ${device}`);
         const argv = `${_NMCLI} --wait 0 device connect ${device}`;
+        await this._requirePermission(argv);
+        await this._sudo(argv);
+    }
+
+    /**
+     * Lift rfkill's software switch from the Bluetooth radios — one way a new
+     * Pi arrives with Bluetooth off, and pairing a new device needs the radio.
+     * Powering the controller up afterwards needs no privilege — that is
+     * Bluetooth.powerOn.
+     */
+    async unblockBluetooth() {
+        const argv = `${_RFKILL} unblock bluetooth`;
         await this._requirePermission(argv);
         await this._sudo(argv);
     }
