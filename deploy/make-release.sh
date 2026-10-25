@@ -6,12 +6,16 @@
 # deploy/make-release.sh — package a git ref into a release tarball
 # ============================================================================
 # Usage:
-#   deploy/make-release.sh [ref] [-o outdir]
+#   deploy/make-release.sh [ref] [-o outdir] [--allow-audit]
 #
 #   ref     git ref to package (default: HEAD). For real releases use a tag,
 #           e.g. deploy/make-release.sh v0.1.0
 #   -o      output directory (default: releases/<version>/). All three assets
 #           for a release land together in that per-version subdirectory.
+#   --allow-audit
+#           package even though npm audit reports a high or critical advisory
+#           (or could not reach the registry). For an advisory with no fixed
+#           version yet — say why in the release notes.
 #
 # Produces <slug>-<version>.tar.gz (SLUG from deploy/_lib.sh) where <version> comes from
 # server/package.json at the packaged ref. The tarball contains only runtime
@@ -27,9 +31,11 @@ set -euo pipefail
 
 REF="HEAD"
 OUTDIR=""   # default deferred to releases/<version>/ once VERSION is known
+ALLOW_AUDIT=0
 while [ $# -gt 0 ]; do
     case "$1" in
         -o) OUTDIR="$2"; shift 2 ;;
+        --allow-audit) ALLOW_AUDIT=1; shift ;;
         *)  REF="$1";    shift   ;;
     esac
 done
@@ -57,6 +63,25 @@ VERSION=$(node -p "require('$STAGE/server/package.json').version")
 SLUG=$(sed -n 's/^SLUG="\(.*\)"$/\1/p' "$STAGE/deploy/_lib.sh")
 [ -n "$SLUG" ] || fail "Could not read SLUG from deploy/_lib.sh at $REF."
 say "Packaging version $VERSION"
+
+# --- Audit the dependencies this release pins -------------------------------
+# An install never moves a package: update.sh installs exactly the shipped
+# lockfile, with --no-audit, so nothing downstream ever looks again. This is
+# the one point where a known-vulnerable version can be stopped. Production
+# dependencies only — the client's toolchain builds dist/ and does not ship.
+# npm audit reads the lockfile alone, so it runs before any npm install.
+audit_failed=0
+for part in server client; do
+    say "Auditing $part dependencies..."
+    if ! (cd "$STAGE/$part" && npm audit --omit=dev --audit-level=high); then
+        audit_failed=1
+    fi
+done
+if [ "$audit_failed" -eq 1 ]; then
+    [ "$ALLOW_AUDIT" -eq 1 ] \
+        || fail "npm audit reports a high or critical advisory (or could not reach the registry). Update the package and commit the lockfile, or pass --allow-audit when no fixed version exists yet."
+    say "WARNING: packaging despite the audit (--allow-audit)."
+fi
 
 # Default the output to a per-version subdir under releases/; -o still overrides.
 [ -n "$OUTDIR" ] || OUTDIR="$ROOT/releases/$VERSION"

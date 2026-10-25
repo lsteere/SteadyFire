@@ -42,7 +42,15 @@ cd ~/auto
 git switch main
 git status            # must be empty; commit or stash anything in progress
 npm test              # must be green
+(cd server && npm audit --omit=dev --audit-level=high)   # must be clean
+(cd client && npm audit --omit=dev --audit-level=high)   # must be clean
 ```
+
+The audit runs again in Step 7 and refuses the release, but by then the tag
+exists — a fix found here costs a commit, a fix found there costs a re-tag.
+An install never updates a package on its own (it installs exactly the
+shipped lockfile), so a vulnerable version stays on every house until a
+release moves it.
 
 A dirty tree is not fatal (the archive ignores it), but it makes the release
 hard to reason about afterwards: you can no longer tell what you tested.
@@ -242,9 +250,15 @@ with `git describe --tags`, and the tag date is part of the record.
 deploy/make-release.sh v0.2.0-alpha
 ```
 
-It stages the archive, builds the client with `npm ci && npm run build`, strips
-the client source down to `dist/`, runs the manifest checks, then writes the
-three assets. Two or three minutes, mostly the client build.
+It stages the archive, audits the server's and client's production
+dependencies (`npm audit --omit=dev --audit-level=high`, against the TAGGED
+lockfiles), builds the client with `npm ci && npm run build`, strips the client
+source down to `dist/`, runs the manifest checks, then writes the three assets.
+Two or three minutes, mostly the client build.
+
+A high or critical advisory — or no answer from the registry — refuses the
+release. `--allow-audit` packages anyway; use it only when no fixed version
+exists yet, and say so in the release notes.
 
 It does **not** run the tests. They check source, and Step 1 already ran them
 on this exact commit; packaging changes no code. `test/` is `export-ignore` and
