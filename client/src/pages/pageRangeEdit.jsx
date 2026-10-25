@@ -43,7 +43,7 @@ import {
     LEVELS, unitsFor, rangeProblem, sortedBands, bandForValue, toRangeUnit,
     convertRangeUnit, attachProblem, MAX_WAIT_HOURS,
 } from '../../../shared/Ranges.js';
-import { AddIcon, DeleteIcon, ForwardIcon } from '../utils/Icons.jsx';
+import { AddIcon, ForwardIcon } from '../utils/Icons.jsx';
 import SaveButton from '../parts/saveButton.jsx';
 import Page           from '../parts/page.jsx';
 import NameInput      from '../parts/nameInput.jsx';
@@ -107,7 +107,7 @@ function measureChoices(devices, t) {
 
 export default function RangeEditPage({
     open, initialRange = null, preset = null, attachTo = null,
-    devices = [], ranges = [], send, showToast, onSaved, onClose, navGuardRef, active,
+    devices = [], ranges = [], send, showToast, onSaved, onClose, onOpenCid, navGuardRef, active,
 }) {
     const { t }              = useT();
     const { settings, user } = useUser();
@@ -439,6 +439,18 @@ export default function RangeEditPage({
                         </div>
                     </div>
 
+                    <div className="separator-line">
+                        <div className="field">
+                            <label className="row gap-sm">
+                                <span className="font-sm dim shrink-0">{t('range.settle_label', { unit: unit ?? '' })}</span>
+                                <input type="number" inputMode="decimal" className="name-edit font-md grow"
+                                       value={settle} placeholder="0"
+                                       onChange={e => setSettle(e.target.value)} />
+                            </label>
+                            <span className="font-sm dim">{t('range.settle_hint')}</span>
+                        </div>
+                    </div>
+
                     {/* Used by — each reading with the band it falls in under the
                         bands as typed. */}
                     <div className="separator-line">
@@ -453,29 +465,35 @@ export default function RangeEditPage({
                                     {wearers.length > 0 && (
                                         <p className="font-sm dim px-md">{t('range.used_by_hint')}</p>
                                     )}
+                                    {/* Each one opens where it lives — its service, or
+                                        the kit or group that wears the Range — or
+                                        slides out, kept off only once Save is pressed. */}
                                     {wearers.map(cid => {
-                                        const r    = readingOf(cid);
-                                        const band = r ? previewBand(r) : null;
-                                        const text = r ? readingValueText(r, settings) : '';
-                                        const isGroupWearer = !r && !!groupOf(cid);
+                                        const r     = readingOf(cid);
+                                        const band  = r ? previewBand(r) : null;
+                                        const text  = r ? readingValueText(r, settings) : '';
+                                        const group = r ? null : groupOf(cid);
+                                        const home  = group?.device_cid
+                                            ?? (r?.device?.is_kit ? r.device.device_cid : r?.service?.endpoint_cid);
+                                        const goTo  = onOpenCid && home ? () => onOpenCid(home) : null;
                                         return (
-                                            <div key={cid} className="drawer-item drawer-item--spread">
-                                                <span className="flex-1">{wearerName(cid)}</span>
-                                                <span className="row gap-xs">
-                                                    {!isGroupWearer && (
+                                            <SwipeRow key={cid} disabled={!canAttach}
+                                                      onDelete={() => toggleWearer(cid)} undoLabel="common.removing">
+                                                {/* The chip on its own line, so the name keeps the width. */}
+                                                <div className={`drawer-item drawer-item--stack${goTo ? ' pointer' : ''}`}
+                                                     onClick={goTo ?? undefined}>
+                                                    <div className="row w-full">
+                                                        <span className="grow">{wearerName(cid)}</span>
+                                                        {goTo && <ForwardIcon />}
+                                                    </div>
+                                                    {!group && (
                                                         <span className="reading-tag font-sm"
                                                               data-level={band ? band.level : undefined}>
                                                             {text || t('calc.no_reading')}{band ? ` · ${band.name}` : ''}
                                                         </span>
                                                     )}
-                                                    {canAttach && (
-                                                        <button className="btn btn-icon" title={t('range.remove_reading')}
-                                                                onClick={() => toggleWearer(cid)}>
-                                                            <DeleteIcon />
-                                                        </button>
-                                                    )}
-                                                </span>
-                                            </div>
+                                                </div>
+                                            </SwipeRow>
                                         );
                                     })}
                                     {canAttach && measures && (
@@ -486,18 +504,6 @@ export default function RangeEditPage({
                                     )}
                                 </>
                             )}
-                    </div>
-
-                    <div className="separator-line">
-                        <div className="field">
-                            <label className="row gap-sm">
-                                <span className="font-sm dim shrink-0">{t('range.settle_label', { unit: unit ?? '' })}</span>
-                                <input type="number" inputMode="decimal" className="name-edit font-md grow"
-                                       value={settle} placeholder="0"
-                                       onChange={e => setSettle(e.target.value)} />
-                            </label>
-                            <span className="font-sm dim">{t('range.settle_hint')}</span>
-                        </div>
                     </div>
 
                     {!isNew && (

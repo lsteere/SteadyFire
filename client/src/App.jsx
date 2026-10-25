@@ -1863,6 +1863,7 @@ export default function App() {
                         send={send}
                         showToast={showToast}
                         onClose={popPage}
+                        onOpenCid={navigateToCid}
                         navGuardRef={navGuardRef}
                         active={active}
                     />
