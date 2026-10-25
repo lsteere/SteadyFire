@@ -352,7 +352,7 @@ export default function WatchEditPage({
     async function ensureQuickRoutine(qa) {
         const existing = findAtomicCommandRoutine(routines, qa.cluster_cid, qa.command);
         if (existing) return { routine_cid: existing.routine_cid, name: existing.name };
-        const action = { action_type: 'command', target_cid: qa.cluster_cid, command: qa.command, params: null };
+        const action = { action_type: 'command', target_cid: qa.cluster_cid, command: qa.command };
         // No name sent: a machine-made atomic routine is exactly the case the
         // server should word, so it comes back "*"-marked and stays in step with
         // the service it commands. `qa.name` is only the local fallback.

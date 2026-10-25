@@ -91,17 +91,14 @@ export function repeatLimits(routinesConfig) {
 
 /**
  * What a Repeat row asks for: `{ times }` or `{ seconds }`, or null when its
- * params say neither (or both) — never throws on a bad row.
+ * repeat_times / repeat_seconds say neither (or both) — never throws on a bad row.
  *
  * ★ TIMES COUNTS PASSES, NOT REPEATS. "Repeat 3 times" runs the steps three
  * times in all — unlike a Play's Repeat, which counts extra plays (Audio.js).
  */
 export function repeatSpec(action) {
-    let Params_;
-    try { Params_ = JSON.parse(action?.params || '{}') ?? {}; }
-    catch { return null; }
-    const times   = Params_.times   == null ? null : Number(Params_.times);
-    const seconds = Params_.seconds == null ? null : Number(Params_.seconds);
+    const times   = action?.repeat_times   == null ? null : Number(action.repeat_times);
+    const seconds = action?.repeat_seconds == null ? null : Number(action.repeat_seconds);
     if ((times == null) === (seconds == null)) return null;
     const value = times ?? seconds;
     if (!Number.isInteger(value) || value < 1) return null;
@@ -137,10 +134,9 @@ export function steersFlow(action) {
     return isBlockMarker(action) || action?.action_type === STOP_WITH_ERROR;
 }
 
-/** A Stop with error step's message template, or '' — never throws on a bad row. */
+/** A Stop with error step's message template, or '' when it has none. */
 export function stopMessage(action) {
-    try { return String(JSON.parse(action?.params || '{}').message ?? ''); }
-    catch { return ''; }
+    return String(action?.message ?? '');
 }
 
 /**

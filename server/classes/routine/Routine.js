@@ -951,16 +951,14 @@ export class Routine {
     _stepAllowanceMs(action) {
         if (action.action_type === 'delay') return Number(action.delay_ms) || 0;
         if (action.action_type === 'command' && action.command === 'Play') {
-            let seconds = 0;
-            // Unreadable params (or an unbound "?") declare nothing; the floor stands.
-            try { seconds = Number(this._parseParams(action, 'command').Duration); } catch { /* none */ }
+            // A missing Duration (or an unbound "?") declares nothing; the floor stands.
+            const seconds = Number(action.args?.Duration) || 0;
             return seconds > 0 ? seconds * 1000 : 0;
         }
         // A fade the step waits for (see _whenFaded) — a 15-minute sunrise is
         // not a stuck step.
         if (action.action_type === 'command') {
-            let fade_ms = 0;
-            try { fade_ms = Number(this._parseParams(action, 'command').transition_ms); } catch { /* none */ }
+            const fade_ms = Number(action.args?.transition_ms) || 0;
             return fade_ms > 0 ? fade_ms : 0;
         }
         return 0;
@@ -1690,16 +1688,7 @@ export class Routine {
         }
         action = { ...action, target_cid };
 
-        let args = {};
-        if (action.params) {
-            try {
-                args = JSON.parse(action.params);
-            } catch {
-                throw new Error(`Invalid params JSON in command action: ${action.params}`);
-            }
-        }
-
-        args = await this._resolveArgTokens(args, context);
+        const args = await this._resolveArgTokens(action.args ?? {}, context);
 
         // processClusterCommand expects null (not {}) when there are no args,
         // because sendClusterCommand checks `value !== null` to build the payload.
@@ -1835,16 +1824,10 @@ export class Routine {
         }
         action = { ...action, target_cid };
 
-        let parsed = {};
-        try {
-            parsed = JSON.parse(action.params || '{}');
-        } catch {
-            throw new Error(`Invalid params JSON in write_attribute action: ${action.params}`);
-        }
-
-        const { attribute_id, value } = parsed;
-        if (attribute_id === undefined || value === undefined) {
-            throw new Error(`write_attribute action requires attribute_id and value in params`);
+        const attribute_id = action.attribute_id;
+        const value        = action.args?.value;
+        if (attribute_id == null || value === undefined) {
+            throw new Error(`write_attribute action requires an attribute and a value`);
         }
 
         if (isGroupCid(action.target_cid)) {
@@ -2142,8 +2125,8 @@ export class Routine {
      * @param {object} context
      */
     async _executeNotify(action, context) {
-        // The Play arguments are all params still holds (phase 3 moves them).
-        const params   = this._parseParams(action, 'notify');
+        // A Tell Someone step's arguments are its Play's (Sound, Volume, …).
+        const params   = action.args ?? {};
         const channels = action.channels ?? [];
 
         // One predicate, asked here and by the editor's Save button, so a row
@@ -2320,7 +2303,7 @@ export class Routine {
 
         try {
             await this._executeCommand(
-                { target_cid, command: 'Play', params: JSON.stringify(Args_) }, context);
+                { target_cid, command: 'Play', args: Args_ }, context);
         } catch (error) {
             // The race the pre-check cannot close: reachable when asked, gone by
             // the time it was told. Same verdict, so the two cannot disagree.
@@ -2399,27 +2382,5 @@ export class Routine {
              WHERE target_routine_cid = ?`,
             [routine_cid]
         );
-    }
-
-    // ========================================================================
-    // UTILITIES
-    // ========================================================================
-
-    /**
-     * Parse action.params as JSON.
-     * Throws a descriptive error if the JSON is invalid rather than silently
-     * returning an empty object — caller receives a clear error message.
-     *
-     * @param {object} action
-     * @param {string} action_type - Used in the error message
-     * @returns {object}
-     */
-    _parseParams(action, action_type) {
-        if (!action.params) return {};
-        try {
-            return JSON.parse(action.params);
-        } catch {
-            throw new Error(`Invalid params JSON in ${action_type} action: ${action.params}`);
-        }
     }
 }

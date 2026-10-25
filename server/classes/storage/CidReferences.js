@@ -763,6 +763,8 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
     { table: 'routine_action_audience', column: 'routine_cid',
       policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
+    { table: 'routine_action_arg', column: 'routine_cid',
+      policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
     { table: 'watch',          column: 'dangling_cid',
       policy: 'keep', used_by: false, note: 'records WHAT broke — deliberately outlives its target' },
     { table: 'watch_source',   column: 'source_cid',
@@ -1478,10 +1480,14 @@ export async function auditCidCoverage(App, db = App.Database) {
 // Flagged: a key ending in `_cid` holding anything, and a string that names a
 // record an authority vouches for. Protocol-shaped strings are NOT tested — a
 // message such as "Hi. Door. Open." splits into an endpoint-depth "cid".
+//
+// A step's argument values are rows since 3074 rather than JSON, and the same
+// rule holds for them: `json: false` reads each value as one string.
 const JSON_VALUE_COLUMNS = Object.freeze([
-    { table: 'routine_action', column: 'params'    },
-    { table: 'action',         column: 'params'    },
-    { table: 'watch_source',   column: 'time_spec' },
+    { table: 'routine_action',     column: 'params',    json: true  },
+    { table: 'action',             column: 'params',    json: true  },
+    { table: 'watch_source',       column: 'time_spec', json: true  },
+    { table: 'routine_action_arg', column: 'value',     json: false },
 ]);
 
 function _cidPathsIn(value, path, out) {
@@ -1508,7 +1514,7 @@ function _cidPathsIn(value, path, out) {
  */
 export async function auditJsonCids(App, db = App.Database) {
     const found = [];
-    for (const { table, column } of JSON_VALUE_COLUMNS) {
+    for (const { table, column, json } of JSON_VALUE_COLUMNS) {
         let rows;
         try {
             rows = await db.all(`SELECT ${column} AS blob FROM ${table} WHERE ${column} IS NOT NULL`);
@@ -1516,8 +1522,10 @@ export async function auditJsonCids(App, db = App.Database) {
 
         const paths = new Set();
         for (const { blob } of rows) {
-            let parsed;
-            try { parsed = JSON.parse(blob); } catch { continue; }
+            let parsed = blob;
+            if (json) {
+                try { parsed = JSON.parse(blob); } catch { continue; }
+            }
             _cidPathsIn(parsed, '', paths);
         }
         for (const path of paths) found.push(`${table}.${column} → ${path}`);
@@ -1529,7 +1537,7 @@ export async function auditJsonCids(App, db = App.Database) {
             `into a column of its own with a CID_REFERENCES entry: ${found.join('; ')}`);
     } else {
         log(App, 'INFO', 'CidReferences',
-            `JSON cid audit clean — ${JSON_VALUE_COLUMNS.length} JSON column(s) hold values only`);
+            `JSON cid audit clean — ${JSON_VALUE_COLUMNS.length} value column(s) hold values only`);
     }
     return found;
 }

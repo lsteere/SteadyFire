@@ -36,7 +36,7 @@
 import { BLOCK, STOP_WITH_ERROR, isBlockMarker, repeatSpec } from '../../../shared/RoutineBlocks.js';
 import { COMMANDS, DAYS }               from '../../../shared/Shared.js';
 import { ENTITY, parseId, baseCid } from '../../../shared/cid.js';
-import { log, cidName, endpointIdentity, hardwareName, isAutoName, markAutoName, stripAutoName, parseJsonObject, AUTO_NAME_PREFIX, isEnabled } from '../../../shared/Utils.js';
+import { log, cidName, endpointIdentity, hardwareName, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX, isEnabled } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
 import { PARAM_MARK, marksTarget, answerOf, routineDisplayName } from '../../../shared/RoutineParam.js';
@@ -422,12 +422,13 @@ export class AutoName {
      *
      * A group target names no cluster, so its value prints as stored.
      */
-    _attrValueText(action, params) {
-        if (params.value === undefined || params.value === PARAM_MARK) return PARAM_MARK;
+    _attrValueText(action) {
+        const value = action.args?.value;
+        if (value === undefined || value === PARAM_MARK) return PARAM_MARK;
 
         const { protocol, cluster_id } = parseId(action.target_cid ?? '');
         return this.App.ValueResolver?.displayOf(
-            protocol, cluster_id, params.attribute_id, params.value) ?? String(params.value);
+            protocol, cluster_id, action.attribute_id, value) ?? String(value);
     }
 
     /** Name of a routine — see _label for what an empty lookup means. */
@@ -614,13 +615,11 @@ export class AutoName {
                 // raw spelling would put a sixteen-digit float in a name. The
                 // dictionary already knows how to print it — precision and unit
                 // — and that is the same rule every reading is reported with.
-                const p = parseJsonObject(action.params);
                 return await compose(`Set ${_toWords(action.command || 'Attribute')}`,
-                                     this._attrValueText(action, p));
+                                     this._attrValueText(action));
             }
             case 'command': {
-                const p = parseJsonObject(action.params);
-                const detail = Object.entries(p).map(([k, v]) => {
+                const detail = Object.entries(action.args ?? {}).map(([k, v]) => {
                     // A curve argument is a lookup table, not a value to print.
                     const shown = (v && typeof v === 'object' && Array.isArray(v.curve))
                         ? 'By time of day' : v;

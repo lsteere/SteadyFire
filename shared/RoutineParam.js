@@ -13,11 +13,12 @@
 // it with a question mark on the action line; whoever runs the routine — a
 // watch, a Do-schedule time-frame, a mode, a person tapping Run — supplies it.
 //
-//   routine_action.params   {"attribute_id":17,"value":"?"}   the mark
+//   routine_action_arg      value = "?" (value_type 'mark')   the mark
 //   action.answer           72        (answer_type 'number')  the binding
 //
-// ── The value is not always inside params ───────────────────────────────────
-// A setpoint is an argument, so its mark sits in params. But the two things a
+// ── The value is not always an argument ─────────────────────────────────────
+// A setpoint is an argument, so its mark sits in the step's args (one row per
+// argument since 3074; a loaded step carries them as `args`). But the two things a
 // person most wants a routine to ask about — On/Off and Lock/Unlock — are not
 // arguments at all: a lock has no switch to flip, only commands and the states
 // they reach, so "lock it" and "unlock it" are two COMMANDS with no arguments
@@ -79,12 +80,12 @@
 // ============================================================================
 
 /**
- * The mark. A params leaf exactly equal to this is the value the caller fills.
+ * The mark. A value exactly equal to this is the one the caller fills.
  * Compared with ===, so "Where?" and "??" are ordinary text.
  */
 export const PARAM_MARK = '?';
 
-/** Does this params value stand for the caller's value rather than hold one? */
+/** Does this value stand for the caller's value rather than hold one? */
 export function isMark(value) {
     return value === PARAM_MARK;
 }
@@ -97,8 +98,9 @@ export function isMark(value) {
 // reference, and the cid registry sees columns only. On the wire it is a plain
 // value, absent when there is none.
 
-/** How a stored value's text is read back. */
-export const VALUE_TYPES = Object.freeze(['number', 'string', 'boolean', 'mark']);
+/** How a stored value's text is read back. 'null' is an argument's own value
+ *  (a nullable argument set to nothing); an answer is never null. */
+export const VALUE_TYPES = Object.freeze(['number', 'string', 'boolean', 'null', 'mark']);
 
 /**
  * One value as text and the type to read it back as.
@@ -126,6 +128,7 @@ export function storedValue(value) {
  * @param {string|null} type - one of VALUE_TYPES
  */
 export function readValue(text, type) {
+    if (type === 'null') return null;
     if (text === undefined || text === null) return undefined;
     if (type === 'number')  return Number(text);
     if (type === 'boolean') return text === 'true';
@@ -156,14 +159,14 @@ export function answerOf(row) {
  * mode, a Run Routine step passing its own "?" down, a marked sentence — because
  * they are the same question and a routine may only ask one.
  *
- * ⚠ THE ROWS MUST BE SELECTED WITH EVERY SLOT'S COLUMN. A query that reads only
- * `params` answers "no question here" for every routine whose question is which
- * command to send or which mode to switch to, and the caller then runs it
- * unanswered — every marked action skipped, the run reported as a success.
+ * ⚠ THE ROWS MUST BE LOADED STEPS (server loadSteps), never a hand-picked
+ * SELECT. One that leaves a slot out answers "no question here" for every
+ * routine asking through it, and the caller then runs it unanswered — every
+ * marked action skipped, the run reported as a success.
  *
  * @param {Array<{action_type?: string, command?: string, target_cid?: string,
  *                answer_type?: string, message?: string,
- *                params?: string|object}>} actions
+ *                args?: object}>} actions
  *                routine_action rows
  * @returns {boolean}
  */
@@ -189,10 +192,10 @@ export function hasParam(actions) {
  * The order is the one the descriptor already used, and it is the whole
  * definition of which mark wins when an author leaves more than one: the first
  * action in execution order, and within it command → target → answer →
- * message → params.
+ * message → args.
  *
  * @param {Array<object>} actions - routine_action rows, in execution order
- * @returns {{action: object, slot: 'command'|'target'|'answer'|'message'|'params', key?: string}|null}
+ * @returns {{action: object, slot: 'command'|'target'|'answer'|'message'|'args', key?: string}|null}
  *          null when this routine asks for nothing.
  */
 export function markedAction(actions) {
@@ -212,15 +215,15 @@ export function markedAction(actions) {
  * may sit on several lines and every one of them is bound.
  *
  * @param {object} action - a routine_action row
- * @returns {{slot: 'command'|'target'|'answer'|'message'|'params', key?: string}|null}
+ * @returns {{slot: 'command'|'target'|'answer'|'message'|'args', key?: string}|null}
  */
 export function markedSlot(action) {
     if (marksCommand(action)) return { slot: 'command' };
     if (marksTarget(action))  return { slot: 'target'  };
     if (marksAnswer(action))  return { slot: 'answer'  };
     if (marksMessage(action)) return { slot: 'message' };
-    const keys = _marksIn(_parse(action?.params));
-    return keys.length > 0 ? { slot: 'params', key: keys[0] } : null;
+    const keys = _marksIn(_parse(action?.args));
+    return keys.length > 0 ? { slot: 'args', key: keys[0] } : null;
 }
 
 /**
@@ -240,7 +243,7 @@ export function marksCommand(action) {
 /**
  * The command to send, given the caller's value.
  *
- * Mirrors bindParams: unmarked rows pass through untouched, and a marked row
+ * Mirrors bindArgs: unmarked rows pass through untouched, and a marked row
  * with no value returns null so the caller SKIPS the action rather than
  * dispatching a command literally named "?".
  *
@@ -306,34 +309,21 @@ export function marksMessage(action) {
 }
 
 /**
- * Which params keys on one action row carry the mark ([] when none do).
+ * Fill a step's marked arguments in, returning the arguments to execute.
  *
- * Used by the descriptor builder to find the argument being asked for, and by
- * the binder to know what to replace.
- *
- * @param {string|object} params - a routine_action.params value
- * @returns {string[]}
- */
-export function markedKeys(params) {
-    return _marksIn(_parse(params));
-}
-
-/**
- * Fill an action's marked values in, returning the params to execute.
- *
- * Returns the params UNCHANGED when the row carries no mark, so this is safe to
- * run over every action of every routine — the overwhelming majority are
+ * Returns the arguments UNCHANGED when the row carries no mark, so this is safe
+ * to run over every step of every routine — the overwhelming majority are
  * untouched and cost one shallow scan.
  *
  * Returns null when the row is marked but `value` is undefined: the caller must
- * skip the action rather than send a literal "?" to a device.
+ * skip the step rather than send a literal "?" to a device.
  *
- * @param {string|object} params - routine_action.params
- * @param {*}             value  - the caller's value
- * @returns {object|null} params to execute, or null when unbound
+ * @param {object} args  - a loaded step's `args`
+ * @param {*}      value - the caller's value
+ * @returns {object|null} args to execute, or null when unbound
  */
-export function bindParams(params, value) {
-    const parsed = _parse(params);
+export function bindArgs(args, value) {
+    const parsed = _parse(args);
     const keys   = _marksIn(parsed);
     if (keys.length === 0) return parsed;
     if (value === undefined) return null;
@@ -370,9 +360,9 @@ export function bindMark(action, value) {
     const marked = markedSlot(action);
     if (!marked) return null;
 
-    if (marked.slot === 'params') {
-        const bound = bindParams(action.params, value);
-        return bound === null ? { unbound: true } : { patch: { params: JSON.stringify(bound) } };
+    if (marked.slot === 'args') {
+        const bound = bindArgs(action.args, value);
+        return bound === null ? { unbound: true } : { patch: { args: bound } };
     }
     if (marked.slot === 'answer') {
         return value === undefined ? { unbound: true } : { patch: answerColumns(value) };
@@ -439,12 +429,12 @@ export function runKey(routine_cid, value) {
 
 // ── internals ───────────────────────────────────────────────────────────────
 
-/** params as an object, whether it arrives as JSON text, an object, or null. */
-function _parse(params) {
-    if (params == null) return {};
-    if (typeof params === 'object') return params;
+/** A step's args as an object — null and anything not an object read as {}. */
+function _parse(args) {
+    if (args == null) return {};
+    if (typeof args === 'object') return args;
     try {
-        const parsed = JSON.parse(params);
+        const parsed = JSON.parse(args);
         return (parsed && typeof parsed === 'object') ? parsed : {};
     } catch {
         return {};
@@ -452,7 +442,7 @@ function _parse(params) {
 }
 
 /**
- * Marked keys of an already-parsed params object.
+ * Marked keys of a step's args.
  *
  * Deliberately shallow. Every argument the editors can write is a leaf of this
  * object, and a shallow scan cannot mistake a nested structure — a curve's rows,

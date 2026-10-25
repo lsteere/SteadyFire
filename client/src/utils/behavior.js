@@ -323,7 +323,7 @@ export function routineChecksSubject(routine, subject_cid) {
 // Returns the matching routine (with its .actions) or null.
 //   routines — the full routine list, each carrying its .actions
 export function findAtomicCommandRoutine(routines, cluster_cid, command) {
-    const noParams = (p) => p == null || p === '' || p === '{}';
+    const noArgs = (args) => !args || Object.keys(args).length === 0;
     return (routines || []).find(r => {
         const acts = r.actions || [];
         if (acts.length !== 1) return false;
@@ -331,7 +331,7 @@ export function findAtomicCommandRoutine(routines, cluster_cid, command) {
         return a.action_type === 'command'
             && a.target_cid === cluster_cid
             && a.command === command
-            && noParams(a.params);
+            && noArgs(a.args);
     }) ?? null;
 }
 

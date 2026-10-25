@@ -188,7 +188,7 @@ export function argLabel(arg, t, settings, override, value = undefined) {
  * and on YoLink alike, and a word given to one of them only would leave two
  * lamps labelled differently on the same page.
  *
- * Exported because the routine LIST names the same arguments from stored params,
+ * Exported because the routine LIST names the same arguments from stored ones,
  * with no descriptor to hand — and the row and the field it opens must not use
  * two different words for one value.
  */

@@ -274,12 +274,13 @@ async function _broken(App) {
     // One query for every action row the rule needs to see, grouped in JS. The
     // rule reads `actions[].is_dangling` for deleted targets and needs the
     // target cids to decide which are merely offline.
+    // repeat_times / repeat_seconds are for repeatsOverLimit below.
     // `action_type`, `annunciator_cid` and the channels ride along for notifyGap — a Tell Someone
     // step has to be read to know which channels it uses, and reading them in
     // the same sweep keeps this at one query per table rather than one per routine.
     const actionRows = await App.Database.all(
         `SELECT routine_cid, execution_order, enabled, is_dangling, dangling_cid, target_cid,
-                action_type, annunciator_cid
+                action_type, annunciator_cid, repeat_times, repeat_seconds
            FROM routine_action`
     );
     await attachNotifyRows(App.Database, actionRows);

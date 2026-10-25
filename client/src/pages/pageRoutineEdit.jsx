@@ -217,7 +217,12 @@ function stepFields(a) {
         action_type:          a.action_type,
         target_cid:           a.target_cid           ?? null,
         command:              a.command              ?? null,
-        params:               a.params               ?? null,
+        // Every argument as one plain object (3074): a command's, a Tell
+        // Someone step's Play arguments, a write's `value`.
+        args:                 a.args                 ?? {},
+        attribute_id:         a.attribute_id         ?? null,
+        repeat_times:         a.repeat_times         ?? null,
+        repeat_seconds:       a.repeat_seconds       ?? null,
         delay_ms:             a.delay_ms             ?? null,
         target_routine_cid:   a.target_routine_cid   ?? null,
         annunciator_cid:      a.annunciator_cid      ?? null,
@@ -226,9 +231,10 @@ function stepFields(a) {
         // A Tell Someone step's settings (3073); absent on every other step.
         ...(a.action_type === 'notify' ? {
             channels:        a.channels ?? [],
-            message:         a.message  ?? null,
             audience:        a.audience ?? [],
         } : {}),
+        // The sentence a Tell Someone step says or a Stop with error stops with.
+        message:              a.message              ?? null,
         on_error:             a.on_error             ?? 'continue',
         enabled:              enabledFlag(a.enabled),
         is_parallel:          a.is_parallel ? 1 : 0,
@@ -239,9 +245,12 @@ function stepFields(a) {
     };
 }
 
-function tryParse(json) {
-    if (!json) return {};
-    try { return JSON.parse(json); } catch { return {}; }
+// What a stored command or write step was set to, in the shape the restore
+// paths match against: a write's attribute and value, a command's arguments.
+function storedSettings(a) {
+    return a.action_type === 'write_attribute'
+        ? { attribute_id: a.attribute_id ?? undefined, value: a.args?.value }
+        : (a.args ?? {});
 }
 
 // askableCommandsOn / askableClusters — WHICH COMMANDS A CALLER MAY BE ASKED TO
@@ -289,11 +298,11 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             // `attr_type` rides on the action for exactly this (the server has
             // the dictionary; the user's unit is only known here).
             const attrName = toWords(action.command || 'Attribute');
-            const p        = tryParse(action.params);
-            const dispVal  = p.value === undefined ? '?'
-                           : action.attr_type === 'temperature' && typeof p.value === 'number'
-                               ? `${Math.round(toDisplayTemp(p.value, settings))}${tempUnitLabel(settings)}`
-                               : String(p.value);
+            const value    = action.args?.value;
+            const dispVal  = value === undefined ? '?'
+                           : action.attr_type === 'temperature' && typeof value === 'number'
+                               ? `${Math.round(toDisplayTemp(value, settings))}${tempUnitLabel(settings)}`
+                               : String(value);
             return compose(t('routineedit.summary_set', { attr: attrName }), dispVal);
         }
         case 'command': {
@@ -301,13 +310,12 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             // the caller's choice fills it in wherever the routine is named.
             const cmd     = marksCommand(action) ? PARAM_MARK
                           : commandLabel(action.command || PARAM_MARK, t);
-            const p       = tryParse(action.params);
             // ⚠ THE ROW MUST NOT SAY WHAT THE FIELD DOES NOT. A transition of 0
             // is the absence of one — it is what the save path stores for a fade
             // nobody asked for — so a row that printed "Transition: 0s" would
             // report a decision on every color and brightness step in the
             // house. A fade the user actually typed is worth the words.
-            const entries = Object.entries(p)
+            const entries = Object.entries(action.args ?? {})
                 .filter(([k, v]) => !(k === 'transition_ms' && !v));
             const paramStr = entries.map(([k, v]) => {
                 // ⚠ THE STORED NUMBER IS NOT THE ONE TO PRINT — the same rule
@@ -908,7 +916,6 @@ export default function RoutineEditPage({
             attr_value:            '',    // value to write, attribute kind only
             attr_value_category:   '',    // 'discrete' | 'numeric', attribute kind only
             attr_value_options:    [],    // value_options from selected attribute entry
-            params:                '',
             delay_secs:            '0',
             target_routine_cid:   '',
             run_answer:           undefined, // answer to a called routine's "?"
@@ -958,7 +965,6 @@ export default function RoutineEditPage({
             target_cid:            a.target_cid || '',
             command:               a.command || '',
             command_id:            '',
-            params:                a.params || '',
             delay_secs:            String((a.delay_ms ?? 0) / 1000),
             target_routine_cid:    a.target_routine_cid || '',
             // A run_routine row's answer to the routine it calls (its own column
@@ -967,7 +973,6 @@ export default function RoutineEditPage({
             on_error:              a.on_error || 'continue',
             is_parallel:           a.is_parallel ? 1 : 0,
         };
-        const p = tryParse(a.params);
 
         if (a.action_type === STOP_WITH_ERROR) draft.message = stopMessage(a);
         if (a.action_type === BLOCK.REPEAT) {
@@ -985,9 +990,9 @@ export default function RoutineEditPage({
         setActionsList([]); setArgSchema(null); setArgValues({});
 
         if (a.action_type === 'notify') {
-            // params holds the Play arguments alone; the channels, sentence and
-            // audience are the step's own columns and rows since 3073.
-            const p = tryParse(a.params);
+            // A Tell Someone step's arguments are its Play's; the channels,
+            // sentence and audience are the step's own columns and rows.
+            const p = a.args ?? {};
             draft.channels        = a.channels ?? [];
             draft.message         = a.message ?? '';
             draft.annunciator_cid = a.annunciator_cid ?? '';
@@ -1021,7 +1026,7 @@ export default function RoutineEditPage({
                 // Group target — server returns the intersected action list
                 setPickerGroupCid(a.target_cid);
                 setPickerNodeCid(''); setPickerEpCid('');
-                restoreGroupActionSelection(a.target_cid, null, null, a.command || '', a.params || '');
+                restoreGroupActionSelection(a.target_cid, null, null, a.command || '', storedSettings(a));
 
             } else {
                 // Individual cluster target — a kit member's reopens on its kit.
@@ -1029,7 +1034,7 @@ export default function RoutineEditPage({
                 const ep_cid = pickedThrough(a.target_cid);
                 setPickerNodeCid(parseId(ep_cid).node_cid ?? '');
                 setPickerEpCid(ep_cid);
-                restoreActionSelection(a.target_cid, a.command || '', a.params || '');
+                restoreActionSelection(a.target_cid, a.command || '', storedSettings(a));
             }
         } else {
             setPickerNodeCid(''); setPickerEpCid(''); setPickerGroupCid('');
@@ -1166,9 +1171,9 @@ export default function RoutineEditPage({
         return kitOfMember(devices, endpoint_cid)?.device_cid ?? endpoint_cid;
     }
 
-    async function restoreActionSelection(cluster_cid, command_name_or_attr_name, existing_params_json) {
+    async function restoreActionSelection(cluster_cid, command_name_or_attr_name, stored) {
         const ep_cid  = pickedThrough(cluster_cid);
-        const p       = tryParse(existing_params_json);
+        const p       = stored;
         // What this row ALREADY points at, handed to the server so it is not
         // filtered out of the list this restore has to match against. A "?"
         // names no one command, so it keeps nothing — the stand-in below is
@@ -1220,8 +1225,7 @@ export default function RoutineEditPage({
         }} : prev);
 
         if (match.kind === 'command') {
-            const initial = tryParse(existing_params_json);
-            await loadArgSchema(match.cluster_cid, match.command_id, Object.keys(initial).length > 0 ? initial : null);
+            await loadArgSchema(match.cluster_cid, match.command_id, Object.keys(p).length > 0 ? p : null);
         }
     }
 
@@ -1232,8 +1236,8 @@ export default function RoutineEditPage({
      * command or attribute and updates the draft — keeping target_cid as the
      * group cid, not the individual cluster cid.
      */
-    async function restoreGroupActionSelection(group_cid, _firstClusterCid, _ep_cid, command_name, existing_params_json) {
-        const p       = tryParse(existing_params_json);
+    async function restoreGroupActionSelection(group_cid, _firstClusterCid, _ep_cid, command_name, stored) {
+        const p       = stored;
         // What this row ALREADY points at, handed to the server so it is not
         // filtered out of the list this restore has to match against. A "?"
         // names no one command, so it keeps nothing — the stand-in below is
@@ -1271,8 +1275,7 @@ export default function RoutineEditPage({
         }} : prev);
 
         if (match.kind === 'command') {
-            const initial = tryParse(existing_params_json);
-            await loadArgSchema(match.cluster_cid, match.command_id, Object.keys(initial).length > 0 ? initial : null);
+            await loadArgSchema(match.cluster_cid, match.command_id, Object.keys(p).length > 0 ? p : null);
         }
     }
 
@@ -1504,11 +1507,11 @@ export default function RoutineEditPage({
             is_parallel:           draft.is_parallel && canRunInParallel(draft, devices) ? 1 : 0,
             target_cid:            null,
             command:               null,
-            params:                null,
+            args:                  {},
             delay_ms:              null,
             target_routine_cid:    null,
             // A Tell Someone step's speaker: its own column, never target_cid
-            // (an offline target would skip the whole step) and never params.
+            // (an offline target would skip the whole step) and never an argument.
             annunciator_cid:       null,
             is_dangling:           0,
         };
@@ -1533,7 +1536,8 @@ export default function RoutineEditPage({
                             : draft.attr_value_category === 'numeric'
                                 ? Number(draft.attr_value)
                                 : draft.attr_value;
-                        action.params = JSON.stringify({ attribute_id: Number(draft.attribute_id), value: rawVal });
+                        action.attribute_id = Number(draft.attribute_id);
+                        action.args         = { value: rawVal };
                     }
                 } else {
                     action.target_cid  = draft.target_cid || null;
@@ -1559,7 +1563,7 @@ export default function RoutineEditPage({
                         // stays what it sends until somebody types a fade.
                         const Ramp = argSchema.args.find(a => a.name === 'transition_ms');
                         if (Ramp) paramsObj.transition_ms = argValues.transition_ms ?? 0;
-                        if (Object.keys(paramsObj).length > 0) action.params = JSON.stringify(paramsObj);
+                        action.args = paramsObj;
                     }
                 }
                 break;
@@ -1581,7 +1585,7 @@ export default function RoutineEditPage({
                 action.channels = channels;
                 action.message  = needsMessage(channels)  ? (draft.message || '') : null;
                 action.audience = needsAudience(channels) ? normalizeAudience(draft.audience) : [];
-                // params holds the Play arguments alone — PascalCase leaves.
+                // The step's args are its Play arguments alone — PascalCase leaves.
                 const p = {};
                 if (usesSpeaker(channels)) {
                     action.annunciator_cid = draft.annunciator_cid || null;
@@ -1596,7 +1600,7 @@ export default function RoutineEditPage({
                                             && argApplies(playArgSchema?.args?.find(x => x.name === name),
                                                           draft))));
                 }
-                action.params = Object.keys(p).length > 0 ? JSON.stringify(p) : null;
+                action.args = p;
                 break;
             }
             case BLOCK.IF:
@@ -1605,14 +1609,14 @@ export default function RoutineEditPage({
                 action.is_parallel     = 0;
                 break;
             case BLOCK.REPEAT:
-                action.params      = repeatParams(draft);
+                Object.assign(action, repeatFields(draft));
                 // Nothing in a Repeat itself can fail.
                 action.on_error    = 'continue';
                 action.is_parallel = 0;
                 break;
             case STOP_WITH_ERROR:
                 // Stopping IS what it does, so it keeps no "if this fails".
-                action.params      = JSON.stringify({ message: draft.message || '' });
+                action.message     = draft.message || '';
                 action.on_error    = 'continue';
                 action.is_parallel = 0;
                 break;
@@ -1657,10 +1661,12 @@ export default function RoutineEditPage({
         return newActions;
     }
 
-    // A Repeat row's params from the form — the shape repeatSpec reads.
-    function repeatParams(draft) {
+    // A Repeat row's count from the form — the columns repeatSpec reads.
+    function repeatFields(draft) {
         const n = Number(draft.repeat_count);
-        return JSON.stringify(draft.repeat_by === 'seconds' ? { seconds: n } : { times: n });
+        return draft.repeat_by === 'seconds'
+            ? { repeat_times: null, repeat_seconds: n }
+            : { repeat_times: n,    repeat_seconds: null };
     }
 
     // An If never stands alone. Added, it arrives with its End (and an Else
@@ -2469,7 +2475,7 @@ export default function RoutineEditPage({
     const repeatLimitsNow = settings?.repeat_limits ?? repeatLimits(null);
     const blocksProblem = invalidBlocksReason(editActions, repeatLimitsNow);
     const repeatProblem = actionForm?.draft?.action_type === BLOCK.REPEAT
-        ? invalidRepeatReason({ params: repeatParams(actionForm.draft) }, repeatLimitsNow)
+        ? invalidRepeatReason(repeatFields(actionForm.draft), repeatLimitsNow)
         : null;
 
     // ── Dirty tracking + unsaved-changes guard ────────────────────────────────

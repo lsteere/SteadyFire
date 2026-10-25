@@ -16,7 +16,7 @@ import { ERRORS, CAP, LOG_EVENT, formatPascalCase, formatDurationWords } from '.
 import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse, comparisonText } from '../../../../shared/Severity.js';
 import { markedAction, answerColumns } from '../../../../shared/RoutineParam.js';
-import { parseJsonObject, enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
+import { enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
 import { SLUG } from '../../../../shared/Brand.js';
 import { CID_REFERENCES } from '../../storage/CidReferences.js';
 import { loadSteps } from '../../routine/Steps.js';
@@ -1421,7 +1421,7 @@ async function _describeModeChoice(app) {
 /** The "?" in a write_attribute action — a picklist or a bounded number. */
 async function _describeAttrParam(app, action) {
     const { protocol, cluster_id, endpoint_cid } = parseId(action.target_cid ?? '');
-    const attribute_id = parseJsonObject(action.params).attribute_id;
+    const attribute_id = action.attribute_id;
     if (attribute_id == null) return null;
 
     const ad = app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];
@@ -1440,7 +1440,7 @@ async function _describeAttrParam(app, action) {
     // service page offers. The value this action ALREADY holds is exempt — see
     // _gateValueOptions.
     const options = _gateValueOptions(app, action.target_cid, attribute_id,
-        entry?.value_options ?? [], parseJsonObject(action.params).value ?? null);
+        entry?.value_options ?? [], action.args?.value ?? null);
 
     if (options.length > 0) {
         return {

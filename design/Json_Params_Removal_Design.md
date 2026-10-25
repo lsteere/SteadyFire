@@ -134,6 +134,28 @@ step's Play arguments, and a `write_attribute`'s value (name `value`).
   scalar argument has `part` NULL. Every stored value keeps a real type, and
   there is no JSON left for a check to scan.
 
+**As built (3074):**
+
+- `routine_action_arg` (routine_cid, execution_order, seq, name, part, value,
+  value_type); `routine_action.attribute_id`, `repeat_times`, `repeat_seconds`;
+  a Stop with error's sentence in `message`. A loaded step carries `args` (one
+  plain object, `{}` when it has none); `attachArgs` / `insertArgRows` in
+  `routine/Steps.js`. A list, or an object inside an object, is refused at save
+  ("a step cannot store") rather than kept as text.
+- **`params` is empty for every step** and off the wire. Any step still sending
+  it is a client from before 3074 and is refused with the reload message. The
+  migration left a row in params only for JSON it could not move (an array or
+  deeper nesting — none measured, here or on the remote).
+- **The `?` reads `args`** (`markedSlot` slot `args`, `bindArgs` patches
+  `{ args }`). `_askingRows` is gone: the question is read from `loadSteps`, so
+  no hand-picked column list can miss a slot again.
+- **The no-cid rule covers argument values** (`routine_action_arg.value`,
+  checked as plain strings by the same boot audit).
+- Verified: 45 steps and the 3 asking routines match the pre-migration backup
+  (the question found in the same slot, key and step), and all 41 routines
+  duplicate through `routine.duplicate` (GET → CREATE → `_insertAction`)
+  unchanged.
+
 ### 3.4 The answer becomes one column
 
 `action.answer` and `routine_action.answer` (text) plus `answer_type`, in the

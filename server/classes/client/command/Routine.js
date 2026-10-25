@@ -5,12 +5,12 @@ import { CommandError, OUT_OF_DATE, requireParams, answerFields, _resolveEndpoin
 import { hasParam, markedAction, answerOf } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY, isGroupCid as isGroupCidOf, baseCid, splitAttrSuffix } from '../../../../shared/cid.js';
-import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled, parseJsonObject } from '../../../../shared/Utils.js';
+import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
 import { normalizeAudience } from '../../../../shared/Notify.js';
 import { cidExists } from '../../storage/CidReferences.js';
-import { loadSteps, deleteSteps, insertNotifyRows } from '../../routine/Steps.js';
+import { loadSteps, deleteSteps, insertNotifyRows, insertArgRows } from '../../routine/Steps.js';
 import { newRunReport, replyLost } from '../../routine/RunReport.js';
-import { BLOCK, isBlockMarker, opensBlock, steersFlow, invalidBlocksReason, repeatLimits, repeatsOverLimit } from '../../../../shared/RoutineBlocks.js';
+import { BLOCK, STOP_WITH_ERROR, isBlockMarker, opensBlock, steersFlow, invalidBlocksReason, repeatLimits, repeatsOverLimit } from '../../../../shared/RoutineBlocks.js';
 import { AutoName } from '../../managers/AutoName.js';
 import path from 'path';
 
@@ -223,53 +223,53 @@ async function _danglingFields(app, action) {
  * @param {object} dangling     - from _danglingFields
  */
 async function _insertAction(tx, routine_cid, order, a, dangling) {
+    // ★ params HOLDS NOTHING SINCE 3074 — every setting is a column or a row.
+    // A client still sending it is from before that change, and storing the
+    // step without what it put there would save a step that does less than
+    // the one on its screen, so it is refused and a reload fixes it.
+    if (a.params != null) throw new CommandError(ERRORS.INVALID_REQUEST, OUT_OF_DATE);
     const marker = isBlockMarker(a);
-    // Only a Run Routine step answers anything; its params hold nothing since
-    // 3072, which is how a client sending the old shape is caught.
-    const runs   = a.action_type === 'run_routine';
-    const answer = runs ? answerFields(a) : { answer: null, answer_type: null };
-    const notify = a.action_type === 'notify';
-    if (notify) _refuseOldNotifyParams(a);
+    const type   = a.action_type;
+    const answer = type === 'run_routine' ? answerFields(a) : { answer: null, answer_type: null };
+    const notify = type === 'notify';
     await tx.run(
         `INSERT INTO routine_action
              (routine_cid, execution_order, action_type, target_cid,
-              command, params, delay_ms,
+              command, delay_ms,
               target_routine_cid, on_error, enabled,
               is_parallel, is_dangling, dangling_cid, condition_match,
-              annunciator_cid, answer, answer_type, message)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [routine_cid, order, a.action_type,
-         a.target_cid ?? null, a.command ?? null, runs ? null : (a.params ?? null),
+              annunciator_cid, answer, answer_type, message,
+              attribute_id, repeat_times, repeat_seconds)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [routine_cid, order, type,
+         a.target_cid ?? null, a.command ?? null,
          a.delay_ms ?? null,
          a.target_routine_cid ?? null, a.on_error ?? 'continue',
          // An If or a Repeat held holds its block; an Else held holds its
          // branch. An End on its own has nothing to hold.
-         (marker && !opensBlock(a) && a.action_type !== BLOCK.ELSE) ? 1 : enabledFlag(a.enabled),
+         (marker && !opensBlock(a) && type !== BLOCK.ELSE) ? 1 : enabledFlag(a.enabled),
          // A marker or a Stop with error cannot "not wait": it decides which
          // steps run next.
          (!steersFlow(a) && a.is_parallel) ? 1 : 0,
          dangling.is_dangling, dangling.dangling_cid,
-         a.action_type === BLOCK.IF ? (a.condition_match === 'any' ? 'any' : 'all') : null,
+         type === BLOCK.IF ? (a.condition_match === 'any' ? 'any' : 'all') : null,
          // A Tell Someone step's speaker — a column since 3071, so the
          // registry can see it.
          notify ? (a.annunciator_cid ?? null) : null,
          answer.answer, answer.answer_type,
-         // A Tell Someone step's sentence, a column since 3073.
-         notify ? (a.message ?? null) : null]
+         // The sentence a Tell Someone step says (3073) or a Stop with error
+         // stops with (3074).
+         notify || type === STOP_WITH_ERROR ? (a.message ?? null) : null,
+         type === 'write_attribute' ? (a.attribute_id ?? null) : null,
+         type === BLOCK.REPEAT ? (a.repeat_times   ?? null) : null,
+         type === BLOCK.REPEAT ? (a.repeat_seconds ?? null) : null]
     );
-    if (a.action_type === BLOCK.IF) await _insertConditions(tx, routine_cid, order, a.conditions);
+    if (type === BLOCK.IF) await _insertConditions(tx, routine_cid, order, a.conditions);
     if (notify) await insertNotifyRows(tx, routine_cid, order, a.channels, normalizeAudience(a.audience));
-}
-
-/**
- * ★ A client from before 3073 sends a Tell Someone step's channels, sentence
- * and audience inside params. Storing the step without them would save one that
- * tells nobody, so it is refused, and a reload fixes it. Since 3073 params
- * holds the Play arguments alone — PascalCase, Notify.js's own rule.
- */
-function _refuseOldNotifyParams(a) {
-    if (Object.keys(parseJsonObject(a.params)).some(key => !/^[A-Z]/.test(key))) {
-        throw new CommandError(ERRORS.INVALID_REQUEST, OUT_OF_DATE);
+    try {
+        await insertArgRows(tx, routine_cid, order, a.args);
+    } catch (error) {
+        throw new CommandError(ERRORS.INVALID_REQUEST, error.message);
     }
 }
 
@@ -324,27 +324,7 @@ function _requireValidBlocks(app, actions) {
  * value input, and starts working later for no apparent reason.
  */
 async function _storedParamFields(app, routine_cid) {
-    return await _paramFields(app, await _askingRows(app, routine_cid));
-}
-
-/**
- * The action rows a routine's QUESTION can be read from — every column a mark
- * can occupy, and nothing else.
- *
- * ⚠ THIS EXISTS SO THE COLUMN LIST CANNOT BE GOT WRONG. The mark has five
- * homes, and a query that omits one answers "no question here" for every
- * routine asking through it — silently, because the routine then runs with
- * every marked action skipped and reports success. That is not hypothetical:
- * _requireParamValue was written with `action_type, command, params` and let an
- * unanswered mode question through until the third home was added. Both callers
- * of hasParam now select through here, so there is one list to be right.
- */
-function _askingRows(app, routine_cid) {
-    return app.Database.all(
-        `SELECT action_type, command, target_cid, target_routine_cid, answer_type, message, params
-           FROM routine_action WHERE routine_cid = ? ORDER BY execution_order`,
-        [routine_cid]
-    );
+    return await _paramFields(app, await loadSteps(app.Database, routine_cid));
 }
 
 /**
@@ -384,7 +364,7 @@ async function _paramFields(app, actions, ctx = {}, seen = new Set()) {
         const called = marked.action.target_routine_cid;
         if (seen.has(called)) return { is_parameterized: true, param_type: null, param_options: null };
         seen.add(called);
-        const inner = await _paramFields(app, await _askingRows(app, called), ctx, seen);
+        const inner = await _paramFields(app, await loadSteps(app.Database, called), ctx, seen);
         return { ...inner, is_parameterized: true };
     }
 
@@ -401,11 +381,11 @@ async function _paramFields(app, actions, ctx = {}, seen = new Set()) {
     }
 
     // A marked COMMAND has no type to declare — the client names it. A marked
-    // params leaf has one only on a write_attribute row, which _attrType itself
+    // argument has one only on a write_attribute row, which _attrType itself
     // is the judge of, so it needs no second test out here.
     return {
         is_parameterized: true,
-        param_type:       marked.slot === 'params' ? _attrType(app, marked.action) : null,
+        param_type:       marked.slot === 'args' ? _attrType(app, marked.action) : null,
         param_options:    null,
     };
 }
@@ -423,8 +403,7 @@ function _attrType(app, action) {
     if (action?.action_type !== 'write_attribute') return null;
 
     const { protocol, cluster_id } = parseId(action.target_cid ?? '');
-    let attribute_id = null;
-    try { attribute_id = JSON.parse(action.params ?? '{}')?.attribute_id ?? null; } catch { /* not JSON */ }
+    const attribute_id = action.attribute_id ?? null;
     if (attribute_id == null) return null;
 
     return app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.type ?? null;
@@ -452,19 +431,17 @@ const _SCALED_ARG_TYPES = new Set(['level', 'color_temp']);
 function _paramTypes(app, actions) {
     const Dict = app.Dictionaries;
     for (const action of actions || []) {
-        if (action?.action_type !== 'command' || !action.command || !action.params) continue;
+        if (action?.action_type !== 'command' || !action.command) continue;
         const { protocol, cluster_id } = parseId(action.target_cid ?? '');
         if (cluster_id == null) continue;
         const Cmd_ = Object.values(Dict?.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {})
             .find(c => c.name === action.command);
         if (!Cmd_) continue;
-        let Params_;
-        try { Params_ = JSON.parse(action.params); } catch { continue; }
-        if (!Params_ || typeof Params_ !== 'object') continue;
+        const Args_ = action.args ?? {};
 
         const Types_ = {};
         for (const Arg_ of Dict.commandArgs(protocol, cluster_id, Cmd_.command_id)) {
-            if (Arg_.name in Params_ && _SCALED_ARG_TYPES.has(Arg_.type)) Types_[Arg_.name] = Arg_.type;
+            if (Arg_.name in Args_ && _SCALED_ARG_TYPES.has(Arg_.type)) Types_[Arg_.name] = Arg_.type;
         }
         if (Object.keys(Types_).length > 0) action.param_types = Types_;
     }
@@ -516,7 +493,7 @@ async function _stampActionTypes(app, actions) {
 async function _requireParamValue(app, params) {
     if (params.value !== undefined) return;
 
-    if (hasParam(await _askingRows(app, params.routine_cid))) {
+    if (hasParam(await loadSteps(app.Database, params.routine_cid))) {
         throw new CommandError(ERRORS.MISSING_PARAMS,
             'This routine asks for a value — supply one to run it');
     }
@@ -571,10 +548,12 @@ export function routineHandlers(app) {
         // fetched only when one is actually picked.
         Object.assign(routine, await _paramFields(app, routine.actions, ctx?.param ?? undefined));
         // A Run Routine step's answer rides as a plain value; how it is stored
-        // is the server's business (answerFields reads it back on save).
+        // is the server's business (answerFields reads it back on save). params
+        // holds nothing since 3074 and is not part of a step on the wire.
         for (const action of routine.actions) {
             action.answer = answerOf(action);
             delete action.answer_type;
+            delete action.params;
         }
         return routine;
     }

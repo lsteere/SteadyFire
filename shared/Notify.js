@@ -131,13 +131,14 @@ export function playArgApplies(channels, arg_name) {
 }
 
 /**
- * The Play arguments carried on a Tell Someone step, read off its params.
+ * The Play arguments carried on a Tell Someone step, read off its args (a
+ * loaded step's `args`, or the editor's draft).
  *
  * ★★ THEY RIDE AT THE TOP LEVEL, AND THEY HAVE TO. They were nested under a
  * `play` object at first, which read tidily and quietly broke parameterization:
  * RoutineParam._marksIn is DELIBERATELY shallow ("every argument the editors can
  * write is a leaf of this object", so a curve's rows can never be mistaken for a
- * mark), so a "?" inside `play` was invisible to markedKeys and bindParams. The
+ * mark), so a "?" inside `play` was invisible to the binder. The
  * step could not ask for its own volume the way a Play always could. Flattening
  * restores the invariant instead of weakening the scanner. Migration 2040.
  *
