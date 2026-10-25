@@ -20,7 +20,7 @@
 //
 // ★ Parameter binding happens ONCE, here, between loading the action rows and
 // dispatching them — never inside a handler. Every handler below therefore
-// receives an action whose params are already final and none of them knows that
+// receives an action whose args are already final and none of them knows that
 // parameters exist. Binding per-handler would have spread one idea across six
 // methods permanently. See shared/RoutineParam.js for the rule itself.
 //

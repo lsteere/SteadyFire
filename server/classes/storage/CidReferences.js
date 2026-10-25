@@ -1481,11 +1481,10 @@ export async function auditCidCoverage(App, db = App.Database) {
 // record an authority vouches for. Protocol-shaped strings are NOT tested — a
 // message such as "Hi. Door. Open." splits into an endpoint-depth "cid".
 //
-// A step's argument values are rows since 3074 rather than JSON, and the same
-// rule holds for them: `json: false` reads each value as one string.
+// The step and link `params` blobs this was written for are gone (3075): a
+// step's argument values are rows since 3074, and the same rule holds for
+// them — `json: false` reads each value as one string.
 const JSON_VALUE_COLUMNS = Object.freeze([
-    { table: 'routine_action',     column: 'params',    json: true  },
-    { table: 'action',             column: 'params',    json: true  },
     { table: 'watch_source',       column: 'time_spec', json: true  },
     { table: 'routine_action_arg', column: 'value',     json: false },
 ]);

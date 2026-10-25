@@ -223,8 +223,9 @@ async function _danglingFields(app, action) {
  * @param {object} dangling     - from _danglingFields
  */
 async function _insertAction(tx, routine_cid, order, a, dangling) {
-    // ★ params HOLDS NOTHING SINCE 3074 — every setting is a column or a row.
-    // A client still sending it is from before that change, and storing the
+    // ★ A STEP HAS NO params SINCE 3074 (the column went in 3075) — every
+    // setting is a column or a row. A client still sending it is from before
+    // that change, and storing the
     // step without what it put there would save a step that does less than
     // the one on its screen, so it is refused and a reload fixes it.
     if (a.params != null) throw new CommandError(ERRORS.INVALID_REQUEST, OUT_OF_DATE);
@@ -548,12 +549,10 @@ export function routineHandlers(app) {
         // fetched only when one is actually picked.
         Object.assign(routine, await _paramFields(app, routine.actions, ctx?.param ?? undefined));
         // A Run Routine step's answer rides as a plain value; how it is stored
-        // is the server's business (answerFields reads it back on save). params
-        // holds nothing since 3074 and is not part of a step on the wire.
+        // is the server's business (answerFields reads it back on save).
         for (const action of routine.actions) {
             action.answer = answerOf(action);
             delete action.answer_type;
-            delete action.params;
         }
         return routine;
     }

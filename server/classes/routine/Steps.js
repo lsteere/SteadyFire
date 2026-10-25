@@ -26,7 +26,7 @@
 //               "?" as the bare mark and an object argument (a Color) put back
 //               together from its parts. {} when it has none.
 //
-// ★ params HOLDS NOTHING SINCE 3074 and is not on a loaded step's wire.
+// ★ A step has no params (dropped in 3075): nothing about a step is JSON.
 // ============================================================================
 
 import { BLOCK } from '../../../shared/RoutineBlocks.js';

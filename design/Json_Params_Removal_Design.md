@@ -1,8 +1,9 @@
 # Removing JSON params — Design
 
-Status: **DECIDED 2026-10-25** — D1–D7 answered (§7), all as recommended.
-Phase 1 is migration 3072. Roadmap step 11 (`design/Roadmap.md`). Follows
-migration 3071, which moved the first reference out and added the boot check.
+Status: **✅ BUILT 2026-10-25** — D1–D7 answered (§7), all as recommended;
+all four phases built (migrations 3072–3075). Roadmap step 11
+(`design/Roadmap.md`). Follows migration 3071, which moved the first reference
+out and added the boot check.
 
 > **A routine step's settings are columns and rows, never a JSON blob.** A
 > reference is a column the cid registry can see; a value keeps its type; a
@@ -190,6 +191,13 @@ As built (3072):
 
 Both `params` columns are dropped. `auditJsonCids` keeps checking
 `watch_source.time_spec` only, unless D5 brings it in.
+
+**As built (3075):** both columns dropped (one generic file; nothing in the
+schema referenced them). `auditJsonCids` checks `watch_source.time_spec` and
+`routine_action_arg.value`. The wire check stays: a client sending `params` on
+a step or a link is refused with the reload message. Before dropping, every
+remote row with params was simulated through 3071–3074 — all 52 move whole,
+so nothing is lost there either.
 
 ---
 
