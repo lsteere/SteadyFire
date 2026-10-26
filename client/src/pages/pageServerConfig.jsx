@@ -1072,45 +1072,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 </CollapseCard>
                 )}
 
-                {/* ── Developer ─────────────────────────────────────────────
-                    ★ Gated on the CAPABILITY, not on whether two particular
-                    commands happen to be runnable. The old test —
-                    canRun(AUTHZ_GET) || canRun(CATALOG_GET) — was an inference
-                    that anyone able to run either must be a developer. True
-                    today, and silently false the moment either command is
-                    retuned in the policy: the card would appear for admins with
-                    nothing in the code saying it should. Ask the question the
-                    card is actually asking. */}
-                {userCan(user, CAP.DEV_TOOLS) && (
-                    <CollapseCard title={t('serverconfig.developer')} persistKey="serverconfig.developer">
-                        <Gate run={COMMANDS.AUTHZ_GET}>
-                            <div
-                                className="drawer-item drawer-item--spread"
-                                onClick={onOpenSecurityPolicy}
-                            >
-                                <span>{t('serverconfig.security_policy')}</span>
-                                <span className="font-lg dim">›</span>
-                            </div>
-                        </Gate>
-                        <div
-                            className="drawer-item drawer-item--spread"
-                            onClick={onOpenSeverityColors}
-                        >
-                            <span>{t('serverconfig.severity_colors')}</span>
-                            <span className="font-lg dim">›</span>
-                        </div>
-                        <Gate run={COMMANDS.CATALOG_GET}>
-                            <div
-                                className="drawer-item drawer-item--spread"
-                                onClick={onOpenDeviceCatalog}
-                            >
-                                <span>{t('serverconfig.device_catalog')}</span>
-                                <span className="font-lg dim">›</span>
-                            </div>
-                        </Gate>
-                    </CollapseCard>
-                )}
-
                 {/* ── Protocol Adapters ───────────────────────────────────── */}
                 {/* These rows and the monitor's protocol icons go to the same
                     pages, so both go through onOpenSubsystem — one route table. */}
@@ -2006,6 +1967,45 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                         </div>
                     )}
                 </CollapseCard>
+                )}
+
+                {/* ── Developer ─────────────────────────────────────────────
+                    ★ Gated on the CAPABILITY, not on whether two particular
+                    commands happen to be runnable. The old test —
+                    canRun(AUTHZ_GET) || canRun(CATALOG_GET) — was an inference
+                    that anyone able to run either must be a developer. True
+                    today, and silently false the moment either command is
+                    retuned in the policy: the card would appear for admins with
+                    nothing in the code saying it should. Ask the question the
+                    card is actually asking. */}
+                {userCan(user, CAP.DEV_TOOLS) && (
+                    <CollapseCard title={t('serverconfig.developer')} persistKey="serverconfig.developer">
+                        <Gate run={COMMANDS.AUTHZ_GET}>
+                            <div
+                                className="drawer-item drawer-item--spread"
+                                onClick={onOpenSecurityPolicy}
+                            >
+                                <span>{t('serverconfig.security_policy')}</span>
+                                <span className="font-lg dim">›</span>
+                            </div>
+                        </Gate>
+                        <div
+                            className="drawer-item drawer-item--spread"
+                            onClick={onOpenSeverityColors}
+                        >
+                            <span>{t('serverconfig.severity_colors')}</span>
+                            <span className="font-lg dim">›</span>
+                        </div>
+                        <Gate run={COMMANDS.CATALOG_GET}>
+                            <div
+                                className="drawer-item drawer-item--spread"
+                                onClick={onOpenDeviceCatalog}
+                            >
+                                <span>{t('serverconfig.device_catalog')}</span>
+                                <span className="font-lg dim">›</span>
+                            </div>
+                        </Gate>
+                    </CollapseCard>
                 )}
 
                 </>

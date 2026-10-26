@@ -1075,6 +1075,51 @@ export default function ServiceDetailPage({
                 />
                 </>)}
 
+                {/* Developer — quick links to the matching Device Catalog type,
+                    plus the raw Device Properties and Control pages. Requires the
+                    dev-tools capability AND the personal Developer Mode toggle; not
+                    shown for groups (no underlying node). Above the service strip,
+                    outside the card column, so it carries the column's padding. */}
+                {!isGroup && userCan(user, CAP.DEV_TOOLS) && settings?.developer_mode === 1 && (
+                    <div className="p-md">
+                        <CollapseCard
+                            title={t('detail.developer')}
+                            titleIcon={<DeveloperIcon />}
+                            expanded={developerOpen}
+                            onToggle={() => setDeveloperOpen(o => !o)}
+                        >
+                            {/* Jump straight to this service's type in the Device
+                                Catalog. Keyed by (protocol, endpoint_type_id) — the
+                                device carries the protocol, the scoped service its type.
+                                Hidden when the active service has no resolvable type. */}
+                            {targetService?.endpoint_type_id != null && (
+                                <>
+                                    <div
+                                        className="drawer-item drawer-item--spread"
+                                        onClick={() => onOpenDeviceCatalog?.({
+                                            protocol:         device.protocol,
+                                            endpoint_type_id: targetService.endpoint_type_id,
+                                        })}
+                                    >
+                                        <span>{t('detail.developer_catalog')}</span>
+                                        <ForwardIcon />
+                                    </div>
+                                    <div className="drawer-divider" />
+                                </>
+                            )}
+                            <div className="drawer-item drawer-item--spread" onClick={onOpenDeviceProperties}>
+                                <span>{t('deviceprops.title')}</span>
+                                <ForwardIcon />
+                            </div>
+                            <div className="drawer-divider" />
+                            <div className="drawer-item drawer-item--spread" onClick={onOpenDeviceControl}>
+                                <span>{t('devicecontrol.title')}</span>
+                                <ForwardIcon />
+                            </div>
+                        </CollapseCard>
+                    </div>
+                )}
+
                 {/* Service strip — WHICH SERVICE everything below it is
                     showing, and the only place a service is named.
                     A label, a horizontal highlight-the-current tab bar that
@@ -1537,6 +1582,24 @@ export default function ServiceDetailPage({
                         </div>
                     </BottomSheet>
 
+                    {/* Sensor history — telemetry charts for numeric sensor attrs */}
+                    <TelemetrySection attrs={telemetryAttrs} send={send} />
+
+                    {/* Event Log — the page is scoped to one service (ep_filter), so
+                        the list covers that single endpoint and rows carry no
+                        service name. Hides itself entirely when there is nothing to
+                        show. */}
+                    <EventLogSection
+                        send={send}
+                        cids={[
+                            ...(scopedServices || []).map(s => s.endpoint_cid).filter(Boolean),
+                            // A calculated reading's band changes are logged against
+                            // its own cid, which no endpoint prefix reaches.
+                            ...calcReadings.map(c => c.calc_cid),
+                        ]}
+                        resetKey={activeEp ?? device_cid ?? node_cid ?? null}
+                    />
+
                     {/* Service Settings — what we verify after commanding this service,
                         what it looks like, and its readings. Verification and the
                         image are DEVICE_UPDATE's; the Readings row shows to everyone
@@ -1626,27 +1689,6 @@ export default function ServiceDetailPage({
                         );
                     })()}
 
-                    {/* Behaviors — below Service Settings, the order a group's and a
-                        kit's page use. Real devices use the per-service launcher: the
-                        device is a container, the service is the atomic subject, so
-                        each service taps through to its own two lenses (decision
-                        #10/#11). Groups keep the original single Watches section —
-                        their sources are group-shaped, not per-endpoint. A memberless
-                        group has no anchor endpoint, so skip it then. */}
-                    {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_INVOKERS) && (
-                        <BehaviorsSection
-                            device={device}
-                            send={send}
-                            active={active}
-                            watches={watches}
-                            routines={routines}
-                            groups={groups}
-                            modes={modes}
-                            ep_filter={serviceScoped ? activeEp : null}
-                            onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
-                        />
-                    )}
-
                     {/* The Readings sheet: where each reading shows, its Range,
                         and calculated readings — dew point and the like, computed
                         from the readings THIS service sends. Not for groups: a
@@ -1667,24 +1709,6 @@ export default function ServiceDetailPage({
                             }} />
                     )}
 
-                    {/* Sensor history — telemetry charts for numeric sensor attrs */}
-                    <TelemetrySection attrs={telemetryAttrs} send={send} />
-
-                    {/* Event Log — the page is scoped to one service (ep_filter), so
-                        the list covers that single endpoint and rows carry no
-                        service name. Hides itself entirely when there is nothing to
-                        show. */}
-                    <EventLogSection
-                        send={send}
-                        cids={[
-                            ...(scopedServices || []).map(s => s.endpoint_cid).filter(Boolean),
-                            // A calculated reading's band changes are logged against
-                            // its own cid, which no endpoint prefix reaches.
-                            ...calcReadings.map(c => c.calc_cid),
-                        ]}
-                        resetKey={activeEp ?? device_cid ?? node_cid ?? null}
-                    />
-
                     {/* Groups — join/leave this service to/from cluster groups. Only
                         for real-device services (groups are typed on a node's cluster);
                         needs a scoped endpoint to know which service is the subject. */}
@@ -1698,51 +1722,30 @@ export default function ServiceDetailPage({
                             onOpenGroup={onOpenGroup}
                         />
                     )}
+
+                    {/* Behaviors — the last card, the order a group's and a kit's
+                        page use. Real devices use the per-service launcher: the
+                        device is a container, the service is the atomic subject, so
+                        each service taps through to its own two lenses (decision
+                        #10/#11). Groups keep the original single Watches section —
+                        their sources are group-shaped, not per-endpoint. A memberless
+                        group has no anchor endpoint, so skip it then. */}
+                    {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_INVOKERS) && (
+                        <BehaviorsSection
+                            device={device}
+                            send={send}
+                            active={active}
+                            watches={watches}
+                            routines={routines}
+                            groups={groups}
+                            modes={modes}
+                            ep_filter={serviceScoped ? activeEp : null}
+                            onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
+                        />
+                    )}
                 </>)}
                 {/* (Sibling services now live in the horizontal tab strip under the
                     hero — an in-page scope swap, no longer a push-navigation card.) */}
-
-                {/* Developer — quick links to the matching Device Catalog type,
-                    plus the raw Device Properties and Control pages. Requires the
-                    dev-tools capability AND the personal Developer Mode toggle; not
-                    shown for groups (no underlying node). */}
-                {!isGroup && userCan(user, CAP.DEV_TOOLS) && settings?.developer_mode === 1 && (
-                    <CollapseCard
-                        title={t('detail.developer')}
-                        titleIcon={<DeveloperIcon />}
-                        expanded={developerOpen}
-                        onToggle={() => setDeveloperOpen(o => !o)}
-                    >
-                        {/* Jump straight to this service's type in the Device
-                            Catalog. Keyed by (protocol, endpoint_type_id) — the
-                            device carries the protocol, the scoped service its type.
-                            Hidden when the active service has no resolvable type. */}
-                        {targetService?.endpoint_type_id != null && (
-                            <>
-                                <div
-                                    className="drawer-item drawer-item--spread"
-                                    onClick={() => onOpenDeviceCatalog?.({
-                                        protocol:         device.protocol,
-                                        endpoint_type_id: targetService.endpoint_type_id,
-                                    })}
-                                >
-                                    <span>{t('detail.developer_catalog')}</span>
-                                    <ForwardIcon />
-                                </div>
-                                <div className="drawer-divider" />
-                            </>
-                        )}
-                        <div className="drawer-item drawer-item--spread" onClick={onOpenDeviceProperties}>
-                            <span>{t('deviceprops.title')}</span>
-                            <ForwardIcon />
-                        </div>
-                        <div className="drawer-divider" />
-                        <div className="drawer-item drawer-item--spread" onClick={onOpenDeviceControl}>
-                            <span>{t('devicecontrol.title')}</span>
-                            <ForwardIcon />
-                        </div>
-                    </CollapseCard>
-                )}
 
                 {/* Delete / Disable — the two actions that act on this DEVICE
                     rather than on anything it does, in the same footer, in the

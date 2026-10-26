@@ -322,32 +322,39 @@ export default function ContainerDetailPage({
                     );
                 })()}
 
+                {/* Developer — a kit's type is a type like any device's, so it
+                    has the same jump to it in the Device Catalog (the Kit
+                    tab). Same gate as a device page's: the dev-tools
+                    capability AND the personal Developer Mode toggle. A kit
+                    has no node, so there is no Properties or Control page. Where a
+                    device page has it: above the service, outside the card grid. */}
+                {isKit && kitSvc?.endpoint_type_id != null
+                    && userCan(user, CAP.DEV_TOOLS) && settings?.developer_mode === 1 && (
+                    <div className="p-md">
+                        <CollapseCard title={t('detail.developer')} titleIcon={<DeveloperIcon />}
+                                      defaultExpanded={false} persistKey="kit-developer">
+                            <div className="drawer-item drawer-item--spread pointer"
+                                 onClick={() => onOpenDeviceCatalog?.({
+                                     protocol:         KIT_PROTOCOL,
+                                     endpoint_type_id: kitSvc.endpoint_type_id,
+                                 })}>
+                                <span>{t('detail.developer_catalog')}</span>
+                                <ForwardIcon />
+                            </div>
+                        </CollapseCard>
+                    </div>
+                )}
+
                 {/* The kit as one service — its picture and its chips, as a
                     one-service device page's hero (above the cards, on none). */}
                 {isKit && <KitSummary kit={device} devices={devices} send={send} />}
 
                 <main className="card-grid">
 
-                    {/* A kit's own settings — its type first, above the members
-                        it decides — and its calculated readings. */}
-                    {isKit && (
-                        <KitSettingsCard
-                            kit={device}
-                            devices={devices}
-                            types={kitTypes}
-                            locations={locations}
-                            onAddMember={role => setKitPick({ role })}
-                            onRemoveMember={removeKitMember}
-                            onOpenMember={onOpenService ? svc => onOpenService(svc) : undefined}
-                            onOpenReadings={() => setReadingsOpen(true)}
-                            send={send} showToast={showToast}
-                        />
-                    )}
-
                     {/* Member list — add/remove/reorder. Collapsible, open by
                         default; the count rides beside the title while closed.
                         A GROUP's only: a kit's members are its roles, edited on
-                        Kit Settings above (2026-10-20). */}
+                        Kit Settings (2026-10-20). */}
                     {isGroup && <CollapseCard
                         title={t('detail.members')}
                         summary={<span className="count-badge">{groupRows.length}</span>}
@@ -417,6 +424,32 @@ export default function ContainerDetailPage({
                         })}
                     </CollapseCard>}
 
+                    {/* Read-only observability — sensor history + event log. Both
+                        self-gate (TelemetrySection hides when there are no telemetry
+                        members). A kit's events are its members' and its
+                        calculated readings' — it logs nothing of its own. */}
+                    <TelemetrySection attrs={telemetryAttrs} send={send} />
+                    <EventLogSection send={send} resetKey={device_cid ?? null}
+                        cids={isKit
+                            ? [...(device.members || []).map(m => m.endpoint_cid), ...kitReadings.map(c => c.calc_cid)]
+                            : (device.services || []).map(s => s.endpoint_cid).filter(Boolean)} />
+
+                    {/* A kit's own settings — its type first, above the members
+                        it decides — and its calculated readings. */}
+                    {isKit && (
+                        <KitSettingsCard
+                            kit={device}
+                            devices={devices}
+                            types={kitTypes}
+                            locations={locations}
+                            onAddMember={role => setKitPick({ role })}
+                            onRemoveMember={removeKitMember}
+                            onOpenMember={onOpenService ? svc => onOpenService(svc) : undefined}
+                            onOpenReadings={() => setReadingsOpen(true)}
+                            send={send} showToast={showToast}
+                        />
+                    )}
+
                     {/* A group's settings: the Ranges it wears for its members,
                         on the card itself (readingsSheet.jsx GroupRanges). */}
                     {isGroup && device.group_reading && (
@@ -436,7 +469,8 @@ export default function ContainerDetailPage({
                     {isKit && <KitMemberGroups kit={device} devices={devices} groups={groups} onOpenGroup={onOpenGroup} />}
 
                     {/* A group's behaviors live here — it has no per-service page
-                        to delegate to. A kit is a service everywhere a service is
+                        to delegate to — the last card, as on a device page. A
+                        kit is a service everywhere a service is
                         (design/Ranges_Design.md §5.5), so it has its own: watches
                         on its members and on its calculated attributes, which no
                         member's page can list. */}
@@ -450,36 +484,6 @@ export default function ContainerDetailPage({
                         onOpenGroupBehaviors={onOpenGroupBehaviors}
                         onOpenServiceBehaviors={onOpenServiceBehaviors}
                     />
-
-                    {/* Read-only observability — sensor history + event log. Both
-                        self-gate (TelemetrySection hides when there are no telemetry
-                        members). A kit's events are its members' and its
-                        calculated readings' — it logs nothing of its own. */}
-                    <TelemetrySection attrs={telemetryAttrs} send={send} />
-                    <EventLogSection send={send} resetKey={device_cid ?? null}
-                        cids={isKit
-                            ? [...(device.members || []).map(m => m.endpoint_cid), ...kitReadings.map(c => c.calc_cid)]
-                            : (device.services || []).map(s => s.endpoint_cid).filter(Boolean)} />
-
-                    {/* Developer — a kit's type is a type like any device's, so it
-                        has the same jump to it in the Device Catalog (the Kit
-                        tab). Same gate as a device page's: the dev-tools
-                        capability AND the personal Developer Mode toggle. A kit
-                        has no node, so there is no Properties or Control page. */}
-                    {isKit && kitSvc?.endpoint_type_id != null
-                        && userCan(user, CAP.DEV_TOOLS) && settings?.developer_mode === 1 && (
-                        <CollapseCard title={t('detail.developer')} titleIcon={<DeveloperIcon />}
-                                      defaultExpanded={false} persistKey="kit-developer">
-                            <div className="drawer-item drawer-item--spread pointer"
-                                 onClick={() => onOpenDeviceCatalog?.({
-                                     protocol:         KIT_PROTOCOL,
-                                     endpoint_type_id: kitSvc.endpoint_type_id,
-                                 })}>
-                                <span>{t('detail.developer_catalog')}</span>
-                                <ForwardIcon />
-                            </div>
-                        </CollapseCard>
-                    )}
 
                     {/* Delete — the same footer, probe and confirm as a device
                         page's. No Disable: neither a group nor a kit has an
