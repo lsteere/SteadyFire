@@ -37,7 +37,7 @@
 // config.location.timezone beside the coordinates — the same clock answers
 // "when is sunset" and "when is 8:00 PM". time_format and date_format stay
 // here because 12h-vs-24h really is a reading preference. The zone reaches a
-// client alongside the user row, the way ai_agent does (see USER_AUTH).
+// client alongside the user row, as `site` (see USER_AUTH).
 // ============================================================================
 
 import { log, buildCid, parseJsonObject } from '../../../shared/Utils.js';
@@ -218,35 +218,6 @@ export class UserService {
             `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
         );
         return row ? this.parse(row) : null;
-    }
-
-    /**
-     * Is an AI agent actually wired up to this box?
-     *
-     * ★ THE ANSWER IS ALREADY IN THE DATA — no setting, no config flag. An agent
-     * reaches us through mcp-bridge, which authenticates as an 'ai'-role account
-     * using a session token (AUTO_MCP_TOKEN). A live token IS the configuration;
-     * anything else would be a second place for the same truth to be wrong.
-     *
-     * ⚠ The ACCOUNT existing is not enough, which is the whole reason this asks
-     * about tokens: 2002_seed shipped one on every install (see migration 2006).
-     * Presence of the row proved only that a seed ran.
-     *
-     * Used to decide whether the AI surface — the notes chat window, the per-note
-     * AI flags — is shown at all. A chat window wired to nothing is furniture.
-     *
-     * @returns {Promise<boolean>}
-     */
-    async hasActiveAiAgent() {
-        const row = await this.app.Database.get(
-            `SELECT 1 AS present
-               FROM user_account u
-               JOIN session_token t ON t.user_id = u.user_id
-              WHERE u.role = 'ai' AND t.expires_at > ?
-              LIMIT 1`,
-            [new Date().toISOString()]
-        );
-        return !!row;
     }
 
     /**

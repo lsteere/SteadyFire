@@ -175,8 +175,6 @@ const _FILE_MAP = {
     Timer:               'timer',
     Braces:              'braces',
     NotebookPen:         'notebook-pen',
-    Reply:               'reply',
-    Bot:                 'bot',
     Archive:             'archive',
     ArchiveRestore:      'archive-restore',
     Funnel:              'filter',               // Lucide renamed filter -> funnel; same glyph
@@ -206,7 +204,6 @@ const _FILE_MAP = {
     // Toggle / state pairs
     Heart:               'heart',
     Star:                'star',
-    Flag:                'flag',
     Circle:              'circle',
     CircleCheck:         'circle-check-big',     // variant: only the "big" file present
     Square:              'square',
@@ -401,14 +398,10 @@ export const CheckIcon            = (props) => <Glyph d={_d('Check')} {...props}
 export const SyncedIcon           = (props) => <Glyph d={_d('Cloud')} {...props} />;
 export const UnsyncedIcon         = (props) => <Glyph d={_d('CloudOff')} {...props} />;
 export const TodoListIcon         = (props) => <Glyph d={_d('ListTodo')} {...props} />;
-export const FlagIcon             = (props) => <Glyph d={_d('Flag')} fill="none" {...props} />;
-export const FlagFilledIcon       = (props) => <Glyph d={_d('Flag')} fill="currentColor" {...props} />;
 export const StarIcon             = (props) => <Glyph d={_d('Star')} fill="none" {...props} />;
 export const StarFilledIcon       = (props) => <Glyph d={_d('Star')} fill="currentColor" {...props} />;
 export const FilterIcon           = (props) => <Glyph d={_d('Funnel')} {...props} />;
 export const SortIcon             = (props) => <Glyph d={_d('ArrowDownNarrowWide')} {...props} />;
-export const ReplyIcon            = (props) => <Glyph d={_d('Reply')} {...props} />;
-export const AiStatusIcon         = (props) => <Glyph d={_d('Bot')} {...props} />;
 export const ArchiveIcon          = (props) => <Glyph d={_d('Archive')} {...props} />;
 export const UnarchiveIcon        = (props) => <Glyph d={_d('ArchiveRestore')} {...props} />;
 export const HomeIcon             = (props) => <Glyph d={_d('Home')} {...props} />;

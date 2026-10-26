@@ -79,19 +79,16 @@ export function userHandlers(app) {
         },
 
         [COMMANDS.USER_AUTH]: async (params, user) => {
-            // ai_agent rides alongside the user rather than inside it: it is a
+            // `site` rides alongside the user rather than inside it: it is a
             // fact about the BOX, not about this person, and burying a system
-            // fact in a user record is how two things start disagreeing.
-            //
-            // ★ `site` rides here for exactly that reason. Its timezone USED to
-            // be a settings key (migration 2087), and the two things duly
-            // disagreed: the scheduler kept the box's clock while the event log
-            // rendered the reader's, so one firing printed two times. Reading
-            // these is not an admin act, so they cannot come from
-            // SYSTEM_CONFIG_GET — see siteSettings(). Changing them still is.
+            // fact in a user record is how two things start disagreeing. Its
+            // timezone USED to be a settings key (migration 2087), and the two
+            // things duly disagreed: the scheduler kept the box's clock while
+            // the event log rendered the reader's, so one firing printed two
+            // times. Reading it is not an admin act, so it cannot come from
+            // SYSTEM_CONFIG_GET — see siteSettings(). Changing it still is.
             return {
                 user:     app.User.parse(user),
-                ai_agent: await app.User.hasActiveAiAgent(),
                 site:     siteSettings(app.config),
             };
         },
@@ -356,7 +353,6 @@ export function userHandlers(app) {
             return {
                 user:     app.User.parse(user),
                 token,
-                ai_agent: await app.User.hasActiveAiAgent(),   // see USER_AUTH
                 site:     siteSettings(app.config),            // see USER_AUTH
             };
         },

@@ -1143,7 +1143,7 @@ export class DeviceService {
         const err = new Error(`Node is offline: ${node_cid}`);
         err.code         = 'NODE_OFFLINE';
         err.importance = importance;
-        // Named the device and the operation above — ClientConnector re-throws
+        // Named the device and the operation above — SocketHub re-throws
         // this to the client without logging a vaguer copy of it.
         throw markReported(err);
     }
@@ -2905,7 +2905,7 @@ export class DeviceService {
             if (undeclared) this.app.Event.clearCommandMark(cluster_cid);
             if (verify) this.app.Event.clearVerifyWaiter(cluster_cid, expected.attribute_id);
             // This is the layer that knows WHICH DEVICE and WHICH COMMAND, so
-            // this is the line worth keeping. Mark it so ClientConnector
+            // this is the line worth keeping. Mark it so SocketHub
             // re-throws to the client without logging the same failure again.
             log(this.app, 'ERROR', 'DeviceService.processClusterCommand',
                 `Command "${command_name}" failed on ${cluster_cid}: ${error.message}`);

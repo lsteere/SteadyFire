@@ -459,7 +459,6 @@ export const NAMELESS_ENTITIES = Object.freeze({
     [ENTITY.INTERLOCK]: 'a rule on a service, named by what it guards and what it reads',
     [ENTITY.INVITE]:    'a single-use token, deliberately opaque',
     [ENTITY.ITEM]:      'a line inside a note — the item IS its own text',
-    [ENTITY.MESSAGE]:   'a chat message — the message IS its own text',
     [ENTITY.NOTE]:      'reached through its own UI, which already has the title',
     [ENTITY.NOTIF_LOG]: 'a delivery record — a correlation handle, never prose',
     [ENTITY.SEGMENT]:   'a span inside an Allow schedule, named by that schedule',

@@ -7,12 +7,13 @@
 // Edit this file to configure the UI without touching application code.
 //
 // wsPort is used ONLY in Vite dev (npm run dev), where the app is served from
-// a different origin than the server. In a production build the client connects
-// to the same origin it was served from, so the server's pwaPort is the single
-// source of truth and changing it needs no rebuild.
+// a different origin than the server: it must match the server's pwaPort, the
+// one socket there is. In a production build the client connects to the same
+// origin it was served from, so pwaPort is the single source of truth and
+// changing it needs no rebuild.
 
 const CONFIG = {
-    wsPort: 8080,
+    wsPort: 8443,
 };
 
 export default CONFIG;

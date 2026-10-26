@@ -147,7 +147,6 @@ export function makeCard(type, owner_user_id, sort) {
         sort,
         updated_at:    now(),
         deleted:       0,
-        flagged:       0,                        // user-owned; synced (AI reads it)
         archived:      0,                        // user-owned; synced. 1 = in the server archive
         archived_at:   null,                     // epoch ms archived (paging / history)
         archived_by:   null,                     // user id who archived it (provenance)
@@ -189,25 +188,15 @@ export function visibleCards(cards, user_id) {
         .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
 }
 
-// Total flags awaiting the AI across the user's visible cards: each flagged card
-// plus each flagged to-do item. Drives the count badge in the chat header.
-export function flaggedCount(cards, user_id) {
-    return visibleCards(cards, user_id).reduce(
-        (n, c) => n + (c.flagged ? 1 : 0) + (c.items || []).filter(it => it.flagged).length,
-        0,
-    );
-}
-
 // ── Filtering ─────────────────────────────────────────────────────────────────
 // Header filter pick-list options. Multi-select; an empty selection shows
-// everything. Item-level filters (hideDone, flaggedOnly) prune the items inside a
+// everything. Item-level filters (hideDone, showDoneOnly) prune the items inside a
 // to-do card; a card whose list empties out drops away.
 
 // labelKey is resolved by BottomSheet via t() at render.
 export const NOTE_FILTERS = [
     { value: 'hideDone',     labelKey: 'notefilter.hide_done' },
     { value: 'showDoneOnly', labelKey: 'notefilter.show_done' },
-    { value: 'flaggedOnly',  labelKey: 'notefilter.flagged' },
     { value: 'sharedOnly',   labelKey: 'notefilter.shared' },
     { header: true, labelKey: 'notefilter.type_header' },
     { value: 'typeTodo',     labelKey: 'notefilter.type_todo' },
@@ -221,7 +210,7 @@ export function filterCards(cards, user_id, filters = []) {
     const types = [];
     if (f.has('typeTodo')) types.push('todo');
     if (f.has('typeText')) types.push('text');
-    const itemFilterActive = f.has('hideDone') || f.has('showDoneOnly') || f.has('flaggedOnly');
+    const itemFilterActive = f.has('hideDone') || f.has('showDoneOnly');
 
     return visibleCards(cards, user_id).reduce((out, card) => {
         if (types.length && !types.includes(card.type))      return out;
@@ -232,14 +221,11 @@ export function filterCards(cards, user_id, filters = []) {
             let items = original;
             if (f.has('hideDone'))     items = items.filter(it => !it.done);
             if (f.has('showDoneOnly')) items = items.filter(it => it.done);
-            if (f.has('flaggedOnly'))  items = items.filter(it => it.flagged);
             // Drop a card only when it HAD items that the filters all removed —
             // a card whose original list is empty (e.g. a brand-new card) stays.
-            // A flagged card also stays even if no items survive the item filters.
-            if (itemFilterActive && original.length > 0 && items.length === 0 && !(f.has('flaggedOnly') && card.flagged)) return out;
+            if (itemFilterActive && original.length > 0 && items.length === 0) return out;
             out.push({ ...card, items });
         } else {
-            if (f.has('flaggedOnly') && !card.flagged) return out;
             out.push(card);
         }
         return out;
@@ -261,7 +247,7 @@ function _baseOf(card) {
     return {
         body:       card.body ?? '',
         items:      (card.items || []).map(it => ({
-            item_id: it.item_id, text: it.text ?? '', done: it.done ? 1 : 0, flagged: it.flagged ? 1 : 0,
+            item_id: it.item_id, text: it.text ?? '', done: it.done ? 1 : 0,
             high_priority: it.high_priority ? 1 : 0,
         })),
         updated_at: card.updated_at,

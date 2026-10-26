@@ -324,17 +324,12 @@ export const COMMANDS = {
 
     // Notes (local-first; server is the sync + share backend)
     NOTE_SYNC:              'note.sync',
-    NOTE_GET_FLAGGED:       'note.getFlagged',
     NOTE_GET_ACTIVE:        'note.getActive',   // AI-callable: list active cards (find a card by title)
     NOTE_GET_ARCHIVED:      'note.getArchived',
     NOTE_UNARCHIVE_ITEM:    'note.unarchiveItem',
     NOTE_GET_ARCHIVED_ITEMS: 'note.getArchivedItems',
     NOTE_CREATE:            'note.create',      // AI-callable: create a text/to-do card
     NOTE_ADD_ITEMS:         'note.addItems',    // AI-callable: append items to a to-do card
-
-    // AI conversation (server-authoritative, append-only thread)
-    CHAT_GET:               'chat.get',
-    CHAT_POST:              'chat.post',
 
     // MCP / AI interface
     MCP_GET_TOOLS:          'mcp.getTools',
@@ -577,9 +572,6 @@ export const EVENTS = {
 
     // User — a user's role was changed by an admin (live permission update)
     USER_ROLE_CHANGED:         'user.roleChanged',
-
-    // AI conversation — a new chat message was appended (live thread update)
-    CHAT_MESSAGE:              'chat.message',
 
     // Notes — a card/items changed server-side (e.g. AI created one); prompts a
     // live re-sync on connected clients. Payload: { owner_user_id }.

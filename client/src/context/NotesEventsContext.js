@@ -4,10 +4,10 @@
 // ============================================================================
 // NotesEventsContext.js
 // ============================================================================
-// Pub/sub channel for CHAT_MESSAGE events (a new AI-conversation message).
-// App.jsx owns the WebSocket and fans each event (with its data payload) to all
-// subscribers; the NotesChat registers via useSubscribeNotesEvents(fn) to append
-// messages live. fn receives the event data, e.g. { owner_user_id, message }.
+// Pub/sub channel for NOTES_CHANGED events (a card changed server-side, e.g.
+// the AI created one). App.jsx owns the WebSocket and fans each event (with its
+// data payload) to all subscribers; the Notes page registers via
+// useSubscribeNotesEvents(fn) to re-sync live. fn receives { owner_user_id }.
 //
 // Mirrors TimerEventsContext — same pattern, separate channel.
 

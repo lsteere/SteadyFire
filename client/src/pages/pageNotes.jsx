@@ -9,28 +9,21 @@
 //
 //   • Add a text note or a to-do checklist
 //   • Long-press a card title to rename it
-//   • Card header → Share (owner only); text notes also get Flag for AI
-//   • To-do items: tap the box to check, flag for AI, swipe left to remove
-//
-// AI loop: `flagged` is user-owned and syncs to the server so the notes agent can
-// read flagged cards/items (note.getFlagged). The conversation with the agent
-// lives in the chat window at the top of the page (NotesChat) — a server-backed
-// append-only thread. Posting a message wakes the agent.
+//   • Card header → Share (owner only)
+//   • To-do items: tap the box to check, swipe left to remove
 
 import { useState, useEffect, useRef } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
-import { COMMANDS, userCan, CAP } from '../../../shared/Shared.js';
-import { noteTextLocked } from '../../../shared/Notes.js';
+import { COMMANDS } from '../../../shared/Shared.js';
 import {
-    loadCards, saveCards, syncNotes, visibleCards, filterCards, flaggedCount, makeCard, makeItem, now,
+    loadCards, saveCards, syncNotes, visibleCards, filterCards, makeCard, makeItem, now,
     NOTE_FILTERS, archiveCard, unarchiveCard, fetchArchived, hydrateCards,
 } from '../utils/notes.js';
 import { loadCollapsed, saveCollapsed, loadFilters, saveFilters } from '../utils/localPrefs.js';
 import Page          from '../parts/page.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/bottomSheet.jsx';
 import FilterButton  from '../parts/filterButton.jsx';
-import NotesChat     from '../parts/notesChat.jsx';
 import { useSubscribeNotesEvents } from '../context/NotesEventsContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
@@ -66,26 +59,9 @@ function sortArchived(cards, items, sortBy) {
 // the item into it (routed in handleMoveSelect, distinct from a real card_id).
 const MOVE_TO_NEW_LIST = '__new_list__';
 
-export default function NotesPage({ open, send, connected, user, aiAgent = false, onClose, showToast }) {
+export default function NotesPage({ open, send, connected, user, onClose, showToast }) {
     const { t } = useT();
     const user_id = user?.user_id;
-    // The AI surface — the chat card, the per-note flag icons, the "Flagged for
-    // AI only" filter — needs BOTH permission and a reason to exist.
-    //
-    //   dev.tools  who is allowed to talk to an agent
-    //   aiAgent    whether there is an agent to talk to (an 'ai' account holding
-    //              a live session token — see UserService.hasActiveAiAgent)
-    //
-    // ★ The second half is the one that was missing. Every install shipped a
-    // seeded 'Claude Code' account and every first account was made `dev`, so a
-    // brand-new user opened Notes to a chat window wired to nothing and flag
-    // icons that fed an agent that would never read them. Permission alone was
-    // never the right question: flagging a note FOR an agent is meaningless
-    // without the agent, and that is true of a developer's box too.
-    const showAi = userCan(user, CAP.DEV_TOOLS) && aiAgent;
-    // Whether this person may change what the AI reads on a flagged card.
-    const canEditFlagged = userCan(user, CAP.DEV_TOOLS);
-
     const [cards, setCards] = useState(() => loadCards());
     const [users, setUsers] = useState([]);
     // Current working set vs. the server-paged archive history (a distinct view,
@@ -101,7 +77,10 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
     // Local-only UI preference: which cards are collapsed (body hidden).
     const [collapsed, setCollapsed] = useState(() => loadCollapsed(_NOTES_COLLAPSED_KEY));
     // Local-only UI preference: active header filters (persisted, see localPrefs).
-    const [filters, setFilters] = useState(() => loadFilters(_NOTES_FILTERS_KEY));
+    // A stored value no longer offered (the retired "Flagged for AI only") is
+    // dropped, or it would count as an active filter nobody can clear.
+    const [filters, setFilters] = useState(() => loadFilters(_NOTES_FILTERS_KEY)
+        .filter(v => NOTE_FILTERS.some(o => o.value === v)));
 
     // Flash the filter icon on open when persisted filters are already active.
     const filterFlashing = useFilterFlash(open, filters.length > 0);
@@ -176,9 +155,9 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
     useEffect(() => () => clearTimeout(syncTimer.current), []);
 
     // Live re-sync when the server reports a card changed (e.g. the AI created
-    // one). Reuses the notes event channel; ignores chat-message payloads.
+    // one).
     useSubscribeNotesEvents((data) => {
-        if (!data?.notes_changed || !open) return;
+        if (!open) return;
         if (data.owner_user_id && user_id && data.owner_user_id !== user_id) return;
         runSync();
     });
@@ -252,7 +231,7 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
 
     // Move a to-do item to another card: splice it out of the source and append
     // to the target, marking both dirty so the change syncs (each card is its own
-    // sync unit). The item — with its done/flagged/priority state — is looked up
+    // sync unit). The item — with its done/priority state — is looked up
     // fresh from `prev` so a concurrent text edit isn't clobbered. `to_card_id`
     // may be MOVE_TO_NEW_LIST, which drops the item into a brand-new to-do list.
     function moveItem(from_card_id, item_id, to_card_id) {
@@ -403,7 +382,6 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
 
     const visible = visibleCards(cards, user_id);
     const shown = filterCards(cards, user_id, filters);
-    const flagCount = flaggedCount(cards, user_id);
     // High-priority pickup list: every starred, not-yet-done item across the
     // user's visible to-do cards (independent of the header filters). Each entry
     // remembers its source card so edits route back to it.
@@ -413,11 +391,9 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
             .filter(it => it.high_priority && !it.done)
             .map(item => ({ card: c, item })));
     // Eligible move targets: every visible to-do list except the item's own card
-    // (owned or shared — recipients can already edit shared to-do lists' items),
-    // and none flagged for the AI that this person may not change.
+    // (owned or shared — recipients can already edit shared to-do lists' items).
     const moveTargets = moveTarget
-        ? visible.filter(c => c.type === 'todo' && c.card_id !== moveTarget.card_id
-                           && !noteTextLocked(c, canEditFlagged))
+        ? visible.filter(c => c.type === 'todo' && c.card_id !== moveTarget.card_id)
         : [];
     // Drag-reorder maps rendered indices onto the stored arrays, which only holds
     // when the rendered list mirrors the unfiltered order — so disable it filtered.
@@ -430,8 +406,6 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
             onClose={onClose}
             onAdd={view === 'current' ? () => setTypeSheetOpen(true) : undefined}
         >
-            {showAi && <NotesChat send={send} connected={connected} user={user} flagCount={flagCount} />}
-
             <div className="tab-bar">
                 <button
                     className={`tab${view === 'current' ? ' tab-active' : ''}`}
@@ -503,10 +477,7 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
                 {highPriority.length > 0 && (
                     <HighPriorityCard
                         entries={highPriority}
-                        canFlag={showAi}
-                        canEditFlagged={canEditFlagged}
                         onItem={patchItem}
-                        onItemFlag={(card_id, item_id) => toggleItemField(card_id, item_id, 'flagged')}
                         onItemStar={(card_id, item_id) => toggleItemField(card_id, item_id, 'high_priority')}
                         collapsed={!!collapsed[HP_COLLAPSE_KEY]}
                         onToggleCollapsed={() => toggleCollapsed(HP_COLLAPSE_KEY)}
@@ -529,8 +500,6 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
                         cardDnd={cardDnd}
                         canReorderCards={!filtersActive && shown.length > 1}
                         reorderEnabled={!filtersActive}
-                        canFlag={showAi}
-                        locked={noteTextLocked(card, canEditFlagged)}
                         isOwner={card.owner_user_id === user_id}
                         onTitle={title => patchCard(card.card_id, { title })}
                         onBody={body => patchCard(card.card_id, { body })}
@@ -543,7 +512,7 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
                             setFocusId(item.item_id);
                         }}
                         onMarkAllComplete={() => patchItems(card.card_id, items =>
-                            items.map(it => ({ ...it, done: 1, flagged: 0, high_priority: 0 })))}
+                            items.map(it => ({ ...it, done: 1, high_priority: 0 })))}
                         onItem={(item_id, patch) => patchItem(card.card_id, item_id, patch)}
                         onRemoveItems={ids => deleteItems(card.card_id, ids)}
                         onArchiveItems={ids => archiveItems(card.card_id, ids)}
@@ -553,8 +522,6 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
                         onShare={() => openShare(card)}
                         onDelete={() => deleteCard(card.card_id)}
                         onArchive={() => archiveCardById(card.card_id)}
-                        onFlag={() => patchCard(card.card_id, { flagged: card.flagged ? 0 : 1 })}
-                        onItemFlag={item_id => toggleItemField(card.card_id, item_id, 'flagged')}
                         onItemStar={item_id => toggleItemField(card.card_id, item_id, 'high_priority')}
                         onBlockedDelete={() => showToast?.(t('notes.card_delete_blocked'))}
                         collapsed={!!collapsed[card.card_id]}
@@ -586,7 +553,7 @@ export default function NotesPage({ open, send, connected, user, aiAgent = false
                 showCancel={false}
                 options={[
                     ...clearFiltersOption(filters.length),
-                    ...(showAi ? NOTE_FILTERS : NOTE_FILTERS.filter(o => o.value !== 'flaggedOnly')),
+                    ...NOTE_FILTERS,
                 ]}
                 values={filters}
                 onSelect={v => v === CLEAR_FILTERS_VALUE ? clearFilters() : toggleFilter(v)}

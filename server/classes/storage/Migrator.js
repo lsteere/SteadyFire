@@ -72,7 +72,6 @@ const ENTITY_ID_COLUMNS = [
     ['mode',           'mode_cid',          ENTITY.MODE],
     ['note',           'card_id',           ENTITY.NOTE],
     ['note_item',      'item_id',           ENTITY.ITEM],
-    ['note_message',   'message_id',        ENTITY.MESSAGE],
     ['routine',        'routine_cid',       ENTITY.ROUTINE],
     ['service_interlock', 'interlock_cid',  ENTITY.INTERLOCK],
     ['timer',          'timer_cid',         ENTITY.TIMER],

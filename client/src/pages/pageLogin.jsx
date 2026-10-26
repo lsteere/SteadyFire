@@ -61,7 +61,7 @@ export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
                 onNeedsPasswordSetup(result.user_id, setupCode.trim());
             } else {
                 saveString('auto_email', trimmedEmail);
-                onLogin(result.user, result.token, result.ai_agent, result.site);
+                onLogin(result.user, result.token, result.site);
             }
         } catch (err) {
             // tError renders the server's error CODE in the active language,

@@ -8,36 +8,17 @@
 // its socket: track connections, reclaim dead ones, hand inbound requests to
 // Commands.handle, and fan events out to everyone still keeping up.
 //
-// Two transports extend it. ClientConnector (config.port, plain ws or wss when
-// certs are configured) is what the Vite dev server's browser connects to;
-// PwaServer (config.pwaPort) serves the built client and takes the socket back
-// on the same origin, which is every real client in production. Both are live
-// at once, which is exactly why this file exists.
+// PwaServer (config.pwaPort) extends it: it serves the built client and takes
+// the socket back on the same origin. It is the only transport — the second
+// one, ClientConnector on 8080, was a plain-text listener on every interface
+// that only a Vite dev browser and the localhost scripts used, so it was
+// removed (2026-10-25) rather than kept in step. While there were two, they
+// drifted on every difference (error codes, double logging, heartbeat, a
+// listener left bound on stop), always with production on the worse half —
+// which is why the socket half stays here, apart from binding and files.
 //
-// ★★ THEY WERE THE SAME CLASS WRITTEN TWICE, AND THEY HAD DRIFTED — with
-// production on the worse half of every difference:
-//
-//   • A message missing `id` or `command` got INVALID_REQUEST on 8080 and
-//     SILENCE on 8443. A malformed request from a stale tab simply never
-//     answered, and the client's pending promise sat there until its timeout.
-//   • A failed command answered `ERRORS.INTERNAL_ERROR` on 8080 and the bare
-//     string 'COMMAND_FAILED' on 8443 — bypassing the ERRORS registry, so the
-//     same failure had two codes depending on which port heard it.
-//   • ClientConnector honoured `isReported(error)` and PwaServer did not, so
-//     production logged every already-diagnosed failure a second time, in
-//     vaguer terms, under a different category.
-//   • The heartbeat was `unref`d on one and not the other, and its 30s cadence
-//     was a named constant in one file and a literal in the other, under a
-//     comment reading "Matches ClientConnector" — which is a comment asking a
-//     human to keep two numbers equal.
-//   • ClientConnector never kept a reference to the https server it created, so
-//     stop() closed the WebSocketServer and left the listener bound.
-//
-// None of those were decisions. Each one is now answered once, here, and the
-// answer is the better of the two in every case.
-//
-// ★ WHAT SUBCLASSES STILL OWN: creating and binding their own server, and
-// anything that is not a socket (PwaServer also serves files). A subclass calls
+// ★ WHAT THE SUBCLASS OWNS: creating and binding its server, and anything
+// that is not a socket (PwaServer also serves files). It calls
 // _serve() once it has a WebSocketServer, and stop() does the rest.
 //
 // ★★ A SOCKET HEARS NOTHING UNTIL IT HAS SHOWN A VALID TOKEN. Every broadcast

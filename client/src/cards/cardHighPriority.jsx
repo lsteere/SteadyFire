@@ -13,7 +13,6 @@
 import { useT }            from '../context/I18nContext.jsx';
 import { CollapseChevron } from '../parts/collapseCard.jsx';
 import { TodoItem }        from './cardNote.jsx';
-import { noteTextLocked }  from '../../../shared/Notes.js';
 
 const _NO_DND = { getRowStyle: () => ({}) };
 
@@ -26,10 +25,10 @@ export const HP_COLLAPSE_KEY = '__high_priority__';
 // A derived (non-stored) card aggregating every starred-but-unfinished to-do
 // item across the user's visible to-do cards. Each row reuses TodoItem with
 // swipe + drag disabled (null handlers make the swipe hook inert) so the rows
-// behave exactly like their native cards — editable text, flag, complete. An
+// behave exactly like their native cards — editable text, star, complete. An
 // item leaves the list the instant it's completed or un-starred (the source
 // list filters done/!high_priority), routed back to its own card by card_id.
-export default function HighPriorityCard({ entries, canFlag, canEditFlagged, onItem, onItemFlag, onItemStar, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function HighPriorityCard({ entries, onItem, onItemStar, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     return (
         <div className="card">
@@ -52,13 +51,10 @@ export default function HighPriorityCard({ entries, canFlag, canEditFlagged, onI
                                 dataAttr="hp-item"
                                 dnd={_NO_DND}
                                 canReorder={false}
-                                canFlag={canFlag}
-                                locked={noteTextLocked(card, canEditFlagged)}
-                                onToggle={() => onItem(card.card_id, item.item_id, item.done ? { done: 0 } : { done: 1, flagged: 0, high_priority: 0 })}
+                                onToggle={() => onItem(card.card_id, item.item_id, item.done ? { done: 0 } : { done: 1, high_priority: 0 })}
                                 onText={text => onItem(card.card_id, item.item_id, { text })}
                                 onRemove={null}
                                 onArchive={null}
-                                onFlag={() => onItemFlag(card.card_id, item.item_id)}
                                 onStar={() => onItemStar(card.card_id, item.item_id)}
                                 focusId={focusId}
                                 clearFocus={clearFocus}

@@ -4,7 +4,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { NAME as BRAND } from '../shared/Brand.js';
-// import fs from 'fs';
 
 // index.html is static — it cannot import shared/Brand.js the way a component
 // can, and the <title> is the first branded thing a user sees (tab, bookmark,
@@ -45,9 +44,5 @@ export default defineConfig({
     },
     server: {
         host: true,
-        // https: {
-        //     key:  fs.readFileSync('../certs/key.pem'),
-        //     cert: fs.readFileSync('../certs/cert.pem'),
-        // },
     },
 });

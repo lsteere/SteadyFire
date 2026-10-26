@@ -26,7 +26,7 @@ import UndoBar              from '../parts/undoBar.jsx';
 import AutoTextarea         from '../parts/autoTextarea.jsx';
 import {
     ShareIcon, DeleteIcon, AddIcon, CircleIcon, CircleCheckIcon,
-    UnsyncedIcon, FlagIcon, FlagFilledIcon, StarIcon, StarFilledIcon,
+    UnsyncedIcon, StarIcon, StarFilledIcon,
     DragIcon, ArchiveIcon, MoveIcon,
 } from '../utils/Icons.jsx';
 import styles from './cardNote.module.css';
@@ -61,7 +61,7 @@ function _ceSetText(el, text) {
     if (text) el.appendChild(document.createTextNode(text));
 }
 
-export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, locked = false, onToggle, onText, onRemove, onArchive, onBlockedArchive, onFlag, onStar, onMove, onSlide, follow, focusId, clearFocus }) {
+export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onText, onRemove, onArchive, onBlockedArchive, onStar, onMove, onSlide, follow, focusId, clearFocus }) {
     const { t } = useT();
     // Slide-left removes the item; slide-right archives it (retire to history).
     // A 3s undo window lets the user recover from an accidental swipe. An item
@@ -72,14 +72,12 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, lock
     // must be armed by a hold first, but here sliding IS the primary way to work
     // a list (remove / archive, item after item), and these rows already spend
     // the hold gesture on rename.
-    // A locked row (on a card flagged for the AI, shared/Notes.js) can still be
-    // ticked and starred, but not retyped, removed, archived or moved.
-    const swipe = useSwipeRow(locked ? null : onRemove, {
-        onSwipeRight: locked ? null : onArchive,
-        onBlockedRight: locked || onArchive ? null : onBlockedArchive,
+    const swipe = useSwipeRow(onRemove, {
+        onSwipeRight: onArchive,
+        onBlockedRight: onArchive ? null : onBlockedArchive,
         undo: true,
         holdMs: 0,
-        onSlide: locked ? null : onSlide,
+        onSlide,
         follow,
     });
     const taRef = useRef(null);
@@ -132,25 +130,13 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, lock
                 </button>
                 <div className="card-flow-text clearfix">
                     {!item.text && <span className={styles.todoPlaceholder} aria-hidden="true">{t('notes.todo_placeholder')}</span>}
-                    {/* Flag · star · drag, floated to the top-right so the editable text
+                    {/* Move · star · drag, floated to the top-right so the editable text
                         below wraps around them (drag sits rightmost). These live OUTSIDE
                         the contentEditable: with no non-editable node inside the editable,
                         the caret model only ever sees the text, so new rows place the caret
                         correctly in Chrome/Samsung/Firefox. */}
                     <span className="row-actions card-flow-actions">
-                        {/* A done item's flag dims through .btn:disabled. */}
-                        {canFlag && (
-                            <button
-                                className="btn btn-icon"
-                                onClick={onFlag}
-                                onPointerDown={e => e.stopPropagation()}
-                                disabled={item.done}
-                                title={item.done ? t('notes.done_cant_flag') : (item.flagged ? t('notes.unflag') : t('notes.flag'))}
-                            >
-                                {item.flagged ? <FlagFilledIcon tone="accent-amber" /> : <FlagIcon />}
-                            </button>
-                        )}
-                        {onMove && !locked && (
+                        {onMove && (
                             <button
                                 className="btn btn-icon"
                                 onClick={onMove}
@@ -184,7 +170,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, lock
                     <div
                         ref={taRef}
                         className={`editable-text ${styles.todoInput}${item.done ? ` dim ${styles.todoInputDone}` : ''}`}
-                        contentEditable={!locked}
+                        contentEditable
                         suppressContentEditableWarning
                         role="textbox"
                         onInput={e => onText(_ceText(e.currentTarget))}
@@ -207,7 +193,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, canFlag, lock
 
 // ── NoteCard ─────────────────────────────────────────────────────────────────
 
-export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, canFlag, locked = false, onTitle, onBody, onAddItem, onMarkAllComplete, onItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onFlag, onItemFlag, onItemStar, onBlockedDelete, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, onTitle, onBody, onAddItem, onMarkAllComplete, onItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     const [editing,   setEditing]   = useState(false);
     const [titleDraft, setTitleDraft] = useState(card.title);
@@ -221,7 +207,6 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     const canReorderItems = reorderEnabled && (card.items || []).length > 1;
 
     function startEdit() {
-        if (locked) return;
         setTitleDraft(card.title);
         setEditing(true);
     }
@@ -273,7 +258,6 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
 
     const shared  = card.shared_with != null;
     const synced  = !card.dirty;
-    const flagged = !!card.flagged;
 
     // Recipients of a shared card just view it — no swipe. Attach the gesture
     // whenever either direction is enabled for this owned card.
@@ -297,8 +281,8 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
             {swipe.swiping && swipe.dx > 0 && canArchive && <div className="swipe-action-bg swipe-action-bg--archive"><ArchiveIcon /></div>}
             <div className="card" {...swipeProps}>
             {/* The whole header collapses the card — the chevron is the visible
-                affordance, not the only target. cardActivate keeps the flag /
-                add / share buttons, the drag handle and the rename editor on
+                affordance, not the only target. cardActivate keeps the add /
+                share buttons, the drag handle and the rename editor on
                 their own clicks. */}
             <div className="card-header--sticky pointer row wrap"
                  onClick={cardActivate(editing ? null : onToggleCollapsed)}>
@@ -337,18 +321,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                 )}
 
                 <div className="row-actions">
-                    {card.type === 'text' && canFlag && (
-                        <button
-                            className="btn btn-icon shrink-0"
-                            title={flagged ? t('notes.unflag') : t('notes.flag')}
-                            onClick={onFlag}
-                            onPointerDown={e => e.stopPropagation()}
-                        >
-                            {flagged ? <FlagFilledIcon tone="accent-amber" /> : <FlagIcon />}
-                        </button>
-                    )}
-
-                    {card.type === 'todo' && !locked && (
+                    {card.type === 'todo' && (
                         <button className="btn btn-icon" title={t('fab.add_item')} onClick={onAddItem}><AddIcon /></button>
                     )}
 
@@ -385,11 +358,9 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
 
             {!collapsed && (
             <div className="card-body">
-                {locked && <p className="dim">{t('notes.locked_flagged')}</p>}
                 {card.type === 'text' ? (
                     <AutoTextarea
                         ref={bodyRef}
-                        readOnly={locked}
                         minRows={3}
                         value={card.body}
                         placeholder={t('fab.body_placeholder')}
@@ -415,14 +386,11 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                                 dataAttr={itemDataAttr}
                                 dnd={itemDnd}
                                 canReorder={canReorderItems}
-                                canFlag={canFlag}
-                                locked={locked}
-                                onToggle={() => onItem(item.item_id, item.done ? { done: 0 } : { done: 1, flagged: 0, high_priority: 0 })}
+                                onToggle={() => onItem(item.item_id, item.done ? { done: 0 } : { done: 1, high_priority: 0 })}
                                 onText={text => onItem(item.item_id, { text })}
                                 onRemove={() => onRemoveItems(slideTargets(item))}
                                 onArchive={item.done ? () => onArchiveItems(doneItemIds) : null}
                                 onBlockedArchive={onBlockedArchiveItem}
-                                onFlag={() => onItemFlag(item.item_id)}
                                 onStar={() => onItemStar(item.item_id)}
                                 onMove={() => onMoveItem(item)}
                                 onSlide={item.done ? st => reportSlide('done', item.item_id, st) : null}

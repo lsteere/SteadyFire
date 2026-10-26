@@ -40,7 +40,6 @@ export const ENTITY = Object.freeze({
     ITEM:         'Item',      // note item
     KIT:          'Kit',
     LOCATION:     'Loc',
-    MESSAGE:      'Msg',       // chat message
     MODE:         'Mode',
     NOTE:         'Note',
     NOTIF_LOG:    'NotifLog',

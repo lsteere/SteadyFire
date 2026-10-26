@@ -10,8 +10,6 @@
 // more than one handler section needs, so the logic lives in exactly one place.
 // ============================================================================
 
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { ERRORS, CAP, LOG_EVENT, formatPascalCase, formatDurationWords } from '../../../../shared/Shared.js';
 import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid, isKitCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse, comparisonText } from '../../../../shared/Severity.js';
@@ -23,8 +21,6 @@ import { loadSteps } from '../../routine/Steps.js';
 import { offeredToWatches } from '../../storage/Dictionaries.js';
 import { reachesNobody, notifyGap as _notifyGapRule } from '../../../../shared/ChannelAvailability.js';
 
-const _dirname          = path.dirname(fileURLToPath(import.meta.url));
-export const ROOT_PATH         = path.resolve(_dirname, '../../../..');
 
 // ============================================================================
 // COMMAND ERROR
@@ -254,7 +250,7 @@ export function manifestToMcpTool(command, manifest) {
         if (spec.required) required.push(name);
     }
     return {
-        name:        command.replace(/\./g, '_'),   // 'note.getFlagged' → 'note_getFlagged'
+        name:        command.replace(/\./g, '_'),   // 'note.getActive' → 'note_getActive'
         command,                                     // original, for dispatch
         description: manifest.description ?? '',
         effect:      manifest.effect ?? 'read',

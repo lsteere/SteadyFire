@@ -17,14 +17,11 @@
 // commands appear here automatically.
 //
 // Environment:
-//   AUTO_MCP_URL           WebSocket URL of the home server (default ws://localhost:8080)
+//   AUTO_MCP_URL           WebSocket URL of the home server (default ws://localhost:8443)
 //   AUTO_MCP_TOKEN         session token for the ai-agent user (required)
 //   AUTO_MCP_OWNER         user_id whose notes the AI manages; injected as
 //                          user_id into tool calls that declare it
-//   AUTO_MCP_AGENT_LABEL   service name shown for this agent's chat replies (e.g.
-//                          "Claude Code"); injected as agent_label where declared
-//   AUTO_MCP_AGENT_MODEL   model name shown for this agent's chat replies (e.g.
-//                          "Opus 4.8"); injected as agent_model where declared
+//   AUTO_MCP_TOOLS         optional comma-separated allowlist of tool names
 //   AUTO_MCP_INSECURE_TLS  set to '1' to accept self-signed certs (wss://localhost)
 // ============================================================================
 
@@ -34,16 +31,16 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import WebSocket from 'ws';
 import { randomUUID } from 'crypto';
 
-const SERVER_URL = process.env.AUTO_MCP_URL   || 'ws://localhost:8080';
+const SERVER_URL = process.env.AUTO_MCP_URL   || 'ws://localhost:8443';
 const TOKEN      = process.env.AUTO_MCP_TOKEN || '';
 const OWNER      = process.env.AUTO_MCP_OWNER || '';
 
 // Optional per-consumer tool allowlist (comma-separated MCP tool names, e.g.
-// "note_getFlagged,chat_get,chat_post"). The server's manifest advertises every
-// role-granted command, but a narrow consumer (the notes agent uses just 3) pays
-// for all those schemas in its context on every cold-start run. When set, the
-// bridge advertises ONLY these tools — a big per-run token saving. Unset = the
-// full catalogue (unchanged behaviour for the interactive / claude.ai path).
+// "note_getActive,note_create"). The server's manifest advertises every
+// role-granted command, and a narrow consumer pays for all those schemas in its
+// context. When set, the bridge advertises ONLY these tools. It narrows what is
+// OFFERED, not what is allowed — the server's role check is the permission.
+// Unset = the full catalogue.
 const TOOL_ALLOW = new Set(
     (process.env.AUTO_MCP_TOOLS || '')
         .split(',').map(s => s.trim()).filter(Boolean)
@@ -58,18 +55,15 @@ if (!TOKEN) {
 
 // Params the bridge supplies itself (and therefore hides from the AI's schema).
 // Each maps to an env-backed value; a tool receives an injected param only if it
-// declares that param in its manifest AND the value is non-empty. This is the
-// trust boundary for agent identity: agent_label/agent_model come from this
-// process's env, never from anything the LLM wrote.
+// declares that param in its manifest AND the value is non-empty, so whose notes
+// a call acts on comes from this process's env, never from what the LLM wrote.
 const INJECTED = new Map([
-    ['user_id',     OWNER],
-    ['agent_label', process.env.AUTO_MCP_AGENT_LABEL || ''],
-    ['agent_model', process.env.AUTO_MCP_AGENT_MODEL || ''],
+    ['user_id', OWNER],
 ]);
 
 // ----------------------------------------------------------------------------
 // Minimal request/response WebSocket client for the home command bus.
-// Envelope matches ClientConnector: send { id, command, params, token },
+// Envelope matches SocketHub: send { id, command, params, token },
 // receive { id, success, data } | { id, success:false, error:{code,message} }.
 // ----------------------------------------------------------------------------
 

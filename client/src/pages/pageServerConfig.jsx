@@ -415,7 +415,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 // request would flag every speaker on a transient.
                 readOutputs().catch(() => {});
                 setVolume(c.default_volume ?? 80);
-                setNetworkDraft({ port: c.port ?? 8080, pwaPort: c.pwaPort ?? 8443 });
+                setNetworkDraft({ pwaPort: c.pwaPort ?? 8443 });
                 setInviteDraft({
                     invite_expiry_days: String(c.invite?.invite_expiry_days ?? 7),
                     reset_expiry_hours: String(c.invite?.reset_expiry_hours ?? 24),
@@ -469,7 +469,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     );
 
     const networkDirty = configRef !== null && JSON.stringify(networkDraft) !== JSON.stringify({
-        port:    configRef.port    ?? 8080,
         pwaPort: configRef.pwaPort ?? 8443,
     });
 
@@ -514,7 +513,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         email: { dirty: emailChanged,   patch: () => ({ email: { ...emailDraft, ...(emailPassword ? { password: emailPassword } : {}) } }) },
         tts: { dirty: ttsDirty,       patch: () => ({ piper_model: selectedModel?.path ?? null, sounds_dir: ttsDraft.sounds_dir }) },
         audio: { dirty: audioDirty,     patch: audioPatch },
-        network: { dirty: networkDirty,   patch: () => ({ port: Number(networkDraft.port), pwaPort: Number(networkDraft.pwaPort) }) },
+        network: { dirty: networkDirty,   patch: () => ({ pwaPort: Number(networkDraft.pwaPort) }) },
         invite: { dirty: inviteDirty,    patch: () => ({ invite: {
             invite_expiry_days: parseInt(inviteDraft.invite_expiry_days, 10),
             reset_expiry_hours: parseInt(inviteDraft.reset_expiry_hours, 10),
@@ -1134,7 +1133,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 <CollapseCard title={<>{t('serverconfig.network_ports')} {restartBadge(Sections_.network)}</>} persistKey="serverconfig.network">
 
                     {[
-                        { key: 'port',    label: t('serverconfig.client_port') },
                         { key: 'pwaPort', label: t('serverconfig.pwa_port')    },
                     ].map(({ key, label }) => (
                         <div key={key} className="drawer-item drawer-item--stack">

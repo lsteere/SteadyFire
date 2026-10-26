@@ -116,7 +116,7 @@ if command -v df >/dev/null 2>&1; then
     fi
 fi
 
-for port in 8080 8443; do
+for port in 8443; do
     if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ":$port "; then
         say "WARNING: port $port is already in use — $BRAND needs it. Continuing, but the server may fail to start."
     fi

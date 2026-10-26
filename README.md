@@ -71,6 +71,11 @@ After the install completes, open `http://<your-server-ip>:8443` in a browser. *
 
 To use the app away from home, connect to your home network through a VPN first — [Tailscale](https://tailscale.com) or [WireGuard](https://www.wireguard.com) are both free and simple to set up — and open the same `http://<your-server-ip>:8443` address as you would at home.
 
+**Inside the house the connection is not encrypted.** That is a deliberate default: a browser only trusts a certificate for a name it can check, and a home server reached by its IP address has none, so a self-signed certificate would just put a warning on every phone (and stop the app working offline). The cost is that someone already on your Wi-Fi with the right tools could read what the app sends, passwords included — so keep the Wi-Fi password to people you trust. To encrypt it:
+
+- **Tailscale (recommended):** run `sudo tailscale serve --bg http://localhost:8443` on the server and open `https://<server-name>.<your-tailnet>.ts.net` instead. The certificate is a real one, so there's no warning and offline notes keep working.
+- **Your own certificate:** if you have one for a name that points at the server, add `"tls": { "cert_path": "/path/fullchain.pem", "key_path": "/path/privkey.pem" }` to `config.json`, set `invite.public_url` to `https://<that-name>:8443`, and restart. A certificate the server can't read is logged and the app falls back to plain HTTP rather than not starting.
+
 After 5 failed sign-in attempts within 15 minutes, sign-in is paused for 15 minutes for that email and for that computer or phone. A server restart clears it. The limits are set in the `login` section of `config.json`.
 
 Service logs, if you need them:

@@ -182,15 +182,9 @@ export default function App() {
     // identity instantly and the app works offline before the WS can re-auth.
     const [user,       setUser]       = useState(() => readCache('user', null));
     const [needsLogin, setNeedsLogin] = useState(false);
-    // Is an AI agent actually connected to this box (an 'ai' account holding a
-    // live session token)? Gates the whole AI surface on the Notes page. Not
-    // cached and defaults FALSE: showing a chat window that turns out to point
-    // at nothing is worse than showing it one round-trip late.
-    const [aiAgent,    setAiAgent]    = useState(false);
     // Server settings every client reads (Config.siteSettings): the HOUSE's
     // timezone (migration 2087) — the only zone any timestamp in this app is
-    // rendered in — and the swipe-delete cancel window. Cached, unlike aiAgent:
-    // a stale zone is still the right zone, while falling back to the browser's
+    // rendered in — and the swipe-delete cancel window. Cached: a stale zone is still the right zone, while falling back to the browser's
     // would re-open the very split this replaced — a phone in another zone
     // printing times the house never saw.
     const [site, setSite] = useState(() => readCache('site', null));
@@ -455,7 +449,7 @@ export default function App() {
         timerListenersRef.current.add(fn);
         return () => timerListenersRef.current.delete(fn);
     }, []);
-    // Pub/sub channel for CHAT_MESSAGE (a new AI-conversation message).
+    // Pub/sub channel for NOTES_CHANGED (a card changed server-side).
     const notesListenersRef = useRef(new Set());
     const subscribeNotesEvents = useCallback(fn => {
         notesListenersRef.current.add(fn);
@@ -802,19 +796,11 @@ export default function App() {
             timerListenersRef.current.forEach(fn => {
                 try { fn(); } catch { /* listener errors must not abort fan-out */ }
             });
-        } else if (event === EVENTS.CHAT_MESSAGE) {
-            // A new AI-conversation message — fan to the Notes chat (if open) so
-            // it appends live. Pass the payload ({ owner_user_id, message }).
-            notesListenersRef.current.forEach(fn => {
-                try { fn(data); } catch { /* listener errors must not abort fan-out */ }
-            });
         } else if (event === EVENTS.NOTES_CHANGED) {
             // A card changed server-side (e.g. the AI created one). Fan to the
-            // Notes page so it re-syncs live. Tagged so subscribers can tell it
-            // apart from a CHAT_MESSAGE (which carries `message`); the chat
-            // subscriber ignores payloads without a message.
+            // Notes page so it re-syncs live.
             notesListenersRef.current.forEach(fn => {
-                try { fn({ ...data, notes_changed: true }); } catch { /* listener errors must not abort fan-out */ }
+                try { fn(data); } catch { /* listener errors must not abort fan-out */ }
             });
         } else if (event === EVENTS.NOTIFICATION_POSTED || event === EVENTS.NOTIFICATION_ACKED) {
             // A new in-app notification or an ack (possibly from another device)
@@ -952,7 +938,6 @@ export default function App() {
         send(COMMANDS.USER_AUTH)
             .then(result => {
                 setUser(result.user);
-                setAiAgent(!!result.ai_agent);
                 setSite(result.site ?? null);
                 setTheme(result.user.settings.theme);
                 loadAuthenticatedData(result.user);
@@ -999,15 +984,12 @@ export default function App() {
 
     // ---- Login -------------------------------------------------------------
 
-    function handleLogin(loggedInUser, token, aiAgent, siteSettings) {
+    function handleLogin(loggedInUser, token, siteSettings) {
         setToken(token);
         setUser(loggedInUser);
         // USER_AUTH only runs on socket connect, and logging in doesn't reconnect
-        // — so the login response has to carry this or the AI surface stays
-        // hidden until the next reload. Same round-trip, same reason, for the
-        // site settings: without them the first screen after login formats every
-        // timestamp in the browser's zone.
-        setAiAgent(!!aiAgent);
+        // — so the login response has to carry the site settings, or the first
+        // screen after login formats every timestamp in the browser's zone.
         setSite(siteSettings ?? null);
         setNeedsLogin(false);
         setTheme(loggedInUser.settings.theme);
@@ -1897,7 +1879,7 @@ export default function App() {
                 );
 
             case 'notes':
-                return <NotesPage open send={send} connected={connected} user={user} aiAgent={aiAgent} onClose={popPage} showToast={showToast} />;
+                return <NotesPage open send={send} connected={connected} user={user} onClose={popPage} showToast={showToast} />;
 
             case 'server_config':
                 return (

@@ -51,7 +51,6 @@ import { notificationHandlers }  from './command/Notification.js';
 import { groupHandlers }         from './command/Group.js';
 import { kitHandlers }           from './command/Kit.js';
 import { mcpHandlers }           from './command/Mcp.js';
-import { chatHandlers }          from './command/Chat.js';
 
 // ============================================================================
 // COMMAND ROUTER
@@ -102,7 +101,6 @@ export class Commands {
         this.register(groupHandlers(this.app));
         this.register(kitHandlers(this.app));
         this.register(mcpHandlers(this.app));
-        this.register(chatHandlers(this.app));
     }
 
     /**

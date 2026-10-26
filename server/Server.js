@@ -10,7 +10,7 @@
  *
  * - Matter:            Protocol adapter for Matter endpoints (all Matter-specific logic)
  * - SyncService:       Database sync orchestration (all protocol adapters)
- * - ClientConnector:   WebSocket transport for remote client connections
+ * - PwaServer:         Serves the client and its WebSocket transport
  * - Commands:          All command handlers and routing
  * - Event:             Protocol-agnostic event routing
  * - DeviceService:     Protocol-agnostic device service layer (commands, state, index)
@@ -64,7 +64,6 @@ import { ScheduleDoEngine } from './classes/routine/ScheduleDoEngine.js';
 import { CurveFollower }  from './classes/routine/CurveFollower.js';
 import { EventLog }          from './classes/routine/EventLog.js';
 import { TelemetryLog }      from './classes/routine/TelemetryLog.js';
-import { ClientConnector }   from './classes/client/ClientConnector.js';
 import { PwaServer }        from './classes/client/PwaServer.js';
 import { Commands }          from './classes/client/Commands.js';
 import { Session }           from './classes/client/Session.js';
@@ -253,7 +252,6 @@ if (DEBUG) {
 class AutoServer {
     constructor(config = {}) {
         this.config = {
-            port:            8080,
             pwaPort:         8443,
             matterServerUrl: 'ws://localhost:5580/ws',
             ...config
@@ -340,7 +338,6 @@ class AutoServer {
         this.Discovery       = null;
 
         // Client classes;
-        this.Client          = null;   // ClientConnector instance
         this.Commands        = null;   // Commands instance
         this.Pwa             = null;   // PwaServer instance
     }
@@ -613,17 +610,13 @@ class AutoServer {
             // surfaced here at boot instead of as a mysteriously absent feature.
             this.Commands.auditPolicy();
 
-            // Start the WebSocket transport for remote clients (PWA)
-            this.Client = new ClientConnector(this, { port: this.config.port });
-            await this.Client.start();
-
             const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
             // Start the HTTP/WS server for the Progressive Web App
             this.Pwa = new PwaServer(this, {
                 port:    this.config.pwaPort,
                 pwaDir:  path.join(__dirname, '..', 'client', 'dist'),
-                certDir: path.join(__dirname, '..', 'certs'),
+                tls:     this.config.tls,
             });
             await this.Pwa.start();
 
@@ -831,18 +824,16 @@ class AutoServer {
     // ========================================================================
 
     /**
-     * Broadcast a domain event to every signed-in client across all transports.
-     * Called by Commands.js so it never needs to know about specific transports.
+     * Broadcast a domain event to every signed-in client.
+     * Called by Commands.js so it never needs to know about the transport.
      * `audience.user_id` narrows it to one person's sockets — see SocketHub.
      */
     broadcastEvent(event, data = {}, audience = {}) {
-        this.Client?.broadcastEvent(event, data, audience);
         this.Pwa?.broadcastEvent(event, data, audience);
     }
 
     /** A session was revoked — stop broadcasting to its sockets. See SocketHub. */
     forgetSessions(match) {
-        this.Client?.forgetSessions(match);
         this.Pwa?.forgetSessions(match);
     }
 
@@ -872,6 +863,8 @@ class AutoServer {
      * than asking the user to type (and maintain) it: that needs zero input and
      * stays correct even when DHCP reassigns the address. An explicit
      * config.invite.public_url (e.g. a real domain) still wins if one is set.
+     * ⚠ With TLS on, set it: a trusted certificate names a HOST, so an
+     * https:// link to the bare IP opens on a certificate warning.
      *
      * @returns {string} base URL with no trailing slash, or '' if undetectable
      */
@@ -880,7 +873,8 @@ class AutoServer {
         if (override) return override.replace(/\/+$/, '');
 
         const ip = this._detectLanIp();
-        return ip ? `http://${ip}:${this.config.pwaPort}` : '';
+        const scheme = this.Pwa?.secure ? 'https' : 'http';
+        return ip ? `${scheme}://${ip}:${this.config.pwaPort}` : '';
     }
 
     // First non-internal IPv4 address across all interfaces — the same address
@@ -926,7 +920,6 @@ class AutoServer {
         // channels go — this needs email, the inbox and connected clients.
         await this.Notification?.flushOfflineBundles();
 
-        if (this.Client)   await this.Client.stop();
         // The PWA server owns a heartbeat interval and a listening socket of its
         // own; without this its clients were left connected and the port held.
         if (this.Pwa)      await this.Pwa.stop();

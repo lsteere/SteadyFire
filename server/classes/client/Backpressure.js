@@ -5,7 +5,7 @@
 // BACKPRESSURE
 // ============================================================================
 // The one rule for "is this socket still keeping up", used by SocketHub on
-// behalf of both WebSocket transports (ClientConnector and PwaServer).
+// behalf of the WebSocket transport.
 //
 // ★★ AN OPEN SOCKET IS NOT A DRAINING ONE. Both broadcasters checked
 // readyState === OPEN and sent, which is true of a socket whose peer has

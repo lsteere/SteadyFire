@@ -4,23 +4,34 @@
 // ============================================================================
 // PWA SERVER
 // ============================================================================
-// Serves the built client over HTTP on config.pwaPort (8443 by default) and
-// takes the WebSocket back on the same port, so the app's socket always follows
+// Serves the built client over HTTP — or HTTPS when config.tls names a
+// certificate — on config.pwaPort (8443 by default) and takes the WebSocket
+// back on the same port, so the app's socket always follows
 // wherever the server is reachable — including through a reverse proxy or a
 // Tailscale endpoint, with no baked-in port to drift.
 //
-// ★★ THIS IS WHERE THE REAL CLIENTS ARE. ClientConnector (config.port) is the
-// dev origin; in production every phone and browser connects back here. That is
-// why the socket half of this file is now SocketHub's, shared with
-// ClientConnector: when the two were written separately, every difference
-// between them landed on this one — the busier one — and none of them were
-// decisions. See SocketHub's header for the list.
+// ★★ THIS IS THE ONLY TRANSPORT. Every phone, browser, the MCP bridge and the
+// Vite dev client connect here; the socket half lives in SocketHub.
 //
 // What is left here is the part that genuinely is not a socket: binding a port
 // and serving files.
+//
+// ★★ TLS IS OPT-IN, AND NEVER PICKED UP BY ITSELF. A certificate only helps if
+// the browser TRUSTS it: a self-signed one shows every device a warning and,
+// worse, an origin with a certificate error may not register a service worker,
+// so offline notes stop working. The repo's old certs/ holds exactly such a
+// certificate, which is why nothing here looks for files — `tls.cert_path` and
+// `tls.key_path` must both be set, to a certificate the clients trust (your
+// own domain's, or `tailscale cert`). Plain HTTP on the LAN is the accepted
+// default; Tailscale (`tailscale serve`) is the documented way to encrypt.
+//
+// A certificate that cannot be read falls back to HTTP, loudly, rather than
+// refusing to start: a server that will not boot cannot be reached to fix the
+// setting, and anyone who can delete its files already has the machine.
 // ============================================================================
 
 import http                from 'http';
+import https               from 'https';
 import fs                  from 'fs';
 import path                from 'path';
 import { WebSocketServer } from 'ws';
@@ -43,11 +54,40 @@ export class PwaServer extends SocketHub {
         super(app, 'PwaServer');
         this.port    = config.port    || 8443;
         this.pwaDir  = config.pwaDir;
-        this.certDir = config.certDir;
+        this.tls     = config.tls ?? null;
+        this.secure  = false;   // set by start(): whether HTTPS actually came up
+    }
+
+    // The key and certificate config.tls names, or null for plain HTTP.
+    _tlsOptions() {
+        const { cert_path, key_path } = this.tls ?? {};
+        if (!cert_path && !key_path) return null;
+        if (!cert_path || !key_path) {
+            log(this.app, 'ERROR', 'PWA Server', 'tls needs both cert_path and key_path — serving plain HTTP');
+            return null;
+        }
+        try {
+            return { cert: fs.readFileSync(path.resolve(cert_path)), key: fs.readFileSync(path.resolve(key_path)) };
+        } catch (err) {
+            log(this.app, 'ERROR', 'PWA Server', `Cannot read the TLS certificate (${err.message}) — serving plain HTTP`);
+            return null;
+        }
     }
 
     async start() {
-        const Http = http.createServer((req, res) => this._serveStatic(req, res));
+        const handler = (req, res) => this._serveStatic(req, res);
+        const Tls_    = this._tlsOptions();
+        let   Http    = null;
+        if (Tls_) {
+            try {
+                Http = https.createServer(Tls_, handler);
+            } catch (err) {
+                // A key that does not match the certificate throws here.
+                log(this.app, 'ERROR', 'PWA Server', `The TLS certificate was refused (${err.message}) — serving plain HTTP`);
+            }
+        }
+        this.secure = !!Http;
+        Http ??= http.createServer(handler);
         const Wss  = new WebSocketServer({ server: Http, ...this._socketOptions() });
 
         // ⚠ listen()'s callback is the 'listening' event — it is NEVER given an
@@ -72,7 +112,9 @@ export class PwaServer extends SocketHub {
 
         this._serve(Wss, Http);
 
-        log(this.app, 'INFO', 'PWA Server', `HTTP/WS listening on port ${this.port}`);
+        log(this.app, 'INFO', 'PWA Server', this.secure
+            ? `HTTPS/WSS listening on port ${this.port}`
+            : `HTTP/WS listening on port ${this.port}`);
     }
 
     // ========================================================================

@@ -127,37 +127,34 @@ export function secretsInPatch(patch) {
         .filter(Secret => typeof Secret.value === 'string' && Secret.value.trim() !== '');
 }
 
-// The listening ports, which are the OTHER way a save can make the app
-// unreachable — see portProblems().
-export const PORT_KEYS = ['port', 'pwaPort'];
+// The listening port, which is the OTHER way a save can make the app
+// unreachable — see portProblems(). A list so a second listener is one entry.
+export const PORT_KEYS = ['pwaPort'];
 
 /**
  * Ports a patch would leave the server unable to bind.
  *
- * ★★ THE SAME BUG SHAPE AS THE YOLINK SECRET, from a different card. Both
- * ports are restart keys (shared/ConfigRestart.js) fed by an unconstrained number input, so typing 80 into
+ * ★★ THE SAME BUG SHAPE AS THE YOLINK SECRET, from a different card. The
+ * port is a restart key (shared/ConfigRestart.js) fed by an unconstrained number input, so typing 80 into
  * System Settings persisted a config the server cannot boot: an unprivileged
  * process cannot bind a privileged port, `start()` rejects, initialize() throws,
  * and under `Restart=always` that is a relaunch every 5 seconds forever — with
  * the UI that would undo it served by the process that will not start.
  *
  * So this is checked BEFORE the value is persisted, while something is still
- * running to report it. The three ways it fails:
+ * running to report it. The two ways it fails:
  *
  *   range       — not a usable port number at all. `Number('')` is 0, which
  *                 binds a RANDOM port: the server comes up and is simply
  *                 unreachable, which is worse than refusing to start.
  *   privileged  — below 1024 while not root. The service deliberately runs
  *                 unprivileged, so this can never work here.
- *   duplicate   — both servers on one port; whichever binds second gets
- *                 EADDRINUSE and takes the process down with it.
  *
  * Pure. Occupancy by ANOTHER process is a separate, I/O question — see
  * assertBindable() — because it can be true at save time and false by restart.
  */
-export function portProblems(patch, live_config = {}, { uid = process.getuid?.() } = {}) {
+export function portProblems(patch, { uid = process.getuid?.() } = {}) {
     const problems = [];
-    const merged   = key => patch?.[key] ?? live_config?.[key];
 
     for (const key of PORT_KEYS) {
         if (!Object.prototype.hasOwnProperty.call(patch ?? {}, key)) continue;
@@ -170,15 +167,6 @@ export function portProblems(patch, live_config = {}, { uid = process.getuid?.()
         }
     }
 
-    // Only meaningful once both are real numbers, and only worth saying when
-    // this save is the thing that collides them.
-    const touched = PORT_KEYS.some(k => Object.prototype.hasOwnProperty.call(patch ?? {}, k));
-    if (touched && PORT_KEYS.every(k => Number.isInteger(merged(k)))
-        && merged('port') === merged('pwaPort')
-        && !problems.some(P => P.reason === 'range')) {
-        problems.push({ key: 'pwaPort', reason: 'duplicate' });
-    }
-
     return problems;
 }
 
@@ -189,8 +177,6 @@ const _PORT_MESSAGE = {
         `${key} must be a port number between 1 and 65535 (got ${JSON.stringify(value)}).`,
     privileged: (key, value) =>
         `${key} ${value} needs root, and the server runs unprivileged. Use 1024 or above.`,
-    duplicate:  (key) =>
-        `${key} must differ from the other port — two servers cannot share one.`,
 };
 
 /**
@@ -404,7 +390,7 @@ export class Config {
                 + 'Enter the secret and save again.');
         }
 
-        const bad_port = portProblems(patch, this.App.config)[0];
+        const bad_port = portProblems(patch)[0];
         if (bad_port) {
             throw new Error(_PORT_MESSAGE[bad_port.reason](bad_port.key, patch[bad_port.key]));
         }

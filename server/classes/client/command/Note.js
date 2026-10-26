@@ -2,11 +2,9 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, requireParams, actingUserId } from './_shared.js';
-import { COMMANDS, ERRORS, EVENTS, CAP } from '../../../../shared/Shared.js';
+import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid, log } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
-import { noteTextLocked } from '../../../../shared/Notes.js';
-import path from 'path';
 
 // ============================================================================
 // NOTE HANDLERS — local-first notes; this is the sync + per-card share backend
@@ -38,10 +36,6 @@ export function noteHandlers(app) {
             sort:          row.sort ?? 0,
             updated_at:    Number(row.updated_at),
             deleted:       row.deleted ? 1 : 0,
-            flagged:       row.flagged ? 1 : 0,                       // user-owned, synced
-            reply:         row.reply ?? null,                        // user-owned, synced (AI reads)
-            status:        row.status ?? null,                       // AI-owned, display-only
-            status_at:     row.status_at != null ? Number(row.status_at) : null,
             archived:      row.archived ? 1 : 0,                      // user-owned, synced
             archived_at:   row.archived_at != null ? Number(row.archived_at) : null,
             archived_by:   row.archived_by ?? null,
@@ -66,7 +60,7 @@ export function noteHandlers(app) {
     const _CONFLICT_HEADER = '⚠ Unresolved edits — keep what you want and delete the rest';
 
     function _normItem(it) {
-        return { item_id: it.item_id, text: it.text ?? '', done: it.done ? 1 : 0, flagged: it.flagged ? 1 : 0,
+        return { item_id: it.item_id, text: it.text ?? '', done: it.done ? 1 : 0,
                  high_priority: it.high_priority ? 1 : 0 };
     }
     // Short shared tag linking the two copies of a conflict.
@@ -75,12 +69,12 @@ export function noteHandlers(app) {
     }
     // Mine's chosen version of an item — stamped with the editor so the next
     // conflict can attribute it. Carries no conflict marker, so editing an item
-    // is what clears its flag.
+    // is what clears its conflict marker.
     function _mineItem(m, user_id) {
         return { ..._normItem(m), edited_by: user_id };
     }
     // Keep a stored ("theirs") item, carrying its author plus any conflict marker
-    // + group forward so a duplicate stays flagged across syncs until resolved.
+    // + group forward so a duplicate stays marked across syncs until resolved.
     function _keepTheirs(t) {
         const o = _normItem(t);
         o.edited_by = t.edited_by ?? null;
@@ -142,7 +136,7 @@ export function noteHandlers(app) {
                 if (t.conflict) {
                     out.push(_keepTheirs(t));                                          // divergence already captured on theirs → keep it, don't mint a new pair
                 } else if (mChanged && tChanged && _itemChanged(m, t)) {
-                    const cg = _shortId();                                             // same-item conflict → flag BOTH copies
+                    const cg = _shortId();                                             // same-item conflict → mark BOTH copies
                     out.push({ ..._keepTheirs(t), conflict: 1, conflict_group: cg });
                     out.push({ ..._mineItem(m, mineUser), item_id: buildCid(ENTITY.ITEM), conflict: 1, conflict_group: cg });
                 } else if (mChanged) {
@@ -173,7 +167,7 @@ export function noteHandlers(app) {
             if (it.conflict_group && counts[it.conflict_group] < 2) { it.conflict = 0; it.conflict_group = null; }
         }
 
-        // flagged / high_priority are user-owned, last-write-wins markers — never
+        // high_priority is a user-owned, last-write-wins marker — never
         // merged or conflict-driving. The text/done merge above keeps the "theirs"
         // copy for an unchanged-text item, which would revert a marker-only toggle
         // (e.g. starring an item), so re-assert mine's markers on any surviving
@@ -182,10 +176,7 @@ export function noteHandlers(app) {
             const mineMap = new Map(mine.map(it => [it.item_id, it]));
             for (const it of out) {
                 const m = mineMap.get(it.item_id);
-                if (m && !it.conflict) {
-                    it.flagged       = m.flagged ? 1 : 0;
-                    it.high_priority = m.high_priority ? 1 : 0;
-                }
+                if (m && !it.conflict) it.high_priority = m.high_priority ? 1 : 0;
             }
         }
         return { items: out, conflict: out.some(it => it.conflict) ? 1 : 0 };
@@ -193,7 +184,7 @@ export function noteHandlers(app) {
 
     // Compute the final stored state of one card from base / mine / theirs.
     // Body and items merge per above; other fields are last-write-wins by
-    // updated_at. status / status_at stay AI-owned (handled outside this).
+    // updated_at.
     async function _resolveCard(c, existing, user_id) {
         const mineNewer = !existing || Number(c.updated_at) >= Number(existing.updated_at);
         const pick = (a, b) => (mineNewer ? a : b);
@@ -203,8 +194,7 @@ export function noteHandlers(app) {
                 type: c.type, title: c.title ?? null, body: c.body ?? null,
                 items: Array.isArray(c.items) ? c.items.map(_normItem) : [],
                 shared_with_ser: _serializeShare(c.shared_with), sort: c.sort ?? 0,
-                updated_at: c.updated_at, deleted: c.deleted ? 1 : 0, flagged: c.flagged ? 1 : 0,
-                reply: c.reply ?? null, archived: c.archived ? 1 : 0,
+                updated_at: c.updated_at, deleted: c.deleted ? 1 : 0, archived: c.archived ? 1 : 0,
                 archived_at: c.archived_at ?? null, archived_by: c.archived_by ?? null,
                 edited_by: user_id, conflict: 0,
             };
@@ -221,7 +211,7 @@ export function noteHandlers(app) {
             body = r.body; conflict = r.conflict;
         } else if (!c.deleted && c.type === 'todo' && c.base) {
             const theirsItems = await app.Database.all(
-                `SELECT item_id, text, done, flagged, high_priority, conflict, edited_by, conflict_group FROM note_item WHERE card_id = ? AND archived = 0 ORDER BY sort`,
+                `SELECT item_id, text, done, high_priority, conflict, edited_by, conflict_group FROM note_item WHERE card_id = ? AND archived = 0 ORDER BY sort`,
                 [c.card_id]);
             const r = _mergeItems(c.base, c.items, theirsItems, user_id, mineNewer);
             items = r.items; conflict = r.conflict;
@@ -236,8 +226,6 @@ export function noteHandlers(app) {
             sort: pick(c.sort ?? 0, existing.sort ?? 0),
             updated_at: Math.max(Number(c.updated_at), Number(existing.updated_at)),
             deleted: pick(c.deleted ? 1 : 0, existing.deleted ? 1 : 0),
-            flagged: pick(c.flagged ? 1 : 0, existing.flagged ? 1 : 0),
-            reply: pick(c.reply ?? null, existing.reply ?? null),
             archived: pick(c.archived ? 1 : 0, existing.archived ? 1 : 0),
             archived_at: pick(c.archived_at ?? null, existing.archived_at ?? null),
             archived_by: pick(c.archived_by ?? null, existing.archived_by ?? null),
@@ -248,27 +236,26 @@ export function noteHandlers(app) {
     // Reconcile a card's note_item rows to the merged item set. Upserts each
     // (carrying conflict / edited_by) and prunes active rows no longer present —
     // archived rows are never pruned, preserving per-item archive history.
-    async function _writeItems(card_id, items, updated_at, user_id, can_flag) {
-        const barred = await _barredMoves(card_id, items, user_id, can_flag);
+    async function _writeItems(card_id, items, updated_at, user_id) {
+        const barred = await _barredMoves(card_id, items, user_id);
         items = items.filter(it => !barred.has(it.item_id));
         for (let i = 0; i < items.length; i++) {
             const it = items[i];
             if (!it.item_id) continue;
             await app.Database.run(
-                `INSERT INTO note_item (item_id, card_id, text, done, flagged, high_priority, sort, updated_at, conflict, edited_by, conflict_group)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `INSERT INTO note_item (item_id, card_id, text, done, high_priority, sort, updated_at, conflict, edited_by, conflict_group)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (item_id) DO UPDATE SET
                      card_id        = EXCLUDED.card_id,
                      text           = EXCLUDED.text,
                      done           = EXCLUDED.done,
-                     flagged        = EXCLUDED.flagged,
                      high_priority  = EXCLUDED.high_priority,
                      sort           = EXCLUDED.sort,
                      updated_at     = EXCLUDED.updated_at,
                      conflict       = EXCLUDED.conflict,
                      edited_by      = EXCLUDED.edited_by,
                      conflict_group = EXCLUDED.conflict_group`,
-                [it.item_id, card_id, it.text ?? null, it.done ? 1 : 0, it.flagged ? 1 : 0, it.high_priority ? 1 : 0,
+                [it.item_id, card_id, it.text ?? null, it.done ? 1 : 0, it.high_priority ? 1 : 0,
                  i, updated_at, it.conflict ? 1 : 0, it.edited_by ?? null, it.conflict_group ?? null]
             );
         }
@@ -286,11 +273,10 @@ export function noteHandlers(app) {
     // An item id already living on ANOTHER card is a move (pageNotes' moveItem
     // keeps the id), and the upsert above takes it off that card. That is only
     // the caller's to do where they could have written the source card
-    // themselves — visible to them, and not a flagged card whose items they may
-    // not change — or knowing an id would pull an item out of anyone's private
-    // or flagged card. Barred ids are dropped from this write, so the source
-    // keeps its item.
-    async function _barredMoves(card_id, items, user_id, can_flag) {
+    // themselves — visible to them — or knowing an id would pull an item out of
+    // anyone's private card. Barred ids are dropped from this write, so the
+    // source keeps its item.
+    async function _barredMoves(card_id, items, user_id) {
         const ids = items.map(it => it.item_id).filter(Boolean);
         const barred = new Set();
         if (!ids.length) return barred;
@@ -302,8 +288,7 @@ export function noteHandlers(app) {
         for (const r of rows) {
             if (!allowed.has(r.card_id)) {
                 const src = await app.Database.get(`SELECT * FROM note WHERE card_id = ?`, [r.card_id]);
-                const stored = src ? await _storedCard(src) : null;
-                allowed.set(r.card_id, !stored || (_canSee(stored, user_id) && !noteTextLocked(stored, can_flag)));
+                allowed.set(r.card_id, !src || _canSee(_deserialize(src), user_id));
             }
             if (!allowed.get(r.card_id)) {
                 log(app, 'WARN', 'Note', `Refused moving item ${r.item_id} out of card ${r.card_id} for ${user_id}`);
@@ -335,7 +320,7 @@ export function noteHandlers(app) {
         if (todoIds.length === 0) return cards;
         const ph   = todoIds.map(() => '?').join(', ');
         const rows = await app.Database.all(
-            `SELECT item_id, card_id, text, done, flagged, high_priority, sort, conflict, edited_by, conflict_group
+            `SELECT item_id, card_id, text, done, high_priority, sort, conflict, edited_by, conflict_group
                FROM note_item
               WHERE archived = 0 AND card_id IN (${ph})
               ORDER BY card_id, sort`,
@@ -347,7 +332,7 @@ export function noteHandlers(app) {
         const byCard = new Map();
         for (const r of rows) {
             const arr  = byCard.get(r.card_id) || [];
-            const item = { item_id: r.item_id, text: r.text ?? '', done: r.done ? 1 : 0, flagged: r.flagged ? 1 : 0,
+            const item = { item_id: r.item_id, text: r.text ?? '', done: r.done ? 1 : 0,
                            high_priority: r.high_priority ? 1 : 0 };
             if (r.conflict) {
                 item.conflict       = 1;
@@ -366,27 +351,22 @@ export function noteHandlers(app) {
     // Upsert one card: 3-way merge against the stored card (read → resolve →
     // write), then reconcile its note_item rows. The resolved values already
     // incorporate "theirs", so the upsert is unconditional (no last-write-wins
-    // guard). status / status_at are AI-owned and stay omitted from the columns
-    // + SET, so a client push can never overwrite what the AI wrote. Shared by
-    // NOTE_SYNC and the AI create/add-items tools so there's one write path.
-    async function _upsertCard(c, user_id, can_flag) {
+    // guard). Shared by NOTE_SYNC and the AI create/add-items tools so there's
+    // one write path.
+    async function _upsertCard(c, user_id) {
         const existing = await app.Database.get(`SELECT * FROM note WHERE card_id = ?`, [c.card_id]);
-        const stored   = existing ? await _storedCard(existing) : null;
         // A card another person keeps private is not this caller's to write.
         // Skipped rather than refused, so one stale card (unshared since the
         // client last synced) does not fail the rest of the sync.
-        if (stored && !_canSee(stored, user_id)) {
+        if (existing && !_canSee(_deserialize(existing), user_id)) {
             log(app, 'WARN', 'Note', `Refused a write to card ${c.card_id}: not visible to ${user_id}`);
             return null;
         }
-        const locked = noteTextLocked(stored, can_flag);
         const m = await _resolveCard(c, existing, user_id);
-        if (!can_flag) _keepStoredFlags(stored, m);
-        if (locked)    _keepStoredText(stored, existing, m);
 
         await app.Database.run(
-            `INSERT INTO note (card_id, owner_user_id, type, title, body, shared_with, sort, updated_at, deleted, flagged, reply, archived, archived_at, archived_by, edited_by, conflict)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO note (card_id, owner_user_id, type, title, body, shared_with, sort, updated_at, deleted, archived, archived_at, archived_by, edited_by, conflict)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (card_id) DO UPDATE SET
                  type        = EXCLUDED.type,
                  title       = EXCLUDED.title,
@@ -395,8 +375,6 @@ export function noteHandlers(app) {
                  sort        = EXCLUDED.sort,
                  updated_at  = EXCLUDED.updated_at,
                  deleted     = EXCLUDED.deleted,
-                 flagged     = EXCLUDED.flagged,
-                 reply       = EXCLUDED.reply,
                  archived    = EXCLUDED.archived,
                  archived_at = EXCLUDED.archived_at,
                  archived_by = EXCLUDED.archived_by,
@@ -405,7 +383,7 @@ export function noteHandlers(app) {
             [
                 c.card_id, user_id, m.type, m.title,
                 m.body, m.shared_with_ser, m.sort,
-                m.updated_at, m.deleted, m.flagged, m.reply,
+                m.updated_at, m.deleted,
                 m.archived, m.archived_at, m.archived_by, m.edited_by, m.conflict,
             ]
         );
@@ -415,56 +393,14 @@ export function noteHandlers(app) {
         if (m.type === 'todo' && !m.deleted) {
             // Archive any items the client tagged (offline-capable) before the
             // prune, so they're retired to history rather than deleted.
-            if (!locked && Array.isArray(c.archive_item_ids) && c.archive_item_ids.length) {
+            if (Array.isArray(c.archive_item_ids) && c.archive_item_ids.length) {
                 await _archiveItems(c.card_id, c.archive_item_ids, m.title, user_id);
             }
-            await _writeItems(c.card_id, m.items, m.updated_at, user_id, can_flag);
+            await _writeItems(c.card_id, m.items, m.updated_at, user_id);
         } else {
             await app.Database.run(`DELETE FROM note_item WHERE card_id = ? AND archived = 0`, [c.card_id]);
         }
         return m;
-    }
-
-    function _canFlag(user) {
-        return !!user?.caps?.has?.(CAP.DEV_TOOLS);
-    }
-
-    // A flag hands a note to the code agent as work, so only a holder of
-    // dev.tools may set or clear one. The client hides the control from
-    // everyone else; this is where that rule is enforced. Everyone else's
-    // write keeps the flags as stored, and a new card or item starts unflagged.
-    function _keepStoredFlags(stored, m) {
-        m.flagged = stored?.flagged ? 1 : 0;
-        const flags = new Map((stored?.items || []).map(it => [it.item_id, it.flagged ? 1 : 0]));
-        for (const it of m.items) it.flagged = flags.get(it.item_id) ?? 0;
-    }
-
-    // On a flagged card (shared/Notes.js), someone without dev.tools keeps what
-    // the agent reads as it stood: the title, the body, and the to-do items —
-    // none added, removed or archived, no text changed. Their done and star
-    // still land, as does everything else on the card.
-    function _keepStoredText(stored, existing, m) {
-        const mine = new Map(m.items.map(it => [it.item_id, it]));
-        m.type     = stored.type;
-        m.title    = existing.title ?? null;
-        m.body     = existing.body ?? null;
-        m.conflict = existing.conflict ? 1 : 0;
-        m.items    = stored.items.map(s => {
-            const it = mine.get(s.item_id);
-            return it ? { ...s, done: it.done ? 1 : 0, high_priority: it.high_priority ? 1 : 0 } : s;
-        });
-    }
-
-    // A stored card with its active to-do rows as stored — edited_by and the
-    // conflict markers included, so a row written back unchanged stays unchanged.
-    async function _storedCard(row) {
-        const card = _deserialize(row);
-        if (card.type === 'todo') {
-            card.items = await app.Database.all(
-                `SELECT item_id, text, done, flagged, high_priority, conflict, edited_by, conflict_group
-                   FROM note_item WHERE card_id = ? AND archived = 0 ORDER BY sort`, [row.card_id]);
-        }
-        return card;
     }
 
     // Read one card back (deserialized + items) for an AI write tool to return,
@@ -485,12 +421,11 @@ export function noteHandlers(app) {
         [COMMANDS.NOTE_SYNC]: async (params, user) => {
             const user_id  = actingUserId(params, user);
             if (!user_id) throw new CommandError(ERRORS.MISSING_PARAMS, 'user_id required');
-            const can_flag = _canFlag(user);
             const incoming = Array.isArray(params.cards) ? params.cards : [];
 
             for (const c of incoming) {
                 if (!c.card_id || c.updated_at == null) continue;
-                await _upsertCard(c, user_id, can_flag);   // read → 3-way merge → write (shared path)
+                await _upsertCard(c, user_id);   // read → 3-way merge → write (shared path)
             }
 
             // Active sync window: only non-archived cards (incl. tombstones so
@@ -530,7 +465,6 @@ export function noteHandlers(app) {
                         item_id:       buildCid(ENTITY.ITEM),
                         text:          String(it.text),
                         done:          it.done ? 1 : 0,
-                        flagged:       it.flagged ? 1 : 0,
                         high_priority: it.high_priority ? 1 : 0,
                     }))
                     : [];
@@ -543,7 +477,7 @@ export function noteHandlers(app) {
                     items,
                     updated_at:    now,
                 };
-                await _upsertCard(card, user_id, _canFlag(user));
+                await _upsertCard(card, user_id);
                 return { card: await _returnCard(card.card_id, user_id) };
             },
         },
@@ -572,15 +506,11 @@ export function noteHandlers(app) {
                 if (existing.type !== 'todo')    throw new CommandError(ERRORS.INVALID_REQUEST, 'card is not a to-do');
 
                 await _attachItems([existing]);                 // current items (note_item is authoritative)
-                if (noteTextLocked(existing, _canFlag(user))) {
-                    throw new CommandError(ERRORS.FORBIDDEN, 'card is flagged for the AI; only a developer can change its items');
-                }
                 const added = (Array.isArray(params.items) ? params.items : [])
                     .filter(it => it && it.text != null).map(it => ({
                         item_id:       buildCid(ENTITY.ITEM),
                         text:          String(it.text),
                         done:          it.done ? 1 : 0,
-                        flagged:       it.flagged ? 1 : 0,
                         high_priority: it.high_priority ? 1 : 0,
                     }));
                 const card = {
@@ -592,14 +522,14 @@ export function noteHandlers(app) {
                     items:         [...existing.items, ...added],
                     updated_at:    Date.now(),
                 };
-                await _upsertCard(card, user_id, _canFlag(user));
+                await _upsertCard(card, user_id);
                 return { card: await _returnCard(card.card_id, existing.owner_user_id) };
             },
         },
 
         // AI interface — list the user's active (non-archived) cards so the AI can
         // find a card's id by its title before, e.g., appending items to it. Mirrors
-        // the visibility rules of the flagged/archived reads.
+        // the visibility rules of the archived reads.
         [COMMANDS.NOTE_GET_ACTIVE]: {
             manifest: {
                 description: 'List the user\'s active (non-archived) notes and to-dos, most recently ' +
@@ -618,35 +548,6 @@ export function noteHandlers(app) {
                 );
                 const cards = rows.map(_deserialize).filter(c => _canSee(c, user_id));
                 await _attachItems(cards);   // items from note_item (cutover)
-                return { cards };
-            },
-        },
-
-        // AI interface — read flagged notes/to-dos the user wants acted on.
-        [COMMANDS.NOTE_GET_FLAGGED]: {
-            manifest: {
-                description: 'List notes and to-dos the user flagged for AI attention. ' +
-                    'Returns cards where the card itself is flagged or any to-do item is flagged; ' +
-                    'each card includes a flagged_items array. Read-only.',
-                effect: 'read',
-                params: {
-                    user_id: { type: 'string', required: true, description: 'Owner/visibility user id' },
-                },
-                returns: { cards: 'array of flagged cards, each with a flagged_items array' },
-            },
-            handler: async (params, user) => {
-                const user_id = actingUserId(params, user);
-                const rows    = await app.Database.all(`SELECT * FROM note WHERE deleted = 0`);
-                const visible = rows.map(_deserialize).filter(c => _canSee(c, user_id));
-                await _attachItems(visible);   // items from note_item (cutover)
-                const cards = [];
-                for (const card of visible) {
-                    const flagged_items = Array.isArray(card.items)
-                        ? card.items.filter(it => it && it.flagged)
-                        : [];
-                    if (!card.flagged && flagged_items.length === 0) continue;
-                    cards.push({ ...card, flagged_items });
-                }
                 return { cards };
             },
         },
@@ -693,12 +594,8 @@ export function noteHandlers(app) {
             const card = await app.Database.get(
                 `SELECT n.* FROM note_item ni JOIN note n ON n.card_id = ni.card_id WHERE ni.item_id = ?`,
                 [params.item_id]);
-            const stored = card ? await _storedCard(card) : null;
-            if (!stored || !_canSee(stored, actingUserId(params, user))) {
+            if (!card || !_canSee(_deserialize(card), actingUserId(params, user))) {
                 throw new CommandError(ERRORS.NOT_FOUND, 'Item not found');
-            }
-            if (noteTextLocked(stored, _canFlag(user))) {
-                throw new CommandError(ERRORS.FORBIDDEN, 'That list is flagged for the AI; only a developer can change it');
             }
             await app.Database.run(
                 `UPDATE note_item SET archived = 0, archived_at = NULL, archived_by = NULL, card_title = NULL

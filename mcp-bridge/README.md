@@ -54,9 +54,13 @@ a committed file. Add:
 ```bash
 AUTO_MCP_TOKEN=<SECRET-TOKEN>
 AUTO_MCP_OWNER=User.019de1d4-...
-# AUTO_MCP_URL=ws://localhost:8080      # optional; this is the default
+# AUTO_MCP_URL=ws://localhost:8443      # optional; this is the default (pwaPort)
 # AUTO_MCP_INSECURE_TLS=1               # only for wss:// with a self-signed cert
 ```
+
+If the server has `tls` set in `config.json`, 8443 speaks only HTTPS: use
+`AUTO_MCP_URL=wss://localhost:8443` with `AUTO_MCP_INSECURE_TLS=1` (the
+certificate names the server's host, not `localhost`).
 
 The project `.mcp.json` (already created) launches the bridge with Node's
 built-in `--env-file`, which loads `.env` into the bridge's environment:
@@ -79,11 +83,11 @@ Note: `--env-file` does not override variables already set in the environment,
 so the bridge values must come from `.env` (not Claude Code's `${...}`
 expansion, which would set an empty value that wins).
 
-## Tools exposed (v1)
+## Tools exposed
 
-- `note_getFlagged` — list flagged notes/to-dos for the owner (read-only).
-- `chat_get` — read recent messages in the AI conversation (read-only).
-- `chat_post` — append a message to the AI conversation (the agent's reply).
+Whatever `mcp.getTools` returns for the `ai` role — every command with a
+manifest whose capability the role holds. Today that is the notes tools
+(`note_getActive`, `note_getArchived`, `note_create`, `note_addItems`).
 
 Device-control commands are not advertised (no manifest) and the `ai` role is
 denied every elevated command by the central check in `Commands.handle()`.
