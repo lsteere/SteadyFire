@@ -501,13 +501,35 @@ export class Range {
         };
     }
 
-    getAll() {
+    /**
+     * The library, each Range with how many readings wear it and whether
+     * anything uses it at all. `in_use` is what keeps Ranges in sight with the
+     * Ranges switch off (useRangesOffer in the client): every install ships
+     * with starter Ranges, so "a Range exists" would never hide anything —
+     * the seeded-modes problem, answered the same way (Mode.inUse).
+     *
+     * ⚠ Not anyReferenceTo(App, 'range'): range_band names its Range too, so
+     * every Range would read as used. Worn, or fired on by a watch — and a
+     * failed read answers TRUE, since hiding Ranges in use is the harmful way.
+     */
+    async getAll() {
         const used = new Map();
         for (const list of this.ATTACH.values()) {
             for (const range_cid of list) used.set(range_cid, (used.get(range_cid) ?? 0) + 1);
         }
+        let watched = new Set();
+        try {
+            watched = await this.App.Watch?.watchedRanges() ?? watched;
+        } catch (error) {
+            log(this.App, 'ERROR', 'Range', 'Range usage check failed', error);
+            watched = null;
+        }
         return Object.values(this.RANGES)
-            .map(R_ => ({ ...this._pojo(R_), used_by: used.get(R_.range_cid) ?? 0 }))
+            .map(R_ => {
+                const used_by = used.get(R_.range_cid) ?? 0;
+                const in_use  = used_by > 0 || !watched || watched.has(R_.range_cid);
+                return { ...this._pojo(R_), used_by, in_use };
+            })
             .sort((a, b) => a.name.localeCompare(b.name));
     }
 

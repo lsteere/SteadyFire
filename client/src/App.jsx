@@ -98,6 +98,7 @@ import { applyClusterStateToDevices, applyCalcValueToDevices, applyBandToDevices
 import { nodeCidOf, firstServiceEpFilter, containerHoldsDevice } from './utils/helpers.js';
 import { useNavStack } from './hooks/useNavStack.js';
 import { holdMsOf } from './hooks/useHoldToFire.js';
+import { featureOffer, rangesInUse } from './hooks/useFeature.js';
 import { readCache, writeCache, clearCache, readConnectedBefore, markConnectedBefore } from './utils/appCache.js';
 import { loadString, saveString } from './utils/localPrefs.js';
 import { pageAllowed } from './utils/pageAccess.js';
@@ -1369,8 +1370,17 @@ export default function App() {
         action(arg);
     };
 
+    // ★ ONE settings object, and the site settings are merged INTO it rather
+    // than handed out separately, so display.js and every other reader keep
+    // their one signature. They are server facts and updateSetting cannot write
+    // them — USER_UPDATE ignores keys it does not own, and the only editor is
+    // System Settings.
+    const settings = { ...(user?.settings ?? {}), ...(site ?? {}) };
+
     const navValue = {
         pushPage,
+        // Pages a feature switch has put out of sight (navDestinations.js).
+        hiddenPages:         featureOffer(settings.features, 'ranges', rangesInUse(ranges)).shown ? [] : ['ranges'],
         theme,
         onToggleTheme:       toggleTheme,
         onFavorites:         goHome,
@@ -1392,14 +1402,9 @@ export default function App() {
         onUserAdmin:         guardedNav(openUserAdmin,         'user_admin'),
     };
 
-    // ★ ONE settings object, and the site settings are merged INTO it rather
-    // than handed out separately, so display.js and every other reader keep
-    // their one signature. They are server facts and updateSetting cannot write
-    // them — USER_UPDATE ignores keys it does not own, and the only editor is
-    // System Settings.
     const userValue = {
         user,
-        settings:       { ...(user?.settings ?? {}), ...(site ?? {}) },
+        settings,
         updateSetting,
         onSignOut:      handleSignOut,
     };

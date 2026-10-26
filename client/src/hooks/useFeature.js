@@ -19,17 +19,39 @@ export function useFeature(key) {
 }
 
 /**
- * Modes, with the Modes switch: are they SHOWN, and may one be CREATED?
+ * A switch whose records exist before anyone builds one: are they SHOWN, and
+ * may one be CREATED?
  *
- * ★ The one switch whose records exist before anyone builds one — a fresh
- * install is seeded with Home, Away and Sleep — so "show what exists" would
- * never hide anything. Off, modes show only while something uses one (the
- * server's `in_use` on MODE_GET_ALL, Mode.inUse).
+ * ★ Modes (a fresh install is seeded with Home, Away and Sleep) and Ranges
+ * (every install ships with starter Ranges, migration 3083): "show what exists"
+ * would never hide anything, so off, they show only while something uses one —
+ * the server answers `in_use` (Mode.inUse, Range.getAll).
  *
+ * Plain so App can ask it outside a component (the hamburger's Ranges row).
+ *
+ * @param {object}  features - settings.features
+ * @param {string}  key
  * @param {boolean} in_use
  * @returns {{ shown: boolean, create: boolean }}
  */
-export function useModesOffer(in_use) {
-    const on = useFeature('modes');
+export function featureOffer(features, key, in_use) {
+    const on = featureOn(features, key);
     return { shown: on || !!in_use, create: on };
+}
+
+/** Modes, with the Modes switch — `in_use` from MODE_GET_ALL. */
+export function useModesOffer(in_use) {
+    const { settings } = useUser();
+    return featureOffer(settings?.features, 'modes', in_use);
+}
+
+/** Does anything use one of these Ranges? The list carries the answer. */
+export function rangesInUse(ranges) {
+    return (ranges ?? []).some(R_ => R_.in_use);
+}
+
+/** Ranges, with the Ranges switch — `in_use` read off the Range list. */
+export function useRangesOffer(ranges) {
+    const { settings } = useUser();
+    return featureOffer(settings?.features, 'ranges', rangesInUse(ranges));
 }

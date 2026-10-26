@@ -17,6 +17,9 @@
 //   <button onClick={() => Ranges_.pick(reading)}>…</button>   …   {Ranges_.sheet}
 //
 // `pick` is null for a user who may not attach, so the row stays a plain line.
+// `shown` is false while the Ranges switch is off and nothing uses a Range
+// (useRangesOffer): the caller leaves the Range row out altogether. Off, there
+// is no "＋ New range…" either.
 //
 // A state is graded through its DURATION ("Open for"), a reading like any
 // other (design/Time_In_State_Design.md), so every pick is one reading, one Range.
@@ -40,6 +43,7 @@ import { readingCid, readingLabel, readingDescriptor, canWearRange } from '../ut
 import { useT }    from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
+import { useRangesOffer } from '../hooks/useFeature.js';
 
 const NONE = '__none__';
 const NEW  = '__new__';
@@ -52,8 +56,9 @@ export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit, 
     // { reading } — the reading whose Range is being chosen.
     const [picking, setPicking] = useState(null);
 
+    const Offer_    = useRangesOffer(ranges);
     const canAttach = canRun(user, COMMANDS.RANGE_ATTACH);
-    const canCreate = canRun(user, COMMANDS.RANGE_CREATE);
+    const canCreate = canRun(user, COMMANDS.RANGE_CREATE) && Offer_.create;
 
     const fitting = picking
         ? ranges.filter(R_ => !attachProblem(R_, readingDescriptor(picking.reading)))
@@ -111,7 +116,7 @@ export function useRangePicker({ ranges = [], send, showToast, onOpenRangeEdit, 
         if (canWearRange(reading)) setPicking({ reading });
     };
 
-    return { pick: canAttach ? pick : null, sheet };
+    return { pick: canAttach ? pick : null, sheet, shown: Offer_.shown };
 }
 
 /**

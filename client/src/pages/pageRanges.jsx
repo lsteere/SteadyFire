@@ -25,10 +25,12 @@ import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { useDeleteConfirm, ImpactList } from '../parts/editorFooter.jsx';
 import { rangeSubject } from '../utils/attributes.js';
 import { useT } from '../context/I18nContext.jsx';
+import { useRangesOffer } from '../hooks/useFeature.js';
 
 export default function RangesPage({ open, onClose, send, showToast, devices = [], ranges = [], onRangesChange, onOpenRangeEdit }) {
     const { t } = useT();
-
+    // Off, no "+" — every Range here stays open, editable and copyable.
+    const Ranges_ = useRangesOffer(ranges);
 
     const { requestDelete, confirmModal } = useDeleteConfirm({
         send,
@@ -51,7 +53,7 @@ export default function RangesPage({ open, onClose, send, showToast, devices = [
             open={open}
             title={t('nav.ranges')}
             onClose={onClose}
-            onAdd={() => onOpenRangeEdit?.()}
+            onAdd={Ranges_.create ? () => onOpenRangeEdit?.() : undefined}
             actions={
                 <HelpButton title={t('nav.ranges')}>
                     <HelpBody lead={t('help.ranges.lead')} />

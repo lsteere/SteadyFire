@@ -454,6 +454,9 @@ export const FEATURES = [
     // (design/Backup_Design.md §6, user decision 2026-10-06).
     'backup',
     'groups', 'kits', 'user_override', 'interlocks',
+    // ★ Like modes, every install ships with some (migration 3083), so off
+    // hides them until something USES one — Range.getAll `in_use`.
+    'ranges',
     'curves',
     'nested_locations',
     'routine_parameters', 'run_routine', 'routine_conditions', 'routine_repeat',

@@ -1684,6 +1684,8 @@
   "serverconfig.help_feature_groups": "Servicios de un mismo tipo que se controlan juntos como uno — todas las luces de una habitación, por ejemplo. Desactivado, no se pueden crear grupos nuevos; los existentes siguen y funcionan.",
   "serverconfig.feature_kits": "Servicio: Kits",
   "serverconfig.help_feature_kits": "Varios servicios mostrados como un solo dispositivo — la cerradura de una puerta y su sensor de contacto, por ejemplo. Desactivado, no se pueden crear kits nuevos; los existentes siguen y funcionan.",
+  "serverconfig.feature_ranges": "Atributos: Rangos",
+  "serverconfig.help_feature_ranges": "Bandas con nombre sobre un número que informa un dispositivo — Bueno, Húmedo, Riesgo de moho para la humedad, por ejemplo — que sombrean el atributo y con las que se activan los observadores. Algunos vienen listos, cada uno con su fuente. Desactivado, no se pueden crear rangos nuevos, y los rangos quedan ocultos hasta que un servicio lleve uno.",
   "serverconfig.feature_curves": "Horarios: Curvas horarias",
   "serverconfig.help_feature_curves": "Un brillo o color que sigue la hora del día. Desactivado, no se pueden crear curvas nuevas; las existentes siguen y funcionan.",
   "serverconfig.feature_modes": "Sistema: Modos",

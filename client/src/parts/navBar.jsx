@@ -60,7 +60,7 @@ export default function NavBar({ currentPage }) {
     // preference, and the answer to "no stated preference" here is the default.
     const wanted  = settings?.show_nav_bar !== 0;
     const onPeer  = currentPage === HOME_PAGE || isNavDestination(currentPage);
-    const items   = barDestinations(user);
+    const items   = barDestinations(user, nav.hiddenPages);
     const visible = !!user && wanted && onPeer && items.length >= MIN_ITEMS;
 
     // Publish the bar's real height so the page underneath can end above it —

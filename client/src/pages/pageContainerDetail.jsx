@@ -57,6 +57,7 @@ import { KitSummary, KitSettingsCard, KitMemberSheet, KitMemberGroups } from '..
 import { withRanges } from '../parts/rangePicker.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
 import { useKitTypes } from '../hooks/useKitTypes.js';
+import { useRangesOffer } from '../hooks/useFeature.js';
 import { KIT_PROTOCOL } from '../../../shared/KitTypes.js';
 import heroStyles from './pageDeviceDetail.module.css';
 import { useUser } from '../context/UserContext.js';
@@ -78,6 +79,7 @@ export default function ContainerDetailPage({
     // The Readings sheet — where each reading shows, its Range, calculated
     // readings — opened from Kit Settings (readingsSheet.jsx).
     const [readingsOpen, setReadingsOpen] = useState(false);
+    const Ranges_ = useRangesOffer(ranges);
 
     // The container, live. Absent for a moment after New Group / New Kit,
     // until the list refetch that its creation broadcast brings arrives.
@@ -451,8 +453,9 @@ export default function ContainerDetailPage({
                     )}
 
                     {/* A group's settings: the Ranges it wears for its members,
-                        on the card itself (readingsSheet.jsx GroupRanges). */}
-                    {isGroup && device.group_reading && (
+                        on the card itself (readingsSheet.jsx GroupRanges).
+                        Ranges are all it holds, so it goes with them. */}
+                    {isGroup && device.group_reading && Ranges_.shown && (
                         <CollapseCard title={t('group.settings_title')} defaultExpanded={false} persistKey="group-settings"
                             help={
                                 <HelpButton title={t('group.settings_title')}>

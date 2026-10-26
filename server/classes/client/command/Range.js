@@ -55,7 +55,7 @@ export function rangeHandlers(app) {
     return {
 
         [COMMANDS.RANGE_GET_ALL]: async (_params, _user) => {
-            return { ranges: app.Range.getAll() };
+            return { ranges: await app.Range.getAll() };
         },
 
         [COMMANDS.RANGE_GET]: async (params, _user) => {

@@ -776,6 +776,19 @@ export class Watch {
      *
      * @returns {Promise<Array<{watch_cid: string, name: string}>>}
      */
+    /**
+     * Every Range a watch fires on, whatever its state — half of what keeps a
+     * Range in sight with the Ranges switch off (Range.getAll `in_use`).
+     *
+     * @returns {Promise<Set<string>>}
+     */
+    async watchedRanges() {
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT range_cid FROM watch_source
+              WHERE target_type = 'band' AND range_cid IS NOT NULL`);
+        return new Set(rows.map(row => row.range_cid));
+    }
+
     async watchesOnRange(range_cid, band_ids = null) {
         const rows = await this.app.Database.all(
             `SELECT DISTINCT w.watch_cid, w.name, s.internal_value

@@ -39,6 +39,11 @@
 // gate written here could disagree with it — offering a row that pushing then
 // silently refuses, or hiding one the user is perfectly entitled to. Callers
 // filter with `visibleDestinations(user)` below, which asks pageAccess.
+//
+// `hidden` is the other question — not whether this user MAY open a page, but
+// whether a feature switch has put it out of sight (the Range library, with
+// the Ranges switch off and nothing using a Range). App answers it once, as
+// NavContext's `hiddenPages`, and both surfaces pass it through.
 
 import {
     LocationIcon,
@@ -63,13 +68,13 @@ export const NAV_DESTINATIONS = [
 ];
 
 /** The rows this user may actually open — the same answer the route guard gives. */
-export function visibleDestinations(user) {
-    return NAV_DESTINATIONS.filter(d => pageAllowed(user, d));
+export function visibleDestinations(user, hidden = []) {
+    return NAV_DESTINATIONS.filter(d => pageAllowed(user, d) && !hidden.includes(d.page));
 }
 
 /** The rows the bottom bar shows: the visible ones it is not kept out of. */
-export function barDestinations(user) {
-    return visibleDestinations(user).filter(d => d.bar !== false);
+export function barDestinations(user, hidden = []) {
+    return visibleDestinations(user, hidden).filter(d => d.bar !== false);
 }
 
 /** Is this page key one of the top-level destinations? */

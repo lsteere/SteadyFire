@@ -55,6 +55,7 @@
         "interlocks":         false,
         "groups":             false,
         "kits":               false,
+        "ranges":             false,
         "curves":             false,
         "modes":              false,
         "nested_locations":   false,

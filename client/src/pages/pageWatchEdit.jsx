@@ -1368,6 +1368,7 @@ export default function WatchEditPage({
     const newRangeReading = sourceType === 'cluster' && pickerAttrCid
         ? houseReadings(devices).find(r => readingCid(r) === pickerAttrCid) ?? null : null;
     const [awaitingRange, setAwaitingRange] = useState(false);
+    const rangesOffered = useFeature('ranges');
     function openNewRange() {
         setAwaitingRange(true);
         onOpenRangeEdit?.({ preset: readingDescriptor(newRangeReading), attachTo: [pickerAttrCid] });
@@ -1664,7 +1665,7 @@ export default function WatchEditPage({
                 {!bulkOnlyForm && pickerAttrCid && !selectedEvent && needsRange && (
                     <div className="field">
                         <span className="font-sm dim">{t('watchedit.no_range')}</span>
-                        {newRangeReading && onOpenRangeEdit && (
+                        {newRangeReading && onOpenRangeEdit && rangesOffered && (
                             <button className="btn font-md text-accent" onClick={openNewRange}>
                                 {t('watchedit.new_range')}</button>
                         )}

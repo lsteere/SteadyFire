@@ -238,7 +238,7 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
         const r      = it.reading;
         const isCalc = !!r?.calc_cid;
         const shown  = it.placement !== PLACEMENT.HIDDEN;
-        const rangeable = it.kind === 'reading' && canWearRange(r);
+        const rangeable = it.kind === 'reading' && canWearRange(r) && Ranges_.shown;
         return (
             <SwipeRow key={it.key} disabled={!isCalc || !Calc_.canDelete}
                       onDelete={isCalc ? () => Calc_.remove(r.calc_cid) : undefined}
@@ -298,7 +298,7 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                                      <HelpItem term={`${t('readings.shown')} / ${t('readings.hidden')}`} desc={t('help.readings.shown')} />
                                      <HelpItem term={<span className="row gap-xs"><StarFilledIcon size={ICON_SIZE_SM} tone="accent-amber" />{t('readings.headline')}</span>}
                                                desc={t('help.readings.under_image')} />
-                                     <HelpItem term={`${t('range.label')} …`} desc={t('help.readings.range')} />
+                                     {Ranges_.shown && <HelpItem term={`${t('range.label')} …`} desc={t('help.readings.range')} />}
                                      <HelpItem term={<span className="row gap-xs"><CalcIcon size={ICON_SIZE_SM} />{t('help.readings.calc_term')}</span>}
                                                desc={t('help.readings.calc')} />
                                      <HelpItem term={t('readings.add_calc')} desc={t('help.readings.add_calc')} />

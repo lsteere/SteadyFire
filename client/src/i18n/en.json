@@ -1683,6 +1683,8 @@
   "serverconfig.help_feature_groups": "Services of one kind controlled together as one — every light in a room, say. Off, no new group can be made; existing groups stay and keep working.",
   "serverconfig.feature_kits": "Service: Kits",
   "serverconfig.help_feature_kits": "Several services shown as one device — a door's lock and its contact sensor, say. Off, no new kit can be made; existing kits stay and keep working.",
+  "serverconfig.feature_ranges": "Attributes: Ranges",
+  "serverconfig.help_feature_ranges": "Named bands over a number a device reports — Good, Damp, Mold Risk for humidity, say — that shade the attribute and that watches fire on. Some come ready-made, each naming its source. Off, no new range can be made, and the ranges stay out of sight until a service wears one.",
   "serverconfig.feature_curves": "Schedules: Time-Curves",
   "serverconfig.help_feature_curves": "A brightness or colour that follows the time of day. Off, no new curve can be made; existing curves stay and keep working.",
   "serverconfig.feature_modes": "System: Modes",

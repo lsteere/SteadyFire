@@ -56,7 +56,7 @@ export default function MenuHamburger() {
                 not a per-row <Gate>: the menu's own commands and the route
                 guard's PAGE_COMMAND agreed only by hand, so the menu could
                 offer a row that pushing would then silently refuse. */}
-            {visibleDestinations(user).map(({ page, navKey, labelKey, Icon }) => (
+            {visibleDestinations(user, nav.hiddenPages).map(({ page, navKey, labelKey, Icon }) => (
                 <div key={page} className="drawer-item" onClick={() => go(nav[navKey])}>
                     <Icon />{t(labelKey)}
                 </div>
