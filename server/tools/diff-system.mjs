@@ -59,7 +59,33 @@ const _TABLES = {
                               JOIN routine r ON r.routine_cid = a.routine_cid
                               WHERE r.system_key IS NOT NULL`,
                         key: ['system_key', 'execution_order'] },
+    // A system step's channels, audience and arguments, one row per step: a
+    // changed set is the live box's preference (REVIEW), and whether the step
+    // exists at all is routine_action's question, not theirs.
+    routine_action_channel:  _stepChildren('routine_action_channel',
+                                 `group_concat(c.channel, ',' ORDER BY c.channel)`),
+    routine_action_audience: _stepChildren('routine_action_audience',
+                                 `group_concat(c.kind || ':' || ifnull(c.role, '') || ':' || ifnull(c.user_cid, ''), ',' ORDER BY c.seq)`),
+    routine_action_arg:      _stepChildren('routine_action_arg',
+                                 `group_concat(c.name || '/' || ifnull(c.part, '') || '=' || ifnull(c.value, ''), ',' ORDER BY c.seq)`),
+    holiday_set:      { kind: 'PRODUCT' },                          // nothing writes it but a migration
+    special_date:     { kind: 'SHARED', fresh_keys_only: true },   // the user adds dates of their own
+    range_:           { kind: 'SHARED', fresh_keys_only: true },   // the user adds Ranges of their own
+    range_band:       { kind: 'SHARED', fresh_keys_only: true },
 };
+
+function _stepChildren(table, rows) {
+    return {
+        kind: 'SHARED',
+        sql: `SELECT r.system_key, a.execution_order, ${rows} AS rows
+                FROM routine_action a
+                JOIN routine r ON r.routine_cid = a.routine_cid
+                LEFT JOIN ${table} c ON c.routine_cid = a.routine_cid AND c.execution_order = a.execution_order
+               WHERE r.system_key IS NOT NULL
+               GROUP BY r.system_key, a.execution_order`,
+        key: ['system_key', 'execution_order'],
+    };
+}
 
 const _isDerived = (col, v) => col === 'description' && typeof v === 'string' && v.startsWith('·');
 
