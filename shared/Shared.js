@@ -413,6 +413,13 @@ export function retentionDays(retentionConfig) {
 // config.state_verification_hold_seconds overrides it (System Settings > Advanced).
 export const STATE_VERIFY_HOLD_SECONDS_DEFAULT = 8;
 
+// How often nodes already marked offline are re-pinged (SyncService). Every
+// ping is a live protocol read — a billed cloud API call on some protocols —
+// so the floor keeps a mis-typed value from hammering a vendor's API.
+// config.offline_recheck.interval_seconds overrides it (System Settings > Advanced).
+export const OFFLINE_RECHECK_SECONDS_DEFAULT = 300;
+export const OFFLINE_RECHECK_MIN_SECONDS     = 60;
+
 // When this machine counts as strained — the memory, disk and temperature
 // subsystems (HealthMonitor). config.health overrides each (System Settings ›
 // Advanced › Health). 80 °C is where a Pi 5 starts slowing itself down; a

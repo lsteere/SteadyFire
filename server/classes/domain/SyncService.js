@@ -61,7 +61,7 @@
 import { log, cidName, isEnabled, enabledFlag } from '../../../shared/Utils.js';
 import { buildId }                  from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
-import { EVENTS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
+import { EVENTS, ORIGIN, LOG_EVENT, OFFLINE_RECHECK_SECONDS_DEFAULT, OFFLINE_RECHECK_MIN_SECONDS } from '../../../shared/Shared.js';
 import { Node as NodeDef }          from './Node.js';
 import { Endpoint as EndpointDef }  from './Endpoint.js';
 import { Cluster as ClusterDef }    from './Cluster.js';
@@ -74,14 +74,6 @@ import { Periodic }                 from '../Periodic.js';
 // Interval between attempts gives slow-booting devices time to come up.
 const VERIFY_MAX_ATTEMPTS  = 3;
 const VERIFY_INTERVAL_MS   = 30_000;   // 30 seconds between attempts
-
-// Periodic offline re-check. Every attempt is a live protocol read — a billable
-// cloud API call on protocols like YoLink — so the default cadence is unhurried:
-// a recovered device returns within a few minutes, not seconds. Overridable via
-// config.offline_recheck; the floor keeps a mis-typed config from hammering a
-// cloud API.
-const RECHECK_INTERVAL_SECONDS = 300;
-const RECHECK_MIN_SECONDS      = 60;
 
 // Full-sync retry. When the adapter's own device-list call fails, no node was
 // synced and nothing else will re-run the sync: syncAdapter() is wired to
@@ -131,8 +123,8 @@ export class SyncService {
         this._Recheck = new Periodic(App, {
             name:            'Offline re-check',
             run:             () => this.recheckOfflineNodes(),
-            default_seconds: RECHECK_INTERVAL_SECONDS,
-            min_seconds:     RECHECK_MIN_SECONDS,
+            default_seconds: OFFLINE_RECHECK_SECONDS_DEFAULT,
+            min_seconds:     OFFLINE_RECHECK_MIN_SECONDS,
         });
 
         // Full-sync retry state, keyed by protocol so adapters back off

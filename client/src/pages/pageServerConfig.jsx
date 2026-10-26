@@ -14,7 +14,7 @@
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useRef, useEffect, useId } from 'react';
-import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT, HEALTH_DISK_LOW_PERCENT_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT, HEALTH_DISK_LOW_PERCENT_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, OFFLINE_RECHECK_SECONDS_DEFAULT, OFFLINE_RECHECK_MIN_SECONDS, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
 import { repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
@@ -184,6 +184,8 @@ function advancedFromConfig(c, settings) {
         routines_stuck_minutes:     String(c?.routines?.stuck_minutes ?? STUCK_MINUTES_DEFAULT),
         max_repeat_times:           String(repeatLimits(c?.routines).times),
         max_repeat_seconds:         String(repeatLimits(c?.routines).seconds),
+        offline_recheck_enabled:    c?.offline_recheck?.enabled !== false,   // default ON
+        offline_recheck_seconds:    String(c?.offline_recheck?.interval_seconds ?? OFFLINE_RECHECK_SECONDS_DEFAULT),
         discovery_enabled:          c?.discovery?.enabled !== false,   // default ON
         discovery_poll_seconds:     String(c?.discovery?.poll_seconds ?? 60),
     };
@@ -858,6 +860,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 stuck_minutes:      Math.max(1, parseInt(d.routines_stuck_minutes, 10) || STUCK_MINUTES_DEFAULT),
                 max_repeat_times:   Math.max(1, parseInt(d.max_repeat_times, 10)   || repeatLimits(null).times),
                 max_repeat_seconds: Math.max(1, parseInt(d.max_repeat_seconds, 10) || repeatLimits(null).seconds),
+            },
+            offline_recheck: {
+                enabled:          !!d.offline_recheck_enabled,
+                interval_seconds: Math.max(OFFLINE_RECHECK_MIN_SECONDS,
+                    parseInt(d.offline_recheck_seconds, 10) || OFFLINE_RECHECK_SECONDS_DEFAULT),
             },
             discovery: {
                 enabled:      !!d.discovery_enabled,
@@ -1970,6 +1977,20 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                         <input type="number" min={1} value={advancedDraft.max_repeat_seconds}
                             onChange={e => setAdvancedDraft(p => ({ ...p, max_repeat_seconds: e.target.value }))} />
                     </div>
+
+                    {/* Offline devices */}
+                    <div className="drawer-divider" />
+                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_offline_recheck')}</div>
+                    <ToggleRow labelKey="serverconfig.adv_offline_recheck_enabled" descKey="serverconfig.help_offline_recheck_enabled"
+                        checked={!!advancedDraft.offline_recheck_enabled}
+                        onChange={e => setAdvancedDraft(p => ({ ...p, offline_recheck_enabled: e.target.checked }))} />
+                    {advancedDraft.offline_recheck_enabled && (
+                        <div className="drawer-item drawer-item--stack">
+                            <FieldInfo labelKey="serverconfig.adv_offline_recheck_interval" descKey="serverconfig.help_offline_recheck_interval" />
+                            <input type="number" min={OFFLINE_RECHECK_MIN_SECONDS} value={advancedDraft.offline_recheck_seconds}
+                                onChange={e => setAdvancedDraft(p => ({ ...p, offline_recheck_seconds: e.target.value }))} />
+                        </div>
+                    )}
 
                     {/* Device discovery */}
                     <div className="drawer-divider" />
