@@ -233,15 +233,21 @@ no Range attached wore the Good picture with nothing having graded the air.
 
 ### 1.7 Settle (hysteresis)
 
-A reading range has one **Settle** amount. Moving up into a band happens at the
-boundary; moving back down needs the value to fall *Settle* below it. With
-25 ppm, CO₂ hovering at 990–1010 enters *Moderate* once at 1000 and stays until
-it drops below 975. Every surface reads the settled band, so flapping is fixed
+A reading range has one **Settle** amount. Moving into a **worse** band happens
+at the boundary; moving back into the **better** one needs the value to go
+*Settle* past it. With 25 ppm, CO₂ hovering at 990–1010 enters *Moderate* once
+at 1000 and stays until it drops below 975. Which side is worse is the bands'
+levels, so the rule holds where the bad side is LOW: with 1 °F, a crawl space
+enters *Pipe freeze* below 33 °F and leaves it at 34 °F.
+★ **Settle is spent on the recovery, never on the warning** (fixed 2026-10-25).
+Until then it always applied on the way down, which is right only where higher
+is worse; on a low-is-bad Range every warning came *Settle* late (pipe freeze
+below 32 instead of 33, a dew gap's *Condensing* below 1 °F instead of 2). Every surface reads the settled band, so flapping is fixed
 once. Settle also gives a dehumidifier watch its on/off gap for free.
 ★ **Settle never stacks with a wait** (decided 2026-10-08): moving down into a
 band that has a wait counts time below the real edge, not the settled one — a
 band is left the way it is entered. Stacked, a crawl space at 65–69% stayed in
-"70% or more for a day" for four days (`settleBelow`, shared/Ranges.js).
+"70% or more for a day" for four days (`settleAt`, shared/Ranges.js).
 
 ### 1.8 Everywhere it shows
 
@@ -782,8 +788,9 @@ fired by the same change sees the new band) and from `App.Calc`.
 
 1. Convert to the Range's unit (§4.1). No number but a level → `bandForLevel`.
 2. Update the runs: for each edge (a band's start), when the current unbroken
-   run **at or above** it began, and when the run **below it** began — less
-   settle only when the band below has no wait (`settleBelow`). A value on the other side breaks the run.
+   run **at or above** it began, and when the run **below it** began — each
+   moved by settle on the side that returns to the better band, only where that
+   band has no wait (`settleAt`). A value on the other side breaks the run.
 3. **Up:** a band above the current one is earned once its edge's above-run has
    lasted the band's wait. **Down:** a band below is earned once the next
    band's below-run has lasted the band's wait. The furthest earned band in the

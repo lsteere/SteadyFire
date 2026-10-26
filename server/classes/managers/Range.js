@@ -59,7 +59,7 @@ import { EVENTS, LOG_EVENT, ORIGIN } from '../../../shared/Shared.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
 import { REMOVED_HOW } from './RemovedNames.js';
 import {
-    bandForValue, bandById, sortedBands, toRangeUnit, attachProblem, rangeProblem, settleBelow,
+    bandForValue, bandById, sortedBands, toRangeUnit, attachProblem, rangeProblem, settleAt,
 } from '../../../shared/Ranges.js';
 
 const _countdownKey = value_cid => `range:${value_cid}`;
@@ -805,8 +805,9 @@ async function _putOn(tx, value_cid, range_cid) {
  *
  * Going up, a band is earned once the reading has stayed at or above that
  * band's start for its wait; going down, once it has stayed below the next
- * band's start for its wait — less settle only when it has no wait
- * (settleBelow: the two kinds of hysteresis never stack). "Above 50% for a day" is Damp
+ * band's start for its wait — each edge moved by settle on the side that
+ * returns to the better band, only where that band has no wait (settleAt: the
+ * two kinds of hysteresis never stack). "Above 50% for a day" is Damp
  * however many bands above 50 the reading crossed meanwhile — a reading
  * wobbling across 60 does not restart the wait for 50, which under a wait per
  * exact band kept a damp room in Good for days. The furthest band earned in
@@ -815,8 +816,8 @@ async function _putOn(tx, value_cid, range_cid) {
  *
  * A machine is { band, first, above[e], below[e] }: the band's place in value
  * order (null: none earned yet), when the reading was first seen, and for each
- * edge e (the start of band e) when the current unbroken run above it — and
- * below it, less settle — began. Times in ms.
+ * edge e (the start of band e) when the current unbroken run above it and
+ * below it began, each with its settle. Times in ms.
  */
 function _newMachine(band) {
     return { band, first: null, above: [], below: [] };
@@ -832,8 +833,10 @@ function _observe(Range_, M_, value, t) {
     if (M_.first == null) M_.first = t;
     for (let e = 1; e < bands.length; e++) {
         const edge = bands[e].lower_bound;
-        M_.above[e] = value >= edge ? (M_.above[e] ?? t) : null;
-        M_.below[e] = value < edge - settleBelow(Range_, e) ? (M_.below[e] ?? t) : null;
+        const { up, down } = settleAt(Range_, e);
+        // No band yet: placed by the real edges, as bandForValue places it.
+        M_.above[e] = value >= edge + (M_.band == null ? 0 : up) ? (M_.above[e] ?? t) : null;
+        M_.below[e] = value < edge - down ? (M_.below[e] ?? t) : null;
     }
 }
 

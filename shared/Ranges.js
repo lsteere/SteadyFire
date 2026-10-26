@@ -73,30 +73,34 @@ export function sortedBands(Range_) {
 }
 
 /**
- * How far below edge `i` (the start of band i) a value must fall to move DOWN
- * into band i − 1: the Range's settle — or nothing, when band i − 1 has a wait.
+ * How far past edge `i` (the start of band i) a value must go to cross it, in
+ * each direction: `{ up, down }`. Settle is spent on the crossing back to the
+ * BETTER band, the recovery; the crossing into the worse band happens at the
+ * real edge. Which side is better is the bands' levels, so a Range whose bad
+ * side is LOW (pipe freeze, condensing) warns at its edge too. Equal levels
+ * keep the plain rule: settle on the way down.
  *
  * ★ SETTLE AND A WAIT ARE BOTH HYSTERESIS, AND THEY MUST NOT STACK. A band with
  * a wait is left the way it is entered: that long on the far side of its real
  * edge. Stacked, "70% or more for a day" took a day at or above 70 to enter and
  * a day below 65 to leave, so a crawl space sitting at 65–69% stayed in it for
- * days (2026-10-08). Settle is for bands with no wait, where it is the only
- * thing that stops a reading flapping on a boundary.
+ * days (2026-10-08). So no settle where the band being returned to waits.
  */
-export function settleBelow(Range_, i) {
-    const bands = sortedBands(Range_);
-    return bands[i - 1]?.dwell_seconds ? 0 : (Number(Range_?.settle) || 0);
+export function settleAt(Range_, i) {
+    const bands  = sortedBands(Range_);
+    const settle = Number(Range_?.settle) || 0;
+    const Below_ = bands[i - 1], Above_ = bands[i];
+    if (Above_.level < Below_.level) return { up: Above_.dwell_seconds ? 0 : settle, down: 0 };
+    return { up: 0, down: Below_.dwell_seconds ? 0 : settle };
 }
 
 /**
  * The band a value is in, with SETTLE applied.
  *
- * Moving up into a band happens at its lower edge. Moving back down needs the
- * value to fall `settle` below the edge of the band it is in — so a reading
- * hovering on a boundary enters the band once and stays, instead of flapping.
- * Every band at or below the current one has its edge lowered by settle (except
- * where the band below waits — settleBelow); every band above it keeps its
- * real edge.
+ * A value crosses into a worse band at its edge, and back into the better one
+ * only once it is `settle` past the edge (settleAt) — so a reading hovering on
+ * a boundary enters the band once and stays, instead of flapping. A value with
+ * no current band is placed by the real edges.
  *
  * A null value is in no band — never the first one.
  *
@@ -113,7 +117,11 @@ export function bandForValue(Range_, value, current_band_id = null) {
 
     let found = bands[0].band_id;
     for (let i = 1; i < bands.length; i++) {
-        const edge = bands[i].lower_bound - (current >= 0 && i <= current ? settleBelow(Range_, i) : 0);
+        let edge = bands[i].lower_bound;
+        if (current >= 0) {
+            const { up, down } = settleAt(Range_, i);
+            edge += i <= current ? -down : up;
+        }
         if (value >= edge) found = bands[i].band_id;
     }
     return found;
