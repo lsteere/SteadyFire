@@ -1980,6 +1980,7 @@ export default function App() {
                         open
                         send={send}
                         onClose={popPage}
+                        onNavigateToCid={navigateToCid}
                         adapterInfo={adapterInfo}
                         focus={d.focus ?? null}
                         navGuardRef={navGuardRef}
@@ -1994,6 +1995,7 @@ export default function App() {
                         open
                         send={send}
                         onClose={popPage}
+                        onNavigateToCid={navigateToCid}
                         navGuardRef={navGuardRef}
                         active={active}
                         showToast={showToast}

@@ -328,3 +328,26 @@ export function eventFieldValueLabel(field, value, t) {
 export function eventFieldValuesText(field, values, t) {
     return (values ?? []).map(v => eventFieldValueLabel(field, v, t)).join(t('watchedit.values_or_join'));
 }
+
+/**
+ * Why a device is dark, when the answer is not simply "it stopped answering":
+ * its protocol is not running here, or the protocol's own list no longer has
+ * it (the server's `protocol_down` / `unlisted`). The i18n key and its vars,
+ * or null. Every surface that says Offline asks this, so they cannot disagree
+ * — and none of them shows an "offline for" time beside it, because neither
+ * case began with an outage that time could measure.
+ *
+ * @param {object} device - a device (or a container member) from DEVICE_GET_ALL
+ * @returns {?{key: string, vars: object}}
+ */
+export function offlineWhy(device) {
+    const down = device?.protocol_down;
+    if (down) {
+        return {
+            key:  down.reason === 'off' ? 'status.protocol_off' : 'status.protocol_not_running',
+            vars: { protocol: down.protocol },
+        };
+    }
+    if (device?.unlisted) return { key: 'status.unlisted', vars: { protocol: device.protocol ?? '' } };
+    return null;
+}

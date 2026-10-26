@@ -54,6 +54,7 @@ import { Local }             from './classes/protocol/Local.js';
 import { DeviceService }     from './classes/domain/DeviceService.js';
 import { SyncService }       from './classes/domain/SyncService.js';
 import { RemapService }      from './classes/domain/RemapService.js';
+import { ProtocolSwitch }    from './classes/managers/ProtocolSwitch.js';
 import { Event }             from './classes/routine/Event.js';
 import { ValueResolver }     from './classes/domain/ValueResolver.js';
 import { Watch }           from './classes/routine/Watch.js';
@@ -287,6 +288,7 @@ class AutoServer {
         this.Severity        = null;   // severity matrix, in memory (managers/Severity.js)
         this.SyncService     = null;
         this.Remap           = null;   // re-pair / replace: moves a config between nodes (domain/RemapService.js)
+        this.ProtocolSwitch  = null;   // switching a protocol off: what blocks it, and forgetting its devices
 
         // Protocol adapter classes
         this.Matter          = null;   // Protocol adapter: Matter
@@ -437,6 +439,7 @@ class AutoServer {
             // Re-pair and Replace. Constructed after Device and AutoName because
             // it rebuilds through both once a remap has moved the rows.
             this.Remap    = new RemapService(this);
+            this.ProtocolSwitch = new ProtocolSwitch(this);
             this.User      = new UserService(this);
             this.Favorites = new FavoriteService(this);
 
@@ -496,7 +499,7 @@ class AutoServer {
             // YoLink. Leaving it absent keeps Matter ON (default), so existing installs
             // are unaffected. A disabled Matter also skips the whole matterjs-server /
             // border-router stack: HealthMonitor reports it as not_configured, not down.
-            if (this.config.matter?.enabled !== false) {
+            if (Matter.isSwitchedOn(this.config)) {
                 this.Matter = new Matter(this, {
                     url:         this.config.matter?.url || this.config.matterServerUrl,
                     otbrUrl:     this.config.matter?.otbr_url,
@@ -531,11 +534,11 @@ class AutoServer {
             // left exactly as the user stored it — self-healing it to false
             // would silently rewrite their setting, and the moment they add the
             // secret this starts working with no second trip to the UI.
-            if (this.config.yolink?.enabled && !this.config.yolink?.uac_secret) {
+            if (YoLink.isSwitchedOn(this.config) && !this.config.yolink?.uac_secret) {
                 this.log('WARN', 'Server',
                     'YoLink is enabled but YOLINK_UAC_SECRET is not set — adapter not started. '
                     + 'Enter the account secret in YoLink settings to activate it.');
-            } else if (this.config.yolink?.enabled) {
+            } else if (YoLink.isSwitchedOn(this.config)) {
                 this.YoLink = new YoLink(this, {
                     ...this.config.yolink,
                     onConnected: () => this.SyncService.syncAdapter(this.YoLink),
@@ -794,6 +797,18 @@ class AutoServer {
      */
     get Adapters() {
         return [this.Matter, this.YoLink, this.Local].filter(Boolean);
+    }
+
+    /**
+     * Every adapter CLASS a settings page can switch on and off — the classes,
+     * not the instances, because a protocol switched off has no instance to
+     * ask. Each states its own rule (`isSwitchedOn`) and the config section
+     * that holds it. `Local` is absent: there is nothing to switch.
+     *
+     * @returns {Array<typeof ProtocolAdapter>}
+     */
+    get SwitchableAdapters() {
+        return [Matter, YoLink];
     }
 
     /**

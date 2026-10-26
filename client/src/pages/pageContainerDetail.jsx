@@ -38,7 +38,7 @@ import { useLabel } from '../context/LabelContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel, calcChartAttrs } from '../utils/attributes.js';
 import { hasPictureSlot } from '../controls/index.js';
-import { deviceLabel, serviceLabel, locationPathFull, qualifyLabel } from '../utils/labels.js';
+import { deviceLabel, serviceLabel, locationPathFull, qualifyLabel, offlineWhy } from '../utils/labels.js';
 import { resolveKitMember, kitProblemText, containerRefusal } from '../utils/kitTypes.js';
 import Header from '../parts/header.jsx';
 import PageHero from '../parts/pageHero.jsx';
@@ -382,6 +382,7 @@ export default function ContainerDetailPage({
                                         meshRssi:     svc.mesh_rssi,
                                         battery:      svc.battery,
                                         offlineSince: svc.offline_since,
+                                        offlineWhy:   offlineWhy(svc),
                                         tier:         svc.importance,
                                         // Member of this group → paints its own severity
                                         // edge; the page's edge is only the rollup.

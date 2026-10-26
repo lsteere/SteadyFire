@@ -1334,7 +1334,10 @@ export class Device {
      * @param {?string} offline_since
      */
     buildDevicePojo({ dev, node, node_row, services, primary, offline_since = null }) {
-        const protocol  = node?.protocol ?? null;
+        // From the cid when the node is not indexed: a device whose protocol is
+        // not running, or that the protocol no longer lists, is still a device
+        // of that protocol.
+        const protocol  = node?.protocol ?? parseId(dev.node_cid).protocol ?? null;
         // Spoken for by the device's own service — see hardwareIdentity.
         const Hardware_ = this.hardwareIdentity(
             primary?.endpoint_cid ?? services?.[0]?.endpoint_cid ?? dev.node_cid
@@ -1369,7 +1372,11 @@ export class Device {
             // offline situation.
             enabled:              enabledFlag(node?.enabled),
             is_bridge:            dev.is_bridge ? 1 : 0,
-            can_remove:           this.canRemove(protocol),
+            // A protocol that pairs in its own account cannot remove from here —
+            // unless that account no longer lists it, when there is nothing left
+            // to unpair and removing is forgetting our records (NODE_REMOVE asks
+            // the vendor again before it does).
+            can_remove:           this.canRemove(protocol) || !!this.App.SyncService?.isUnlisted(dev.node_cid),
             // One of the two operands of severity (the other is `status`). Both
             // go out as FACTS — the server never stamps a level, so a policy
             // edit costs a client re-render rather than a rebroadcast.
@@ -1381,6 +1388,14 @@ export class Device {
             // ("Added <date>") when its primary attribute has no recorded change.
             date_commissioned:    node_row?.date_commissioned ?? null,
             offline_since,
+            // WHY it is dark, when the answer is not "it stopped answering":
+            //   protocol_down  its protocol is not running here at all
+            //                  ({ protocol, reason: 'off'|'not_started', section })
+            //   unlisted       the protocol's own list no longer has it
+            // Either replaces the per-device offline issue — see ProtocolSwitch
+            // and SyncService.isUnlisted.
+            protocol_down:        this.App.ProtocolSwitch?.downReason(protocol) ?? null,
+            unlisted:             this.App.SyncService?.isUnlisted(dev.node_cid) ?? false,
             // Acknowledged iff the stored ack matches THIS episode's
             // offline_since (migration 0007), so a re-offline always re-surfaces.
             offline_acked:        offline_since != null
@@ -1576,6 +1591,8 @@ export class Device {
                 wifi_rssi:     dev.wifi_rssi ?? null,
                 mesh_rssi:     dev.mesh_rssi ?? null,
                 offline_since: dev.offline_since ?? null,
+                protocol_down: dev.protocol_down ?? null,
+                unlisted:      dev.unlisted ?? false,
                 importance:    dev.importance ?? 'notify',
                 // The member's DEVICE flag (a bridged child's is its bridge's).
                 // `enabled` above is only the service's own, and a service on a

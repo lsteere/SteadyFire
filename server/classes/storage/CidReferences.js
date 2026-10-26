@@ -101,6 +101,12 @@
 // re-pointed. Anything undeclared is treated as `block`, which withholds the
 // operation rather than quietly discarding something real.
 //
+// `block` is read a second time when a PROTOCOL is switched off
+// (managers/ProtocolSwitch.js): the same rows are what must be dealt with
+// before that protocol's devices can be forgotten. That reading needs to NAME
+// the record doing the using, so every `block` entry declares `owner` — the
+// column holding that record's cid. ownersReferencing reads the same field.
+//
 // Policies:
 //   delete    the row is meaningless without its target (a group member, a
 //             favorite, a pending timer) — drop it
@@ -347,6 +353,7 @@ export const CID_REFERENCES = Object.freeze([
     // guarded like a service (its Open / Closed, keyed on the kit cid), so a
     // deleted kit takes its rules too, named in the delete's confirm.
     { table: 'service_interlock', column: 'cluster_cid', keys: ['interlock_cid'],
+      owner: 'interlock_cid',
       policy: 'delete',   accepts: ['endpoint', 'kit'],
       on_remap: 'block',
 
@@ -390,6 +397,7 @@ export const CID_REFERENCES = Object.freeze([
     //     entry missing it matches nothing and renders nothing, in silence. The
     //     boot audit now refuses that combination for exactly that reason.
     { table: 'service_interlock', column: 'target_cid',
+      owner: 'interlock_cid',
       policy: 'keep', accepts: ['endpoint'],
       // ★★ BLOCKS A RE-PAIR, and the reason is the same one that makes this
       // `keep` rather than `delete`: an interlock decides WHETHER a command is
@@ -408,6 +416,7 @@ export const CID_REFERENCES = Object.freeze([
     // ---- containers -------------------------------------------------------
     { table: 'cluster_group_member', column: 'cluster_cid',
       keys: ['cluster_group_cid', 'cluster_cid'],
+      owner: 'cluster_group_cid',
       policy: 'delete',   accepts: ['endpoint'],
       // Membership is not itself a decision, but it is READ by ones: a routine
       // fanning out to a group would quietly do less.
@@ -428,6 +437,7 @@ export const CID_REFERENCES = Object.freeze([
     //   links to the kit, whose own page lists and edits its members.
     { table: 'kit_member', column: 'endpoint_cid',
       keys: ['kit_cid', 'endpoint_cid'],
+      owner: 'kit_cid',
       policy: 'delete',   accepts: ['endpoint'],
       on_remap: 'block',
       used_by: { shown_by: 'the "Part of …" line above the picture on the device page' },
@@ -459,6 +469,7 @@ export const CID_REFERENCES = Object.freeze([
     // ★ on_remap 'block': a reading hosted on the incoming service reads that
     //   service's own inputs, which calc_input.source_cid already blocks on.
     { table: 'calc_reading', column: 'host_cid', keys: ['calc_cid'],
+      owner: 'calc_cid',
       policy: 'delete',   accepts: ['endpoint', 'kit'],
       on_remap: 'block',
       used_by: false,     // structural: listed on its host's page
@@ -481,6 +492,7 @@ export const CID_REFERENCES = Object.freeze([
     //   managed — Service/Kit Settings › Attributes — and a member names its kit
     //   ("Part of …"). A watch ON it is still a behavior and still listed.
     { table: 'calc_input', column: 'source_cid', keys: ['calc_cid', 'role'],
+      owner: 'calc_cid',
       policy: 'keep',     accepts: ['endpoint'],
       on_remap: 'block',
       used_by: { shown_by: 'Service/Kit Settings › Attributes sheet' },
@@ -539,6 +551,7 @@ export const CID_REFERENCES = Object.freeze([
     // Only PENDING timers are dropped — a timer that already fired or was
     // cancelled is history and reads as such in the timer log.
     { table: 'timer', column: 'target_cid', keys: ['timer_cid'],
+      owner: 'timer_cid',
       where: "status = 'active'",
       policy: 'delete',   accepts: ['endpoint', 'group'],
       // A pending timer decides WHEN something happens, so it blocks — even
@@ -602,6 +615,7 @@ export const CID_REFERENCES = Object.freeze([
     // ★ It DRIVES the speaker, so it is a 'controls' edge on the speaker's page.
     { table: 'routine_action', column: 'annunciator_cid',
       keys: ['routine_cid', 'execution_order'],
+      owner: 'routine_cid',
       policy: 'keep', accepts: ['endpoint', 'group'],
       on_remap: 'block',
       used_by: { lens: 'controls', kind: 'annunciator', owner: 'routine_cid', enabled_column: 'enabled' },
@@ -647,6 +661,7 @@ export const CID_REFERENCES = Object.freeze([
     // to resolve it to. The routine half of the same deletion WAS caught, by the
     // entry above — the asymmetry is what made it read as "only groups break".
     { table: 'watch_source',   column: 'target_cid', keys: ['watch_cid'],
+      owner: 'watch_cid',
       policy: 'flag', accepts: ['endpoint', 'group', 'calc'],
       on_remap: 'block',
       used_by: { shown_by: 'behaviors Watches lens' },

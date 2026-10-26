@@ -380,7 +380,15 @@ export class Config {
     // PUBLIC API
     // ========================================================================
 
-    async write(patch) {
+    /**
+     * @param {object}   patch
+     * @param {object}   [options]
+     * @param {Function} [options.beforeMerge] - runs once every refusal below
+     *        has passed and before anything is written: switching a protocol
+     *        off forgets its devices there (SYSTEM_CONFIG_SET), so a save that
+     *        is refused for some other reason forgets nothing.
+     */
+    async write(patch, { beforeMerge = null } = {}) {
         // ⚠ EVERY refusal below runs BEFORE the merge, so a rejected save leaves
         // the live config untouched and in step with what is on disk.
         //
@@ -427,6 +435,8 @@ export class Config {
             if (patch[key] === this.App.config?.[key]) continue;
             await assertBindable(patch[key], key);
         }
+
+        if (beforeMerge) await beforeMerge();
 
         // ⚠ Blank secrets dropped BEFORE the merge — see withoutBlankSecrets().
         // The routing below still reads the original patch, so a real value is

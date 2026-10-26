@@ -5,19 +5,27 @@
 // SYSTEM CONFIG HANDLERS — admin-only access to config.json and .env
 // ============================================================================
 
-import { requireParams, requireMatter, getLatestRelease, isNewerVersion } from './_shared.js';
+import { CommandError, requireParams, requireMatter, getLatestRelease, isNewerVersion } from './_shared.js';
 import { sudoersRule } from '../../Host.js';
 import { currentTimezone, isValidTimezone, isDebugForced, RUNTIME_SECRETS } from '../../Config.js';
 import { listAdapters, findAdapter, readBlock, powerOn } from '../../Bluetooth.js';
 import { chooseBluetoothAdapter } from '../../BluetoothChoice.js';
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
-import { COMMANDS } from '../../../../shared/Shared.js';
+import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
 import { NAME as BRAND } from '../../../../shared/Brand.js';
 import os from 'os';
 import { exec } from 'child_process';
 import { promises as fsp } from 'fs';
 import path from 'path';
+
+// A protocol name arrives from a client, so it is checked against the adapter
+// classes before anything is asked about it.
+function _requireSwitchable(app, protocol) {
+    if (!app.SwitchableAdapters.some(Class => Class.PROTOCOL === protocol)) {
+        throw new CommandError(ERRORS.INVALID_REQUEST, `Not a protocol that can be switched: ${protocol}`);
+    }
+}
 
 export function systemConfigHandlers(app) {
     return {
@@ -115,10 +123,56 @@ export function systemConfigHandlers(app) {
             };
         },
 
+        // ★ SWITCHING A PROTOCOL OFF FORGETS ITS DEVICES, in this same save.
+        // Refused first if anything still uses them — the page asked
+        // SYSTEM_PROTOCOL_OFF_CHECK before sending, but something may have been
+        // built since. The forget runs inside Config.write, after its own
+        // refusals, so a save refused for a bad port forgets nothing.
+        // `unpair` asks a protocol that owns pairing to tell each device too.
         [COMMANDS.SYSTEM_CONFIG_SET]: async (params, user) => {
             requireParams(params, ['patch']);
-            await app.Config.write(params.patch);
+            const switching_off = app.ProtocolSwitch.switchingOff(params.patch);
+            for (const protocol of switching_off) {
+                const { blockers } = await app.ProtocolSwitch.describe(protocol);
+                if (blockers.length > 0) {
+                    throw new CommandError(ERRORS.INVALID_OPERATION,
+                        `${protocol} cannot be switched off while ${blockers.length} ` +
+                        `record(s) still use its devices`);
+                }
+            }
+            await app.Config.write(params.patch, {
+                beforeMerge: async () => {
+                    for (const protocol of switching_off) {
+                        await app.ProtocolSwitch.forget(protocol, { unpair: params.unpair === true });
+                    }
+                },
+            });
             return {};
+        },
+
+        // What switching a protocol off — or forgetting the devices of one that
+        // is not running — involves: the records in the way, and for a protocol
+        // that owns pairing, whether unpairing is possible and which devices it
+        // cannot reach. See ProtocolSwitch.describe.
+        [COMMANDS.SYSTEM_PROTOCOL_OFF_CHECK]: async (params, user) => {
+            requireParams(params, ['protocol']);
+            _requireSwitchable(app, params.protocol);
+            return await app.ProtocolSwitch.describe(params.protocol);
+        },
+
+        // Forget the devices of a protocol that is NOT running — switched off
+        // by hand in config.json, or switched on with no way to start. A
+        // running protocol is switched off on its settings page instead, where
+        // the save does this; forgetting under a running adapter would only
+        // watch the next sync bring every device back.
+        [COMMANDS.SYSTEM_PROTOCOL_FORGET]: async (params, user) => {
+            requireParams(params, ['protocol']);
+            _requireSwitchable(app, params.protocol);
+            if (!app.ProtocolSwitch.downReason(params.protocol)) {
+                throw new CommandError(ERRORS.INVALID_OPERATION,
+                    `${params.protocol} is running — switch it off on its settings page instead`);
+            }
+            return await app.ProtocolSwitch.forget(params.protocol);
         },
 
         // Resolve a free-text place (city / ZIP / address) to candidate

@@ -111,6 +111,15 @@ const _SPEAKER_TONES = {
 };
 
 export class YoLink extends ProtocolAdapter {
+    // The switch on the YoLink settings page. OFF unless switched on. The
+    // account secret is a separate question: switched on without one, the
+    // adapter is simply not started (Server.js).
+    static PROTOCOL       = 'YoLink';
+    static CONFIG_SECTION = 'yolink';
+    static isSwitchedOn(config) {
+        return !!config?.yolink?.enabled;
+    }
+
     static TOKEN_REFRESH_MARGIN_MS = 60_000;   // refresh this long before expiry
     static MIN_REFRESH_MS          = 60_000;   // never re-auth harder than this — see _scheduleRefresh
     static MAX_REFRESH_BACKOFF_MS  = 15 * 60_000;   // cap on the repeated-failure backoff
@@ -318,7 +327,7 @@ export class YoLink extends ProtocolAdapter {
     constructor(app, config = {}) {
         super();
         this.app      = app;
-        this.protocol = 'YoLink';
+        this.protocol = YoLink.PROTOCOL;
 
         this._uacId     = config.uac_id     || '';
         this._uacSecret = config.uac_secret || '';

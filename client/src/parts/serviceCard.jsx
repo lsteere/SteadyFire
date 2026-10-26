@@ -38,7 +38,7 @@
 //   an embedded leaf needs both to know whether the header above it has already
 //   reported the outage. See announceOffline.
 //   <ServiceCard … standalone={{ label, locationName, note, protocol, isThread,
-//       wifiRssi, meshRssi, battery, offlineSince, dragHandle }} />
+//       wifiRssi, meshRssi, battery, offlineSince, offlineWhy, dragHandle }} />
 
 import { serviceTimestampLabel } from '../utils/display.js';
 import { serviceLabel } from '../utils/labels.js';
@@ -163,7 +163,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                 {sa?.note && <div className="dim font-md text-left">{sa.note}</div>}
 
                 {saysOffline ? (
-                    <OfflineLabel since={sa?.offlineSince} />
+                    <OfflineLabel since={sa?.offlineSince} why={sa?.offlineWhy} />
                 ) : (levelPct || lastChanged) && (
                     <div className={`${isOn ? 'primary-value' : 'dim'} font-md`}>
                         {levelPct && <span>{levelPct}</span>}

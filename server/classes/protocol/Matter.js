@@ -76,6 +76,14 @@ const _OTCTL_TIMEOUT_MS  = 10_000;
 const _CAP_NET_RAW = 13;
 
 export class Matter extends ProtocolAdapter {
+    // The switch on the Matter settings page. ON unless switched off — an
+    // install from before the switch existed has no `matter` block at all.
+    static PROTOCOL       = 'Matter';
+    static CONFIG_SECTION = 'matter';
+    static isSwitchedOn(config) {
+        return config?.matter?.enabled !== false;
+    }
+
     static TIMEOUT_MS         = 60000;   // ordinary command round-trip
 
     // ★ Commissioning is not an ordinary command. It is a multi-stage
@@ -267,7 +275,7 @@ export class Matter extends ProtocolAdapter {
         this._disconnecting  = 0;  // set by disconnect() to suppress reconnect
 
         // Protocol identity
-        this.protocol = 'Matter';
+        this.protocol = Matter.PROTOCOL;
 
         // Fabric domain object -- populated by connect()
         this.Fabric = null;

@@ -794,6 +794,65 @@ export function _buildWatchEvents(app, endpoint_cid, protocol, epClusters) {
 }
 
 /**
+ * WHAT RUNS A ROUTINE — the one answer to that question, in all three kinds it
+ * comes in, shared by the editor's "Run by" list, the delete-impact probe and
+ * the protocol switch-off (managers/ProtocolSwitch.js).
+ *
+ * ★★ THREE KINDS, ONE ANSWER. It used to be two half-answers: this function
+ * returned watches alone (so the editor's "Run by" list said "None" for a
+ * routine a mode fired every night), while the delete probe open-coded a second
+ * query for caller ROUTINES and asked about modes nowhere at all — deleting a
+ * routine a mode ran was confirmed with no impact shown. Both halves were
+ * looking at the same wiring and neither could see all of it, which is why the
+ * three queries now live here together rather than at their call sites.
+ *
+ * ⚠ THE JOIN IS WHAT SAYS WHAT KIND OF OWNER A ROW IS — never a cid prefix
+ * test. A watch and a mode both own rows in the unified `action` table keyed on
+ * owner_cid; a watch's are owned by its SOURCES (each When carries its own Run,
+ * 3009), which is what the watch_source hop resolves. Owners of a kind
+ * neither query claims simply don't join, and a prefix that drifts from what the
+ * data actually holds can't silently drop rows.
+ *
+ * A calling routine is the odd one out: it links through its own
+ * `routine_action` step, not through `action`, so it is its own query.
+ *
+ * @returns {Promise<{watches: Array<{watch_cid, name}>,
+ *                    modes:   Array<{mode_cid, name}>,
+ *                    routines:Array<{routine_cid, name}>}>}
+ */
+export async function invokersOfRoutine(app, routine_cid) {
+    const watches = await app.Database.all(
+        `SELECT DISTINCT w.watch_cid, w.name
+         FROM action a
+         JOIN watch_source ws ON ws.source_cid = a.owner_cid
+         JOIN watch w ON w.watch_cid = ws.watch_cid
+         WHERE a.action_cid = ?`,
+        [routine_cid]
+    );
+
+    // A mode's select/deselect lists. DISTINCT because one mode may run the same
+    // routine on BOTH events — that is one invoker named twice, not two.
+    const modes = await app.Database.all(
+        `SELECT DISTINCT m.mode_cid, m.name
+         FROM action a
+         JOIN mode m ON m.mode_cid = a.owner_cid
+         WHERE a.action_cid = ?`,
+        [routine_cid]
+    );
+
+    const routines = await app.Database.all(
+        `SELECT DISTINCT r.routine_cid, r.name
+         FROM routine r
+         JOIN routine_action ra ON ra.routine_cid = r.routine_cid
+         WHERE ra.action_type = 'run_routine'
+           AND ra.target_routine_cid = ?`,
+        [routine_cid]
+    );
+
+    return { watches, modes, routines };
+}
+
+/**
  * WHAT A DELETE WOULD LEAVE DANGLING — the watches and routines that AIM at
  * this cid, by name, so a confirm dialog can name them back.
  *

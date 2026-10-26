@@ -9,7 +9,7 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 import DeviceSummary    from '../cards/cardDevice.jsx';
 import NotificationsCard from '../cards/cardNotifications.jsx';
-import { COMMANDS } from '../../../shared/Shared.js';
+import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { formatElapsedSince } from '../utils/display.js';
 import { groupBySharedParents } from '../utils/behavior.js';
 import { deviceLabel, locationPathFull } from '../utils/labels.js';
@@ -24,6 +24,8 @@ import { useUser } from '../context/UserContext.js';
 import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
+import { useProtocolSwitchOff } from '../hooks/useProtocolSwitchOff.jsx';
+import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import ModeBar from '../parts/modeBar.jsx';
 import TileBar from '../parts/tileBar.jsx';
 import SubsystemStatusStrip from '../parts/subsystemStatusStrip.jsx';
@@ -68,6 +70,27 @@ function IssueRow({ kind, name, cid, onOpen, depth = 1 }) {
             <span>↳ {kind}: {name || t('common.unnamed')}</span>
             {open && <span className="ml-auto shrink-0"><ForwardIcon /></span>}
         </div>
+    );
+}
+
+// What an issue broke, nested beneath its header — the watches (stacked where
+// they broke on the same routines, so a routine two of them run is named once
+// rather than under each) and the routines no affected watch runs. One shape
+// for an offline device's card and a stopped protocol's.
+function IssueEffects({ watchBlocks, looseRoutines, onOpen }) {
+    const { t } = useT();
+    if (watchBlocks.length === 0 && looseRoutines.length === 0) return null;
+    return (
+        <>
+            <div className="drawer-divider" />
+            {watchBlocks.map(({ key, watches: ws, routines: kids }) => (
+                <div key={key}>
+                    {ws.map(w => <IssueRow key={w.watch_cid} kind={t('home.kind_watch')} name={w.name} cid={w.watch_cid} onOpen={onOpen} />)}
+                    {kids.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onOpen} depth={2} />)}
+                </div>
+            ))}
+            {looseRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onOpen} />)}
+        </>
     );
 }
 
@@ -343,12 +366,38 @@ export default function HomePage({
         // instead of disagreeing with it: Ignore (0) is absent, everything from
         // "Just show it" (1) up is present, which is what those words promise.
         const _listed = d => levelOfResponse(d.importance) > LEVEL.NOMINAL;
-        const offlineDevices = (devices || []).filter(d => d.status !== 1 && !isContainer(d) && _listed(d) && !d.offline_acked);
+        const offlineDevices = (devices || []).filter(d =>
+            d.status !== 1 && !isContainer(d) && !d.protocol_down && _listed(d) && !d.offline_acked);
 
         // Per device: watches (each with the broken routines it runs, regrouped
         // into watchBlocks by pass D so neither side repeats) and loose routines
         // (broken, but run by no affected watch).
         const groups = new Map(offlineDevices.map(d => [d.node_cid, { device: d, watches: [], looseRoutines: [] }]));
+
+        // ★ A PROTOCOL THAT IS NOT RUNNING IS ONE ISSUE, not one per device —
+        // every one of its devices is dark for the same reason, and each card
+        // would say so with an "offline for" nothing measured and an Ack the
+        // server has no outage to stamp. Its devices share one group, keyed by
+        // the protocol, and what they broke nests under it like any device's.
+        // Shown whatever each device's own response says: the cause is the
+        // protocol, not the device.
+        const protocolGroups = new Map();
+        for (const d of (devices || [])) {
+            if (isContainer(d) || !d.protocol_down) continue;
+            const key = `protocol:${d.protocol_down.protocol}`;
+            if (!groups.has(key)) {
+                const g = { down: d.protocol_down, devices: [], watches: [], looseRoutines: [] };
+                groups.set(key, g);
+                protocolGroups.set(key, g);
+            }
+            groups.get(key).devices.push(d);
+        }
+        // The group a node's breakage nests under: its protocol's when that is
+        // not running, its own otherwise.
+        const groupKey = nc => {
+            const down = devicesByNode.get(nc)?.protocol_down;
+            return down ? `protocol:${down.protocol}` : nc;
+        };
         const otherRoutines = [];
         const otherWatches = [];
 
@@ -359,6 +408,7 @@ export default function HomePage({
         // non-benign, non-acked offlineDevices set).
         const classify = nc => {
             const d = devicesByNode.get(nc);
+            if (d?.protocol_down) return 'grouped';
             const silent = d && (!_listed(d) || d.offline_acked);
             if (d && d.status !== 1 && !silent) return 'grouped';
             if (d && d.status !== 1 &&  silent) return 'silent';
@@ -370,7 +420,7 @@ export default function HomePage({
             let other = causeCids.length === 0;
             for (const cid of causeCids) {
                 const cls = classify(nodeCidOf(cid));
-                if (cls === 'grouped') nodes.add(nodeCidOf(cid));
+                if (cls === 'grouped') nodes.add(groupKey(nodeCidOf(cid)));
                 else if (cls === 'other') other = true;
             }
             return { nodes, other };
@@ -445,6 +495,7 @@ export default function HomePage({
 
         return {
             devices: offlineDevices.map(d => groups.get(d.node_cid)),
+            protocols: [...protocolGroups.values()],
             otherRoutines,
             otherWatches,
             // A kit missing a member its type needs (Kit_Types_Design Q2):
@@ -454,6 +505,7 @@ export default function HomePage({
     }, [devices, routines, watches]);
 
     const hasIssues = issueGroups.devices.length > 0
+        || issueGroups.protocols.length > 0
         || issueGroups.otherRoutines.length > 0
         || issueGroups.otherWatches.length > 0
         || issueGroups.otherKits.length > 0;
@@ -484,6 +536,7 @@ export default function HomePage({
     // resting-open pause that is the only sign a device is out of service.
     // Without them a disabled favourite looked live and could not be switched.
     const { swipeFor, confirmModal: removeConfirm } = useDeviceSwipe({ send, showToast });
+    const switchOff = useProtocolSwitchOff({ send, showToast, onNavigateToCid });
 
     // ── Favourite routine tiles ───────────────────────────────────────────────
     // The same tile a mode gets (tileBar.jsx), so the gesture is the same one:
@@ -676,7 +729,11 @@ export default function HomePage({
                         // the duration is the reason the card is here, so it reads
                         // as its own fact rather than a tail on the location.
                         const where   = locationPathFull(device.location_id, locations) || null;
-                        const offline = formatOffline(device.offline_since, t);
+                        // A device the protocol no longer lists is not waiting
+                        // to come back — the useful offer is Remove.
+                        const offline = device.unlisted
+                            ? t('home.unlisted', { protocol: device.protocol ?? '' })
+                            : formatOffline(device.offline_since, t);
                         return (
                             <div key={device.device_cid} className="card" data-severity={sev.level || undefined}>
                                 <div
@@ -693,6 +750,14 @@ export default function HomePage({
                                         recovers. stopPropagation so it doesn't also
                                         open the device. */}
                                     <div className="row-inline gap-sm shrink-0">
+                                        {device.unlisted && canRun(user, COMMANDS.NODE_REMOVE) && (
+                                            <button
+                                                className="btn btn-secondary font-sm py-xs px-md"
+                                                onClick={(e) => { e.stopPropagation(); swipeFor(device).onDelete(); }}
+                                            >
+                                                {t('home.remove')}
+                                            </button>
+                                        )}
                                         <button
                                             className="btn btn-secondary font-sm py-xs px-md"
                                             onClick={(e) => { e.stopPropagation(); ackOffline(device.node_cid); }}
@@ -702,24 +767,46 @@ export default function HomePage({
                                         <ForwardIcon />
                                     </div>
                                 </div>
-                                {(watchBlocks.length > 0 || looseRoutines.length > 0) && (
-                                    <>
-                                        <div className="drawer-divider" />
-                                        {/* Watches that broke on the same routines are
-                                            stacked, so a routine two of them run is
-                                            named once rather than under each. */}
-                                        {watchBlocks.map(({ key, watches: ws, routines: kids }) => (
-                                            <div key={key}>
-                                                {ws.map(w => <IssueRow key={w.watch_cid} kind={t('home.kind_watch')} name={w.name} cid={w.watch_cid} onOpen={onNavigateToCid} />)}
-                                                {kids.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onNavigateToCid} depth={2} />)}
-                                            </div>
-                                        ))}
-                                        {looseRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onNavigateToCid} />)}
-                                    </>
-                                )}
+                                <IssueEffects watchBlocks={watchBlocks} looseRoutines={looseRoutines} onOpen={onNavigateToCid} />
                             </div>
                         );
                     })}
+
+                    {/* One card per protocol that is not running, in place of a
+                        card per device. Two ways out: start it again, or forget
+                        its devices (asked first — useProtocolSwitchOff). */}
+                    {issueGroups.protocols.map(({ down, devices: downDevices, watchBlocks, looseRoutines }) => (
+                        <div key={down.protocol} className="card"
+                             data-severity={rollup(downDevices.map(d => forDevice(d).level)) || undefined}>
+                            <div className="col gap-xs">
+                                <span className="font-md">
+                                    {t(down.reason === 'off' ? 'home.protocol_off' : 'home.protocol_not_running',
+                                       { protocol: down.protocol })}
+                                </span>
+                                <span className="font-sm dim">{t('home.protocol_devices', { count: downDevices.length })}</span>
+                            </div>
+                            <div className="row gap-sm mt-sm wrap">
+                                {hasSubsystemRoute(down.section, user) && (
+                                    <button className="btn btn-secondary font-sm py-xs px-md"
+                                            onClick={() => onOpenSubsystem?.(down.section)}>
+                                        {t(down.reason === 'off' ? 'home.protocol_switch_on' : 'home.protocol_settings')}
+                                    </button>
+                                )}
+                                {canRun(user, COMMANDS.SYSTEM_PROTOCOL_FORGET) && (
+                                    <button className="btn btn-secondary font-sm py-xs px-md"
+                                            onClick={() => switchOff.begin(down.protocol, {
+                                                mode: 'forget',
+                                                onProceed: () => send(COMMANDS.SYSTEM_PROTOCOL_FORGET, { protocol: down.protocol })
+                                                    .then(() => showToast?.(t('home.protocol_forgotten', { protocol: down.protocol })))
+                                                    .catch(err => showToast?.(err?.message ?? t('common.save_failed'))),
+                                            })}>
+                                        {t('home.protocol_forget')}
+                                    </button>
+                                )}
+                            </div>
+                            <IssueEffects watchBlocks={watchBlocks} looseRoutines={looseRoutines} onOpen={onNavigateToCid} />
+                        </div>
+                    ))}
 
                     {/* Rolls up to the worst thing inside it rather than asserting a
                         level of its own — it used to be hardcoded red no matter
@@ -904,6 +991,7 @@ export default function HomePage({
 
             {/* Delete confirmation for a card's slide-left. */}
             {removeConfirm}
+            {switchOff.ui}
 
         </main>
     );

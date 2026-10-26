@@ -17,8 +17,12 @@
 import { useT } from '../context/I18nContext.jsx';
 import { formatElapsedSince } from '../utils/display.js';
 
-export default function OfflineLabel({ since }) {
+// `why` is offlineWhy(device) (utils/labels.js): a protocol that is not running,
+// or one that no longer lists the device. It replaces the line rather than
+// trailing it — there is no outage for a duration to measure.
+export default function OfflineLabel({ since, why = null }) {
     const { t } = useT();
+    if (why) return <div className="font-lg bright">{t(why.key, why.vars)}</div>;
     return (
         <div className="font-lg bright">
             {t('status.offline')}

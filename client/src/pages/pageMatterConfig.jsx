@@ -30,6 +30,7 @@ import SaveButton              from '../parts/saveButton.jsx';
 import PasswordInput           from '../parts/passwordInput.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useConfigSave }   from '../hooks/useConfigSave.jsx';
+import { useProtocolSwitchOff } from '../hooks/useProtocolSwitchOff.jsx';
 import { patchRestarts }   from '../../../shared/ConfigRestart.js';
 import { useT }                from '../context/I18nContext.jsx';
 
@@ -49,7 +50,7 @@ function MiddlewareDriftBadge({ version }) {
 
 // ---- Main component ---------------------------------------------------------
 
-export default function MatterConfigPage({ open, send, onClose, adapterInfo, focus = null, navGuardRef, active, showToast }) {
+export default function MatterConfigPage({ open, send, onClose, adapterInfo, focus = null, navGuardRef, active, showToast, onNavigateToCid }) {
     const { t } = useT();
 
     const [loading,   setLoading]   = useState(true);
@@ -63,6 +64,9 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
 
     // Adapter enable/disable (config.matter.enabled, default ON). RESTART_KEY.
     const [enabledDraft,     setEnabledDraft]     = useState(true);
+    // Switching off forgets every Matter device; this is the answer to
+    // "unpair them too?", given when the switch was turned off.
+    const [unpairDraft,      setUnpairDraft]      = useState(false);
 
     // Matter Server URL
     const [matterDraft,      setMatterDraft]      = useState({});
@@ -162,6 +166,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
         bodyKey: 'serverconfig.discard_body',
     });
     const { save, saving, restartModal } = useConfigSave({ saved, showToast });
+    const switchOff = useProtocolSwitchOff({ send, showToast, onNavigateToCid });
 
     if (!open) return null;
 
@@ -175,25 +180,43 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
             return;
         }
         const patch = { ...(enabledDirty ? enabledPatch() : {}), ...(matterDirty ? urlPatch() : {}) };
-        save({
-            restarts: patchRestarts(patch, null),
-            write: async () => {
-                if (wifiTyped) {
-                    await send(COMMANDS.MATTER_SET_WIFI, { ssid: wifiDraft.ssid.trim(), password: wifiDraft.password });
-                    setWifiEditing(false);
-                    setWifiDraft({ ssid: '', password: '' });
-                }
-                if (threadTyped) {
-                    await send(COMMANDS.MATTER_SET_THREAD, { dataset: threadDraft.trim() });
-                    setEnvFlags(prev => ({ ...prev, thread_credentials_set: true }));
-                    setThreadEditing(false);
-                    setThreadDraft('');
-                }
-                if (Object.keys(patch).length > 0) {
-                    await send(COMMANDS.SYSTEM_CONFIG_SET, { patch });
-                    setConfigRef(prev => ({ ...prev, ...patch, matter: { ...(prev?.matter ?? {}), ...(patch.matter ?? {}) } }));
-                }
-            },
+        const restarts = patchRestarts(patch, null);
+        // `unpair` rides with the patch: switching Matter off forgets its
+        // devices in the same save, and can tell each one to drop this hub.
+        const write = async () => {
+            if (wifiTyped) {
+                await send(COMMANDS.MATTER_SET_WIFI, { ssid: wifiDraft.ssid.trim(), password: wifiDraft.password });
+                setWifiEditing(false);
+                setWifiDraft({ ssid: '', password: '' });
+            }
+            if (threadTyped) {
+                await send(COMMANDS.MATTER_SET_THREAD, { dataset: threadDraft.trim() });
+                setEnvFlags(prev => ({ ...prev, thread_credentials_set: true }));
+                setThreadEditing(false);
+                setThreadDraft('');
+            }
+            if (Object.keys(patch).length > 0) {
+                await send(COMMANDS.SYSTEM_CONFIG_SET, { patch, unpair: unpairDraft });
+                setConfigRef(prev => ({ ...prev, ...patch, matter: { ...(prev?.matter ?? {}), ...(patch.matter ?? {}) } }));
+            }
+        };
+        save({ restarts, write });
+    }
+
+    // Turning Matter OFF is asked about the moment the switch is touched —
+    // what stands in the way, and unpair or keep paired — and the switch
+    // moves only once that is answered (useProtocolSwitchOff). Turning it
+    // back on, or off when it is not on as saved, has nothing to ask.
+    function toggleEnabled(on) {
+        if (switchOff.checking) return;
+        if (on || !savedMatterEnabled) {
+            setEnabledDraft(on);
+            setUnpairDraft(false);
+            return;
+        }
+        switchOff.begin('Matter', {
+            mode: 'switch_off',
+            onProceed: unpair => { setEnabledDraft(false); setUnpairDraft(unpair); },
         });
     }
 
@@ -247,11 +270,11 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
 
                     <label className="drawer-item drawer-item--spread">
                         <span>{t('matter.enable_label')}</span>
-                        <span className="toggle-switch">
+                        <span className={`toggle-switch${switchOff.checking ? ' checking' : ''}`}>
                             <input
                                 type="checkbox"
                                 checked={enabledDraft}
-                                onChange={e => setEnabledDraft(e.target.checked)}
+                                onChange={e => toggleEnabled(e.target.checked)}
                             />
                             <span className="toggle-slider" />
                         </span>
@@ -442,6 +465,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
             </main>
 
             {restartModal}
+            {switchOff.ui}
             {/* Discard unsaved changes */}
             {dirtyModal}
         </div>

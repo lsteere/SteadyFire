@@ -48,6 +48,11 @@ export const COMMANDS = {
     SYSTEM_BT_POWER_ON:       'system.bt.powerOn',
     SYSTEM_GEOCODE:           'system.geocode',
     SYSTEM_TIMEZONE_AT:       'system.timezoneAt',
+    // Switching a protocol off forgets its devices (managers/ProtocolSwitch.js).
+    // OFF_CHECK says what stands in the way; FORGET is for a protocol that is
+    // already not running — a running one is switched off by its settings save.
+    SYSTEM_PROTOCOL_OFF_CHECK: 'system.protocol.getSwitchOff',
+    SYSTEM_PROTOCOL_FORGET:    'system.protocol.forget',
 
     // System power (admin only). Three separate commands rather than one with a
     // mode argument: they differ in blast radius — a restart drops a socket for

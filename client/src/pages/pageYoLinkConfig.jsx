@@ -30,6 +30,7 @@ import SaveButton              from '../parts/saveButton.jsx';
 import PasswordInput           from '../parts/passwordInput.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useConfigSave }   from '../hooks/useConfigSave.jsx';
+import { useProtocolSwitchOff } from '../hooks/useProtocolSwitchOff.jsx';
 import { patchRestarts }   from '../../../shared/ConfigRestart.js';
 import { useT }                from '../context/I18nContext.jsx';
 
@@ -37,7 +38,7 @@ import { useT }                from '../context/I18nContext.jsx';
 
 // ---- Main component ---------------------------------------------------------
 
-export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, active, showToast }) {
+export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, active, showToast, onNavigateToCid }) {
     const { t } = useT();
 
     const [loading,    setLoading]    = useState(true);
@@ -103,6 +104,7 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
         bodyKey: 'serverconfig.discard_body',
     });
     const { save, saving, restartModal } = useConfigSave({ saved, showToast });
+    const switchOff = useProtocolSwitchOff({ send, showToast, onNavigateToCid });
 
     if (!open) return null;
 
@@ -113,13 +115,27 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
         // Only write the secret when the user entered a new one; otherwise
         // the deep-merge on the server preserves the existing value.
         if (secretDirty) yolink.uac_secret = secretDraft.trim();
-        save({
-            restarts: patchRestarts({ yolink }, null),
-            write: async () => {
-                await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { yolink } });
-                setConfigRef(prev => ({ ...prev, ...draft }));
-                if (secretDirty) { setSecretIsSet(true); setSecretChanging(false); setSecretDraft(''); }
-            },
+        const restarts = patchRestarts({ yolink }, null);
+        const write = async () => {
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { yolink } });
+            setConfigRef(prev => ({ ...prev, ...draft }));
+            if (secretDirty) { setSecretIsSet(true); setSecretChanging(false); setSecretDraft(''); }
+        };
+        save({ restarts, write });
+    }
+
+    // Turning YoLink OFF is asked about the moment the switch is touched, and
+    // the switch moves only once that is answered (useProtocolSwitchOff).
+    // YoLink pairs in its own account, so there is no unpair to choose.
+    function toggleEnabled(on) {
+        if (switchOff.checking) return;
+        if (on || !configRef?.enabled) {
+            set('enabled', on);
+            return;
+        }
+        switchOff.begin('YoLink', {
+            mode: 'switch_off',
+            onProceed: () => set('enabled', false),
         });
     }
 
@@ -157,11 +173,11 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
 
                     <label className="drawer-item drawer-item--spread">
                         <span>{t('yolink.enable_label')}</span>
-                        <span className="toggle-switch">
+                        <span className={`toggle-switch${switchOff.checking ? ' checking' : ''}`}>
                             <input
                                 type="checkbox"
                                 checked={draft.enabled}
-                                onChange={e => set('enabled', e.target.checked)}
+                                onChange={e => toggleEnabled(e.target.checked)}
                             />
                             <span className="toggle-slider" />
                         </span>
@@ -259,6 +275,7 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
             </main>
 
             {restartModal}
+            {switchOff.ui}
             {/* Discard unsaved changes */}
             {dirtyModal}
         </div>

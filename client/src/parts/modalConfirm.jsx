@@ -21,6 +21,9 @@
 //                   the user say "yes" without giving one.
 //   onConfirm()   — called when confirmed (may be async)
 //   onCancel()    — called when cancelled
+//   altLabel, onAlt() — an optional SECOND way to go ahead, between Cancel
+//                   and Confirm, for a question with two answers that both
+//                   proceed (switching Matter off: unpair, or keep paired)
 //
 // confirmWord exists for the small class of actions a wrong tap cannot undo —
 // powering off a headless machine that then needs someone to walk to it. It
@@ -44,6 +47,8 @@ export default function ModalConfirm({
     confirmDisabled = false,
     onConfirm,
     onCancel,
+    altLabel,
+    onAlt,
 }) {
     const { t } = useT();
     const overlayRef = useRef(null);
@@ -64,9 +69,9 @@ export default function ModalConfirm({
 
     if (!open) return null;
 
-    async function handleConfirm() {
+    async function handle(action) {
         setBusy(true);
-        try { await onConfirm(); }
+        try { await action(); }
         finally { setBusy(false); }
     }
 
@@ -94,9 +99,14 @@ export default function ModalConfirm({
                     <button className="btn btn-secondary font-md" onClick={onCancel} disabled={busy}>
                         {cancelLabel ?? t('common.cancel')}
                     </button>
+                    {onAlt && (
+                        <button className="btn btn-secondary font-md" onClick={() => handle(onAlt)} disabled={busy}>
+                            {altLabel}
+                        </button>
+                    )}
                     <button
                         className={`btn ${danger ? 'btn-danger' : 'btn-primary'} font-md`}
-                        onClick={handleConfirm}
+                        onClick={() => handle(onConfirm)}
                         disabled={busy || !wordOk || confirmDisabled}
                     >
                         {busy ? '…' : (confirmLabel ?? t('common.confirm'))}

@@ -18,7 +18,7 @@ import { serviceTimestampLabel } from '../utils/display.js';
 import { commandLabel } from '../utils/args.js';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, supportsOnOffActions, telemetryChartLabel, calcChartAttrs, serviceToggle, canVerifyState } from '../utils/attributes.js';
 import ToggleButton from '../parts/toggleButton.jsx';
-import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
+import { deviceLabel, serviceLabel, locationPathFull, offlineWhy } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason, disableTarget } from '../utils/helpers.js';
 import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon, ReadingTags } from '../parts/deviceComponents.jsx';
@@ -1358,7 +1358,7 @@ export default function ServiceDetailPage({
                         )}
                         {!online && (
                             <div style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>
-                                <OfflineLabel since={device?.offline_since} />
+                                <OfflineLabel since={device?.offline_since} why={offlineWhy(device)} />
                             </div>
                         )}
                         <div className="row gap-md">

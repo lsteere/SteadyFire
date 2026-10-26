@@ -343,6 +343,17 @@ export function nodeHandlers(app) {
             // against already-deleted records is a harmless no-op.
             const adapter = app.adapterFor(node.protocol);
             if (!adapter) {
+                // A protocol that is not running cannot be asked anything, and
+                // nothing will sync this device back while it stays that way —
+                // so removing it is forgetting our records, the same as
+                // ProtocolSwitch.forget does for all of them at once. If the
+                // protocol is started again and still has it, it returns as new.
+                if (app.ProtocolSwitch.downReason(node.protocol)) {
+                    await app.Device.recordNodeRemoval(params.node_cid, REMOVED_HOW.DELETED);
+                    await app.SyncService.removeNodeByCid(params.node_cid, REMOVED_HOW.DELETED);
+                    app.broadcastEvent(EVENTS.DEVICE_REMOVED, { node_cid: params.node_cid });
+                    return { node_cid: params.node_cid };
+                }
                 throw new CommandError(ERRORS.COMMAND_FAILED,
                     `No adapter registered for protocol: ${node.protocol}`);
             }

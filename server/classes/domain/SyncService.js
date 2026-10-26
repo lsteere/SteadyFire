@@ -139,6 +139,12 @@ export class SyncService {
         // independently. Maps protocol -> { timer, delay_ms, fabric_wide_failures }.
         this._resyncRetries = new Map();
 
+        // Nodes we have a row for that the protocol's own list did NOT include
+        // on its last full sync — gone from the YoLink account, or unpaired from
+        // the Matter fabric while we were not running to hear it. Memory only:
+        // the first sync after a boot answers it again. See isUnlisted().
+        this._unlisted = new Set();
+
         // node_cids currently mid-sync after a restore. Used by DeviceService to
         // distinguish transient "cluster not yet indexed" from genuine sync faults.
         this._restoringNodes = new Set();
@@ -206,6 +212,23 @@ export class SyncService {
      */
     isSyncingProtocol(protocol) {
         return this._fullSyncs.has(protocol);
+    }
+
+    /**
+     * Did the protocol's last full list leave this node out? Not "offline": an
+     * offline device is still LISTED (getNodeList returns every commissioned
+     * node, reachable or not). Unlisted means the account or fabric no longer
+     * has it, so the useful offer is Remove — which itself asks again before it
+     * forgets anything (NODE_REMOVE's still_paired check).
+     *
+     * ⚠ Only a list that ARRIVED can leave something out. A failed list call
+     * returns from _syncNodes before this set is touched, so an outage never
+     * reads as every device being gone.
+     *
+     * @param {string} node_cid
+     */
+    isUnlisted(node_cid) {
+        return this._unlisted.has(node_cid);
     }
 
     // ========================================================================
@@ -762,6 +785,17 @@ export class SyncService {
             }
         }
 
+        // What this fabric's list left out is exactly what remains in
+        // tracked_nodes. Replaced, never added to: a node the next list
+        // includes again is listed again. A device already offline changes no
+        // status when it drops out, so nothing else would tell the clients.
+        const was_unlisted = [...this._unlisted]
+            .filter(node_cid => node_cid.startsWith(`${Adapter.Fabric.fabric_cid}.`));
+        for (const node_cid of was_unlisted) this._unlisted.delete(node_cid);
+        for (const node_cid of tracked_nodes.keys()) this._unlisted.add(node_cid);
+        const unlisted_changed = was_unlisted.length !== tracked_nodes.size
+            || was_unlisted.some(node_cid => !tracked_nodes.has(node_cid));
+
         // Any nodes remaining in tracked_nodes were not found this sync pass.
         for (const [node_cid, status] of tracked_nodes) {
             if (status === 1) {
@@ -773,6 +807,7 @@ export class SyncService {
         }
 
         await this._reconcileIndexStatus(Adapter);
+        if (unlisted_changed) this.App.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
 
         log(this.App, 'INFO', 'SyncService',
             `Sync complete — ${node_list.length} node(s) synced from fabric ${Adapter.Fabric.fabric_cid}`
@@ -917,6 +952,9 @@ export class SyncService {
      */
     async _syncNode(Adapter, Node_Info, fetched_at = Date.now()) {
         const Node = NodeDef.fromProtocolData(Node_Info);
+
+        // The protocol just reported it, so it is listed — however it arrived.
+        this._unlisted.delete(Node.node_cid);
 
         // Never let older data overwrite newer. The full sync applies a list it
         // read up to ~20s ago, one node at a time; anything that arrived in the
@@ -1133,8 +1171,18 @@ export class SyncService {
      *        person removed it here (NODE_REMOVE); a protocol event is 'missing'
      */
     async removeNode(Adapter, node_id, how = REMOVED_HOW.MISSING) {
-        const node_cid = buildId(Adapter.protocol, Adapter.Fabric.fabric_id, node_id);
+        await this.removeNodeByCid(buildId(Adapter.protocol, Adapter.Fabric.fabric_id, node_id), how);
+    }
 
+    /**
+     * removeNode() for a node whose protocol has no adapter running — a
+     * protocol switched off has nothing to build the cid from, and forgetting
+     * its devices (managers/ProtocolSwitch.js) is the same removal.
+     *
+     * @param {string} node_cid
+     * @param {'deleted'|'missing'} [how]
+     */
+    async removeNodeByCid(node_cid, how = REMOVED_HOW.MISSING) {
         log(this.App, 'INFO', 'SyncService.removeNode', `Removing node: ${node_cid}`);
 
         const db = this.App.Database;
@@ -1188,6 +1236,7 @@ export class SyncService {
         // is discarded.
         this._lastApplied.delete(node_cid);
         this._pendingVerification.delete(node_cid);
+        this._unlisted.delete(node_cid);
 
         log(this.App, 'INFO', 'SyncService.removeNode', `Node removed from indexes: ${node_cid}`);
     }

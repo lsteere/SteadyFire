@@ -14,7 +14,7 @@
 //               name, sort, primary_attrs: [...] }
 
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr } from '../utils/attributes.js';
-import { deviceLabel, serviceLabel, locationPathFull } from '../utils/labels.js';
+import { deviceLabel, serviceLabel, locationPathFull, offlineWhy } from '../utils/labels.js';
 import { serviceOnline, cardActivate, isContainer } from '../utils/helpers.js';
 import { headerSwipeFor, standaloneSwipeFor, memberSwipeFor } from '../utils/deviceGestures.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
@@ -309,6 +309,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                         meshRssi: device.mesh_rssi,
                         battery: device.battery,
                         offlineSince: device.offline_since,
+                        offlineWhy:   offlineWhy(device),
                         tier: device.importance,
                         dragHandle,
                     }}
@@ -404,7 +405,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                             <span>{deviceLabel(device)}</span>
                         </div>
                         {locationName && <div className="dim font-md text-left">{locationName}</div>}
-                        {!online && <OfflineLabel since={device.offline_since} />}
+                        {!online && <OfflineLabel since={device.offline_since} why={offlineWhy(device)} />}
                     </div>
                 </div>
 
@@ -486,6 +487,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                                     meshRssi:     svc.mesh_rssi,
                                     battery:      svc.battery,
                                     offlineSince: svc.offline_since,
+                                    offlineWhy:   offlineWhy(svc),
                                     tier:         svc.importance,
                                     // Container member → paints its own severity edge, because
                                     // this card shows a rollup of several different devices.
