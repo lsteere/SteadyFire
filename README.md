@@ -108,6 +108,23 @@ The update takes care of everything, including Matter: matterjs-server is brough
 
 Updates are safe by design: the new version is unpacked next to the old one, the database is backed up automatically before any schema migration, and the previous release stays on disk. Disk cleanup is automatic — SteadyFire keeps the **3 most recent releases** and the **3 most recent database backups**, pruning anything older on each update.
 
+### A server that missed several updates
+
+Now and then a release tidies up the database files it ships, and a server that has missed several updates can no longer reach it in one step. The update handles this by itself: it installs the release it needs first (for example `v0.6.0-alpha`), lets it update the database, then carries on to the latest. It takes longer, and the server restarts once for each release in between.
+
+If one of those steps cannot be done — no internet connection, say — the update stops, the server keeps running the last release it reached, and the update prints the commands to finish by hand. For `v0.6.0-alpha`, they are:
+
+```bash
+curl -fL -o /tmp/steadyfire-0.6.0-alpha.tar.gz https://github.com/lsteere/SteadyFire/releases/download/v0.6.0-alpha/steadyfire-0.6.0-alpha.tar.gz
+sudo bash /opt/steadyfire/current/deploy/update.sh --tarball /tmp/steadyfire-0.6.0-alpha.tar.gz
+```
+
+Wait about a minute for it to start, then update as usual:
+
+```bash
+sudo bash /opt/steadyfire/current/deploy/update.sh
+```
+
 ### Rolling back
 
 Stop the server and point `current` back at the previous release:

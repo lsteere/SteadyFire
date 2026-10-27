@@ -98,7 +98,8 @@ fi
 # boot (Migrator.upgradeRefusal) — see deploy/SchemaCheck.js.
 if ! "$(command -v node)" --no-warnings "$RELEASE_DIR/deploy/SchemaCheck.js"; then
     if [ "$VERSION" != "$CURRENT" ]; then rm -rf "$RELEASE_DIR"; fi
-    fail "Update to $VERSION refused — nothing was changed; $BRAND ${CURRENT:-} is still running."
+    # Re-read: a stepping stone the check DID install leaves the box on it.
+    fail "Update to $VERSION stopped; $BRAND $(current_version) is installed (see the lines above)."
 fi
 
 # Deliver this release's systemd unit and sudoers rule before the restart, so

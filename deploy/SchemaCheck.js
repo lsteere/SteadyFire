@@ -18,6 +18,11 @@
 // the boot would refuse. Exit 1 = refused (message printed); exit 0 = go ahead,
 // including every case this cannot judge — the boot check still stands behind
 // it.
+//
+// A refusal that names a stepping stone is not the end: the box is taken
+// through it first (SteppingStone.js), as many epochs as it missed, and then
+// told to go ahead. Only a step that cannot be taken refuses — with the
+// commands to take it by hand.
 // ============================================================================
 
 import fs                from 'node:fs';
@@ -25,13 +30,55 @@ import path              from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync }  from 'node:sqlite';
 import { readMigrations, upgradeRefusal } from '../server/classes/storage/Migrator.js';
+import { SLUG, REPO, PREFIX } from '../shared/Brand.js';
+import { stepThrough, currentRelease } from './SteppingStone.js';
 
 const ROOT   = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER = path.join(ROOT, 'server');   // the server's working directory
 
 const say = (msg) => console.log(`[SchemaCheck] ${msg}`);
 
-function main() {
+// ROOT is <prefix>/releases/<version>.
+const releases = path.dirname(ROOT);
+const PREFIX_  = path.basename(releases) === 'releases' ? path.dirname(releases) : PREFIX;
+
+// Once a stepping stone has been started the database may be between epochs,
+// so from then on a check that breaks must STOP the update, not wave it on.
+let stepping = false;
+
+/**
+ * The commands that take this box to the stepping-stone release and back here.
+ * ★ --tarball, not a "--version" option: the update.sh running this check is
+ * the INSTALLED one, which can be any older release — a new option would not
+ * exist on the very boxes that need it. Every update.sh has --tarball.
+ *
+ * The repository is update.sh's own default.
+ */
+function steppingStoneSteps(release) {
+    const file     = `${SLUG}-${release.replace(/^v/, '')}.tar.gz`;
+    const update   = `sudo bash ${PREFIX_}/current/deploy/update.sh`;
+    return [
+        `To update in two steps, run these on this server:`,
+        `  curl -fL -o /tmp/${file} https://github.com/${REPO}/releases/download/${release}/${file}`,
+        `  ${update} --tarball /tmp/${file}`,
+        `Wait about a minute for it to start, then run the update again:`,
+        `  ${update}`,
+    ];
+}
+
+function schemaVersions(dbPath) {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+        const ledger = db.prepare(
+            `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`).get();
+        if (!ledger) return null;           // pre-migration database, adopted at boot
+        return db.prepare('SELECT version FROM schema_migrations').all().map(r => Number(r.version));
+    } finally {
+        db.close();
+    }
+}
+
+async function main() {
     let config;
     try {
         config = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
@@ -50,28 +97,53 @@ function main() {
     const dbPath = path.resolve(SERVER, config.db.path || './data/auto.db');
     if (!fs.existsSync(dbPath)) return 0;   // nothing to migrate yet
 
-    let versions;
-    const db = new DatabaseSync(dbPath, { readOnly: true });
-    try {
-        const ledger = db.prepare(
-            `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`).get();
-        if (!ledger) return 0;              // pre-migration database, adopted at boot
-        versions = db.prepare('SELECT version FROM schema_migrations').all().map(r => Number(r.version));
-    } finally {
-        db.close();
-    }
+    const files = readMigrations(path.join(SERVER, 'data', 'migrations'), 'sqlite');
+    const taken = new Set();
+    for (;;) {
+        const versions = schemaVersions(dbPath);
+        if (!versions) return 0;
+        const refusal = upgradeRefusal(files, versions);
+        if (!refusal) {
+            if (stepping) say(`Database ready — carrying on with this update.`);
+            return 0;
+        }
+        // A stepping stone already taken that did not get the database across
+        // would only be taken again.
+        if (!refusal.release || taken.has(refusal.release)) {
+            say(refusal.message);
+            return 1;
+        }
+        say(`${refusal.why} Updating to ${refusal.release} first, then on to this release.`);
+        taken.add(refusal.release);
 
-    const refusal = upgradeRefusal(readMigrations(path.join(SERVER, 'data', 'migrations'), 'sqlite'), versions);
-    if (refusal) {
-        say(refusal);
-        return 1;
+        stepping = true;
+        const crossed = await stepThrough({
+            release: refusal.release, through: refusal.through,
+            prefix: PREFIX_, root: ROOT, db: { ...config.db, path: dbPath }, say,
+        });
+        if (!crossed) {
+            const now = currentRelease(PREFIX_);
+            if (now) say(`This server is on ${now}.`);
+            // Installed but not finished migrating: the next update carries on.
+            if (now === refusal.release.replace(/^v/, '')) {
+                say(`Once it has finished starting, run the update again:`);
+                say(`  sudo bash ${PREFIX_}/current/deploy/update.sh`);
+            } else {
+                for (const line of steppingStoneSteps(refusal.release)) say(line);
+            }
+            return 1;
+        }
     }
-    return 0;
 }
 
 try {
-    process.exit(main());
+    process.exit(await main());
 } catch (err) {
+    if (stepping) {
+        say(`Stopped while updating through a stepping stone (${err.message}).`);
+        say(`This server is on ${currentRelease(PREFIX_) ?? 'an earlier release'}. Run the update again to carry on.`);
+        process.exit(1);
+    }
     // A check that cannot run must not block an update the boot would allow.
     say(`Could not check (${err.message}) — continuing; the server re-checks at start.`);
     process.exit(0);

@@ -119,6 +119,11 @@ product change.
 
 ## Step 3 — Run the consolidation
 
+First, name the stepping stone: add the last published release of the epoch you
+are closing to `EPOCH_FINAL_RELEASE` in `shared/SchemaVersion.js`. A box left
+inside that epoch is told to update to that release first, with the commands to
+do it. The tool refuses to run until the entry is there.
+
 ```bash
 node server/tools/consolidate-migrations.mjs --check-live
 ```
@@ -190,10 +195,13 @@ in git is the one state nothing knows how to recover from.
 
 ## Things that will trip you up
 
-**"Cannot upgrade directly … only at v1.20."**
+**"This database (schema v3.34) is too old to update straight to this release…"**
 Working as designed. That database is stranded mid-epoch and the files that would
-carry it forward are gone. Install an older release, let it migrate to the end of
-the old epoch, then upgrade. For a dev box it's usually faster to start fresh.
+carry it forward are gone. `update.sh` takes it through the release named in
+`EPOCH_FINAL_RELEASE` by itself (`deploy/SteppingStone.js`), and prints the
+commands to do it by hand only when a step cannot be taken (README › A server
+that missed several updates). At boot the server just refuses and names the
+release. For a dev box it's usually faster to start fresh.
 
 **"Migration vN was modified after it was applied."**
 Someone edited a migration that already ran. Migrations are frozen once applied —

@@ -44,7 +44,7 @@ import os   from 'node:os';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { MIGRATIONS_DIR, LIVE_DB, pad, lit, stampedColumns } from './migrationLib.mjs';
-import { epochOf, seqOf, encodeVersion, formatSchemaVersion } from '../../shared/SchemaVersion.js';
+import { epochOf, seqOf, encodeVersion, formatSchemaVersion, EPOCH_FINAL_RELEASE } from '../../shared/SchemaVersion.js';
 
 const argv  = process.argv.slice(2);
 const CHECK_LIVE = argv.includes('--check-live');
@@ -336,6 +336,13 @@ const vSeed      = encodeVersion(newEpoch, 2);
 
 if (stream.length <= 2 && seqOf(supersedes) <= 2) {
     die(`Epoch ${oldEpoch} is already consolidated (${stream.length} file(s)) — nothing to do.`);
+}
+
+// A box left inside this epoch is refused and told which release to update to
+// first. That release must be on record before the files it needs are deleted.
+if (!EPOCH_FINAL_RELEASE[oldEpoch]) {
+    die(`No stepping-stone release on record for epoch ${oldEpoch}. Publish the last epoch-${oldEpoch} ` +
+        `release first, then add it to EPOCH_FINAL_RELEASE in shared/SchemaVersion.js.`);
 }
 
 say(`\nConsolidating epoch ${oldEpoch} → ${newEpoch}`);

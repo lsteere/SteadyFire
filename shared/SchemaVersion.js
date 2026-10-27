@@ -32,6 +32,19 @@
 // Versions per epoch. Also the first epoch that uses encoded numbering.
 export const EPOCH_SPAN = 1000;
 
+// The last release to ship each CLOSED epoch: the stepping stone a box still
+// inside that epoch must update to before it can cross into the next. A refused
+// update names it (Migrator.upgradeRefusal), and the pre-flight turns it into
+// the commands to run (deploy/SchemaCheck.js). The release tag, as on GitHub.
+//
+// ★ consolidate-migrations refuses to close an epoch with no entry here, so the
+// row is written at the moment the stepping stone is known. Epoch 1 predates
+// the update path, and has none.
+export const EPOCH_FINAL_RELEASE = {
+    2: 'v0.2.3-alpha',
+    3: 'v0.6.0-alpha',
+};
+
 // Which consolidation generation a stored version belongs to.
 export function epochOf(version) {
     const v = Number(version) || 0;

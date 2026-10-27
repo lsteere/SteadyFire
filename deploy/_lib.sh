@@ -525,7 +525,11 @@ ensure_matterjs_loopback() {
 
     set_matterjs_env LISTEN_ADDRESS lo
 
-    if command -v systemctl >/dev/null 2>&1 \
+    # ⚠ Not under --no-systemd: the running middleware belongs to whatever
+    # install owns this MACHINE, not to the scratch prefix whose env file this
+    # just wrote. update.sh called this outside its own guard, and a rehearsal
+    # against a scratch prefix restarted the live matterjs-server.
+    if [ "${NO_SYSTEMD:-0}" -eq 0 ] && command -v systemctl >/dev/null 2>&1 \
        && systemctl is-active --quiet matterjs-server.service; then
         say "Restarting matterjs-server to bind it to loopback..."
         systemctl restart matterjs-server.service || say "WARNING: matterjs-server restart failed."
@@ -640,10 +644,21 @@ check_node() {
 # up to date" whenever the lookup failed — offline, rate-limited, or a release
 # with no tarball under this SLUG — while the app said an update was waiting.
 github_latest_release() {
+    _github_release "releases/latest" "the latest release"
+}
+
+# github_release_by_tag <tag> — the same, for one named release: the stepping
+# stone a database too old for this release has to pass through first
+# (deploy/SteppingStone.js).
+github_release_by_tag() {
+    _github_release "releases/tags/$1" "release $1"
+}
+
+_github_release() {
     local out
     out=$(curl -fsSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
         -H "Accept: application/vnd.github+json" \
-        "https://api.github.com/repos/${REPO}/releases/latest" | node -e '
+        "https://api.github.com/repos/${REPO}/$1" | node -e '
         let raw = "";
         process.stdin.on("data", d => raw += d);
         process.stdin.on("end", () => {
@@ -656,9 +671,9 @@ github_latest_release() {
             if (!asset) { console.error("No " + slug + "-*.tar.gz asset on release " + rel.tag_name); process.exit(1); }
             console.log(rel.tag_name + " " + asset.url);
         });
-    ' "$SLUG") || fail "Could not look up the latest release of $REPO (see the message above)."
+    ' "$SLUG") || fail "Could not look up $2 of $REPO (see the message above)."
     read -r TAG URL <<< "$out"
-    [ -n "$TAG" ] && [ -n "$URL" ] || fail "The latest release of $REPO has no $SLUG-*.tar.gz to install."
+    [ -n "$TAG" ] && [ -n "$URL" ] || fail "$2 of $REPO has no $SLUG-*.tar.gz to install."
 }
 
 # download_release_asset <asset-api-url> <dest-file>

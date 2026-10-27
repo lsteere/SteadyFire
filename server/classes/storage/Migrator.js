@@ -47,7 +47,7 @@ import crypto  from 'crypto';
 import { fileURLToPath } from 'url';
 import { log } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
-import { formatSchemaVersion } from '../../../shared/SchemaVersion.js';
+import { formatSchemaVersion, epochOf, EPOCH_FINAL_RELEASE } from '../../../shared/SchemaVersion.js';
 import { auditCidCoverage, auditJsonCids } from './CidReferences.js';
 import { auditDisableCoverage } from './Disableable.js';
 
@@ -170,6 +170,15 @@ export function readMigrations(dir, dialect, onSkip = null) {
  * ★ Exported for deploy/SchemaCheck.js, which asks it BEFORE update.sh stops
  * the running server — at boot, the answer arrives with the house already down.
  * One function, so the pre-check cannot pass a database the boot then refuses.
+ *
+ * `release` is the stepping stone to update to first (EPOCH_FINAL_RELEASE), or
+ * null for a downgrade or an epoch with none on record, and `through` the
+ * schema version it brings the database to. The message is read by whoever
+ * runs the update, not by a developer: it names the release, not the epoch.
+ * `why` is the message without what to do about it, for a caller that does it
+ * (deploy/SchemaCheck.js takes the box through the stepping stone itself).
+ *
+ * @returns {?{ message: string, why: string, release: ?string, through: ?number }}
  */
 export function upgradeRefusal(files, appliedVersions) {
     if (appliedVersions.length === 0) return null;   // fresh install, or adopted at boot
@@ -178,18 +187,21 @@ export function upgradeRefusal(files, appliedVersions) {
     const maxApplied   = Math.max(...appliedVersions);
     const maxAvailable = files.length ? files[files.length - 1].version : 0;
     if (maxApplied > maxAvailable) {
-        return `Database schema is at v${formatSchemaVersion(maxApplied)} but this build only ships migrations ` +
-               `up to v${formatSchemaVersion(maxAvailable)}. ` +
-               `The server is older than the database (a downgrade) — update the server to continue.`;
+        const why = `Database schema is at v${formatSchemaVersion(maxApplied)} but this build only ships ` +
+                    `migrations up to v${formatSchemaVersion(maxAvailable)}.`;
+        return { release: null, through: null, why,
+                 message: `${why} The server is older than the database (a downgrade) — update the server to continue.` };
     }
 
     for (const m of files) {
         if (applied.has(m.version) || m.supersedes === null || maxApplied >= m.supersedes) continue;
-        return `Cannot upgrade directly: v${formatSchemaVersion(m.version)} (${m.file}) consolidates the ` +
-               `migration stream through v${formatSchemaVersion(m.supersedes)}, but this database is only at ` +
-               `v${formatSchemaVersion(maxApplied)}. The migrations between the two no longer ship in this ` +
-               `release. Install the final release of schema epoch ${formatSchemaVersion(m.supersedes).split('.')[0]} ` +
-               `first, let it migrate to v${formatSchemaVersion(m.supersedes)}, then upgrade to this one.`;
+        const release = EPOCH_FINAL_RELEASE[epochOf(m.supersedes)] ?? null;
+        const first   = release
+            ? `Update to ${release} first, let it start once, then update again.`
+            : `Install the final release of schema epoch ${epochOf(m.supersedes)} first, let it start once, then update again.`;
+        const why = `This database (schema v${formatSchemaVersion(maxApplied)}) is too old to update straight ` +
+                    `to this release, which starts from schema v${formatSchemaVersion(m.supersedes)}.`;
+        return { release, through: m.supersedes, why, message: `${why} ${first}` };
     }
     return null;
 }
@@ -300,7 +312,7 @@ export class Migrator {
         // fail fast rather than corrupt data.
         // The same rule deploy/SchemaCheck.js asks before update.sh stops anything.
         const refusal = upgradeRefusal(files, [...applied.keys()]);
-        if (refusal) throw new Error(refusal);
+        if (refusal) throw new Error(refusal.message);
         const maxApplied = applied.size ? Math.max(...applied.keys()) : 0;
 
         const pending = files.filter(m => !applied.has(m.version));
