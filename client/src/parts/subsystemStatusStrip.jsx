@@ -5,28 +5,41 @@
 // _subsystemStatusStrip.jsx
 // ============================================================================
 // The System Monitor, shown on its own page and — per-user, opt-in — on Home.
-// THREE CARDS, from one response:
+// These cards, from one response:
 //
-//   • SUBSYSTEM STATUS — one icon per HOST resource (Network, Bluetooth,
-//     Database, Speakers, Voice, Email), each with a corner status pip, plus a
-//     line of words under any pip that is not green.
-//   • PROTOCOL STATUS — the same rendering for the protocols (Matter, Thread
-//     border router, YoLink).
+//   • SUBSYSTEM STATUS — one icon per subsystem, each with a corner status pip,
+//     in LABELLED ROWS by who it serves: Device Links (Network, Bluetooth,
+//     Thread), Notifications (Speakers, Voice, Email), Storage (Database,
+//     Backup), Protocols (Matter, YoLink). A line of words under any pip that
+//     is not green.
 //   • SERVICE STATUS — an expandable card summarised by three readings
 //     ("Offline 3  Broken 2  Disabled 7") over three sections, each row linking
 //     to the record's page.
+//   • FIRMWARE and NETWORK — see their own notes below.
 //
-// ⚠ WHICH ICON GOES ON WHICH OF THE FIRST TWO IS THE SERVER'S CALL, not a list
-// kept here: `group` on HealthMonitor.SUBSYSTEMS, the same registry whose ORDER
-// is already the display order. We render what arrives, unsorted and ungrouped.
-// A subsystem arriving without a group is drawn as host, which is what keeps an
-// older server rendering as it always did instead of dropping icons.
+// ⚠ WHICH ROW AN ICON GOES ON IS THE SERVER'S CALL, not a list kept here:
+// `group` on HealthMonitor.SUBSYSTEMS, the same registry whose ORDER is already
+// the display order. We render what arrives, unsorted; a row per group in the
+// order groups first arrive. A subsystem arriving without a group lands in an
+// unlabelled row, which keeps an older server rendering instead of dropping
+// icons.
 //
-// They ship together because they arrive in one poll, and they are read apart:
-// the first two answer "is the plumbing up" and "can we still reach the
-// devices" — a distinction that was carried by nothing but the reader knowing
-// which logos were brand marks — and the third "is anything wrong with what I
-// own". One card made the later ones look like footnotes to the first.
+// ★ ONE CARD, FOUR ROWS — not a card per group. The protocols once got a card of
+// their own because, mixed into one row of icons, the difference was carried by
+// nothing but the reader knowing which logos were brand marks; a row label
+// carries it in words, and a new group costs a row rather than a card. The
+// grouping is by WHO EACH SERVES, never by whether it uses the network (Email
+// is SMTP, so that test puts it beside Thread) — see shared/Subsystems.js.
+//
+// ★ ON A WHEN-NEEDED HOME ONLY THE TROUBLED ICONS DRAW, in one row, unlabelled.
+// Filtering the whole card would put eleven healthy icons on Home to show one
+// red one; a label over a single icon is noise when its reason line already
+// names it. The Monitor's own page is where the whole picture lives.
+//
+// The status card and Service Status ship together because they arrive in one
+// poll, and they are read apart: the first answers "is the plumbing up", the
+// second "is anything wrong with what I own". One card made the latter look
+// like a footnote to the former.
 //
 // The three sections are the three standing conditions nobody is being alarmed
 // about: what is dark, what cannot do what it says, and what was deliberately
@@ -104,7 +117,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { SITUATIONS, severityOf, levelOfResponse } from '../../../shared/Severity.js';
 import { isBleGap } from '../../../shared/CommissionReadiness.js';
 import { brokenRowPresentation } from './_inventoryRow.js';
-import { subsystemsNeedAttention, inventoryNeedsAttention, firmwareNeedsAttention } from './monitorVisibility.js';
+import { subsystemNeedsAttention, inventoryNeedsAttention, firmwareNeedsAttention } from './monitorVisibility.js';
 import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import { subsystemName } from '../utils/labels.js';
 import { SUBSYSTEMS } from '../../../shared/Subsystems.js';
@@ -250,34 +263,58 @@ export default function SubsystemStatusStrip({
             return { key: Row.key, gap, to: isBleGap(gap) ? 'bluetooth' : Row.key, name: nameOf(Row.key, Row.detail) };
         });
 
-    // ⚠ `group` COMES FROM THE SERVER, and an absent one means host. The
-    // registry that orders these icons is the same one that says which card
-    // each belongs on (HealthMonitor.SUBSYSTEMS), so a protocol added there
-    // lands on the right card with no client edit. The fallback is what keeps
-    // an older server rendering exactly as it did — everything on one card —
-    // rather than dropping subsystems it never labelled.
-    const inGroup = g => (subsystems ?? []).filter(Row => (Row.group ?? 'host') === g);
-    const Host_     = inGroup('host');
-    const Protocol_ = inGroup('protocol');
+    // ⚠ `group` COMES FROM THE SERVER. The registry that orders these icons is
+    // the same one that says which row each belongs on (HealthMonitor
+    // .SUBSYSTEMS), so a protocol added there lands on the right row with no
+    // client edit. 'resources' are not icons — the System card draws them as
+    // lines (hostResources.jsx).
+    const needed  = onlyWhenNeeded;
+    const Status_ = (subsystems ?? []).filter(Row => Row.group !== 'resources');
+    const Shown_  = needed ? Status_.filter(subsystemNeedsAttention) : Status_;
 
-    // One card of icons, rendered once per group. Everything a group needs to
-    // draw itself is here, so the two cards cannot drift into two different
-    // renderings of the same pip.
-    const iconCard = (title, Rows_, { loading = false } = {}) => (
+    // Rows in the order their groups first arrive. An absent group is null: an
+    // unlabelled row, so an older server still renders everything it sent.
+    const Rows_ = [];
+    for (const Row of Shown_) {
+        const group = Row.group ?? null;
+        let Bucket_ = Rows_.find(R => R.group === group);
+        if (!Bucket_) { Bucket_ = { group, Pips_: [] }; Rows_.push(Bucket_); }
+        Bucket_.Pips_.push(Row);
+    }
+
+    const pipsOf = Pips_ => Pips_.map(Row => <SubsystemPip
+        key={Row.key}
+        Row_={Row}
+        name={nameOf(Row.key, Row.detail)}
+        onOpenSubsystem={onOpenSubsystem}
+        user={user}
+        t={t}
+    />);
+
+    // The one card of icons. On a when-needed Home the rows collapse into one
+    // unlabelled run of only the troubled icons — see the file header.
+    const title = t('monitor.subsystem_status');
+    const iconCard = () => (
         <div className="card">
             <SectionHeader title={title} />
 
-            <div className="subsystem-icons" aria-label={title}>
-                {loading && <span className="dim font-sm">{t('common.loading')}</span>}
-                {Rows_.map(Row => <SubsystemPip
-                    key={Row.key}
-                    Row_={Row}
-                    name={nameOf(Row.key, Row.detail)}
-                    onOpenSubsystem={onOpenSubsystem}
-                    user={user}
-                    t={t}
-                />)}
-            </div>
+            {subsystems === null && <span className="dim font-sm">{t('common.loading')}</span>}
+
+            {needed
+                ? <div className="subsystem-icons" aria-label={title}>{pipsOf(Shown_)}</div>
+                : <div className="col gap-md">
+                    {Rows_.map(({ group, Pips_ }) => {
+                        const label = group ? t(`monitor.group_${group}`) : null;
+                        return (
+                            <div key={group ?? ''} className="col gap-xs">
+                                {label && <span className="dim font-sm">{label}</span>}
+                                <div className="subsystem-icons" aria-label={label ?? title}>
+                                    {pipsOf(Pips_)}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>}
 
             {/* ── Why ────────────────────────────────────────────────────────
                 A pip that is not green has to say what is wrong, in words, on
@@ -300,9 +337,9 @@ export default function SubsystemStatusStrip({
                 Each line is the same button the inventory rows are, so tapping
                 the reason goes to the place that fixes it. Nothing renders when
                 every subsystem is clean, so a healthy system stays silent. */}
-            {gapRowsFor(Rows_).length > 0 && (
+            {gapRowsFor(Shown_).length > 0 && (
                 <div className="col gap-xs pt-sm">
-                    {gapRowsFor(Rows_).map(({ key, gap, to, name }) => (
+                    {gapRowsFor(Shown_).map(({ key, gap, to, name }) => (
                         <button
                             key={`${key}-${gap}`}
                             type="button"
@@ -333,9 +370,7 @@ export default function SubsystemStatusStrip({
     // While `subsystems` is still null the arrays are empty, so nothing needs
     // attention and nothing renders — which is what keeps a when-needed Home
     // from flashing an empty card on every load before the first poll answers.
-    const needed     = onlyWhenNeeded;
-    const showHost   = !needed || subsystemsNeedAttention(Host_);
-    const showProto  = Protocol_.length > 0 && (!needed || subsystemsNeedAttention(Protocol_));
+    const showStatus = !needed || Shown_.length > 0;
     const showInv    = !!inventory && (!needed || inventoryNeedsAttention(inventory));
     const showFw     = !!firmware  && (!needed || firmwareNeedsAttention(firmware));
     // A map is something a person asks for, never something wrong, so it never
@@ -346,7 +381,7 @@ export default function SubsystemStatusStrip({
     // Nothing to show means nothing at all — the section header included. A
     // heading standing alone over empty space reads as a card that failed to
     // load, which is the opposite of the reassurance a quiet Home is for.
-    if (!showHost && !showProto && !showInv && !showFw && !showNetwork) return null;
+    if (!showStatus && !showInv && !showFw && !showNetwork) return null;
 
     return (
         <>
@@ -362,24 +397,12 @@ export default function SubsystemStatusStrip({
             )}
 
             {/* ── Subsystem Status ───────────────────────────────────────────
-                This box's own resources — its radios, its disk, its speakers,
-                its mail. It answers a different question from either card below:
-                "is the plumbing up" rather than "can we still talk to the
-                devices" or "is anything wrong with what I own". */}
-            {showHost && iconCard(t('monitor.subsystem_status'), Host_, { loading: subsystems === null })}
-
-            {/* ── Protocol Status ────────────────────────────────────────────
-                ★ The protocols on their own card, because a protocol being down
-                means something categorically different from a host resource
-                being down: the box is fine and a whole population of devices has
-                just gone unreachable. Mixed into one row of eight icons that
-                distinction was carried by nothing but the reader knowing which
-                logos were brand marks.
-
-                Rendered only when the server labelled some — an older server
-                sends no `group` at all, and an empty card under a heading is
-                worse than no card. */}
-            {showProto && iconCard(t('monitor.protocol_status'), Protocol_)}
+                Every subsystem, in labelled rows by who it serves — the links
+                to the devices, the ways to reach a person, storage, and the
+                protocols spoken over the links. It answers "is the plumbing up", a different
+                question from the cards below ("is anything wrong with what I
+                own"). See the file header for why one card and not four. */}
+            {showStatus && iconCard()}
 
             {/* ── Service Status ─────────────────────────────────────────────
                 The three standing conditions nobody is being alarmed about, on

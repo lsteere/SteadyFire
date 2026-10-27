@@ -12,7 +12,10 @@
 // status strip reads getStatus() from here, so a dot on screen can never
 // disagree with the alert that fired for the same subsystem.
 //
-// Subsystems, in SUBSYSTEMS order — host resources first, then the protocols:
+// Subsystems, in SUBSYSTEMS order — grouped by who each serves (see the note
+// on `group` in shared/Subsystems.js): the links to the devices, the ways to
+// reach a person, storage, the protocols spoken over the links, then this
+// machine's own figures:
 //   network        — LAN reachability: three pings to the default gateway, and
 //                    if none is answered, the kernel's neighbour state for it as
 //                    a second witness that does not speak ICMP. Also reports
@@ -23,11 +26,10 @@
 //                    adapter, unit) belongs to matter below. Splitting the two
 //                    is why a healthy Pi no longer reports a Bluetooth fault
 //                    for a matterjs-server deployment problem.
-//                    ★ IT SITS BESIDE network BECAUSE THE ORDER IS WHAT THE
-//                    STRIP DRAWS. These are the box's two radios, and the eye
-//                    groups adjacent icons whether or not anything meant it to —
-//                    so database between them read as a third member of a set it
-//                    has nothing to do with.
+//                    ★ IT SITS BESIDE network, on the links row, because the
+//                    two are routes to the devices and the eye groups adjacent
+//                    icons whether or not anything meant it to — database
+//                    between them once read as a member of a set it is not.
 //   database       — SQL adapter connection.
 //   matter         — connection to matterjs-server, the network credentials it
 //                    would hand a new device, AND its own use of Bluetooth.
@@ -132,14 +134,13 @@ export class HealthMonitor {
     // behind them raised an alert per failed attempt through the logger — the
     // debounced path muted and the raw one loud. One confirmed transition
     // replaces both.
-    // ★ `group` IS WHICH CARD THE ICON DRAWS ON, and it is declared here for the
-    // same reason the order is: the Monitor renders what arrives. The split it
-    // makes — this box's own resources, then the protocols it speaks — is the
-    // one the comment above has always described in prose, now said in data.
-    // A client-side list of "the protocol ones" would be a second copy of it,
-    // free to put a newly added protocol on the wrong card with nothing to
+    // ★ `group` IS WHICH LABELLED ROW THE ICON DRAWS ON, and it is declared here
+    // for the same reason the order is: the Monitor renders what arrives. A
+    // client-side list of "the protocol ones" would be a second copy of it,
+    // free to put a newly added protocol on the wrong row with nothing to
     // notice; that is precisely the shape subsystemRoutes.js exists to prevent.
-    static GROUPS = ['host', 'protocol', 'resources'];
+    // 'resources' is not an icon row — those are lines on the System card.
+    static GROUPS = ['link', 'notify', 'storage', 'protocol', 'resources'];
 
     // The list itself lives in shared/Subsystems.js, because a routine's If can
     // test a subsystem and the editor offering that test is on the other side

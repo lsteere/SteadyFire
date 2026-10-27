@@ -60,17 +60,19 @@ export const MONITOR_ON_HOME = {
 export const MONITOR_ON_HOME_DEFAULT = MONITOR_ON_HOME.NEVER;
 
 /**
- * Does a card of subsystem pips have something to say?
+ * Does ONE subsystem pip have something to say?
  *
- * @param {Array<{state?: string, detail?: {gaps?: string[]}}>} Rows_
+ * Asked per icon, not per card: on a when-needed Home the Subsystem Status card
+ * draws only the icons this answers yes for, so one red Thread pip does not
+ * bring the eleven healthy ones with it. The card shows when any icon does.
+ *
+ * @param {{state?: string, detail?: {gaps?: string[]}}} Row_
  * @returns {boolean}
  */
-export function subsystemsNeedAttention(Rows_) {
-    return (Rows_ ?? []).some(Row =>
-        Row?.state === 'down' ||
-        Row?.state === 'degraded' ||
-        (Row?.detail?.gaps?.length ?? 0) > 0
-    );
+export function subsystemNeedsAttention(Row_) {
+    return Row_?.state === 'down' ||
+        Row_?.state === 'degraded' ||
+        (Row_?.detail?.gaps?.length ?? 0) > 0;
 }
 
 /**
