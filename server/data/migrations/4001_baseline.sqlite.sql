@@ -1,18 +1,18 @@
--- 3001_baseline.sqlite.sql
+-- 4001_baseline.sqlite.sql
 -- Full schema for a fresh SQLite install.
 --
--- Schema v3.1. Generated 2026-09-16T19:29:10.182Z by
--- server/tools/consolidate-migrations.mjs from the v2.96 migration
+-- Schema v4.1. Generated 2026-10-27T01:27:22.942Z by
+-- server/tools/consolidate-migrations.mjs from the v3.83 migration
 -- stream — NOT from any live database, so it carries no user data.
 --
--- @supersedes 2096
+-- @supersedes 3083
 --
 -- The line above is read by Migrator: a database already at or past
--- v2.96 records this file without executing it. A database short of
--- v2.96 is refused, and told to install the last epoch-2 release first.
+-- v3.83 records this file without executing it. A database short of
+-- v3.83 is refused, and told to install the last epoch-3 release first.
 -- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
 
--- 55 table(s), 23 index(s).
+-- 68 table(s), 23 index(s).
 -- The schema_migrations ledger is owned by Migrator.js and is NOT defined here.
 
 
@@ -25,7 +25,7 @@ CREATE TABLE action (
     action_cid text NOT NULL,
     on_event text DEFAULT '' NOT NULL,
     execution_order integer NOT NULL,
-    enabled integer DEFAULT 1 NOT NULL, params text,
+    enabled integer DEFAULT 1 NOT NULL, answer      text, answer_type text,
     CONSTRAINT action_pkey PRIMARY KEY (owner_cid, action_cid, on_event)
 );
 CREATE TABLE attribute_dict (
@@ -48,7 +48,7 @@ CREATE TABLE attribute_dict (
     log_changes integer DEFAULT 1 NOT NULL,
     suppress_routine integer DEFAULT 1,
     user_interactive integer DEFAULT 0,
-    is_telemetry integer DEFAULT 0 NOT NULL, display_in_ui INTEGER NOT NULL DEFAULT 0, coalesce_transitions INTEGER NOT NULL DEFAULT 0, earns_control integer NOT NULL DEFAULT 0,
+    is_telemetry integer DEFAULT 0 NOT NULL, display_in_ui INTEGER NOT NULL DEFAULT 0, coalesce_transitions INTEGER NOT NULL DEFAULT 0, earns_control integer NOT NULL DEFAULT 0, is_fixed integer NOT NULL DEFAULT 0, hide_by_default integer NOT NULL DEFAULT 0, is_timeable integer NOT NULL DEFAULT 0, rates_attribute_id integer, is_operable integer NOT NULL DEFAULT 0,
     CONSTRAINT attribute_dict_conversion_type_check CHECK ((conversion_type IN ('linear', 'illuminance', 'color_temp', 'epoch', 'custom', 'level'))),
     CONSTRAINT attribute_dict_value_category_check CHECK ((value_category IN ('mapped', 'numeric', 'string', 'custom', 'ignore', 'complex'))),
     CONSTRAINT attribute_dict_pkey PRIMARY KEY (protocol, cluster_id, attribute_id)
@@ -83,7 +83,7 @@ CREATE TABLE cluster_event_dict (
     priority text,
     is_optional integer DEFAULT 0 NOT NULL,
     is_provisional integer DEFAULT 0 NOT NULL,
-    description text, log_changes integer NOT NULL DEFAULT 0,
+    description text, log_changes integer NOT NULL DEFAULT 0, suppress_watch integer NOT NULL DEFAULT 0, hide_by_default integer NOT NULL DEFAULT 0,
     CONSTRAINT cluster_event_dict_pkey PRIMARY KEY (protocol, cluster_id, event_id)
 );
 CREATE TABLE cluster_event_field_dict (
@@ -163,7 +163,7 @@ CREATE TABLE endpoint_type_dict (
     class text NOT NULL,
     scope text,
     superset text,
-    primary_cluster_id integer, service_image text, icon_always_hot INTEGER NOT NULL DEFAULT 0, primary_attribute_id  INTEGER NOT NULL DEFAULT 0, identity_attribute_id INTEGER NOT NULL DEFAULT 0, is_annunciator integer NOT NULL DEFAULT 0, is_overridable integer NOT NULL DEFAULT 0,
+    primary_cluster_id integer, service_image text, primary_attribute_id  INTEGER NOT NULL DEFAULT 0, is_annunciator integer NOT NULL DEFAULT 0, is_overridable integer NOT NULL DEFAULT 0, headline_caption text NOT NULL DEFAULT 'auto', service_rank integer NOT NULL DEFAULT 50,
     CONSTRAINT endpoint_type_dict_pkey PRIMARY KEY (protocol, endpoint_type_id)
 );
 CREATE TABLE event_log (
@@ -188,15 +188,6 @@ CREATE TABLE fabric (
     name text,
     created_at text,
     CONSTRAINT fabric_pkey PRIMARY KEY (fabric_cid)
-);
-CREATE TABLE holiday_custom (
-    holiday_id text NOT NULL,
-    name text NOT NULL,
-    month integer NOT NULL,
-    day integer NOT NULL,
-    year integer,
-    created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    CONSTRAINT holiday_custom_pkey PRIMARY KEY (holiday_id)
 );
 CREATE TABLE invite_token (
     token_id text NOT NULL,
@@ -223,14 +214,6 @@ CREATE TABLE mode (
     sort integer, icon TEXT,
     CONSTRAINT mode_pkey PRIMARY KEY (mode_cid)
 );
-CREATE TABLE node_quirk (
-    protocol text NOT NULL,
-    vendor_id text NOT NULL,
-    product_id text NOT NULL,
-    endpoint_id integer NOT NULL,
-    correct_type_id integer NOT NULL,
-    notes text
-);
 CREATE TABLE note (
     card_id text NOT NULL,
     owner_user_id text NOT NULL,
@@ -241,10 +224,6 @@ CREATE TABLE note (
     sort integer DEFAULT 0 NOT NULL,
     updated_at text NOT NULL,
     deleted integer DEFAULT 0 NOT NULL,
-    flagged integer DEFAULT 0 NOT NULL,
-    status text,
-    status_at bigint,
-    reply text,
     archived integer DEFAULT 0 NOT NULL,
     archived_at bigint,
     archived_by text,
@@ -258,7 +237,6 @@ CREATE TABLE note_item (
     text text,
     done integer DEFAULT 0 NOT NULL,
     done_at bigint,
-    flagged integer DEFAULT 0 NOT NULL,
     sort integer DEFAULT 0 NOT NULL,
     updated_at bigint NOT NULL,
     edited_by text,
@@ -270,16 +248,6 @@ CREATE TABLE note_item (
     conflict_group text,
     high_priority integer DEFAULT 0 NOT NULL,
     CONSTRAINT note_item_pkey PRIMARY KEY (item_id)
-);
-CREATE TABLE note_message (
-    message_id text NOT NULL,
-    owner_user_id text NOT NULL,
-    sender text NOT NULL,
-    text text NOT NULL,
-    created_at bigint NOT NULL,
-    agent_label text,
-    agent_model text,
-    CONSTRAINT note_message_pkey PRIMARY KEY (message_id)
 );
 CREATE TABLE notification_log (
     log_id text NOT NULL,
@@ -304,18 +272,6 @@ CREATE TABLE notification_pref (
     CONSTRAINT notification_pref_pkey PRIMARY KEY (user_id, event_type, channel_type),
     CONSTRAINT notification_pref_user_id_fkey FOREIGN KEY (user_id) REFERENCES user_account(user_id) ON DELETE CASCADE
 );
-CREATE TABLE retention_policy (
-    policy_id text NOT NULL,
-    log_table text NOT NULL,
-    timestamp_column text,
-    match_column text,
-    match_value text,
-    retain_days integer NOT NULL,
-    priority integer DEFAULT 0 NOT NULL,
-    is_active integer DEFAULT 1 NOT NULL,
-    description text,
-    CONSTRAINT retention_policy_pkey PRIMARY KEY (policy_id)
-);
 CREATE TABLE routine (
     routine_cid text NOT NULL,
     name text NOT NULL,
@@ -330,14 +286,13 @@ CREATE TABLE routine_action (
     action_type text NOT NULL,
     target_cid text,
     command text,
-    params text,
     delay_ms integer,
     is_dangling integer DEFAULT 0 NOT NULL,
     dangling_cid text,
     target_routine_cid text,
     on_error text DEFAULT 'continue' NOT NULL,
     enabled integer DEFAULT 1,
-    created_at text, is_parallel integer NOT NULL DEFAULT 0, repeat_ms integer,
+    created_at text, is_parallel integer NOT NULL DEFAULT 0, condition_match text, annunciator_cid text, answer      text, answer_type text, message text, attribute_id   integer, repeat_times   integer, repeat_seconds integer,
     CONSTRAINT routine_action_pkey PRIMARY KEY (routine_cid, execution_order)
 );
 CREATE TABLE "schedule_allow" (
@@ -350,11 +305,10 @@ CREATE TABLE "schedule_allow" (
 CREATE TABLE "schedule_allow_segment" (
     segment_id text NOT NULL,
     schedule_allow_cid text NOT NULL,
-    recurrence text NOT NULL,
     start_spec text,
     end_spec text,
     label text,
-    created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), "enabled" integer NOT NULL DEFAULT 1,
+    created_at text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), "enabled" integer NOT NULL DEFAULT 1, recurrence_type text, days_mask integer, holiday_rule text, month integer, day integer, year integer, special_date_cid text, offset_days integer,
     CONSTRAINT schedule_segment_pkey PRIMARY KEY (segment_id)
 );
 CREATE TABLE session_token (
@@ -442,7 +396,7 @@ CREATE TABLE curve (
 , "description" TEXT);
 CREATE TABLE kit (
     kit_cid text NOT NULL,
-    name text,
+    name text, location_id text, endpoint_type_id integer,
     CONSTRAINT kit_pkey PRIMARY KEY (kit_cid)
 );
 CREATE TABLE kit_member (
@@ -461,7 +415,7 @@ CREATE TABLE "node" (
     node_id text,
     vendor_id text,
     product_id text,
-    importance text DEFAULT 'non_critical' NOT NULL, last_wifi_rssi integer, offline_acked_since text, commission_acked_at text, enabled integer NOT NULL DEFAULT 1, serial_number text, unique_id     text, hardware_id   text,
+    importance text DEFAULT 'non_critical' NOT NULL, last_wifi_rssi integer, offline_acked_since text, commission_acked_at text, enabled integer NOT NULL DEFAULT 1, serial_number text, unique_id     text, hardware_id   text, firmware_notified_version text, last_gateway_id text,
     CONSTRAINT node_pkey PRIMARY KEY (node_cid)
 );
 CREATE TABLE "cluster_adapter_dict" (
@@ -520,10 +474,9 @@ CREATE TABLE watch_source (
     threshold_value text,
     source_cid text NOT NULL,
     fire_mode text DEFAULT 'change' NOT NULL,
-    hold_duration_seconds integer,
     recurring_interval_minutes integer,
     max_repeats integer,
-    time_spec text,
+    time_spec text, range_cid text, held_seconds integer, special_date_cid text, special_offset_days integer,
     CONSTRAINT watch_source_pk PRIMARY KEY (source_cid)
 );
 
@@ -536,10 +489,8 @@ CREATE INDEX idx_event_log_target_time ON event_log (target_cid, "timestamp" DES
 CREATE INDEX idx_event_log_timestamp ON event_log ("timestamp");
 CREATE INDEX idx_invite_token_user ON invite_token (user_id);
 CREATE INDEX idx_note_archived ON note (archived, archived_at);
-CREATE INDEX idx_note_flagged ON note (flagged);
 CREATE INDEX idx_note_item_archived ON note_item (archived, archived_at);
 CREATE INDEX idx_note_item_card ON note_item (card_id);
-CREATE INDEX idx_note_message_owner ON note_message (owner_user_id, created_at);
 CREATE INDEX idx_note_owner ON note (owner_user_id);
 CREATE INDEX idx_notification_log_inbox ON notification_log (channel_type, acked_at);
 CREATE INDEX idx_notification_log_sent_at ON notification_log (sent_at);
@@ -653,7 +604,7 @@ CREATE TABLE "cluster_command_dict" (
     result_attribute_id integer,
     result_type         text,
     result_value        text,
-    is_repeatable       integer DEFAULT 0 NOT NULL, response_command_id integer,
+    is_repeatable       integer DEFAULT 0 NOT NULL, response_command_id integer, is_operable integer NOT NULL DEFAULT 0,
     CONSTRAINT cluster_command_dict_direction_check
         CHECK ((direction IN ('client', 'server'))),
     CONSTRAINT cluster_command_dict_result_type_check
@@ -667,4 +618,204 @@ CREATE TABLE routine_mod (
     ref_cid     text NOT NULL,
     created_at  text, "enabled" integer NOT NULL DEFAULT 1,
     CONSTRAINT routine_mod_pkey PRIMARY KEY (routine_cid, modifier, ref_cid)
+);
+CREATE TABLE "routine_condition" (
+    routine_cid         text    NOT NULL,
+    execution_order     integer NOT NULL,
+    seq                 integer NOT NULL,
+    -- attribute: a sensor reading     (target_cid = attribute cid or group:attr)
+    -- mode:      the active mode      (target_cid = mode cid)
+    -- mode_from: the mode a switch is leaving   (target_cid = mode cid or NULL)
+    -- mode_to:   the mode a switch is entering  (target_cid = mode cid or NULL)
+    -- subsystem: a server subsystem   (subsystem_key, NOT a cid)
+    -- online:    a service reachable  (target_cid = endpoint cid or group cid)
+    test_kind           text    NOT NULL,
+    target_cid          text,
+    target_type         text,
+    subsystem_key       text,
+    comparison_operator text    NOT NULL DEFAULT 'eq',
+    internal_value      text,
+    threshold_value     text,
+    -- A group target: must EVERY member pass, or ANY one?
+    member_match        text,
+    created_at          text,
+    CONSTRAINT routine_condition_pkey PRIMARY KEY (routine_cid, execution_order, seq),
+    CONSTRAINT routine_condition_test_kind_check
+        CHECK (test_kind IN ('attribute', 'mode', 'mode_from', 'mode_to', 'subsystem', 'online')),
+    CONSTRAINT routine_condition_comparison_operator_check
+        CHECK (comparison_operator IN ('eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'outside')),
+    CONSTRAINT routine_condition_member_match_check
+        CHECK (member_match IS NULL OR member_match IN ('every', 'any'))
+);
+CREATE TABLE endpoint_type_image_dict (
+    protocol            text    NOT NULL,
+    endpoint_type_id    integer NOT NULL,
+    sort                integer NOT NULL,
+    image_state         text    NOT NULL,
+    -- NULL on the default row; both set on a condition row.
+    cluster_id          integer,
+    attribute_id        integer,
+    comparison_operator text    NOT NULL DEFAULT 'eq',
+    internal_value      text,
+    threshold_value     text, subject text NOT NULL DEFAULT 'attribute',
+    CONSTRAINT endpoint_type_image_dict_pkey PRIMARY KEY (protocol, endpoint_type_id, sort),
+    CONSTRAINT endpoint_type_image_dict_comparison_operator_check
+        CHECK (comparison_operator IN ('eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'outside'))
+);
+CREATE TABLE calc_reading (
+    calc_cid         text NOT NULL,
+    name             text NOT NULL,
+    kind             text NOT NULL,
+    host_cid         text NOT NULL,
+    -- Swing only (phase 5); NULL for every other kind.
+    window_seconds   integer,
+    created_at       text NOT NULL,
+    CONSTRAINT calc_reading_pkey PRIMARY KEY (calc_cid)
+);
+CREATE TABLE calc_input (
+    calc_cid         text NOT NULL,
+    role             text NOT NULL,
+    -- An attribute cid: cluster_cid.attribute_id.
+    source_cid       text NOT NULL,
+    CONSTRAINT calc_input_pkey PRIMARY KEY (calc_cid, role)
+);
+
+-- ========================================================================
+-- INDEXS
+-- ========================================================================
+
+CREATE INDEX calc_input_source_idx ON calc_input (source_cid);
+
+-- ========================================================================
+-- TABLES
+-- ========================================================================
+
+CREATE TABLE range_band (
+    range_cid        text NOT NULL,
+    band_id          integer NOT NULL,
+    sort             integer NOT NULL,
+    name             text NOT NULL,
+    level            integer NOT NULL DEFAULT 0,
+    -- In range_.unit. NULL on the first band, which has no lower edge.
+    lower_bound      real,
+    -- Must stay in the band this long before it counts. NULL = at once.
+    dwell_seconds    integer,
+    CONSTRAINT range_band_pkey PRIMARY KEY (range_cid, band_id),
+    CONSTRAINT range_band_level_check CHECK (level BETWEEN 0 AND 5)
+);
+
+-- ========================================================================
+-- INDEXS
+-- ========================================================================
+
+CREATE UNIQUE INDEX kit_member_endpoint_unique ON kit_member (endpoint_cid);
+
+-- ========================================================================
+-- TABLES
+-- ========================================================================
+
+CREATE TABLE reading_placement (
+    host_cid         text NOT NULL,
+    item_key         text NOT NULL,
+    placement        text NOT NULL,
+    CONSTRAINT reading_placement_pkey PRIMARY KEY (host_cid, item_key),
+    CONSTRAINT reading_placement_check CHECK (placement IN ('picture', 'chip', 'hidden'))
+);
+CREATE TABLE "range_attach" (
+    -- An attribute cid (cluster_cid.attribute_id) or a calculated reading's cid.
+    value_cid        text NOT NULL,
+    range_cid        text NOT NULL,
+    created_at       text NOT NULL,
+    CONSTRAINT range_attach_pkey PRIMARY KEY (value_cid, range_cid)
+);
+CREATE TABLE "range_" (
+    range_cid        text NOT NULL,
+    name             text NOT NULL,
+    measures         text NOT NULL,
+    unit             text,
+    settle           real NOT NULL DEFAULT 0,
+    description      text,
+    created_at       text NOT NULL,
+    CONSTRAINT range_pkey PRIMARY KEY (range_cid)
+);
+CREATE TABLE kit_type_role_dict (
+    endpoint_type_id integer NOT NULL,
+    role             text    NOT NULL,
+    sort             integer NOT NULL,
+    min_count        integer NOT NULL DEFAULT 1,
+    -- NULL: no upper limit.
+    max_count        integer,
+    CONSTRAINT kit_type_role_dict_pkey PRIMARY KEY (endpoint_type_id, role)
+);
+CREATE TABLE kit_type_role_cluster_dict (
+    endpoint_type_id integer NOT NULL,
+    role             text    NOT NULL,
+    cluster_id       integer NOT NULL,
+    sort             integer NOT NULL,
+    CONSTRAINT kit_type_role_cluster_dict_pkey PRIMARY KEY (endpoint_type_id, role, cluster_id)
+);
+CREATE TABLE kit_type_calc_dict (
+    endpoint_type_id integer NOT NULL,
+    kind             text    NOT NULL,
+    CONSTRAINT kit_type_calc_dict_pkey PRIMARY KEY (endpoint_type_id, kind)
+);
+CREATE TABLE holiday_set (
+    set_code text    NOT NULL,
+    label    text    NOT NULL,
+    sort     integer NOT NULL,
+    CONSTRAINT holiday_set_pkey PRIMARY KEY (set_code)
+);
+CREATE TABLE special_date (
+    special_date_cid text    NOT NULL,
+    name             text    NOT NULL,
+    -- NULL: one of the user's own dates.
+    set_code         text,
+    -- fixed (month, day) · nth_weekday (month, weekday 0=Sun, nth) ·
+    -- last_weekday (month, weekday) · easter
+    rule             text    NOT NULL,
+    month            integer,
+    day              integer,
+    weekday          integer,
+    nth              integer,
+    -- A user's one-off date; NULL recurs every year.
+    year             integer,
+    sort             integer NOT NULL DEFAULT 0,
+    created_at       text    NOT NULL,
+    CONSTRAINT special_date_pkey PRIMARY KEY (special_date_cid)
+);
+CREATE TABLE routine_action_channel (
+    routine_cid      text    NOT NULL,
+    execution_order  integer NOT NULL,
+    channel          text    NOT NULL,
+    CONSTRAINT routine_action_channel_pkey PRIMARY KEY (routine_cid, execution_order, channel)
+);
+CREATE TABLE routine_action_audience (
+    routine_cid      text    NOT NULL,
+    execution_order  integer NOT NULL,
+    seq              integer NOT NULL,
+    kind             text    NOT NULL,
+    role             text,
+    user_cid         text,
+    CONSTRAINT routine_action_audience_pkey PRIMARY KEY (routine_cid, execution_order, seq),
+    CONSTRAINT routine_action_audience_kind_check CHECK (kind IN ('all', 'role', 'user'))
+);
+CREATE TABLE routine_action_arg (
+    routine_cid      text    NOT NULL,
+    execution_order  integer NOT NULL,
+    seq              integer NOT NULL,
+    name             text    NOT NULL,
+    part             text,
+    value            text,
+    value_type       text    NOT NULL,
+    CONSTRAINT routine_action_arg_pkey PRIMARY KEY (routine_cid, execution_order, seq),
+    CONSTRAINT routine_action_arg_value_type_check
+        CHECK (value_type IN ('number', 'string', 'boolean', 'null', 'mark'))
+);
+CREATE TABLE removed_record (
+    cid         text NOT NULL,
+    name        text NOT NULL,
+    how         text NOT NULL,
+    removed_at  text NOT NULL,
+    CONSTRAINT removed_record_pkey PRIMARY KEY (cid),
+    CONSTRAINT removed_record_how_check CHECK (how IN ('deleted', 'missing'))
 );

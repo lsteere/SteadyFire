@@ -170,16 +170,14 @@ Caveats:
 
 | Version | File | Purpose |
 |---|---|---|
-| v3.1 | `3001_baseline.sqlite.sql` | Full schema for a fresh SQLite install (55 tables). |
-| v3.2 | `3002_seed.sqlite.sql` | Shipped catalog + system defaults (20 tables, 8,725 rows). |
-| v3.3 | `3003_capture-curated-catalog.sqlite.sql` | 142 catalog rows set in the Device Catalog editor on live and never migrated (service images, suppress flags, a valve's hot state). |
+| v4.1 | `4001_baseline.sqlite.sql` | Full schema for a fresh SQLite install (68 tables). |
+| v4.2 | `4002_seed.sqlite.sql` | Shipped catalog + system defaults, starter Ranges included (29 tables, 9,008 rows). |
 
 ⚠ v2.3/v2.4 and v3.3 are the same lesson twice: the live box can hold curated
 catalog rows that no migration carries, and a fresh install silently goes
 without them. `docs/release-process.md` Step 2 now runs `diff-migration.mjs
---check` before every release; v3.3 was captured AFTER the consolidation, on
-purpose, so the epoch still supersedes exactly v2.96 — the last version
-0.2.3-alpha ships.
+--check` before every release, and it ran clean before this consolidation, so
+epoch 4 needed no capture.
 
 ### Epoch history
 
@@ -192,9 +190,13 @@ purpose, so the epoch still supersedes exactly v2.96 — the last version
   last release carrying it, and the stepping stone for any older epoch-2 box.
 - **Epoch 3** — opened 2026-09-16 (104 files → 2). Verified on a copy of the
   live DB and on a simulated 0.2.3-alpha install: both adopt v3.1/v3.2 with no
-  SQL executed, then apply v3.3.
+  SQL executed, then apply v3.3. Closed at v3.83; **v0.6.0-alpha** is the last
+  release carrying it, and the stepping stone for any older epoch-3 box.
+- **Epoch 4** — opened 2026-10-26 (93 files → 2, `.postgres.sql` variants
+  included). A copy of the live DB adopts v4.1/v4.2 with no SQL executed and
+  every row count unchanged. First ships in **v0.6.1-alpha**.
 
-Both squashes fixed the same rot: a fresh install building a months-old schema
+Every squash fixed the same rot: a fresh install building a months-old schema
 and then mutating it dozens of times to catch up. Epoch 1 ended with the stream
 creating 62 tables and then dropping 6 of them; the epoch-2 baseline just builds
 the 56 that survive.
