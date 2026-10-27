@@ -43,6 +43,9 @@
 // Props:
 //   cluster_cid — the credential-holding cluster on the scoped service
 //   send        — command transport
+//   className   — the wrapper's. Under a device page's picture it spaces itself
+//                 off the controls above; as a card in a .card-grid it must not,
+//                 or it sits lower than the cards in the next column.
 // ============================================================================
 
 import { useState, useEffect, Fragment } from 'react';
@@ -53,7 +56,7 @@ import ModalConfirm from './modalConfirm.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { AddIcon, EditIcon, DeleteIcon } from '../utils/Icons.jsx';
 
-export default function AccessCodesSection({ cluster_cid, send }) {
+export default function AccessCodesSection({ cluster_cid, send, className = 'w-full mt-md' }) {
     const { t } = useT();
     const [limits, setLimits] = useState(null);   // null until the probe answers
     const [codes,  setCodes]  = useState(null);   // null until the card is opened
@@ -169,7 +172,7 @@ export default function AccessCodesSection({ cluster_cid, send }) {
 
     // Its own spacing, so an unsupported service leaves no gap: the page used to
     // wrap this in a mt-md div that stayed behind when the section returned null.
-    return (<div className="w-full mt-md">
+    return (<div className={className}>
         <CollapseCard
             title={t('accesscodes.title')}
             summary={summary}

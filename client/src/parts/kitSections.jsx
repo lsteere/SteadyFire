@@ -67,9 +67,9 @@ import AccessCodesSection from './accessCodesSection.jsx';
 
 
 /** The kit as one service: picture, chips and last change, as a page hero. */
-export function KitSummary({ kit, devices, send }) {
+export function KitSummary({ kit, send }) {
     const { t }        = useT();
-    const { settings, user } = useUser();
+    const { settings } = useUser();
     const svc = kit?.services?.[0];
     if (!svc) return null;
     const online        = kit.status === 1;
@@ -102,16 +102,25 @@ export function KitSummary({ kit, devices, send }) {
         <div className="row px-md pt-sm">
             <ToggleButton svc={svc} send={send} online={online} className="btn btn-icon ml-auto" />
         </div>
-        {/* A member's access codes (a lock), where a device page has them —
-            under the picture. Each section hides itself on a service that
-            cannot hold codes. */}
-        {canRun(user, COMMANDS.CREDENTIAL_LIST) && kitMembers(kit, devices).map(({ svc: m }) => (
-            <AccessCodesSection key={m.endpoint_cid}
-                cluster_cid={pickPrimaryAttr(m.primary_attrs)?.cluster_cid ?? null}
-                send={send} />
-        ))}
         </>
     );
+}
+
+/**
+ * A member's access codes (a lock) as a card of the kit page's card grid —
+ * where its other cards are, and sized like them. A device page has them under
+ * the picture, inside the service's column; a kit's hero has no column, so
+ * there they spanned the whole page. Each section hides itself on a service
+ * that cannot hold codes.
+ */
+export function KitAccessCodes({ kit, devices, send }) {
+    const { user } = useUser();
+    if (!canRun(user, COMMANDS.CREDENTIAL_LIST)) return null;
+    return kitMembers(kit, devices).map(({ svc: m }) => (
+        <AccessCodesSection key={m.endpoint_cid} className=""
+            cluster_cid={pickPrimaryAttr(m.primary_attrs)?.cluster_cid ?? null}
+            send={send} />
+    ));
 }
 
 /**

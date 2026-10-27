@@ -53,7 +53,7 @@ import CollapseCard from '../parts/collapseCard.jsx';
 import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import ReadingsSheet, { GroupRanges } from '../parts/readingsSheet.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
-import { KitSummary, KitSettingsCard, KitMemberSheet, KitMemberGroups } from '../parts/kitSections.jsx';
+import { KitSummary, KitAccessCodes, KitSettingsCard, KitMemberSheet, KitMemberGroups } from '../parts/kitSections.jsx';
 import { withRanges } from '../parts/rangePicker.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
 import { useKitTypes } from '../hooks/useKitTypes.js';
@@ -349,9 +349,13 @@ export default function ContainerDetailPage({
 
                 {/* The kit as one service — its picture and its chips, as a
                     one-service device page's hero (above the cards, on none). */}
-                {isKit && <KitSummary kit={device} devices={devices} send={send} />}
+                {isKit && <KitSummary kit={device} send={send} />}
 
                 <main className="card-grid">
+
+                    {/* A lock member's access codes, first: a device page has
+                        them right under the picture. */}
+                    {isKit && <KitAccessCodes kit={device} devices={devices} send={send} />}
 
                     {/* Member list — add/remove/reorder. Collapsible, open by
                         default; the count rides beside the title while closed.
