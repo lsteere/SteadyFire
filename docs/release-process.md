@@ -33,6 +33,13 @@ publish the final release of the old epoch, get any existing installs onto it,
 *then* consolidate and ship the new epoch as the next minor (epoch N ⇔ `0.N.x`).
 Consolidate first and there is no stepping stone to point anyone at.
 
+**Rule 3: a step that sets up the machine goes in `converge_host`** (`deploy/_lib.sh`),
+never inline in `update.sh`. The updater that installs a release is the one
+already installed, so a step added to `update.sh` never runs on the update that
+ships it, and an old updater writes its own, older version of the rest (0.5.5's
+put back its own sudoers rule). `converge_host` is also run by the new release's
+`Verify.js` whenever an older updater did the install.
+
 ---
 
 ## Step 1 — Start clean

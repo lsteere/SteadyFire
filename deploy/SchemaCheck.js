@@ -30,17 +30,16 @@ import path              from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync }  from 'node:sqlite';
 import { readMigrations, upgradeRefusal } from '../server/classes/storage/Migrator.js';
-import { SLUG, REPO, PREFIX } from '../shared/Brand.js';
+import { SLUG, REPO } from '../shared/Brand.js';
 import { stepThrough, currentRelease } from './SteppingStone.js';
+import { prefixOf } from './Install.js';
 
 const ROOT   = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER = path.join(ROOT, 'server');   // the server's working directory
 
 const say = (msg) => console.log(`[SchemaCheck] ${msg}`);
 
-// ROOT is <prefix>/releases/<version>.
-const releases = path.dirname(ROOT);
-const PREFIX_  = path.basename(releases) === 'releases' ? path.dirname(releases) : PREFIX;
+const PREFIX_ = prefixOf(ROOT);
 
 // Once a stepping stone has been started the database may be between epochs,
 // so from then on a check that breaks must STOP the update, not wave it on.

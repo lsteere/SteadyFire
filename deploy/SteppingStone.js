@@ -32,7 +32,8 @@ import path              from 'node:path';
 import { spawnSync }     from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync }  from 'node:sqlite';
-import { SLUG, REPO, SERVICE_UNIT } from '../shared/Brand.js';
+import { SLUG, REPO } from '../shared/Brand.js';
+import { serviceRuns, runLib } from './Install.js';
 
 // How long a booting stepping stone may take to finish migrating. A Pi with
 // many migrations to apply needs well under a minute; this is the give-up line.
@@ -59,9 +60,8 @@ export async function stepThrough({ release, through, prefix, root, db, say }) {
         // The same lookup and download update.sh uses — the API asset URL, with
         // GITHUB_TOKEN when it is set — so wherever this update could be
         // fetched, its stepping stone can be too.
-        if (!_run('bash', ['-c',
-                'set -e; . "$1"; REPO="$2"; github_release_by_tag "$3"; download_release_asset "$URL" "$4"',
-                '_', path.join(root, 'deploy', '_lib.sh'), REPO, release, tarball])) {
+        if (!runLib(root, prefix, 'REPO="$1"; github_release_by_tag "$2"; download_release_asset "$URL" "$3"',
+                [REPO, release, tarball])) {
             say(`Could not download ${release}.`);
             return false;
         }
@@ -70,7 +70,7 @@ export async function stepThrough({ release, through, prefix, root, db, say }) {
         fs.mkdirSync(unpacked);
         if (!_run('tar', ['-xzf', tarball, '-C', unpacked])) return false;
 
-        const service = _serviceRuns(prefix);
+        const service = serviceRuns(prefix);
         say(`Installing ${release} with its own updater…`);
         if (!_run('bash', [path.join(unpacked, 'deploy', 'update.sh'),
                 '--tarball', tarball, '--prefix', prefix, ...(service ? [] : ['--no-systemd'])])) {
@@ -94,21 +94,6 @@ export function currentRelease(prefix) {
 
 function _run(cmd, args) {
     return spawnSync(cmd, args, { stdio: 'inherit' }).status === 0;
-}
-
-// Is the system service running THIS install? Its working directory is
-// <prefix>/current/server when it is; on a machine whose service belongs to
-// another install, restarting it would boot the wrong thing.
-function _serviceRuns(prefix) {
-    try {
-        const unit = fs.readFileSync(`/etc/systemd/system/${SERVICE_UNIT}`, 'utf8');
-        const workdir = unit.match(/^WorkingDirectory=(.+)$/m)?.[1]?.trim();
-        if (!workdir) return false;
-        if (fs.realpathSync(workdir) !== fs.realpathSync(path.join(prefix, 'current', 'server'))) return false;
-        return spawnSync('systemctl', ['is-active', '--quiet', SERVICE_UNIT]).status === 0;
-    } catch {
-        return false;
-    }
 }
 
 function _schemaHead(dbPath) {

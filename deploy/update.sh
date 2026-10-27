@@ -102,39 +102,12 @@ if ! "$(command -v node)" --no-warnings "$RELEASE_DIR/deploy/SchemaCheck.js"; th
     fail "Update to $VERSION stopped; $BRAND $(current_version) is installed (see the lines above)."
 fi
 
-# Deliver this release's systemd unit and sudoers rule before the restart, so
-# deployment-level fixes land on existing installs and not just new ones. The
-# service user comes from the unit rather than SUDO_USER — the person running
-# the updater is not necessarily the account the service runs as.
-#
-# ★★ --prefix does NOT confine these — they write /etc/systemd/system and
-# /etc/sudoers.d, which belong to whatever install owns this MACHINE. Run against
-# a scratch prefix on a live box without --no-systemd, this re-rendered the real
-# piper-tts.service to point into the scratch dir and restarted it.
-if [ "$NO_SYSTEMD" -eq 0 ]; then
-    refresh_server_unit "$RELEASE_DIR"
-    refresh_piper_unit  "$RELEASE_DIR"
-    install_sudoers "$(awk -F= '/^User=/{print $2; exit}' \
-        /etc/systemd/system/$SLUG-server.service 2>/dev/null)"
-    refresh_backup_tools "$RELEASE_DIR"
-
-    # Re-grant on every update, not just at install: a node upgrade replaces the
-    # binary and silently drops its capabilities, taking BLE commissioning with
-    # it and reporting a device-discovery failure instead. Idempotent when
-    # already set. The binary comes from the matterjs unit — that is the node
-    # that opens the HCI socket, and it need not be the one on this shell's PATH.
-    grant_ble_capability "$(awk -F'=' '/^ExecStart=/{print $2; exit}' \
-        /etc/systemd/system/matterjs-server.service 2>/dev/null | awk '{print $1}')"
-fi
-
-# Same reason as the unit re-render above: an install that predates this setting
-# has a matterjs.env without it, and nothing else would ever add it. A key that
-# is already there is left alone, so this is a no-op after the first update.
-# Placed before converge_matterjs, which is what restarts the middleware.
-ensure_primary_interface
-# Same again, and the one that matters most: an install from before this has
-# matterjs-server listening, unauthenticated, on every interface.
-ensure_matterjs_loopback
+# Bring this machine's units, sudoers rule, backup tools, Bluetooth capability
+# and matterjs.env settings into line with THIS release — before the restart,
+# so deployment-level fixes land on existing installs and not just new ones.
+# See converge_host in _lib.sh, which Verify.js also runs when an OLDER updater
+# installed this release.
+converge_host "$RELEASE_DIR"
 
 # Flip + restart. The Migrator backs up the DB and applies any pending
 # migrations on startup; its downgrade guard refuses to run old code against
@@ -168,6 +141,8 @@ say "Updated: ${CURRENT:-none} -> $VERSION"
 # Same report as install.sh. Worth repeating on every update because a node
 # upgrade silently drops the BLE capability, and this is where anyone would
 # notice — the alternative is finding out weeks later when a device won't pair.
+# HOST_CONVERGED tells it converge_host already ran: only an older updater,
+# which has no such step, leaves Verify.js to run it.
 if [ -f "$PREFIX/current/deploy/Verify.js" ]; then
-    "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
+    HOST_CONVERGED=1 "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
 fi

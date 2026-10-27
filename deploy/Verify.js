@@ -25,11 +25,23 @@
 // ⚠ Reuses shared/CommissionReadiness.js rather than restating the rules. The
 // installer and the System Monitor disagreeing about whether Bluetooth works is
 // exactly the confusion this whole area exists to remove.
+//
+// ★★ Its one other job: bring the MACHINE into line with this release when an
+// OLDER updater installed it. The updater that runs is the installed one, and
+// its own copy of the host steps runs — a 0.5.5 updater wrote its sudoers rule
+// over the newer one, and had no matterjs loopback step at all. This file is
+// the one part of the new release every updater runs, last and as root, so it
+// runs the release's own converge_host (deploy/_lib.sh). A current updater has
+// already, and says so with HOST_CONVERGED. Only for the install the system
+// service runs (Install.js serviceOwns): a release rehearsed in a scratch
+// prefix must never rewrite the live machine.
 // ============================================================================
 
-import { promises as fsp } from 'fs';
+import fs, { promises as fsp } from 'fs';
 import path                from 'path';
 import { fileURLToPath }   from 'url';
+
+import { prefixOf, serviceOwns, runLib } from './Install.js';
 
 import { listAdapters, resolveAdapterChoice, readRadio } from '../server/classes/Bluetooth.js';
 import { bleReadiness, matterBleGaps }                   from '../shared/CommissionReadiness.js';
@@ -56,7 +68,21 @@ async function readConfig() {
     }
 }
 
+// See the header: an older updater installed this release.
+function convergeHost() {
+    if (process.env.HOST_CONVERGED === '1' || process.getuid?.() !== 0) return;
+    const release_dir = fs.realpathSync(path.join(__dirname, '..'));
+    const prefix      = prefixOf(release_dir);
+    if (!serviceOwns(prefix)) return;
+    console.log('\nBringing this machine into line with this release (an older updater installed it):');
+    if (!runLib(release_dir, prefix, 'converge_host "$1"', [release_dir])) {
+        say(WARN, 'Could not finish bringing this machine into line with this release.',
+            `sudo bash -c '. ${prefix}/current/deploy/_lib.sh; PREFIX=${prefix}; converge_host ${prefix}/current'`);
+    }
+}
+
 async function main() {
+    convergeHost();
     const Config    = await readConfig();
     const matter_on = Config.matter?.enabled !== false;
     console.log('\nChecking this install:');

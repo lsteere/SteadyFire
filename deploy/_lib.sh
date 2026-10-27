@@ -537,6 +537,55 @@ ensure_matterjs_loopback() {
 }
 
 # ----------------------------------------------------------------------------
+# converge_host <release-dir> — bring this machine into line with that release:
+# its units, sudoers rule, backup tools, Bluetooth capability and matterjs.env
+# settings. Every step is idempotent, so running it twice changes nothing.
+#
+# ★★ ONE LIST, TWO CALLERS, because the updater that installs a release is the
+# INSTALLED one — any older release. Its own copy of these steps runs, and a
+# step added since it shipped never does: a 0.5.5 updater wrote its own sudoers
+# rule over the newer one and had no matterjs loopback step at all. So update.sh
+# calls this, and the NEW release's Verify.js — the one file of it every
+# updater runs, last and as root — calls it again when an older updater did the
+# install (deploy/Verify.js).
+#
+# ★★ --prefix does NOT confine the host half — it writes /etc/systemd/system and
+# /etc/sudoers.d, which belong to whatever install owns this MACHINE. Run against
+# a scratch prefix on a live box without --no-systemd, this re-rendered the real
+# piper-tts.service to point into the scratch dir and restarted it. The service
+# user comes from the unit rather than SUDO_USER — the person running the
+# updater is not necessarily the account the service runs as.
+# ----------------------------------------------------------------------------
+converge_host() {
+    local release_dir="$1"
+
+    if [ "${NO_SYSTEMD:-0}" -eq 0 ]; then
+        refresh_server_unit "$release_dir"
+        refresh_piper_unit  "$release_dir"
+        install_sudoers "$(awk -F= '/^User=/{print $2; exit}' \
+            /etc/systemd/system/$SLUG-server.service 2>/dev/null)"
+        refresh_backup_tools "$release_dir"
+
+        # Re-grant on every update, not just at install: a node upgrade replaces
+        # the binary and silently drops its capabilities, taking BLE
+        # commissioning with it and reporting a device-discovery failure instead.
+        # The binary comes from the matterjs unit — that is the node that opens
+        # the HCI socket, and it need not be the one on this shell's PATH.
+        grant_ble_capability "$(awk -F'=' '/^ExecStart=/{print $2; exit}' \
+            /etc/systemd/system/matterjs-server.service 2>/dev/null | awk '{print $1}')"
+    fi
+
+    # The install's own matterjs.env, so under --no-systemd too. An install that
+    # predates a setting has a file without it, and nothing else would ever add
+    # it; a key already there is left alone. Before converge_matterjs, which is
+    # what restarts the middleware.
+    ensure_primary_interface
+    # The one that matters most: an install from before it has matterjs-server
+    # listening, unauthenticated, on every interface.
+    ensure_matterjs_loopback
+}
+
+# ----------------------------------------------------------------------------
 # refresh_server_unit <release-dir> — re-render the installed server unit
 #
 # ★ Units were rendered by install.sh and NEVER AGAIN. A fix to the unit — the
