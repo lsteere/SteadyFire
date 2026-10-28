@@ -47,8 +47,8 @@
 // substitute for it.
 //
 // The protocol lettermarks (Matter/Thread/YoLink) are our own placeholders, not
-// vendored — see their .svg headers, and the first-party section of the notices
-// file for why they must not be swapped for the official logos.
+// vendored — see the first-party section of the notices file for why they must
+// not be swapped for the official logos.
 
 // The app's icon sizes — THE single source of truth for every icon size in
 // the app. Every icon renders at one of these, whether it's an inline <svg>
@@ -183,6 +183,7 @@ const _FILE_MAP = {
     Activity:            'activity',
     Share2:              'share-2',
     Group:               'toolbox',
+    HandPlatter:         'hand-platter',
     LayoutGrid:          'layout-grid',
     HardHat:             'hard-hat',
     ChartSpline:         'chart-spline',
@@ -223,7 +224,7 @@ const _FILE_MAP = {
     Database:            'database',
     Network:             'network',
     Mail:                'mail',
-    HardDrive:           'hard-drive',
+    RotateCcw:           'rotate-ccw',
     // volume-2 (speaker + two arcs), not the bare `volume` cone: this icon's
     // job on the Monitor is "can the box make a noise", and a cone with no
     // sound coming off it reads as MUTED — the same glyph family carries
@@ -297,15 +298,18 @@ export const BeginningIcon        = (props) => <Glyph d={_d('ArrowLeftToLine')} 
 export const DeviceIcon           = (props) => <Glyph d={_d('Device')} {...props} />;
 export const GroupIcon            = (props) => <Glyph d={_d('LayoutGrid')} {...props} />;
 export const KitIcon              = (props) => <Glyph d={_d('Group')} {...props} />;
+export const ServiceIcon          = (props) => <Glyph d={_d('HandPlatter')} {...props} />;
 
-// The three kinds this product sorts everything it controls into, and the glyph
-// each one is known by. ONE registry because the same three kinds are named in
-// three places — the tabs on the Devices page, the badge on a card, the hero on
-// a detail page — and a kind wearing one picture in a tab and another in a hero
-// is two kinds to whoever is reading. Keyed by the kind's own word; the test
-// that reads it off a device POJO lives with the other device-shaped
-// presentation, in deviceComponents.jsx.
-export const KIND_ICONS = { device: DeviceIcon, group: GroupIcon, kit: KitIcon };
+// The kinds this product sorts everything it controls into, and the glyph each
+// one is known by. ONE registry because the same kinds are named in several
+// places — the tabs on the Devices page, a card's title, the hero on a detail
+// page — and a kind wearing one picture in a tab and another in a hero is two
+// kinds to whoever is reading. Keyed by the kind's own word; the test that
+// reads it off a device POJO lives with the other device-shaped presentation,
+// in deviceComponents.jsx.
+// `service` has no tab: it is worn by a service card standing on its own (a
+// favourite on Home), where the card is the service rather than its device.
+export const KIND_ICONS = { device: DeviceIcon, group: GroupIcon, kit: KitIcon, service: ServiceIcon };
 export const ActionIcon           = (props) => <Glyph d={_d('Clapperboard')} {...props} />;
 export const WatchIcon          = (props) => <Glyph d={_d('Eye')} {...props} />;
 // THE WHOLE OF TIME, all three kinds — the menu row that opens the Schedules
@@ -356,7 +360,7 @@ export const BluetoothIcon        = (props) => <Glyph d={_d('Bluetooth')} {...pr
 export const DatabaseIcon         = (props) => <Glyph d={_d('Database')} {...props} />;
 export const NetworkIcon          = (props) => <Glyph d={_d('Network')} {...props} />;
 export const MailIcon             = (props) => <Glyph d={_d('Mail')} {...props} />;
-export const HardDriveIcon        = (props) => <Glyph d={_d('HardDrive')} {...props} />;
+export const BackupIcon           = (props) => <Glyph d={_d('RotateCcw')} {...props} />;
 // SOUND COMING OUT OF A SPEAKER — the Monitor's local_audio subsystem, which is
 // the host's own outputs. Deliberately a speaker and not a bell: the bell glyphs
 // on either side of it here are the Alert entity (bell-electric) and the thing

@@ -250,6 +250,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     favorite={onToggleFavorite ? { cid: device.device_cid, favorites, onToggle: onToggleFavorite } : null}
                     standalone={{
                         label:        deviceLabel(device),
+                        kind:         'kit',
                         locationName,
                         note:         online && device.offline_members > 0
                                       ? t('devices.kit_members_offline', { count: device.offline_members, total: device.members?.length ?? 0 })
@@ -301,6 +302,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     favorite={onToggleFavorite ? { cid: svc.endpoint_cid, favorites, onToggle: onToggleFavorite } : null}
                     standalone={{
                         label: serviceLabel(svc),
+                        kind:  'service',
                         locationName,
                         protocol: device.protocol,
                         isThread: device.is_thread,

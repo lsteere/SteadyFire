@@ -1,7 +1,1 @@
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!-- PLACEHOLDER mark for the Matter protocol badge — a generic "M" lettermark,
-     not the official Matter logo (which is a trademark we have no licence to
-     use). Line-art glyph in the house style: geometry only, so <Glyph> owns
-     colour (currentColor) and stroke. Replace this file only with a mark we are
-     permitted to ship; no code change needed, ProtoBadge resolves it by name. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 19 L1 5 L6.5 14 L12 5 L12 19"></path><circle cx="19" cy="15.5" r="3.5"></circle><path d="M22.5 12 L22.5 19"></path></svg>

@@ -20,6 +20,12 @@
 //     The chrome (label, location, badges, drag) belongs to the parent device
 //     and is supplied by the caller via `standalone`.
 //
+//   ★ `standalone.kind` ('kit' | 'service') is set only on a TOP-LEVEL card —
+//     a kit, or a service on its own — and puts that kind's glyph before the
+//     name, where a device or group header wears its own. The glyph belongs to
+//     the card's title, not to a header strip. Members and embedded rows leave
+//     it unset: their container's title already says what they are.
+//
 //   ★ `standalone.member` marks a leaf that belongs to a GROUP or KIT, and it
 //     is what earns the card its own severity edge. A standalone service
 //     normally does NOT paint one: it sits inside a .card carrying the same
@@ -37,7 +43,7 @@
 //   `online` is THIS SERVICE's reachability; `deviceOnline` is its device's, and
 //   an embedded leaf needs both to know whether the header above it has already
 //   reported the outage. See announceOffline.
-//   <ServiceCard … standalone={{ label, locationName, note, protocol, isThread,
+//   <ServiceCard … standalone={{ label, kind, locationName, note, protocol, isThread,
 //       wifiRssi, meshRssi, battery, offlineSince, offlineWhy, dragHandle }} />
 
 import { serviceTimestampLabel } from '../utils/display.js';
@@ -46,7 +52,7 @@ import { cardActivate, announceOffline } from '../utils/helpers.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { FavoriteButton } from '../utils/Icons.jsx';
+import { FavoriteButton, KIND_ICONS } from '../utils/Icons.jsx';
 import ToggleButton from './toggleButton.jsx';
 import { EndpointIcon, DeviceBadges, ServiceArtwork } from './deviceComponents.jsx';
 import { controlFor } from '../controls/index.js';
@@ -81,6 +87,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     // service name only.
     const sa = standalone;
     const name = sa?.label ?? serviceLabel(svc);
+    const KindIcon = sa?.kind ? KIND_ICONS[sa.kind] : null;
 
     // In STANDALONE mode the card is on its own, so it owns its tint (embedded
     // leaves inherit it from their container instead). Resolved through the same
@@ -154,6 +161,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
 
                 <div className="name font-lg">
                     {sa && !online && warns && <span className="broken-badge" title={t('status.offline')}>⚠</span>}
+                    {KindIcon && <KindIcon style={{ verticalAlign: 'middle' }} />}
                     <span>{name}</span>
                 </div>
 

@@ -106,6 +106,7 @@ function _normalizeInner(svg) {
         .replace(/<metadata\b[^>]*>[\s\S]*?<\/metadata>/gi, '')
         .replace(/<(?:sodipodi|inkscape):[\w-]+\b[^>]*\/>/gi, '')
         .replace(/<(?:sodipodi|inkscape):([\w-]+)\b[^>]*>[\s\S]*?<\/(?:sodipodi|inkscape):\1>/gi, '')
+        .replace(/\s(?:sodipodi|inkscape):[\w-]+="[^"]*"/gi, '')
         .replace(_STRIP, '')
         .replace(/\s+/g, ' ')
         .replace(/>\s+</g, '><')
