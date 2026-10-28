@@ -10,20 +10,29 @@
     color: var(--toast-fg);
     border-top: 1px solid var(--toast-border);
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    /* No env(safe-area-inset-bottom): see the .nav-bar note in index.css. */
     padding: var(--space-lg) var(--space-lg);
-    padding-bottom: calc(var(--space-lg) + env(safe-area-inset-bottom, 0px));
     text-align: center;
     box-sizing: border-box;
     overflow-wrap: break-word;
     /* A run report is one problem per line. */
     white-space: pre-line;
     transform: translateY(100%);
-    transition: transform var(--t);
+    /* Parked below the edge is not enough: the toast is always mounted, and
+       Firefox Android uncovers the strip below the viewport while its toolbar
+       slides back in on a scroll up, so the idle toast rode up into view and
+       snapped away. Hidden at rest; the delay lets the slide-down finish first. */
+    visibility: hidden;
+    transition: transform var(--t), visibility 0s linear var(--t);
     pointer-events: none;
     z-index: var(--z-toast);
 }
 
-.toast.show { transform: translateY(0); }
+.toast.show {
+    transform: translateY(0);
+    visibility: visible;
+    transition: transform var(--t), visibility 0s;
+}
 
 /* A sticky toast waits on something that has not finished, so it is the one
    kind the user has to be able to dismiss — and the only kind that may take a
