@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _autoNameFields.jsx — the Name + Description pair for a self-describing record
+// autoNameFields.jsx — the Name + Description pair for a self-describing record
 // ============================================================================
 // Watches and routines can describe themselves from their own configuration, so
 // their name and description are either written by the user or written by the

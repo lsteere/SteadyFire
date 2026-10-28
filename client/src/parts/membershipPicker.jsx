@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _membershipPicker.jsx — "which containers is this service in?"
+// membershipPicker.jsx — "which containers is this service in?"
 // ============================================================================
 // The card behind _groupMembershipPicker (a kit picker shared it until the
 // service page's Kits card retired; a kit's members are managed on the kit's

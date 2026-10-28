@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _scheduleAllowPicker.jsx
+// scheduleAllowPicker.jsx
 // ============================================================================
 // Reusable picker for attaching one or more reusable Schedules (by
 // schedule_allow_cid) to anything — watch modifiers, notes, etc. Self-contained:

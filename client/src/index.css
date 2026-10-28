@@ -1768,7 +1768,7 @@ header h1 {
 
 /* Level-3 emphasis, from whichever element OWNS the level. The descendant form
    is what lets a reason line inside a card carry no severity attribute of its
-   own — see _reasonLine.jsx, which used to stamp one and thereby disagree with
+   own — see reasonLine.jsx, which used to stamp one and thereby disagree with
    the card around it. The self form covers the few .severity-text that really do
    own their level (Home's rollup header). */
 [data-severity="3"] .severity-text,
@@ -1817,7 +1817,7 @@ header h1 {
    widths because position:sticky does not work inside the CSS multi-column
    .card-grid used at ≥560px — there the class is inert and headers scroll
    normally. --sticky-card-top is measured from the live page header by
-   _header.jsx (rem-based sizing means its height follows the browser font
+   header.jsx (rem-based sizing means its height follows the browser font
    size); the 41px fallback covers the un-measured first paint. Negative
    margins pull the header over the card's 10px padding so body content can't
    peek past its edges; width:auto restores flex-stretch for header rows that
@@ -1919,7 +1919,7 @@ header h1 {
 }
 
 /* ── Card kebab menu panel — fixed to escape overflow:auto scroll containers.
-   Rendered by _cardMenu.jsx. ── */
+   Rendered by cardMenu.jsx. ── */
 .card-menu-panel {
     position: fixed;
     z-index: var(--z-card-menu);
@@ -2456,7 +2456,7 @@ button.reading-tag { border: none; font: inherit; cursor: pointer; }
 }
 
 /* A GROUP or KIT member paints its own severity edge (set by
-   standalone.member in _serviceCard).
+   standalone.member in cardService).
 
    ★ Why this is the exception to the "no tint on a service card" rule. A
    service card normally must not paint: it sits inside a .card carrying the
@@ -2905,7 +2905,7 @@ button.reading-tag { border: none; font: inherit; cursor: pointer; }
    and below the toast, which stays the top-most surface.
 
    Anchored to --sticky-card-top: the measured height of the live header
-   (published on :root by _header.jsx), so the banner tucks under whichever
+   (published on :root by header.jsx), so the banner tucks under whichever
    header is showing — the app bar on Home, the page bar on a pushed page —
    without hardcoding either. It overlays the top of the page content rather
    than displacing it: it is fixed to the viewport, outside the pane the page is
@@ -3090,7 +3090,7 @@ textarea:focus { border-color: var(--accent); }
 /* The message field's caret lives in a child, so it highlights on focus-within. */
 .message-input:focus-within { border-color: var(--accent); }
 
-/* ── Message template field (_messageInput.jsx) ──
+/* ── Message template field (messageInput.jsx) ──
    A bordered box wrapping a contentEditable, not a textarea: it grows to fit
    its content (no inner scrollbar) and its text wraps around the floated token
    button — neither of which a textarea can do. Same arrangement as the Notes
@@ -3194,7 +3194,7 @@ textarea:focus { border-color: var(--accent); }
 .page-header h2 { flex: 1; }
 
 /* Page hero — the specific thing's name at the top of the body (the Header
-   above names the page *type*). See _pageHero.jsx. */
+   above names the page *type*). See pageHero.jsx. */
 .page-hero {
     display: flex;
     align-items: center;

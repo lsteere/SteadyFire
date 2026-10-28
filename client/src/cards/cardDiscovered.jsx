@@ -5,7 +5,7 @@
 // cardDiscovered.jsx
 // ============================================================================
 // One "waiting to be added" device row, rendered inside the New Devices card by
-// _discoverySection.jsx. Informational, not a fault — a neutral row with NO
+// cardDiscovery.jsx. Informational, not a fault — a neutral row with NO
 // data-status tint; the meaning is carried by the section header and, for a
 // device shared from another ecosystem, the amber SHARED tag (per
 // design/Discovery_Design.md §4.2). Mirrors the Current Issues / Notifications

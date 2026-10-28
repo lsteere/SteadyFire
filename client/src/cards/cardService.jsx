@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _serviceCard.jsx
+// cardService.jsx
 // ============================================================================
 // The reusable service card — status + control for ONE service (endpoint).
 // It renders in two modes:
@@ -53,12 +53,12 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { FavoriteButton, KIND_ICONS } from '../utils/Icons.jsx';
-import ToggleButton from './toggleButton.jsx';
-import { EndpointIcon, DeviceBadges, ServiceArtwork } from './deviceComponents.jsx';
+import ToggleButton from '../parts/toggleButton.jsx';
+import { EndpointIcon, DeviceBadges, ServiceArtwork } from '../parts/deviceComponents.jsx';
 import { controlFor } from '../controls/index.js';
-import { FallbackBoundary } from './errorBoundary.jsx';
+import { FallbackBoundary } from '../parts/errorBoundary.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import OfflineLabel from './offlineLabel.jsx';
+import OfflineLabel from '../parts/offlineLabel.jsx';
 
 export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelAttr = null, online = true, deviceOnline = false, send, onOpen = null, standalone = null, favorite = null, dragHandle = null }) {
     const { settings } = useUser();

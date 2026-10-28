@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _collapseCard.jsx — collapsible card with a chevron header (Watches pattern)
+// collapseCard.jsx — collapsible card with a chevron header (Watches pattern)
 // ============================================================================
 // Works in two modes:
 //   • Uncontrolled (default) — omit `expanded`; the card owns its open state

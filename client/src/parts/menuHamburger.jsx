@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _menuHamburger.jsx
+// menuHamburger.jsx
 // ============================================================================
 // Reusable hamburger button + dropdown, used in the main header and all
 // full-screen overlays.

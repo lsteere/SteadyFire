@@ -4,7 +4,7 @@
 // ============================================================================
 // pageNetwork.jsx — the network map, a page of its own
 // ============================================================================
-// Opened from the System Monitor's Network card (parts/networkCard.jsx): a map
+// Opened from the System Monitor's Network card (cards/cardNetwork.jsx): a map
 // wants the whole screen, and a card in a column of the grid could not give it
 // one (user decision). Every device, placed under what it reaches this server
 // through: the Thread
@@ -51,7 +51,7 @@ import { useServiceImage } from '../parts/deviceComponents.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
 import FilterButton from '../parts/filterButton.jsx';
 import Page from '../parts/page.jsx';
-import { NetworkHelp } from '../parts/networkCard.jsx';
+import { NetworkHelp } from '../cards/cardNetwork.jsx';
 import { layoutNetwork, visibleNetwork } from '../parts/networkLayout.js';
 
 // localStorage: this person's filter and zoom (see utils/localPrefs.js). Per

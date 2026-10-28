@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _cardMenu.jsx — Card kebab menu (shared)
+// cardMenu.jsx — Card kebab menu (shared)
 // ============================================================================
 // The "⋮" options menu on a collapsed card. Renders the watch button and a
 // fixed-position panel anchored to it (fixed escapes the card's overflow and

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _bottomSheet.jsx
+// bottomSheet.jsx
 // ============================================================================
 // A bottom sheet that slides up from the bottom of the screen.
 // Used as a mobile-friendly alternative to <select> dropdowns.

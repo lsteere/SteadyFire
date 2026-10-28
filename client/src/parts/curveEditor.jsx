@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _curveEditor.jsx
+// curveEditor.jsx
 // ============================================================================
 // "Value that follows the clock" editor — a list of  From <time> → <value>  rows
 // (a time-curve). Modeled on the Watch → When section: a section-header with a ＋,

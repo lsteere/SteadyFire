@@ -39,7 +39,7 @@ import EditableCard from '../parts/editableCard.jsx';
 import ReasonLine   from '../parts/reasonLine.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
-import { formatCountdown } from '../parts/activeTimerCard.jsx';
+import { formatCountdown } from './cardActiveTimers.jsx';
 
 export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, onNavigate = null, showMenu = true, devices = null, routines = null, onDelete, onUpdate, onDuplicate }) {
     const { settings } = useUser();

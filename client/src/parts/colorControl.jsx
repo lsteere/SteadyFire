@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _colorControl.jsx
+// colorControl.jsx
 // ============================================================================
 // Color for any lamp that reports it can do color — chosen by capability, not
 // by device type, so an ExtendedColorLight, a ColorTemperatureLight and a kit
@@ -79,7 +79,7 @@ const pctToSat = p => Math.round((p / 100) * SAT_MAX);
  * Down at the warm end, where a mired is ~9 K, every press tells.
  *
  * Exported because a routine's color-temperature ARGUMENT is dialled on the
- * same scale by the same slider (_argInput.jsx), and a scale that steps
+ * same scale by the same slider (argInput.jsx), and a scale that steps
  * differently in two places is two scales.
  */
 export const KELVIN_STEPS = { nudge: 10, step: 50 };

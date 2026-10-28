@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _deviceComponents.jsx
+// deviceComponents.jsx
 // ============================================================================
 // Shared device-related components used across multiple pages.
 

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _navViewport.jsx
+// navViewport.jsx
 // ============================================================================
 // Renders the navigation stack as a set of layered panes — one per live stack
 // entry — so a covered page stays MOUNTED behind the active one. That gives:

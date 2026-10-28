@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _activeTimerCard.jsx
+// cardActiveTimers.jsx
 // ============================================================================
 // Shared "Active Timers" dashboard card. Renders active adhoc/override timers,
 // hold-watch countdowns, and manual (toggle) holds as one list with cancel/

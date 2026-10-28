@@ -14,7 +14,7 @@
    --wheel-cells (how many are visible) and --wheel-row (the wheel's thickness).
    Everything else — the spacer padding, the centre band offset, the wheel width
    — is derived from them, so cell n lands dead centre at
-   scrollLeft = n * --wheel-cell. _durationPicker.jsx relies on that identity.
+   scrollLeft = n * --wheel-cell. durationPicker.jsx relies on that identity.
    ============================================================================ */
 
 .picker {

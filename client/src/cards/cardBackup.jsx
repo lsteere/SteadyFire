@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// backupCard.jsx — System Monitor: bootable backups to a removable disk
+// cardBackup.jsx — System Monitor: bootable backups to a removable disk
 // ============================================================================
 // design/Backup_Design.md §6. Everything here is a view of App.Backup; every
 // rule that protects a disk lives in the root script, not in this card.
@@ -26,12 +26,12 @@ import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useUser }  from '../context/UserContext.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useFeature } from '../hooks/useFeature.js';
-import CollapseCard   from './collapseCard.jsx';
-import ModalConfirm   from './modalConfirm.jsx';
-import Gate           from './gate.jsx';
-import { SectionError, CommandFixBox } from './configComponents.jsx';
-import { TimeSpecField, DayChips } from './timeSpec.jsx';
-import { maskToDays, daysToMask } from './scheduleDoRow.js';
+import CollapseCard   from '../parts/collapseCard.jsx';
+import ModalConfirm   from '../parts/modalConfirm.jsx';
+import Gate           from '../parts/gate.jsx';
+import { SectionError, CommandFixBox } from '../parts/configComponents.jsx';
+import { TimeSpecField, DayChips } from '../parts/timeSpec.jsx';
+import { maskToDays, daysToMask } from '../parts/scheduleDoRow.js';
 import { formatBytes, formatDateTime } from '../utils/display.js';
 
 const _POLL_MS = 3000;

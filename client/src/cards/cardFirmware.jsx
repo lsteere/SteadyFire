@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// firmwareCard.jsx — the System Monitor's Firmware card
+// cardFirmware.jsx — the System Monitor's Firmware card
 // ============================================================================
 // Every device whose maker has published a newer version, and the button that
 // installs it. One card for the whole house.
@@ -24,10 +24,10 @@ import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useUser } from '../context/UserContext.js';
 import { formatTime } from '../utils/display.js';
-import CollapseCard from './collapseCard.jsx';
-import ModalConfirm from './modalConfirm.jsx';
-import HelpButton, { HelpBody, HelpItem } from './helpBody.jsx';
-import styles from './firmwareCard.module.css';
+import CollapseCard from '../parts/collapseCard.jsx';
+import ModalConfirm from '../parts/modalConfirm.jsx';
+import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
+import styles from './cardFirmware.module.css';
 
 // Re-read cadence while an install runs. A firmware transfer takes minutes, so
 // this is about the row not looking frozen — not about catching every percent.

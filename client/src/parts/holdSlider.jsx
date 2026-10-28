@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _holdSlider.jsx
+// holdSlider.jsx
 // ============================================================================
 // The gesture and commit engine behind every slider that sets a value ON A
 // DEVICE. Not a look — a set of behaviours that a slider talking to something

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _page.jsx — shared shell for full-screen manager pages
+// page.jsx — shared shell for full-screen manager pages
 // ============================================================================
 // Every manager page (Routines, Alerts, Locations, …) is the same full-screen
 // page: it renders the standard sub-screen Header and lays its content out

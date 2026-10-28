@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// powerCard.jsx — System Monitor: restart the server, reboot or shut down
+// cardPower.jsx — System Monitor: restart the server, reboot or shut down
 // ============================================================================
 // Collapsed like the rest, so a shutdown button is never one stray tap away —
 // it takes opening the card first, and then the confirm.
@@ -19,10 +19,10 @@ import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useUser }  from '../context/UserContext.js';
 import { useT }     from '../context/I18nContext.jsx';
-import CollapseCard from './collapseCard.jsx';
-import ModalConfirm from './modalConfirm.jsx';
-import Gate         from './gate.jsx';
-import { SectionError, CommandFixBox, sudoersSetupCmd } from './configComponents.jsx';
+import CollapseCard from '../parts/collapseCard.jsx';
+import ModalConfirm from '../parts/modalConfirm.jsx';
+import Gate         from '../parts/gate.jsx';
+import { SectionError, CommandFixBox, sudoersSetupCmd } from '../parts/configComponents.jsx';
 
 // The three power actions, in ascending order of how hard they are to undo:
 // restart drops a socket, reboot takes the machine away for a minute, shutdown

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// networkCard.jsx — the System Monitor's Network card
+// cardNetwork.jsx — the System Monitor's Network card
 // ============================================================================
 // The way in to the network map (pages/pageNetwork.jsx). It never opens in
 // place: expanding it pushes the map's own page, because a map wants the whole
@@ -12,8 +12,8 @@
 // ============================================================================
 
 import { useNav } from '../context/NavContext.js';
-import CollapseCard from './collapseCard.jsx';
-import HelpButton, { HelpBody, HelpItem } from './helpBody.jsx';
+import CollapseCard from '../parts/collapseCard.jsx';
+import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 
 // What the map shows and how to read it — the card's ⓘ and the page's, one text.
 export function NetworkHelp({ t }) {

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _timeSpec.jsx
+// timeSpec.jsx
 // ============================================================================
 // Shared time-spec + day-of-week building blocks, used by the watch editor
 // (pageWatchEdit.jsx) and the schedule editor (pageScheduleAllowEdit.jsx).

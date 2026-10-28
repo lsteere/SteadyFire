@@ -9,7 +9,7 @@
 // spans, "Do" time-frames and curve points all describe a moment the same way.
 //
 // The editing CONTROLS for this shape (TimeSpecField, DayChips) are in
-// _timeSpec.jsx. Only the data rules are here, so anything that reasons about a
+// timeSpec.jsx. Only the data rules are here, so anything that reasons about a
 // moment — sorting time-frames, validating a row — can be imported by
 // `node --test` without dragging in React.
 // ============================================================================

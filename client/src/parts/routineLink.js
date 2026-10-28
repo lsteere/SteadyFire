@@ -19,7 +19,7 @@
 // and rewriting that contract to delete a constant would be churn for nothing.
 // The BRANCHES are gone — that is where the bugs lived.
 //
-// ── Why this is a .js file and not the top of _routineList.jsx ──────────────
+// ── Why this is a .js file and not the top of routineList.jsx ──────────────
 // It lived there, above the component, and none of it ever touched React. A
 // .jsx file cannot be imported by `node --test`, so the round-trip that three
 // editors depend on had no assertion on it — and the bugs it grew were exactly

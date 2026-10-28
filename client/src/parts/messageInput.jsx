@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _messageInput.jsx
+// messageInput.jsx
 // ============================================================================
 // A text field with a token-picker button for message template authoring.
 //
@@ -16,7 +16,7 @@
 // The field is a contentEditable div inside a bordered box, NOT a textarea, for
 // two reasons that a textarea can't cover:
 //   • it grows to fit its content, so a long template is never hidden behind an
-//     inner scrollbar (same behaviour as _autoTextarea.jsx, which the other
+//     inner scrollbar (same behaviour as autoTextarea.jsx, which the other
 //     editors use for their plain description fields);
 //   • the token button is floated into the top-right corner and the text wraps
 //     around it instead of running underneath it — the same arrangement as the
@@ -133,7 +133,7 @@ export default function MessageInput({ value = '', onChange, placeholder, rows =
                 role="textbox"
                 aria-multiline="true"
                 // min-height keeps the floor at `rows`; the box grows from there.
-                // Same line-height factor _autoTextarea.jsx uses for its floor.
+                // Same line-height factor autoTextarea.jsx uses for its floor.
                 style={{ minHeight: `${rows * 1.6}em` }}
                 onInput={e => onChange(_ceText(e.currentTarget))}
                 onKeyUp={rememberCaret}

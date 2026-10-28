@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _connectionNotice.jsx
+// connectionNotice.jsx
 // ============================================================================
 // Status block shown under the header while the app is establishing (or has
 // lost) its connection to the server. Renders nothing once online.

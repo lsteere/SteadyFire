@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _overrideSection.jsx
+// cardOverride.jsx
 // ============================================================================
 // The "User Override" card on a service's behaviors page — don't-fight-the-user.
 // When someone sets an on/off service by hand, watch / routine / mode control of
@@ -47,10 +47,10 @@
 import { useState } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { compareLabels } from '../utils/labels.js';
-import BottomSheet  from './bottomSheet.jsx';
-import CollapseCard from './collapseCard.jsx';
-import HelpButton, { HelpBody, HelpItem } from './helpBody.jsx';
-import { ServiceOptionIcon } from './deviceComponents.jsx';
+import BottomSheet  from '../parts/bottomSheet.jsx';
+import CollapseCard from '../parts/collapseCard.jsx';
+import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
+import { ServiceOptionIcon } from '../parts/deviceComponents.jsx';
 import { ForwardIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';

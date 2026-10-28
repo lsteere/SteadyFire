@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _nameInput.jsx — shared name/description text input for card editors
+// nameInput.jsx — shared name/description text input for card editors
 // ============================================================================
 // One place for the .name-edit input cluster: autocorrect/autocapitalize/
 // autocomplete off, no spellcheck, click doesn't bubble to the card, and

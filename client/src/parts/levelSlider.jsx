@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _levelSlider.jsx
+// levelSlider.jsx
 // ============================================================================
 // The brightness slider: a gradient track filling from dark to light, with a
 // marker at the value and − / + either side. The whole track is the touch

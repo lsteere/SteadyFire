@@ -323,7 +323,7 @@ is where someone goes once they have *decided* to add something, and will look
 for it there.
 
 To keep that from becoming two implementations, the section is **one reusable
-component** — `_discoverySection.jsx` wrapping `cardDiscovered.jsx` — consumed by
+component** — `cardDiscovery.jsx` wrapping `cardDiscovered.jsx` — consumed by
 both pages with no page-specific logic. Both render the same seen-set from the
 same `discovery.list` fetch held in App.jsx; neither page fetches its own.
 

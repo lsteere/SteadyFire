@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _scheduleDoGrid.jsx
+// scheduleDoGrid.jsx
 // ============================================================================
 // The editing surface for a Schedule of the DO kind — "make something happen at
 // a time", the Schedule Manager's "Do" header. A Do schedule is not its own
@@ -22,7 +22,7 @@
 //
 // This file is the CONTROL. What a row IS — its shape, its identity, its order,
 // its validity, its dirty signature and its wire translation — lives in
-// _scheduleDoRow.js, so it can be tested without a DOM. Import the rule from
+// scheduleDoRow.js, so it can be tested without a DOM. Import the rule from
 // there, never restate it here.
 //
 // Reuses TimeSpecField + DayChips + HOLIDAY_RULES (_timeSpec) and RoutineList

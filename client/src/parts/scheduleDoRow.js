@@ -32,7 +32,7 @@
 // one named special date ± an offset. A special date IS the anchor, so it
 // replaces the weekday gate rather than narrowing it.
 //
-// ── Why this is a .js file and not the top of _scheduleDoGrid.jsx ───────────
+// ── Why this is a .js file and not the top of scheduleDoGrid.jsx ───────────
 // None of it touches React, and a .jsx file cannot be imported by
 // `node --test`. The ⚠ above is a stated round-trip invariant with three
 // participants that nothing could assert on while it lived beside a component.

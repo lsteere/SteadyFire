@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _subsystemStatusStrip.jsx
+// subsystemStatusStrip.jsx
 // ============================================================================
 // The System Monitor, shown on its own page and — per-user, opt-in — on Home.
 // These cards, from one response:
@@ -121,8 +121,8 @@ import { subsystemNeedsAttention, inventoryNeedsAttention, firmwareNeedsAttentio
 import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import { subsystemName } from '../utils/labels.js';
 import { SUBSYSTEMS } from '../../../shared/Subsystems.js';
-import FirmwareCard from './firmwareCard.jsx';
-import NetworkCard  from './networkCard.jsx';
+import FirmwareCard from '../cards/cardFirmware.jsx';
+import NetworkCard  from '../cards/cardNetwork.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useNav }   from '../context/NavContext.js';
 import { useUser }  from '../context/UserContext.js';
@@ -357,7 +357,7 @@ export default function SubsystemStatusStrip({
 
     // ── Which cards render ──────────────────────────────────────────────────
     // Only "Only When Needed" filters, and it asks each card the question the
-    // card is there to answer — the rule itself lives in _monitorVisibility.js,
+    // card is there to answer — the rule itself lives in monitorVisibility.js,
     // which is also where the two decisions that look like oversights (a
     // not-configured pip does NOT surface a card, a switched-off record DOES)
     // are written down.

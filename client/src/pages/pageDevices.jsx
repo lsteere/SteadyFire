@@ -16,7 +16,7 @@
 import { useState } from 'react';
 import DeviceSummary from '../cards/cardDevice.jsx';
 import Header from '../parts/header.jsx';
-import DiscoverySection from '../parts/discoverySection.jsx';
+import DiscoverySection from '../cards/cardDiscovery.jsx';
 import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
 import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
 import { formatPascalCase, COMMANDS, canRun } from '../../../shared/Shared.js';

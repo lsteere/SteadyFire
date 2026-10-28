@@ -36,7 +36,7 @@ import { useFeature } from '../hooks/useFeature.js';
 // own, so there is exactly one definition of what tapping a row does.
 //
 // Renaming used to be a long-press here. It is a button in RowActions now: a
-// hold on a row is the app-wide gesture that arms the slide (see _swipeRow.jsx),
+// hold on a row is the app-wide gesture that arms the slide (see swipeRow.jsx),
 // and one gesture cannot mean two things on the same row. The span must also
 // stay plain content for the SWIPE's sake — it is flex:1, so marking it a
 // control or an own-tap child would hand it every pixel of the row and leave

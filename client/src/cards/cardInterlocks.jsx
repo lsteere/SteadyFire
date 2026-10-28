@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _interlockSection.jsx
+// cardInterlocks.jsx
 // ============================================================================
 // The "Safety Interlocks" card on the service's behaviors page, directly under
 // User Override — the rules that REFUSE. Never lock a door that is not closed;
@@ -42,13 +42,13 @@ import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { invalidInterlockReason } from '../../../shared/Interlock.js';
 import { commandLabel } from '../utils/args.js';
 import { compareLabels, serviceRows, comparisonWords } from '../utils/labels.js';
-import BottomSheet  from './bottomSheet.jsx';
-import ConditionSheets from './conditionSheets.jsx';
-import SwipeRow     from './swipeRow.jsx';
-import CollapseCard from './collapseCard.jsx';
-import HelpButton, { HelpBody } from './helpBody.jsx';
+import BottomSheet  from '../parts/bottomSheet.jsx';
+import ConditionSheets from '../parts/conditionSheets.jsx';
+import SwipeRow     from '../parts/swipeRow.jsx';
+import CollapseCard from '../parts/collapseCard.jsx';
+import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { AddIcon, serviceImageKey } from '../utils/Icons.jsx';
-import { deviceOrGroupOption, byDeviceName } from './deviceComponents.jsx';
+import { deviceOrGroupOption, byDeviceName } from '../parts/deviceComponents.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useUser }  from '../context/UserContext.js';

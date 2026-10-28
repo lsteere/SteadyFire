@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _swipeRow.jsx
+// swipeRow.jsx
 // ============================================================================
 // Wraps a single list row with horizontal swipe gestures: swipe left to delete
 // (revealing a red trash background), and — when disable/enable are wired up —

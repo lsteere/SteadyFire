@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _sectionHeader.jsx
+// sectionHeader.jsx
 // ============================================================================
 // Reusable section header bar — title on the left, optional action button(s)
 // passed in as children on the right. The System Monitor's two icon cards use

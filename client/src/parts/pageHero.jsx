@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _pageHero.jsx — page title block (the "which thing" hero)
+// pageHero.jsx — page title block (the "which thing" hero)
 // ============================================================================
 // The page Header now names the *type* of page ("Service", "Device", …); the
 // specific thing's name lives here, at the top of the body. Optional inline
@@ -24,7 +24,7 @@
 //                      the value is committed elsewhere, e.g. live-bound)
 //   autoName     — this thing can name ITSELF: show the Auto toggle while
 //                  editing, and hold the field read-only while it is on. The
-//                  same control _autoNameFields.jsx draws, because a service is
+//                  same control autoNameFields.jsx draws, because a service is
 //                  named from its hero and a watch from a form field, and one
 //                  meaning cannot have two buttons.
 //   titleIcon    — a glyph naming the KIND of thing this page is about (device,

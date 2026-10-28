@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _undoBar.jsx
+// undoBar.jsx
 // ============================================================================
 // Post-swipe timed status bar: covers a row/card during a grace window after a
 // completed swipe, showing what's about to happen, a Cancel button, and a thin

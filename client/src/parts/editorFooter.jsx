@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _editorFooter.jsx — pinned record-lifecycle footer for full-screen editors
+// editorFooter.jsx — pinned record-lifecycle footer for full-screen editors
 // ============================================================================
 // The actions that act on the RECORD rather than on its contents, pinned to the
 // bottom of an editor's content (Watch, Routine, Curve, Schedule, Alert):

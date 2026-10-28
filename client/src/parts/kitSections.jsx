@@ -7,31 +7,26 @@
 // A kit is services combined into ONE virtual service (design/Ranges_Design.md
 // §5.5) of a TYPE we define (design/Kit_Types_Design.md). Its page
 // (pageContainerDetail) is shared with groups; these are the parts a group
-// has no use for:
+// has no use for. Its two cards are cards/cardKitSettings.jsx (type, members
+// role by role, state verification, attributes) and cards/cardKitGroups.jsx
+// (the groups its members are in, read-only).
 //
 //   KitSummary       — the kit as one service: its picture, its chips (its
 //                      placements, as on any service — utils/placements.js),
 //                      when its headline last changed, and its toggle, laid
 //                      out as a single-service device page's hero, not on a card
-//   KitSettingsCard  — what belongs to the kit itself: its TYPE, chosen once
-//                      when it is made (its members were fitted to it), its
-//                      MEMBERS role by role — added (＋ per role), opened and
-//                      slid away right here, so a kit has no separate members
-//                      card (2026-10-20) — and its attributes. What it shows under its picture is a
-//                      placement, like any service's. (Where it is sits on
-//                      the page's location row, as a device's does —
-//                      useLocationPicker.) A member has no name in the kit
-//                      other than its own (migration 3042).
+//   KitAccessCodes   — each member's access codes, as cards of the page's grid.
 //   KitRoleRows      — the type and the members role by role, with what keeps
 //                      them from being a whole kit. The settings card and the
 //                      New Kit sheet (newContainerSheet.jsx) both draw these.
+//                      A member has no name in the kit other than its own
+//                      (migration 3042).
 //   KitMemberSheet   — pick services to fill a role.
-//   KitMemberGroups  — the groups its members are in, read-only.
 //
 // ★★ A MEMBER HAS NO SERVICE PAGE OF ITS OWN (design/Kit_Types_Design.md
 // §11): what only a member's page used to offer is drawn here, per member,
 // from kitMembers — access codes under the picture (KitSummary), state
-// verification in KitSettingsCard, its groups (KitMemberGroups); override and
+// verification on cardKitSettings, its groups on cardKitGroups; override and
 // interlocks on the kit's Behaviors page.
 //
 // Everything here saves AS YOU GO (design/Save_Rules_Design.md): a member
@@ -43,7 +38,7 @@ import { useState } from 'react';
 import { formatPascalCase, COMMANDS, canRun } from '../../../shared/Shared.js';
 import { kitProblem, memberProblem, roleOf } from '../../../shared/KitTypes.js';
 import { useT } from '../context/I18nContext.jsx';
-import { pickPrimaryAttr, canVerifyState } from '../utils/attributes.js';
+import { pickPrimaryAttr } from '../utils/attributes.js';
 import { kitRoleLabel, kitProblemText, resolveKitMember, kitClusters, kitCandidates, kitMembers, kitMemberLabel } from '../utils/kitTypes.js';
 import { useLabel } from '../context/LabelContext.jsx';
 import { placements } from '../utils/placements.js';
@@ -59,11 +54,8 @@ import { serviceTimestampLabel } from '../utils/display.js';
 // one-service device's page cannot drift apart.
 import heroStyles from '../pages/pageDeviceDetail.module.css';
 import BottomSheet from './bottomSheet.jsx';
-import CollapseCard from './collapseCard.jsx';
-import { ReadingsRow } from './readingsSheet.jsx';
 import ToggleButton from './toggleButton.jsx';
-import VerificationRows from './verificationRows.jsx';
-import AccessCodesSection from './accessCodesSection.jsx';
+import AccessCodesSection from '../cards/cardAccessCodes.jsx';
 
 
 /** The kit as one service: picture, chips and last change, as a page hero. */
@@ -121,71 +113,6 @@ export function KitAccessCodes({ kit, devices, send }) {
             cluster_cid={pickPrimaryAttr(m.primary_attrs)?.cluster_cid ?? null}
             send={send} />
     ));
-}
-
-/**
- * @param {object}   kit       - the saved kit device (App list), for its readings
- * @param {object[]} members   - the working member list: [{ endpoint_cid }]
- * @param {Function} resolve   - endpoint_cid → { svc, dev } | null (live)
- * @param {object}   value     - { endpoint_type_id }
- * @param {Function} onChange  - (patch) → void
- * @param {object[]} types     - the kit types (useKitTypes)
- * @param {boolean}  isNew     - not saved yet: the type can still be chosen
- * @param {object[]} locations - for each member's location
- * @param {Function} onAddMember    - (role) → opens the picker for that role
- * @param {Function} onRemoveMember - (endpoint_cid) → buffered, like the rest
- * @param {Function} [onOpenMember] - (svc) → that service's page
- * @param {Function} onOpenReadings - opens the Readings sheet. It and the
- *                   "Under the picture" switch apply at once, like everywhere
- *                   else, so they are not part of the buffered edit the rest
- *                   of this card is.
- * @param {Function} send
- * @param {Function} [showToast]
- */
-/**
- * What belongs to the kit itself: its type, its members role by role, and
- * its attributes. `kit` is the live kit from the device list.
- */
-export function KitSettingsCard({ kit, devices, types = [], locations = [],
-                                 onAddMember, onRemoveMember, onOpenMember, onOpenReadings, send, showToast }) {
-    const { t }    = useT();
-    const { user } = useUser();
-    const svc      = kit.services?.[0] ?? null;
-    const Type_    = types.find(T_ => T_.endpoint_type_id === svc?.endpoint_type_id) ?? null;
-    // A member's State verification, which no other page offers it now.
-    const verifiable = canRun(user, COMMANDS.DEVICE_UPDATE)
-        ? kitMembers(kit, devices).filter(M_ => canVerifyState(M_.svc)) : [];
-    async function setVerification(member, on) {
-        const M_ = verifiable.find(V_ => V_.svc.endpoint_cid === member.endpoint_cid);
-        try {
-            await send(COMMANDS.DEVICE_UPDATE, {
-                device_cid: M_.dev.device_cid, endpoint_cid: member.endpoint_cid, state_verification: on,
-            });
-        } catch (e) {
-            showToast?.(e?.message || t('common.save_failed'));
-        }
-    }
-
-    return (
-        <CollapseCard title={t('kit.settings_title')} defaultExpanded={true} persistKey="kit-settings">
-            <KitRoleRows Type_={Type_} memberCids={(kit.members || []).map(m => m.endpoint_cid)}
-                         devices={devices} locations={locations}
-                         onAddMember={onAddMember} onRemoveMember={onRemoveMember} onOpenMember={onOpenMember} />
-            {verifiable.length > 0 && (
-                <>
-                <div className="drawer-divider" />
-                <VerificationRows services={verifiable.map(M_ => M_.svc)} label={kitMemberLabel}
-                                  onChange={setVerification} />
-                </>
-            )}
-            {svc && (
-                <>
-                <div className="drawer-divider" />
-                <ReadingsRow svc={svc} pictureSlot={hasPictureSlot(svc)} onOpen={onOpenReadings} />
-                </>
-            )}
-        </CollapseCard>
-    );
 }
 
 /**
@@ -316,34 +243,5 @@ export function KitMemberSheet({ open, Type_, memberCids, role = null, kit_cid =
             multiSelect values={picked}
             onSelect={cid => setPicked(prev => prev.includes(cid) ? prev.filter(c => c !== cid) : [...prev, cid])}
             onClose={done} onCancel={() => { setPicked([]); onCancel(); }} />
-    );
-}
-
-/**
- * The groups a kit's members are in — read-only, each row opening its group.
- * A member's own page used to show (and edit) this; it has none now
- * (design/Kit_Types_Design.md §11), and a group still acts on its member, so
- * the kit says so. Joining and leaving are the group page's. Nothing at all
- * when no member is in a group.
- */
-export function KitMemberGroups({ kit, devices, groups = [], onOpenGroup }) {
-    const { t } = useT();
-    const rows = kitMembers(kit, devices).flatMap(({ svc }) => (groups || [])
-        .filter(g => (g.members || []).some(c => c.startsWith(svc.endpoint_cid + '.')))
-        .map(g => ({ key: `${g.cluster_group_cid}|${svc.endpoint_cid}`, g, member: kitMemberLabel(svc) })));
-    if (rows.length === 0) return null;
-    return (
-        <CollapseCard title={t('groups.title')} defaultExpanded={true} persistKey="kit-member-groups">
-            {rows.map(({ key, g, member }, i) => (
-                <div key={key}>
-                    {i > 0 && <div className="drawer-divider" />}
-                    <div className={`drawer-item drawer-item--spread${onOpenGroup ? ' pointer' : ''}`}
-                         onClick={onOpenGroup ? () => onOpenGroup(g) : undefined}>
-                        <span className="font-md">{`${g.name} · ${member}`}</span>
-                        {onOpenGroup && <ForwardIcon />}
-                    </div>
-                </div>
-            ))}
-        </CollapseCard>
     );
 }

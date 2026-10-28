@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _serviceImagePicker.jsx
+// serviceImagePicker.jsx
 // ============================================================================
 // Bottom sheet picker for service image selection. Displays available image
 // pairs (hot/cold variants) with previews. Allows selecting an image or

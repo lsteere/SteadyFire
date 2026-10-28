@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _issueCard.jsx
+// issueCard.jsx
 // ============================================================================
 // Card wrapper for an editable routine/watch row. Centralizes the severity tint
 // so every list (Routines, Watches, device-page Watches) behaves the same, and

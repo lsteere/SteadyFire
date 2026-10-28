@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// accessCodesSection.jsx — the codes a service admits people with
+// cardAccessCodes.jsx — the codes a service admits people with
 // ============================================================================
 // Device-page card listing the access codes a lock holds — one row per SLOT,
 // occupied or not. A PIN is never among what comes back: the protocols return
@@ -51,8 +51,8 @@
 import { useState, useEffect, Fragment } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { invalidPinReason } from '../../../shared/Credential.js';
-import CollapseCard from './collapseCard.jsx';
-import ModalConfirm from './modalConfirm.jsx';
+import CollapseCard from '../parts/collapseCard.jsx';
+import ModalConfirm from '../parts/modalConfirm.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { AddIcon, EditIcon, DeleteIcon } from '../utils/Icons.jsx';
 

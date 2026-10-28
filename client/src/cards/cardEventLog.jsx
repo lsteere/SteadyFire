@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _eventLogSection.jsx
+// cardEventLog.jsx
 // ============================================================================
 // Reusable on-demand event log for a SUBJECT — a service, a group or a kit.
 // ONE COMBINED LIST over every service of the subject, newest first, each row

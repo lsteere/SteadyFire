@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _modalCommission.jsx
+// modalCommission.jsx
 // ============================================================================
 // Handles both QR scanning and manual code entry for Matter commissioning.
 //

@@ -9,7 +9,7 @@
 // under the "Allow" header.
 //
 // The DO kind — a schedule that makes something happen at a time — is a watch,
-// so it is edited by pageWatchEdit.jsx + _scheduleDoGrid.jsx. Both screens are
+// so it is edited by pageWatchEdit.jsx + scheduleDoGrid.jsx. Both screens are
 // titled "Edit Schedule": the user's word covers both kinds.
 //
 // A schedule is an OR of segments; the editor surfaces them as:

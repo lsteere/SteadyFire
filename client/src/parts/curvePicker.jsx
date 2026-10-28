@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _curvePicker.jsx
+// curvePicker.jsx
 // ============================================================================
 // Reusable single-select picker for assigning one curve (by curve_cid) from the
 // reusable App.Curve library to a service. Self-contained: fetches the curve

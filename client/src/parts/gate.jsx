@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _gate.jsx
+// gate.jsx
 // ============================================================================
 // Declarative command gate — renders children only when the signed-in user is
 // allowed to run the given command (canRun over user.allowed_commands, the

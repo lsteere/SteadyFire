@@ -27,9 +27,9 @@ import BottomSheet  from '../parts/bottomSheet.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
 import { fetchKitTypes } from '../hooks/useKitTypes.js';
 import { fittingTypes } from '../../../shared/KitTypes.js';
-import EventLogSection                 from '../parts/eventLogSection.jsx';
-import BehaviorsSection                 from '../parts/behaviorsSection.jsx';
-import AccessCodesSection              from '../parts/accessCodesSection.jsx';
+import EventLogSection                 from '../cards/cardEventLog.jsx';
+import BehaviorsSection                 from '../cards/cardBehaviors.jsx';
+import AccessCodesSection              from '../cards/cardAccessCodes.jsx';
 import VerificationRows                from '../parts/verificationRows.jsx';
 import GroupMembershipPicker             from '../parts/groupMembershipPicker.jsx';
 import ServiceImagePicker               from '../parts/serviceImagePicker.jsx';
@@ -55,12 +55,12 @@ import { placements } from '../utils/placements.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
 import { useT }                      from '../context/I18nContext.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
-import ActiveTimerCard, { buildReminders, formatCountdown } from '../parts/activeTimerCard.jsx';
+import ActiveTimerCard, { buildReminders, formatCountdown } from '../cards/cardActiveTimers.jsx';
 import OfflineLabel                 from '../parts/offlineLabel.jsx';
 import { isEnabled, stripAutoName } from '../../../shared/Utils.js';
 
 // (Safety Interlocks are rows of the Service Settings card below. User Override
-// is a card on the service's behaviors page — see _overrideSection.jsx; its live
+// is a card on the service's behaviors page — see cardOverride.jsx; its live
 // hold stays here, on the Active Timers card.)
 
 // ---- Helpers ----------------------------------------------------------------
@@ -1190,7 +1190,7 @@ export default function ServiceDetailPage({
                     strip's rename (the kit names a shared reading by it).
                     ⚠ STANDING RULE: a new per-service section added below must
                     also appear per member on the kit's pages — walked from
-                    kitMembers (utils/kitTypes.js) in kitSections.jsx or on the
+                    kitMembers (utils/kitTypes.js) on the kit page's cards or on the
                     kit's Behaviors page — or it is unreachable for every
                     service in a kit. */}
                 {inKit ? (

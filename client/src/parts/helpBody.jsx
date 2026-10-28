@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _helpBody.jsx — reusable "ⓘ" help affordance + formatted help content
+// helpBody.jsx — reusable "ⓘ" help affordance + formatted help content
 // ============================================================================
 // The information mechanism for the app: a small ⓘ glyph that, when tapped,
 // slides up a BottomSheet (content mode) showing plain-English help. Dialogs are

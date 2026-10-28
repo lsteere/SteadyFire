@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _autoTextarea.jsx
+// autoTextarea.jsx
 // ============================================================================
 // A <textarea> that grows and shrinks vertically to fit its content — no inner
 // scrollbar and no manual drag-resize handle. The height is recomputed whenever

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _editableCard.jsx
+// editableCard.jsx
 // ============================================================================
 // The editable list-row card: builds on <Card> by adding the affordances every
 // editable row shares — swipe-to-delete, the left enable/disable status

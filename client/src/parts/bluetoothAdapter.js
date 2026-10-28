@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _bluetoothAdapter.js — which adapter is APPLIED, and is the draft different
+// bluetoothAdapter.js — which adapter is APPLIED, and is the draft different
 // ============================================================================
 // The pure half of the Bluetooth card in pageServerConfig.jsx. See the note at
-// the bottom of _scheduleDoRow.js for why the rule lives in a .js sibling.
+// the bottom of scheduleDoRow.js for why the rule lives in a .js sibling.
 //
 // ⚠ The bug this file exists for. `config.bluetooth_adapter` is absent from
 // config.example.json, so it is UNDEFINED on a fresh install. The card used

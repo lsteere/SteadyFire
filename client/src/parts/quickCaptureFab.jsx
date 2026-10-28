@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _quickCaptureFab.jsx
+// quickCaptureFab.jsx
 // ============================================================================
 // A floating, repositionable quick-capture button (developer-mode only) for
 // logging bugs / ideas without leaving the current page.

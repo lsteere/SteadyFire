@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _monitorVisibility.js
+// monitorVisibility.js
 // ============================================================================
 // Which System Monitor cards belong on Home, given the user's setting.
 //

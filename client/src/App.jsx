@@ -51,7 +51,7 @@ import { itemId }                from './parts/routineLink.js';
 
 // Route pages are lazy-loaded — each becomes its own chunk fetched on first
 // navigation, keeping the initial bundle small. The Suspense boundary lives in
-// _navViewport.jsx. LoginPage/SetPasswordPage stay eager (auth entry, rendered
+// navViewport.jsx. LoginPage/SetPasswordPage stay eager (auth entry, rendered
 // before the shell). ModalCommission is lazy too, which pulls the jsqr QR
 // library into its chunk so it only loads when the commission modal opens.
 //

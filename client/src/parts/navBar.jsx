@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _navBar.jsx — the pinned bottom bar of top-level destinations
+// navBar.jsx — the pinned bottom bar of top-level destinations
 // ============================================================================
 // The six top-level pages (navDestinations.js), icons only, pinned to the
 // bottom of the viewport. A per-user setting switches it off.

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _passwordInput.jsx
+// passwordInput.jsx
 // ============================================================================
 // A password <input> with an eyeball toggle button pinned to its trailing edge
 // to reveal/hide the value. Owns its own show/hide state. Forwards every other

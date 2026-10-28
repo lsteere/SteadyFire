@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _groupMembershipPicker.jsx — add/remove a service to/from groups
+// groupMembershipPicker.jsx — add/remove a service to/from groups
 // ============================================================================
 // The GROUP half of _membershipPicker, which owns the card, the sheet, the
 // naming row and the leave-confirm. What is here is only what being a group

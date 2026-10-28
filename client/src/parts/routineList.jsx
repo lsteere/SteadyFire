@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _routineList.jsx
+// routineList.jsx
 // ============================================================================
 // Reusable controlled list of linked routines — the ordered "Run" list a watch,
 // a Do time-frame or a mode owns.
@@ -14,7 +14,7 @@
 // contract carries it.
 //
 // This file is the CONTROL. What a link IS — its shape, its wire translation,
-// its dirty signature and its name — lives in _routineLink.js, so the three
+// its dirty signature and its name — lives in routineLink.js, so the three
 // editors that build run lists can be tested without a DOM. Import the rule
 // from there, never from here.
 //

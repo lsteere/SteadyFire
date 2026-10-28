@@ -20,7 +20,7 @@ import { COMMANDS }         from '../../../shared/Shared.js';
 import { getIconUrl, AddIcon, LogsIcon } from '../utils/Icons.jsx';
 import TileBar      from './tileBar.jsx';
 import BottomSheet  from './bottomSheet.jsx';
-import { EventLogList } from './eventLogSection.jsx';
+import { EventLogList } from '../cards/cardEventLog.jsx';
 import { useDeleteConfirm, WatchImpacts, ImpactList } from './editorFooter.jsx';
 import Gate         from './gate.jsx';
 import { useT }     from '../context/I18nContext.jsx';

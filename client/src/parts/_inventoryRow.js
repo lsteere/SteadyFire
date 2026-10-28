@@ -6,7 +6,7 @@
 // ============================================================================
 // How one System Monitor inventory row decides what it says and where it goes.
 //
-// Pure, and separate from _subsystemStatusStrip.jsx, because this is a RULE and
+// Pure, and separate from subsystemStatusStrip.jsx, because this is a RULE and
 // the strip is a CONTROL. It got the answer wrong once already: rows broken by
 // a missing home location were filed under "Schedule · Does nothing" beside
 // genuinely half-built records, and clicking one opened the editor of a record

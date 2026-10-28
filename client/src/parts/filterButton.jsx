@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _filterButton.jsx
+// filterButton.jsx
 // ============================================================================
 // Shared filter-toggle button — single source of truth for how an active
 // filter is signalled: amber tint, the selected-filter count as a pip after the

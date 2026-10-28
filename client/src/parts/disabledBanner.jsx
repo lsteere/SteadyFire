@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _disabledBanner.jsx — "this record is disabled" strip for full-screen editors
+// disabledBanner.jsx — "this record is disabled" strip for full-screen editors
 // ============================================================================
 // Renders nothing while the record is enabled; when it isn't, it sits at the
 // very top of the editor content and says so — in words, not just a color,

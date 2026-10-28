@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _card.jsx
+// card.jsx
 // ============================================================================
 // Ultra-thin card layout primitive — the universal skeleton every list card
 // shares: an optional left status slot, then the text column (standard name row

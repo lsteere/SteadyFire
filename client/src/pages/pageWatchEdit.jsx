@@ -42,7 +42,7 @@
 // of the Do kind is a watch, so it is edited here. pageScheduleAllowEdit.jsx is the
 // other kind (Allow: a reusable window that GATES a watch); both are titled
 // "Edit Schedule" because that is the user's word for both. Everything about a
-// Do row — shape, order, validity, wire translation — is in _scheduleDoRow.js.
+// Do row — shape, order, validity, wire translation — is in scheduleDoRow.js.
 //
 // Props:
 //   open           — whether the page is visible

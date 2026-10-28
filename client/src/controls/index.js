@@ -48,7 +48,7 @@
 // rendered no controls at all on the page it was written for, silently.
 //
 // A control must not resolve its own artwork: render `ServiceImage` from
-// _deviceComponents.jsx, which carries variant resolution and the 404 fallback.
+// deviceComponents.jsx, which carries variant resolution and the 404 fallback.
 // CARD_ICON_HEIGHT comes from there too — importing it back out of this file
 // would be a module cycle, since this is the file that imports the controls.
 // ============================================================================
@@ -69,7 +69,7 @@ export const CONTROL_REGISTRY = {
 /**
  * The custom control a service wears, or null for the generic icon treatment.
  *
- * THE one lookup — both call sites (_serviceCard and pageDeviceDetail) go
+ * THE one lookup — both call sites (cardService and pageDeviceDetail) go
  * through this, so the key can never be built two ways. The protocol comes from
  * the endpoint_cid, which always leads with it, rather than from a `protocol`
  * field that not every service POJO shape carries.

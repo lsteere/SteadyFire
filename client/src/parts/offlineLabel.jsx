@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _offlineLabel.jsx
+// offlineLabel.jsx
 // ============================================================================
 // The one "Offline · 2h" line. Device cards, service cards and the service
 // detail page all render it, so both the wording and the typography live here:

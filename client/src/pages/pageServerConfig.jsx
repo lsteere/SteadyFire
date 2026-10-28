@@ -623,7 +623,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     // The adapter actually in force, or null if none ever was. Derived ONCE and
     // read everywhere — the card's badge, its row highlight and its Apply button
     // all have to agree about whether anything has been applied, and they did
-    // not when each re-derived it with its own `?? 0`. See _bluetoothAdapter.js.
+    // not when each re-derived it with its own `?? 0`. See bluetoothAdapter.js.
     const btApplied = appliedAdapter(configRef);
     const btDirty   = configRef !== null && isAdapterDirty(btAdapter, btApplied);
 

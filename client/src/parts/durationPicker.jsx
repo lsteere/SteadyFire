@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _durationPicker.jsx
+// durationPicker.jsx
 // ============================================================================
 // HH:MM:SS duration picker — three scroll wheels instead of typed fields. Used
 // by the adhoc Timer card (pageDeviceDetail.jsx) and the Watch editor

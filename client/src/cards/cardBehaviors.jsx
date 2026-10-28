@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _behaviorsSection.jsx
+// cardBehaviors.jsx
 // ============================================================================
 // Device-page "Behaviors" section (SLICE 2C). The device is just a container;
 // the SERVICE is the atomic subject of all behaviors (decision #10), so this
@@ -45,7 +45,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { subjectBehaviorCounts, serviceReadCids } from '../utils/behavior.js';
 import { serviceLabel } from '../utils/labels.js';
-import CollapseCard from './collapseCard.jsx';
+import CollapseCard from '../parts/collapseCard.jsx';
 import { ChevyRightIcon, WatchIcon, ScheduleDoIcon, CurveIcon, ActionIcon, HandIcon, LockIcon, usedByIcon, ICON_SIZE } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 

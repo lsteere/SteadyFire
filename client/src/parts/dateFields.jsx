@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _dateFields.jsx
+// dateFields.jsx
 // ============================================================================
 // The three boxes a person types a calendar date into — month, day, and an
 // optional year. Worn by the Special Dates editor and by a schedule's

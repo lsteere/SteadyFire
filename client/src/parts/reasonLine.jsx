@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _reasonLine.jsx
+// reasonLine.jsx
 // ============================================================================
 // The plain-language reason a watch or routine is impaired, as rendered on its
 // card: the sentence, then the device(s) it is about on their own line.
@@ -80,7 +80,7 @@ export default function ReasonLine({ reasonKey, reasonVars = {}, reasonParts = n
             <div className="font-sm severity-text">
                 {/* Inline, NOT a flex row: this line sits under the card's
                     floated corner actions, and only inline content wraps around
-                    a float (see _card.jsx) — a row here would be a box and would
+                    a float (see card.jsx) — a row here would be a box and would
                     sit beside them instead. */}
                 <IssueIcon size={ICON_SIZE_SM} className="severity-mark" />
                 {sentence}

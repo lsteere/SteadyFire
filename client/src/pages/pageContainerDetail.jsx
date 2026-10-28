@@ -25,7 +25,7 @@
 //   • a KIT is ONE virtual service (design/Ranges_Design.md §5.5) — its single
 //     service is the kit itself, its members are REFERENCES in
 //     `device.members`, resolved live against the device list, and it has its
-//     own settings (kitSections.jsx) and calculated readings.
+//     own settings (cardKitSettings.jsx) and calculated readings.
 // Real devices are handled entirely by the device page (pageDeviceDetail).
 
 import { useState, useEffect, useRef } from 'react';
@@ -44,16 +44,18 @@ import Header from '../parts/header.jsx';
 import PageHero from '../parts/pageHero.jsx';
 import BottomSheet from '../parts/bottomSheet.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
-import ServiceCard from '../parts/serviceCard.jsx';
+import ServiceCard from '../cards/cardService.jsx';
 import SwipeRow from '../parts/swipeRow.jsx';
-import BehaviorsSection from '../parts/behaviorsSection.jsx';
+import BehaviorsSection from '../cards/cardBehaviors.jsx';
 import { TelemetrySection } from '../parts/telemetryChart.jsx';
-import EventLogSection from '../parts/eventLogSection.jsx';
+import EventLogSection from '../cards/cardEventLog.jsx';
 import CollapseCard from '../parts/collapseCard.jsx';
 import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
 import ReadingsSheet, { GroupRanges } from '../parts/readingsSheet.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
-import { KitSummary, KitAccessCodes, KitSettingsCard, KitMemberSheet, KitMemberGroups } from '../parts/kitSections.jsx';
+import { KitSummary, KitAccessCodes, KitMemberSheet } from '../parts/kitSections.jsx';
+import KitSettingsCard from '../cards/cardKitSettings.jsx';
+import KitMemberGroups from '../cards/cardKitGroups.jsx';
 import { withRanges } from '../parts/rangePicker.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
 import { useKitTypes } from '../hooks/useKitTypes.js';

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _argInput.jsx
+// argInput.jsx
 // ============================================================================
 // One value input for one argument — the control the user types, picks or dials
 // a value into. Driven entirely by a descriptor from the server (input_type,

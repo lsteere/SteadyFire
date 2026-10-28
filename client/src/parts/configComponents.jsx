@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _configComponents.jsx
+// configComponents.jsx
 // ============================================================================
 // The furniture every configuration page draws around its sections: the badge
 // saying a restart is owed and the line naming what one section refused.

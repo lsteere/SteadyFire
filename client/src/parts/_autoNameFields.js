@@ -4,7 +4,7 @@
 // ============================================================================
 // _autoNameFields.js — the Auto toggle's state transition
 // ============================================================================
-// The rule half of _autoNameFields.jsx: the Auto button ADDS AND REMOVES THE
+// The rule half of autoNameFields.jsx: the Auto button ADDS AND REMOVES THE
 // MARKER AND LEAVES THE TEXT ALONE. Nothing is destroyed, so the button is
 // freely reversible and there is no stash to keep.
 //

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _errorBoundary.jsx
+// errorBoundary.jsx
 // ============================================================================
 // The app's only crash screen. React unmounts the whole tree when a render
 // throws and nothing catches it, so before this existed a single bad component

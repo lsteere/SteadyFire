@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// _discoverySection.jsx
+// cardDiscovery.jsx
 // ============================================================================
 // The "Newly Discovered Devices" section — devices advertising themselves as commissionable
 // ("waiting to be added"). ONE reusable component consumed by BOTH pageHome and
@@ -12,7 +12,7 @@
 // §4.1). It is its own section, NOT a member of Current Issues — a device
 // waiting to be paired is neither owned nor broken.
 
-import CardDiscovered from '../cards/cardDiscovered.jsx';
+import CardDiscovered from './cardDiscovered.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 export default function DiscoverySection({ devices, onAdd, onDismiss }) {
