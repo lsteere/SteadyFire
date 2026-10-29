@@ -336,4 +336,4 @@ say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u $
 if [ -f "$PREFIX/current/deploy/Verify.js" ]; then
     HOST_CONVERGED=1 "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
 fi
-say "Thread devices need a border router — see README.md, section 'Thread devices: OpenThread Border Router'."
+say "Thread devices need a border router — see OPTIONAL-FEATURES.md, section 'Thread devices: OpenThread Border Router'."

@@ -18,6 +18,8 @@ do about it.
 - [Invite and password-reset emails never arrive](#invite-and-password-reset-emails-never-arrive)
 
 **Server**
+- [Reading the service logs](#reading-the-service-logs)
+- [Rolling back an update](#rolling-back-an-update)
 - [Reboot or Shut Down says it is not permitted](#reboot-or-shut-down-says-it-is-not-permitted)
 
 **Backups**
@@ -177,7 +179,7 @@ installer grants it, but **upgrading Node.js** (for example with
 `sudo apt upgrade`) replaces that file, and the new one doesn't have the
 permission. Nothing reports an error: the scan just finds nothing.
 
-**Fix:** the **Bluetooth** card on **Server Config** shows a warning when this
+**Fix:** the **Bluetooth** card on **System Settings** shows a warning when this
 has happened, with the two commands that fix it and **Copy** buttons. They are:
 
 ```
@@ -233,9 +235,47 @@ check, open a delivered message's headers and look for `spf=pass` and
 
 ## Server
 
+### Reading the service logs
+
+To follow each service's log live:
+
+```bash
+journalctl -u steadyfire-server -f -o cat
+journalctl -u matterjs-server -f -o cat
+```
+
+`-o cat` drops journald's own date/host/pid prefix — each service already
+stamps its own lines, so without it every line carries the time twice.
+
+### Rolling back an update
+
+Stop the server and point `current` back at the previous release:
+
+```bash
+sudo systemctl stop steadyfire-server
+ls /opt/steadyfire/releases/                     # the versions still on disk
+sudo ln -sfn /opt/steadyfire/releases/<previous-version> /opt/steadyfire/current
+```
+
+If the update changed the database schema, you must also restore the backup taken just before it — an older server refuses to start against a newer database. The backup is named for the schema version it was taken *before* migrating to, e.g. `auto.db.bak-v3004-<timestamp>`; use the newest one. If there is no backup from the update's date, the update did not touch the database and you can skip this step.
+
+```bash
+ls -l /opt/steadyfire/data/auto.db.bak-*
+sudo rm -f /opt/steadyfire/data/auto.db-wal /opt/steadyfire/data/auto.db-shm   # stale side files would corrupt the restore
+sudo cp /opt/steadyfire/data/auto.db.bak-v<NNNN>-<timestamp> /opt/steadyfire/data/auto.db
+```
+
+Then start it again:
+
+```bash
+sudo systemctl start steadyfire-server
+```
+
+Anything changed in the app after the update (new routines, settings, devices) is lost when you restore the backup.
+
 ### Reboot or Shut Down says it is not permitted
 
-**Symptom:** **Reboot** or **Shut Down** on **Server Config → Power** shows an
+**Symptom:** **Reboot** or **Shut Down** on the **System Monitor**'s **Power** card shows an
 error saying the server is not allowed, with a long command underneath.
 
 **Cause:** the server deliberately runs without administrator rights. A small

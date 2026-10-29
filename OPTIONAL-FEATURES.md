@@ -3,7 +3,7 @@
 Everything here is opt-in — a fresh install runs happily with none of it.
 
 **Almost all of it is configured in the app, no file editing required.** Open
-**Server Config** from the menu and you'll find cards for Protocol Adapters
+**System Settings** from the menu and you'll find cards for Protocol Adapters
 (Matter, YoLink), Email (SMTP), Voice / TTS, Audio Devices, and Network /
 Ports. The app writes any secrets (passwords, API keys) to
 `/opt/steadyfire/.env` for you and restarts the server when a change needs it.
@@ -24,7 +24,7 @@ by the installer — follow the official guide at
 <https://openthread.io/guides/border-router> and make sure `otbr-agent` runs as
 a systemd service so it survives reboots and dongle re-plugs.
 
-Once OTBR is running, the rest is in-app: **Server Config → Matter → Thread**
+Once OTBR is running, the rest is in-app: **System Settings → Protocol Adapters → Matter → Thread Network**
 fetches the active dataset from the local border router (or paste one in).
 
 If you run a firewall, read
@@ -57,7 +57,7 @@ some are research-only or non-commercial. Voices are two files, `<name>.onnx`
 and `<name>.onnx.json`, and must sit in `<prefix>/voices` for the service to
 find them by name.
 
-Everything after that is in the app under **Server Config → Voice / TTS**: pick
+Everything after that is in the app under **System Settings → Voice / TTS**: pick
 your installed voice, choose the output under **Audio Devices**, and hit the
 built-in test phrase to confirm sound comes out. Changing the voice there takes
 effect on the next sentence — no restart.
@@ -94,7 +94,7 @@ to your network.
 
 ## Email notifications and invites
 
-In the app: **Server Config → Email (SMTP)** — set host, port, TLS,
+In the app: **System Settings → Email (SMTP)** — set host, port, TLS,
 from-address, and the account password (stored in `.env` for you), then use
 **Send test email** to verify. Email powers alert notifications and user-invite
 / password-reset links. Without a password set, the email channel is disabled
@@ -117,7 +117,7 @@ at the last backup. No re-pairing devices, no rebuilding routines.
 - A Raspberry Pi with the standard Raspberry Pi OS disk layout. On other
   machines the feature says it is unavailable and why.
 - A removable disk that is **not** the one the Pi is running from, with room
-  for what the system uses plus a margin (25%, at least 4GB). Server Config
+  for what the system uses plus a margin (25%, at least 4GB). The Backup card
   tells you how much that is. It does not have to be as large as the main
   disk: package and tool caches the system can download again are left out.
 - The default SQLite database. Installs on PostgreSQL cannot take a consistent
@@ -137,10 +137,11 @@ checksummed copy of [rpi-clone](https://github.com/geerlingguy/rpi-clone) in
 (`/etc/sudoers.d/steadyfire-backup`) that lets the server run that one tool.
 Updates keep them current. To remove backups, delete those three.
 
-**Turning it on:** **Server Config → Features → Backup**. A **Backup** card
-then appears on Server Config, listing the removable disks it can see. A disk
-that can't be used says why (too small, the running disk, mounted somewhere).
-If the setup command hasn't been run, the card shows it instead.
+**Turning it on:** **System Settings → User Interface → Features → Server:
+Bootable Backups**. A **Backup** card then appears on the **System Monitor**,
+listing the removable disks it can see. A disk that can't be used says why (too
+small, the running disk, mounted somewhere). If the setup command hasn't been
+run, the card shows it instead.
 
 **Choosing a disk erases it.** **Use for backups** asks you to type a
 confirmation word, then copies the whole system onto the disk. The first copy
