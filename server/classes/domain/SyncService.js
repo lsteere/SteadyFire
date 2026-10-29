@@ -1081,6 +1081,14 @@ export class SyncService {
                 log(this.App, 'ERROR', 'SyncService._syncNode', `Device sync failed for ${Node.node_cid}`, error);
             }
 
+            // The calculated readings its services are capable of — after the
+            // index (what it measures) and the service rows (what hosts them).
+            try {
+                await this.App.Calc?.syncNode(Node.node_cid);
+            } catch (error) {
+                log(this.App, 'ERROR', 'SyncService._syncNode', `Calculated readings failed for ${Node.node_cid}`, error);
+            }
+
             // A restored node's clusters/attributes are only in the index as of
             // now. The earlier node.online broadcast made clients refetch the
             // device list BEFORE this re-index, so their summary cards cached

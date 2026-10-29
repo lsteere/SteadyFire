@@ -245,7 +245,7 @@ export function ServiceArtwork({ online = true, children }) {
     );
 }
 
-export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICON_HEIGHT, online, showValue = false }) {
+export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICON_HEIGHT, online, variant = 'detail' }) {
     // Variant resolution and the 404 cache live in useServiceImage, shared with
     // every custom control. When all variants are missing we fall through to
     // the text rendering.
@@ -256,10 +256,11 @@ export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICO
     const custom     = iconHeight !== CARD_ICON_HEIGHT;
 
     // What sits under the picture is the service's PLACEMENT (utils/placements.js),
-    // drawn as a chip (PictureChip) — one slot, the card and the page alike.
-    // `showValue` opts the caller into it. With no image, that chip stands in
-    // the picture's place; the type's name only when there is nothing to show.
-    const picture = showValue ? placements(svc).picture : null;
+    // drawn as a chip (PictureChip) — one slot, the card and the page alike,
+    // except that a person may leave it off cards (`variant` 'card'). With no
+    // image, that chip stands in the picture's place; the type's name only
+    // when there is nothing to show.
+    const picture = placements(svc, { onCard: variant === 'card' }).picture;
     const stacked = !showText && !!picture;
 
     return (
@@ -277,7 +278,7 @@ export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICO
         >
             {showText
                 ? (picture
-                    ? <PictureChip svc={svc} online={online} />
+                    ? <PictureChip svc={svc} online={online} variant={variant} />
                     : <span className="font-sm dim text-right">{formatPascalCase(svc.endpoint_type_name)}</span>)
                 : <img
                     src={src}
@@ -290,7 +291,7 @@ export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICO
             {!showText && overlayText &&
                 <span className="endpoint-icon-overlay primary-value font-lg">{overlayText}</span>
             }
-            {stacked && <PictureChip svc={svc} online={online} />}
+            {stacked && <PictureChip svc={svc} online={online} variant={variant} />}
         </div>
     );
 }
@@ -302,11 +303,13 @@ export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICO
 // reading's value in its band's shade, or the worst band — by its own name, in
 // its level's shade (a level is a number and says nothing on its own). Nothing when nothing is placed there, or it has nothing to say.
 // Shared by EndpointIcon and any custom control that draws only the picture
-// (the thermometer), so every slot under a picture is the same chip.
-export function PictureChip({ svc, online = true }) {
+// (the thermometer), so every slot under a picture is the same chip. `variant`
+// is the caller's, 'card' or 'detail': a card leaves out a chip placed on the
+// page only.
+export function PictureChip({ svc, online = true, variant = 'detail' }) {
     const { settings } = useUser();
     const { t } = useT();
-    const picture = placements(svc).picture;
+    const picture = placements(svc, { onCard: variant === 'card' }).picture;
     if (!picture) return null;
     if (picture.kind === 'level') {
         if (!online || picture.level == null) return null;

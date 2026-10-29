@@ -466,12 +466,14 @@ export const CID_REFERENCES = Object.freeze([
 
     // ---- calculated readings ----------------------------------------------
     // A reading belongs to the service or kit that hosts it, and goes with it.
-    // ★ on_remap 'block': a reading hosted on the incoming service reads that
-    //   service's own inputs, which calc_input.source_cid already blocks on.
+    // ★ on_remap 'structural' (2026-10-29): the sync makes a service's readings
+    //   by capability the moment it is paired, so an incoming unit always has
+    //   its own — 'block' would refuse every re-pair of a sensor that measures
+    //   a temperature and a humidity. Calc.syncNode drops the duplicate after.
     { table: 'calc_reading', column: 'host_cid', keys: ['calc_cid'],
       owner: 'calc_cid',
       policy: 'delete',   accepts: ['endpoint', 'kit'],
-      on_remap: 'block',
+      on_remap: 'structural',
       used_by: false,     // structural: listed on its host's page
       note: 'calculated reading on a removed service or kit' },
 
@@ -486,15 +488,18 @@ export const CID_REFERENCES = Object.freeze([
     // ★ `keep`, not `delete`: the reading outlives an input it lost and reads
     // as no reading, exactly as it does while that input is offline — Calc
     // reads its inputs from the live index, and a removed service is in no
-    // index. The user re-creates it or deletes it; the Broken inventory names it.
+    // index. The Broken inventory names it.
     // ★ NOT a behavior (user decision, 2026-10-21): a calculated attribute
     //   works a value out and makes nothing happen, so it is listed where it is
     //   managed — Service/Kit Settings › Attributes — and a member names its kit
     //   ("Part of …"). A watch ON it is still a behavior and still listed.
+    // ★ 'structural', as calc_reading.host_cid above. And so not a blocker of a
+    //   protocol switch-off either: what a reading is MADE of is looked up in
+    //   App.Calc there, which is how a watch on one still blocks.
     { table: 'calc_input', column: 'source_cid', keys: ['calc_cid', 'role'],
       owner: 'calc_cid',
       policy: 'keep',     accepts: ['endpoint'],
-      on_remap: 'block',
+      on_remap: 'structural',
       used_by: { shown_by: 'Service/Kit Settings › Attributes sheet' },
       note: 'calculated reading whose input service is gone — it reads as no reading' },
 
@@ -1360,7 +1365,7 @@ async function _refreshMemory(App, summary) {
         if (summary.has('calc_reading') || summary.has('calc_input')) await App.Calc?.reload();
         if (summary.has('range_attach') || summary.has('range_band'))  await App.Range?.reload();
         // A kit that lost a member keeps only the calculated attributes it can still make.
-        if (summary.has('kit_member') || summary.has('kit')) await App.Kit?.syncAllTypeCalcs();
+        if (summary.has('kit_member') || summary.has('kit')) await App.Kit?.syncAllCalcs();
         if (summary.has('reading_placement')) await App.Placement?.reload();
         if (summary.has('service_interlock')) await App.DeviceService?.loadInterlocks();
 

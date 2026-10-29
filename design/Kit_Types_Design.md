@@ -117,6 +117,11 @@ otherwise humidity, and so on. Air Quality's type row leaves
 
 ## 5. Calculated attributes come from the type
 
+> ★★ **SUPERSEDED 2026-10-29 (migration 4004):** a kit's calculated attributes
+> follow its members' CAPABILITY, like a single service's (`shared/Calc.js`
+> `calcsFrom`, `Kit.syncCalcs`); `kit_type_calc_dict` is dropped. See
+> `Ranges_Design.md` §5.
+
 New table: **`kit_type_calc`** (`endpoint_type_id`, `kind`). Air Quality
 Sensor declares `dew_point` and `dew_gap`.
 

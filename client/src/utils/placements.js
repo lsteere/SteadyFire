@@ -37,12 +37,20 @@
 // catalog's, and a hidden reading still wears its Range and still darkens the
 // picture.
 //
+// ★ ORDER is a person's too (the Attributes sheet's drag, migration 4003):
+// `svc.placement_order` lists keys first to last; anything it does not name
+// follows, in the catalog's order. The subject is never chipped, so where it
+// sits in the order says nothing — the sheet always lists it first.
+//
+// ★ A CARD can be left out (PLACEMENT.PICTURE_PAGE): the subject under the
+// picture on the page, nothing under it on a card. Ask with `onCard`.
+//
 // A custom layout (the thermostat) draws its own picture and owns what sits
 // under it: `pictureSlot: false`, no subject, and the headline its art already
 // shows is hidden by default rather than repeated as a chip.
 // ============================================================================
 
-import { PLACEMENT, LEVEL_ITEM } from '../../../shared/Placements.js';
+import { PLACEMENT, LEVEL_ITEM, underPicture } from '../../../shared/Placements.js';
 import { typeCaptionsHeadline, pictureSubject, isLevelPicture, isRatingAttr, IMAGE_SUBJECT } from '../../../shared/ImageStates.js';
 import { pickPrimaryAttr, readingCid, serviceWorstBand, wearsRange } from './attributes.js';
 
@@ -60,7 +68,7 @@ const levelItem = Worst_ => ({ key: LEVEL_ITEM, kind: 'level',
  * @property {?number} [level]    - the worst level in force (kind 'level'), null when none
  * @property {?string} [band_name] - the band at that level, by its own name — what the
  *                                  chip says; the level is only its shade
- * @property {string}  placement  - 'picture' | 'chip' | 'hidden'
+ * @property {string}  placement  - 'picture' | 'picture_page' | 'chip' | 'hidden'
  * @property {string}  default    - where it would be with no choice made
  * @property {boolean} chosen     - a person chose it, rather than the default
  */
@@ -69,6 +77,8 @@ const levelItem = Worst_ => ({ key: LEVEL_ITEM, kind: 'level',
  * @param {object}  svc
  * @param {object}  [opts]
  * @param {boolean} [opts.pictureSlot=true] - false for a custom layout
+ * @param {boolean} [opts.onCard=false]     - asked by a card, which leaves out a
+ *                                            subject placed on the page only
  * @returns {{ picture: ?PlacedItem, chips: PlacedItem[], items: PlacedItem[],
  *             subject: ?string, defaultPicture: ?string }}
  *             subject: the key of what the picture depicts — the only item that
@@ -77,7 +87,7 @@ const levelItem = Worst_ => ({ key: LEVEL_ITEM, kind: 'level',
  *             own). defaultPicture: the subject when the
  *             catalog puts it there, whatever has been chosen.
  */
-export function placements(svc, { pictureSlot = true } = {}) {
+export function placements(svc, { pictureSlot = true, onCard = false } = {}) {
     const chosen    = svc?.placements ?? {};
     const rows      = svc?.image_states;
     const headline  = pickPrimaryAttr(svc?.primary_attrs);
@@ -98,6 +108,8 @@ export function placements(svc, { pictureSlot = true } = {}) {
         ...(svc?.calc_readings || []).map(c => ({ key: c.calc_cid, kind: 'reading', reading: c })),
         ...(byLevel && ranged ? [levelItem(serviceWorstBand(svc))] : []),
     ];
+    const rank = new Map((svc?.placement_order ?? []).map((key, i) => [key, i]));
+    items.sort((a, b) => (rank.get(a.key) ?? Infinity) - (rank.get(b.key) ?? Infinity));
 
     const headlineKey = headline ? readingCid(headline) : null;
     const has         = key => items.some(i => i.key === key);
@@ -109,15 +121,16 @@ export function placements(svc, { pictureSlot = true } = {}) {
     const defaultPicture = subject && (byLevel || captioned) ? subject : null;
     // A stored "chip" on the subject is a choice the switch no longer offers:
     // it reads as no choice.
-    const on = !!subject && (chosen[subject] === PLACEMENT.PICTURE
+    const on = !!subject && (underPicture(chosen[subject])
         || (chosen[subject] !== PLACEMENT.HIDDEN && subject === defaultPicture));
+    const pageOnly = chosen[subject] === PLACEMENT.PICTURE_PAGE;
 
     for (const it of items) {
         const own = chosen[it.key];
         it.chosen = own != null;
         if (it.key === subject) {
             it.default   = subject === defaultPicture ? PLACEMENT.PICTURE : PLACEMENT.HIDDEN;
-            it.placement = on ? PLACEMENT.PICTURE : PLACEMENT.HIDDEN;
+            it.placement = !on ? PLACEMENT.HIDDEN : pageOnly ? PLACEMENT.PICTURE_PAGE : PLACEMENT.PICTURE;
             continue;
         }
         // Where it sits with nothing chosen — what a choice equal to it should
@@ -127,7 +140,7 @@ export function placements(svc, { pictureSlot = true } = {}) {
     }
 
     return {
-        picture: items.find(i => i.placement === PLACEMENT.PICTURE) ?? null,
+        picture: on && !(onCard && pageOnly) ? items.find(i => i.key === subject) ?? null : null,
         chips:   items.filter(i => i.placement === PLACEMENT.CHIP),
         items,
         subject,

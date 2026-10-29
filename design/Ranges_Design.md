@@ -503,6 +503,17 @@ whose limits are annual and whose live readings swing widely.
 
 ## 5. Calculated readings
 
+> ★★ **SUPERSEDED 2026-10-29 (migration 4004): made by capability, not by hand.**
+> Every service and kit with a temperature and a humidity makes dew point and
+> dew point gap by itself (`shared/Calc.js` `calcsFrom`; a service's in
+> `Calc.syncNode` as its node syncs, a kit's in `Kit.syncCalcs`). Nobody adds or
+> deletes one: an unwanted one is hidden in the Attributes sheet. The
+> "＋ Calculated reading" walk, `calc.create`, `calc.delete` and
+> `kit_type_calc_dict` are gone; rename and "Combine into a kit" stay. A
+> service's are made on sight and never deleted by the sync (an offline node
+> shows nothing); the calc registry columns are `on_remap: 'structural'`, and a
+> re-pair keeps the older of each duplicate pair.
+
 ### 5.1 What the user sees
 
 On a device page (or a stitched kit's page, §5.5), **"＋ Calculated reading"**

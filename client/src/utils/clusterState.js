@@ -173,15 +173,16 @@ export function applyBandToDevices(devices, data) {
 
 /**
  * A service's or kit's placements changed (EVENTS.PLACEMENTS_CHANGED): the
- * whole override map replaces the one on that service — a kit's one service
- * is keyed by the kit's cid.
+ * whole override map and the whole order replace the ones on that service — a
+ * kit's one service is keyed by the kit's cid.
  */
-export function applyPlacementsToDevices(devices, { host_cid, placements }) {
+export function applyPlacementsToDevices(devices, { host_cid, placements, order }) {
     return devices.map(device => {
         if (!(device.services || []).some(s => s.endpoint_cid === host_cid)) return device;
         return {
             ...device,
-            services: device.services.map(s => s.endpoint_cid === host_cid ? { ...s, placements } : s),
+            services: device.services.map(s => s.endpoint_cid === host_cid
+                ? { ...s, placements, placement_order: order ?? [] } : s),
         };
     });
 }

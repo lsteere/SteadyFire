@@ -199,9 +199,7 @@ export const COMMANDS = {
     // rides in the device projection, on its host device and on the card of the
     // service its tag belongs to. Inputs are not editable — the history was
     // computed from them — so update renames only.
-    CALC_CREATE:            'calc.create',
     CALC_UPDATE:            'calc.update',
-    CALC_DELETE:            'calc.delete',
 
     // Ranges (design/Ranges_Design.md). A Range is written whole — its bands
     // replaced wholesale, as image rules are. attach puts one Range (or none)
@@ -218,6 +216,7 @@ export const COMMANDS = {
     // or hidden (design/Ranges_Design.md §5.6). `placement: null` returns it to
     // the catalog's default.
     READING_SET_PLACEMENT:  'reading.setPlacement',
+    READING_SET_ORDER:      'reading.setOrder',
 
     // Calendar (regional holidays + user special dates)
     CALENDAR_GET_ALL:       'calendar.getAll',

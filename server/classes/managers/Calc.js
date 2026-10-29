@@ -23,6 +23,19 @@
 // index (SyncService._handleNodeOffline), which is what makes "an input is
 // offline → no reading" true without a status hook of its own.
 //
+// ★★ MADE BY CAPABILITY, NOT BY A PERSON (2026-10-29). Every service and kit
+// that has the inputs of a kind gets it — dew point and dew point gap wherever
+// there is a temperature and a humidity — and a person hides one they do not
+// want (the Attributes sheet) rather than adding one they do. The rule is
+// shared/Calc.js calcsFrom; a service's are made here (syncNode), a kit's in
+// Kit.syncCalcs. There is no create or delete on the wire.
+//
+// ★ A SERVICE'S ARE MADE ON SIGHT AND NEVER UNMADE HERE. syncNode reads the
+// live index, which is empty for a node offline at boot; deleting on what it
+// cannot see would cost a reading its Ranges, its watches and its history every
+// time a sensor's battery died. A reading goes with its service (the cid sweep)
+// or reads as no reading while an input is gone.
+//
 // ★ PAIRED REPORTS ARE ONE ROW. A YoLink sensor reports temperature and
 // humidity as two events a millisecond apart, so recomputing on each would
 // record one row from a new temperature and an old humidity, then a second
@@ -35,7 +48,7 @@
 import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY, parseId } from '../../../shared/cid.js';
 import { EVENTS } from '../../../shared/Shared.js';
-import { CALC_KINDS, computeCalc } from '../../../shared/Calc.js';
+import { CALC_KINDS, computeCalc, calcsFrom } from '../../../shared/Calc.js';
 import { REMOVED_HOW } from './RemovedNames.js';
 
 // How long a reading waits for its partner input before it is recorded.
@@ -225,6 +238,75 @@ export class Calc {
         return this.pojo(calc_cid);
     }
 
+    /**
+     * Make the readings each of a node's services is capable of and does not
+     * have yet. Called once the node's sync has indexed its clusters and
+     * written its service rows (SyncService._syncNode), and after a re-pair.
+     *
+     * One per kind per service: a service that already hosts a kind keeps the
+     * one it has, whatever its inputs. A KIT MEMBER is skipped — it has no page
+     * of its own, and what it measures is the kit's to show (Kit.syncCalcs).
+     */
+    async syncNode(node_cid) {
+        const rows = await this.App.Database.all(
+            `SELECT ds.endpoint_cid FROM device_service ds
+               JOIN device d ON d.device_cid = ds.device_cid
+              WHERE d.node_cid = ?`, [node_cid]);
+        for (const { endpoint_cid } of rows) {
+            if (this.App.Kit?.kitOf(endpoint_cid)) continue;
+            await this._dedupe(endpoint_cid);
+            const hosted = Object.values(this.CALCS).filter(C_ => C_.host_cid === endpoint_cid);
+            for (const { kind, inputs } of calcsFrom(this._measured(endpoint_cid))) {
+                if (hosted.some(C_ => C_.kind === kind)) continue;
+                try {
+                    await this.create({ name: CALC_KINDS[kind].name, kind, host_cid: endpoint_cid, inputs });
+                } catch (error) {
+                    log(this.App, 'ERROR', 'Calc', `Could not make ${kind} on ${endpoint_cid}`, error);
+                }
+            }
+        }
+    }
+
+    /**
+     * What a service measures, from the live index: each attribute it reports
+     * that the catalog records as telemetry, with its type. Telemetry is what
+     * tells a measurement from a setting — a thermostat's setpoints and a
+     * sensor's Min/MaxMeasuredValue are temperatures too. In cluster, then
+     * attribute, order.
+     */
+    _measured(endpoint_cid) {
+        const out = [];
+        for (const Cluster_ of this.App.DeviceService?.getClustersByEndpoint(endpoint_cid) ?? []) {
+            const { protocol } = parseId(Cluster_.cluster_cid);
+            for (const attribute_id of Cluster_.getAttributeIds().sort((a, b) => a - b)) {
+                const Attr_ = this.App.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[Cluster_.cluster_id]?.[attribute_id];
+                if (Attr_?.is_telemetry && Attr_.type) {
+                    out.push({ attribute_cid: `${Cluster_.cluster_cid}.${attribute_id}`, type: Attr_.type });
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The same kind on the same inputs twice on one host is the same reading
+     * twice. A re-pair makes exactly that: the incoming unit's own reading,
+     * made the moment it was paired, and the old unit's, moved onto the same
+     * cids. The OLDEST stays — the one with the name, the Ranges and the
+     * history a person built up.
+     */
+    async _dedupe(host_cid) {
+        const seen = new Set();
+        const hosted = Object.values(this.CALCS)
+            .filter(C_ => C_.host_cid === host_cid)
+            .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+        for (const C_ of hosted) {
+            const key = `${C_.kind}|${Object.entries(C_.inputs).sort().join('|')}`;
+            if (seen.has(key)) await this.delete(C_.calc_cid, REMOVED_HOW.MISSING);
+            else seen.add(key);
+        }
+    }
+
     async rename(calc_cid, name) {
         if (!this.CALCS[calc_cid]) throw new Error(`Calculated attribute not found: ${calc_cid}`);
         if (!name?.trim()) throw new Error('A calculated attribute needs a name');
@@ -239,8 +321,9 @@ export class Calc {
      * Its telemetry stays, as all history does (CidReferences: telemetry is
      * `keep`), and ages out through retention.
      *
-     * @param {'deleted'|'missing'} [how] - RemovedNames: 'missing' when a kit's
-     *        type retires it as its members change, rather than a person
+     * @param {'deleted'|'missing'} [how] - RemovedNames: 'missing' when the
+     *        sync retires it (a kit's members changed, a re-pair's duplicate),
+     *        rather than a person
      */
     async delete(calc_cid, how = REMOVED_HOW.DELETED) {
         const Calc_ = this.CALCS[calc_cid];

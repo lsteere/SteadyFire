@@ -570,18 +570,7 @@ export default function ContainerDetailPage({
                     open={readingsOpen} onClose={() => setReadingsOpen(false)}
                     svc={kitSvc} pictureSlot={hasPictureSlot(kitSvc)}
                     ranges={ranges} send={send} showToast={showToast} onOpenRangeEdit={onOpenRangeEdit}
-                    onOpenGroup={onOpenGroup}
-                    calc={{
-                        host_cid: device.device_cid,
-                        // The members as a plain device-shaped set: the kit's
-                        // own flag would make every service picklist
-                        // (serviceRows) skip it as a container.
-                        device: { device_cid: device.device_cid, location_id: device.location_id,
-                                  services: (device.members || [])
-                                      .map(m => resolveKitMember(devices, m.endpoint_cid)?.svc).filter(Boolean) },
-                        readings: kitReadings,
-                        byType: true,
-                    }} />
+                    onOpenGroup={onOpenGroup} />
             )}
             {Location_.sheet}
             {dirtyModal}

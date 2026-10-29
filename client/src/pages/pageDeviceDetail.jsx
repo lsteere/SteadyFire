@@ -1225,7 +1225,9 @@ export default function ServiceDetailPage({
                                 // every surface asks (utils/placements.js). Read from the App's
                                 // live list, which BAND_CHANGED, CALC_CHANGED and
                                 // PLACEMENTS_CHANGED patch; this page's own copy hears
-                                // none of them — so the picture reads it too.
+                                // none of them — so the picture reads it too, a
+                                // custom control's included (the thermometer draws
+                                // the chip under its own art).
                                 const liveSvc = liveDevice?.services?.find(s => s.endpoint_cid === svc.endpoint_cid) ?? svc;
                                 return (
                                     <div key={svc.endpoint_cid} className={styles.serviceColumn}>
@@ -1236,9 +1238,9 @@ export default function ServiceDetailPage({
                                                    the whole page. */
                                                 <FallbackBoundary
                                                     label={svc.endpoint_cid}
-                                                    fallback={<EndpointIcon svc={liveSvc} online={online} iconHeight={150} showValue />}>
+                                                    fallback={<EndpointIcon svc={liveSvc} online={online} iconHeight={150} />}>
                                                     <CustomControl
-                                                        service={svc}
+                                                        service={liveSvc}
                                                         online={online}
                                                         variant="detail"
                                                         send={send}
@@ -1249,7 +1251,6 @@ export default function ServiceDetailPage({
                                                     svc={liveSvc}
                                                     iconHeight={80}
                                                     online={online}
-                                                    showValue
                                                 />
                                             )}
                                         </ServiceArtwork>
@@ -1700,9 +1701,7 @@ export default function ServiceDetailPage({
                             ranges={ranges} send={send} showToast={showToast} onOpenRangeEdit={onOpenRangeEdit}
                             onOpenGroup={onOpenGroup}
                             calc={device?.is_kit ? null : {
-                                host_cid: liveService.endpoint_cid,
                                 device:   { ...liveDevice, services: [liveService] },
-                                readings: calcReadings,
                                 siblings: liveService.kit_cid ? [] : (liveDevice?.services || [])
                                     .filter(s => s.endpoint_cid !== liveService.endpoint_cid && !s.kit_cid),
                                 onCombine: combineIntoKit,

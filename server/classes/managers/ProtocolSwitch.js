@@ -19,8 +19,10 @@
 //
 // ★★ "DEPENDS ON" IS THE REGISTRY'S `block`, NOT A LIST HERE. The same rows
 // that stop a re-pair stop a switch-off: routines, watches, groups, kits,
-// calculated readings, interlocks. Everything else of a device's — favourites,
-// its settings, its Ranges, a curve it follows — is its own, and goes with it.
+// interlocks. Everything else of a device's — favourites, its settings, its
+// Ranges, a curve it follows, the calculated readings it is capable of — is its
+// own, and goes with it. A watch on a calculated reading still blocks: the
+// reading is looked through to its inputs (App.Calc), as a group or kit is.
 //
 // ★ A device the protocol still has COMES BACK if the protocol is switched on
 // again: a YoLink account still lists it, and a Matter device left paired is
@@ -42,13 +44,12 @@ const _KIND_BY_PREFIX = Object.freeze({
     [ENTITY.WATCH]:     'watch',
     [ENTITY.GROUP]:     'group',
     [ENTITY.KIT]:       'kit',
-    [ENTITY.CALC]:      'calc',
     [ENTITY.INTERLOCK]: 'interlock',
 });
 
 // The order "Delete these" runs in: whatever USES a record before the record,
 // so nothing is left dangling for the moment between two deletes.
-const _DELETE_ORDER = ['watch', 'routine', 'interlock', 'calc', 'kit', 'group'];
+const _DELETE_ORDER = ['watch', 'routine', 'interlock', 'kit', 'group'];
 
 // A pending timer blocks a re-pair (it decides WHEN something happens to that
 // unit) but not this: it is a countdown, not something a person built, and
@@ -256,12 +257,16 @@ export class ProtocolSwitch {
         }
 
         // The protocols behind a reference. A group, kit or calculated reading
-        // is looked through to its own references; anything else that is not a
-        // device is _ELSEWHERE.
+        // is looked through to what it is made of — a group's or kit's members
+        // from its own references, a reading's inputs from App.Calc (its rows
+        // are structural, not `block`); anything else that is not a device is
+        // _ELSEWHERE.
         const protocolsOf = (cid, seen = new Set()) => {
             if (isProtocolCid(cid)) return new Set([this._protocolOf(cid)]);
-            const Inner = (isGroupCid(cid) || isKitCid(cid) || cid.startsWith(`${ENTITY.CALC}.`))
-                ? REFS.get(cid) : null;
+            const Inner = isGroupCid(cid) || isKitCid(cid) ? REFS.get(cid)
+                : cid.startsWith(`${ENTITY.CALC}.`)
+                    ? new Set(Object.values(this.App.Calc?.CALCS?.[cid]?.inputs ?? {}).map(recordCidOf).filter(Boolean))
+                    : null;
             if (!Inner || seen.has(cid)) return new Set([_ELSEWHERE]);
             seen.add(cid);
             const out = new Set();

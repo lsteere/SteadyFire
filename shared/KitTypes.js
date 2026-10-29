@@ -10,8 +10,10 @@
 // protocol 'Kit' — plus ROLES, each a set of eligible clusters:
 //
 //   Type_ = { endpoint_type_id, name, primary_cluster_id,
-//             roles: [{ role, sort, min_count, max_count, clusters: [cluster_id, …] }],
-//             calcs: [kind, …] }
+//             roles: [{ role, sort, min_count, max_count, clusters: [cluster_id, …] }] }
+//
+// Its calculated attributes are not the type's: they follow the members'
+// capability (shared/Calc.js calcsFrom), like a single service's.
 //
 // A service is described here by its HEADLINE cluster alone. It fills a role
 // when that cluster is one of the role's, and NO TWO MEMBERS SHARE ONE — so a

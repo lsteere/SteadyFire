@@ -6,20 +6,19 @@
 // ============================================================================
 // design/Kit_Types_Design.md. Every kit has a type (endpoint_type_dict under
 // the protocol 'Kit'); the type says which services fill it — by their
-// HEADLINE cluster, no two members sharing one — and which calculated
-// attributes it makes while their inputs are present. The rule is
+// HEADLINE cluster, no two members sharing one. The rule is
 // shared/KitTypes.js, the same one the editor's pickers use.
 //
 // Membership mechanics are MemberContainer's; what is a kit's own is its type,
-// its location, and keeping its type's calculated attributes in step with its
-// members (syncTypeCalcs).
+// its location, and keeping its calculated attributes in step with its members
+// (syncCalcs).
 // ============================================================================
 
 import { MemberContainer } from './MemberContainer.js';
 import { log } from '../../../shared/Utils.js';
 import { parseId } from '../../../shared/cid.js';
 import { COMMAND_STATUS } from '../../../shared/Shared.js';
-import { CALC_KINDS } from '../../../shared/Calc.js';
+import { CALC_KINDS, calcsFrom } from '../../../shared/Calc.js';
 import { fittingTypes, memberProblem, kitProblem, headlineCluster } from '../../../shared/KitTypes.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
 import { REMOVED_HOW } from './RemovedNames.js';
@@ -146,7 +145,7 @@ export class Kit extends MemberContainer {
             }
         });
         this.ITEMS[kit_cid] = { kit_cid, name, members: [...members], ..._extras({ endpoint_type_id: type_id }) };
-        await this.syncTypeCalcs(kit_cid);
+        await this.syncCalcs(kit_cid);
         return this.ITEMS[kit_cid];
     }
 
@@ -162,12 +161,12 @@ export class Kit extends MemberContainer {
         const problem = memberProblem(Type_, await this._clustersOf(Kit_.members), cluster_id);
         if (problem) throw new KitProblem(problem);
         await super.addMember(kit_cid, endpoint_cid);
-        await this.syncTypeCalcs(kit_cid);
+        await this.syncCalcs(kit_cid);
     }
 
     async removeMember(kit_cid, endpoint_cid) {
         await super.removeMember(kit_cid, endpoint_cid);
-        await this.syncTypeCalcs(kit_cid);
+        await this.syncCalcs(kit_cid);
     }
 
     /**
@@ -192,40 +191,36 @@ export class Kit extends MemberContainer {
     }
 
     // ========================================================================
-    // THE TYPE'S CALCULATED ATTRIBUTES
+    // CALCULATED ATTRIBUTES
     // ========================================================================
 
     /** Every kit's — at boot, once calculated attributes and Ranges are loaded. */
-    async syncAllTypeCalcs() {
-        for (const kit_cid of Object.keys(this.ITEMS)) await this.syncTypeCalcs(kit_cid);
+    async syncAllCalcs() {
+        for (const kit_cid of Object.keys(this.ITEMS)) await this.syncCalcs(kit_cid);
     }
 
     /**
-     * ★ ON A KIT, CALCULATED ATTRIBUTES COME FROM ITS TYPE (Kit_Types_Design
-     * §5). Each kind the type declares exists exactly while a member supplies
-     * every input — the member whose headline attribute is of the input's type
-     * (a temperature, a humidity) — and on those inputs. An existing one on
-     * the same inputs is kept, its name and Ranges with it; anything else the
-     * kit hosts goes.
+     * ★ BY CAPABILITY, LIKE A SINGLE SERVICE (shared/Calc.js calcsFrom,
+     * 2026-10-29 — it was the kit TYPE's list, kit_type_calc_dict). Each kind
+     * exists exactly while the members supply every input — the member whose
+     * headline attribute is of the input's type (a temperature, a humidity) —
+     * and on those inputs. An existing one on the same inputs is kept, its
+     * name and Ranges with it; anything else the kit hosts goes.
+     *
+     * Sources are the members' CATALOG headlines, not the live index: an
+     * offline member must not cost the kit its readings. That is also why this
+     * may delete and Calc.syncNode never does — a member leaving is structural.
      */
-    async syncTypeCalcs(kit_cid) {
+    async syncCalcs(kit_cid) {
         const Calc = this.app.Calc;
         const Kit_ = this.ITEMS[kit_cid];
         if (!Calc?.CALCS || !Kit_) return;
-        const Type_   = this.typeOf(kit_cid);
         const sources = await this._headlineAttrs(Kit_.members);
         const hosted  = Object.values(Calc.CALCS).filter(C_ => C_.host_cid === kit_cid);
         const keep    = new Set();
 
-        for (const kind of Type_?.calcs ?? []) {
+        for (const { kind, inputs } of calcsFrom(sources)) {
             const Kind_  = CALC_KINDS[kind];
-            if (!Kind_) continue;
-            const inputs = {};
-            for (const { role, attr_type } of Kind_.roles) {
-                const source = sources.find(S_ => S_.type === attr_type);
-                if (source) inputs[role] = source.attribute_cid;
-            }
-            if (Object.keys(inputs).length !== Kind_.roles.length) continue;
             const same = hosted.find(C_ => C_.kind === kind
                 && Kind_.roles.every(({ role }) => C_.inputs[role] === inputs[role]));
             if (same) { keep.add(same.calc_cid); continue; }

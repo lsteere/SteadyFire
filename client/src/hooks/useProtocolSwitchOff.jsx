@@ -42,7 +42,6 @@ const DELETE_SPEC = {
     watch:     { command: COMMANDS.WATCH_DELETE,     id: 'watch_cid' },
     routine:   { command: COMMANDS.ROUTINE_DELETE,   id: 'routine_cid' },
     interlock: { command: COMMANDS.INTERLOCK_DELETE, id: 'interlock_cid' },
-    calc:      { command: COMMANDS.CALC_DELETE,      id: 'calc_cid' },
     kit:       { command: COMMANDS.KIT_DELETE,       id: 'kit_cid' },
     group:     { command: COMMANDS.GROUP_DELETE,     id: 'cluster_group_cid' },
 };
@@ -51,7 +50,6 @@ const KIND_KEY = {
     watch:     'common.kind_watch',
     routine:   'common.kind_routine',
     interlock: 'common.kind_interlock',
-    calc:      'common.kind_calc',
     kit:       'common.kind_kit',
     group:     'common.kind_group',
     other:     'common.kind_other',

@@ -76,11 +76,11 @@ export function KitSummary({ kit, send }) {
                     {CustomControl ? (
                         <FallbackBoundary
                             label={svc.endpoint_cid}
-                            fallback={<EndpointIcon svc={svc} online={online} iconHeight={80} showValue />}>
+                            fallback={<EndpointIcon svc={svc} online={online} iconHeight={80} />}>
                             <CustomControl service={svc} online={online} variant="detail" send={send} />
                         </FallbackBoundary>
                     ) : (
-                        <EndpointIcon svc={svc} online={online} iconHeight={80} showValue />
+                        <EndpointIcon svc={svc} online={online} iconHeight={80} />
                     )}
                 </ServiceArtwork>
                 <ReadingTags items={placements(svc, { pictureSlot: hasPictureSlot(svc) }).chips} />

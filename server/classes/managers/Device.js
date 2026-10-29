@@ -1161,6 +1161,7 @@ export class Device {
                 service_image_default: null,
                 calc_readings:      this.App.Calc?.forHost(s.endpoint_cid) ?? [],
                 placements:         this.App.Placement?.forHost(s.endpoint_cid) ?? {},
+                placement_order:    this.App.Placement?.orderFor(s.endpoint_cid) ?? [],
                 ...override,
             };
         }
@@ -1210,6 +1211,7 @@ export class Device {
             // What a person chose for where each reading shows; the client's
             // resolver fills in the catalog's defaults (utils/placements.js).
             placements:             this.App.Placement?.forHost(ep.endpoint_cid) ?? {},
+            placement_order:        this.App.Placement?.orderFor(ep.endpoint_cid) ?? [],
             has_watch_attrs,
             has_commands,
             on_off_cluster_cid:     this.App.DeviceService.getOnOffClusterCid(ep.endpoint_cid),
@@ -1804,6 +1806,7 @@ export class Device {
             image_states:           this.App.Dictionaries?.imageStatesOf(KIT_PROTOCOL, Kit_.endpoint_type_id) ?? [],
             headline_caption:       Type_?.headline_caption ?? 'auto',
             placements:             this.App.Placement?.forHost(Kit_.kit_cid) ?? {},
+            placement_order:        this.App.Placement?.orderFor(Kit_.kit_cid) ?? [],
             // Settings belong to each member's own service page (behind its
             // device page), never to the kit.
             is_overridable:          false,

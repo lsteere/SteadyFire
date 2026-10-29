@@ -142,8 +142,8 @@ export function kitHandlers(app) {
         [COMMANDS.KIT_REMOVE_MEMBER]: async (params, user) => {
             requireParams(params, ['kit_cid', 'endpoint_cid']);
 
-            // A kit's calculated attributes are its TYPE's: one that read this
-            // member goes with it (Kit.syncTypeCalcs), its history kept.
+            // A kit's calculated attributes follow its members: one that read
+            // this member goes with it (Kit.syncCalcs), its history kept.
             await app.Kit.removeMember(params.kit_cid, params.endpoint_cid);
             app.broadcastEvent(EVENTS.DEVICE_LIST_CHANGED, {});
             return { kit: app.Kit.getKit(params.kit_cid) };

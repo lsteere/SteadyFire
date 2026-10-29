@@ -12,16 +12,21 @@
 //     "Range: X ›" for one that can wear a Range,
 //   · the headline — the one thing the picture depicts — first, wearing a
 //     star: its switch puts it under the image or nowhere, never a chip
-//     (2026-10-23; it was a switch of its own on the settings card),
-//   · per calculated reading — rename (tap its name), ⓘ, slide left to delete,
-//   · "＋ Calculated reading…", and "combine into a kit" when only that can
+//     (2026-10-23; it was a switch of its own on the settings card), and a
+//     second, "On cards", leaves it off the cards while the page keeps it,
+//   · every other row in the order its chips show in, dragged by its handle
+//     (the headline stays first — it is what the service is about, and the
+//     catalog's, never a person's),
+//   · per calculated reading — the service makes every one it can, by itself
+//     (shared/Calc.js calcsFrom); tap its name to rename it, ⓘ,
+//   · "combine into a kit" when only that can
 //     make one.
 //
 // ★ APPLIED AT ONCE, like choosing a Range — there is nothing to Save. A
 // choice equal to the default is stored as no choice at all, so a catalog
 // change still reaches it.
 //
-// ★ ONE SHEET AT A TIME. The Range picker and the calculated-reading walk are
+// ★ ONE SHEET AT A TIME. The Range picker and the rename sheet are
 // sheets of their own; this one steps aside while one is open and comes back
 // when it closes (sheet.jsx chains badly when two are stacked —
 // reference_bottomsheet_chaining).
@@ -43,11 +48,11 @@ import { useState, useEffect } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { PLACEMENT } from '../../../shared/Placements.js';
 import Sheet from './sheet.jsx';
-import SwipeRow    from './rowSwipe.jsx';
 import HelpButton, { HelpBody, HelpItem } from './helpBody.jsx';
 import { useRangePicker } from './pickerRange.jsx';
 import { useCalcWalk }    from './calcWalk.jsx';
-import { AddIcon, ForwardIcon, CalcIcon, StarFilledIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { ForwardIcon, CalcIcon, StarFilledIcon, DragIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { useDragReorder } from '../hooks/useDragReorder.js';
 import { placements } from '../utils/placements.js';
 import { readingLabel, canWearRange } from '../utils/attributes.js';
 import { readingValueText } from '../utils/display.js';
@@ -180,8 +185,9 @@ export function GroupRanges({ group, ranges, send, showToast, onOpenRangeEdit })
  * @param {Function} props.showToast
  * @param {Function} props.onOpenRangeEdit
  * @param {Function} [props.onOpenGroup] - opens the group a reading's Range comes from
- * @param {?object}  [props.calc]      - useCalcWalk's options, or null where the
- *                                       host can have no calculated readings
+ * @param {?object}  [props.calc]      - useCalcWalk's options, or null where there
+ *                                       is nothing to combine (a kit); renaming
+ *                                       works either way
  */
 export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, ranges, send, showToast, onOpenRangeEdit, onOpenGroup, calc = null }) {
     const { t }              = useT();
@@ -193,6 +199,7 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
     useEffect(() => { setSub(null); }, [open]);
 
     const canPlace = canRun(user, COMMANDS.READING_SET_PLACEMENT);
+    const canOrder = canRun(user, COMMANDS.READING_SET_ORDER);
     const Ranges_  = useRangePicker({
         ranges, send, showToast, onOpenRangeEdit, onOpenGroup,
         onDone: reason => { if (reason) onClose(); setSub(null); },
@@ -212,8 +219,34 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
         : it.key === P_.subject ? PLACEMENT.PICTURE : PLACEMENT.CHIP);
     const shownWord = (it, shown) => !shown ? t('readings.hidden')
         : it.key === P_.subject ? t('readings.under_image') : t('readings.shown');
-    // The headline first: it is what the service is about.
-    const listed = [...P_.items].sort((a, b) => (b.key === P_.subject) - (a.key === P_.subject));
+    // The headline's second switch: the cards too, or the page only.
+    const setOnCards = (it, on) => placeAt(it, on ? PLACEMENT.PICTURE : PLACEMENT.PICTURE_PAGE);
+
+    // The headline first: it is what the service is about. The rest in the
+    // order their chips show in — held here from the drop until the server's
+    // PLACEMENTS_CHANGED brings the same order back, so a row does not jump
+    // home for a moment after it is let go.
+    const headline = P_.items.find(it => it.key === P_.subject) ?? null;
+    const served   = P_.items.filter(it => it !== headline);
+    const [held, setHeld] = useState(null);
+    const servedOrder = (svc?.placement_order ?? []).join('\n');
+    useEffect(() => { setHeld(null); }, [servedOrder, svc?.endpoint_cid]);
+    const others = held
+        ? [...served].sort((a, b) => held.indexOf(a.key) - held.indexOf(b.key))
+        : served;
+
+    const drag = useDragReorder('reading-row', async (from, to) => {
+        const keys = others.map(it => it.key);
+        keys.splice(to, 0, ...keys.splice(from, 1));
+        setHeld(keys);
+        try {
+            await send(COMMANDS.READING_SET_ORDER, { host_cid: svc.endpoint_cid, item_keys: keys });
+        } catch (e) {
+            setHeld(null);
+            showToast?.(e?.message || t('common.save_failed'));
+        }
+    });
+    const draggable = canOrder && others.length > 1;
 
     const nameOf = it => it.kind === 'level' ? t('readings.level')
         : (it.reading.member_name ?? readingLabel(it.reading, t));
@@ -234,15 +267,17 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
         );
     };
 
-    const row = it => {
+    // `index` is the row's place among the draggable ones; the headline has none.
+    const row = (it, index = null) => {
         const r      = it.reading;
         const isCalc = !!r?.calc_cid;
         const shown  = it.placement !== PLACEMENT.HIDDEN;
+        const isHeadline = it === headline;
         const rangeable = it.kind === 'reading' && canWearRange(r) && Ranges_.shown;
+        const onCards   = it.placement === PLACEMENT.PICTURE;
         return (
-            <SwipeRow key={it.key} disabled={!isCalc || !Calc_.canDelete}
-                      onDelete={isCalc ? () => Calc_.remove(r.calc_cid) : undefined}
-                      className="drawer-item drawer-item--stack">
+            <div key={it.key} className="drawer-item drawer-item--stack"
+                 {...(index != null ? { 'data-reading-row': index, style: drag.getRowStyle(index) } : {})}>
                 <div className="row w-full">
                     {/* A calculated attribute wears the calculator, so it
                         reads as worked out, not reported. */}
@@ -262,7 +297,32 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                             </label>
                         )
                         : <span className="font-sm dim shrink-0">{shownWord(it, shown)}</span>}
+                    {index != null && draggable && (
+                        <span className="btn btn-icon drag-handle" title={t('common.drag_reorder')}
+                              onPointerDown={e => drag.onPointerDown(e, index)}
+                              onPointerMove={drag.onPointerMove}
+                              onPointerUp={drag.onPointerUp}
+                              onPointerCancel={drag.onPointerCancel}><DragIcon /></span>
+                    )}
                 </div>
+                {/* Only while it is under the image is there a card to leave
+                    it off; otherwise the switch stays, greyed, to say so. */}
+                {isHeadline && (
+                    <div className="row w-full">
+                        <span className="font-sm dim grow">{t('readings.on_cards')}</span>
+                        {canPlace
+                            ? (
+                                <label className="toggle-switch" title={t('readings.on_cards')}>
+                                    <input type="checkbox" checked={shown && onCards} disabled={!shown}
+                                           onChange={e => setOnCards(it, e.target.checked)} />
+                                    <span className="toggle-slider" />
+                                </label>
+                            )
+                            : <span className="font-sm dim shrink-0">
+                                  {shown && onCards ? t('readings.shown') : t('readings.hidden')}
+                              </span>}
+                    </div>
+                )}
                 {(rangeable || isCalc) && (
                     <div className="row wrap gap-sm">
                         {rangeable && (
@@ -282,7 +342,7 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                         )}
                     </div>
                 )}
-            </SwipeRow>
+            </div>
         );
     };
 
@@ -298,23 +358,24 @@ export default function ReadingsSheet({ open, onClose, svc, pictureSlot = true, 
                                      <HelpItem term={`${t('readings.shown')} / ${t('readings.hidden')}`} desc={t('help.readings.shown')} />
                                      <HelpItem term={<span className="row gap-xs"><StarFilledIcon size={ICON_SIZE_SM} tone="accent-amber" />{t('readings.headline')}</span>}
                                                desc={t('help.readings.under_image')} />
+                                     <HelpItem term={t('readings.on_cards')} desc={t('help.readings.on_cards')} />
+                                     {canOrder && <HelpItem term={<span className="row gap-xs"><DragIcon size={ICON_SIZE_SM} />{t('common.drag_reorder')}</span>}
+                                                            desc={t('help.readings.order')} />}
                                      {Ranges_.shown && <HelpItem term={`${t('range.label')} …`} desc={t('help.readings.range')} />}
                                      <HelpItem term={<span className="row gap-xs"><CalcIcon size={ICON_SIZE_SM} />{t('help.readings.calc_term')}</span>}
                                                desc={t('help.readings.calc')} />
-                                     <HelpItem term={t('readings.add_calc')} desc={t('help.readings.add_calc')} />
                                  </HelpBody>
                              </HelpButton>
                          )}
                          onClose={onClose}>
                 <div className="col">
                     {P_.items.length === 0 && <p className="detail-empty px-md">{t('readings.none')}</p>}
-                    {listed.map(row)}
+                    {headline && row(headline)}
+                    {/* The headline is the catalog's and stays put; the line
+                        marks where the rows a person can order begin. */}
+                    {headline && others.length > 0 && <div className="drawer-divider" />}
+                    {others.map((it, i) => row(it, i))}
 
-                    {Calc_.offerAdd && (
-                        <div className="drawer-item pointer" onClick={Calc_.startAdd}>
-                            <AddIcon />{t('readings.add_calc')}
-                        </div>
-                    )}
                     {Calc_.offerCombine && (
                         <div className="col gap-sm px-md py-sm">
                             <p className="font-md">

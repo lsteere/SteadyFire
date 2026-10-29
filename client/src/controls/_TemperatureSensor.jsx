@@ -146,7 +146,7 @@ export default function TemperatureSensorControl({ service, online, variant = 'd
 
             {/* What sits under the picture is the service's placement, the
                 same chip as under any picture (PictureChip). */}
-            <PictureChip svc={service} online={online} />
+            <PictureChip svc={service} online={online} variant={variant} />
         </div>
     );
 }

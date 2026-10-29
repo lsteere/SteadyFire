@@ -10,12 +10,16 @@
 // ============================================================================
 
 export const PLACEMENT = Object.freeze({
-    PICTURE: 'picture',   // under the picture — at most one per service
-    CHIP:    'chip',
-    HIDDEN:  'hidden',
+    PICTURE:      'picture',        // under the picture — at most one per service
+    PICTURE_PAGE: 'picture_page',   // under the picture on the page, not on cards
+    CHIP:         'chip',
+    HIDDEN:       'hidden',
 });
 
 export const PLACEMENTS = Object.freeze(Object.values(PLACEMENT));
+
+/** Whether a placement puts the item under the picture (anywhere). */
+export const underPicture = p => p === PLACEMENT.PICTURE || p === PLACEMENT.PICTURE_PAGE;
 
 /** The item key of the worst level across a service's Ranges. */
 export const LEVEL_ITEM = 'level';

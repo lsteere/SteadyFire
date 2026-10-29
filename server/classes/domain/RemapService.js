@@ -559,8 +559,11 @@ export class RemapService {
         this._evict(old_node_cid);                      // that cid names nothing now
         await this._rebuild(new_node_cid);
         // A calculated reading's inputs were rewritten in the table; its index
-        // of which cid feeds which reading is in memory.
+        // of which cid feeds which reading is in memory. The incoming unit made
+        // its own readings when it was paired, and the old unit's now sit on
+        // the same cids: syncNode keeps the old one of each pair.
         await this.App.Calc?.reload();
+        await this.App.Calc?.syncNode(new_node_cid);
         await this.App.Range?.reload();
         await this.App.Placement?.reload();
 

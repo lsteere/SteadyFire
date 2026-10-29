@@ -422,9 +422,10 @@ class AutoServer {
             this.StateClock = new StateClock(this);
             this.Range    = new Range(this);
             await this.Range.load();
-            // A kit's calculated attributes come from its type: made or retired
-            // to match its members, once both libraries above are loaded.
-            await this.Kit.syncAllTypeCalcs();
+            // A kit's calculated attributes follow what its members measure:
+            // made or retired to match them, once both libraries above are
+            // loaded. A service's are made as its node syncs (Calc.syncNode).
+            await this.Kit.syncAllCalcs();
             // Where each reading shows — read by every service the projection builds.
             this.Placement = new Placement(this);
             await this.Placement.load();

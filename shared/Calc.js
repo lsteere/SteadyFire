@@ -59,7 +59,7 @@ export function dewGap(temperature_c, humidity_pct) {
  */
 export const CALC_KINDS = Object.freeze({
     dew_point: {
-        // The name a kit type gives the one it makes (Kit.syncTypeCalcs) —
+        // The name it is made with (Calc.syncNode, Kit.syncCalcs) —
         // English, like every stored name; renamed freely after.
         name:         'Dew point',
         type:         'temperature',
@@ -75,6 +75,30 @@ export const CALC_KINDS = Object.freeze({
         compute:      ({ temperature, humidity }) => dewGap(temperature, humidity),
     },
 });
+
+/**
+ * ★ THE ONE RULE for which calculated readings a host makes (2026-10-29): by
+ * CAPABILITY, never by type — a service or kit makes every kind whose inputs
+ * it has, the way a control is earned by what a service can do. Each role
+ * takes the FIRST source of its type, in the order given: a thermostat's
+ * LocalTemperature (attribute 0) before its OutdoorTemperature (1), a kit's
+ * members in member order.
+ *
+ * @param {Array<{attribute_cid: string, type: string}>} sources
+ * @returns {Array<{kind: string, inputs: Object<string, string>}>}
+ */
+export function calcsFrom(sources) {
+    const out = [];
+    for (const [kind, Kind_] of Object.entries(CALC_KINDS)) {
+        const inputs = {};
+        for (const { role, attr_type } of Kind_.roles) {
+            const source = sources.find(S_ => S_.type === attr_type);
+            if (source) inputs[role] = source.attribute_cid;
+        }
+        if (Object.keys(inputs).length === Kind_.roles.length) out.push({ kind, inputs });
+    }
+    return out;
+}
 
 /**
  * Compute one calculated reading from its inputs, keyed by role.

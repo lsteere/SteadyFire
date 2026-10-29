@@ -88,8 +88,6 @@ export class Dictionaries {
             ['endpoint_type_id', 'role']);
         await this.loadDictionary('kit_type_role_cluster_dict',
             ['endpoint_type_id', 'role', 'cluster_id']);
-        await this.loadDictionary('kit_type_calc_dict',
-            ['endpoint_type_id', 'kind']);
 
         await this.loadDictionary('cluster_dict',
             ['protocol', 'cluster_id']);
@@ -240,7 +238,6 @@ export class Dictionaries {
                         clusters:  Object.values(this.KIT_TYPE_ROLE_CLUSTER_DICT?.[id]?.[R_.role] ?? {})
                             .sort((a, b) => a.sort - b.sort).map(C_ => C_.cluster_id),
                     })),
-                calcs: Object.keys(this.KIT_TYPE_CALC_DICT?.[id] ?? {}),
             };
         }).sort((a, b) => a.endpoint_type_id - b.endpoint_type_id);
     }
