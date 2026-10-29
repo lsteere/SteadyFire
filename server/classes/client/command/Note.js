@@ -605,6 +605,41 @@ export function noteHandlers(app) {
             return { ok: true };
         },
 
+        // Delete an archived card from the Archived view. Archived cards are outside
+        // the sync window, so the client cannot tombstone one through note.sync the
+        // way it deletes a live card; this is that same delete, done here. Owner
+        // only, as a live card's delete is. Soft, like every card delete (deleted =
+        // 1), and its active item rows go with it as _upsertCard does for a deleted
+        // card; items archived on their own stay in their history.
+        [COMMANDS.NOTE_DELETE_ARCHIVED]: async (params, user) => {
+            requireParams(params, ['card_id']);
+            const row = await app.Database.get(
+                `SELECT * FROM note WHERE card_id = ? AND archived = 1 AND deleted = 0`, [params.card_id]);
+            if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'Archived note not found');
+            if (row.owner_user_id !== actingUserId(params, user)) {
+                throw new CommandError(ERRORS.FORBIDDEN, 'Only the owner can delete a note');
+            }
+            await app.Database.run(`UPDATE note SET deleted = 1, updated_at = ? WHERE card_id = ?`,
+                [Date.now(), params.card_id]);
+            await app.Database.run(`DELETE FROM note_item WHERE card_id = ? AND archived = 0`, [params.card_id]);
+            return { ok: true };
+        },
+
+        // Delete one archived to-do item for good. Anyone who can see its card may,
+        // as anyone who can see a live card may delete its items.
+        [COMMANDS.NOTE_DELETE_ARCHIVED_ITEM]: async (params, user) => {
+            requireParams(params, ['item_id']);
+            const card = await app.Database.get(
+                `SELECT n.* FROM note_item ni JOIN note n ON n.card_id = ni.card_id
+                  WHERE ni.item_id = ? AND ni.archived = 1`,
+                [params.item_id]);
+            if (!card || !_canSee(_deserialize(card), actingUserId(params, user))) {
+                throw new CommandError(ERRORS.NOT_FOUND, 'Item not found');
+            }
+            await app.Database.run(`DELETE FROM note_item WHERE item_id = ? AND archived = 1`, [params.item_id]);
+            return { ok: true };
+        },
+
         // Paged archived-item history (newest first), scoped to cards the user can
         // see. Each carries its source card title for context — the live title
         // from the note table (so renames are reflected), falling back to the

@@ -28,6 +28,7 @@ import { useSubscribeNotesEvents } from '../context/NotesEventsContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import { ArchivedCard, ArchivedItemCard }    from '../cards/cardArchived.jsx';
+import ModalConfirm  from '../parts/modalConfirm.jsx';
 import { AddIcon, SortIcon } from '../utils/Icons.jsx';
 import styles        from './pageNotes.module.css';
 import { useT }      from '../context/I18nContext.jsx';
@@ -60,7 +61,7 @@ function sortArchived(cards, items, sortBy) {
 const MOVE_TO_NEW_LIST = '__new_list__';
 
 export default function NotesPage({ open, send, connected, user, onClose, showToast }) {
-    const { t } = useT();
+    const { t, tError } = useT();
     const user_id = user?.user_id;
     const [cards, setCards] = useState(() => loadCards());
     const [users, setUsers] = useState([]);
@@ -71,6 +72,8 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
     const [archivedItems,   setArchivedItems]   = useState([]);
     const [archivedLoading, setArchivedLoading] = useState(false);
     const [archivedError,   setArchivedError]   = useState(false);
+    // The archived card or item awaiting "Delete …? This cannot be undone."
+    const [archiveDelete,   setArchiveDelete]   = useState(null);   // { card } | { item }
     // Archived view sort: 'date' (newest archived first, the default) | 'name'.
     const [archiveSort,     setArchiveSort]     = useState('date');
     const [archiveSortOpen, setArchiveSortOpen] = useState(false);
@@ -345,6 +348,24 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
         } catch { /* ignore */ }
     }
 
+    // Delete from the archive — for good, so it asks first. The server does it:
+    // archived cards and items sit outside the sync window.
+    async function confirmArchiveDelete() {
+        const target = archiveDelete;
+        setArchiveDelete(null);
+        try {
+            if (target.card) {
+                await send(COMMANDS.NOTE_DELETE_ARCHIVED, { card_id: target.card.card_id });
+                setArchived(prev => prev.filter(c => c.card_id !== target.card.card_id));
+            } else {
+                await send(COMMANDS.NOTE_DELETE_ARCHIVED_ITEM, { item_id: target.item.item_id });
+                setArchivedItems(prev => prev.filter(i => i.item_id !== target.item.item_id));
+            }
+        } catch (err) {
+            showToast?.(tError(err));
+        }
+    }
+
     // ── Share picker ──────────────────────────────────────────────────────────
 
     function openShare(card) {
@@ -452,8 +473,13 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                     ) : (<>
                         {sortArchived(archived, archivedItems, archiveSort).map(entry => (
                             entry.kind === 'card'
-                                ? <ArchivedCard key={`c-${entry.card.card_id}`} card={entry.card} onUnarchive={() => unarchive(entry.card)} />
-                                : <ArchivedItemCard key={`i-${entry.item.item_id}`} item={entry.item} onUnarchive={() => unarchiveItem(entry.item)} />
+                                ? <ArchivedCard key={`c-${entry.card.card_id}`} card={entry.card}
+                                      onUnarchive={() => unarchive(entry.card)}
+                                      // Owner only, as a live card's delete is.
+                                      onDelete={entry.card.owner_user_id === user_id ? () => setArchiveDelete({ card: entry.card }) : null} />
+                                : <ArchivedItemCard key={`i-${entry.item.item_id}`} item={entry.item}
+                                      onUnarchive={() => unarchiveItem(entry.item)}
+                                      onDelete={() => setArchiveDelete({ item: entry.item })} />
                         ))}
                         <Sheet
                             open={archiveSortOpen}
@@ -532,6 +558,15 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                 ))}
             </main>
             </>)}
+
+            <ModalConfirm
+                open={!!archiveDelete}
+                title={t('common.delete')}
+                body={<p>{t('common.delete_q1')}<strong>{archiveDelete?.card ? (archiveDelete.card.title || t('notes.untitled')) : archiveDelete?.item?.text}</strong>{t('common.delete_q2')}</p>}
+                confirmLabel={t('common.delete')}
+                onConfirm={confirmArchiveDelete}
+                onCancel={() => setArchiveDelete(null)}
+            />
 
             {/* New-note type chooser */}
             <Sheet

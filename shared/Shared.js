@@ -326,6 +326,8 @@ export const COMMANDS = {
     NOTE_GET_ACTIVE:        'note.getActive',   // AI-callable: list active cards (find a card by title)
     NOTE_GET_ARCHIVED:      'note.getArchived',
     NOTE_UNARCHIVE_ITEM:    'note.unarchiveItem',
+    NOTE_DELETE_ARCHIVED:   'note.deleteArchived',
+    NOTE_DELETE_ARCHIVED_ITEM: 'note.deleteArchivedItem',
     NOTE_GET_ARCHIVED_ITEMS: 'note.getArchivedItems',
     NOTE_CREATE:            'note.create',      // AI-callable: create a text/to-do card
     NOTE_ADD_ITEMS:         'note.addItems',    // AI-callable: append items to a to-do card
