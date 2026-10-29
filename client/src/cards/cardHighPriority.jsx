@@ -13,6 +13,7 @@
 import { useT }            from '../context/I18nContext.jsx';
 import { CollapseChevron } from '../parts/cardCollapse.jsx';
 import { TodoItem }        from './cardNote.jsx';
+import styles              from './cardNote.module.css';
 
 const _NO_DND = { getRowStyle: () => ({}) };
 
@@ -31,10 +32,10 @@ export const HP_COLLAPSE_KEY = '__high_priority__';
 export default function HighPriorityCard({ entries, onItem, onItemStar, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     return (
-        <div className="card">
+        <div className={`card ${styles.noteCard}`}>
             {/* Standalone collapse chevron + silver count pill, matching the
                 to-do card header. No star icon. */}
-            <div className="card-header--sticky row pointer"
+            <div className={`card-header--sticky row pointer ${styles.noteHeader}`}
                  onClick={onToggleCollapsed}>
                 <CollapseChevron open={!collapsed} onToggle={onToggleCollapsed} />
                 <span className="count-badge">{entries.length}</span>

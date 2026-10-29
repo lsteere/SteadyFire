@@ -67,6 +67,7 @@
 .hintTop.hintLeft,
 .hintTop.hintRight { top: 0; translate: -50% 0; }
 .hintTop.hintRight { translate: 50% 0; }
+.hintTop.hintFlush  { translate: 0 0; }
 
 /* Pressed: grows over exactly the hold, so it is full the instant the row arms. */
 .hintHeld {

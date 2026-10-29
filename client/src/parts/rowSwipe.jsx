@@ -59,8 +59,9 @@ const CONTENT_PAD = 10;
 //   left / right — the edge that pulls: `right` = it slides left
 //   atTop        — the gesture starts only in the row's header (`handle`), so
 //                  the ticks sit beside that, not centred on what it carries
-//   flush        — the wrap clips (a Notes to-do row), so the ticks sit ON the
-//                  row's own edges rather than in the padding beside it
+//   flush        — there is no padding to sit in: the wrap clips (a Notes to-do
+//                  row) or the content reaches into it (a note card's header),
+//                  so the ticks sit ON the row's own edges
 //   swipe        — the useSwipeRow result
 export function SwipeHints({ left, right, atTop = false, flush = false, swipe }) {
     if ((!left && !right) || swipe.dx !== 0 || swipe.pending) return null;

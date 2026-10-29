@@ -363,12 +363,12 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
             {swipe.pending && <UndoOverlay dir={swipe.pending} durationMs={swipe.undoMs} onCancel={swipe.cancel} />}
             {swipe.swiping && swipe.dx < 0 && canDelete  && <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>}
             {swipe.swiping && swipe.dx > 0 && canArchive && <div className="swipe-action-bg swipe-action-bg--archive"><ArchiveIcon /></div>}
-            <div className="card" {...swipeProps}>
+            <div className={`card ${styles.noteCard}`} {...swipeProps}>
             {/* The whole header collapses the card — the chevron is the visible
                 affordance, not the only target. cardActivate keeps the add /
                 share buttons, the drag handle and the rename editor on
                 their own clicks. */}
-            <div data-note-handle="" className="card-header--sticky pointer row wrap"
+            <div data-note-handle="" className={`card-header--sticky pointer row wrap ${styles.noteHeader}`}
                  onClick={cardActivate(editing ? null : onToggleCollapsed)}>
                 {/* Standalone collapse chevron (ICON_SIZE) leads every header. To-do
                     cards also show the silver count pill beside it. */}
@@ -452,7 +452,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                         value={card.body}
                         placeholder={t('fab.body_placeholder')}
                         readOnly={!bodyEditing}
-                        className={styles.readText}
+                        className={`${styles.noteBody} ${styles.readText}`}
                         {...bodyTap}
                         onMouseDown={bodyEditing ? undefined : _noFocus}
                         onPointerDown={e => { e.stopPropagation(); bodyTap.onPointerDown(e); }}
@@ -463,7 +463,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                     <div className="field">
                         {todoItems.length > 0 && (
                             <button
-                                className="btn btn-secondary"
+                                className={`btn btn-secondary ${styles.markAll}`}
                                 title={t('notes.mark_all_complete')}
                                 onClick={() => setConfirmAllOpen(true)}
                                 onPointerDown={e => e.stopPropagation()}
@@ -496,7 +496,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
             </div>
             )}
             </div>
-            {swipeActive && <SwipeHints swipe={swipe} atTop left={!!canArchive} right={!!(canDelete || blockedDelete)} />}
+            {swipeActive && <SwipeHints swipe={swipe} atTop flush left={!!canArchive} right={!!(canDelete || blockedDelete)} />}
             <ModalConfirm
                 open={confirmAllOpen}
                 title={t('notes.mark_all_complete')}

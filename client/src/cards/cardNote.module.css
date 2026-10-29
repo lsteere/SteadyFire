@@ -3,9 +3,21 @@
 
 /* Shared by cardNote and cardArchived (and so by cardHighPriority, which draws
    cardNote's TodoItem rows). Only what the global vocabulary cannot say lives
-   here: the swipe wrappers, the to-do row's own geometry, and the archive's
-   text. The card, its header, the buttons and the float that lets a to-do's
+   here: the swipe wrappers, the note edge, the to-do row's own geometry, and
+   the archive's text. The card, its header, the buttons and the float that lets a to-do's
    text wrap round its icons are index.css, composed at the call site. */
+
+/* ── The note edge ──────────────────────────────────────────────────────────
+   A note card's contents — header, to-do rows, body, buttons — sit --space-xs
+   from the card's edge rather than the card's full --card-pad: a list of rows
+   that each carry their own background has no need of the card's inset as
+   well, and on a phone that inset is width the text wraps for. --note-edge is
+   the (negative) margin that gets a child there, read from the --card-pad the
+   card publishes for exactly this (see .card-flow--member). Defined on the
+   card itself so --card-pad resolves on the same element. */
+.noteCard {
+    --note-edge: calc(var(--space-xs) - var(--card-pad));
+}
 
 /* Wraps a whole card so it can be swiped left to delete (owner only). Clipping
    is applied inline only while swiping (so the card's ⋯ menu isn't clipped at
@@ -44,11 +56,13 @@
     word-break: break-word;
 }
 
-/* Wrapper clips the row so the red delete backdrop only shows as the row slides. */
+/* Wrapper clips the row so the red delete backdrop only shows as the row slides.
+   Out to the note edge (.noteCard). */
 .todoRowWrap {
     position: relative;
     overflow: hidden;
     border-radius: var(--radius-sm);
+    margin-inline: var(--note-edge);
 }
 
 /* To-do delete/archive backdrops → global .swipe-action-bg--delete/--archive */
@@ -105,6 +119,36 @@
 .todoInput {
     min-height: 20px;
     line-height: 20px;
+}
+
+/* A note card's header: its contents at the note edge (.noteCard), at every
+   width. The global header rule bleeds
+   by --space-md and pads it back on phones only, and drops both while a card is
+   armed, sliding or resting open (index.css, the ring and the ragged edge).
+   A note card IS the sliding element, so its header overhanging its own
+   padding reaches neither problem, and holding one inset through every state
+   is what keeps the title from jumping 8px at the arm. Hence the state
+   selectors here: each outranks the global one it would otherwise tie with. */
+.noteHeader:global(.card-header--sticky),
+:global(.swipe-armed) .noteHeader:global(.card-header--sticky),
+:global(.is-swiping) .noteHeader:global(.card-header--sticky),
+:global(.is-slid-open) .noteHeader:global(.card-header--sticky) {
+    margin-inline:  var(--note-edge);
+    padding-inline: 0;
+}
+
+/* A text note's body: out to the note edge, with a slimmer inset for its text
+   than an ordinary form field's. A textarea will not stretch into negative
+   margins by itself, hence the width. */
+.noteBody {
+    margin-inline: var(--note-edge);
+    width: calc(100% - 2 * var(--note-edge));
+    padding-inline: var(--space-sm);
+}
+
+/* "Mark all complete": its start at the note edge, beside the rows it acts on. */
+.markAll {
+    margin-inline-start: var(--note-edge);
 }
 
 /* Read until a double tap (cardNote.jsx): no caret and no text cursor while the
