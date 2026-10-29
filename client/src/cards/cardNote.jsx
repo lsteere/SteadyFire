@@ -20,10 +20,10 @@ import { useSwipeRow, useSlideGroups, followOf } from '../hooks/useSwipeRow.js';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { cardActivate }     from '../utils/helpers.js';
 import { useT }             from '../context/I18nContext.jsx';
-import { CollapseChevron }  from '../parts/collapseCard.jsx';
+import { CollapseChevron }  from '../parts/cardCollapse.jsx';
 import ModalConfirm         from '../parts/modalConfirm.jsx';
-import UndoBar              from '../parts/undoBar.jsx';
-import AutoTextarea         from '../parts/autoTextarea.jsx';
+import UndoBar              from '../parts/barUndo.jsx';
+import AutoTextarea         from '../parts/inputTextarea.jsx';
 import {
     ShareIcon, DeleteIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, StarIcon, StarFilledIcon,

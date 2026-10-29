@@ -37,12 +37,12 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import SaveButton from '../parts/saveButton.jsx';
+import SaveButton from '../parts/buttonSave.jsx';
 import Page         from '../parts/page.jsx';
-import NameInput    from '../parts/nameInput.jsx';
-import IconPicker   from '../parts/iconPicker.jsx';
+import NameInput    from '../parts/inputName.jsx';
+import IconPicker   from '../parts/pickerIcon.jsx';
 import RoutineList from '../parts/routineList.jsx';
-import LinkRow     from '../parts/linkRow.jsx';
+import LinkRow     from '../parts/rowLink.jsx';
 import { getWatchIcon, watchImageMaps } from '../parts/deviceComponents.jsx';
 import { ChosenIcon, ModeIcon, RunIcon } from '../utils/Icons.jsx';
 import { KIND_LABEL_KEY } from '../utils/behavior.js';

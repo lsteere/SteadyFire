@@ -24,7 +24,7 @@ import { useState, useEffect, useRef } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useUser } from '../context/UserContext.js';
 import { formatTime } from '../utils/display.js';
-import CollapseCard from '../parts/collapseCard.jsx';
+import CollapseCard from '../parts/cardCollapse.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import styles from './cardFirmware.module.css';

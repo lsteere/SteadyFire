@@ -466,7 +466,7 @@ overturned in favour of the device type. Read it as history, not as a plan.)
 **What went, in code:** `listCandidates`, `checkStructure`, `_typesByNode`,
 `_typeAnswersTo`, `_lacksTypes`, `_referencedCids`, the `same_unit` flag and
 every branch it selected, `COMMANDS.NODE_REMAP_CANDIDATES` and its authz row,
-the picker and Help sheet in `repairSection.jsx`, its second mount on
+the picker and Help sheet in `sectionRepair.jsx`, its second mount on
 `pageDeviceDetail.jsx`, and 29 `replace.*` / `help.replace.*` strings.
 
 **What stayed, and was never Replace's alone:** the `CID_REFERENCES` prefix

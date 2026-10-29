@@ -30,9 +30,9 @@
 
 import { useState, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import BottomSheet from '../parts/bottomSheet.jsx';
+import Sheet from '../parts/sheet.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
-import LinkRow from '../parts/linkRow.jsx';
+import LinkRow from '../parts/rowLink.jsx';
 import { ImpactList } from '../parts/editorFooter.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -171,7 +171,7 @@ export function useProtocolSwitchOff({ send, showToast, onNavigateToCid }) {
 
     const ui = (
         <>
-            <BottomSheet
+            <Sheet
                 open={blocked && !askDelete && !deleting}
                 title={t(switching ? 'protocoloff.blocked_title' : 'protocoloff.blocked_title_forget', { protocol })}
                 onClose={close}
@@ -192,7 +192,7 @@ export function useProtocolSwitchOff({ send, showToast, onNavigateToCid }) {
                         {manual.map((Blocker_, i) => row(Blocker_, deletable.length + i + 1))}
                     </>
                 )}
-            </BottomSheet>
+            </Sheet>
 
             <ModalConfirm
                 open={askDelete}

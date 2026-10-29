@@ -5,7 +5,7 @@
 // helpBody.jsx — reusable "ⓘ" help affordance + formatted help content
 // ============================================================================
 // The information mechanism for the app: a small ⓘ glyph that, when tapped,
-// slides up a BottomSheet (content mode) showing plain-English help. Dialogs are
+// slides up a Sheet (content mode) showing plain-English help. Dialogs are
 // deliberately avoided — this reuses the same bottom-sheet shell as every picker.
 //
 // Formatting lives here (not in the i18n strings): the JSON holds flat prose,
@@ -21,7 +21,7 @@
 //   </HelpButton>
 
 import { useState } from 'react';
-import BottomSheet from './bottomSheet.jsx';
+import Sheet from './sheet.jsx';
 import { InfoIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -62,9 +62,9 @@ export default function HelpButton({ title, children }) {
                 onClick={e => { e.stopPropagation(); setOpen(true); }}
                 onPointerDown={e => e.stopPropagation()}
             ><InfoIcon /></button>
-            <BottomSheet open={open} title={title} onClose={() => setOpen(false)}>
+            <Sheet open={open} title={title} onClose={() => setOpen(false)}>
                 {children}
-            </BottomSheet>
+            </Sheet>
         </>
     );
 }

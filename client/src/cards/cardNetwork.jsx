@@ -12,7 +12,7 @@
 // ============================================================================
 
 import { useNav } from '../context/NavContext.js';
-import CollapseCard from '../parts/collapseCard.jsx';
+import CollapseCard from '../parts/cardCollapse.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 
 // What the map shows and how to read it — the card's ⓘ and the page's, one text.

@@ -47,8 +47,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS }    from '../../../shared/Shared.js';
 import { useT }        from '../context/I18nContext.jsx';
-import { HoldSlider, STACKED_SLIDER, trackThumb, AT_ONCE } from './holdSlider.jsx';
-import BottomSheet     from './bottomSheet.jsx';
+import { HoldSlider, STACKED_SLIDER, trackThumb, AT_ONCE } from './sliderHold.jsx';
+import Sheet     from './sheet.jsx';
 import {
     kelvinGradient, hueSatToRgb, rgbToCss,
 } from '../utils/color.js';
@@ -79,7 +79,7 @@ const pctToSat = p => Math.round((p / 100) * SAT_MAX);
  * Down at the warm end, where a mired is ~9 K, every press tells.
  *
  * Exported because a routine's color-temperature ARGUMENT is dialled on the
- * same scale by the same slider (argInput.jsx), and a scale that steps
+ * same scale by the same slider (inputArg.jsx), and a scale that steps
  * differently in two places is two scales.
  */
 export const KELVIN_STEPS = { nudge: 10, step: 50 };
@@ -471,7 +471,7 @@ export function ColorControl({ color, online, send }) {
                 nothing left to discard — the lamp is already showing every
                 color that was touched. Done is the only way out, and it means
                 "I am finished looking", not "commit". */}
-            <BottomSheet
+            <Sheet
                 open={pickerOpen}
                 title={t('color.label')}
                 showCancel={false}
@@ -483,7 +483,7 @@ export function ColorControl({ color, online, send }) {
                     sat_pct={satToPct(color.saturation)}
                     onPick={({ h, s }) => sendHueSat(degToHue(h), pctToSat(s))}
                 />
-            </BottomSheet>
+            </Sheet>
         </div>
     );
 }

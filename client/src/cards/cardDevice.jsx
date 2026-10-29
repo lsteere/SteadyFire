@@ -21,7 +21,7 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon, ForwardIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { DeviceBadges }             from '../parts/deviceComponents.jsx';
 import ServiceCard                 from './cardService.jsx';
-import SwipeRow                    from '../parts/swipeRow.jsx';
+import SwipeRow                    from '../parts/rowSwipe.jsx';
 import OfflineLabel                from '../parts/offlineLabel.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { isEnabled } from '../../../shared/Utils.js';

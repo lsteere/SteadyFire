@@ -23,7 +23,7 @@ import { useState } from 'react';
 import { COMPARISONS, isRangeOperator } from '../../../shared/Severity.js';
 import { comparisonWords } from '../utils/labels.js';
 import { useT } from '../context/I18nContext.jsx';
-import BottomSheet from './bottomSheet.jsx';
+import Sheet from './sheet.jsx';
 
 export default function NumericCondition({ op, lo, hi, onChange, label }) {
     const { t } = useT();
@@ -58,7 +58,7 @@ export default function NumericCondition({ op, lo, hi, onChange, label }) {
                         placeholder={t('watchedit.enter_upper')} />
                 </div>
             )}
-            <BottomSheet open={sheetOpen} title={label ?? t('watchedit.condition')}
+            <Sheet open={sheetOpen} title={label ?? t('watchedit.condition')}
                 options={COMPARISONS.map(c => ({ value: c.op, label: words(c.op) }))} value={op}
                 onSelect={v => { onChange({ op: v, lo, hi: isRangeOperator(v) ? hi : '' }); setSheetOpen(false); }}
                 onClose={() => setSheetOpen(false)} />

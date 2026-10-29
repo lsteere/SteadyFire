@@ -26,7 +26,7 @@ import { useT } from '../context/I18nContext.jsx';
 //   { name, type?, location?, image_key?, is_group?, cluster_group_cid?, node_cid?, endpoint_cid? }
 // image_key is the RESOLVED service image name from Icons.serviceImageKey — never
 // a bare icon_name, or a service that overrides its image loses the override here.
-// Output: { value, label, icon } consumable by BottomSheet.
+// Output: { value, label, icon } consumable by Sheet.
 //   • Group  → service image with a GroupIcon corner badge (falls back to plain
 //              GroupIcon), label = name
 //   • Device → service image (falls back to DeviceIcon), label = name [(location)]
@@ -333,7 +333,7 @@ export function PictureChip({ svc, online = true }) {
 // change shape when a sensor goes dark.
 //
 // A chip is a display, never a control: where it shows and its Range are set
-// in the Readings sheet, from Service Settings (readingsSheet.jsx).
+// in the Readings sheet, from Service Settings (sheetReadings.jsx).
 export function ReadingTags({ items }) {
     const { settings } = useUser();
     const { t } = useT();

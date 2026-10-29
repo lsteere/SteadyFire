@@ -18,7 +18,7 @@
 import { useState, useEffect } from 'react';
 import { COMMANDS, EVENT_TYPE, LIVE_EVENT_TYPES } from '../../../shared/Shared.js';
 import { useUser }             from '../context/UserContext.js';
-import CollapseCard            from '../parts/collapseCard.jsx';
+import CollapseCard            from '../parts/cardCollapse.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 
 // ★ THE KEYS COME FROM shared/Shared.js, NOT FROM HERE. This list used to own

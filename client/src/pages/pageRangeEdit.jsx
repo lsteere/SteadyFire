@@ -44,12 +44,12 @@ import {
     convertRangeUnit, attachProblem, MAX_WAIT_HOURS,
 } from '../../../shared/Ranges.js';
 import { AddIcon, ForwardIcon } from '../utils/Icons.jsx';
-import SaveButton from '../parts/saveButton.jsx';
+import SaveButton from '../parts/buttonSave.jsx';
 import Page           from '../parts/page.jsx';
-import NameInput      from '../parts/nameInput.jsx';
-import BottomSheet    from '../parts/bottomSheet.jsx';
-import DurationPicker from '../parts/durationPicker.jsx';
-import SwipeRow       from '../parts/swipeRow.jsx';
+import NameInput      from '../parts/inputName.jsx';
+import Sheet    from '../parts/sheet.jsx';
+import DurationPicker from '../parts/pickerDuration.jsx';
+import SwipeRow       from '../parts/rowSwipe.jsx';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import ModalConfirm   from '../parts/modalConfirm.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
@@ -529,7 +529,7 @@ export default function RangeEditPage({
                 </div>
             </main>
 
-            <BottomSheet
+            <Sheet
                 open={measuresOpen}
                 title={t('range.measures_label')}
                 options={choices.map(c => ({ value: c.measures, label: c.label }))}
@@ -540,7 +540,7 @@ export default function RangeEditPage({
             />
 
             {/* Each level drawn as the shade it gives a tag. */}
-            <BottomSheet
+            <Sheet
                 open={levelFor != null}
                 title={t('range.level_sheet_title')}
                 options={LEVELS.map(level => ({
@@ -553,7 +553,7 @@ export default function RangeEditPage({
             />
 
             {/* Must stay: applied as the wheels turn; zero is no wait. */}
-            <BottomSheet
+            <Sheet
                 open={dwellFor != null}
                 title={t('range.dwell_label')}
                 onClose={() => setDwellFor(null)}
@@ -565,9 +565,9 @@ export default function RangeEditPage({
                                         onChange={s => setBand(dwellFor, { dwell_seconds: s > 0 ? s : null })} />
                     </div>
                 )}
-            </BottomSheet>
+            </Sheet>
 
-            <BottomSheet
+            <Sheet
                 open={addOpen}
                 title={t('range.used_by_add')}
                 multiSelect

@@ -14,7 +14,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
-import IssueCard from '../parts/issueCard.jsx';
+import IssueCard from '../parts/cardIssue.jsx';
 import Page            from '../parts/page.jsx';
 // Shared tab-strip styles (same reuse as pageDevices / pageDeviceCatalog).
 import CardRoutine from '../cards/cardRoutine.jsx';

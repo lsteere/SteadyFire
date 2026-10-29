@@ -11,7 +11,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import Page           from '../parts/page.jsx';
-import BottomSheet    from '../parts/bottomSheet.jsx';
+import Sheet    from '../parts/sheet.jsx';
 import CardLocation from '../cards/cardLocation.jsx';
 import { ServiceOptionIcon } from '../parts/deviceComponents.jsx';
 import { serviceImageKey } from '../utils/Icons.jsx';
@@ -165,7 +165,7 @@ export default function LocationManagerPage({
                 )}
             </main>
 
-            <BottomSheet
+            <Sheet
                 open={movingId != null}
                 title={`Move "${movingLoc?.name}" to…`}
                 options={[
@@ -180,7 +180,7 @@ export default function LocationManagerPage({
                 showCancel
             />
 
-            <BottomSheet
+            <Sheet
                 open={devicesForLocId != null}
                 title={`Devices in "${devicesLoc?.name ?? ''}"`}
                 multiSelect

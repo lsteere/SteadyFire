@@ -47,8 +47,8 @@
 import { useState } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { compareLabels } from '../utils/labels.js';
-import BottomSheet  from '../parts/bottomSheet.jsx';
-import CollapseCard from '../parts/collapseCard.jsx';
+import Sheet  from '../parts/sheet.jsx';
+import CollapseCard from '../parts/cardCollapse.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import { ServiceOptionIcon } from '../parts/deviceComponents.jsx';
 import { ForwardIcon, serviceImageKey } from '../utils/Icons.jsx';
@@ -196,7 +196,7 @@ export default function OverrideSection({ service, driven, device_cid, devices, 
                 </>
             )}
 
-            <BottomSheet
+            <Sheet
                 open={modeSheetOpen}
                 title={t('behaviors.override_when_manual')}
                 options={OVERRIDE_PRESETS.map(p => ({ value: p.value, label: t(p.key) }))}
@@ -208,7 +208,7 @@ export default function OverrideSection({ service, driven, device_cid, devices, 
                 onClose={() => setModeSheetOpen(false)}
             />
 
-            <BottomSheet
+            <Sheet
                 open={indicatorSheetOpen}
                 title={t('detail.hold_indicator')}
                 options={indicatorOptions}

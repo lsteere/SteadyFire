@@ -18,7 +18,7 @@
 //   onDuplicate(curve) — append a duplicated curve to the parent list
 
 import { COMMANDS } from '../../../shared/Shared.js';
-import EditableCard from '../parts/editableCard.jsx';
+import EditableCard from '../parts/cardEditable.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import ReasonLine from '../parts/reasonLine.jsx';

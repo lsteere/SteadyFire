@@ -301,7 +301,7 @@ export function TelemetrySection({ attrs, send }) {
                          }}>
                         <div className="font-md dim mb-xs">{a.label}</div>
                         <div className="font-sm dim mb-xs">{svcLine}</div>
-                        {/* The Range its band lines come from (rangePicker.jsx
+                        {/* The Range its band lines come from (pickerRange.jsx
                             withRanges) — chosen in the Readings sheet. */}
                         {a.range_name && (
                             <div className="font-sm dim mb-xs">{t('range.label')} {a.range_name}</div>

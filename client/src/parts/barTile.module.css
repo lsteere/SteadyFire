@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Larry Steere */
+
+/* ============================================================================
+   barTile.module.css — the tile bar's edit-mode extras (modes, favourites)
+   Reuses global .tile-bar / .tile-btn / .btn. Only edit-mode extras here.
+   ============================================================================ */
+
+/* A flex box, not a plain block, so the button fills the slot: a wrapped
+   two-line name makes its row taller and every tile beside it grows to match
+   instead of sitting short with a gap under it. */
+.tileSlot {
+    position: relative;
+    flex-shrink: 0;
+    display: flex;
+}
+
+/* Edit-mode badge, inside the button's top-right corner (the bar clips vertical
+   overflow, so it can't hang outside the slot). What it MEANS is the caller's:
+   delete for a mode, un-favourite for a routine. */
+.badge {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    z-index: 2;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-round);
+    background: var(--danger);
+    color: var(--text-on-accent);
+    font-size: var(--font-size-md);   /* sizes the "−" character */
+    line-height: 1;
+    /* A solid surface, so a glyph inside tracks the pip's own color instead of
+       falling through to the brand default — the same declaration .btn-primary
+       and friends make in index.css. Without it the heart paints brand-colored
+       on a danger-colored circle. */
+    --icon-color: currentColor;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+

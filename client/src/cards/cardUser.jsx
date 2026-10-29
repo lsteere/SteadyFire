@@ -19,7 +19,7 @@
 
 import { useUser }       from '../context/UserContext.js';
 import { formatDateTime } from '../utils/display.js';
-import EditableCard      from '../parts/editableCard.jsx';
+import EditableCard      from '../parts/cardEditable.jsx';
 import { useT }          from '../context/I18nContext.jsx';
 
 export default function CardUser({ account, onOpenEdit, onDelete }) {

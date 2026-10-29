@@ -114,9 +114,9 @@ import { paramValueLabel } from '../utils/args.js';
 import { pickLevelAttr } from '../utils/attributes.js';
 import { deviceFromCid, compareLabels } from '../utils/labels.js';
 import Page          from '../parts/page.jsx';
-import CollapseCard  from '../parts/collapseCard.jsx';
-import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
-import CurvePicker   from '../parts/curvePicker.jsx';
+import CollapseCard  from '../parts/cardCollapse.jsx';
+import Sheet, { newItemOption } from '../parts/sheet.jsx';
+import CurvePicker   from '../parts/pickerCurve.jsx';
 import OverrideSection from '../cards/cardOverride.jsx';
 import InterlockSection from '../cards/cardInterlocks.jsx';
 import { AddIcon, EyeIcon, ScheduleDoIcon, ModeIcon, ActionIcon, RunIcon, PauseIcon, CurveIcon, CornerDownRightIcon, usedByIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
@@ -644,7 +644,7 @@ export default function ServiceBehaviorsPage({
     //
     // Resolved BEFORE the row is built, not inside its onClick: a cid that names
     // nothing in the list yields a row with no tap at all, rather than one that
-    // looks tappable and does nothing. linkRow already renders that case (it is
+    // looks tappable and does nothing. rowLink already renders that case (it is
     // how the "Manual only" heading works).
     function ownerService(owner_cid) {
         const dev = deviceFromCid(owner_cid, devices);
@@ -890,7 +890,7 @@ export default function ServiceBehaviorsPage({
 
             {/* Add-to-existing: pick a watch → open it with the add-source form
                 pre-seeded to this service (grows its inline source set). */}
-            <BottomSheet
+            <Sheet
                 open={addExistingOpen}
                 title={t('behaviors.add_to_existing')}
                 options={addExistingCandidates.map(tg => ({ value: tg.watch_cid, label: tg.name }))}
@@ -900,7 +900,7 @@ export default function ServiceBehaviorsPage({
 
             {/* Local-vs-group choice when the chosen watch references a group this
                 service can join (decision #16). */}
-            <BottomSheet
+            <Sheet
                 open={!!groupChoice}
                 title={t('behaviors.add_how')}
                 options={[
@@ -919,7 +919,7 @@ export default function ServiceBehaviorsPage({
                 entry leads (it is the standing controller) and is the ONLY way
                 in: unassigned it offers a curve, assigned it opens the same
                 sheet to swap it or pick "None" to drop it. */}
-            <BottomSheet
+            <Sheet
                 open={controlAddOpen}
                 title={t('behaviors.add_control')}
                 options={[
@@ -968,7 +968,7 @@ export default function ServiceBehaviorsPage({
                 its Run picklist already scoped to routines that control it, so the
                 user decides what happens when it fires. Mirrors the Watches card's
                 "add to existing". */}
-            <BottomSheet
+            <Sheet
                 open={scheduleAddOpen}
                 title={t('behaviors.add_to_schedule')}
                 options={[

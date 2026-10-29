@@ -40,7 +40,7 @@ import { useState } from 'react';
 import { copyText } from '../utils/clipboard.js';
 import { IMPORTANCE_LEVELS } from '../utils/helpers.js';
 import Page        from '../parts/page.jsx';
-import BottomSheet from '../parts/bottomSheet.jsx';
+import Sheet from '../parts/sheet.jsx';
 import { useT }    from '../context/I18nContext.jsx';
 import {
     EDITABLE_LEVELS, readSwatches, resolveSwatch, currentSwatch,
@@ -121,7 +121,7 @@ export default function SeverityColorsPage({ open, onClose, showToast }) {
                     </div>
                 </div>
 
-                <BottomSheet
+                <Sheet
                     open={picking !== null}
                     title={t('severitycolors.pick')}
                     value={picking !== null ? chosen[picking] : null}

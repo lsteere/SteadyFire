@@ -17,39 +17,39 @@ import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
 import { serviceTimestampLabel } from '../utils/display.js';
 import { commandLabel } from '../utils/args.js';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, supportsOnOffActions, telemetryChartLabel, calcChartAttrs, serviceToggle, canVerifyState } from '../utils/attributes.js';
-import ToggleButton from '../parts/toggleButton.jsx';
+import ToggleButton from '../parts/buttonToggle.jsx';
 import { deviceLabel, serviceLabel, locationPathFull, offlineWhy } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason, disableTarget } from '../utils/helpers.js';
 import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon, ReadingTags } from '../parts/deviceComponents.jsx';
 import Header                          from '../parts/header.jsx';
-import BottomSheet  from '../parts/bottomSheet.jsx';
+import Sheet  from '../parts/sheet.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
 import { fetchKitTypes } from '../hooks/useKitTypes.js';
 import { fittingTypes } from '../../../shared/KitTypes.js';
 import EventLogSection                 from '../cards/cardEventLog.jsx';
 import BehaviorsSection                 from '../cards/cardBehaviors.jsx';
 import AccessCodesSection              from '../cards/cardAccessCodes.jsx';
-import VerificationRows                from '../parts/verificationRows.jsx';
-import GroupMembershipPicker             from '../parts/groupMembershipPicker.jsx';
-import ServiceImagePicker               from '../parts/serviceImagePicker.jsx';
-import { LevelSlider }               from '../parts/levelSlider.jsx';
-import ModePicker                    from '../parts/modePicker.jsx';
+import VerificationRows                from '../parts/rowVerification.jsx';
+import GroupMembershipPicker             from '../parts/pickerGroupMembership.jsx';
+import ServiceImagePicker               from '../parts/pickerServiceImage.jsx';
+import { LevelSlider }               from '../parts/sliderLevel.jsx';
+import ModePicker                    from '../parts/pickerMode.jsx';
 import { ColorControl }              from '../parts/colorControl.jsx';
 import TelemetryChart, { TelemetrySection, RangeButtons } from '../parts/telemetryChart.jsx';
 import MeshPath from '../parts/meshPath.jsx';
-import DurationPicker                  from '../parts/durationPicker.jsx';
+import DurationPicker                  from '../parts/pickerDuration.jsx';
 import styles                          from './pageDeviceDetail.module.css';
 import { LocationIcon, TimerIcon, ForwardIcon, KitIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton, ICON_SIZE_SM } from '../utils/Icons.jsx';
-import CollapseCard                 from '../parts/collapseCard.jsx';
+import CollapseCard                 from '../parts/cardCollapse.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import PageHero                     from '../parts/pageHero.jsx';
-import { AutoField }                from '../parts/autoNameFields.jsx';
-import DisabledBanner               from '../parts/disabledBanner.jsx';
+import { AutoField }                from '../parts/inputAutoName.jsx';
+import DisabledBanner               from '../parts/bannerDisabled.jsx';
 import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
-import RepairSection            from '../parts/repairSection.jsx';
-import ReadingsSheet, { ReadingsRow } from '../parts/readingsSheet.jsx';
-import { withRanges }           from '../parts/rangePicker.jsx';
+import RepairSection            from '../parts/sectionRepair.jsx';
+import ReadingsSheet, { ReadingsRow } from '../parts/sheetReadings.jsx';
+import { withRanges }           from '../parts/pickerRange.jsx';
 import { controlFor, hasPictureSlot } from '../controls/index.js';
 import { placements } from '../utils/placements.js';
 import { FallbackBoundary }          from '../parts/errorBoundary.jsx';
@@ -188,7 +188,7 @@ export default function ServiceDetailPage({
         onAddLocation, newLocationId, onConsumeNewLocation,
     });
     // The Readings sheet — where each reading shows, its Range, calculated
-    // readings — opened from Service Settings (readingsSheet.jsx).
+    // readings — opened from Service Settings (sheetReadings.jsx).
     const [readingsOpen, setReadingsOpen] = useState(false);
     // Armed when the user taps "New location…" so we only auto-select a location
     // created during *this* round-trip to the editor (baseline = newest id at arm
@@ -997,7 +997,7 @@ export default function ServiceDetailPage({
                     )}
                 </div>
 
-                <BottomSheet
+                <Sheet
                     open={wifiSheetOpen}
                     title={t('detail.signal_history')}
                     onClose={() => setWifiSheetOpen(false)}
@@ -1013,12 +1013,12 @@ export default function ServiceDetailPage({
                             </div>
                         ))}
                     </div>
-                </BottomSheet>
+                </Sheet>
 
                 {/* Device Settings — the header gear's sheet. One row today; it
                     is a sheet of rows rather than the offline picker itself so
                     the next device-level setting has somewhere to go. */}
-                <BottomSheet
+                <Sheet
                     open={deviceSheetOpen}
                     title={t('detail.device_settings')}
                     options={[{
@@ -1035,7 +1035,7 @@ export default function ServiceDetailPage({
                 />
 
                 {Location_.sheet}
-                <BottomSheet
+                <Sheet
                     open={offlineSheetOpen}
                     title={t('detail.when_offline')}
                     options={IMPORTANCE_LEVELS.map(tr => {
@@ -1436,7 +1436,7 @@ export default function ServiceDetailPage({
                     {/* Timer sheet — set an adhoc on/off timer, or view/cancel the
                         active one. Opened from the timer icon in the action row. */}
                     {!isGroup && targetClusterCid && (
-                        <BottomSheet
+                        <Sheet
                             open={timerPanelOpen}
                             title={t('detail.timer')}
                             onClose={resetTimerPanel}
@@ -1482,7 +1482,7 @@ export default function ServiceDetailPage({
                                         {t('detail.timer_in')}
                                     </div>
 
-                                    <BottomSheet
+                                    <Sheet
                                         open={timerActionSheetOpen}
                                         title={t('detail.timer_action')}
                                         options={[
@@ -1519,7 +1519,7 @@ export default function ServiceDetailPage({
                                     {timerError && <p className="status-error" style={{ margin: 0 }}>{timerError}</p>}
                                 </div>
                             )}
-                        </BottomSheet>
+                        </Sheet>
                     )}
 
                 </>)}
@@ -1560,7 +1560,7 @@ export default function ServiceDetailPage({
                         and because closing the sheet UNMOUNTS its children, which is
                         what keeps useAutoName's "the user took this field back"
                         claim from surviving a cancelled edit. */}
-                    <BottomSheet
+                    <Sheet
                         open={serviceNameSheetOpen}
                         title={targetService ? serviceLabel(targetService) : t('detail.rename_service')}
                         // The sheet's own header button reads "Close", so dismissing
@@ -1580,7 +1580,7 @@ export default function ServiceDetailPage({
                                 {t('common.done')}
                             </button>
                         </div>
-                    </BottomSheet>
+                    </Sheet>
 
                     {/* Sensor history — telemetry charts for numeric sensor attrs */}
                     <TelemetrySection attrs={telemetryAttrs} send={send} />

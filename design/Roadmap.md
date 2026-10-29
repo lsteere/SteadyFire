@@ -300,7 +300,7 @@ image both inherit, so the rule has no exceptions.
 Replaced by ONE toggle (your decision): the same held button a light's on/off
 uses also opens/closes a garage door and locks/unlocks a lock, on cards, device
 pages and kit pages. `utils/attributes.js serviceToggle` is the rule;
-`parts/toggleButton.jsx` draws it. A garage kit's toggle is `kit.operate`
+`parts/buttonToggle.jsx` draws it. A garage kit's toggle is `kit.operate`
 (migration 3052): the opener pressed, refused while the door's state is
 unknown, proven by the door sensor reaching the other state (60 s). Every
 toggle and every Home tile fires on a HOLD of `config.toggle_hold_ms` (System

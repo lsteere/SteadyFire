@@ -16,7 +16,7 @@ import { useUser } from '../context/UserContext.js';
 import { useSubscribeClusterState } from '../context/ClusterStateContext.js';
 import Header from '../parts/header.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import CollapseCard from '../parts/collapseCard.jsx';
+import CollapseCard from '../parts/cardCollapse.jsx';
 import styles from './pageDeviceProperties.module.css';
 
 // ── Endpoint detail sub-components ───────────────────────────────────────────

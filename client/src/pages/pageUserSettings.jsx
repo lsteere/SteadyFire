@@ -9,10 +9,10 @@
 //
 // Controls:
 //   Theme                toggle  Dark / Light
-//   System Monitor       select  Always / Only When Needed / Never  (BottomSheet)
+//   System Monitor       select  Always / Only When Needed / Never  (Sheet)
 //   Temperature          toggle  Celsius / Fahrenheit
 //   Time Format          toggle  12h / 24h
-//   Date Format          select  MDY / DMY / YMD  (BottomSheet)
+//   Date Format          select  MDY / DMY / YMD  (Sheet)
 //   Notification Prefs   per-event/channel delivery matrix (cardNotificationPrefs)
 //
 // Account identity, password, and Sign Out live on the separate Account
@@ -29,9 +29,9 @@ import { useState } from 'react';
 import { useUser }     from '../context/UserContext.js';
 import { userCan, CAP } from '../../../shared/Shared.js';
 import Header          from '../parts/header.jsx';
-import BottomSheet     from '../parts/bottomSheet.jsx';
+import Sheet     from '../parts/sheet.jsx';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
-import CollapseCard    from '../parts/collapseCard.jsx';
+import CollapseCard    from '../parts/cardCollapse.jsx';
 import NotificationPrefsCard    from '../cards/cardNotificationPrefs.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 
@@ -131,7 +131,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
                         account older than the setting has no key at all, so
                         checking for a stored 1 would show this switch OFF while
                         the bar was plainly on screen. The read matches
-                        navBar.jsx's. */}
+                        barNav.jsx's. */}
                     <label className="drawer-item drawer-item--spread">
                         <span>{t('settings.nav_bar')}</span>
                         <span className="toggle-switch">
@@ -246,7 +246,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
 
             </main>
 
-            <BottomSheet
+            <Sheet
                 open={datePickerOpen}
                 title={t('settings.date_format')}
                 options={DATE_FORMAT_OPTIONS}
@@ -256,7 +256,7 @@ export default function UserSettingsPage({ open, send, onClose }) {
                 showCancel
             />
 
-            <BottomSheet
+            <Sheet
                 open={monitorPickerOpen}
                 title={t('settings.subsystem_monitor')}
                 options={MONITOR_OPTIONS}

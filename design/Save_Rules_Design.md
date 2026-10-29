@@ -206,7 +206,7 @@ Where the build departed from §4, and why:
   editor). It replaced the clear-the-guard-then-close block each record editor
   had by hand. A new account's Save says "Invite sent to …" instead, because
   it says more.
-- **One `SaveButton` part** (`parts/saveButton.jsx`) draws every header Save —
+- **One `SaveButton` part** (`parts/buttonSave.jsx`) draws every header Save —
   it was nine hand copies. It is also what defines an EDITOR for the scanner.
 - **Settings pages save through `useConfigSave`**: a save that restarts the
   server asks first (on a long page the card's badge may be off screen), then
@@ -220,7 +220,7 @@ Where the build departed from §4, and why:
   the foot of the page. It is a header Save now.
 - **The Group/Kit page keeps no copy**: it reads the container from the App's
   live device list, which the same server builders produce. New Group / New
-  Kit are sheets on the Devices page (`newContainerSheet.jsx`); a new group
+  Kit are sheets on the Devices page (`sheetNewContainer.jsx`); a new group
   opens with its member picker up.
 - **Beyond §4.5's list**: the service rename sheet and the condition sheet's
   number form read Done; My Account's password form reads "Change password"

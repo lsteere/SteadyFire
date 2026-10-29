@@ -45,7 +45,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { subjectBehaviorCounts, serviceReadCids } from '../utils/behavior.js';
 import { serviceLabel } from '../utils/labels.js';
-import CollapseCard from '../parts/collapseCard.jsx';
+import CollapseCard from '../parts/cardCollapse.jsx';
 import { ChevyRightIcon, WatchIcon, ScheduleDoIcon, CurveIcon, ActionIcon, HandIcon, LockIcon, usedByIcon, ICON_SIZE } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 

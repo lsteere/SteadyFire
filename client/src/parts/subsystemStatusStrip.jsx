@@ -116,7 +116,7 @@ import { useState, useEffect, Fragment } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { SITUATIONS, severityOf, levelOfResponse } from '../../../shared/Severity.js';
 import { isBleGap } from '../../../shared/CommissionReadiness.js';
-import { brokenRowPresentation } from './_inventoryRow.js';
+import { brokenRowPresentation } from './_rowInventory.js';
 import { subsystemNeedsAttention, inventoryNeedsAttention, firmwareNeedsAttention } from './monitorVisibility.js';
 import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
 import { subsystemName } from '../utils/labels.js';
@@ -135,7 +135,7 @@ import {
 } from '../utils/Icons.jsx';
 import SectionHeader from './sectionHeader.jsx';
 import StatusPip, { PIP_STATES } from './statusPip.jsx';
-import CollapseCard  from './collapseCard.jsx';
+import CollapseCard  from './cardCollapse.jsx';
 
 // Disableable.LEVEL.RECORD, on the wire. Not imported: that registry is server
 // code, and the level is already a plain string in the payload the client reads.
@@ -606,7 +606,7 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) 
             title: t('monitor.section_broken'),
             rows:  detail.broken.map(row => ({
                 ...row,
-                // Grouping AND destination together — see _inventoryRow.js.
+                // Grouping AND destination together — see _rowInventory.js.
                 // They are one decision: a heading must never promise a fix the
                 // click does not deliver.
                 ...brokenRowPresentation(row, t, SITUATION_KEY),

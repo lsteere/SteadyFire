@@ -48,8 +48,8 @@ import { formatTime } from '../utils/display.js';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
 import { rssiQuality, getGenericServiceIcon, IncreaseIcon, DecreaseIcon } from '../utils/Icons.jsx';
 import { useServiceImage } from '../parts/deviceComponents.jsx';
-import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
-import FilterButton from '../parts/filterButton.jsx';
+import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/sheet.jsx';
+import FilterButton from '../parts/buttonFilter.jsx';
 import Page from '../parts/page.jsx';
 import { NetworkHelp } from '../cards/cardNetwork.jsx';
 import { layoutNetwork, visibleNetwork } from '../parts/networkLayout.js';
@@ -301,7 +301,7 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
                     {t('network.zoom_fit')}
                 </button>
             </span>
-            <BottomSheet
+            <Sheet
                 open={filterOpen}
                 title={t('common.filter')}
                 options={filterOptions}

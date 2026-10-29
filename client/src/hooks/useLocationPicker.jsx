@@ -18,7 +18,7 @@
 // ============================================================================
 
 import { useState, useRef, useEffect } from 'react';
-import BottomSheet, { ADD_LOCATION, locationOptions } from '../parts/bottomSheet.jsx';
+import Sheet, { ADD_LOCATION, locationOptions } from '../parts/sheet.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
 /**
@@ -69,7 +69,7 @@ export function useLocationPicker({ active, value, locations, onAssign, onAddLoc
         .map(o => o.value === null && nullLabel ? { ...o, label: nullLabel } : o);
 
     const sheet = (
-        <BottomSheet
+        <Sheet
             open={isOpen}
             title={t('detail.location')}
             options={options}

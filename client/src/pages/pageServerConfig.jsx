@@ -20,14 +20,14 @@ import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from '../parts/page.jsx';
 import { RestartBadge, SectionError, CommandFixBox, sudoersSetupCmd } from '../parts/configComponents.jsx';
-import SaveButton              from '../parts/saveButton.jsx';
-import BottomSheet             from '../parts/bottomSheet.jsx';
-import SwipeRow           from '../parts/swipeRow.jsx';
-import CollapseCard            from '../parts/collapseCard.jsx';
-import SpecialDatesSection     from '../parts/specialDatesSection.jsx';
+import SaveButton              from '../parts/buttonSave.jsx';
+import Sheet             from '../parts/sheet.jsx';
+import SwipeRow           from '../parts/rowSwipe.jsx';
+import CollapseCard            from '../parts/cardCollapse.jsx';
+import SpecialDatesSection     from '../parts/sectionSpecialDates.jsx';
 import ModalConfirm            from '../parts/modalConfirm.jsx';
 import Gate                    from '../parts/gate.jsx';
-import PasswordInput           from '../parts/passwordInput.jsx';
+import PasswordInput           from '../parts/inputPassword.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { DeleteIcon }          from '../utils/Icons.jsx';
 import { appliedAdapter, isAdapterDirty, isAdapterActive } from '../parts/bluetoothAdapter.js';
@@ -2011,7 +2011,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
 
             </main>
 
-            <BottomSheet
+            <Sheet
                 open={tzPickerOpen}
                 title={t('serverconfig.timezone')}
                 options={getTimezoneOptions()}
@@ -2022,7 +2022,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 searchable
             />
 
-            <BottomSheet
+            <Sheet
                 open={modelSheetOpen}
                 title={t('serverconfig.select_voice_model')}
                 options={piperModels.length > 0
@@ -2041,7 +2041,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 showCancel
             />
 
-            <BottomSheet
+            <Sheet
                 open={scanSheetOpen}
                 title={t('serverconfig.select_audio_device')}
                 options={scanResults

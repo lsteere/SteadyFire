@@ -31,12 +31,12 @@
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { AddIcon } from '../utils/Icons.jsx';
-import SaveButton from '../parts/saveButton.jsx';
+import SaveButton from '../parts/buttonSave.jsx';
 import Page         from '../parts/page.jsx';
-import CollapseCard from '../parts/collapseCard.jsx';
-import BottomSheet  from '../parts/bottomSheet.jsx';
+import CollapseCard from '../parts/cardCollapse.jsx';
+import Sheet  from '../parts/sheet.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
-import NameInput    from '../parts/nameInput.jsx';
+import NameInput    from '../parts/inputName.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 
@@ -300,7 +300,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
             </main>
 
             {/* Grants — multi-select over the capability vocabulary */}
-            <BottomSheet
+            <Sheet
                 open={!!grantsSheetRole}
                 title={t('securitypolicy.pick_grants', { role: grantsSheetRole ?? '' })}
                 options={capOptions}
@@ -312,7 +312,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
             />
 
             {/* Extends — single-select over the other roles */}
-            <BottomSheet
+            <Sheet
                 open={!!extendsSheetRole}
                 title={t('securitypolicy.extends')}
                 options={[
@@ -326,7 +326,7 @@ export default function SecurityPolicyPage({ open, send, onClose, navGuardRef, a
             />
 
             {/* Command capability — single-select, plus "Not listed" to drop the row */}
-            <BottomSheet
+            <Sheet
                 open={!!capSheetCommand}
                 title={capSheetCommand ?? ''}
                 options={[

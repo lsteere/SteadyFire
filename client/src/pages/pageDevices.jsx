@@ -18,7 +18,7 @@ import DeviceSummary from '../cards/cardDevice.jsx';
 import Header from '../parts/header.jsx';
 import DiscoverySection from '../cards/cardDiscovery.jsx';
 import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
-import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/bottomSheet.jsx';
+import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/sheet.jsx';
 import { formatPascalCase, COMMANDS, canRun } from '../../../shared/Shared.js';
 import { deviceLabel, serviceLabel, compareLabels, locationPathParts, locationPathFull } from '../utils/labels.js';
 import { nodeCidOf, isOffline, STATUS_LABELS, isContainer } from '../utils/helpers.js';
@@ -27,10 +27,10 @@ import { loadFilters, saveFilters, loadString, saveString } from '../utils/local
 import { useUser }            from '../context/UserContext.js';
 import { SortIcon, KIND_ICONS, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useFilterFlash } from '../hooks/useFilterFlash.js';
-import FilterButton from '../parts/filterButton.jsx';
+import FilterButton from '../parts/buttonFilter.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { useFeature } from '../hooks/useFeature.js';
-import { NewGroupSheet, NewKitSheet } from '../parts/newContainerSheet.jsx';
+import { NewGroupSheet, NewKitSheet } from '../parts/sheetNewContainer.jsx';
 // Reuse the event-card tab styling (Devices ⇄ Groups toggle).
 
 function deviceTypeName(device) {
@@ -431,7 +431,7 @@ function DeviceTab({
         {/* Overlays live OUTSIDE the grid. They portal to <body> anyway, so
             nesting them among the cards only ever made them look like grid
             children to the next person reading this. */}
-        <BottomSheet
+        <Sheet
             open={sortOpen}
             title={t('devices.sort_by')}
             options={['name', 'type', ...(view === 'devices' ? ['location', 'bridged'] : [])].map(opt => ({
@@ -443,7 +443,7 @@ function DeviceTab({
             onClose={() => setSortOpen(false)}
         />
 
-        <BottomSheet
+        <Sheet
             open={filterOpen}
             title={t('common.filter')}
             options={filterOptions}
@@ -465,7 +465,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     const offers = { devices: true, groups: useFeature('groups'), kits: useFeature('kits') };
     // Devices and Groups live on separate tabs of this page.
     const [pickedView,        setView]              = useState('devices');
-    // New Group / New Kit: made in a sheet, then opened (newContainerSheet.jsx).
+    // New Group / New Kit: made in a sheet, then opened (sheetNewContainer.jsx).
     const [newSheet,          setNewSheet]          = useState(null);   // 'group' | 'kit'
 
     // ── Card slides (delete / disable) + the delete confirm they open ──────────

@@ -42,10 +42,10 @@ import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
 import { invalidInterlockReason } from '../../../shared/Interlock.js';
 import { commandLabel } from '../utils/args.js';
 import { compareLabels, serviceRows, comparisonWords } from '../utils/labels.js';
-import BottomSheet  from '../parts/bottomSheet.jsx';
-import ConditionSheets from '../parts/conditionSheets.jsx';
-import SwipeRow     from '../parts/swipeRow.jsx';
-import CollapseCard from '../parts/collapseCard.jsx';
+import Sheet  from '../parts/sheet.jsx';
+import ConditionSheets from '../parts/sheetConditions.jsx';
+import SwipeRow     from '../parts/rowSwipe.jsx';
+import CollapseCard from '../parts/cardCollapse.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
 import { AddIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption, byDeviceName } from '../parts/deviceComponents.jsx';
@@ -155,7 +155,7 @@ export default function InterlockSection({ service, devices, send, active, membe
     }
 
     // ---- Picklist options ---------------------------------------------------
-    // ⚠ THE PAYLOAD IS `guarded`, NOT `action`. `action` is BottomSheet's OWN
+    // ⚠ THE PAYLOAD IS `guarded`, NOT `action`. `action` is Sheet's OWN
     // reserved field, marking a row as an "＋ New…" affordance rather than a
     // choice — it restyles the row and suppresses the sheet's auto-close.
     // Carrying the picked action under that name made every row here render as
@@ -271,7 +271,7 @@ export default function InterlockSection({ service, devices, send, active, membe
         </CollapseCard>
 
             {/* ⚠ EVERY SHEET IN THIS WALK DISMISSES THROUGH onCancel, NOT
-                onClose, and that is load-bearing. BottomSheet calls
+                onClose, and that is load-bearing. Sheet calls
                 `onSelect(value)` and then `onClose()` in the SAME click handler
                 (see its option button), so a chained flow that advances the step
                 in onSelect and clears it in onClose batches both and the clear
@@ -287,7 +287,7 @@ export default function InterlockSection({ service, devices, send, active, membe
                 already run — a race that looked like working code. */}
 
             {/* 1 — what to block */}
-            <BottomSheet
+            <Sheet
                 open={step === STEP.GUARD} title={t('interlock.pick_guard')}
                 options={guardOptions} searchable
                 value={editing

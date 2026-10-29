@@ -70,25 +70,25 @@ import { brokenCauseCids } from '../../../shared/Broken.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { useDragReorder }  from '../hooks/useDragReorder.js';
 import { CancelIcon, CheckIcon, DragIcon, AddIcon, ModeGlyph, serviceImageKey } from '../utils/Icons.jsx';
-import SaveButton from '../parts/saveButton.jsx';
+import SaveButton from '../parts/buttonSave.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel } from '../parts/deviceComponents.jsx';
 import Page                from '../parts/page.jsx';
-import AutoNameFields      from '../parts/autoNameFields.jsx';
+import AutoNameFields      from '../parts/inputAutoName.jsx';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
-import DisabledBanner  from '../parts/disabledBanner.jsx';
+import DisabledBanner  from '../parts/bannerDisabled.jsx';
 import ReasonLine     from '../parts/reasonLine.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import ModalConfirm   from '../parts/modalConfirm.jsx';
-import BottomSheet, { newItemOption } from '../parts/bottomSheet.jsx';
+import Sheet, { newItemOption } from '../parts/sheet.jsx';
 import RoutineList from '../parts/routineList.jsx';
 import RunPreview  from '../parts/runPreview.jsx';
 import { actionsFromLinked, linkedFromAction, linkedSig } from '../parts/routineLink.js';
-import SwipeRow       from '../parts/swipeRow.jsx';
+import SwipeRow       from '../parts/rowSwipe.jsx';
 import NumericCondition    from '../parts/numericCondition.jsx';
 import { sortedBands, MAX_WAIT_HOURS } from '../../../shared/Ranges.js';
-import DurationPicker from '../parts/durationPicker.jsx';
+import DurationPicker from '../parts/pickerDuration.jsx';
 import { houseReadings, readingCid, readingDescriptor, readingLabel, eventLabel, watchAttrLabel } from '../utils/attributes.js';
-import ScheduleAllowPicker      from '../parts/scheduleAllowPicker.jsx';
+import ScheduleAllowPicker      from '../parts/pickerScheduleAllow.jsx';
 import ScheduleDoGrid from '../parts/scheduleDoGrid.jsx';
 import { scheduleDoRowsFromSources, scheduleDoRowsToSources, scheduleDoRowsError,
          scheduleDoRowSig } from '../parts/scheduleDoRow.js';
@@ -2097,17 +2097,17 @@ export default function WatchEditPage({
             {dirtyModal}
 
             {/* Bottom sheets */}
-            <BottomSheet open={deviceSheetOpen} title={t('watchedit.sheet_device')} options={pickerOptions}
+            <Sheet open={deviceSheetOpen} title={t('watchedit.sheet_device')} options={pickerOptions}
                 value={sourceType === 'group' ? pickerGroupCid : pickerEpCid}
                 onSelect={v => onSourceChange(v)} onClose={() => setDeviceSheetOpen(false)} searchable />
-            <BottomSheet open={attrSheetOpen} title={t('watchedit.sheet_attr')}
+            <Sheet open={attrSheetOpen} title={t('watchedit.sheet_attr')}
                 options={sourceType === 'group' ? groupAttrOptions : [...attrOptions, ...eventOptions]} value={pickerAttrCid}
                 onSelect={v => { onAttrChange(v); if (sourceType === 'group') setAttrSheetOpen(false); }}
                 onClose={() => setAttrSheetOpen(false)} />
             {/* One field's alternatives. Multi-select because the values in a
                 field are an OR-set; dismissing keeps what was ticked, so there
                 is nothing to commit separately. */}
-            <BottomSheet open={fieldSheetId !== null}
+            <Sheet open={fieldSheetId !== null}
                 // Several picks are alternatives — the title says so.
                 title={t('watchedit.field_any_of', {
                     field: formatPascalCase(selectedEvent?.fields.find(f => f.field_id === fieldSheetId)?.name ?? ''),
@@ -2123,12 +2123,12 @@ export default function WatchEditPage({
                     return { ...prev, [fieldSheetId]: next };
                 })}
                 onClose={() => setFieldSheetId(null)} onCancel={() => setFieldSheetId(null)} />
-            <BottomSheet open={valueSheetOpen} title={t('watchedit.sheet_value')}
+            <Sheet open={valueSheetOpen} title={t('watchedit.sheet_value')}
                 options={valueSheetOptions} value={pickedValueKey}
                 onSelect={v => { onValueChange(v); setValueSheetOpen(false); }}
                 onClose={() => setValueSheetOpen(false)} />
             {/* "For at least": applied as the wheels turn; zero fires on entry. */}
-            <BottomSheet open={heldSheetOpen} title={t('watchedit.held_for')}
+            <Sheet open={heldSheetOpen} title={t('watchedit.held_for')}
                 onClose={() => setHeldSheetOpen(false)}>
                 {heldSheetOpen && (
                     <div className="col gap-sm px-md pb-md">
@@ -2136,8 +2136,8 @@ export default function WatchEditPage({
                         <DurationPicker value={pickerHeld} maxHours={MAX_WAIT_HOURS} onChange={setPickerHeld} />
                     </div>
                 )}
-            </BottomSheet>
-            <BottomSheet open={bandOpSheetOpen} title={t('watchedit.when_happens')}
+            </Sheet>
+            <Sheet open={bandOpSheetOpen} title={t('watchedit.when_happens')}
                 options={[
                     { value: 'eq',  label: bandOpText('eq') },
                     { value: 'gte', label: bandOpText('gte') },
@@ -2145,14 +2145,14 @@ export default function WatchEditPage({
                 value={pickerBandOp}
                 onSelect={v => { setPickerBandOp(v); setBandOpSheetOpen(false); }}
                 onClose={() => setBandOpSheetOpen(false)} />
-            <BottomSheet open={modeSheetOpen} title={t('watchedit.mode_sheet_title')}
+            <Sheet open={modeSheetOpen} title={t('watchedit.mode_sheet_title')}
                 options={[
                     ...(modes || []).map(m => ({ value: m.mode_cid, label: m.name, icon: <ModeGlyph mode={m} /> })),
                     ...newItemOption(ADD_MODE, t('noun.mode'), !!createMode),
                 ]} multiSelect
                 values={pendingModeCids} onSelect={handlePickMode}
                 onClose={commitModeSheet} onCancel={() => setModeSheetOpen(false)} />
-            <BottomSheet open={bulkSheetOpen} title={t('watchedit.choose_several_title')}
+            <Sheet open={bulkSheetOpen} title={t('watchedit.choose_several_title')}
                 options={bulkOptions} multiSelect values={pendingBulk}
                 onSelect={v => setPendingBulk(prev => prev.includes(v) ? prev.filter(x => x !== v) : [...prev, v])}
                 onClose={commitBulkSheet} onCancel={() => setBulkSheetOpen(false)} />

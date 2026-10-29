@@ -22,7 +22,7 @@
 //   swipe        — allow swipe-to-delete (default true)
 
 import { COMMANDS } from '../../../shared/Shared.js';
-import EditableCard from '../parts/editableCard.jsx';
+import EditableCard from '../parts/cardEditable.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
 

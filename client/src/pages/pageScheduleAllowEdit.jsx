@@ -28,17 +28,17 @@
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, DAYS } from '../../../shared/Shared.js';
 import { AddIcon, CancelIcon, CheckIcon } from '../utils/Icons.jsx';
-import SaveButton from '../parts/saveButton.jsx';
+import SaveButton from '../parts/buttonSave.jsx';
 import Page         from '../parts/page.jsx';
-import NameInput    from '../parts/nameInput.jsx';
-import { AutoField } from '../parts/autoNameFields.jsx';
+import NameInput    from '../parts/inputName.jsx';
+import { AutoField } from '../parts/inputAutoName.jsx';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { newKey }   from '../utils/helpers.js';
 import EditorFooter, { WatchImpacts } from '../parts/editorFooter.jsx';
-import BottomSheet  from '../parts/bottomSheet.jsx';
-import SwipeRow from '../parts/swipeRow.jsx';
+import Sheet  from '../parts/sheet.jsx';
+import SwipeRow from '../parts/rowSwipe.jsx';
 import { TimeSpecField, DayChips } from '../parts/timeSpec.jsx';
-import DateFields   from '../parts/dateFields.jsx';
+import DateFields   from '../parts/inputDates.jsx';
 import { DAY_LABELS, normalizeSpec, specValid, specLabel, specMinutes,
          HOLIDAY_RULES, holidayRuleLabel, specialDateOptions } from '../parts/timeSpec.js';
 import { useUser }   from '../context/UserContext.js';
@@ -595,10 +595,10 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
             {/* Discard unsaved changes */}
             {dirtyModal}
 
-            <BottomSheet open={holidaySheet} title={t('schedallow.add_special')} options={holidayOptions}
+            <Sheet open={holidaySheet} title={t('schedallow.add_special')} options={holidayOptions}
                 onSelect={addSpecialDate} onClose={() => setHolidaySheet(false)} />
 
-            <BottomSheet open={ruleSheetFor !== null} title={t('timespec.holidays')} options={HOLIDAY_RULES}
+            <Sheet open={ruleSheetFor !== null} title={t('timespec.holidays')} options={HOLIDAY_RULES}
                 value={ruleSheetFor !== null ? (groups[ruleSheetFor]?.holidays ?? 'ignore') : 'ignore'}
                 onSelect={v => { setGroup(ruleSheetFor, { holidays: v }); setRuleSheetFor(null); }}
                 onClose={() => setRuleSheetFor(null)} />

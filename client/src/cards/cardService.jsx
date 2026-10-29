@@ -53,7 +53,7 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 import { useUser } from '../context/UserContext.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { FavoriteButton, KIND_ICONS } from '../utils/Icons.jsx';
-import ToggleButton from '../parts/toggleButton.jsx';
+import ToggleButton from '../parts/buttonToggle.jsx';
 import { EndpointIcon, DeviceBadges, ServiceArtwork } from '../parts/deviceComponents.jsx';
 import { controlFor } from '../controls/index.js';
 import { FallbackBoundary } from '../parts/errorBoundary.jsx';

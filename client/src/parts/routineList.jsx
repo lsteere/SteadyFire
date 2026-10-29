@@ -26,8 +26,8 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
-import BottomSheet, { newItemOption } from './bottomSheet.jsx';
-import SwipeRow        from './swipeRow.jsx';
+import Sheet, { newItemOption } from './sheet.jsx';
+import SwipeRow        from './rowSwipe.jsx';
 import { DragIcon, AddIcon, ActionIcon } from '../utils/Icons.jsx';
 import RoutineValueField    from './routineValue.jsx';
 // routineDisplayName is used directly for the PICKER label, which names a
@@ -339,7 +339,7 @@ export default function RoutineList({
                 );
             })}
 
-            <BottomSheet
+            <Sheet
                 open={sheetOpen}
                 title={t('routinelist.add_sheet_title', { label })}
                 options={options}

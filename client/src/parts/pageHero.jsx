@@ -24,11 +24,11 @@
 //                      the value is committed elsewhere, e.g. live-bound)
 //   autoName     — this thing can name ITSELF: show the Auto toggle while
 //                  editing, and hold the field read-only while it is on. The
-//                  same control autoNameFields.jsx draws, because a service is
+//                  same control inputAutoName.jsx draws, because a service is
 //                  named from its hero and a watch from a form field, and one
 //                  meaning cannot have two buttons.
 //   titleIcon    — a glyph naming the KIND of thing this page is about (device,
-//                  group, kit). Same slot name and same shape as collapseCard's,
+//                  group, kit). Same slot name and same shape as cardCollapse's,
 //                  because "what marks this thing's name" is one question and it
 //                  should not be answered by a differently-named prop per host.
 //                  Rendered while editing too: it is a property of the thing,
@@ -36,9 +36,9 @@
 //                  under the cursor.
 //   actions      — optional trailing content (e.g. a favorite star)
 
-import NameInput from './nameInput.jsx';
-import { AutoNameToggle, useAutoName } from './autoNameFields.jsx';
-import { fieldText } from './_autoNameFields.js';
+import NameInput from './inputName.jsx';
+import { AutoNameToggle, useAutoName } from './inputAutoName.jsx';
+import { fieldText } from './_inputAutoName.js';
 import { CancelIcon, CheckIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -54,7 +54,7 @@ function HeroNameEditor({ value, onChange, onCommit, onCancel, showEditControls,
     return (
         <>
             {autoName && <AutoNameToggle auto={auto} onToggle={toggle} />}
-            {/* Typing takes an auto-named thing back (_autoNameFields.js). Only
+            {/* Typing takes an auto-named thing back (_inputAutoName.js). Only
                 for something that CAN name itself — everything else has a plain
                 name, and routing it through the hook would strip a leading "·"
                 out of text the server never owned. */}

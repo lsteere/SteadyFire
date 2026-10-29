@@ -7,7 +7,7 @@
 // Detail page for a synthetic member-container — a Group or a Kit. Neither has
 // an underlying node, so their controls can't live on a service page the way a
 // real device's do; this page is their home. Reached by tapping a group/kit
-// header, or straight after New Group / New Kit (newContainerSheet.jsx), which
+// header, or straight after New Group / New Kit (sheetNewContainer.jsx), which
 // make the container before its page opens.
 //
 // ★★ IT SAVES AS YOU GO (design/Save_Rules_Design.md §4.1): a member added,
@@ -42,21 +42,21 @@ import { deviceLabel, serviceLabel, locationPathFull, qualifyLabel, offlineWhy }
 import { resolveKitMember, kitProblemText, containerRefusal } from '../utils/kitTypes.js';
 import Header from '../parts/header.jsx';
 import PageHero from '../parts/pageHero.jsx';
-import BottomSheet from '../parts/bottomSheet.jsx';
+import Sheet from '../parts/sheet.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import ServiceCard from '../cards/cardService.jsx';
-import SwipeRow from '../parts/swipeRow.jsx';
+import SwipeRow from '../parts/rowSwipe.jsx';
 import BehaviorsSection from '../cards/cardBehaviors.jsx';
 import { TelemetrySection } from '../parts/telemetryChart.jsx';
 import EventLogSection from '../cards/cardEventLog.jsx';
-import CollapseCard from '../parts/collapseCard.jsx';
+import CollapseCard from '../parts/cardCollapse.jsx';
 import EditorFooter, { DeviceImpacts, DeviceDeleteQuestion, deviceDeleteTitleKey } from '../parts/editorFooter.jsx';
-import ReadingsSheet, { GroupRanges } from '../parts/readingsSheet.jsx';
+import ReadingsSheet, { GroupRanges } from '../parts/sheetReadings.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
-import { KitSummary, KitAccessCodes, KitMemberSheet } from '../parts/kitSections.jsx';
+import { KitSummary, KitAccessCodes, KitMemberSheet } from '../parts/sectionKit.jsx';
 import KitSettingsCard from '../cards/cardKitSettings.jsx';
 import KitMemberGroups from '../cards/cardKitGroups.jsx';
-import { withRanges } from '../parts/rangePicker.jsx';
+import { withRanges } from '../parts/pickerRange.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
 import { useKitTypes } from '../hooks/useKitTypes.js';
 import { useRangesOffer } from '../hooks/useFeature.js';
@@ -79,7 +79,7 @@ export default function ContainerDetailPage({
     const { forDevice } = useSeverity();
     const { settings, user } = useUser();
     // The Readings sheet — where each reading shows, its Range, calculated
-    // readings — opened from Kit Settings (readingsSheet.jsx).
+    // readings — opened from Kit Settings (sheetReadings.jsx).
     const [readingsOpen, setReadingsOpen] = useState(false);
     const Ranges_ = useRangesOffer(ranges);
 
@@ -459,7 +459,7 @@ export default function ContainerDetailPage({
                     )}
 
                     {/* A group's settings: the Ranges it wears for its members,
-                        on the card itself (readingsSheet.jsx GroupRanges).
+                        on the card itself (sheetReadings.jsx GroupRanges).
                         Ranges are all it holds, so it goes with them. */}
                     {isGroup && device.group_reading && Ranges_.shown && (
                         <CollapseCard title={t('group.settings_title')} defaultExpanded={false} persistKey="group-settings"
@@ -518,7 +518,7 @@ export default function ContainerDetailPage({
             )}
 
             {/* Group member picker */}
-            <BottomSheet
+            <Sheet
                 open={memberSheet}
                 title={t('detail.add_member')}
                 options={visibleCandidates.map(c => {

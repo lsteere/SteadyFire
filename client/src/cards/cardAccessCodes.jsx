@@ -51,7 +51,7 @@
 import { useState, useEffect, Fragment } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { invalidPinReason } from '../../../shared/Credential.js';
-import CollapseCard from '../parts/collapseCard.jsx';
+import CollapseCard from '../parts/cardCollapse.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { AddIcon, EditIcon, DeleteIcon } from '../utils/Icons.jsx';

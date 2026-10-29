@@ -10,7 +10,7 @@
 // verification, and its attributes. What it shows under its picture is a
 // placement, like any service's; where it is sits on the page's location row,
 // as a device's does (useLocationPicker). The role rows are KitRoleRows
-// (parts/kitSections.jsx), which the New Kit sheet draws too.
+// (parts/sectionKit.jsx), which the New Kit sheet draws too.
 //
 // Saves AS YOU GO (design/Save_Rules_Design.md): a member added or slid away
 // is written at once by the page.
@@ -22,10 +22,10 @@ import { useUser } from '../context/UserContext.js';
 import { canVerifyState } from '../utils/attributes.js';
 import { kitMembers, kitMemberLabel } from '../utils/kitTypes.js';
 import { hasPictureSlot } from '../controls/index.js';
-import CollapseCard from '../parts/collapseCard.jsx';
-import { ReadingsRow } from '../parts/readingsSheet.jsx';
-import VerificationRows from '../parts/verificationRows.jsx';
-import { KitRoleRows } from '../parts/kitSections.jsx';
+import CollapseCard from '../parts/cardCollapse.jsx';
+import { ReadingsRow } from '../parts/sheetReadings.jsx';
+import VerificationRows from '../parts/rowVerification.jsx';
+import { KitRoleRows } from '../parts/sectionKit.jsx';
 
 
 /**

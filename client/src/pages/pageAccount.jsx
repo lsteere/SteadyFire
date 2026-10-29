@@ -28,8 +28,8 @@ import { useT }           from '../context/I18nContext.jsx';
 import { formatDateTime } from '../utils/display.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import Page          from '../parts/page.jsx';
-import CollapseCard  from '../parts/collapseCard.jsx';
-import PasswordInput from '../parts/passwordInput.jsx';
+import CollapseCard  from '../parts/cardCollapse.jsx';
+import PasswordInput from '../parts/inputPassword.jsx';
 
 export default function AccountPage({ open, send, onClose }) {
     const { t, tError }  = useT();

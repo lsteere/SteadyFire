@@ -35,8 +35,8 @@ import { specLabel, specValid, DAY_LABELS, HOLIDAY_RULES, holidayRuleLabel, spec
 import RoutineList from './routineList.jsx';
 import RunPreview from './runPreview.jsx';
 import { newScheduleDoRow, sortScheduleDoRows, maskToDays } from './scheduleDoRow.js';
-import SwipeRow  from './swipeRow.jsx';
-import BottomSheet    from './bottomSheet.jsx';
+import SwipeRow  from './rowSwipe.jsx';
+import Sheet    from './sheet.jsx';
 import { AddIcon } from '../utils/Icons.jsx';
 import { useUser }    from '../context/UserContext.js';
 import { useT }       from '../context/I18nContext.jsx';
@@ -243,7 +243,7 @@ export default function ScheduleDoGrid({
                 );
             })}
 
-            <BottomSheet
+            <Sheet
                 open={ruleSheetFor !== null}
                 title={t('timespec.holidays')}
                 options={HOLIDAY_RULES.map(r => ({ value: r.value, label: t(r.labelKey) }))}
@@ -252,7 +252,7 @@ export default function ScheduleDoGrid({
                 onClose={() => setRuleSheetFor(null)}
             />
 
-            <BottomSheet
+            <Sheet
                 open={specialSheetFor !== null}
                 title={t('scheddo.special_date')}
                 options={specialOpts}

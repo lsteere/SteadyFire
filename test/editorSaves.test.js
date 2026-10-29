@@ -4,7 +4,7 @@
 // ============================================================================
 // editorSaves.test.js — design/Save_Rules_Design.md §4.7
 // ============================================================================
-// An EDITOR is a page with a header Save (it renders parts/saveButton.jsx):
+// An EDITOR is a page with a header Save (it renders parts/buttonSave.jsx):
 // nothing on it is kept until Save. Its failures here are silent — the build
 // is green and every write succeeds; the page just lies about what is kept.
 //
@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC  = path.join(ROOT, 'client', 'src');
-const SAVE_BUTTON = path.join(SRC, 'parts', 'saveButton.jsx');
+const SAVE_BUTTON = path.join(SRC, 'parts', 'buttonSave.jsx');
 
 function sourceFiles(dir = SRC, out = []) {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

@@ -11,7 +11,7 @@
 import { useT } from '../context/I18nContext.jsx';
 import { kitMembers, kitMemberLabel } from '../utils/kitTypes.js';
 import { ForwardIcon } from '../utils/Icons.jsx';
-import CollapseCard from '../parts/collapseCard.jsx';
+import CollapseCard from '../parts/cardCollapse.jsx';
 
 
 /**

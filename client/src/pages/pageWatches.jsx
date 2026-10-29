@@ -12,7 +12,7 @@ import { COMMANDS }          from '../../../shared/Shared.js';
 import Page            from '../parts/page.jsx';
 import CardWatch   from '../cards/cardWatch.jsx';
 import { useDeleteConfirm, ImpactList } from '../parts/editorFooter.jsx';
-import IssueCard       from '../parts/issueCard.jsx';
+import IssueCard       from '../parts/cardIssue.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 import { watchFireMode } from '../utils/behavior.js';
 

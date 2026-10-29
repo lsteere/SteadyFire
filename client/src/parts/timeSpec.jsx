@@ -13,7 +13,7 @@
 // ============================================================================
 
 import { useState } from 'react';
-import BottomSheet  from './bottomSheet.jsx';
+import Sheet  from './sheet.jsx';
 import { specSummary, DAY_LABELS } from './timeSpec.js';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -50,7 +50,7 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
                 <span className="sheet-trigger-arrow">▾</span>
             </button>
 
-            <BottomSheet open={open} title={t('timespec.set_time')} onClose={() => setOpen(false)}>
+            <Sheet open={open} title={t('timespec.set_time')} onClose={() => setOpen(false)}>
                 {/* Kind selector */}
                 <div style={{ display: 'flex', gap: 'var(--space-sm)', marginBottom: 'var(--space-md)' }}>
                     {modes.map(m => (
@@ -97,7 +97,7 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
                     onClick={() => setOpen(false)}>
                     {t('common.done')}
                 </button>
-            </BottomSheet>
+            </Sheet>
         </>
     );
 }

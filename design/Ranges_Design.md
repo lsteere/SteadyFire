@@ -225,7 +225,7 @@ no Range attached wore the Good picture with nothing having graded the air.
 - **On the service or device page**, each reading has a **Range** picker
   ("None ▸"): pick one, or "＋ New range…" (the add-from-picker pattern).
 - **From the Range editor**, "Used by" → "Add…" opens a multi-select
-  BottomSheet of every reading it fits, so eight door sensors take one trip.
+  Sheet of every reading it fits, so eight door sensors take one trip.
 - One Range per reading. "Which band is it in" has one answer.
 - The picker offers only Ranges that **fit**: same measurement, a convertible
   unit, the same medium (§4). It refuses the rest **by name**: "This sensor
@@ -738,7 +738,7 @@ service. A kit's headline is its look-like member's.
   one, `OWNS_PICTURE_SLOT` in `controls/index.js`) own the slot: no picture
   item, and the headline their art shows is hidden by default.
 
-- **The Readings sheet** (`parts/readingsSheet.jsx`) is the one place to
+- **The Readings sheet** (`parts/sheetReadings.jsx`) is the one place to
   manage it, opened from ONE row — "Readings ›" (`ReadingsRow`, with a summary
   like "3 shown · 2 with ranges") in **Service Settings** on a service page and
   **Kit Settings** on a kit page. ★ Moved there 2026-10-16 (user decision):
@@ -1130,7 +1130,7 @@ Each ships alone and leaves the app consistent.
    card goes). The picker and the kit page are one surface, "the page that
    shows a host's readings", so they are built once. Order after it: 2c, 2d,
    3, 4, 5. ✅ Steps 1–4 `ae70eb7` (migrations 3040, 3041); steps 5 ("Combine
-   into a kit" on the calc card) and 6 (rangePicker.jsx: a chip, or the
+   into a kit" on the calc card) and 6 (pickerRange.jsx: a chip, or the
    chart's "Range: … ›" line for a reading with no chip, opens one sheet; the
    Ranges card is gone) built after `b2307dc`.
    **2c built**: each band edge a dashed rule (converted from the Range's unit

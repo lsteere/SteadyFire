@@ -267,7 +267,7 @@ are unreachable.
   Developer and Delete, so one wrapper cannot span both.
 - `kitMembers(kit, devices)` and `kitMemberLabel(svc)` (`utils/kitTypes.js`)
   are the one list and the one name every per-member section uses.
-- `VerificationRows` (`parts/verificationRows.jsx`) + `canVerifyState`
+- `VerificationRows` (`parts/rowVerification.jsx`) + `canVerifyState`
   (`utils/attributes.js`) — one switch, one rule, device page and Kit
   Settings. App now patches `state_verification` from DEVICE_UPDATED.
 - Kit's Behaviors page: Override + Interlock PER MEMBER (`member` label beside

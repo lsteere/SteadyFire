@@ -21,7 +21,7 @@
 //   navGuardRef      — ref the page populates while dirty so back-navigation prompts
 
 import { CancelIcon, CheckIcon, DragIcon, FavoriteButton, AddIcon, ModeGlyph, ChosenIcon, RunIcon, serviceImageKey } from '../utils/Icons.jsx';
-import SaveButton from '../parts/saveButton.jsx';
+import SaveButton from '../parts/buttonSave.jsx';
 import { deviceOrGroupOption, byDeviceName, ServiceOptionLabel, getWatchIcon, watchImageMaps } from '../parts/deviceComponents.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { COMMANDS, canRun, formatPascalCase } from '../../../shared/Shared.js';
@@ -37,28 +37,28 @@ import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
 import Page         from '../parts/page.jsx';
-import AutoNameFields from '../parts/autoNameFields.jsx';
-import IconPicker     from '../parts/iconPicker.jsx';
-import ScheduleAllowPicker from '../parts/scheduleAllowPicker.jsx';
-import MessageInput   from '../parts/messageInput.jsx';
-import BottomSheet from '../parts/bottomSheet.jsx';
-import ConditionSheets from '../parts/conditionSheets.jsx';
+import AutoNameFields from '../parts/inputAutoName.jsx';
+import IconPicker     from '../parts/pickerIcon.jsx';
+import ScheduleAllowPicker from '../parts/pickerScheduleAllow.jsx';
+import MessageInput   from '../parts/inputMessage.jsx';
+import Sheet from '../parts/sheet.jsx';
+import ConditionSheets from '../parts/sheetConditions.jsx';
 import { TokenScopeContext } from '../context/TokenScopeContext.js';
 import { BLOCK, STOP_WITH_ERROR, stopMessage, opensBlock, blockStructure, invalidBlocksReason, TEST_KIND,
          repeatSpec, invalidRepeatReason, repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { SUBSYSTEMS, SUBSYSTEM_STATES } from '../../../shared/Subsystems.js';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
-import DisabledBanner  from '../parts/disabledBanner.jsx';
+import DisabledBanner  from '../parts/bannerDisabled.jsx';
 import ReasonLine     from '../parts/reasonLine.jsx';
-import LinkRow        from '../parts/linkRow.jsx';
-import SwipeRow from '../parts/swipeRow.jsx';
+import LinkRow        from '../parts/rowLink.jsx';
+import SwipeRow from '../parts/rowSwipe.jsx';
 import { useSlideGroups } from '../hooks/useSwipeRow.js';
 import { blockSlides, blockFollow } from '../utils/blockSlides.js';
-import { AskableArg } from '../parts/argInput.jsx';
+import { AskableArg } from '../parts/inputArg.jsx';
 import AskMark from '../parts/askMark.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import RoutineValueField, { useRoutineRun } from '../parts/routineValue.jsx';
-import RunButton from '../parts/runButton.jsx';
+import RunButton from '../parts/buttonRun.jsx';
 import { PARAM_MARK, isMark, marksCommand, marksTarget, routineDisplayName } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgApplies,
          notifyProblem, normalizeAudience, soundArg, playArgsOf, AUDIENCE_EVERYONE,
@@ -2866,7 +2866,7 @@ export default function RoutineEditPage({
             {dirtyModal}
             {runPrompt}
 
-            <BottomSheet
+            <Sheet
                 open={actionTypeSheetOpen}
                 title={t('routineedit.action_type')}
                 options={ACTION_TYPE_OPTIONS
@@ -2880,7 +2880,7 @@ export default function RoutineEditPage({
                 onSelect={v => onTypeChange(v)}
                 onClose={() => setActionTypeSheetOpen(false)}
             />
-            <BottomSheet
+            <Sheet
                 open={deviceSheetOpen}
                 title={t('common.device_or_group')}
                 options={routineSources.map(deviceOrGroupOption)}
@@ -2888,7 +2888,7 @@ export default function RoutineEditPage({
                 onSelect={v => onPickerNodeChange(v)}
                 onClose={() => setDeviceSheetOpen(false)}
             />
-            <BottomSheet
+            <Sheet
                 open={actionSheetOpen}
                 title={t('routineedit.action_singular')}
                 options={actionsList.map(action => {
@@ -2935,7 +2935,7 @@ export default function RoutineEditPage({
                 }}
                 onClose={() => setActionSheetOpen(false)}
             />
-            <BottomSheet
+            <Sheet
                 open={attrValueSheetOpen}
                 title={t('common.value')}
                 options={(actionForm?.draft?.attr_value_options ?? []).map(o => ({
@@ -2946,7 +2946,7 @@ export default function RoutineEditPage({
                 onSelect={v => updateDraft('attr_value', v)}
                 onClose={() => setAttrValueSheetOpen(false)}
             />
-            <BottomSheet
+            <Sheet
                 open={routineSheetOpen}
                 title={t('routineedit.routine')}
                 options={runnableRoutines
@@ -2955,7 +2955,7 @@ export default function RoutineEditPage({
                 onSelect={v => updateDraft('target_routine_cid', v)}
                 onClose={() => setRoutineSheetOpen(false)}
             />
-            <BottomSheet
+            <Sheet
                 open={annunciatorSheetOpen}
                 title={t('routineedit.annunciator')}
                 options={[
@@ -2977,7 +2977,7 @@ export default function RoutineEditPage({
                 }}
                 onClose={() => setAnnunciatorSheetOpen(false)}
             />
-            <BottomSheet
+            <Sheet
                 open={audienceSheetOpen}
                 title={t('routineedit.audience')}
                 options={audienceOptions}
@@ -2998,7 +2998,7 @@ export default function RoutineEditPage({
                 onClose={() => setAudienceSheetOpen(false)}
                 onCancel={() => setAudienceSheetOpen(false)}
             />
-            <BottomSheet
+            <Sheet
                 open={onErrorSheetOpen}
                 title={t(actionForm?.draft?.action_type === BLOCK.IF ? 'routineedit.if_unknown_title' : 'routineedit.if_fails_title')}
                 options={[
@@ -3009,7 +3009,7 @@ export default function RoutineEditPage({
                 onSelect={v => updateDraft('on_error', v)}
                 onClose={() => setOnErrorSheetOpen(false)}
             />
-            <BottomSheet
+            <Sheet
                 open={repeatBySheetOpen}
                 title={t('routineedit.repeat_by')}
                 options={[
@@ -3022,8 +3022,8 @@ export default function RoutineEditPage({
             />
             {/* ── If: the test walks ─────────────────────────────────────
                 Every sheet in a chain dismisses through onCancel — see
-                conditionSheets.jsx for why onClose must not clear the walk. */}
-            <BottomSheet
+                sheetConditions.jsx for why onClose must not clear the walk. */}
+            <Sheet
                 open={matchSheetOpen}
                 title={t('routineedit.if_match')}
                 options={[
@@ -3034,7 +3034,7 @@ export default function RoutineEditPage({
                 onSelect={v => updateDraft('condition_match', v)}
                 onClose={() => setMatchSheetOpen(false)}
             />
-            <BottomSheet
+            <Sheet
                 open={testSheet === 'kind'}
                 title={t('routineedit.if_test_kind')}
                 options={[
@@ -3065,7 +3065,7 @@ export default function RoutineEditPage({
                 onDone={c => addTest({ test_kind: TEST_KIND.ATTRIBUTE, ...c })}
                 onCancel={() => setTestSheet(null)}
             />
-            <BottomSheet
+            <Sheet
                 open={testSheet === TEST_KIND.ONLINE}
                 title={t('routineedit.test_which_device')}
                 options={ifReachOptions} searchable
@@ -3077,7 +3077,7 @@ export default function RoutineEditPage({
                 }}
                 onClose={() => {}} onCancel={() => setTestSheet(null)}
             />
-            <BottomSheet
+            <Sheet
                 open={testSheet === 'online_state'}
                 title={t('routineedit.test_online')}
                 options={[
@@ -3092,7 +3092,7 @@ export default function RoutineEditPage({
                 }}
                 onClose={() => {}} onCancel={() => setTestSheet(null)}
             />
-            <BottomSheet
+            <Sheet
                 open={testSheet === 'online_members'}
                 title={t('condition.members_title')}
                 options={[
@@ -3105,7 +3105,7 @@ export default function RoutineEditPage({
             />
             {/* The current mode and both ends of a switch share one picker; only
                 a switch can have "no mode" at an end. */}
-            <BottomSheet
+            <Sheet
                 open={[TEST_KIND.MODE, TEST_KIND.MODE_FROM, TEST_KIND.MODE_TO].includes(testSheet)}
                 title={t(`routineedit.test_${testSheet}`)}
                 options={[
@@ -3119,7 +3119,7 @@ export default function RoutineEditPage({
                 }}
                 onClose={() => {}} onCancel={() => setTestSheet(null)}
             />
-            <BottomSheet
+            <Sheet
                 open={testSheet === 'mode_op'}
                 title={t(`routineedit.test_${testDraft.test_kind ?? TEST_KIND.MODE}`)}
                 options={testDraft.test_kind === TEST_KIND.MODE ? [
@@ -3133,7 +3133,7 @@ export default function RoutineEditPage({
                 onSelect={v => addTest({ ...testDraft, comparison_operator: v })}
                 onClose={() => {}} onCancel={() => setTestSheet(null)}
             />
-            <BottomSheet
+            <Sheet
                 open={testSheet === TEST_KIND.SUBSYSTEM}
                 title={t('routineedit.test_subsystem')}
                 options={SUBSYSTEMS.map(({ key }) => ({ value: key, label: subsystemName(key, t) }))}
@@ -3144,7 +3144,7 @@ export default function RoutineEditPage({
                 }}
                 onClose={() => {}} onCancel={() => setTestSheet(null)}
             />
-            <BottomSheet
+            <Sheet
                 open={testSheet === 'subsystem_op'}
                 title={t('routineedit.test_subsystem')}
                 options={[
@@ -3155,7 +3155,7 @@ export default function RoutineEditPage({
                 onSelect={v => { setTestDraft(d => ({ ...d, comparison_operator: v })); setTestSheet('subsystem_state'); }}
                 onClose={() => {}} onCancel={() => setTestSheet(null)}
             />
-            <BottomSheet
+            <Sheet
                 open={testSheet === 'subsystem_state'}
                 title={t('routineedit.test_subsystem')}
                 options={SUBSYSTEM_STATES.map(state => ({ value: state, label: t(`serverconfig.state_${state}`) }))}
@@ -3164,7 +3164,7 @@ export default function RoutineEditPage({
                 onClose={() => {}} onCancel={() => setTestSheet(null)}
             />
 
-            <BottomSheet
+            <Sheet
                 open={modeSheetOpen}
                 title={t('routineedit.mode')}
                 options={[

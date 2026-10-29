@@ -7,7 +7,7 @@
 // A calculated reading is a value no device sends, computed from readings that
 // devices do send: dew point and dew point gap from a temperature and a
 // humidity (design/Ranges_Design.md §5). They are listed, placed and given
-// Ranges in the Readings sheet (readingsSheet.jsx), which uses this hook for
+// Ranges in the Readings sheet (sheetReadings.jsx), which uses this hook for
 // the rest: a short walk of sheets to add one (what kind → each input reading
 // → a name), a rename, a delete, and "combine into a kit".
 //
@@ -35,7 +35,7 @@ import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useFeature } from '../hooks/useFeature.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
 import { serviceRows } from '../utils/labels.js';
-import BottomSheet  from './bottomSheet.jsx';
+import Sheet  from './sheet.jsx';
 import { serviceImageKey } from '../utils/Icons.jsx';
 import { deviceOrGroupOption } from './deviceComponents.jsx';
 import { useT }     from '../context/I18nContext.jsx';
@@ -212,12 +212,12 @@ export function useCalcWalk({ host_cid, device, readings = [], send, siblings = 
     const sheets = (
         <>
             {/* ⚠ Every sheet in the walk dismisses through onCancel and leaves
-                onClose a no-op: BottomSheet calls onSelect and then onClose in
+                onClose a no-op: Sheet calls onSelect and then onClose in
                 the same click, so a step advanced in onSelect and cleared in
                 onClose would end the walk on the tap meant to continue it. */}
 
             {/* 1 — what kind of reading */}
-            <BottomSheet
+            <Sheet
                 open={step === STEP.KIND} title={t('calc.pick_kind')}
                 options={kinds.map(k => ({ value: k, label: kindLabel(k) }))}
                 onSelect={k => advance(k, 0, {})}
@@ -225,7 +225,7 @@ export function useCalcWalk({ host_cid, device, readings = [], send, siblings = 
                 onCancel={cancel} />
 
             {/* 2 — each input, in the order the kind asks for them */}
-            <BottomSheet
+            <Sheet
                 open={step === STEP.INPUT && !!Role_}
                 title={Role_ ? t(`calc.pick_${Role_.role}`) : ''}
                 options={inputOptions} searchable
@@ -235,7 +235,7 @@ export function useCalcWalk({ host_cid, device, readings = [], send, siblings = 
                 onCancel={cancel} />
 
             {/* 3 — its name. The kind's own words are the default. */}
-            <BottomSheet open={step === STEP.NAME} title={t('calc.name_title')} onClose={cancel}>
+            <Sheet open={step === STEP.NAME} title={t('calc.name_title')} onClose={cancel}>
                 <div className="col gap-md pt-sm px-lg pb-md">
                     <input type="text" value={name} placeholder={t('common.name_placeholder')}
                            onChange={e => setName(e.target.value)} />
@@ -245,10 +245,10 @@ export function useCalcWalk({ host_cid, device, readings = [], send, siblings = 
                         {busy ? t('common.loading') : t('common.done')}
                     </button>
                 </div>
-            </BottomSheet>
+            </Sheet>
 
             {/* Rename */}
-            <BottomSheet open={!!renaming} title={t('calc.rename_title')}
+            <Sheet open={!!renaming} title={t('calc.rename_title')}
                          onClose={() => { setRenaming(null); setName(''); setError(null); }}>
                 <div className="col gap-md pt-sm px-lg pb-md">
                     <input type="text" value={name} placeholder={t('common.name_placeholder')}
@@ -258,7 +258,7 @@ export function useCalcWalk({ host_cid, device, readings = [], send, siblings = 
                         {busy ? t('common.loading') : t('common.done')}
                     </button>
                 </div>
-            </BottomSheet>
+            </Sheet>
         </>
     );
 

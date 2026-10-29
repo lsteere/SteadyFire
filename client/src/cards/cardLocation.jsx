@@ -25,8 +25,8 @@ import { createPortal } from 'react-dom';
 import styles from './cardLocation.module.css';
 import { CancelIcon, CheckIcon, MoveIcon, AddIcon, ChevyRightIcon, BeginningIcon, DeviceIcon, EditIcon } from '../utils/Icons.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
-import SwipeRow from '../parts/swipeRow.jsx';
-import NameInput from '../parts/nameInput.jsx';
+import SwipeRow from '../parts/rowSwipe.jsx';
+import NameInput from '../parts/inputName.jsx';
 import { cardActivate } from '../utils/helpers.js';
 import { useT } from '../context/I18nContext.jsx';
 import { useFeature } from '../hooks/useFeature.js';
@@ -36,7 +36,7 @@ import { useFeature } from '../hooks/useFeature.js';
 // own, so there is exactly one definition of what tapping a row does.
 //
 // Renaming used to be a long-press here. It is a button in RowActions now: a
-// hold on a row is the app-wide gesture that arms the slide (see swipeRow.jsx),
+// hold on a row is the app-wide gesture that arms the slide (see rowSwipe.jsx),
 // and one gesture cannot mean two things on the same row. The span must also
 // stay plain content for the SWIPE's sake — it is flex:1, so marking it a
 // control or an own-tap child would hand it every pixel of the row and leave

@@ -13,10 +13,10 @@
 
 import { useState, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import SaveButton from '../parts/saveButton.jsx';
+import SaveButton from '../parts/buttonSave.jsx';
 import Page         from '../parts/page.jsx';
-import NameInput    from '../parts/nameInput.jsx';
-import { AutoField } from '../parts/autoNameFields.jsx';
+import NameInput    from '../parts/inputName.jsx';
+import { AutoField } from '../parts/inputAutoName.jsx';
 import { AUTO_NAME_PREFIX } from '../../../shared/Utils.js';
 import CurveEditor  from '../parts/curveEditor.jsx';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
@@ -42,7 +42,7 @@ export default function CurveEditPage({ open, initialCurve = null, send, showToa
     // the Do and Allow editors use. ★ THE NAME IS NEVER THE SERVER'S here (no
     // toggle beside it): a curve is met in a picklist, and a name derived from
     // three sun anchors is a sentence. Only the description derives, and the
-    // marker alone IS auto — see _autoNameFields.js.
+    // marker alone IS auto — see _inputAutoName.js.
     const [descValue, setDescValue] = useState(initialCurve?.description ?? AUTO_NAME_PREFIX);
     const [rows,      setRows]      = useState(initialCurve?.rows ?? []);
     const [saving,    setSaving]    = useState(false);

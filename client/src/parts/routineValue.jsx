@@ -24,7 +24,7 @@
 
 import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
-import ArgInput                from './argInput.jsx';
+import ArgInput                from './inputArg.jsx';
 import ModalConfirm            from './modalConfirm.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 import { createRequestCache }  from '../utils/requestCache.js';

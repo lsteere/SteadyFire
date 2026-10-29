@@ -193,7 +193,7 @@ export function visibleCards(cards, user_id) {
 // everything. Item-level filters (hideDone, showDoneOnly) prune the items inside a
 // to-do card; a card whose list empties out drops away.
 
-// labelKey is resolved by BottomSheet via t() at render.
+// labelKey is resolved by Sheet via t() at render.
 export const NOTE_FILTERS = [
     { value: 'hideDone',     labelKey: 'notefilter.hide_done' },
     { value: 'showDoneOnly', labelKey: 'notefilter.show_done' },

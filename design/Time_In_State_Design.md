@@ -320,7 +320,7 @@ was down while the door sat open, and band moves already behave this way.
   began. A watch saved over an already-long stay therefore fires once at the
   next restart: the door is still left open, so this was left as it is.
 - The watch picker no longer receives duration rows, so the routine If's
-  filter for them (`conditionSheets.jsx`) and `watchAttrLabel`'s duration
+  filter for them (`sheetConditions.jsx`) and `watchAttrLabel`'s duration
   branch are gone.
 - `MAX_WAIT_HOURS` (168, was `MAX_HELD_HOURS` — §9) lives in `shared/Ranges.js`, read by the editor and
   the save.

@@ -26,7 +26,7 @@ import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import { useUser }  from '../context/UserContext.js';
 import { useT }     from '../context/I18nContext.jsx';
 import { useFeature } from '../hooks/useFeature.js';
-import CollapseCard   from '../parts/collapseCard.jsx';
+import CollapseCard   from '../parts/cardCollapse.jsx';
 import ModalConfirm   from '../parts/modalConfirm.jsx';
 import Gate           from '../parts/gate.jsx';
 import { SectionError, CommandFixBox } from '../parts/configComponents.jsx';

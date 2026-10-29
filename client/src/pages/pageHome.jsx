@@ -26,13 +26,13 @@ import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
 import { useProtocolSwitchOff } from '../hooks/useProtocolSwitchOff.jsx';
 import { hasSubsystemRoute } from '../utils/subsystemRoutes.js';
-import ModeBar from '../parts/modeBar.jsx';
-import TileBar from '../parts/tileBar.jsx';
+import ModeBar from '../parts/barMode.jsx';
+import TileBar from '../parts/barTile.jsx';
 import SubsystemStatusStrip from '../parts/subsystemStatusStrip.jsx';
 import { useSystemStatus } from '../hooks/useSystemStatus.js';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
 import FirmwareCard from '../cards/cardFirmware.jsx';
-import RestoredBanner from '../parts/restoredBanner.jsx';
+import RestoredBanner from '../parts/bannerRestored.jsx';
 import { ResourceAlert } from '../parts/hostResources.jsx';
 import Gate    from '../parts/gate.jsx';
 import { useT } from '../context/I18nContext.jsx';
@@ -539,7 +539,7 @@ export default function HomePage({
     const switchOff = useProtocolSwitchOff({ send, showToast, onNavigateToCid });
 
     // ── Favourite routine tiles ───────────────────────────────────────────────
-    // The same tile a mode gets (tileBar.jsx), so the gesture is the same one:
+    // The same tile a mode gets (barTile.jsx), so the gesture is the same one:
     // HOLD to run. A routine has no on/off state to show — it is momentary — so
     // it is never `active`; it blinks while it runs and settles back.
     const routineTiles = useMemo(() => orderedfavRoutines.map(r => ({
@@ -920,7 +920,7 @@ export default function HomePage({
                 Tiles, not cards. They were full routine cards run by DOUBLE-TAP
                 while the modes directly above them were tiles run by HOLD, so
                 two rows of home-screen buttons answered to two different
-                gestures. One widget now draws both (tileBar.jsx) and the hold is
+                gestures. One widget now draws both (barTile.jsx) and the hold is
                 the only way to fire either. */}
             {routineTiles.length > 0 && (
                 <>

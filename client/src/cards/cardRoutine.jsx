@@ -33,9 +33,9 @@
 import { COMMANDS } from '../../../shared/Shared.js';
 import { ChosenIcon } from '../utils/Icons.jsx';
 import { useSeverity } from '../context/SeverityContext.jsx';
-import EditableCard from '../parts/editableCard.jsx';
+import EditableCard from '../parts/cardEditable.jsx';
 import ReasonLine   from '../parts/reasonLine.jsx';
-import RunButton    from '../parts/runButton.jsx';
+import RunButton    from '../parts/buttonRun.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { isSystemRoutine } from '../utils/behavior.js';
 

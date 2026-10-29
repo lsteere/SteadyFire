@@ -26,7 +26,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import IssueCard    from '../parts/issueCard.jsx';
+import IssueCard    from '../parts/cardIssue.jsx';
 import Page         from '../parts/page.jsx';
 import CardCurve    from '../cards/cardCurve.jsx';
 import CardScheduleAllow from '../cards/cardScheduleAllow.jsx';

@@ -22,8 +22,8 @@ import {
 } from '../utils/notes.js';
 import { loadCollapsed, saveCollapsed, loadFilters, saveFilters } from '../utils/localPrefs.js';
 import Page          from '../parts/page.jsx';
-import BottomSheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/bottomSheet.jsx';
-import FilterButton  from '../parts/filterButton.jsx';
+import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/sheet.jsx';
+import FilterButton  from '../parts/buttonFilter.jsx';
 import { useSubscribeNotesEvents } from '../context/NotesEventsContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
@@ -455,7 +455,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                                 ? <ArchivedCard key={`c-${entry.card.card_id}`} card={entry.card} onUnarchive={() => unarchive(entry.card)} />
                                 : <ArchivedItemCard key={`i-${entry.item.item_id}`} item={entry.item} onUnarchive={() => unarchiveItem(entry.item)} />
                         ))}
-                        <BottomSheet
+                        <Sheet
                             open={archiveSortOpen}
                             title={t('notes.sort_by')}
                             options={[
@@ -534,7 +534,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
             </>)}
 
             {/* New-note type chooser */}
-            <BottomSheet
+            <Sheet
                 open={typeSheetOpen}
                 title={t('fab.new_note')}
                 options={[
@@ -546,7 +546,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
             />
 
             {/* Header filter pick-list (persisted, multi-select) */}
-            <BottomSheet
+            <Sheet
                 open={filterSheetOpen}
                 title={t('notes.filter')}
                 multiSelect
@@ -561,7 +561,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
             />
 
             {/* Per-card share picker */}
-            <BottomSheet
+            <Sheet
                 open={shareCardId != null}
                 title={t('notes.share_with')}
                 multiSelect
@@ -573,7 +573,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
             />
 
             {/* Move-item target picker: pick another to-do list, or spin up a new one */}
-            <BottomSheet
+            <Sheet
                 open={moveTarget != null}
                 title={t('notes.move_to')}
                 options={[

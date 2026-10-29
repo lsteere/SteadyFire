@@ -32,12 +32,12 @@ import { COMPARISONS, isRangeOperator } from '../../../shared/Severity.js';
 import { isDefaultImageRow, isLevelImageRow, IMAGE_SUBJECT, LEVEL_OPERATORS, HEADLINE_CAPTIONS, SERVICE_RANKS, SERVICE_RANK_DEFAULT } from '../../../shared/ImageStates.js';
 import { LEVELS } from '../../../shared/Ranges.js';
 import { AddIcon, DeleteIcon, DragIcon, serviceImageVariants } from '../utils/Icons.jsx';
-import SaveButton from '../parts/saveButton.jsx';
+import SaveButton from '../parts/buttonSave.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import Page               from '../parts/page.jsx';
-import CollapseCard       from '../parts/collapseCard.jsx';
-import ServiceImagePicker from '../parts/serviceImagePicker.jsx';
-import BottomSheet        from '../parts/bottomSheet.jsx';
+import CollapseCard       from '../parts/cardCollapse.jsx';
+import ServiceImagePicker from '../parts/pickerServiceImage.jsx';
+import Sheet        from '../parts/sheet.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }           from '../context/I18nContext.jsx';
 import { KIT_PROTOCOL }   from '../../../shared/KitTypes.js';
@@ -546,7 +546,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
 
     const [imageSheetKey, setImageSheetKey] = useState(null);   // et key whose image picker is open
 
-    // ── Picklists — one BottomSheet for the page, as everywhere else ─────────
+    // ── Picklists — one Sheet for the page, as everywhere else ─────────
     // A row shows its label over a sheet-trigger; tapping it loads that row's
     // options into the one sheet. { title, options, value, onSelect } or null.
     const [pick, setPick] = useState(null);
@@ -823,7 +823,7 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
                 onClose={() => setImageSheetKey(null)}
             />
 
-            <BottomSheet
+            <Sheet
                 open={!!pick}
                 title={pick?.title}
                 options={pick?.options ?? []}

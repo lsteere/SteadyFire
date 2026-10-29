@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// sheet.jsx
+// ============================================================================
+// A bottom sheet that slides up from the bottom of the screen.
+// Used as a mobile-friendly alternative to <select> dropdowns.
+//
+// By default every sheet shows a top-right Cancel (dismiss without committing);
+// tapping the overlay does the same. Pass showCancel={false} to hide it (the
+// overlay/Done still dismiss). Multi-select sheets additionally show a Done
+// button that confirms the current selection.
+//
+// requireDone makes Done the ONLY way out: it shows the button and stops the
+// overlay tap from dismissing. For sheets whose content is already applied to a
+// device as it is touched — the color picker — where a stray tap outside is a
+// dismissal nobody asked for, and where there is nothing to discard anyway.
+//
+// Options may be:
+//   { value, label, icon? }   — a selectable row (icon is a ReactNode before the label)
+//   { header: true, label }   — a non-selectable category label
+//   { value, label, action: true } — a tappable action row with no checkmark
+//
+// Props (single-select mode — default):
+//   open            — whether the sheet is visible
+//   title           — optional header label
+//   help            — optional ⓘ (a HelpButton) explaining the sheet, right
+//                     after the title — it annotates the title, as on a
+//                     CollapseCard. Its own sheet slides up over this one.
+//   options         — array of option entries (see above)
+//   value           — currently selected value (highlights active item)
+//   onSelect(value) — called when an option is tapped; sheet closes automatically
+//   onClose         — called when the sheet is dismissed
+//   onCancel        — optional; called instead of onClose for Cancel/overlay dismissals
+//
+// Props (multi-select mode):
+//   multiSelect     — enable multi-select mode
+//   values          — array of currently selected values
+//   onSelect(value) — called when an option is tapped; sheet stays open
+//   onClose         — called when Done is tapped (commit)
+//   onCancel        — optional; called for Cancel/overlay (discard)
+//
+// Props (content mode):
+//   children        — free-form content (e.g. help prose via <HelpBody>) rendered
+//                     in the body instead of a picklist. Reuses the same slide-up
+//                     shell; the search box is suppressed, and so is Done unless
+//                     requireDone asks for it. The title bar's dismiss button and
+//                     overlay-tap still dismiss (onClose).
+//
+// The dismiss button is labelled from the MODE, not by the caller: a picklist
+// says "Cancel" (leaving without choosing IS the cancel), free-form content says
+// "Close" (a sheet of prose, a log, or a field with its own Save has nothing to
+// cancel). The timer sheet is why this is not simply always "Cancel" — its body
+// carries a Cancel button that cancels the running timer.
+
+import { useState, useEffect, useRef } from 'react';
+import { flushSync, createPortal } from 'react-dom';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
+import { useTouchScrollContain } from '../hooks/useTouchScrollContain.js';
+import { useT } from '../context/I18nContext.jsx';
+import { locationPathFull } from '../utils/labels.js';
+
+// Any picklist with more than this many real (selectable) rows auto-shows the
+// search box, even without the `searchable` prop. Header/action rows don't count.
+const _SEARCH_THRESHOLD = 12;
+
+// Backstop for the unmount: the slide-down is `transition: transform var(--t)`
+// (0.3s) plus a margin. A transition that never RAN fires no transitionend —
+// see the close branch of the mount effect.
+const _UNMOUNT_MS = 350;
+
+// Shared "Clear Filters" action row for filter sheets. Prepend it to the
+// options list so it sits at the top; `active` = whether any filter is set
+// (the row is omitted when nothing is filtered). Compare a tapped value against
+// CLEAR_FILTERS_VALUE in the sheet's onSelect to route it.
+export const CLEAR_FILTERS_VALUE = '__clear__';
+// These helpers are module-level (not components) so they can't call useT().
+// Instead they carry a labelKey (+ optional labelVars) that Sheet
+// resolves with t() at render time.
+export const clearFiltersOption = (active) =>
+    active ? [{ value: CLEAR_FILTERS_VALUE, labelKey: 'common.clear_filters', action: true }] : [];
+
+// Shared "＋ New <noun>…" creation row for pickers that can spawn a new item.
+// Drop it into an options list (anywhere — `atTop` hoists it to the front and
+// draws a divider below it). `noun` should already be translated by the caller
+// (e.g. t('noun.schedule')). Spread the conditional form so the row only shows
+// when the host wires a create callback:
+//   ...newItemOption(ADD_SCHEDULE, t('noun.schedule'), !!onCreateSchedule)
+export const newItemOption = (value, noun, enabled = true) =>
+    enabled ? [{ value, labelKey: 'picker.new_item', labelVars: { noun }, action: true, atTop: true }] : [];
+
+// Shared location-picker options: "— No location —" first, then every location
+// by its full " › " path, alphabetical. Pass addNew:true to include the
+// "＋ New location…" action row (value = ADD_LOCATION) — only for hosts that
+// can push the location editor.
+export const ADD_LOCATION = '__add_location__';
+export function locationOptions(locations, t, { addNew = false } = {}) {
+    const opts = [{ value: null, label: t('detail.no_location') }];
+    for (const loc of (locations || [])) {
+        opts.push({ value: loc.location_id, label: locationPathFull(loc.location_id, locations) });
+    }
+    opts.sort((a, b) => {
+        if (a.value === null) return -1;
+        if (b.value === null) return 1;
+        return a.label.localeCompare(b.label);
+    });
+    if (addNew) opts.push(...newItemOption(ADD_LOCATION, t('noun.location')));
+    return opts;
+}
+
+export default function Sheet({ open, title, help, options = [], value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, requireDone = false, scrollToActive = false, children }) {
+    const { t } = useT();
+    // Resolve an option's display label: labelKey (+ labelVars) wins over a
+    // literal label so module-level helpers can defer translation to here.
+    const optLabel = (o) => (o.labelKey ? t(o.labelKey, o.labelVars) : o.label);
+    const [show,     setShow]     = useState(false);
+    const [animOpen, setAnimOpen] = useState(false);
+    const [search,   setSearch]   = useState('');
+    const [kbInset,  setKbInset]  = useState(0);
+    const bodyRef    = useRef(null);
+    const overlayRef = useRef(null);
+
+    // Hold the body scroll lock while mounted (like every other overlay). The
+    // sheet is a portaled position:fixed layer; without the lock, a scroll that
+    // chains past the list moves the document's root scroller, which visually
+    // drags the fixed sheet away from the bottom edge on mobile.
+    useBodyScrollLock(show);
+
+    // Keep wheel and touch gestures from escaping the sheet — chaining out makes
+    // it appear to "peel away" from the bottom edge, and on browsers that hide
+    // their address bar on a drag (Samsung Internet, DuckDuckGo) it shifts the
+    // page behind the sheet. Must be a native non-passive listener: React
+    // registers onWheel/onTouchMove passive, where preventDefault is a no-op.
+    useTouchScrollContain(overlayRef, show);
+
+    // Everything the close has to undo, in one place: both routes out of the
+    // slide-down (the transition's end and the timeout below) land here.
+    function finishClose() {
+        setShow(false);
+        setSearch('');
+    }
+
+    useEffect(() => {
+        if (open) {
+            // flushSync forces React to commit setShow(true) to the DOM synchronously
+            // before the rAF fires. Without this, React 18's automatic batching can
+            // merge both state updates into one render — the element arrives already
+            // open with no starting state to transition from, causing an instant pop.
+            flushSync(() => setShow(true));
+            const raf = requestAnimationFrame(() => {
+                setAnimOpen(true);
+                // Bring the selected row into view (the list otherwise opens
+                // scrolled to the top, hiding a selection far down). Done here,
+                // a frame after mount, so the body is laid out and measurable.
+                // Manual scrollTop (not scrollIntoView): the panel is mid-open
+                // transform, which scrollIntoView mishandles but rect deltas don't.
+                if (scrollToActive) {
+                    const body = bodyRef.current;
+                    const el   = body?.querySelector('.bottom-sheet-item.active');
+                    if (body && el) {
+                        const bodyRect = body.getBoundingClientRect();
+                        const elRect   = el.getBoundingClientRect();
+                        body.scrollTop += (elRect.top - bodyRect.top)
+                            - (body.clientHeight - el.clientHeight) / 2;
+                    }
+                }
+            });
+            // Cancel the frame on the way out. A sheet opened and closed again
+            // inside one frame would otherwise slide UP after the close, leaving
+            // it standing open with its caller believing it shut — and nothing
+            // dismisses it, because every exit just re-sets an already-false
+            // `open`. The overlay covers the app and holds the body scroll lock,
+            // so the page reads as frozen until a reload.
+            return () => cancelAnimationFrame(raf);
+        }
+        // Closing: play the slide-down, then unmount. Driven by a timeout as
+        // well as by transitionend, which never arrives if the transition did
+        // not run at all (the same within-one-frame open/close).
+        setAnimOpen(false);
+        const timer = setTimeout(finishClose, _UNMOUNT_MS);
+        return () => clearTimeout(timer);
+    }, [open]);
+
+    // Hold the sheet above the on-screen keyboard by padding the overlay by the
+    // part of the layout viewport the keyboard covers. Not opt-in: with no
+    // keyboard up the gap is 0, so a sheet without a text field is untouched,
+    // and no caller wants its field left underneath the keyboard. (While the
+    // page is pinch-zoomed this also keeps the sheet at the visible bottom
+    // edge, which is where it belongs.)
+    useEffect(() => {
+        const vv = window.visualViewport;
+        if (!show || !vv) { setKbInset(0); return; }
+        const update = () => setKbInset(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
+        update();
+        vv.addEventListener('resize', update);
+        vv.addEventListener('scroll', update);
+        return () => { vv.removeEventListener('resize', update); vv.removeEventListener('scroll', update); };
+    }, [show]);
+
+    if (!show) return null;
+
+    function handleTransitionEnd() {
+        if (!animOpen) finishClose();
+    }
+
+    // Cancel / overlay dismissals discard; fall back to onClose when no onCancel.
+    const dismiss = onCancel ?? onClose;
+
+    // Show the search box when the caller opts in, or automatically once the
+    // list exceeds the threshold (counting only real selectable rows, not
+    // category headers or action rows like "＋ New…"/"Clear Filters").
+    // Never in content mode — `children` is free-form prose, not a picklist.
+    const showSearch = !children && (searchable
+        || options.filter(o => !o.header && !o.action).length > _SEARCH_THRESHOLD);
+
+    const matchedOptions = showSearch && search.trim()
+        ? options.filter(o => o.action || (!o.header && optLabel(o).toLowerCase().includes(search.toLowerCase())))
+        : options;
+
+    // Hoist "atTop" rows (e.g. "＋ New …") to the front so creation is always
+    // reachable without scrolling; relative order is otherwise preserved.
+    const visibleOptions = matchedOptions.some(o => o.atTop)
+        ? [...matchedOptions.filter(o => o.atTop), ...matchedOptions.filter(o => !o.atTop)]
+        : matchedOptions;
+
+    // Portal to <body> for two reasons: a CSS transform on any ancestor — the
+    // nav pane's slide animation — would otherwise become the containing block
+    // for our position:fixed overlay and trap it, and rendering inline leaves
+    // the overlay a descendant of the page's own scroll container, which hands a
+    // drag a second route into the page below.
+    return createPortal(
+        <div
+            ref={overlayRef}
+            className={`bottom-sheet-overlay${animOpen ? ' open' : ''}`}
+            style={kbInset ? { paddingBottom: kbInset } : undefined}
+            onClick={requireDone ? undefined : dismiss}
+        >
+            <div
+                className="bottom-sheet"
+                onTransitionEnd={handleTransitionEnd}
+                onClick={e => e.stopPropagation()}
+            >
+                <div className="bottom-sheet-title bottom-sheet-title--multi">
+                    {help ? <span className="row gap-xs">{title}{help}</span> : <span>{title}</span>}
+                    <span className="bottom-sheet-header-actions">
+                        {(multiSelect || requireDone) && <button className="bottom-sheet-done" onClick={onClose}>{t('common.done')}</button>}
+                        {showCancel && (
+                            <button className="bottom-sheet-cancel" onClick={dismiss}>
+                                {children ? t('common.close') : t('common.cancel')}
+                            </button>
+                        )}
+                    </span>
+                </div>
+                {showSearch && (
+                    <div className="pt-sm px-md pb-xs">
+                        <input
+                            className="row-name-input"
+                            style={{ width: '100%', boxSizing: 'border-box' }}
+                            placeholder={`${t('common.search')}…`}
+                            value={search}
+                            onChange={e => setSearch(e.target.value)}
+                        />
+                    </div>
+                )}
+                <div className="bottom-sheet-body" ref={bodyRef}>
+                    {children ?? visibleOptions.map((opt, i) => {
+                        if (opt.header) {
+                            return <div key={`header-${opt.label}-${i}`} className="filter-category">{optLabel(opt)}</div>;
+                        }
+                        const isActive = multiSelect
+                            ? (values || []).includes(opt.value)
+                            : value === opt.value;
+                        return (
+                            <button
+                                key={opt.value ?? '__null__'}
+                                className={`bottom-sheet-item${isActive ? ' active' : ''}${opt.action ? ' bottom-sheet-item--action' : ''}${opt.atTop ? ' bottom-sheet-item--top' : ''}`}
+                                onClick={() => {
+                                    onSelect(opt.value);
+                                    if (!multiSelect && !opt.action) onClose();
+                                }}
+                            >
+                                {multiSelect && !opt.action && (
+                                    <span className="bottom-sheet-check">{isActive ? '✓' : ''}</span>
+                                )}
+                                {opt.icon && (
+                                    <span className="bottom-sheet-icon" style={{ display: 'inline-flex', alignItems: 'center', marginRight: 'var(--space-sm)' }}>
+                                        {opt.icon}
+                                    </span>
+                                )}
+                                {optLabel(opt)}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+        </div>,
+        document.body
+    );
+}
