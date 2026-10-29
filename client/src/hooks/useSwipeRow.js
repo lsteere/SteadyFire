@@ -64,9 +64,8 @@
 // sliding does nothing rather than reading as a tap; and the slide is measured
 // from where the finger sits AT the arm, not where it first landed.
 // Pass `holdMs` to override the house's delay; `holdMs: 0` opts out and gets
-// the old touch-and-slide behaviour — the notes page does this, where
-// slide-to-archive is the primary interaction and the rows carry their own
-// long-press.
+// the old touch-and-slide behaviour. Nothing does now — Notes did, until it
+// took the hold like everywhere else (2026-10-29).
 //
 // Grab HERE, move ALL OF IT (`handleSelector`). By default the element you press
 // is the element that slides, which is right for a plain row. A card that
@@ -210,6 +209,7 @@ export function useSwipeRow(
     const [dragging, setDragging] = useState(false);  // horizontal drag in progress
     const [pending, setPending] = useState(null);     // null | 'left' | 'right' | 'open' | 'close'
     const [armed, setArmed]     = useState(false);    // hold completed — the row will slide
+    const [holding, setHolding] = useState(false);    // pressed and still, counting toward the arm
     const dxRef         = useRef(restAt);
     const startRef      = useRef(null);   // { x, y } the slide is measured from, or null while idle
     const lastPosRef    = useRef(null);   // { x, y } of the most recent move, for re-basing at the arm
@@ -244,6 +244,7 @@ export function useSwipeRow(
         if (holdTimerRef.current) { clearTimeout(holdTimerRef.current); holdTimerRef.current = null; }
         armedRef.current = false;
         setArmed(false);
+        setHolding(false);
         if (elRef.current) { elRef.current.classList.remove(_ARM_CLASS); elRef.current = null; }
     }, []);
 
@@ -339,6 +340,7 @@ export function useSwipeRow(
         armedRef.current = !holdMs;
         if (!holdMs) return;
         elRef.current = e.currentTarget;
+        setHolding(true);
         holdTimerRef.current = setTimeout(() => {
             holdTimerRef.current = null;
             // THE SLIDE IS MEASURED FROM HERE, not from where the finger landed.
@@ -351,6 +353,7 @@ export function useSwipeRow(
             if (lastPosRef.current) startRef.current = lastPosRef.current;
             armedRef.current = true;
             setArmed(true);
+            setHolding(false);
             elRef.current?.classList.add(_ARM_CLASS);
             navigator.vibrate?.(_ARM_HAPTIC_MS);
             // Arming claims the press: whatever happens next belongs to the
@@ -519,6 +522,8 @@ export function useSwipeRow(
         swiping: shownDragging,   // true only while a horizontal drag is in progress
         dragging: shownDragging,
         armed,                    // hold landed — the row is live and will slide
+        holding,                  // pressed and counting toward the arm
+        holdMs,                   // the hold this row asks for (0: slides on touch)
         dx:      shownDx,         // total translate (px); sign tells direction (− left, + right)
         pending: waiting ? waiting.pending : pending,   // null | 'left' | 'right' | 'open' | 'close' while awaiting undo
         undoMs:  waiting ? waiting.undoMs  : undoMs,    // the cancel window in ms (for rendering a countdown)

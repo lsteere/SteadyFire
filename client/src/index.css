@@ -418,6 +418,12 @@
        at arm's length across a card's top edge or under the page header. */
     --hold-bar-height:  6px;
 
+    /* The edge ticks that say a row slides (rowSwipe.module.css). Thin and short
+       at rest — a hint, not a control — and twice the length while held. */
+    --swipe-hint-width:       3px;
+    --swipe-hint-length:      var(--space-lg);
+    --swipe-hint-length-held: var(--space-2xl);
+
     /* ── Card icon footprint (px; a fixed artwork size, NOT font-scaled) ──
        The square a service card's icon (or live control) occupies, and so the
        height of the card row it sits in. One value, so every row keeps the same

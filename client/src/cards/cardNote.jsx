@@ -15,7 +15,7 @@
 // ============================================================================
 
 import { useState, useEffect, useRef } from 'react';
-import { useLongPress }     from '../hooks/useLongPress.js';
+import { useDoubleTap }     from '../hooks/useDoubleTap.js';
 import { useSwipeRow, useSlideGroups, followOf } from '../hooks/useSwipeRow.js';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { cardActivate }     from '../utils/helpers.js';
@@ -23,11 +23,12 @@ import { useT }             from '../context/I18nContext.jsx';
 import { CollapseChevron }  from '../parts/cardCollapse.jsx';
 import ModalConfirm         from '../parts/modalConfirm.jsx';
 import UndoBar              from '../parts/barUndo.jsx';
+import { SwipeHints }       from '../parts/rowSwipe.jsx';
 import AutoTextarea         from '../parts/inputTextarea.jsx';
 import {
     ShareIcon, DeleteIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, StarIcon, StarFilledIcon,
-    DragIcon, ArchiveIcon, MoveIcon,
+    DragIcon, ArchiveIcon, MoveIcon, EditIcon,
 } from '../utils/Icons.jsx';
 import styles from './cardNote.module.css';
 
@@ -61,6 +62,70 @@ function _ceSetText(el, text) {
     if (text) el.appendChild(document.createTextNode(text));
 }
 
+// ── Read until asked ─────────────────────────────────────────────────────────
+// A to-do item and a text note's body are READ-ONLY until a double tap, so a
+// thumb working the list (scrolling, sliding, stopping a fling) never drops a
+// caret in and raises the keyboard. The editable state is switched on the DOM
+// element itself, synchronously, before focus — iOS raises a keyboard only for
+// a focus made inside the user's own gesture, and waiting for React's render
+// would put it outside. React's prop then agrees on the next render.
+
+// Caret where the second tap landed; the end of the text when that point is not
+// inside the editable (a tap in its padding) or the browser cannot say.
+function _caretAt(el, x, y) {
+    let range = null;
+    if (x != null && document.caretPositionFromPoint) {
+        const p = document.caretPositionFromPoint(x, y);
+        if (p && el.contains(p.offsetNode)) {
+            range = document.createRange();
+            range.setStart(p.offsetNode, p.offset);
+        }
+    } else if (x != null && document.caretRangeFromPoint) {
+        const r = document.caretRangeFromPoint(x, y);
+        if (r && el.contains(r.startContainer)) range = r;
+    }
+    if (range) range.collapse(true);
+    else {
+        range = document.createRange();
+        range.selectNodeContents(el);
+        range.collapse(false);
+    }
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+}
+
+// Begin editing a to-do item's contentEditable. `e` is the double tap, or null
+// when the row opens editable on its own (a freshly added item).
+function _beginItemEdit(el, e, setEditing) {
+    if (!el) return;
+    el.contentEditable = 'true';
+    el.focus();
+    _caretAt(el, e?.clientX, e?.clientY);
+    setEditing(true);
+}
+
+// Begin editing a text note's body, caret where the second tap landed. For a
+// textarea, caretPositionFromPoint answers with the textarea itself and an
+// offset into its value; anywhere it cannot say, the caret goes to the end.
+function _beginBodyEdit(el, e, setEditing) {
+    if (!el) return;
+    el.readOnly = false;
+    el.focus();
+    let at = el.value.length;
+    if (e && document.caretPositionFromPoint) {
+        const p = document.caretPositionFromPoint(e.clientX, e.clientY);
+        if (p?.offsetNode === el) at = p.offset;
+    }
+    el.setSelectionRange(at, at);
+    setEditing(true);
+}
+
+// While read-only, a press must not focus the text: focus is what drops a
+// blinking caret in, which looks exactly like editing. Stopping the mousedown
+// (touch sends one too) stops the focus, and a double tap's word selection.
+const _noFocus = (e) => e.preventDefault();
+
 export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onText, onRemove, onArchive, onBlockedArchive, onStar, onMove, onSlide, follow, focusId, clearFocus }) {
     const { t } = useT();
     // Slide-left removes the item; slide-right archives it (retire to history).
@@ -68,19 +133,20 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
     // can only be archived once complete — when it isn't, the right swipe still
     // tracks and explains why via a toast (onBlockedArchive) instead of doing
     // nothing silently.
-    // holdMs: 0 — notes keep the plain touch-and-slide. Everywhere else a slide
-    // must be armed by a hold first, but here sliding IS the primary way to work
-    // a list (remove / archive, item after item), and these rows already spend
-    // the hold gesture on rename.
+    // Armed by the house's hold, like every other slide. Not while the item is
+    // being edited: a press held still in the text is selecting or placing the
+    // caret, and arming would claim it.
     const swipe = useSwipeRow(onRemove, {
         onSwipeRight: onArchive,
         onBlockedRight: onArchive ? null : onBlockedArchive,
         undo: true,
-        holdMs: 0,
         onSlide,
         follow,
     });
     const taRef = useRef(null);
+    const [editing, setEditing] = useState(false);
+    const editTap = useDoubleTap(e => _beginItemEdit(taRef.current, e, setEditing),
+                                 { enabled: !editing });
 
     // ── Batch slide ──────────────────────────────────────────────────────────
     // A slide on a completed row acts on every completed row, so they must MOVE
@@ -103,7 +169,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
     // caret at the text start in every browser — no caret juggling needed.
     useEffect(() => {
         if (focusId === item.item_id) {
-            taRef.current?.focus();
+            _beginItemEdit(taRef.current, null, setEditing);
             clearFocus();
         }
     }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -117,7 +183,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                 className={styles.todoRow}
                 style={swipe.style}
                 // Stop the gesture bubbling to the card's own swipe-to-delete.
-                onPointerDown={e => { e.stopPropagation(); swipe.onPointerDown(e); }}
+                onPointerDown={e => { e.stopPropagation(); if (!editing) swipe.onPointerDown(e); }}
                 onPointerMove={swipe.onPointerMove}
                 onPointerUp={swipe.onPointerUp}
                 onPointerCancel={swipe.onPointerCancel}
@@ -169,14 +235,19 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                     </span>
                     <div
                         ref={taRef}
-                        className={`editable-text ${styles.todoInput}${item.done ? ` dim ${styles.todoInputDone}` : ''}`}
-                        contentEditable
+                        className={`editable-text ${styles.todoInput} ${styles.readText}${item.done ? ` dim ${styles.todoInputDone}` : ''}`}
+                        contentEditable={editing}
                         suppressContentEditableWarning
                         role="textbox"
+                        aria-readonly={!editing}
+                        {...editTap}
+                        onMouseDown={editing ? undefined : _noFocus}
+                        onBlur={() => setEditing(false)}
                         onInput={e => onText(_ceText(e.currentTarget))}
                     />
                 </div>
             </div>
+            {!editing && <SwipeHints swipe={swipe} flush left={!!(onArchive || onBlockedArchive)} right={!!onRemove} />}
             {item.conflict ? (
                 <div className={styles.itemConflict}>
                     {t('notes.conflict', {
@@ -199,6 +270,9 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     const [titleDraft, setTitleDraft] = useState(card.title);
     const [confirmAllOpen, setConfirmAllOpen] = useState(false);
     const bodyRef = useRef(null);
+    const [bodyEditing, setBodyEditing] = useState(false);
+    const bodyTap = useDoubleTap(e => _beginBodyEdit(bodyRef.current, e, setBodyEditing),
+                                 { enabled: !bodyEditing });
 
     // To-do item drag-reorder (1D vertical list). The data attribute is scoped to
     // this card so dragging never crosses into another card's list.
@@ -215,9 +289,9 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
         if (trimmed && trimmed !== card.title) onTitle(trimmed);
         setEditing(false);
     }
-    // Title fills the header (flex:1): a short tap collapses/expands the card,
-    // a long-press renames it. The chevron still toggles too.
-    const longPress = useLongPress(startEdit, { onTap: onToggleCollapsed });
+    // The title is plain header content: its tap collapses/expands the card with
+    // the rest of the header. Renaming is the pencil beside it — a long-press here
+    // fought the card's own slide, which starts on the same touch.
 
     // One horizontal gesture, two directions: slide-left = delete, slide-right =
     // archive. Delete keeps its guard (a to-do can only be deleted once empty).
@@ -244,14 +318,17 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
         onSwipeRight: canArchive ? onArchive : null,
         onBlockedLeft: blockedDelete ? onBlockedDelete : null,
         undo: true,
-        holdMs: 0,   // see TodoItem — notes opt out of hold-to-arm
+        // Grabbed by the HEADER, moves the whole card — the rule every card with
+        // its own sliding rows follows (cardDevice.jsx). The body is for reading,
+        // and each to-do row slides on its own.
+        handleSelector: '[data-note-handle]',
     });
 
     // A freshly added card grabs focus: a text note focuses its body; a new
     // to-do card (no items yet) opens its title in rename mode so it can be named.
     useEffect(() => {
         if (focusId !== card.card_id) return;
-        if (card.type === 'text') bodyRef.current?.focus();
+        if (card.type === 'text') _beginBodyEdit(bodyRef.current, null, setBodyEditing);
         else startEdit();
         clearFocus();
     }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -262,6 +339,8 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     // Recipients of a shared card just view it — no swipe. Attach the gesture
     // whenever either direction is enabled for this owned card.
     const swipeActive = canDelete || canArchive || blockedDelete;
+    // The reveal and the countdown are clipped to the card's rounded box.
+    const clipped = swipe.swiping || !!swipe.pending;
     const swipeProps = swipeActive ? {
         style:           swipe.style,
         onPointerDown:   swipe.onPointerDown,
@@ -271,10 +350,15 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     } : {};
 
     return (
+        // `is-swiping` whenever the clip is on: overflow:hidden makes this wrap the
+        // sticky header's scroll container, which shoves the header down by its
+        // `top` onto the first item. The class is what un-sticks it (index.css,
+        // `.is-swiping .card-header--sticky`) — SwipeRow sets it; this wrap is its
+        // own, so it must too.
         <div
-            className={styles.cardSwipeWrap}
+            className={`${styles.cardSwipeWrap}${clipped ? ' is-swiping' : ''}`}
             data-note-card={index}
-            style={{ overflow: swipe.swiping || swipe.pending ? 'hidden' : 'visible', ...cardDnd.getRowStyle(index) }}
+            style={{ overflow: clipped ? 'hidden' : 'visible', ...cardDnd.getRowStyle(index) }}
         >
             {swipe.pending && <UndoOverlay dir={swipe.pending} durationMs={swipe.undoMs} onCancel={swipe.cancel} />}
             {swipe.swiping && swipe.dx < 0 && canDelete  && <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>}
@@ -284,7 +368,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                 affordance, not the only target. cardActivate keeps the add /
                 share buttons, the drag handle and the rename editor on
                 their own clicks. */}
-            <div className="card-header--sticky pointer row wrap"
+            <div data-note-handle="" className="card-header--sticky pointer row wrap"
                  onClick={cardActivate(editing ? null : onToggleCollapsed)}>
                 {/* Standalone collapse chevron (ICON_SIZE) leads every header. To-do
                     cards also show the silver count pill beside it. */}
@@ -315,12 +399,15 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                         }}
                     />
                 ) : (
-                    <span className={`font-lg dim row flex-1 pointer ${styles.noteTitle}`} data-own-tap="" title={t('location.long_press_rename')} {...longPress}>
+                    <span className={`font-lg dim row flex-1 pointer ${styles.noteTitle}`}>
                         {card.title}
                     </span>
                 )}
 
                 <div className="row-actions">
+                    {!editing && (
+                        <button className="btn btn-icon" title={t('notes.rename')} onClick={startEdit}><EditIcon /></button>
+                    )}
                     {card.type === 'todo' && (
                         <button className="btn btn-icon" title={t('fab.add_item')} onClick={onAddItem}><AddIcon /></button>
                     )}
@@ -364,7 +451,12 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                         minRows={3}
                         value={card.body}
                         placeholder={t('fab.body_placeholder')}
-                        onPointerDown={e => e.stopPropagation()}
+                        readOnly={!bodyEditing}
+                        className={styles.readText}
+                        {...bodyTap}
+                        onMouseDown={bodyEditing ? undefined : _noFocus}
+                        onPointerDown={e => { e.stopPropagation(); bodyTap.onPointerDown(e); }}
+                        onBlur={() => setBodyEditing(false)}
                         onChange={e => onBody(e.target.value)}
                     />
                 ) : (
@@ -404,6 +496,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
             </div>
             )}
             </div>
+            {swipeActive && <SwipeHints swipe={swipe} atTop left={!!canArchive} right={!!(canDelete || blockedDelete)} />}
             <ModalConfirm
                 open={confirmAllOpen}
                 title={t('notes.mark_all_complete')}

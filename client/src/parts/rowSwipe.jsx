@@ -26,6 +26,13 @@
 // delete on the spot — it opens a confirm dialog (already the chance to back
 // out) or explains why it cannot — where a timer would only delay the answer.
 //
+// Edge ticks say a row slides at all. A tick on the RIGHT edge: that edge pulls
+// left (delete, or remove). On the LEFT: it pulls right (out of service). The
+// side carries the meaning, not a colour. While a press is counting down the
+// hold they grow and take the accent, then hand over to the armed ring — the
+// only cue there is that the row must be HELD before it will move. See
+// SwipeHints below; Notes draws the same part around its own hook calls.
+//
 // Props beyond the ones below are spread onto the moving row element, so a
 // caller can pass `className`/`style` to keep the row's existing look.
 
@@ -44,6 +51,28 @@ const GUTTER = 44;
 // Extra gap between the reveal gutter and the content so text isn't flush against
 // the pause band when a card rests disabled.
 const CONTENT_PAD = 10;
+
+// The edge ticks for one sliding row. Rendered AFTER the moving element, inside
+// the same positioned wrap, so they paint above it without the row having to be
+// positioned itself. Nothing shows while the row is offset or counting down a
+// delete: the reveal gutter is saying it then.
+//   left / right — the edge that pulls: `right` = it slides left
+//   atTop        — the gesture starts only in the row's header (`handle`), so
+//                  the ticks sit beside that, not centred on what it carries
+//   flush        — the wrap clips (a Notes to-do row), so the ticks sit ON the
+//                  row's own edges rather than in the padding beside it
+//   swipe        — the useSwipeRow result
+export function SwipeHints({ left, right, atTop = false, flush = false, swipe }) {
+    if ((!left && !right) || swipe.dx !== 0 || swipe.pending) return null;
+    const held = swipe.holding || swipe.armed;
+    const cls  = `${styles.hint}${atTop ? ` ${styles.hintTop}` : ''}${flush ? ` ${styles.hintFlush}` : ''}${held ? ` ${styles.hintHeld}` : ''}`;
+    // The growth runs for exactly the hold, so it finishes as the row arms.
+    const style = held ? { '--swipe-hold-ms': `${swipe.holdMs}ms` } : undefined;
+    return (<>
+        {left  && <span aria-hidden="true" className={`${cls} ${styles.hintLeft}`}  style={style} />}
+        {right && <span aria-hidden="true" className={`${cls} ${styles.hintRight}`} style={style} />}
+    </>);
+}
 
 export default function SwipeRow({
     onDelete,
@@ -199,6 +228,12 @@ export default function SwipeRow({
             >
                 {children}
             </div>
+            {/* Resting open, the pause band already says which way it goes. */}
+            {!(detent && open) && (
+                <SwipeHints swipe={swipe} atTop={!!handle}
+                    left={!!(onDisable || onBlockedDisable)}
+                    right={!!onDelete} />
+            )}
         </div>
     );
 }

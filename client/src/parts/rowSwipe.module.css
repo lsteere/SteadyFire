@@ -30,3 +30,48 @@
     color: var(--warning-fg);
     --icon-color: var(--warning-fg);
 }
+
+/* ── Edge ticks — "this row slides" (SwipeHints in rowSwipe.jsx) ──────────────
+   A short bar centred in the padding BESIDE the row: a row inside a card puts
+   it in the card's padding, half --card-pad out from its own edge, so every row
+   of a card and the card itself share one column of ticks. Pointer-transparent,
+   so it never takes a press from the row.
+
+   Above the sticky card header (which bleeds into that padding on phones and
+   would otherwise paint over a header-level tick). */
+.hint {
+    position: absolute;
+    top: 50%;
+    width: var(--swipe-hint-width);
+    height: var(--swipe-hint-length);
+    border-radius: var(--radius-pill);
+    background: var(--border);
+    pointer-events: none;
+    z-index: var(--z-sticky-card);
+    transition: height var(--t), background var(--t);
+}
+.hintLeft  { left:  calc(var(--card-pad, var(--space-md)) / -2); translate: -50% -50%; }
+.hintRight { right: calc(var(--card-pad, var(--space-md)) / -2); translate:  50% -50%; }
+
+/* The row IS a card (the ticks follow it as siblings): its own padding is inside
+   it, and --card-pad is published on the card, not on this wrap — hence the
+   token it defaults to. */
+:global(.card) ~ .hintLeft  { left:  calc(var(--space-md) / 2); }
+:global(.card) ~ .hintRight { right: calc(var(--space-md) / 2); }
+
+/* A wrap that clips: the ticks lie along the row's own edges. */
+.hintFlush.hintLeft  { left:  0; translate: 0 -50%; }
+.hintFlush.hintRight { right: 0; translate: 0 -50%; }
+
+/* Gesture scoped to the header: beside its first line, not mid-card. */
+.hintTop.hintLeft,
+.hintTop.hintRight { top: 0; translate: -50% 0; }
+.hintTop.hintRight { translate: 50% 0; }
+
+/* Pressed: grows over exactly the hold, so it is full the instant the row arms. */
+.hintHeld {
+    height: var(--swipe-hint-length-held);
+    background: var(--accent);
+    transition-duration: var(--swipe-hold-ms, var(--t));
+    transition-timing-function: linear;
+}

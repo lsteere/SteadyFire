@@ -53,6 +53,12 @@
 
 /* To-do delete/archive backdrops → global .swipe-action-bg--delete/--archive */
 
+/* The armed ring drawn INSIDE: the wrap above clips, so the global
+   .swipe-armed ring (outside the box) would never show on a to-do row. */
+.todoRow:global(.swipe-armed) {
+    box-shadow: inset 0 0 0 2px var(--accent);
+}
+
 .todoRow {
     position: relative;
     display: flex;
@@ -99,6 +105,15 @@
 .todoInput {
     min-height: 20px;
     line-height: 20px;
+}
+
+/* Read until a double tap (cardNote.jsx): no caret and no text cursor while the
+   text is read-only, so a single tap cannot look like it started editing.
+   :read-only matches a readonly textarea and a contenteditable="false" div
+   alike, and stops matching the moment either becomes editable. */
+.readText:read-only {
+    caret-color: transparent;
+    cursor: default;
 }
 
 /* Done: struck through here, greyed by .dim beside it. ⚠ No color here —
