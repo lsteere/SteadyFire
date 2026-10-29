@@ -1498,9 +1498,10 @@ header h1 {
     cursor: grab;
 }
 
-/* Long-press targets: useLongPress adds .pressing on touchstart. Suppress the
-   native text-selection / copy / select-all callout while holding (preventDefault
-   on the passive touchstart listener isn't reliable for this). */
+/* Long-press targets: useLongPress adds .pressing on touchstart, and useSwipeRow
+   on a sliding row's touch-down. Suppress the native text-selection / copy /
+   select-all callout while holding (preventDefault on the passive touchstart
+   listener isn't reliable for this). */
 .pressing {
     user-select: none;
     -webkit-user-select: none;
@@ -1687,10 +1688,13 @@ header h1 {
     -webkit-touch-callout: none;
 }
 
-/* Genuine text-entry inside a card stays selectable/editable. */
+/* Genuine text-entry inside a card stays selectable/editable.
+   ⚠ NOT a bare [contenteditable]: that matches contenteditable="false" too — a
+   Notes to-do item that is read until a double tap — and handed its text back
+   to the browser's long-press menu, over the row's own slide. */
 .card input,
 .card textarea,
-.card [contenteditable] {
+.card [contenteditable]:not([contenteditable="false"]) {
     user-select: text;
     -webkit-user-select: text;
     -webkit-touch-callout: default;

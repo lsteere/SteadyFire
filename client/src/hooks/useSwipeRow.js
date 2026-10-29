@@ -115,6 +115,27 @@ const _ARM_CLASS = 'swipe-armed';
 // Haptic tick at the moment of arming. Short — a confirmation, not a buzz.
 const _ARM_HAPTIC_MS = 10;
 
+// ★ THE BROWSER'S OWN LONG-PRESS. A finger held on text gets the browser's
+// selection and its Copy / Select all bar after its own delay (~500ms on
+// Android), which a swipe hold of 350ms does not outrun once the finger rests
+// a moment before sliding. So for the whole of a TOUCH press on a row, from
+// touch-down, the row takes `.pressing` (no selection, no callout — the class
+// useLongPress already sets for the same reason), and the long-press menu is
+// cancelled while any such press is live. A mouse is left alone: it has no
+// long-press menu, and selecting a row's text with one still works. Text on a
+// sliding row is copied from wherever it is edited — a Notes item's slide is
+// off while it is open for editing.
+// Window-level and registered on first use, before any touch, as
+// useDragReorder's blocker is: a listener added mid-press is too late.
+const _PRESS_CLASS = 'pressing';
+let _livePresses = 0;
+let _menuBlocked = false;
+function _blockMenu() {
+    if (_menuBlocked) return;
+    _menuBlocked = true;
+    window.addEventListener('contextmenu', (e) => { if (_livePresses > 0) e.preventDefault(); }, { capture: true });
+}
+
 // Every swipe waiting out its cancel window, as a function that commits it now.
 const _PENDING = new Set();
 let _listening = false;
@@ -221,6 +242,7 @@ export function useSwipeRow(
     const holdTimerRef  = useRef(null);   // arm-on-hold timeout handle
     const armedRef      = useRef(false);  // same as `armed`, readable inside handlers
     const elRef         = useRef(null);   // row element, for the armed class
+    const pressElRef    = useRef(null);   // row element wearing .pressing (touch press only)
     // The pointer this gesture belongs to. A second finger landing mid-drag (a
     // palm, the other thumb) fires its own pointerdown/move/up on the same
     // element; without this it would re-home the gesture to the new contact
@@ -246,6 +268,11 @@ export function useSwipeRow(
         setArmed(false);
         setHolding(false);
         if (elRef.current) { elRef.current.classList.remove(_ARM_CLASS); elRef.current = null; }
+        if (pressElRef.current) {
+            pressElRef.current.classList.remove(_PRESS_CLASS);
+            pressElRef.current = null;
+            _livePresses--;
+        }
     }, []);
 
     // Keep the resting position in sync when the controlled `open` state flips
@@ -292,6 +319,7 @@ export function useSwipeRow(
     // — leaving the page is not asking for the row back.
     useEffect(() => () => {
         if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+        if (pressElRef.current) { pressElRef.current = null; _livePresses--; }
         commitNowRef.current?.();
     }, []);
 
@@ -335,6 +363,15 @@ export function useSwipeRow(
         baseRef.current  = restAt;
         swipedRef.current = false;
         // No pointer capture here — let a plain tap focus the row's input.
+
+        // A touch press is this row's from the start: see THE BROWSER'S OWN
+        // LONG-PRESS above. Released by disarm, which every ending runs.
+        if (e.pointerType !== 'mouse' && !pressElRef.current) {
+            _blockMenu();
+            pressElRef.current = e.currentTarget;
+            pressElRef.current.classList.add(_PRESS_CLASS);
+            _livePresses++;
+        }
 
         // Arm immediately when no hold is configured; otherwise start counting.
         armedRef.current = !holdMs;
