@@ -296,7 +296,9 @@ export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICO
 }
 
 // PictureChip — what sits under a service's picture, as a chip one size larger
-// than the chips below it, so it still reads as the main value: the placed
+// than the chips below it on a page, so it still reads as the main value (on a
+// card, which has no chips below, it runs a rung down — .card-flow-icon
+// .reading-tag). Centred, so a value that wraps stays under the picture. The placed
 // reading's value in its band's shade, or the worst band — by its own name, in
 // its level's shade (a level is a number and says nothing on its own). Nothing when nothing is placed there, or it has nothing to say.
 // Shared by EndpointIcon and any custom control that draws only the picture
@@ -308,7 +310,7 @@ export function PictureChip({ svc, online = true }) {
     if (!picture) return null;
     if (picture.kind === 'level') {
         if (!online || picture.level == null) return null;
-        return <span className="reading-tag font-md" data-level={picture.level}>{picture.band_name}</span>;
+        return <span className="reading-tag font-md text-center" data-level={picture.level}>{picture.band_name}</span>;
     }
     const r    = picture.reading;
     const text = readingValueText(r, settings);
@@ -316,7 +318,7 @@ export function PictureChip({ svc, online = true }) {
     // With no Range attached it is a caption, in the card's own shade
     // (--band-caption-*); a Range makes it a graded chip like any other.
     return (
-        <span className="reading-tag font-md" data-level={r.band?.band_id != null ? r.band.level : undefined}
+        <span className="reading-tag font-md text-center" data-level={r.band?.band_id != null ? r.band.level : undefined}
               data-caption={r.band ? undefined : ''}
               title={r.band?.name ?? undefined}>{text}</span>
     );

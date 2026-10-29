@@ -2375,10 +2375,16 @@ header h1 {
 /* The chips on a service or kit page, as a GRID of equal cells — two across
    on a phone — each with its name at the left and its value at the right, so
    the values line up and the row reads like a small table. The chip under the
-   image (PictureChip) is not part of it. */
+   image (PictureChip) is not part of it.
+   A column's floor is 9rem OR half the row, whichever is less, so two across is
+   guaranteed rather than hoped for: rem follows the user's text size, and
+   Firefox Android's "Automatic font sizing" grows it with the system font
+   while the viewport stays the same width, so a bare 9rem floor dropped a
+   phone to one column there and nowhere else. At that size the name wraps
+   inside its chip instead (the value never does). */
 .reading-tags {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(9rem, calc((100% - var(--space-xs)) / 2)), 1fr));
     gap: var(--space-xs);
     width: 100%;
     max-width: 30rem;
@@ -2392,6 +2398,16 @@ header h1 {
 }
 /* The value: a number keeps its unit on its line; the name wraps instead. */
 .reading-tags .reading-tag > :last-child { white-space: nowrap; }
+/* The chip under the picture on a CARD (PictureChip — the only chip a card
+   draws). The icon column is 60px, so it runs one rung down from the font-md
+   it wears on a page, with tighter lines and side padding, leaving room for a
+   word before it wraps. The size is set here rather than by the caller so the
+   thermometer's chip, drawn by its own control, follows the same rule. */
+.card-flow-icon .reading-tag {
+    font-size: var(--font-size-sm);
+    line-height: 1.1;
+    padding-inline: var(--space-xs);
+}
 /* A tag that is a button — a reading's chip that opens its Range picker, and a
    band's level in the Range editor, which opens the six shaded levels. */
 button.reading-tag { border: none; font: inherit; cursor: pointer; }
@@ -2537,9 +2553,15 @@ button.reading-tag { border: none; font: inherit; cursor: pointer; }
     margin-bottom: calc(-1 * var(--card-pad, 0px));
 }
 
-/* ── Endpoint icon (device cards) ── */
+/* ── Endpoint icon (device cards) ──
+   Both wraps are held to the artwork's width (min-width:0 + max-width:100%):
+   left to size themselves they grew to the chip under the picture, so its
+   max-width:100% never bound and a long value ran one line out past the
+   card's left edge instead of wrapping. */
 .endpoint-icon-wrap {
     position: relative;
+    min-width: 0;
+    max-width: 100%;
     height: var(--card-icon-size);
     display: flex;
     align-items: center;
@@ -2550,6 +2572,8 @@ button.reading-tag { border: none; font: inherit; cursor: pointer; }
     /* Match .endpoint-icon-wrap's height so a device type WITHOUT an image
        keeps the same icon-column footprint — service rows stay the same
        height whether they resolve to an image or a text value. */
+    min-width: 0;
+    max-width: 100%;
     height: var(--card-icon-size);
     display: flex;
     align-items: center;
