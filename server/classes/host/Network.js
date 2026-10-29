@@ -31,7 +31,7 @@
 import { exec }      from 'child_process';
 import { promisify } from 'util';
 
-import { log } from '../../shared/Utils.js';
+import { log } from '../../../shared/Utils.js';
 
 const execAsync = promisify(exec);
 

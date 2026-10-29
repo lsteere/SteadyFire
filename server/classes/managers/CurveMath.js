@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// Curve.js
+// CurveMath.js
 // ============================================================================
 // Pure row math for a "value that follows the clock" — a time-curve. The
 // reusable curve entity + cache live in managers/Curve.js (App.Curve); this is

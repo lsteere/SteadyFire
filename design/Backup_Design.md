@@ -243,7 +243,7 @@ it from there; the server never writes anywhere root-owned.
 
 ### 4.4 `App.Backup`
 
-`server/classes/managers/Backup.js`. Owns: the adopted identity, the schedule,
+`server/classes/host/Backup.js`. Owns: the adopted identity, the schedule,
 run state (`idle | copying | settling | checking`), the last outcome, and the
 arming. Single flight, like `Firmware.sweep()`: a second request while a run is
 in progress joins that run instead of starting a second clone.

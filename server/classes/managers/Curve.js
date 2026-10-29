@@ -17,19 +17,18 @@
 // chooses to read a 0), never baked into the curve itself.
 //
 // Curve composes App.Sun for time anchors (fixed / sunrise / sunset ± offset)
-// via the shared pure resolver in domain/Curve.js. It owns no timers and emits
+// via the shared pure resolver in CurveMath.js. It owns no timers and emits
 // no events — it is a pure value source, loaded into memory at startup and
 // cached, with the cache refreshed on every edit (mirrors how Dictionaries and
 // the other in-memory managers behave).
 //
-// Mounted on App.Curve. (The pure row math lives in domain/Curve.js, the same
-// split as routine/Schedule.js engine vs managers/Schedule.js entity.)
+// Mounted on App.Curve. (The pure row math lives beside it, in CurveMath.js.)
 // ============================================================================
 
 import { log, buildCid }   from '../../../shared/Utils.js';
 import { AutoName }        from './AutoName.js';
 import { ENTITY } from '../../../shared/cid.js';
-import { evaluateCurveRows } from '../domain/Curve.js';
+import { evaluateCurveRows } from './CurveMath.js';
 import { REMOVED_HOW } from './RemovedNames.js';
 
 export class Curve {

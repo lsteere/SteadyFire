@@ -91,10 +91,10 @@ import { log }             from '../../../shared/Utils.js';
 import { SITUATIONS }     from '../../../shared/Severity.js';
 import { SUBSYSTEMS }     from '../../../shared/Subsystems.js';
 import { bleReadiness, matterReadiness } from '../../../shared/CommissionReadiness.js';
-import { readRadio, listAdapters, findAdapter } from '../Bluetooth.js';
-import { reconcileBluetoothChoice } from '../BluetoothChoice.js';
+import { readRadio, listAdapters, findAdapter } from '../host/Bluetooth.js';
+import { reconcileBluetoothChoice } from '../host/BluetoothChoice.js';
 import { Periodic }  from '../Periodic.js';
-import { readHostResources } from '../HostResources.js';
+import { readHostResources } from '../host/HostResources.js';
 import { HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT,
          HEALTH_DISK_LOW_PERCENT_DEFAULT, LOG_EVENT, ORIGIN,
          formatDurationWords } from '../../../shared/Shared.js';

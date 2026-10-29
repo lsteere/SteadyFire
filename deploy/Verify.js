@@ -43,7 +43,7 @@ import { fileURLToPath }   from 'url';
 
 import { prefixOf, serviceOwns, runLib } from './Install.js';
 
-import { listAdapters, resolveAdapterChoice, readRadio } from '../server/classes/Bluetooth.js';
+import { listAdapters, resolveAdapterChoice, readRadio } from '../server/classes/host/Bluetooth.js';
 import { bleReadiness, matterBleGaps }                   from '../shared/CommissionReadiness.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

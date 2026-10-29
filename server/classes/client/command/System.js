@@ -5,7 +5,7 @@ import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { CommandError, getLatestRelease, isNewerVersion } from './_shared.js';
 import { cidName } from '../../../../shared/Utils.js';
 import { REPO } from '../../../../shared/Brand.js';
-import { inventoryCounts, inventoryList } from '../../storage/Inventory.js';
+import { inventoryCounts, inventoryList } from '../../monitor/Inventory.js';
 import { networkMap, deviceConnections } from '../../domain/NetworkMap.js';
 
 // Protocols with a mesh this server can map. DERIVED from the adapters, never a

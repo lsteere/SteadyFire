@@ -26,7 +26,7 @@
 // appliedAdapter() so a future `?? 0` cannot quietly reintroduce this.
 //
 // ★ The choice is now the radio's ADDRESS, not its hci number — the numbers
-// move between boots (server/classes/Bluetooth.js, findAdapter). A number left
+// move between boots (server/classes/host/Bluetooth.js, findAdapter). A number left
 // in config.json from before is rewritten as the address by the server's first
 // health check; until then it reads here as nothing applied.
 // ============================================================================

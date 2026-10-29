@@ -30,7 +30,7 @@
 // ============================================================================
 
 import { listAdapters, findAdapter, resolveAdapterChoice } from './Bluetooth.js';
-import { log } from '../../shared/Utils.js';
+import { log } from '../../../shared/Utils.js';
 
 /**
  * A person chose a radio. Stage it, keep it, restart the middleware onto it.

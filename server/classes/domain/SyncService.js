@@ -67,7 +67,7 @@ import { Endpoint as EndpointDef }  from './Endpoint.js';
 import { Cluster as ClusterDef }    from './Cluster.js';
 import { sweepCidReferences }       from '../storage/CidReferences.js';
 import { REMOVED_HOW }              from '../managers/RemovedNames.js';
-import { refreshNeighbor }          from '../Network.js';
+import { refreshNeighbor }          from '../host/Network.js';
 import { Periodic }                 from '../Periodic.js';
 
 // Startup verification: number of ping attempts before declaring a node offline.

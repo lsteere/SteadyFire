@@ -194,7 +194,7 @@ with the "server never auto-names services" rule — nothing is persisted.
 
 ### 3.4 `Discovery` manager — `server/classes/managers/Discovery.js`
 
-Modelled directly on [HealthMonitor.js](../server/classes/managers/HealthMonitor.js),
+Modelled directly on [HealthMonitor.js](../server/classes/monitor/HealthMonitor.js),
 which is the established polling-manager pattern: `start()` / `stop()` /
 `reload()`, an immediate first run so the UI is truthful within seconds of boot,
 config-driven interval, and `setInterval` with a swallowed rejection.

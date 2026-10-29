@@ -6,10 +6,10 @@
 // ============================================================================
 
 import { CommandError, requireParams, requireMatter, getLatestRelease, isNewerVersion } from './_shared.js';
-import { sudoersRule } from '../../Host.js';
+import { sudoersRule } from '../../host/Host.js';
 import { currentTimezone, isValidTimezone, isDebugForced, RUNTIME_SECRETS } from '../../Config.js';
-import { listAdapters, findAdapter, readBlock, powerOn } from '../../Bluetooth.js';
-import { chooseBluetoothAdapter } from '../../BluetoothChoice.js';
+import { listAdapters, findAdapter, readBlock, powerOn } from '../../host/Bluetooth.js';
+import { chooseBluetoothAdapter } from '../../host/BluetoothChoice.js';
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';

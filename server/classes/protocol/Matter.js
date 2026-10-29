@@ -45,8 +45,8 @@ import { ProtocolAdapter }        from './ProtocolAdapter.js';
 import { log }                     from '../../../shared/Utils.js';
 import { COMMISSION_TIMEOUT_MS, ERRORS } from '../../../shared/Shared.js';
 import { buildId, parseId }        from '../../../shared/cid.js';
-import { listAdapters, resolveAdapterChoice } from '../Bluetooth.js';
-import { unitProperty, parseEnvironmentFiles, parseMainPid, parseExecArg } from '../Systemd.js';
+import { listAdapters, resolveAdapterChoice } from '../host/Bluetooth.js';
+import { unitProperty, parseEnvironmentFiles, parseMainPid, parseExecArg } from '../host/Systemd.js';
 import { Fabric }                 from '../domain/Fabric.js';
 import { Thread }                 from './Thread.js';
 

@@ -26,7 +26,7 @@
 import { log } from '../../../shared/Utils.js';
 import { retentionDays } from '../../../shared/Shared.js';
 import { Periodic } from '../Periodic.js';
-import { sweepCidReferences } from '../storage/CidReferences.js';
+import { sweepCidReferences } from './CidReferences.js';
 
 // Every table the sweep ages out, and the column that dates its rows. `keep`
 // names rows that are never purged whatever their age: a pending timer is a

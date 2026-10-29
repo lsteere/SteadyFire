@@ -39,7 +39,7 @@ import { log }         from '../../../shared/Utils.js';
 import { LEVEL }       from '../../../shared/Severity.js';
 import { playPlan, loopCount, preempts, parseAplayOutputs, leadInSpec, leadInSample,
          cardOfDevice, outputLevelControls } from '../../../shared/Audio.js';
-import { unitProperty } from '../Systemd.js';
+import { unitProperty } from '../host/Systemd.js';
 
 const execAsync     = promisify(exec);
 const execFileAsync = promisify(execFile);

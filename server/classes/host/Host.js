@@ -30,9 +30,9 @@
 import { exec, spawn } from 'child_process';
 import fs              from 'fs';
 
-import { log }    from '../../shared/Utils.js';
-import { EVENTS } from '../../shared/Shared.js';
-import { SLUG }   from '../../shared/Brand.js';
+import { log }    from '../../../shared/Utils.js';
+import { EVENTS } from '../../../shared/Shared.js';
+import { SLUG }   from '../../../shared/Brand.js';
 
 // Absolute paths, and the sudoers rule names these exact strings. A bare
 // `systemctl` would resolve through PATH, which is the difference between a

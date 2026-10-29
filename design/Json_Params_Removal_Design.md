@@ -329,7 +329,7 @@ Server: `routine/Routine.js` (engine, notify, bind), `client/command/Routine.js`
 (writer, GET, question fields), `client/command/_shared.js` (descriptor,
 `notifyGap`, impacts), `client/command/Watch.js` + `managers/Mode.js` +
 `client/command/Mode.js` (link writers/readers), `managers/AutoName.js`,
-`storage/Inventory.js`, `storage/CidReferences.js`,
+`monitor/Inventory.js`, `storage/CidReferences.js`,
 `notification/Notification.js` (audience).
 Shared: `RoutineParam.js`, `RoutineBlocks.js` (`repeatSpec`, `stopMessage`),
 `Notify.js`.

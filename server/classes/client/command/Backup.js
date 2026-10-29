@@ -4,7 +4,7 @@
 // ============================================================================
 // BACKUP HANDLERS — bootable backups to a removable disk
 // ============================================================================
-// Thin: every decision is App.Backup's (server/classes/managers/Backup.js), and
+// Thin: every decision is App.Backup's (server/classes/host/Backup.js), and
 // every check that protects a disk is the root script's. See
 // design/Backup_Design.md.
 // ============================================================================

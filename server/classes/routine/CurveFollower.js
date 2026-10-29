@@ -10,7 +10,7 @@
 // standing counterpart to the one-shot activation swap in DeviceService — that
 // resolves the curve the moment a light comes on; this keeps it tracking after.
 //
-// A curve is a STEP function (domain/Curve.js: the active row is the latest at or
+// A curve is a STEP function (managers/CurveMath.js: the active row is the latest at or
 // before now), so the only instants where anything changes are the row times.
 // This engine arms a generic Timer countdown to the next row edge of each
 // followed curve, applies on fire, then re-arms for the following edge — the same

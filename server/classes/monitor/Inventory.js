@@ -63,7 +63,7 @@ import { LEVEL, SITUATIONS, levelOfResponse } from '../../../shared/Severity.js'
 import { recordSituations } from '../../../shared/Broken.js';
 import { repeatLimits, repeatsOverLimit } from '../../../shared/RoutineBlocks.js';
 import { unavailableCids, buildUnavailableContext, WATCH_ROUTINE_COUNTS_SQL, notifyGap } from '../client/command/_shared.js';
-import { listDisabled, classifyWatches, FUNCTION } from './Disableable.js';
+import { listDisabled, classifyWatches, FUNCTION } from '../storage/Disableable.js';
 import { attachNotifyRows } from '../routine/Steps.js';
 
 // ============================================================================
