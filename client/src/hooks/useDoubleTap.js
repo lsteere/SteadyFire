@@ -35,6 +35,18 @@ export function useDoubleTap(onDoubleTap, { enabled = true } = {}) {
     const onPointerDown = useCallback((e) => {
         if (!enabled || e.isPrimary === false) return;
         downRef.current = { x: e.clientX, y: e.clientY };
+        // ★ A press that may be the SECOND tap gives up its mouse events. The
+        // browser follows a tap with a compatibility mousedown, and this one
+        // carries detail 2 — a double-click, which selects the word under it and
+        // raises the Copy / Search menu. It lands after the release has already
+        // made the text editable, so the caller's own mousedown guard is off by
+        // then. Cancelling the pointerdown is what suppresses compatibility
+        // mouse events (Pointer Events spec; Chrome and Firefox both honour it).
+        const last = lastRef.current;
+        if (last && Date.now() - last.at <= _WINDOW_MS
+                 && Math.hypot(e.clientX - last.x, e.clientY - last.y) <= MOVE_SLOP) {
+            e.preventDefault();
+        }
     }, [enabled]);
 
     const onPointerUp = useCallback((e) => {

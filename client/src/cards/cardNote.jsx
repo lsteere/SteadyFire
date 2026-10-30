@@ -106,36 +106,16 @@ function _beginBodyEdit(el, e, setEditing) {
 
 // While read-only, a press must not focus the text: focus is what drops a
 // blinking caret in, which looks exactly like editing. Stopping the mousedown
-// (touch sends one too) stops the focus, and a double tap's word selection.
+// (touch sends one too) stops the focus. NOT the double tap's word selection:
+// that mousedown arrives after editing has begun — useDoubleTap suppresses it.
 const _noFocus = (e) => e.preventDefault();
 
 export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onText, onRemove, onArchive, onBlockedArchive, onStar, onMove, onSlide, follow, focusId, clearFocus }) {
     const { t } = useT();
-    // Slide-left removes the item; slide-right archives it (retire to history).
-    // A 3s undo window lets the user recover from an accidental swipe. An item
-    // can only be archived once complete — when it isn't, the right swipe still
-    // tracks and explains why via a toast (onBlockedArchive) instead of doing
-    // nothing silently.
-    // Armed by the house's hold, like every other slide. Not while the item is
-    // being edited: a press held still in the text is selecting or placing the
-    // caret, and arming would claim it.
-    const swipe = useSwipeRow(onRemove, {
-        onSwipeRight: onArchive,
-        onBlockedRight: onArchive ? null : onBlockedArchive,
-        undo: true,
-        onSlide,
-        follow,
-    });
     const taRef = useRef(null);
     const [editing, setEditing] = useState(false);
     const editTap = useDoubleTap(e => _beginItemEdit(taRef.current, e, setEditing),
                                  { enabled: !editing });
-
-    // ── Batch slide ──────────────────────────────────────────────────────────
-    // A slide on a completed row acts on every completed row, so they must MOVE
-    // together too — and every one of them wears the countdown. The touched row
-    // reports through onSlide; `follow` is that report, worn by the rest (see
-    // useSlideGroups in useSwipeRow.js).
 
     // contentEditable is uncontrolled: the browser owns the typed text nodes so
     // the text can flow around the floated icons (a textarea can't wrap around a
