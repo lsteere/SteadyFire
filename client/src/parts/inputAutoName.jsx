@@ -128,7 +128,7 @@ export function useAutoName(value, onChange, field = 'name') {
  * Sheet unmounts its children when it closes, so hosting this in one satisfies
  * that for free (the hero splits HeroNameEditor out for the same reason).
  */
-export function AutoField({ label, value, onChange, placeholder, autoPlaceholder, multiline, field }) {
+export function AutoField({ label, value, onChange, placeholder, autoPlaceholder, multiline, field, trail }) {
     const { auto, toggle, change } = useAutoName(value, onChange, field);
 
     // The box shows the wording; the button beside it shows the marker. See
@@ -152,6 +152,7 @@ export function AutoField({ label, value, onChange, placeholder, autoPlaceholder
                 <div className="flex-1">
                     <Input placeholder={auto ? autoPlaceholder : placeholder} {...inputProps} />
                 </div>
+                {trail}
             </div>
         </div>
     );
@@ -185,8 +186,11 @@ function PlainNameField({ label, value, onChange, placeholder }) {
  *                    host passing false must not let one be saved. pageWatchEdit
  *                    holds Save closed until the field has something in it, the
  *                    same rule ScheduleAllow.create enforces by throwing.
+ * @param nameTrail — a control drawn at the right of the NAME row, after the
+ *                    input (the routine editor's Run button). Auto-named
+ *                    fields only.
  */
-export default function AutoNameFields({ name, description, onNameChange, onDescriptionChange, autoName = true, nameLabel, namePlaceholder }) {
+export default function AutoNameFields({ name, description, onNameChange, onDescriptionChange, autoName = true, nameLabel, namePlaceholder, nameTrail }) {
     const { t } = useT();
     return (
         <div className="separator-line">
@@ -197,6 +201,7 @@ export default function AutoNameFields({ name, description, onNameChange, onDesc
                 onChange={onNameChange}
                 placeholder={namePlaceholder ?? t('common.name_placeholder')}
                 autoPlaceholder={t('common.name_auto_placeholder')}
+                trail={nameTrail}
             />
             ) : (
             <PlainNameField

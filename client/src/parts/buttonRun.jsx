@@ -5,7 +5,7 @@
 // buttonRun.jsx — a routine's Run button, held to fire
 // ============================================================================
 // Every Run button outside the Home tiles — the Routines page card and the
-// routine editor's header. ★ HELD, NEVER TAPPED, on the same delay and with
+// routine editor's name row. ★ HELD, NEVER TAPPED, on the same delay and with
 // the same fill-bar as a service's toggle (useHoldToFire, .hold-btn), so a
 // stray touch never runs a routine. The Home tiles were already held.
 //
@@ -27,7 +27,7 @@ export default function RunButton({ onRun, disabled = false, title }) {
     const longPress = useHoldToFire(onRun);
     return (
         <button
-            className="btn btn-icon hold-btn"
+            className="btn btn-icon hold-btn shrink-0"
             title={title ?? `${t('cardroutine.run')} — ${t('cardroutine.hold_hint')}`}
             disabled={disabled}
             // A card opens on a click; a hold here must not open it as well.

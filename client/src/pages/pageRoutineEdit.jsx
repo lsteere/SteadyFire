@@ -2521,11 +2521,6 @@ export default function RoutineEditPage({
             onClose={onClose}
             actions={<>
                 {auto?.routine_cid && <FavoriteButton cid={auto.routine_cid} favorites={favorites} onToggle={onToggleFavorite} />}
-                {!isNew && canRun(user, COMMANDS.ROUTINE_RUN) && (
-                    <RunButton disabled={!runnable}
-                               title={isDirty ? t('routineedit.run_save_first') : undefined}
-                               onRun={() => runRoutine(auto.routine_cid)} />
-                )}
                 <SaveButton onSave={saveEditor} ready={isDirty && !blocksProblem} />
             </>}
         >
@@ -2574,6 +2569,11 @@ export default function RoutineEditPage({
                     <AutoNameFields
                         name={nameValue}        onNameChange={onNameChange}
                         description={descValue} onDescriptionChange={onDescChange}
+                        nameTrail={!isNew && canRun(user, COMMANDS.ROUTINE_RUN) && (
+                            <RunButton disabled={!runnable}
+                                       title={isDirty ? t('routineedit.run_save_first') : undefined}
+                                       onRun={() => runRoutine(auto.routine_cid)} />
+                        )}
                     />
 
                     {/* Tile artwork for the Home page, from the same curated set
