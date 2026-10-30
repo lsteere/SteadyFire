@@ -16,37 +16,20 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useDoubleTap }     from '../hooks/useDoubleTap.js';
-import { useSwipeRow, useSlideGroups, followOf } from '../hooks/useSwipeRow.js';
+import { useSlideGroups, followOf } from '../hooks/useSwipeRow.js';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { cardActivate }     from '../utils/helpers.js';
 import { useT }             from '../context/I18nContext.jsx';
 import { CollapseChevron }  from '../parts/cardCollapse.jsx';
 import ModalConfirm         from '../parts/modalConfirm.jsx';
-import UndoBar              from '../parts/barUndo.jsx';
-import { SwipeHints }       from '../parts/rowSwipe.jsx';
+import SwipeRow             from '../parts/rowSwipe.jsx';
 import AutoTextarea         from '../parts/inputTextarea.jsx';
 import {
-    ShareIcon, DeleteIcon, AddIcon, CircleIcon, CircleCheckIcon,
+    ShareIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, StarIcon, StarFilledIcon,
     DragIcon, ArchiveIcon, MoveIcon, EditIcon,
 } from '../utils/Icons.jsx';
 import styles from './cardNote.module.css';
-
-// Recovery affordance shown over a row/card during the post-swipe undo window.
-// `dir` is the pending swipe direction from useSwipeRow ('left' = delete,
-// 'right' = archive). Tapping Cancel aborts before the action fires.
-function UndoOverlay({ dir, durationMs, onCancel }) {
-    const { t } = useT();
-    const archive = dir === 'right';
-    return (
-        <UndoBar
-            label={archive ? t('notes.archiving') : t('notes.deleting')}
-            background={archive ? 'var(--accent)' : 'var(--danger)'}
-            durationMs={durationMs}
-            onCancel={onCancel}
-        />
-    );
-}
 
 // ── TodoItem ─────────────────────────────────────────────────────────────────
 // One checklist row: checkbox + editable text, swipe-left to remove. A slide on
@@ -176,18 +159,24 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
 
     return (
         <div className={styles.todoRowWrap} {...{ [`data-${dataAttr}`]: index }} style={dnd.getRowStyle(index)}>
-            <div className={styles.todoRowClip}>
-            {swipe.pending && <UndoOverlay dir={swipe.pending} durationMs={swipe.undoMs} onCancel={swipe.cancel} />}
-            {swipe.swiping && swipe.dx < 0 && <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>}
-            {swipe.swiping && swipe.dx > 0 && onArchive && <div className="swipe-action-bg swipe-action-bg--archive"><ArchiveIcon /></div>}
-            <div
+            {/* Slide left removes the item; slide right archives it. An item
+                archives only once complete — until then the right slide explains
+                why (onBlockedArchive). A slide on a completed row carries every
+                completed row with it: the touched row reports through onSlide,
+                the rest wear it as `follow` (useSlideGroups in useSwipeRow.js).
+                Off while the text is edited: a press held still there is
+                placing the caret or selecting, and arming would claim it. */}
+            <SwipeRow
                 className={styles.todoRow}
-                style={swipe.style}
-                // Stop the gesture bubbling to the card's own swipe-to-delete.
-                onPointerDown={e => { e.stopPropagation(); if (!editing) swipe.onPointerDown(e); }}
-                onPointerMove={swipe.onPointerMove}
-                onPointerUp={swipe.onPointerUp}
-                onPointerCancel={swipe.onPointerCancel}
+                background="var(--surface2)"
+                disabled={editing || !(onRemove || onArchive || onBlockedArchive)}
+                onDelete={onRemove}
+                onSwipeRight={onArchive}
+                rightLabel="notes.archiving"
+                rightIcon={<ArchiveIcon />}
+                onBlockedSwipeRight={onArchive ? null : onBlockedArchive}
+                onSlide={onSlide}
+                follow={follow}
             >
                 {/* btn-bare, not btn-icon: .btn's align-self:center would drop the
                     box to the middle of a wrapped item instead of its first line. */}
@@ -247,10 +236,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                         onInput={e => onText(_ceText(e.currentTarget))}
                     />
                 </div>
-            </div>
-            </div>
-            {/* Outside the clip, in the note card's gutter beside the row. */}
-            {!editing && <SwipeHints swipe={swipe} slidesLeft={!!onRemove} slidesRight={!!(onArchive || onBlockedArchive)} />}
+            </SwipeRow>
             {item.conflict ? (
                 <div className={styles.itemConflict}>
                     {t('notes.conflict', {
@@ -317,15 +303,6 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     const slideTargets = item => item.done ? doneItemIds : [item.item_id];
     // Whichever completed row is being slid leads; the others travel with it.
     const { groups: slideGroups, report: reportSlide } = useSlideGroups();
-    const swipe = useSwipeRow(canDelete ? onDelete : null, {
-        onSwipeRight: canArchive ? onArchive : null,
-        onBlockedLeft: blockedDelete ? onBlockedDelete : null,
-        undo: true,
-        // Grabbed by the HEADER, moves the whole card — the rule every card with
-        // its own sliding rows follows (cardDevice.jsx). The body is for reading,
-        // and each to-do row slides on its own.
-        handleSelector: '[data-note-handle]',
-    });
 
     // A freshly added card grabs focus: a text note focuses its body; a new
     // to-do card (no items yet) opens its title in rename mode so it can be named.
@@ -342,31 +319,23 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     // Recipients of a shared card just view it — no swipe. Attach the gesture
     // whenever either direction is enabled for this owned card.
     const swipeActive = canDelete || canArchive || blockedDelete;
-    // The reveal and the countdown are clipped to the card's rounded box.
-    const clipped = swipe.swiping || !!swipe.pending;
-    const swipeProps = swipeActive ? {
-        style:           swipe.style,
-        onPointerDown:   swipe.onPointerDown,
-        onPointerMove:   swipe.onPointerMove,
-        onPointerUp:     swipe.onPointerUp,
-        onPointerCancel: swipe.onPointerCancel,
-    } : {};
 
     return (
-        // `is-swiping` whenever the clip is on: overflow:hidden makes this wrap the
-        // sticky header's scroll container, which shoves the header down by its
-        // `top` onto the first item. The class is what un-sticks it (index.css,
-        // `.is-swiping .card-header--sticky`) — SwipeRow sets it; this wrap is its
-        // own, so it must too.
-        <div
-            className={`${styles.cardSwipeWrap}${clipped ? ' is-swiping' : ''}`}
-            data-note-card={index}
-            style={{ overflow: clipped ? 'hidden' : 'visible', ...cardDnd.getRowStyle(index) }}
-        >
-            {swipe.pending && <UndoOverlay dir={swipe.pending} durationMs={swipe.undoMs} onCancel={swipe.cancel} />}
-            {swipe.swiping && swipe.dx < 0 && canDelete  && <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>}
-            {swipe.swiping && swipe.dx > 0 && canArchive && <div className="swipe-action-bg swipe-action-bg--archive"><ArchiveIcon /></div>}
-            <div className={`card ${styles.noteCard}`} {...swipeProps}>
+        <div className={styles.cardSwipeWrap} data-note-card={index} style={cardDnd.getRowStyle(index)}>
+            {/* Slide left deletes, slide right archives. Grabbed by the HEADER,
+                moves the whole card — the rule every card with its own sliding
+                rows follows (cardDevice.jsx). The body is for reading, and each
+                to-do row slides on its own. */}
+            <SwipeRow
+                className={`card ${styles.noteCard}`}
+                disabled={!swipeActive}
+                handle="[data-note-handle]"
+                onDelete={canDelete ? onDelete : null}
+                onBlockedDelete={blockedDelete ? onBlockedDelete : null}
+                onSwipeRight={canArchive ? onArchive : null}
+                rightLabel="notes.archiving"
+                rightIcon={<ArchiveIcon />}
+            >
             {/* The whole header collapses the card — the chevron is the visible
                 affordance, not the only target. cardActivate keeps the add /
                 share buttons, the drag handle and the rename editor on
@@ -498,8 +467,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                 )}
             </div>
             )}
-            </div>
-            {swipeActive && <SwipeHints swipe={swipe} atTop slidesLeft={!!(canDelete || blockedDelete)} slidesRight={!!canArchive} />}
+            </SwipeRow>
             <ModalConfirm
                 open={confirmAllOpen}
                 title={t('notes.mark_all_complete')}

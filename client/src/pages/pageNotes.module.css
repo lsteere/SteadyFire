@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (C) 2026 Larry Steere */
 
-/* Card delete/archive backdrops → global .swipe-action-bg--delete/--archive */
 /* Current ⇄ Archived view toggle → global .tab-bar / .tab */
 
 /* Thin notice shown under the AI card while header filters are active. */

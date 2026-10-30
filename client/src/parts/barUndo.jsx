@@ -6,8 +6,8 @@
 // ============================================================================
 // Post-swipe timed status bar: covers a row/card during a grace window after a
 // completed swipe, showing what's about to happen, a Cancel button, and a thin
-// countdown bar. Shared by every swipe that waits out a cancel window (Notes,
-// and SwipeRow's delete) so each one looks and behaves the same.
+// countdown bar. SwipeRow draws it for every slide that waits out a cancel
+// window — a delete, or a right slide's action — so each looks the same.
 //
 // `data-undo-bar` is read by useSwipeRow: pressing a button commits every
 // pending swipe first, EXCEPT a button inside one of these — Cancel.

@@ -27,15 +27,7 @@
     --note-edge: calc(var(--swipe-gutter) - var(--card-pad));
 }
 
-/* Wraps a whole card so it can be swiped left to delete (owner only). Clipping
-   is applied inline only while swiping (so the card's ⋯ menu isn't clipped at
-   rest); the red backdrop is likewise only rendered during the swipe. */
-.cardSwipeWrap {
-    position: relative;
-    border-radius: var(--radius);
-}
-
-/* Archived view: a read-only history card with an un-archive action. */
+/* Archived view: a read-only history card (cardArchived.jsx). */
 .archivedMeta {
     font-size: var(--font-size-sm);
     color: var(--text-muted);
@@ -64,23 +56,17 @@
     word-break: break-word;
 }
 
-/* A to-do row, out to the note edge (.noteCard). The clip inside it keeps the
-   red delete backdrop to the row as it slides; the slide triangles sit outside
-   that clip, in the gutter, which is why there are two boxes. */
+/* A to-do row, out to the note edge (.noteCard). --swipe-radius gives the
+   SwipeRow inside it the row's corners, so the bands and the countdown are
+   cut to the same curve as the row. */
 .todoRowWrap {
     position: relative;
     margin-inline: var(--note-edge);
-}
-.todoRowClip {
-    position: relative;
-    overflow: hidden;
-    border-radius: var(--radius-sm);
+    --swipe-radius: var(--radius-sm);
 }
 
-/* To-do delete/archive backdrops → global .swipe-action-bg--delete/--archive */
-
-/* The armed ring drawn INSIDE: the clip above clips, so the global
-   .swipe-armed ring (outside the box) would never show on a to-do row. */
+/* The armed ring drawn INSIDE: rows sit stacked, so a ring outside the box (the
+   global .swipe-armed) would run under the next row and be cut off there. */
 .todoRow:global(.swipe-armed) {
     box-shadow: inset 0 0 0 2px var(--accent);
 }
@@ -92,6 +78,7 @@
     gap: var(--space-sm);
     padding: var(--space-sm) var(--space-xs);
     background: var(--surface2);
+    border-radius: var(--radius-sm);
     /* The row sets the text size; the editable (.editable-text, which inherits)
        and its placeholder take it from here. */
     font-size: var(--font-size-md);

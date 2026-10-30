@@ -2,16 +2,41 @@
 /* Copyright (C) 2026 Larry Steere */
 
 /* ============================================================================
-   _swipeRow.module.css — shared swipe-row chrome (delete gutter + disable
-   pause gutter). Mirrors the Notes to-do swipe styling so the gesture looks
-   the same everywhere it is reused.
+   rowSwipe.module.css — the one set of slide chrome (SwipeRow): the bands a
+   slide uncovers, the disable pause gutter, the edge triangles. Every sliding
+   row and card in the app draws through SwipeRow, so this is the only copy.
    ============================================================================ */
 
+/* The bands and the countdown fill this box, so it wears the corners of what
+   slides: a card's own, else whatever a caller sets (a to-do row's). The clip
+   while dragging cuts to the same curve. */
 .wrap {
     position: relative;
+    border-radius: var(--swipe-radius, 0);
+}
+.wrap:has(> :global(.card)) {
+    border-radius: var(--radius);
 }
 
-/* Delete gutter → global .swipe-action-bg.swipe-action-bg--delete */
+/* The band a slide uncovers behind the row — red behind a delete (sliding
+   left, so it sits at the right), the accent behind a right slide's action. */
+.actionBg {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    color: var(--text-on-accent);
+}
+.actionBgDelete {
+    justify-content: flex-end;
+    padding-right: var(--space-lg);
+    background: var(--danger);
+}
+.actionBgRight {
+    justify-content: flex-start;
+    padding-left: var(--space-lg);
+    background: var(--accent);
+}
 
 /* Left-side reveal for slide-to-disable — anchored to the left edge, painted
    in the SAME tokens as .disabled-banner at the top of a record's page, so the

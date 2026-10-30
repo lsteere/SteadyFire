@@ -8,6 +8,9 @@
 // (revealing a red trash background), and — when disable/enable are wired up —
 // swipe right to disable and back left to re-enable. Reuses the shared
 // useSwipeRow hook so the gesture behaves identically everywhere it's used.
+// ★ Every slide in the app is drawn here — the Notes cards and to-do rows too.
+// They once called the hook themselves and rebuilt the bands, the countdown and
+// the triangles by hand; what they needed that this lacked is now a prop.
 //
 // Slide-to-disable (opt-in): when `onDisable`/`onEnable` are supplied the row
 // gains a right-side rest-open detent — slide right past half the pause gutter
@@ -26,13 +29,18 @@
 // delete on the spot — it opens a confirm dialog (already the chance to back
 // out) or explains why it cannot — where a timer would only delay the answer.
 //
+// A right slide that ACTS (`onSwipeRight` — Notes' archive and restore) waits
+// out the same window, under its own word (`rightLabel`) and band
+// (`rightIcon`). It is the other meaning a right slide can have, so a row
+// takes it or slide-to-disable, never both.
+//
 // Edge triangles say a row slides at all: one for each way it can go, on that
 // side and pointing that way. LEFT: it slides left — delete, or remove. RIGHT:
-// it slides right — out of service. The side carries the meaning, not a
-// colour. Invisible at rest;
-// while a press counts down the hold it fills in, solid exactly as the row arms
-// — the only cue there is that a row must be HELD before it moves.
-// See SwipeHints below; Notes draws the same part around its own hook calls.
+// it slides right — out of service, or its action (archive, restore). The side
+// carries the meaning, not a colour. Invisible at rest; while a press counts
+// down the hold it fills in, solid exactly as the row arms — the only cue there
+// is that a row must be HELD before it moves.
+// See SwipeHints below.
 //
 // Props beyond the ones below are spread onto the moving row element, so a
 // caller can pass `className`/`style` to keep the row's existing look.
@@ -66,7 +74,7 @@ const HINT_DELAY_MS = 100;
 //   atTop        — the gesture starts only in the row's header (`handle`), so
 //                  the triangles sit beside that, not centred on what it carries
 //   swipe        — the useSwipeRow result
-export function SwipeHints({ slidesLeft, slidesRight, atTop = false, swipe }) {
+function SwipeHints({ slidesLeft, slidesRight, atTop = false, swipe }) {
     if ((!slidesLeft && !slidesRight) || swipe.dx !== 0 || swipe.pending) return null;
     const held = swipe.holding || swipe.armed;
     const cls  = `${styles.hint}${atTop ? ` ${styles.hintTop}` : ''}${held ? ` ${styles.hintHeld}` : ''}`;
@@ -89,6 +97,16 @@ export default function SwipeRow({
     // a member from its group, a routine from a watch's Run — passes
     // 'common.removing', because the thing itself survives.
     undoLabel  = 'common.deleting',
+    // A left slide on a row that cannot be deleted: it tracks, explains, and
+    // springs back. No band — nothing is about to go.
+    onBlockedDelete = null,
+    // The right slide as an action — see above. `rightLabel` is the
+    // countdown's word (an i18n key), `rightIcon` what its band shows.
+    onSwipeRight = null,
+    rightLabel = null,
+    rightIcon  = null,
+    // Its blocked answer, as onBlockedDelete is the left's.
+    onBlockedSwipeRight = null,
     onDisable  = null,
     onEnable   = null,
     // A right-slide that CANNOT disable, but must say why rather than refuse to
@@ -117,13 +135,16 @@ export default function SwipeRow({
 }) {
     const { t }  = useT();
     const detent = !!(onDisable || onEnable || onBlockedDisable || onBlockedEnable);
+    const acts   = !detent && !!onSwipeRight;   // the right slide is an action
     const swipe  = useSwipeRow(onDelete, {
         undo,
+        onSwipeRight:   acts ? onSwipeRight : null,
+        onBlockedLeft:  onBlockedDelete,
         restOpenPx: detent ? GUTTER : 0,
         open,
         onOpen:     onDisable,
         onClose:    onEnable,
-        onBlockedRight: onBlockedDisable,
+        onBlockedRight: detent ? onBlockedDisable : onBlockedSwipeRight,
         onBlockedClose: onBlockedEnable,
         handleSelector: handle,
         onSlide,
@@ -159,18 +180,24 @@ export default function SwipeRow({
     // it back never reaches us. Reset so it doesn't return offset once re-enabled.
     useEffect(() => { if (disabled) swipe.reset(); }, [disabled]);
 
-    // No gesture when disabled (unsaved draft etc.) — render the row untouched.
-    if (disabled) {
-        return <div className={className} style={style} {...rowProps}>{children}</div>;
-    }
+    // No gesture when disabled (unsaved draft etc.) — but the SAME tree. A row
+    // that switches between the two (a to-do item while its text is edited)
+    // must not remount what it holds, or the editor it just opened loses focus.
+    const live = !disabled;
 
     // Truly "resting open" only when the row is actually parked at the open
     // detent — not merely `open && !dragging`. After a re-enable swipe the row
     // snaps to dx=0 immediately, but the controlled `open` prop stays true until
     // the enable round-trips; gating on the detent position keeps that lag from
     // yanking the row back to the fully-open layout mid-close.
-    const restingOpen = detent && open && !swipe.dragging && swipe.dx >= GUTTER;
-    const active      = swipe.dragging;
+    const restingOpen = live && detent && open && !swipe.dragging && swipe.dx >= GUTTER;
+    const active      = live && swipe.dragging;
+    const gesture     = live ? {
+        onPointerDown:   swipe.onPointerDown,
+        onPointerMove:   swipe.onPointerMove,
+        onPointerUp:     swipe.onPointerUp,
+        onPointerCancel: swipe.onPointerCancel,
+    } : null;
 
     return (
         // Clip only while the row is being dragged so its own overflow (menus,
@@ -186,20 +213,28 @@ export default function SwipeRow({
         <div className={`${styles.wrap}${active ? ' is-swiping' : ''}${restingOpen ? ' is-slid-open' : ''}`} style={{ overflow: active ? 'hidden' : 'visible' }}>
             {/* Left reveal — slide-to-disable pause gutter (sliding right or resting open).
                 Fixed to the gutter width so the icon sits centred in it, not adrift. */}
-            {detent && swipe.dx > 0 && (
+            {live && detent && swipe.dx > 0 && (
                 <div className={styles.disableBg} style={{ width: GUTTER }}><PauseIcon /></div>
+            )}
+            {/* Left reveal — the right slide's action band (sliding right). */}
+            {live && acts && swipe.dx > 0 && (
+                <div className={`${styles.actionBg} ${styles.actionBgRight}`}>{rightIcon}</div>
             )}
             {swipe.pending === 'left' && (
                 <UndoBar label={t(undoLabel)} background="var(--danger)"
                     durationMs={swipe.undoMs} onCancel={swipe.cancel} />
             )}
+            {swipe.pending === 'right' && (
+                <UndoBar label={t(rightLabel)} background="var(--accent)"
+                    durationMs={swipe.undoMs} onCancel={swipe.cancel} />
+            )}
             {/* Right reveal — swipe-to-delete trash gutter (sliding left). */}
-            {swipe.dx < 0 && (
-                <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>
+            {live && onDelete && swipe.dx < 0 && (
+                <div className={`${styles.actionBg} ${styles.actionBgDelete}`}><DeleteIcon /></div>
             )}
             <div
                 className={className}
-                style={{
+                style={live ? {
                     ...style,
                     ...swipe.style,
                     // At rest-open, hold the row open with margin (not transform):
@@ -225,11 +260,8 @@ export default function SwipeRow({
                     // the reveal gutter shows only in the exposed area — not behind the
                     // content (the card-layout row is itself transparent).
                     ...((active || restingOpen) ? { background } : null),
-                }}
-                onPointerDown={swipe.onPointerDown}
-                onPointerMove={swipe.onPointerMove}
-                onPointerUp={swipe.onPointerUp}
-                onPointerCancel={swipe.onPointerCancel}
+                } : style}
+                {...gesture}
                 {...rowProps}
                 onClick={onClick}
                 onClickCapture={onClickCapture}
@@ -237,10 +269,10 @@ export default function SwipeRow({
                 {children}
             </div>
             {/* Resting open, the pause band already says which way it goes. */}
-            {!(detent && open) && (
+            {live && !(detent && open) && (
                 <SwipeHints swipe={swipe} atTop={!!handle}
-                    slidesLeft={!!onDelete}
-                    slidesRight={!!(onDisable || onBlockedDisable)} />
+                    slidesLeft={!!(onDelete || onBlockedDelete)}
+                    slidesRight={!!(onDisable || onBlockedDisable || acts || onBlockedSwipeRight)} />
             )}
         </div>
     );

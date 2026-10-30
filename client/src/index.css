@@ -3495,27 +3495,6 @@ textarea:focus { border-color: var(--accent); }
     cursor: pointer;
 }
 
-/* ── Swipe-action backdrop — the colored gutter revealed behind a card or
-   to-do row during a swipe gesture. Base + delete/archive modifiers.
-   Reused by _swipeRow + the Notes cards (cardNote.jsx: cards and to-do rows). ── */
-.swipe-action-bg {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    color: var(--text-on-accent);
-}
-.swipe-action-bg--delete {
-    justify-content: flex-end;
-    padding-right: var(--space-lg);
-    background: var(--danger);
-}
-.swipe-action-bg--archive {
-    justify-content: flex-start;
-    padding-left: var(--space-lg);
-    background: var(--accent);
-}
-
 /* ── Tab strip — a horizontally-scrollable row of tab buttons, sticky to the
    top of its scroll container. Five pages draw the same strip (Devices,
    Routines, Device Catalog, Schedules, Notes), and Service Detail's

@@ -28,7 +28,6 @@ import { useSubscribeNotesEvents } from '../context/NotesEventsContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import { ArchivedCard, ArchivedItemCard }    from '../cards/cardArchived.jsx';
-import ModalConfirm  from '../parts/modalConfirm.jsx';
 import { AddIcon, SortIcon } from '../utils/Icons.jsx';
 import styles        from './pageNotes.module.css';
 import { useT }      from '../context/I18nContext.jsx';
@@ -72,8 +71,6 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
     const [archivedItems,   setArchivedItems]   = useState([]);
     const [archivedLoading, setArchivedLoading] = useState(false);
     const [archivedError,   setArchivedError]   = useState(false);
-    // The archived card or item awaiting "Delete …? This cannot be undone."
-    const [archiveDelete,   setArchiveDelete]   = useState(null);   // { card } | { item }
     // Archived view sort: 'date' (newest archived first, the default) | 'name'.
     const [archiveSort,     setArchiveSort]     = useState('date');
     const [archiveSortOpen, setArchiveSortOpen] = useState(false);
@@ -295,8 +292,8 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
     }
 
     // ── Delete (card or item) ─────────────────────────────────────────────────
-    // No confirm dialog: the swipe-to-delete grace window (UndoOverlay) already
-    // gives a recovery chance, so deletes commit directly.
+    // No confirm dialog: the slide's cancel window (SwipeRow) already gives a
+    // recovery chance, so deletes commit directly.
 
     function deleteCard(card_id) {
         patchCard(card_id, { deleted: 1 });
@@ -348,19 +345,21 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
         } catch { /* ignore */ }
     }
 
-    // Delete from the archive — for good, so it asks first. The server does it:
-    // archived cards and items sit outside the sync window.
-    async function confirmArchiveDelete() {
-        const target = archiveDelete;
-        setArchiveDelete(null);
+    // Delete from the archive, for good — after the slide's cancel window, like
+    // every other delete on this page. The server does it: archived cards and
+    // items sit outside the sync window.
+    async function deleteArchivedCard(card) {
         try {
-            if (target.card) {
-                await send(COMMANDS.NOTE_DELETE_ARCHIVED, { card_id: target.card.card_id });
-                setArchived(prev => prev.filter(c => c.card_id !== target.card.card_id));
-            } else {
-                await send(COMMANDS.NOTE_DELETE_ARCHIVED_ITEM, { item_id: target.item.item_id });
-                setArchivedItems(prev => prev.filter(i => i.item_id !== target.item.item_id));
-            }
+            await send(COMMANDS.NOTE_DELETE_ARCHIVED, { card_id: card.card_id });
+            setArchived(prev => prev.filter(c => c.card_id !== card.card_id));
+        } catch (err) {
+            showToast?.(tError(err));
+        }
+    }
+    async function deleteArchivedItem(item) {
+        try {
+            await send(COMMANDS.NOTE_DELETE_ARCHIVED_ITEM, { item_id: item.item_id });
+            setArchivedItems(prev => prev.filter(i => i.item_id !== item.item_id));
         } catch (err) {
             showToast?.(tError(err));
         }
@@ -476,10 +475,11 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                                 ? <ArchivedCard key={`c-${entry.card.card_id}`} card={entry.card}
                                       onUnarchive={() => unarchive(entry.card)}
                                       // Owner only, as a live card's delete is.
-                                      onDelete={entry.card.owner_user_id === user_id ? () => setArchiveDelete({ card: entry.card }) : null} />
+                                      onDelete={entry.card.owner_user_id === user_id ? () => deleteArchivedCard(entry.card) : null}
+                                      onBlockedDelete={() => showToast?.(t('notes.archive_delete_owner_only'))} />
                                 : <ArchivedItemCard key={`i-${entry.item.item_id}`} item={entry.item}
                                       onUnarchive={() => unarchiveItem(entry.item)}
-                                      onDelete={() => setArchiveDelete({ item: entry.item })} />
+                                      onDelete={() => deleteArchivedItem(entry.item)} />
                         ))}
                         <Sheet
                             open={archiveSortOpen}
@@ -558,15 +558,6 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                 ))}
             </main>
             </>)}
-
-            <ModalConfirm
-                open={!!archiveDelete}
-                title={t('common.delete')}
-                body={<p>{t('common.delete_q1')}<strong>{archiveDelete?.card ? (archiveDelete.card.title || t('notes.untitled')) : archiveDelete?.item?.text}</strong>{t('common.delete_q2')}</p>}
-                confirmLabel={t('common.delete')}
-                onConfirm={confirmArchiveDelete}
-                onCancel={() => setArchiveDelete(null)}
-            />
 
             {/* New-note type chooser */}
             <Sheet

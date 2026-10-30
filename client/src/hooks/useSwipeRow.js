@@ -341,6 +341,11 @@ export function useSwipeRow(
         // primary one is using. A fresh primary press is always allowed to take
         // over, so a lost pointerup can never leave the row permanently deaf.
         if (e.isPrimary === false) return;
+        // Any new press ends the last gesture's claim on its release click —
+        // including a press this row then declines (a control, outside the
+        // handle). Cleared further down instead, a header slide left the flag
+        // set and SwipeRow's click guard ate the next tap anywhere on the card.
+        swipedRef.current = false;
         // A press that starts ON A CONTROL (button, input, drag handle, a live
         // service control …) is that control's, not the row's — arm nothing, so
         // the touch reaches it untouched. This is the ONLY place the swipe opts
@@ -361,7 +366,6 @@ export function useSwipeRow(
         lastPosRef.current = startRef.current;
         axisRef.current  = null;
         baseRef.current  = restAt;
-        swipedRef.current = false;
         // No pointer capture here — let a plain tap focus the row's input.
 
         // A touch press is this row's from the start: see THE BROWSER'S OWN

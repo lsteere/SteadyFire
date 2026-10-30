@@ -6,7 +6,10 @@
 // ============================================================================
 // The read-only cards on the Archived tab — a whole archived list, and a single
 // archived item from a list that is still live. Two shapes of the same idea, so
-// they share the one line that says when it was archived and by whom.
+// they share the one line that says when it was archived and by whom, and the
+// one slide: left deletes for good, right restores — the live card's archive
+// slide, run backwards. The whole card takes it: there is nothing on an
+// archived card for a press to mean instead.
 //
 // ⚠ Borrows cardNote.module.css. An archived card is the same card with its
 // controls removed, so its title carries the same rule about not selecting text
@@ -17,7 +20,8 @@
 import { useT }        from '../context/I18nContext.jsx';
 import { useUser }     from '../context/UserContext.js';
 import { formatDate }  from '../utils/display.js';
-import { UnarchiveIcon, DeleteIcon } from '../utils/Icons.jsx';
+import SwipeRow        from '../parts/rowSwipe.jsx';
+import { UnarchiveIcon } from '../utils/Icons.jsx';
 import styles from './cardNote.module.css';
 
 // ── ArchivedMeta ───────────────────────────────────────────────────────────────
@@ -35,36 +39,35 @@ function ArchivedMeta({ at, by }) {
     );
 }
 
-// Delete, then restore, at the right of an archived card's header. Delete is
-// absent where the viewer may not (a shared card they do not own).
-function ArchivedActions({ onDelete, onUnarchive }) {
-    const { t } = useT();
-    return (<>
-        {onDelete && (
-            <button className="btn btn-icon shrink-0" title={t('common.delete')} onClick={onDelete}>
-                <DeleteIcon />
-            </button>
-        )}
-        <button className="btn btn-icon shrink-0" title={t('notes.unarchive')} onClick={onUnarchive}>
-            <UnarchiveIcon />
-        </button>
-    </>);
+// The card both shapes slide as. Where the viewer may not delete (a shared card
+// they do not own), the left slide explains instead (onBlockedDelete).
+function ArchivedSwipe({ onDelete, onBlockedDelete, onUnarchive, children }) {
+    return (
+        <SwipeRow
+            className="card"
+            onDelete={onDelete}
+            onBlockedDelete={onDelete ? null : onBlockedDelete}
+            onSwipeRight={onUnarchive}
+            rightLabel="notes.restoring"
+            rightIcon={<UnarchiveIcon />}
+        >
+            {children}
+        </SwipeRow>
+    );
 }
 
 // ── ArchivedCard ───────────────────────────────────────────────────────────────
 // Read-only history card shown in the Archived view: title, when it was
-// archived, a content preview, and delete / un-archive actions. No editing —
-// the archive is a record; bring a card back to the working set to change it.
-export function ArchivedCard({ card, onUnarchive, onDelete }) {
-    const { t } = useT();
+// archived, a content preview. No editing — the archive is a record; bring a
+// card back to the working set to change it.
+export function ArchivedCard({ card, onUnarchive, onDelete, onBlockedDelete }) {
     const preview = card.type === 'todo'
         ? (card.items || []).map(it => `${it.done ? '☑' : '☐'} ${it.text}`).join('\n')
         : (card.body || '').trim();   // pre-wrap rendering would show leading/trailing blank lines
     return (
-        <div className="card">
+        <ArchivedSwipe onDelete={onDelete} onBlockedDelete={onBlockedDelete} onUnarchive={onUnarchive}>
             <div className="card-header--sticky row wrap">
-                <span className={`font-lg dim row flex-1 pointer ${styles.noteTitle}`}>{card.title}</span>
-                <ArchivedActions onDelete={onDelete} onUnarchive={onUnarchive} />
+                <span className={`font-lg dim row flex-1 ${styles.noteTitle}`}>{card.title}</span>
             </div>
             <div className="card-body">
                 <div className="grow">
@@ -72,23 +75,22 @@ export function ArchivedCard({ card, onUnarchive, onDelete }) {
                     {preview && <div className={styles.archivedText}>{preview}</div>}
                 </div>
             </div>
-        </div>
+        </ArchivedSwipe>
     );
 }
 
 // ── ArchivedItemCard ────────────────────────────────────────────────────────────
 // One archived to-do item as its own card in the Archived view — mirrors
 // ArchivedCard's shell: sticky header = the source card's title (dim), body =
-// the shared ArchivedMeta line + the item text + delete / un-archive. Only
-// completed items can be archived, so no done/undone styling here.
+// the shared ArchivedMeta line + the item text. Only completed items can be
+// archived, so no done/undone styling here.
 
 export function ArchivedItemCard({ item, onUnarchive, onDelete }) {
     const { t } = useT();
     return (
-        <div className="card">
+        <ArchivedSwipe onDelete={onDelete} onUnarchive={onUnarchive}>
             <div className="card-header--sticky row wrap">
-                <span className={`font-lg dim row flex-1 pointer ${styles.noteTitle}`}>{item.card_title || t('notes.untitled')}</span>
-                <ArchivedActions onDelete={onDelete} onUnarchive={onUnarchive} />
+                <span className={`font-lg dim row flex-1 ${styles.noteTitle}`}>{item.card_title || t('notes.untitled')}</span>
             </div>
             <div className="card-body">
                 <div className="grow">
@@ -96,6 +98,6 @@ export function ArchivedItemCard({ item, onUnarchive, onDelete }) {
                     <div className={styles.archivedText}>{item.text}</div>
                 </div>
             </div>
-        </div>
+        </ArchivedSwipe>
     );
 }
