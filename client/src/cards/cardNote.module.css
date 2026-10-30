@@ -145,9 +145,11 @@
     padding-inline: var(--space-sm);
 }
 
-/* "Mark all complete": its start at the note edge, beside the rows it acts on. */
-.markAll {
-    margin-inline-start: var(--note-edge);
+/* The list's actions (All, Add): out to the note edge like the rows they act
+   on, so Add lines up under the header's icons. */
+.listActions {
+    margin-inline: var(--note-edge);
+    margin-bottom: var(--space-xs);
 }
 
 /* Read until a double tap (cardNote.jsx): no caret and no text cursor while the

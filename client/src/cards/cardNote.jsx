@@ -322,17 +322,13 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                 rightIcon={<ArchiveIcon />}
             >
             {/* The whole header collapses the card — the chevron is the visible
-                affordance, not the only target. cardActivate keeps the add /
-                share buttons, the drag handle and the rename editor on
+                affordance, not the only target. cardActivate keeps the buttons,
+                the drag handle and the rename editor on
                 their own clicks. */}
             <div data-note-handle="" className={`card-header--sticky pointer row wrap ${styles.noteHeader}`}
                  onClick={cardActivate(editing ? null : onToggleCollapsed)}>
-                {/* Standalone collapse chevron (ICON_SIZE) leads every header. To-do
-                    cards also show the silver count pill beside it. */}
+                {/* Standalone collapse chevron (ICON_SIZE) leads every header. */}
                 <CollapseChevron open={!collapsed} onToggle={onToggleCollapsed} />
-                {card.type === 'todo' && (
-                    <span className="count-badge">{todoItems.length}</span>
-                )}
                 {/* Sync indicator is only meaningful while a save is pending — hide it
                     once synced. */}
                 {!synced && (
@@ -358,6 +354,11 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                 ) : (
                     <span className={`font-lg dim row flex-1 pointer ${styles.noteTitle}`}>
                         {card.title}
+                        {/* A to-do's silver count pill follows its name, as on every
+                            other card with a count. */}
+                        {card.type === 'todo' && (
+                            <span className="count-badge">{todoItems.length}</span>
+                        )}
                     </span>
                 )}
 
@@ -365,10 +366,6 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                     {!editing && onTitle && (
                         <button className="btn btn-icon" title={t('notes.rename')} onClick={startEdit}><EditIcon /></button>
                     )}
-                    {card.type === 'todo' && (
-                        <button className="btn btn-icon" title={t('fab.add_item')} onClick={onAddItem}><AddIcon /></button>
-                    )}
-
                     <FavoriteButton cid={card.card_id} favorites={favorites} onToggle={onToggleFavorite} />
 
                     {isOwner && onShare ? (
@@ -420,15 +417,19 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                     />
                 ) : (
                     <div className="field">
-                        {todoItems.length > 0 && (
-                            <button
-                                className={`btn btn-secondary ${styles.markAll}`}
-                                title={t('notes.mark_all_complete')}
-                                onClick={() => setConfirmAllOpen(true)}
-                                onPointerDown={e => e.stopPropagation()}
-                                style={{ alignSelf: 'flex-start', gap: 'var(--space-sm)', marginBottom: 'var(--space-xs)' }}
-                            ><CircleCheckIcon /> {t('notes.mark_all_complete')}</button>
-                        )}
+                        {/* The list's own actions, apart from the header's card
+                            actions: All at the start (once there is something to
+                            mark), Add at the end (always — an empty list needs it). */}
+                        <div className={`row ${styles.listActions}`} onPointerDown={e => e.stopPropagation()}>
+                            {todoItems.length > 0 && (
+                                <button
+                                    className="btn btn-icon"
+                                    title={t('notes.mark_all_complete')}
+                                    onClick={() => setConfirmAllOpen(true)}
+                                ><CircleCheckIcon /></button>
+                            )}
+                            <button className="btn btn-icon ml-auto" title={t('fab.add_item')} onClick={onAddItem}><AddIcon /></button>
+                        </div>
                         {(card.items || []).map((item, i) => (
                             <TodoItem
                                 key={item.item_id}

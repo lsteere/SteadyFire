@@ -38,13 +38,15 @@ export default function HighPriorityCard({ entries, onItem, onItemStar, onHome, 
     const { t } = useT();
     return (
         <div className={`card ${styles.noteCard}`}>
-            {/* Standalone collapse chevron + silver count pill, matching the
-                to-do card header. No star icon. */}
+            {/* Laid out like the to-do card header: the collapse chevron, then
+                the name with its silver count pill after it. */}
             <div className={`card-header--sticky row pointer ${styles.noteHeader}`}
                  onClick={onToggleCollapsed}>
                 <CollapseChevron open={!collapsed} onToggle={onToggleCollapsed} />
-                <span className="count-badge">{entries.length}</span>
-                <span className="font-lg dim flex-1">{t('notes.high_priority')}</span>
+                <span className="font-lg dim row flex-1">
+                    {t('notes.high_priority')}
+                    <span className="count-badge">{entries.length}</span>
+                </span>
                 <div className="row-actions">
                     <FavoriteButton on={!!onHome} onToggle={onToggleHome} />
                 </div>
