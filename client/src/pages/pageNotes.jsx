@@ -23,6 +23,7 @@ import { loadFilters, saveFilters } from '../utils/localPrefs.js';
 import Page          from '../parts/page.jsx';
 import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/sheet.jsx';
 import FilterButton  from '../parts/buttonFilter.jsx';
+import BarTabs       from '../parts/barTabs.jsx';
 import { useNotes }  from '../context/NotesContext.jsx';
 import { useUser }   from '../context/UserContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
@@ -250,16 +251,10 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
             onClose={onClose}
             onAdd={view === 'current' ? () => setTypeSheetOpen(true) : undefined}
         >
-            <div className="tab-bar">
-                <button
-                    className={`tab${view === 'current' ? ' tab-active' : ''}`}
-                    onClick={() => setView('current')}
-                >{t('notes.tab_current')}</button>
-                <button
-                    className={`tab${view === 'archived' ? ' tab-active' : ''}`}
-                    onClick={() => setView('archived')}
-                >{t('notes.tab_archived')}</button>
-                <div className="row-actions ml-auto px-md">
+            <BarTabs active={view} onChange={setView} tabs={['current', 'archived'].map(k => ({
+                key: k, label: t(`notes.tab_${k}`),
+            }))}>
+                <div className="row-actions ml-auto">
                     {view === 'current' ? (
                         <FilterButton
                             count={filters.length}
@@ -277,7 +272,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                         </button>
                     )}
                 </div>
-            </div>
+            </BarTabs>
 
             {view === 'archived' ? (
                 <main className="card-grid">

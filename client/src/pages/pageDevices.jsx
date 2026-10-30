@@ -24,9 +24,10 @@ import { deviceLabel, serviceLabel, compareLabels, locationPathParts, locationPa
 import { nodeCidOf, isOffline, STATUS_LABELS, isContainer } from '../utils/helpers.js';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
 import { useUser }            from '../context/UserContext.js';
-import { SortIcon, KIND_ICONS, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { SortIcon, KIND_ICONS } from '../utils/Icons.jsx';
 import { useFilterFlash } from '../hooks/useFilterFlash.js';
 import FilterButton from '../parts/buttonFilter.jsx';
+import BarTabs from '../parts/barTabs.jsx';
 import { useT } from '../context/I18nContext.jsx';
 import { useFeature } from '../hooks/useFeature.js';
 import { NewGroupSheet, NewKitSheet } from '../parts/sheetNewContainer.jsx';
@@ -499,42 +500,20 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     </>);
 
     // Tab bar — shown on every render branch (mirrors the event-card tabs).
-    function renderTabs() {
-        // One tab is not a choice.
-        if (shownTabs.length < 2) return null;
-        return (
-            <div className="tab-bar" role="tablist">
-                {shownTabs.map(k => {
-                    const Icon = _TAB_ICONS[k];
-                    return (
-                        <button
-                            key={k}
-                            role="tab"
-                            aria-selected={view === k}
-                            className={`tab tab-lg ${view === k ? 'tab-active' : ''}`}
-                            onClick={() => setView(k)}
-                        >
-                            {/* A row inside the button, because .tab itself is a
-                                COLUMN — the service tabs on the device page stack
-                                a name over a caption in it. Without the wrapper
-                                the glyph lands above the word instead of beside
-                                it. */}
-                            <span className="row gap-xs">
-                                <Icon size={ICON_SIZE_SM} />
-                                {t(`devices.tab_${k}`)}
-                            </span>
-                        </button>
-                    );
-                })}
-            </div>
-        );
-    }
+    // No count until the list has arrived: an empty page while disconnected
+    // must not claim "0 devices".
+    const tabBar = (
+        <BarTabs active={view} onChange={setView} tabs={shownTabs.map(k => ({
+            key: k, label: t(`devices.tab_${k}`), Icon: _TAB_ICONS[k],
+            count: devices ? listFor[k].length : undefined,
+        }))} />
+    );
 
     if (fullList.length === 0) {
         return (
             <div className="drawer-container--fullscreen">
                 <Header title={t('devices.title')} onClose={onClose} onAdd={addAction ? () => addAction() : undefined} />
-                {renderTabs()}
+                {tabBar}
                 <main className="card-grid">
                     <div className="empty-state">
                         {connected
@@ -551,7 +530,7 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
     return (
         <div className="drawer-container--fullscreen">
         <Header title={t('devices.title')} onClose={onClose} onAdd={addAction ? () => addAction() : undefined} />
-        {renderTabs()}
+        {tabBar}
 
         {/* ★ One grid element per tab, each owned by that tab for the life of the
             page — never shared, never handed to another tab's content. DeviceTab

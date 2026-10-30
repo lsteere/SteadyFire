@@ -3468,9 +3468,10 @@ textarea:focus { border-color: var(--accent); }
 
 /* ── Tab strip — a horizontally-scrollable row of tab buttons, sticky to the
    top of its scroll container. Five pages draw the same strip (Devices,
-   Routines, Device Catalog, Schedules, Notes), and Service Detail's
-   sibling-service strip and the commissioning modal reuse .tab inside strips
-   of their own, so it lives here rather than in any one page's module.
+   Routines, Device Catalog, Schedules, Notes) through parts/barTabs.jsx, and
+   Service Detail's sibling-service strip and the commissioning modal reuse
+   .tab inside strips of their own, so it lives here rather than in any one
+   page's module.
    Compose: .tab-bar > button.tab (+ .tab-lg for section-header type,
    + .tab-active on the current one). ⚠ Never redeclare .tab in a module: two
    did, and each copy drifted from this one on its own. ── */
@@ -3501,9 +3502,11 @@ textarea:focus { border-color: var(--accent); }
     flex-shrink: 0;
 }
 
-/* Page-level tabs match the .font-lg section-header type (1rem / 600). */
+/* Page-level tabs (parts/barTabs.jsx): body size, section-header weight. One
+   step below .font-lg since they carry a glyph and a count pip beside the word,
+   and three of those at 1rem overran a phone's width on the Devices page. */
 .tab-lg {
-    font-size: var(--font-size-lg);
+    font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
 }
 

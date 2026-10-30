@@ -38,6 +38,7 @@ import Page               from '../parts/page.jsx';
 import CollapseCard       from '../parts/cardCollapse.jsx';
 import ServiceImagePicker from '../parts/pickerServiceImage.jsx';
 import Sheet        from '../parts/sheet.jsx';
+import BarTabs      from '../parts/barTabs.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useT }           from '../context/I18nContext.jsx';
 import { KIT_PROTOCOL }   from '../../../shared/KitTypes.js';
@@ -657,21 +658,15 @@ export default function DeviceCatalogPage({ open, send, onClose, navGuardRef, ac
             actions={
                 <SaveButton onSave={saveEditor} ready={isDirty} saving={saving} />
             }>
+            {loaded && meta && (
+                <BarTabs active={activeProtocol} onChange={setTab}
+                    tabs={protocols.map(p => ({ key: p, label: p }))} />
+            )}
             <main className="card-grid">
                 {loadError && <p className="status-error">{t('devicecatalog.load_failed')}</p>}
                 {!loaded && !loadError && <p className="status-loading">{t('common.loading')}</p>}
 
                 {loaded && meta && <>
-                    {/* Protocol tabs — the shared .tab-bar / .tab strip from index.css. */}
-                    <div className="tab-bar" role="tablist">
-                        {protocols.map(p => (
-                            <button key={p} role="tab" aria-selected={p === activeProtocol}
-                                className={`tab tab-lg ${p === activeProtocol ? 'tab-active' : ''}`}
-                                onClick={() => setTab(p)}>
-                                {p}
-                            </button>
-                        ))}
-                    </div>
 
                     <input type="text" value={filter}
                         placeholder={t('devicecatalog.search')}

@@ -35,7 +35,8 @@ import { useDeleteConfirm, WatchImpacts, ImpactList } from '../parts/editorFoote
 import { useT }     from '../context/I18nContext.jsx';
 import { useFeature } from '../hooks/useFeature.js';
 import { watchFireMode } from '../utils/behavior.js';
-import { SCHEDULE_ICONS, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { SCHEDULE_ICONS } from '../utils/Icons.jsx';
+import BarTabs      from '../parts/barTabs.jsx';
 
 // One delete flow serves all three kinds — only the command, the cid column and
 // the modal's heading differ. The impact copy is the only place they diverge
@@ -80,6 +81,15 @@ export default function ScheduleManagerPage({
     // The "Do" group is the schedule-fired watches; they live in the
     // App-owned watch list (kept fresh by the editor's onSaved), like pageWatches.
     const doSchedules = watches.filter(tr => watchFireMode(tr) === 'schedule_do');
+
+    // A tab's count pip. Do comes from the App's watch list and is always known;
+    // Allow and Curve are this page's own fetch, unknown by the same test their
+    // lists draw Loading / an error by.
+    const countFor = (kind) => {
+        if (kind === 'do') return doSchedules.length;
+        const rows = kind === 'allow' ? scheduleAllows : curves;
+        return listError || (listLoading && rows.length === 0) ? undefined : rows.length;
+    };
 
     // Reload whenever this page becomes the active (top) pane — covers the
     // initial open and returning from an editor. The page stays mounted while
@@ -261,24 +271,10 @@ export default function ScheduleManagerPage({
                 </HelpButton>
             }
         >
-            <div className="tab-bar" role="tablist">
-                {shownTabs.map(kind => {
-                    const Icon = SCHEDULE_ICONS[kind];
-                    return (
-                        <button key={kind} role="tab" aria-selected={tab === kind}
-                            className={`tab tab-lg ${tab === kind ? 'tab-active' : ''}`}
-                            onClick={() => setTab(kind)}>
-                            {/* A row inside the button: .tab is a COLUMN, so a
-                                bare glyph stacks above the word instead of
-                                sitting beside it (pageDevices does the same). */}
-                            <span className="row gap-xs">
-                                <Icon size={ICON_SIZE_SM} />
-                                {t(`schedules.${kind}_header`)}
-                            </span>
-                        </button>
-                    );
-                })}
-            </div>
+            <BarTabs active={tab} onChange={setTab} tabs={shownTabs.map(kind => ({
+                key: kind, label: t(`schedules.${kind}_header`), Icon: SCHEDULE_ICONS[kind],
+                count: countFor(kind),
+            }))} />
 
             {/* ★ One grid element per tab, owned by that tab alone, inactive
                 ones `hidden` rather than unmounted — the pageDevices mechanism,

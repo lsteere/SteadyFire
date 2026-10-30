@@ -15,7 +15,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
 import Page            from '../parts/page.jsx';
-// Shared tab-strip styles (same reuse as pageDevices / pageDeviceCatalog).
+import BarTabs         from '../parts/barTabs.jsx';
 import CardRoutine from '../cards/cardRoutine.jsx';
 import { useDeleteConfirm, ImpactList } from '../parts/editorFooter.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
@@ -97,6 +97,8 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
     const visibleRoutines = useMemo(
         () => routines.filter(r => (tab === 'system') === isSystemRoutine(r)),
         [routines, tab]);
+    // The same "not known yet" test the list itself draws Loading / an error by.
+    const countsKnown = !listError && !(listLoading && routines.length === 0);
 
     // ── Render ────────────────────────────────────────────────────────────────
 
@@ -106,25 +108,6 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
 
         return (
             <>
-                {/* ★ SYSTEM ROUTINES ARE NOT THINGS ANYONE HAND-AUTHORED. Migration
-                    2036 converted the eighteen alerts, so fourteen routines
-                    named by HealthMonitor and SyncService now sit in this list
-                    beside the ones the user wrote — a page that was twelve
-                    entries became thirty overnight. The tab is what keeps
-                    "the things I made" findable.
-
-                    system_key is the whole test, and it is the same field that
-                    makes them undeletable: what the server reaches by name is
-                    exactly what the user did not create. */}
-                <div className="tab-bar" role="tablist">
-                    {['user', 'system'].map(k => (
-                        <button key={k} role="tab" aria-selected={tab === k}
-                            className={`tab tab-lg ${tab === k ? 'tab-active' : ''}`}
-                            onClick={() => setTab(k)}>
-                            {t(`routines.tab_${k}`)}
-                        </button>
-                    ))}
-                </div>
 
                 {visibleRoutines.length === 0 && (
                     <p className="status-loading">
@@ -159,6 +142,20 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
 
     return (
         <Page open={open} title={t('nav.routines')} onClose={onClose} onAdd={() => onOpenRoutineEdit(null)}>
+            {/* ★ SYSTEM ROUTINES ARE NOT THINGS ANYONE HAND-AUTHORED. Migration
+                2036 converted the eighteen alerts, so fourteen routines
+                named by HealthMonitor and SyncService now sit in this list
+                beside the ones the user wrote — a page that was twelve
+                entries became thirty overnight. The tab is what keeps
+                "the things I made" findable.
+
+                system_key is the whole test, and it is the same field that
+                makes them undeletable: what the server reaches by name is
+                exactly what the user did not create. */}
+            <BarTabs active={tab} onChange={setTab} tabs={['user', 'system'].map(k => ({
+                key: k, label: t(`routines.tab_${k}`),
+                count: countsKnown ? routines.filter(r => (k === 'system') === isSystemRoutine(r)).length : undefined,
+            }))} />
             <main className="card-grid">
                 {renderList()}
             </main>
