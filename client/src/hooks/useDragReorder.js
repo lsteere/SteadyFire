@@ -171,8 +171,8 @@ export function useDragReorder(dataAttr, onReorder) {
             `margin:0`,
             `z-index:9999`,
             `pointer-events:none`,
-            `box-shadow:0 8px 24px rgba(0,0,0,0.45)`,
-            `border-radius:8px`,
+            `box-shadow:var(--panel-shadow)`,
+            `border-radius:var(--radius)`,   // a card's own corners, so a dragged card's background doesn't show past them
             `opacity:0.97`,
             `background:var(--surface2)`,
             `transition:none`,

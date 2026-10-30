@@ -88,17 +88,19 @@ export default function CardWatch({ watch, send, onOpenEdit, viaGroup = null, on
         ? formatDateTime(watch.next_fire_at, settings)
         : null;
 
-    // Plain-language reason when this watch is broken (does nothing / dangling
-    // device). The IssueCard wrapper tints the card from the same resolution;
-    // this surfaces WHY inline. Suppressed for unsaved drafts still being built.
-    // The reason line takes its tone from the LEVEL, so an inert watch on an
-    // unimportant device doesn't read as loudly as a dangling critical one.
+    // ONE resolution for the card's edge and its plain-language reason (does
+    // nothing / dangling device) — the reason says WHY inline, and is
+    // suppressed for unsaved drafts still being built. The reason line takes its
+    // tone from the LEVEL, so an inert watch on an unimportant device doesn't
+    // read as loudly as a dangling critical one.
+    const sev = severity.forRecord(watch, devices, routines);
     const { reasonKey, reasonVars, reasonParts } = isNew
         ? { reasonKey: null, reasonVars: {}, reasonParts: null }
-        : severity.forRecord(watch, devices, routines);
+        : sev;
 
     return (
         <EditableCard
+            level={sev.level}
             saved={!!watch.watch_cid}
             enabled={isEnabled(watch.enabled)}
             name={watch.name || (isNew ? t('watch.new') : t('common.unnamed_paren'))}

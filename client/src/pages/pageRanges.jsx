@@ -63,16 +63,15 @@ export default function RangesPage({ open, onClose, send, showToast, devices = [
             <main className="card-grid">
                 {ranges.length === 0 && <p className="status-loading">{t('range.none')}</p>}
                 {ranges.map(range => (
-                    <div key={range.range_cid} className="card">
-                        <CardRange
-                            range={range}
-                            measuresLabel={rangeSubject(range, devices, t)}
-                            send={send}
-                            onOpenEdit={r => onOpenRangeEdit?.({ range: r })}
-                            onDelete={r => requestDelete(r)}
-                            onDuplicate={copy => onRangesChange?.(prev => [...prev, copy])}
-                        />
-                    </div>
+                    <CardRange
+                        key={range.range_cid}
+                        range={range}
+                        measuresLabel={rangeSubject(range, devices, t)}
+                        send={send}
+                        onOpenEdit={r => onOpenRangeEdit?.({ range: r })}
+                        onDelete={r => requestDelete(r)}
+                        onDuplicate={copy => onRangesChange?.(prev => [...prev, copy])}
+                    />
                 ))}
             </main>
             {confirmModal}

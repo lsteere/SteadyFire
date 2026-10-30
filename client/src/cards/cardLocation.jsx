@@ -330,21 +330,24 @@ export default function CardLocation({
         <>
         {/* The CARD is the hit target, not the row inside it: a bare row leaves
             the card's padding ring dead, which on a one-row card is most of what
-            the thumb aims at. The row keeps its own (swipe-guarded) handler and
-            stops there, so a swipe-to-delete can't read as a tap. The confirm
-            modal stays OUTSIDE this div — a portal still bubbles its events
+            the thumb aims at. It is also what slides, so the armed ring sits on
+            the card's own edge, as every sliding card's does. SwipeRow guards
+            the tap, so a swipe-to-delete can't read as one. While the drawer is
+            open its rows slide on their own, so the card's gesture starts only
+            in the summary row (`handle`, as a device card's header). The confirm
+            modal stays OUTSIDE the card — a portal still bubbles its events
             through the React tree, so inside it every backdrop click would
             collapse the card. */}
-        <div className={`card${rowLive ? ' pointer' : ''}`}
-             onClick={cardActivate(rowLive ? toggleDrawer : null)}>
+        <SwipeRow
+            className={`card${rowLive ? ' pointer' : ''}`}
+            handle={isOpen ? '[data-location-handle]' : null}
+            disabled={isNew || editingName}
+            onDelete={() => handleDelete(loc.location_id, loc.name)}
+            undo={false}                     // handleDelete confirms
+            onClick={cardActivate(rowLive ? toggleDrawer : null)}
+        >
             {/* Summary row — always visible */}
-            <SwipeRow
-                className="card-layout"
-                disabled={isNew || editingName}
-                onDelete={() => handleDelete(loc.location_id, loc.name)}
-                undo={false}                     // handleDelete confirms
-                onClick={cardActivate(rowLive ? (e) => { e.stopPropagation(); toggleDrawer(); } : null)}
-            >
+            <div data-location-handle="" className="card-layout">
                 <div className="card-left">
                     <div className="name font-lg">
                         {editingName
@@ -377,7 +380,7 @@ export default function CardLocation({
                         }
                     </div>
                 )}
-            </SwipeRow>
+            </div>
 
             {/* Expandable editor drawer. Its contents are a world of their own
                 (drill rows, breadcrumb, add form), so the drawer is where the
@@ -517,7 +520,7 @@ export default function CardLocation({
                     </div>
                 )}
             </div>
-        </div>
+        </SwipeRow>
 
         {pendingDelete != null && createPortal(
                 <ModalConfirm

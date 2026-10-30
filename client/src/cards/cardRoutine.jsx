@@ -39,24 +39,21 @@ import RunButton    from '../parts/buttonRun.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { isSystemRoutine } from '../utils/behavior.js';
 
-export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
+export default function CardRoutine({ auto, send, watches = [], devices = null, routines = null, onOpenEdit, onDelete, onRun, onUpdate, onDuplicate, showMenu = true, swipe = true, dragHandle = null }) {
     const { t } = useT();
     const severity = useSeverity();
     const actionCount = auto.actions?.length ?? auto.action_count ?? 0;
     const watchCount = watches.filter(t => (t.routine_cids || []).includes(auto.routine_cid)).length;
 
-    // Plain-language reason when this routine is broken (does nothing / dangling
-    // device). WORDS ONLY — the reason line's color comes from the card's own
-    // level, not from here.
-    //
-    // ⚠ Do NOT add `level` back to this destructure to feed the reason line. This
-    // call passes no `devices`, so anything derived from a record's INHERITED
-    // importance is wrong here by construction: it silently resolves at the
-    // default. That is exactly what painted a level-3 routine's ⚠ amber while
-    // IssueCard — which does get the devices — drew the border red. The reason
-    // TEXT needs none of that, which is why the argument is still safe to omit.
+    // ONE resolution for the card's edge and its plain-language reason (does
+    // nothing / dangling device). ⚠ It needs `devices` and `routines`: a
+    // record's level is INHERITED from what it touches, and without them it
+    // silently resolves at the default — two calls, one without the devices,
+    // once painted a level-3 routine's ⚠ amber beside a red border. The reason
+    // line takes its colour from the card's edge, through --severity-color.
+    const sev = severity.forRecord(auto, devices, routines);
     const { reasonKey, reasonVars, reasonParts } = auto.routine_cid
-        ? severity.forRecord(auto)
+        ? sev
         : { reasonKey: null, reasonVars: {}, reasonParts: null };
 
     // ★★ A SYSTEM ROUTINE OFFERS NEITHER GESTURE, AND THE CARD DECIDES THAT —
@@ -126,6 +123,7 @@ export default function CardRoutine({ auto, send, watches = [], onOpenEdit, onDe
 
     return (
         <EditableCard
+            level={sev.level}
             saved={!!auto.routine_cid}
             enabled={!!auto.enabled}
             name={auto.name}

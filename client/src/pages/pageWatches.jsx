@@ -12,7 +12,6 @@ import { COMMANDS }          from '../../../shared/Shared.js';
 import Page            from '../parts/page.jsx';
 import CardWatch   from '../cards/cardWatch.jsx';
 import { useDeleteConfirm, ImpactList } from '../parts/editorFooter.jsx';
-import IssueCard       from '../parts/cardIssue.jsx';
 import { useT }        from '../context/I18nContext.jsx';
 import { watchFireMode } from '../utils/behavior.js';
 
@@ -81,20 +80,19 @@ export default function WatchManagerPage({ open, onClose, send, devices, routine
                 {watches.map((watch, i) => {
                     const key = watch._key ?? watch.watch_cid ?? `t-${i}`;
                     return (
-                        <IssueCard key={key} record={watch} devices={devices} routines={routines}>
-                            <CardWatch
-                                watch={watch}
-                                send={send}
-                                devices={devices}
-                                routines={routines}
-                                onOpenEdit={() => onOpenWatchEdit({ watch })}
-                                onDelete={cid => { const w = allWatches.find(x => x.watch_cid === cid); if (w) requestDelete(w); }}
-                                onUpdate={updated => updateWatches(prev => prev.map(t =>
-                                    t.watch_cid === updated.watch_cid ? { ...updated, _key: t._key ?? updated.watch_cid } : t
-                                ))}
-                                onDuplicate={copy => updateWatches(prev => [...prev, copy])}
-                            />
-                        </IssueCard>
+                        <CardWatch
+                            key={key}
+                            watch={watch}
+                            send={send}
+                            devices={devices}
+                            routines={routines}
+                            onOpenEdit={() => onOpenWatchEdit({ watch })}
+                            onDelete={cid => { const w = allWatches.find(x => x.watch_cid === cid); if (w) requestDelete(w); }}
+                            onUpdate={updated => updateWatches(prev => prev.map(t =>
+                                t.watch_cid === updated.watch_cid ? { ...updated, _key: t._key ?? updated.watch_cid } : t
+                            ))}
+                            onDuplicate={copy => updateWatches(prev => [...prev, copy])}
+                        />
                     );
                 })}
             </>

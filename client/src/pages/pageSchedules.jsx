@@ -26,7 +26,6 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
-import IssueCard    from '../parts/cardIssue.jsx';
 import Page         from '../parts/page.jsx';
 import CardCurve    from '../cards/cardCurve.jsx';
 import CardScheduleAllow from '../cards/cardScheduleAllow.jsx';
@@ -182,20 +181,19 @@ export default function ScheduleManagerPage({
         return doSchedules.map((watch, i) => {
             const key = watch._key ?? watch.watch_cid ?? `p-${i}`;
             return (
-                <IssueCard key={key} record={watch} devices={devices} routines={routines}>
-                    <CardWatch
-                        watch={watch}
-                        send={send}
-                        devices={devices}
-                        routines={routines}
-                        onOpenEdit={() => onOpenWatchEdit?.({ watch })}
-                        onDelete={() => requestDelete(watch, 'do')}
-                        onUpdate={updated => updateWatches(prev => prev.map(tr =>
-                            tr.watch_cid === updated.watch_cid ? { ...updated, _key: tr._key ?? updated.watch_cid } : tr
-                        ))}
-                        onDuplicate={copy => updateWatches(prev => [...prev, copy])}
-                    />
-                </IssueCard>
+                <CardWatch
+                    key={key}
+                    watch={watch}
+                    send={send}
+                    devices={devices}
+                    routines={routines}
+                    onOpenEdit={() => onOpenWatchEdit?.({ watch })}
+                    onDelete={() => requestDelete(watch, 'do')}
+                    onUpdate={updated => updateWatches(prev => prev.map(tr =>
+                        tr.watch_cid === updated.watch_cid ? { ...updated, _key: tr._key ?? updated.watch_cid } : tr
+                    ))}
+                    onDuplicate={copy => updateWatches(prev => [...prev, copy])}
+                />
             );
         });
     }
@@ -207,15 +205,16 @@ export default function ScheduleManagerPage({
         return scheduleAllows.map((schedule) => {
             const key = schedule._local_key ?? schedule.schedule_allow_cid;
             return (
-                <IssueCard key={key} record={schedule} devices={devices} routines={routines}>
-                    <CardScheduleAllow
-                        schedule={schedule}
-                        send={send}
-                        onOpenEdit={s => onOpenScheduleEdit({ schedule: s })}
-                        onDelete={cid => { const s = scheduleAllows.find(x => x.schedule_allow_cid === cid); if (s) requestDelete(s, 'allow'); }}
-                        onDuplicate={dup => setScheduleAllows(prev => [...prev, dup])}
-                    />
-                </IssueCard>
+                <CardScheduleAllow
+                    key={key}
+                    schedule={schedule}
+                    send={send}
+                    devices={devices}
+                    routines={routines}
+                    onOpenEdit={s => onOpenScheduleEdit({ schedule: s })}
+                    onDelete={cid => { const s = scheduleAllows.find(x => x.schedule_allow_cid === cid); if (s) requestDelete(s, 'allow'); }}
+                    onDuplicate={dup => setScheduleAllows(prev => [...prev, dup])}
+                />
             );
         });
     }
@@ -227,15 +226,14 @@ export default function ScheduleManagerPage({
         return curves.map(curve => {
             const key = curve._local_key ?? curve.curve_cid;
             return (
-                <div key={key} className="card">
-                    <CardCurve
-                        curve={curve}
-                        send={send}
-                        onOpenEdit={c => onOpenCurveEdit({ curve: c })}
-                        onDelete={() => requestDelete(curve, 'curve')}
-                        onDuplicate={dup => setCurves(prev => [...prev, dup])}
-                    />
-                </div>
+                <CardCurve
+                    key={key}
+                    curve={curve}
+                    send={send}
+                    onOpenEdit={c => onOpenCurveEdit({ curve: c })}
+                    onDelete={() => requestDelete(curve, 'curve')}
+                    onDuplicate={dup => setCurves(prev => [...prev, dup])}
+                />
             );
         });
     }

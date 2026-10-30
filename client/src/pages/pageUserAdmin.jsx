@@ -82,13 +82,12 @@ export default function UserAdminPage({ open, active = true, onClose, send, onOp
                 )}
 
                 {users.map(account => (
-                    <div key={account.user_id} className="card">
-                        <CardUser
-                            account={account}
-                            onOpenEdit={acct => onOpenEdit(acct, roles)}
-                            onDelete={setPendingDelete}
-                        />
-                    </div>
+                    <CardUser
+                        key={account.user_id}
+                        account={account}
+                        onOpenEdit={acct => onOpenEdit(acct, roles)}
+                        onDelete={setPendingDelete}
+                    />
                 ))}
 
             </main>

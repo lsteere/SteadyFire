@@ -24,6 +24,7 @@
 import { COMMANDS } from '../../../shared/Shared.js';
 import EditableCard from '../parts/cardEditable.jsx';
 import { useT } from '../context/I18nContext.jsx';
+import { useSeverity } from '../context/SeverityContext.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
 
 function summarize(schedule, t) {
@@ -39,8 +40,9 @@ function summarize(schedule, t) {
     return parts.join(' · ') || t('schedule.no_times');
 }
 
-export default function CardScheduleAllow({ schedule, send, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true }) {
+export default function CardScheduleAllow({ schedule, send, devices = null, routines = null, onOpenEdit, onDelete, onDuplicate, showMenu = true, swipe = true }) {
     const { t } = useT();
+    const { level } = useSeverity().forRecord(schedule, devices, routines);
 
     // The copy is made where the schedule lives, which is also where "every
     // segment, held ones included" is already the projection.
@@ -54,6 +56,7 @@ export default function CardScheduleAllow({ schedule, send, onOpenEdit, onDelete
 
     return (
         <EditableCard
+            level={level}
             saved={!!schedule.schedule_allow_cid}
             name={schedule.name}
             onOpen={() => { if (schedule.schedule_allow_cid) onOpenEdit(schedule); }}

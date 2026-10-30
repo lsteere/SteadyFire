@@ -875,20 +875,19 @@ export default function HomePage({
                         <span className="count-badge">{newlyCommissioned.length}</span>
                     </div>
                     {newlyCommissioned.map(device => (
-                        <div key={device.device_cid} className="card" data-severity={forDevice(device).level || undefined}>
-                            <DeviceSummary
-                                device={device}
-                                send={send}
-                                locations={locations}
-                                onControl={() => onControl(device.node_cid)}
-                                onProperties={() => onProperties(device.node_cid)}
-                                onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
-                                onOpenKit={(kit_cid) => onControl(null, null, kit_cid)}
-                                favorites={favorites}
-                                onToggleFavorite={onToggleFavorite}
-                                swipe={swipeFor(device)}
-                            />
-                            {onAckCommission && (
+                        <DeviceSummary
+                            key={device.device_cid}
+                            device={device}
+                            send={send}
+                            locations={locations}
+                            onControl={() => onControl(device.node_cid)}
+                            onProperties={() => onProperties(device.node_cid)}
+                            onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
+                            onOpenKit={(kit_cid) => onControl(null, null, kit_cid)}
+                            favorites={favorites}
+                            onToggleFavorite={onToggleFavorite}
+                            swipe={swipeFor(device)}
+                            footer={onAckCommission && (
                                 <>
                                     <div className="drawer-divider" />
                                     <div className="row">
@@ -901,7 +900,7 @@ export default function HomePage({
                                     </div>
                                 </>
                             )}
-                        </div>
+                        />
                     ))}
                 </>
             )}
@@ -959,11 +958,10 @@ export default function HomePage({
                         {orderedFavDevices.map((entry, index) => {
                             const device = entry.device;
                             return (
+                            // The drag-reorder row, not a card: DeviceSummary draws its own.
                             <div
                                 key={entry.favCid}
                                 data-fav-device-row={index}
-                                className="card"
-                                data-severity={forDevice(device).level || undefined}
                                 style={devicesDrag.getRowStyle(index)}
                             >
                                 <DeviceSummary

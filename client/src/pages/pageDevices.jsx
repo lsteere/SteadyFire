@@ -22,7 +22,6 @@ import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/sheet.j
 import { formatPascalCase, COMMANDS, canRun } from '../../../shared/Shared.js';
 import { deviceLabel, serviceLabel, compareLabels, locationPathParts, locationPathFull } from '../utils/labels.js';
 import { nodeCidOf, isOffline, STATUS_LABELS, isContainer } from '../utils/helpers.js';
-import { useSeverity } from '../context/SeverityContext.jsx';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
 import { useUser }            from '../context/UserContext.js';
 import { SortIcon, KIND_ICONS, ICON_SIZE_SM } from '../utils/Icons.jsx';
@@ -88,8 +87,6 @@ const _STATUS_BUCKETS = [
 // unmount/remount every card (and refire each control's mount effects, e.g.
 // the temperature sensor's telemetry fetch) on every device-list update.
 function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorite, onControl, onProperties, swipeFor }) {
-    const { forDevice } = useSeverity();
-    const { level } = forDevice(device);
     // For bridge children the properties screen still keys off the underlying
     // node + the specific bridged endpoint, so we forward both.
     const ep_filter = (device.bridge_cid || device.is_bridge)
@@ -103,21 +100,20 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
     // useDeviceSwipe's — Home draws the same cards and must not keep a copy.
     const swipe = swipeFor(device);
 
+    // The card itself, severity edge included, is DeviceSummary's.
     return (
-        <div className="card" data-severity={level || undefined}>
-            <DeviceSummary
-                device={device}
-                send={send}
-                locations={locations}
-                swipe={swipe}
-                onControl={() => onControl(device.node_cid, ep_filter, group_cid)}
-                onProperties={() => onProperties(device.node_cid, ep_filter, group_cid)}
-                onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
-                onOpenKit={(kit_cid) => onControl(null, null, kit_cid)}
-                favorites={favorites}
-                onToggleFavorite={onToggleFavorite}
-            />
-        </div>
+        <DeviceSummary
+            device={device}
+            send={send}
+            locations={locations}
+            swipe={swipe}
+            onControl={() => onControl(device.node_cid, ep_filter, group_cid)}
+            onProperties={() => onProperties(device.node_cid, ep_filter, group_cid)}
+            onOpenService={(svc) => onControl(nodeCidOf(svc.endpoint_cid), svc.endpoint_cid, null)}
+            onOpenKit={(kit_cid) => onControl(null, null, kit_cid)}
+            favorites={favorites}
+            onToggleFavorite={onToggleFavorite}
+        />
     );
 }
 

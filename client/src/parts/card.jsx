@@ -11,17 +11,14 @@
 // full width underneath them rather than stopping at their edge. The layout
 // itself lives in .card-flow (index.css) and is shared with the device cards.
 //
-// The root element is polymorphic via `as` so a card can wrap itself in
-// SwipeRow (swipe-to-delete) or use a plain <div>; any prop not listed
-// below (onClick, onDelete, disabled, style, …) is forwarded to that root.
+// The layout INSIDE a card, not the card: whatever draws the .card (and slides,
+// if it does) wraps this. Any prop not listed below is forwarded to the root.
 //
 // This owns layout only — no card knows about commands, menus, or modals here.
 // Editable behaviour (swipe + card menu + duplicate confirm) is layered on top
 // by <EditableCard>; richer cards just supply their own `status`/`actions`.
 //
 // Props:
-//   as          — root element/component (default 'div'); pass SwipeRow to
-//                 make the whole card swipe-to-delete.
 //   className    — extra class(es) appended after the base "card-flow".
 //   status       — left-edge slot (e.g. the enable/disable status indicator).
 //   name         — primary label rendered in the standard name row.
@@ -33,7 +30,6 @@
 // ============================================================================
 
 export default function Card({
-    as: Root = 'div',
     className = '',
     status = null,
     name,
@@ -43,7 +39,7 @@ export default function Card({
     ...rootProps
 }) {
     return (
-        <Root className={`card-flow${className ? ' ' + className : ''}`} {...rootProps}>
+        <div className={`card-flow${className ? ' ' + className : ''}`} {...rootProps}>
             {status}
             <div className="card-flow-text clearfix">
                 {/* Floated FIRST — a float only affects the content after it. */}
@@ -64,6 +60,6 @@ export default function Card({
                 </div>
                 {children}
             </div>
-        </Root>
+        </div>
     );
 }

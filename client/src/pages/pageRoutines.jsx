@@ -14,7 +14,6 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
-import IssueCard from '../parts/cardIssue.jsx';
 import Page            from '../parts/page.jsx';
 // Shared tab-strip styles (same reuse as pageDevices / pageDeviceCatalog).
 import CardRoutine from '../cards/cardRoutine.jsx';
@@ -136,21 +135,22 @@ export default function RoutineManagerPage({ open, onClose, send, devices, routi
                 {visibleRoutines.map((auto) => {
                     const key = auto._local_key ?? auto.routine_cid;
                     return (
-                        <IssueCard key={key} record={auto} devices={devices} routines={routines}>
-                            <CardRoutine
-                                auto={auto}
-                                send={send}
-                                watches={watches}
-                                onOpenEdit={onOpenRoutineEdit}
-                                onDelete={cid => { const r = routines.find(x => x.routine_cid === cid); if (r) requestDelete(r); }}
-                                onRun={runRoutine}
-                                onDuplicate={dup => setRoutines(prev => [...prev, dup])}
-                                onUpdate={updated => setRoutines(prev => prev.map(r =>
-                                    r === auto || r.routine_cid === updated.routine_cid
-                                        ? { ...updated, _local_key: r._local_key ?? updated.routine_cid } : r
-                                ))}
-                            />
-                        </IssueCard>
+                        <CardRoutine
+                            key={key}
+                            auto={auto}
+                            send={send}
+                            watches={watches}
+                            devices={devices}
+                            routines={routines}
+                            onOpenEdit={onOpenRoutineEdit}
+                            onDelete={cid => { const r = routines.find(x => x.routine_cid === cid); if (r) requestDelete(r); }}
+                            onRun={runRoutine}
+                            onDuplicate={dup => setRoutines(prev => [...prev, dup])}
+                            onUpdate={updated => setRoutines(prev => prev.map(r =>
+                                r === auto || r.routine_cid === updated.routine_cid
+                                    ? { ...updated, _local_key: r._local_key ?? updated.routine_cid } : r
+                            ))}
+                        />
                     );
                 })}
             </>

@@ -29,7 +29,15 @@
 //   rightActions — extra corner content placed before the menu (Run button,
 //                  drag handle, navigation chevron, …).
 //   extraMenuItems(close) — optional extra menu items appended after Duplicate.
+//   level        — severity level for the card's edge (0/omitted: none).
 //   children     — meta lines rendered under the name.
+//
+// This draws the .card itself, and the card IS what slides — so the armed ring
+// sits on the card's own edge and the frame moves with the gesture, as every
+// other sliding card's does. A caller wraps it in nothing. (It used to be
+// wrapped in the page's .card, which ringed the contents only.) <Card> is the
+// layout inside: .card and .card-flow are both flex, in different directions,
+// so they cannot share one element.
 // ============================================================================
 
 import { useState } from 'react';
@@ -55,6 +63,7 @@ export default function EditableCard({
     swipe = true,
     rightActions = null,
     extraMenuItems = null,
+    level = 0,
     children,
 }) {
     const { t } = useT();
@@ -99,8 +108,9 @@ export default function EditableCard({
 
     return (
         <>
-            <Card
-                as={SwipeRow}
+            <SwipeRow
+                className="card"
+                data-severity={level || undefined}
                 disabled={!(canDelete || canToggle)}
                 onDelete={canDelete ? onDelete : undefined}
                 undo={false}                     // every card's parent confirms the delete
@@ -108,12 +118,11 @@ export default function EditableCard({
                 onEnable={canToggle && !enabled ? onToggle : undefined}
                 open={canToggle && !enabled}
                 onClick={onOpen}
-                name={name}
-                nameAccessories={nameAccessories}
-                actions={actions}
             >
-                {children}
-            </Card>
+                <Card name={name} nameAccessories={nameAccessories} actions={actions}>
+                    {children}
+                </Card>
+            </SwipeRow>
 
             {onDuplicate && (
                 <ModalConfirm

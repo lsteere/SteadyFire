@@ -107,9 +107,12 @@ import { isEnabled } from '../../../shared/Utils.js';
 // ever ambiguous and neither needs to stopPropagation (which useSwipeRow
 // forbids anyway — it would kill the gesture over the empty space a child
 // spans). Remove the handle and they fight: one drag arms both.
+//
+// This component draws the .card itself, so a caller adds nothing around it;
+// what a caller needs INSIDE the card (Home's Acknowledge) goes in `footer`.
 // ============================================================================
 
-export default function DeviceSummary({ device, send, locations, onControl, onProperties, favorites, onToggleFavorite, onOpenService = null, onOpenKit = null, dragHandle = null, serviceCid = null, swipe = null }) {
+export default function DeviceSummary({ device, send, locations, onControl, onProperties, favorites, onToggleFavorite, onOpenService = null, onOpenKit = null, dragHandle = null, serviceCid = null, swipe = null, footer = null }) {
 
     const { t } = useT();
     const { forDevice } = useSeverity();
@@ -233,7 +236,8 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
         const switchAttrs  = (svc.primary_attrs || []).filter(a => switchMember && a.member_endpoint_cid === switchMember);
         return (
             <SwipeRow
-                style={{ display: 'flex', flexDirection: 'column', width: '100%' }}
+                className="card"
+                data-severity={sevLevel || undefined}
                 disabled={!kitSwipe}
                 onDelete={kitSwipe?.onDelete}
                 undo={false}
@@ -259,6 +263,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                         dragHandle,
                     }}
                 />
+                {footer}
             </SwipeRow>
         );
     }
@@ -282,7 +287,8 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
         const soloSwipe = standaloneSwipeFor(device, svc, swipe, soleService);
         return (
             <SwipeRow
-                style={{ display: 'flex', flexDirection: 'column', width: '100%' }}
+                className="card"
+                data-severity={sevLevel || undefined}
                 disabled={!soloSwipe}
                 onDelete={soloSwipe?.onDelete}
                 undo={false}                     // it only ever explains
@@ -316,6 +322,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                         dragHandle,
                     }}
                 />
+                {footer}
             </SwipeRow>
         );
     }
@@ -345,8 +352,12 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
             // inside it: this one only ever arms on a press that landed in the
             // header, and those only on presses in their own rows. Disjoint
             // regions, so nesting them costs nothing.
+            // The SwipeRow IS the .card (all three shapes here), as a note card's
+            // is: the frame slides and the armed ring is drawn on the card's own
+            // edge. Wrapped inside a caller's .card, it ringed the contents only.
             <SwipeRow
-                style={{ display: 'flex', flexDirection: 'column', width: '100%' }}
+                className="card"
+                data-severity={sevLevel || undefined}
                 handle={rowsLive ? '[data-device-handle]' : null}
                 disabled={!headerSwipe}
                 onDelete={headerSwipe?.onDelete}
@@ -502,6 +513,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                     })}
                 </div>
 
+                {footer}
             </SwipeRow>
     );
 }

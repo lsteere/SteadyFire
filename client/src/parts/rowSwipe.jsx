@@ -191,6 +191,9 @@ export default function SwipeRow({
     // the enable round-trips; gating on the detent position keeps that lag from
     // yanking the row back to the fully-open layout mid-close.
     const restingOpen = live && detent && open && !swipe.dragging && swipe.dx >= GUTTER;
+    // A card already holds its text off its edge with its own padding; only a
+    // bare row needs CONTENT_PAD to keep it off the pause band.
+    const isCard      = className.split(' ').includes('card');
     const active      = live && swipe.dragging;
     const gesture     = live ? {
         onPointerDown:   swipe.onPointerDown,
@@ -251,7 +254,7 @@ export default function SwipeRow({
                             position:  'relative',
                             transform: 'none',
                             marginLeft: GUTTER,
-                            paddingLeft: CONTENT_PAD,
+                            ...(isCard ? null : { paddingLeft: CONTENT_PAD }),
                             width:     `calc(100% - ${GUTTER}px)`,
                             boxSizing: 'border-box',
                           }

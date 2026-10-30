@@ -1505,8 +1505,12 @@ header h1 {
 /* Armed swipe row: useSwipeRow adds .swipe-armed once the hold lands, so the
    row visibly unlatches under the finger and the slide reads as live. A ring
    plus a lift — deliberately NOT a transform, which would both fight the
-   inline translateX the hook drives and trap descendants' z-index. */
-.swipe-armed {
+   inline translateX the hook drives and trap descendants' z-index.
+   ⚠ `.card.swipe-armed` because a WHOLE CARD can be the armed element (a
+   device, a note, a Range band), and `.card` sets its own box-shadow further
+   down this file — at equal specificity it won, and the ring was lost. */
+.swipe-armed,
+.card.swipe-armed {
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
@@ -1515,53 +1519,20 @@ header h1 {
 }
 
 /* ── The ring's TOP LINE vs. the pinned card header ────────────────────────
-   The ring lost its top edge in exactly two places — an armed whole card, and
-   the FIRST service row of one — and both are the same culprit wearing two
-   hats: .card-header--sticky is opaque and, on phones, both bleeds upward and
-   carries a z-index. Neither is a clipping problem, so no amount of overflow
-   fixes them; the line is drawn, then painted over.
+   A SERVICE ROW, armed, lost the top of its ring to the pinned header above it:
+   .card-header--sticky is opaque and, on phones, carries a z-index. Not a
+   clipping problem, so no amount of overflow fixes it; the line is drawn, then
+   painted over. Phones only — the only width where the header is positioned.
 
-   Phones only, because that is the only width where the header is positioned or
-   bled at all — above 559px both cases already draw a complete ring. */
+   A whole card no longer needs a rule here: every card that slides is its own
+   SwipeRow (the device card was once wrapped in a caller's .card, so the
+   header bled up across the ring and the line had to be painted back on the
+   header). Its header stays inside the box the ring is drawn round. */
 @media (max-width: 559px) {
-    /* CASE 1 — the armed element IS the card, and the header is its own child.
-       margin-top: -12px lifts the header clean out of the top of the box the
-       ring is drawn on, and a child always paints over its parent's box-shadow,
-       so the header's own background sat on the line. The header is the only
-       thing that overlaps the ring — the side lines run outside its width, which
-       is why they survived and only the top went missing — so the header is
-       where the missing 2px gets drawn back, as a background layer over its own
-       fill. The color longhand from the rule above survives, so the header
-       stays opaque.
-
-       It lands where the ring would have: the shadow spreads 2px outward from
-       the card body's top edge, and that edge is --space-md below the header's,
-       hence the offset. The result is the ring the user already sees on the left
-       and right — inset by the same --space-md, since the armed header gives up
-       its side bleed too — now closed along the top.
-
-       ⚠ NOT `background: transparent`, the one-liner that also lets the ring
-       show through. A PINNED header is offset over the row beneath it, and see-
-       through is how that reads: two sets of text on top of each other, at the
-       one moment the gesture is meant to look deliberate.
-       ⚠ NOR cancelling the top bleed the way the rule further down cancels the
-       side bleed. That one keeps the header's text put by dropping the padding
-       the margin was cancelling; vertically the padding (8px) is SMALLER than
-       the margin (12px), so there is nothing to cancel it with and the card
-       jumps 4px taller at the arm — the exact lurch that rule just learned not
-       to cause. */
-    .swipe-armed > .card-header--sticky {
-        background-image:    linear-gradient(var(--accent), var(--accent));
-        background-size:     100% 2px;
-        background-position: 0 calc(var(--space-md) - 2px);
-        background-repeat:   no-repeat;
-    }
-
-    /* CASE 2 — the armed element is a SERVICE ROW, and the header is a pinned
-       sibling above it. The ring reaches 2px up into the header's box, and the
-       header wins on z-index alone. So the armed row rises to meet it: the same
-       level, and later in the document, which settles the tie in the row's
-       favour. Only the first row is ever affected (nothing else borders the
+    /* The armed row is below the header, a pinned sibling. The ring reaches
+       2px up into the header's box, and the header wins on z-index alone. So
+       the armed row rises to meet it: the same level, and later in the
+       document, which settles the tie in the row's favour. Only the first row is ever affected (nothing else borders the
        header) but the rule is stated once for whatever the card holds next.
 
        Deliberately NOT a transform, for the reason the ring itself isn't one:
