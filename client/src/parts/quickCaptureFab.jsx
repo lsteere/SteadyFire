@@ -20,14 +20,12 @@
 //   • To-do list → a one-line item composer; submit appends and stays open
 //     for rapid entry. New note → a compact title + body composer.
 //
-// Writes straight to the on-device notes store and best-effort syncs — it
-// never navigates, so it works from anywhere in the app.
+// Writes through NotesContext (which persists on-device and syncs) — it never
+// navigates, so it works from anywhere in the app.
 
 import { useState, useEffect, useRef } from 'react';
 import { useUser }       from '../context/UserContext.js';
-import {
-    loadCards, saveCards, visibleCards, makeCard, makeItem, now, syncNotes, hydrateCards,
-} from '../utils/notes.js';
+import { useNotes }      from '../context/NotesContext.jsx';
 import Sheet from './sheet.jsx';
 import AutoTextarea from './inputTextarea.jsx';
 import { NotesIcon, TodoListIcon, AddIcon } from '../utils/Icons.jsx';
@@ -58,7 +56,7 @@ function _loadPos() {
     return null;
 }
 
-export default function QuickCaptureFab({ send, connected }) {
+export default function QuickCaptureFab() {
     const { user, settings } = useUser();
     const { t } = useT();
     const enabled = settings?.show_quick_note_fab === 1 && !!user;
@@ -96,12 +94,9 @@ export default function QuickCaptureFab({ send, connected }) {
         return () => window.removeEventListener('resize', onResize);
     }, []);
 
-    // Warm the notes cache so the to-do target list is populated and writes never
-    // race a cold cache. The state bump re-renders once hydration completes.
-    const [, setHydrated] = useState(false);
-    useEffect(() => {
-        if (enabled) hydrateCards().then(() => setHydrated(true));
-    }, [enabled]);
+    // Writes go through the one notes store, so a captured item shows on the
+    // Notes page and on a favourited Home card at once.
+    const notes = useNotes();
 
     if (!enabled) return null;
 
@@ -162,35 +157,20 @@ export default function QuickCaptureFab({ send, connected }) {
         if (Date.now() - openedAtRef.current < 400) return;
         setSheetOpen(false);
     }
-    function bestEffortSync() {
-        if (connected) syncNotes(send, user.user_id).catch(() => {});
-    }
+    const todoLists = notes.visible.filter(c => c.type === 'todo');
 
-    const todoLists = visibleCards(loadCards(), user.user_id).filter(c => c.type === 'todo');
-
-    async function addItem() {
+    function addItem() {
         const text = itemText.trim();
         if (!text) return;
-        await hydrateCards();   // never write over a cold cache
-        saveCards(loadCards().map(c =>
-            c.card_id === target.card_id
-                ? { ...c, items: [...(c.items || []), makeItem(text)], updated_at: now(), dirty: 1 }
-                : c
-        ));
+        notes.addItem(target.card_id, text);
         setItemText(''); setAdded(n => n + 1);
-        bestEffortSync();
     }
 
-    async function saveNote() {
+    function saveNote() {
         const title = noteTitle.trim();
         const body  = noteBody.trim();
         if (!title && !body) { setSheetOpen(false); return; }
-        await hydrateCards();   // never write over a cold cache
-        const cards   = loadCards();
-        const maxSort = cards.reduce((m, c) => Math.max(m, c.sort ?? 0), 0);
-        const card    = { ...makeCard('text', user.user_id, maxSort + 1), title: title || t('fab.note_fallback'), body };
-        saveCards([...cards, card]);
-        bestEffortSync();
+        notes.addCard('text', { title: title || t('fab.note_fallback'), body });
         setSheetOpen(false);
     }
 

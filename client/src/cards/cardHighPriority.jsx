@@ -13,6 +13,7 @@
 import { useT }            from '../context/I18nContext.jsx';
 import { CollapseChevron } from '../parts/cardCollapse.jsx';
 import { TodoItem }        from './cardNote.jsx';
+import { FavoriteButton }  from '../utils/Icons.jsx';
 import styles              from './cardNote.module.css';
 
 const _NO_DND = { getRowStyle: () => ({}) };
@@ -29,7 +30,11 @@ export const HP_COLLAPSE_KEY = '__high_priority__';
 // behave exactly like their native cards — editable text, star, complete. An
 // item leaves the list the instant it's completed or un-starred (the source
 // list filters done/!high_priority), routed back to its own card by card_id.
-export default function HighPriorityCard({ entries, onItem, onItemStar, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+//
+// The heart puts it on Home. It is a SETTING (`home_high_priority`), not a
+// favourite: this card is derived, so there is no record — and no cid — to
+// favourite. Home draws it only while it has items. No onToggleHome, no heart.
+export default function HighPriorityCard({ entries, onItem, onItemStar, onHome, onToggleHome, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     return (
         <div className={`card ${styles.noteCard}`}>
@@ -39,7 +44,10 @@ export default function HighPriorityCard({ entries, onItem, onItemStar, collapse
                  onClick={onToggleCollapsed}>
                 <CollapseChevron open={!collapsed} onToggle={onToggleCollapsed} />
                 <span className="count-badge">{entries.length}</span>
-                <span className="font-lg dim">{t('notes.high_priority')}</span>
+                <span className="font-lg dim flex-1">{t('notes.high_priority')}</span>
+                <div className="row-actions">
+                    <FavoriteButton on={!!onHome} onToggle={onToggleHome} />
+                </div>
             </div>
             {!collapsed && (
                 <div className="card-body">

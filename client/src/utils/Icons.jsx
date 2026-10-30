@@ -419,10 +419,12 @@ export const ModeIcon             = (props) => <Glyph d={_d('shieldCheck')} {...
 // FavoriteButton — single source of truth for the favorite toggle button.
 // Renders nothing when onToggle is not provided.
 // Filled heart uses the amber accent tone; empty heart uses the icon default.
-export function FavoriteButton({ cid, favorites, onToggle }) {
+// `on` answers "is it on Home" for a thing that is not a favourite record (the
+// derived High Priority card, which is a setting); otherwise `favorites` does.
+export function FavoriteButton({ cid, favorites, onToggle, on }) {
     const { t } = useT();
     if (!onToggle) return null;
-    const isFav = favorites?.has(cid);
+    const isFav = on ?? favorites?.has(cid);
     return (
         <button
             className="btn btn-icon"

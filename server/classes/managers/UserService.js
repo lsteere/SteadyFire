@@ -24,6 +24,9 @@
 //   show_quick_note_fab  0
 //   show_nav_bar         1   (the bottom nav bar; the client reads ABSENT as 1
 //                             too, so accounts predating the setting get it)
+//   home_high_priority   0   (the Notes page's High Priority card on Home, while
+//                             it has items — a setting because that card is
+//                             derived and has no cid to favourite)
 //   system_monitor_on_home "when_needed"  (a new user should not have to
 //                               find a setting to learn something is wrong;
 //                               NEW accounts only, existing ones keep their
@@ -58,6 +61,7 @@ function defaultSettings() {
         // has to be stated in both places or the two disagree about what an
         // account that never chose is asking for.
         show_nav_bar:         1,
+        home_high_priority:   0,
         system_monitor_on_home: 'when_needed',
     };
 }

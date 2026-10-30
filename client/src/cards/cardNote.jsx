@@ -6,9 +6,13 @@
 // ============================================================================
 // One notes card — a text note or a to-do checklist — and the row inside it.
 //
-// Entirely prop-driven: every mutation is a callback the page supplies, because
-// the source of truth is on-device storage the page owns (utils/notes.js). That
-// is what made the card liftable out of pageNotes at all.
+// Entirely prop-driven: every mutation is a callback the page supplies (the
+// changes themselves are NotesContext's). That is what lets Home draw the same
+// card as the Notes page.
+//
+// Home is for USING a list, not managing it: a card-level handler left null
+// (onTitle, onShare, onDelete, onArchive, onMoveItem, onToggleFavorite) takes
+// its control with it — no pencil, no share button, no card slide, no move.
 //
 // TodoItem is exported because the High Priority card draws the same rows,
 // gathered from every list rather than from one.
@@ -27,7 +31,7 @@ import AutoTextarea         from '../parts/inputTextarea.jsx';
 import {
     ShareIcon, AddIcon, CircleIcon, CircleCheckIcon,
     UnsyncedIcon, StarIcon, StarFilledIcon,
-    DragIcon, ArchiveIcon, MoveIcon, EditIcon,
+    DragIcon, ArchiveIcon, MoveIcon, EditIcon, FavoriteButton,
 } from '../utils/Icons.jsx';
 import styles from './cardNote.module.css';
 
@@ -233,7 +237,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
 
 // ── NoteCard ─────────────────────────────────────────────────────────────────
 
-export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, onTitle, onBody, onAddItem, onMarkAllComplete, onItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCards, reorderEnabled, onTitle, onBody, onAddItem, onMarkAllComplete, onItem, onRemoveItems, onArchiveItems, onBlockedArchiveItem, onReorderItems, onMoveItem, onShare, onDelete, onArchive, onItemStar, onBlockedDelete, favorites, onToggleFavorite, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     const [editing,   setEditing]   = useState(false);
     const [titleDraft, setTitleDraft] = useState(card.title);
@@ -270,12 +274,13 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     const todoItems  = card.items || [];
     // A to-do deletes once it's empty OR every item is complete; every() is true
     // on an empty list, so empty cards still delete too.
-    const canDelete  = isOwner && (card.type !== 'todo' || todoItems.every(it => it.done));
-    const canArchive = isOwner && (card.type === 'text'
+    const mayDelete  = isOwner && !!onDelete;
+    const canDelete  = mayDelete && (card.type !== 'todo' || todoItems.every(it => it.done));
+    const canArchive = isOwner && !!onArchive && (card.type === 'text'
         || (todoItems.length > 0 && todoItems.every(it => it.done)));
     // A to-do card the owner can't delete (it still has incomplete items): let
     // the left swipe track and explain why via a toast instead of doing nothing.
-    const blockedDelete = isOwner && card.type === 'todo' && !canDelete;
+    const blockedDelete = mayDelete && card.type === 'todo' && !canDelete;
     // Sliding a COMPLETED row acts on every completed row in the list: clearing
     // out what's finished is one intent, not the same gesture repeated N times.
     // Sliding an unfinished row still acts on that row alone.
@@ -357,14 +362,16 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                 )}
 
                 <div className="row-actions">
-                    {!editing && (
+                    {!editing && onTitle && (
                         <button className="btn btn-icon" title={t('notes.rename')} onClick={startEdit}><EditIcon /></button>
                     )}
                     {card.type === 'todo' && (
                         <button className="btn btn-icon" title={t('fab.add_item')} onClick={onAddItem}><AddIcon /></button>
                     )}
 
-                    {isOwner ? (
+                    <FavoriteButton cid={card.card_id} favorites={favorites} onToggle={onToggleFavorite} />
+
+                    {isOwner && onShare ? (
                         <button
                             className="btn btn-icon shrink-0"
                             title={shared ? t('notes.sharing') : t('notes.share')}
@@ -376,7 +383,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                     ) : shared && (
                         <span
                             className="row-inline shrink-0"
-                            title={t('notes.shared_with_you')}
+                            title={isOwner ? t('notes.sharing') : t('notes.shared_with_you')}
                         >
                             <ShareIcon tone="accent" />
                         </span>
@@ -436,7 +443,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                                 onArchive={item.done ? () => onArchiveItems(doneItemIds) : null}
                                 onBlockedArchive={onBlockedArchiveItem}
                                 onStar={() => onItemStar(item.item_id)}
-                                onMove={() => onMoveItem(item)}
+                                onMove={onMoveItem ? () => onMoveItem(item) : null}
                                 onSlide={item.done ? st => reportSlide('done', item.item_id, st) : null}
                                 follow={item.done ? followOf(slideGroups.done, item.item_id) : null}
                                 focusId={focusId}

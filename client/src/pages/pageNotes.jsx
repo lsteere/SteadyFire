@@ -5,26 +5,26 @@
 // pageNotes.jsx
 // ============================================================================
 // Local-first notes & to-do lists. On-device storage is the source of truth;
-// the server is a sync + per-card share backend (see utils/notes.js).
+// the server is a sync + per-card share backend (see utils/notes.js). The cards
+// and every change to them come from NotesContext, which Home shares; this page
+// owns only its own UI — filters, the archive view, the share and move sheets.
 //
 //   • Add a text note or a to-do checklist
 //   • Long-press a card title to rename it
 //   • Card header → Share (owner only)
 //   • To-do items: tap the box to check, swipe left to remove
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
 import { COMMANDS } from '../../../shared/Shared.js';
-import {
-    loadCards, saveCards, syncNotes, visibleCards, filterCards, makeCard, makeItem, now,
-    NOTE_FILTERS, archiveCard, unarchiveCard, fetchArchived, hydrateCards,
-} from '../utils/notes.js';
-import { loadCollapsed, saveCollapsed, loadFilters, saveFilters } from '../utils/localPrefs.js';
+import { filterCards, NOTE_FILTERS, fetchArchived } from '../utils/notes.js';
+import { loadFilters, saveFilters } from '../utils/localPrefs.js';
 import Page          from '../parts/page.jsx';
 import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/sheet.jsx';
 import FilterButton  from '../parts/buttonFilter.jsx';
-import { useSubscribeNotesEvents } from '../context/NotesEventsContext.js';
+import { useNotes }  from '../context/NotesContext.jsx';
+import { useUser }   from '../context/UserContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import { ArchivedCard, ArchivedItemCard }    from '../cards/cardArchived.jsx';
@@ -32,8 +32,7 @@ import { AddIcon, SortIcon } from '../utils/Icons.jsx';
 import styles        from './pageNotes.module.css';
 import { useT }      from '../context/I18nContext.jsx';
 
-// localStorage keys for the notes view preferences (see utils/localPrefs.js).
-const _NOTES_COLLAPSED_KEY = 'auto_notes_collapsed';
+// localStorage key for the header filters (see utils/localPrefs.js).
 const _NOTES_FILTERS_KEY   = 'auto_notes_filters';
 
 // ── sortArchived ────────────────────────────────────────────────────────────────
@@ -59,10 +58,13 @@ function sortArchived(cards, items, sortBy) {
 // the item into it (routed in handleMoveSelect, distinct from a real card_id).
 const MOVE_TO_NEW_LIST = '__new_list__';
 
-export default function NotesPage({ open, send, connected, user, onClose, showToast }) {
+export default function NotesPage({ open, send, connected, user, onClose, showToast, favorites, onToggleFavorite }) {
     const { t, tError } = useT();
     const user_id = user?.user_id;
-    const [cards, setCards] = useState(() => loadCards());
+    const notes = useNotes();
+    const { cards, visible, highPriority, collapsed, toggleCollapsed,
+            patchCard, patchItem, patchItems, toggleItemField } = notes;
+    const { settings, updateSetting } = useUser();
     const [users, setUsers] = useState([]);
     // Current working set vs. the server-paged archive history (a distinct view,
     // not a filter — different data source).
@@ -74,8 +76,6 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
     // Archived view sort: 'date' (newest archived first, the default) | 'name'.
     const [archiveSort,     setArchiveSort]     = useState('date');
     const [archiveSortOpen, setArchiveSortOpen] = useState(false);
-    // Local-only UI preference: which cards are collapsed (body hidden).
-    const [collapsed, setCollapsed] = useState(() => loadCollapsed(_NOTES_COLLAPSED_KEY));
     // Local-only UI preference: active header filters (persisted, see localPrefs).
     // A stored value no longer offered (the retired "Flagged for AI only") is
     // dropped, or it would count as an active filter nobody can clear.
@@ -94,27 +94,9 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
     // id (card_id or item_id) of a just-created note/item that should grab focus.
     const [focusId,        setFocusId]        = useState(null);
 
-    const syncTimer = useRef(null);
-
     // Whole-card drag-reorder across the 2D card grid. Reorders the visible list
     // and renumbers `sort` (the field visibleCards orders by, which syncs).
-    const cardDnd = useDragReorder('note-card', (from, to) => reorderCards(from, to));
-
-    // ── Sync ────────────────────────────────────────────────────────────────
-    // Debounced after edits; immediate on open / reconnect. Degrades to pure
-    // localStorage if the server is unreachable (or doesn't yet support notes).
-
-    async function runSync() {
-        if (!connected || !user_id) return;
-        try {
-            setCards(await syncNotes(send, user_id));
-        } catch { /* stay local */ }
-    }
-    function scheduleSync() {
-        if (!connected || !user_id) return;
-        clearTimeout(syncTimer.current);
-        syncTimer.current = setTimeout(runSync, 1200);
-    }
+    const cardDnd = useDragReorder('note-card', (from, to) => notes.reorderCards(visible, from, to));
 
     // Archived history lives on the server (pulled on demand for the toggle).
     async function loadArchived() {
@@ -132,19 +114,12 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
         finally  { setArchivedLoading(false); }
     }
 
+    // Sync fresh on open / reconnect (the provider also syncs on its own) and
+    // load the people a card can be shared with.
     useEffect(() => {
-        if (!open) return;
-        let cancelled = false;
-        // Hydrate the on-device cache first (works offline); then sync if online.
-        hydrateCards().then(loaded => {
-            if (cancelled) return;
-            setCards(loaded);
-            if (connected) {
-                runSync();
-                send(COMMANDS.USER_GET_ALL).then(r => setUsers(r.users || [])).catch(() => {});
-            }
-        });
-        return () => { cancelled = true; };
+        if (!open || !connected) return;
+        notes.sync();
+        send(COMMANDS.USER_GET_ALL).then(r => setUsers(r.users || [])).catch(() => {});
     }, [open, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Pull the archive whenever the Archived view is shown (fresh each switch).
@@ -152,124 +127,19 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
         if (open && view === 'archived') loadArchived();
     }, [open, view, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    useEffect(() => () => clearTimeout(syncTimer.current), []);
-
-    // Live re-sync when the server reports a card changed (e.g. the AI created
-    // one).
-    useSubscribeNotesEvents((data) => {
-        if (!open) return;
-        if (data.owner_user_id && user_id && data.owner_user_id !== user_id) return;
-        runSync();
-    });
-
-    // ── Mutations (localStorage is source of truth) ───────────────────────────
-
-    function commit(updater) {
-        setCards(prev => {
-            const next = updater(prev);
-            saveCards(next);
-            return next;
-        });
-        scheduleSync();
-    }
-
-    function patchCard(card_id, patch) {
-        commit(prev => prev.map(c =>
-            c.card_id === card_id ? { ...c, ...patch, updated_at: now(), dirty: 1 } : c
-        ));
-    }
-
-    function patchItems(card_id, itemUpdater) {
-        commit(prev => prev.map(c =>
-            c.card_id === card_id
-                ? { ...c, items: itemUpdater(c.items || []), updated_at: now(), dirty: 1 }
-                : c
-        ));
-    }
-
-    // Single-item helpers, shared by a to-do card and the High Priority card so
-    // both routes mutate items the same way (no duplicated map/spread logic).
-    function patchItem(card_id, item_id, patch) {
-        patchItems(card_id, items => items.map(it => it.item_id === item_id ? { ...it, ...patch } : it));
-    }
-    function toggleItemField(card_id, item_id, field) {
-        patchItems(card_id, items => items.map(it => it.item_id === item_id ? { ...it, [field]: it[field] ? 0 : 1 } : it));
-    }
-
     function addCard(type) {
-        const maxSort = cards.reduce((m, c) => Math.max(m, c.sort ?? 0), 0);
-        const card = makeCard(type, user_id, maxSort + 1);
-        commit(prev => [...prev, card]);
-        setFocusId(card.card_id);
+        setFocusId(notes.addCard(type).card_id);
     }
 
-    // Drag-reorder whole cards: move the dragged card within the visible order,
-    // then renumber every visible card's `sort` 1..N (bumping only those whose
-    // position actually changed so unrelated cards aren't needlessly re-synced).
-    function reorderCards(from, to) {
-        const ordered = [...visible];
-        const [moved] = ordered.splice(from, 1);
-        ordered.splice(to, 0, moved);
-        const sortById = new Map(ordered.map((c, i) => [c.card_id, i + 1]));
-        commit(prev => prev.map(c => {
-            const next = sortById.get(c.card_id);
-            return next == null || next === c.sort
-                ? c
-                : { ...c, sort: next, updated_at: now(), dirty: 1 };
-        }));
-    }
-
-    // Drag-reorder to-do items within one card (array order is the item order).
-    function reorderItems(card_id, from, to) {
-        patchItems(card_id, items => {
-            const arr = [...items];
-            const [moved] = arr.splice(from, 1);
-            arr.splice(to, 0, moved);
-            return arr;
-        });
-    }
-
-    // Move a to-do item to another card: splice it out of the source and append
-    // to the target, marking both dirty so the change syncs (each card is its own
-    // sync unit). The item — with its done/priority state — is looked up
-    // fresh from `prev` so a concurrent text edit isn't clobbered. `to_card_id`
-    // may be MOVE_TO_NEW_LIST, which drops the item into a brand-new to-do list.
-    function moveItem(from_card_id, item_id, to_card_id) {
-        if (to_card_id === from_card_id) return;
-        const newCard = to_card_id === MOVE_TO_NEW_LIST
-            ? makeCard('todo', user_id, cards.reduce((m, c) => Math.max(m, c.sort ?? 0), 0) + 1)
-            : null;
-        commit(prev => {
-            const src = prev.find(c => c.card_id === from_card_id);
-            const moving = (src?.items || []).find(it => it.item_id === item_id);
-            if (!moving) return prev;
-            const dropped = prev.map(c => c.card_id === from_card_id
-                ? { ...c, items: (c.items || []).filter(it => it.item_id !== item_id), updated_at: now(), dirty: 1 }
-                : c);
-            if (newCard) return [...dropped, { ...newCard, items: [moving] }];
-            return dropped.map(c => c.card_id === to_card_id
-                ? { ...c, items: [...(c.items || []), moving], updated_at: now(), dirty: 1 }
-                : c);
-        });
-        // Focus a freshly created list so the user can name it right away.
-        if (newCard) setFocusId(newCard.card_id);
-    }
-
-    // Route a target pick from the move sheet, then dismiss it.
+    // Route a target pick from the move sheet, then dismiss it. A fresh list
+    // grabs focus so the user can name it right away.
     function handleMoveSelect(value) {
-        if (moveTarget) moveItem(moveTarget.card_id, moveTarget.item.item_id, value);
+        if (moveTarget) {
+            const newCard = notes.moveItem(moveTarget.card_id, moveTarget.item.item_id,
+                                           value === MOVE_TO_NEW_LIST ? null : value);
+            if (newCard) setFocusId(newCard.card_id);
+        }
         setMoveTarget(null);
-    }
-
-    // Collapse/expand a whole card's body (text note or to-do list). Local UI
-    // preference only — card content is untouched. Map stores only collapsed cards.
-    function toggleCollapsed(card_id) {
-        setCollapsed(prev => {
-            const next = { ...prev };
-            if (next[card_id]) delete next[card_id]; else next[card_id] = true;
-            saveCollapsed(_NOTES_COLLAPSED_KEY, next);
-            return next;
-        });
     }
 
     // Toggle a header filter on/off (multi-select). Persisted like collapse state.
@@ -291,57 +161,20 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
         setFilterSheetOpen(false);
     }
 
-    // ── Delete (card or item) ─────────────────────────────────────────────────
-    // No confirm dialog: the slide's cancel window (SwipeRow) already gives a
-    // recovery chance, so deletes commit directly.
-
-    function deleteCard(card_id) {
-        patchCard(card_id, { deleted: 1 });
-    }
-    // Takes a LIST: sliding a completed row deletes every completed row, so one
-    // gesture is one commit rather than N.
-    function deleteItems(card_id, item_ids) {
-        patchItems(card_id, items => items.filter(it => !item_ids.includes(it.item_id)));
-    }
-
-    // ── Archive (card) — non-destructive; reversible via un-archive ───────────
-    // Archiving stamps archived/_at/_by and bumps updated_at; the card leaves the
-    // working set on the next sync and lives in the server archive. Un-archiving
-    // brings it back into the working set through the normal sync.
-
-    function archiveCardById(card_id) {
-        commit(prev => prev.map(c => c.card_id === card_id ? archiveCard(c, user_id) : c));
-    }
+    // ── Archive view ──────────────────────────────────────────────────────────
+    // Deletes and archives commit directly (no confirm): the slide's cancel
+    // window (SwipeRow) already gives a recovery chance.
 
     function unarchive(card) {
-        const restored = unarchiveCard(card);
-        commit(prev => [...prev.filter(c => c.card_id !== restored.card_id), restored]);
+        notes.restoreCard(card);
         setArchived(prev => prev.filter(c => c.card_id !== card.card_id));
-    }
-
-    // Archive to-do items — works offline. Drop them from the active list and tag
-    // their ids in `archive_item_ids`, which rides the next sync; the server
-    // archives those ids (keeping them in history) before pruning removed rows.
-    // Takes a LIST for the same reason deleteItems does.
-    function archiveItems(card_id, item_ids) {
-        commit(prev => prev.map(c =>
-            c.card_id === card_id
-                ? {
-                    ...c,
-                    items:            (c.items || []).filter(it => !item_ids.includes(it.item_id)),
-                    archive_item_ids: [...(c.archive_item_ids || []), ...item_ids],
-                    updated_at:       now(),
-                    dirty:            1,
-                }
-                : c
-        ));
     }
 
     async function unarchiveItem(item) {
         try {
             await send(COMMANDS.NOTE_UNARCHIVE_ITEM, { item_id: item.item_id });
             setArchivedItems(prev => prev.filter(i => i.item_id !== item.item_id));
-            runSync();   // pull it back into its active card
+            notes.sync();   // pull it back into its active card
         } catch { /* ignore */ }
     }
 
@@ -400,16 +233,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
 
     // ── Render ────────────────────────────────────────────────────────────────
 
-    const visible = visibleCards(cards, user_id);
     const shown = filterCards(cards, user_id, filters);
-    // High-priority pickup list: every starred, not-yet-done item across the
-    // user's visible to-do cards (independent of the header filters). Each entry
-    // remembers its source card so edits route back to it.
-    const highPriority = visible
-        .filter(c => c.type === 'todo')
-        .flatMap(c => (c.items || [])
-            .filter(it => it.high_priority && !it.done)
-            .map(item => ({ card: c, item })));
     // Eligible move targets: every visible to-do list except the item's own card
     // (owned or shared — recipients can already edit shared to-do lists' items).
     const moveTargets = moveTarget
@@ -505,6 +329,8 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                         entries={highPriority}
                         onItem={patchItem}
                         onItemStar={(card_id, item_id) => toggleItemField(card_id, item_id, 'high_priority')}
+                        onHome={!!settings.home_high_priority}
+                        onToggleHome={() => updateSetting('home_high_priority', settings.home_high_priority ? 0 : 1)}
                         collapsed={!!collapsed[HP_COLLAPSE_KEY]}
                         onToggleCollapsed={() => toggleCollapsed(HP_COLLAPSE_KEY)}
                         focusId={focusId}
@@ -533,21 +359,21 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
                             // A collapsed card hides its body, so the new item would never
                             // mount to receive focus — expand it first, then add + focus.
                             if (collapsed[card.card_id]) toggleCollapsed(card.card_id);
-                            const item = makeItem();
-                            patchItems(card.card_id, items => [...items, item]);
-                            setFocusId(item.item_id);
+                            setFocusId(notes.addItem(card.card_id).item_id);
                         }}
                         onMarkAllComplete={() => patchItems(card.card_id, items =>
                             items.map(it => ({ ...it, done: 1, high_priority: 0 })))}
                         onItem={(item_id, patch) => patchItem(card.card_id, item_id, patch)}
-                        onRemoveItems={ids => deleteItems(card.card_id, ids)}
-                        onArchiveItems={ids => archiveItems(card.card_id, ids)}
+                        onRemoveItems={ids => notes.deleteItems(card.card_id, ids)}
+                        onArchiveItems={ids => notes.archiveItems(card.card_id, ids)}
                         onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}
-                        onReorderItems={(from, to) => reorderItems(card.card_id, from, to)}
+                        onReorderItems={(from, to) => notes.reorderItems(card.card_id, from, to)}
                         onMoveItem={item => setMoveTarget({ card_id: card.card_id, item })}
                         onShare={() => openShare(card)}
-                        onDelete={() => deleteCard(card.card_id)}
-                        onArchive={() => archiveCardById(card.card_id)}
+                        onDelete={() => notes.deleteCard(card.card_id)}
+                        onArchive={() => notes.archiveCardById(card.card_id)}
+                        favorites={favorites}
+                        onToggleFavorite={onToggleFavorite}
                         onItemStar={item_id => toggleItemField(card.card_id, item_id, 'high_priority')}
                         onBlockedDelete={() => showToast?.(t('notes.card_delete_blocked'))}
                         collapsed={!!collapsed[card.card_id]}

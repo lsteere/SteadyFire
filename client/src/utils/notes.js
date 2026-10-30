@@ -131,7 +131,8 @@ export function saveCards(cards) {
 // 'auto_notes_collapsed') and active header filters (key 'auto_notes_filters')
 // — are kept out of the sync model and out of this file. They use the generic
 // key-parameterized helpers in utils/localPrefs.js (loadCollapsed/saveCollapsed,
-// loadFilters/saveFilters); pageNotes owns the notes keys and passes them in.
+// loadFilters/saveFilters); NotesContext owns the collapse key (shared by the
+// Notes page and Home), pageNotes the filters key.
 
 // ── Card factories ──────────────────────────────────────────────────────────
 
@@ -186,6 +187,18 @@ export function visibleCards(cards, user_id) {
     return cards
         .filter(c => !c.deleted && !c.archived && canSee(c, user_id))
         .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+}
+
+// The High Priority pickup list: every starred, not-yet-done item across the
+// visible to-do cards (independent of any header filter). Each entry remembers
+// its source card so edits route back to it. Takes the VISIBLE list, so the
+// Notes page and Home draw the same card from the same rule.
+export function highPriorityEntries(visible) {
+    return visible
+        .filter(c => c.type === 'todo')
+        .flatMap(c => (c.items || [])
+            .filter(it => it.high_priority && !it.done)
+            .map(item => ({ card: c, item })));
 }
 
 // ── Filtering ─────────────────────────────────────────────────────────────────

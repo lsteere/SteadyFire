@@ -4,11 +4,11 @@
 // ============================================================================
 // FAVORITE SERVICE
 // ============================================================================
-// Manages per-user favorites (devices and routines).
+// Manages per-user favorites (services, groups, kits, routines and notes).
 //
-// The type is derived from the cid prefix:
-//   Device.*  → device
+// The type is derived from the cid prefix, e.g.:
 //   Rout.*    → routine
+//   Note.*    → note card (a note's card_id is its cid)
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';

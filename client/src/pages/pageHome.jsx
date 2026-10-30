@@ -4,7 +4,7 @@
 // ============================================================================
 // pageHome.jsx
 // ============================================================================
-// Home page — current issues, favourited routines, favourited devices.
+// Home page — current issues, favourited routines, devices and notes.
 
 import { useMemo, useState, useEffect, useRef } from 'react';
 import DeviceSummary    from '../cards/cardDevice.jsx';
@@ -21,6 +21,9 @@ import { ForwardIcon } from '../utils/Icons.jsx';
 import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
 import { useSubscribeNotificationEvents } from '../context/NotificationEventsContext.js';
 import { useUser } from '../context/UserContext.js';
+import { useNotes } from '../context/NotesContext.jsx';
+import NoteCard from '../cards/cardNote.jsx';
+import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
@@ -279,30 +282,51 @@ export default function HomePage({
         [routines, favorites, favOrder]
     );
 
+    // Favourited notes come from the VISIBLE set, so an archived card, a
+    // deleted one, or one no longer shared with this person simply is not
+    // drawn — its favourite waits (archived) or is swept (deleted).
+    // High Priority is a setting, not a favourite (cardHighPriority.jsx), and
+    // shows only while it has something in it.
+    const notes = useNotes();
+    const favNotes = useMemo(() =>
+        notes.visible
+            .filter(c => favorites?.has(c.card_id))
+            .sort((a, b) => (favOrder.get(a.card_id) ?? 999) - (favOrder.get(b.card_id) ?? 999)),
+        [notes.visible, favorites, favOrder]
+    );
+    const showHighPriority = !!settings?.home_high_priority && notes.highPriority.length > 0;
+    // id of a just-added to-do item that should grab focus.
+    const [noteFocusId, setNoteFocusId] = useState(null);
+
     // ── Local ordered arrays for in-progress reorder ──────────────────────────
 
     const [orderedfavRoutines,   setOrderedfavRoutines]   = useState([]);
     const [orderedFavDevices, setOrderedFavDevices] = useState([]);
+    const [orderedFavNotes,   setOrderedFavNotes]   = useState([]);
 
     // Refs that always hold the current ordered values so saveOrder never reads
     // a stale closure capture from inside setState updater functions.
     const orderedfavRoutinesRef   = useRef([]);
     const orderedFavDevicesRef = useRef([]);
+    const orderedFavNotesRef   = useRef([]);
 
     // Sync from derived lists when they change (same sync-from-derived pattern).
     useEffect(() => { setOrderedfavRoutines(favRoutines);    orderedfavRoutinesRef.current   = favRoutines;   }, [favRoutines]);
     useEffect(() => { setOrderedFavDevices(favDevices); orderedFavDevicesRef.current = favDevices; }, [favDevices]);
+    useEffect(() => { setOrderedFavNotes(favNotes);     orderedFavNotesRef.current   = favNotes;   }, [favNotes]);
 
     // ── Save order to server (optimistic fire-and-forget) ─────────────────────
 
-    function saveOrder(newAutos, newDevices) {
+    // One order across all three kinds: a routine, a device entry, a note card.
+    function saveOrder(newAutos, newDevices, newNotes) {
         if (!user) return;
-        const combined = [...newAutos, ...newDevices];
+        const combined = [...newAutos, ...newDevices, ...newNotes];
+        const cidOf    = item => item.routine_cid ?? item.favCid ?? item.card_id;
         const orders   = combined.map((item, idx) => ({
-            cid:  item.routine_cid ?? item.favCid,
+            cid:  cidOf(item),
             sort: idx,
         }));
-        onFavoritesReorder?.(combined.map(item => item.routine_cid ?? item.favCid));
+        onFavoritesReorder?.(combined.map(cidOf));
         send(COMMANDS.FAVORITE_SAVE_ORDER, { user_id: user.user_id, orders }).catch(() => {});
     }
 
@@ -314,7 +338,17 @@ export default function HomePage({
         setOrderedFavDevices(prev => {
             const next = reorder(prev, from, to);
             orderedFavDevicesRef.current = next;
-            saveOrder(orderedfavRoutinesRef.current, next);
+            saveOrder(orderedfavRoutinesRef.current, next, orderedFavNotesRef.current);
+            return next;
+        });
+    });
+
+    // Note cards draw their own handle (NoteCard's cardDnd), as on the Notes page.
+    const notesDrag = useDragReorder('note-card', (from, to) => {
+        setOrderedFavNotes(prev => {
+            const next = reorder(prev, from, to);
+            orderedFavNotesRef.current = next;
+            saveOrder(orderedfavRoutinesRef.current, orderedFavDevicesRef.current, next);
             return next;
         });
     });
@@ -523,7 +557,8 @@ export default function HomePage({
     );
     const hasNewlyCommissioned = newlyCommissioned.length > 0;
 
-    const hasAny = favDevices.length > 0 || favRoutines.length > 0 || hasIssues || hasDiscovered || hasNewlyCommissioned;
+    const hasAny = favDevices.length > 0 || favRoutines.length > 0 || favNotes.length > 0 || showHighPriority
+                || hasIssues || hasDiscovered || hasNewlyCommissioned;
 
     // A favourited routine that asks for a value is asked here too, and the run
     // reports itself exactly as it does on the Routines page — same hook, same
@@ -561,7 +596,7 @@ export default function HomePage({
         const ordered = next.map(tile => tile.routine);
         setOrderedfavRoutines(ordered);
         orderedfavRoutinesRef.current = ordered;
-        saveOrder(ordered, orderedFavDevicesRef.current);
+        saveOrder(ordered, orderedFavDevicesRef.current, orderedFavNotesRef.current);
     }
 
     // ── Mode bar ───────────────────────────────────────────────────────────────
@@ -947,6 +982,64 @@ export default function HomePage({
                         editGate={COMMANDS.ROUTINE_UPDATE}
                         editTitle={t('home.edit_fav_routines')}
                     />
+                </>
+            )}
+
+            {/* ── Favourited Notes ──
+                For USING a list, not managing it: check off, add, edit, star
+                and clear finished items here; rename, share, delete or archive
+                the card, and move items between lists, on the Notes page — the
+                null handlers below are what take those controls away. */}
+            {(showHighPriority || orderedFavNotes.length > 0) && (
+                <>
+                    <div className="grid-section-header font-lg">{t('home.fav_notes')}</div>
+                    {showHighPriority && (
+                        <HighPriorityCard
+                            entries={notes.highPriority}
+                            onItem={notes.patchItem}
+                            onItemStar={(card_id, item_id) => notes.toggleItemField(card_id, item_id, 'high_priority')}
+                            collapsed={!!notes.collapsed[HP_COLLAPSE_KEY]}
+                            onToggleCollapsed={() => notes.toggleCollapsed(HP_COLLAPSE_KEY)}
+                            focusId={noteFocusId}
+                            clearFocus={() => setNoteFocusId(null)}
+                        />
+                    )}
+                    {orderedFavNotes.map((card, index) => (
+                        <NoteCard
+                            key={card.card_id}
+                            card={card}
+                            index={index}
+                            cardDnd={notesDrag}
+                            canReorderCards={orderedFavNotes.length > 1}
+                            reorderEnabled
+                            isOwner={card.owner_user_id === notes.user_id}
+                            onTitle={null}
+                            onBody={body => notes.patchCard(card.card_id, { body })}
+                            onAddItem={() => {
+                                // A collapsed card would never mount the new row to focus it.
+                                if (notes.collapsed[card.card_id]) notes.toggleCollapsed(card.card_id);
+                                setNoteFocusId(notes.addItem(card.card_id).item_id);
+                            }}
+                            onMarkAllComplete={() => notes.patchItems(card.card_id, items =>
+                                items.map(it => ({ ...it, done: 1, high_priority: 0 })))}
+                            onItem={(item_id, patch) => notes.patchItem(card.card_id, item_id, patch)}
+                            onRemoveItems={ids => notes.deleteItems(card.card_id, ids)}
+                            onArchiveItems={ids => notes.archiveItems(card.card_id, ids)}
+                            onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}
+                            onReorderItems={(from, to) => notes.reorderItems(card.card_id, from, to)}
+                            onMoveItem={null}
+                            onShare={null}
+                            onDelete={null}
+                            onArchive={null}
+                            onItemStar={item_id => notes.toggleItemField(card.card_id, item_id, 'high_priority')}
+                            favorites={favorites}
+                            onToggleFavorite={null}
+                            collapsed={!!notes.collapsed[card.card_id]}
+                            onToggleCollapsed={() => notes.toggleCollapsed(card.card_id)}
+                            focusId={noteFocusId}
+                            clearFocus={() => setNoteFocusId(null)}
+                        />
+                    ))}
                 </>
             )}
 
