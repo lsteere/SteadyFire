@@ -3504,10 +3504,19 @@ textarea:focus { border-color: var(--accent); }
 
 /* Page-level tabs (parts/barTabs.jsx): body size, section-header weight. One
    step below .font-lg since they carry a glyph and a count pip beside the word,
-   and three of those at 1rem overran a phone's width on the Devices page. */
+   and three of those at 1rem overran a phone's width on the Devices page —
+   which is also why the side padding and the pip are a step smaller than
+   .tab's and .count-badge's. "Dispositivos" is the width to fit. */
 .tab-lg {
+    padding-left: var(--space-sm);
+    padding-right: var(--space-sm);
     font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
+}
+.tab-lg .count-badge {
+    min-width: 16px;
+    height: 16px;
+    font-size: var(--font-size-xs);
 }
 
 /* A tab's glyph tracks the tab's own color — muted while inactive, accent
