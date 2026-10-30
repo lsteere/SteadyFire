@@ -8,15 +8,23 @@
    text wrap round its icons are index.css, composed at the call site. */
 
 /* ── The note edge ──────────────────────────────────────────────────────────
-   A note card's contents — header, to-do rows, body, buttons — sit --space-xs
+   A note card's contents — header, to-do rows, body, buttons — sit --space-sm
    from the card's edge rather than the card's full --card-pad: a list of rows
    that each carry their own background has no need of the card's inset as
-   well, and on a phone that inset is width the text wraps for. --note-edge is
-   the (negative) margin that gets a child there, read from the --card-pad the
-   card publishes for exactly this (see .card-flow--member). Defined on the
-   card itself so --card-pad resolves on the same element. */
+   well, and on a phone that inset is width the text wraps for. What is left is
+   the card's --swipe-gutter, where the slide triangles sit (rowSwipe.module.css)
+   — clear of the checkbox and the collapse chevron, which a narrower edge put
+   them on. Set on the swipe wrap as well as the card, because the card's own
+   triangles are the card's siblings.
+   --note-edge is the (negative) margin that gets a child there, read from the
+   --card-pad the card publishes for exactly this (see .card-flow--member).
+   Defined on the card itself so --card-pad resolves on the same element. */
+.cardSwipeWrap,
 .noteCard {
-    --note-edge: calc(var(--space-xs) - var(--card-pad));
+    --swipe-gutter: var(--space-sm);
+}
+.noteCard {
+    --note-edge: calc(var(--swipe-gutter) - var(--card-pad));
 }
 
 /* Wraps a whole card so it can be swiped left to delete (owner only). Clipping
@@ -56,18 +64,22 @@
     word-break: break-word;
 }
 
-/* Wrapper clips the row so the red delete backdrop only shows as the row slides.
-   Out to the note edge (.noteCard). */
+/* A to-do row, out to the note edge (.noteCard). The clip inside it keeps the
+   red delete backdrop to the row as it slides; the slide triangles sit outside
+   that clip, in the gutter, which is why there are two boxes. */
 .todoRowWrap {
+    position: relative;
+    margin-inline: var(--note-edge);
+}
+.todoRowClip {
     position: relative;
     overflow: hidden;
     border-radius: var(--radius-sm);
-    margin-inline: var(--note-edge);
 }
 
 /* To-do delete/archive backdrops → global .swipe-action-bg--delete/--archive */
 
-/* The armed ring drawn INSIDE: the wrap above clips, so the global
+/* The armed ring drawn INSIDE: the clip above clips, so the global
    .swipe-armed ring (outside the box) would never show on a to-do row. */
 .todoRow:global(.swipe-armed) {
     box-shadow: inset 0 0 0 2px var(--accent);

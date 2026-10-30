@@ -195,6 +195,7 @@ const _FILE_MAP = {
     BellElectric:        'bell-electric',
     BellRing:            'bell-ring',
     TriangleAlert:       'triangle-alert',
+    Triangle:            'triangle',
     MapPin:              'map-pin',
     RectangleHorizontal: 'rectangle-horizontal',
     ListTodo:            'list-todo',
@@ -286,6 +287,10 @@ export const MoveIcon             = (props) => <Glyph d={_d('CornerDownRight')} 
 export const CornerDownRightIcon  = (props) => <Glyph d={_d('CornerDownRight')} {...props} />;
 export const DragIcon             = (props) => <Glyph d={_d('ArrowUpDown')} {...props} />;
 export const RunIcon              = (props) => <Glyph d={_d('Play')} {...props} />;
+// The edge marker on a row that slides (SwipeHints in rowSwipe.jsx). Fill only,
+// no stroke — the corners are rounded in Lucide's path itself — so CSS can bring
+// it in from nothing over the hold (fill-opacity). The bottom size rung.
+export const SwipeHintIcon        = (props) => <Glyph d={_d('Triangle')} size={ICON_SIZE_XS} stroke="none" fill="currentColor" {...props} />;
 export const FavoriteIcon         = (props) => <Glyph d={_d('Heart')} fill="none" {...props} />;
 export const FavoriteFilledIcon   = (props) => <Glyph d={_d('Heart')} fill="currentColor" {...props} />;
 export const LocationIcon         = (props) => <Glyph d={_d('MapPin')} {...props} />;

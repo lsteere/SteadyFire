@@ -176,6 +176,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
 
     return (
         <div className={styles.todoRowWrap} {...{ [`data-${dataAttr}`]: index }} style={dnd.getRowStyle(index)}>
+            <div className={styles.todoRowClip}>
             {swipe.pending && <UndoOverlay dir={swipe.pending} durationMs={swipe.undoMs} onCancel={swipe.cancel} />}
             {swipe.swiping && swipe.dx < 0 && <div className="swipe-action-bg swipe-action-bg--delete"><DeleteIcon /></div>}
             {swipe.swiping && swipe.dx > 0 && onArchive && <div className="swipe-action-bg swipe-action-bg--archive"><ArchiveIcon /></div>}
@@ -247,7 +248,9 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                     />
                 </div>
             </div>
-            {!editing && <SwipeHints swipe={swipe} flush left={!!(onArchive || onBlockedArchive)} right={!!onRemove} />}
+            </div>
+            {/* Outside the clip, in the note card's gutter beside the row. */}
+            {!editing && <SwipeHints swipe={swipe} slidesLeft={!!onRemove} slidesRight={!!(onArchive || onBlockedArchive)} />}
             {item.conflict ? (
                 <div className={styles.itemConflict}>
                     {t('notes.conflict', {
@@ -496,7 +499,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
             </div>
             )}
             </div>
-            {swipeActive && <SwipeHints swipe={swipe} atTop flush left={!!canArchive} right={!!(canDelete || blockedDelete)} />}
+            {swipeActive && <SwipeHints swipe={swipe} atTop slidesLeft={!!(canDelete || blockedDelete)} slidesRight={!!canArchive} />}
             <ModalConfirm
                 open={confirmAllOpen}
                 title={t('notes.mark_all_complete')}
