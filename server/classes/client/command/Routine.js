@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, OUT_OF_DATE, requireParams, answerFields, invokersOfRoutine, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, askableChoice, notifyGap, actingPerson, kitMemberName } from './_shared.js';
-import { hasParam, markedAction, answerOf } from '../../../../shared/RoutineParam.js';
+import { hasParam, markedAction, answerOf, marksAnswer, questionOf, mixedQuestion, routineQuestion, withAnswerType } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY, isGroupCid as isGroupCidOf, baseCid, splitAttrSuffix } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
@@ -256,6 +256,85 @@ function _requireValidBlocks(app, actions) {
 }
 
 /**
+ * Refuse a step list whose "?" marks ask for different things. A routine asks
+ * one question, so the engine would write the one answer to every marked step —
+ * a cooling setpoint's answer into the heating setpoint. See mixedQuestion.
+ *
+ * On an update, the routines that pass their own "?" down to this one are
+ * checked too: they ask whatever this one asks, so changing it can leave one
+ * of them asking two things.
+ *
+ * @param {object[]} actions       - the steps as the client sent them
+ * @param {string}   [routine_cid] - the routine being updated; absent on create
+ */
+async function _requireOneQuestion(app, actions, routine_cid = null) {
+    if (actions === undefined) return;
+    const steps = actions.map(withAnswerType);
+
+    const called = await _calledQuestions(app, steps);
+    const mixed  = mixedQuestion(steps, called);
+    if (mixed) {
+        throw new CommandError(ERRORS.INVALID_REQUEST,
+            `A routine can ask for only one value with "?", but this one asks for ` +
+            `${mixed[0].label} and for ${mixed[1].label}. Give one of them a value, ` +
+            `or make them two routines.`);
+    }
+    if (routine_cid) {
+        await _requireCallersAgree(app, new Map([[routine_cid, routineQuestion(steps, called)]]), routine_cid);
+    }
+}
+
+/**
+ * What each routine a set of steps passes its "?" down to asks, for questionOf.
+ * `changed` holds questions not yet stored — a save in progress — and wins.
+ */
+async function _calledQuestions(app, steps, changed = new Map()) {
+    const called = new Map(changed);
+    for (const step of steps) {
+        const cid = step.target_routine_cid;
+        if (marksAnswer(step) && !called.has(cid)) called.set(cid, (await _storedParamFields(app, cid)).question);
+    }
+    return called;
+}
+
+/**
+ * Refuse when a routine passing its "?" down to `routine_cid` would now ask two
+ * things. Walked up the chain, because a caller whose question comes from this
+ * one changes with it.
+ *
+ * @param {Map}    changed     - routine_cid → its new question, this save's
+ * @param {string} routine_cid - whose callers to check
+ * @param {Set}    [seen]      - ends a chain of routines calling each other
+ * @param {boolean} [direct]   - false further up the chain, for the wording
+ */
+async function _requireCallersAgree(app, changed, routine_cid, seen = new Set([routine_cid]), direct = true) {
+    const callers = await app.Database.all(
+        `SELECT DISTINCT r.routine_cid, r.name
+         FROM routine r
+         JOIN routine_action ra ON ra.routine_cid = r.routine_cid
+         WHERE ra.action_type = 'run_routine' AND ra.answer_type = 'mark'
+           AND ra.target_routine_cid = ?`,
+        [routine_cid]
+    );
+    for (const caller of callers) {
+        if (seen.has(caller.routine_cid)) continue;
+        seen.add(caller.routine_cid);
+        const steps  = await loadSteps(app.Database, caller.routine_cid);
+        const called = await _calledQuestions(app, steps, changed);
+        const mixed  = mixedQuestion(steps, called);
+        if (mixed) {
+            throw new CommandError(ERRORS.INVALID_REQUEST,
+                `"${caller.name}" passes its "?" ${direct ? 'to this routine' : 'down to this one through another routine'}, ` +
+                `so it would then ask for ` +
+                `${mixed[0].label} and for ${mixed[1].label}. A routine can ask for only ` +
+                `one value with "?".`);
+        }
+        changed.set(caller.routine_cid, routineQuestion(steps, called));
+        await _requireCallersAgree(app, changed, caller.routine_cid, seen, false);
+    }
+}
+
+/**
  * Whether the STORED routine asks for a value.
  *
  * Read back from the database rather than from the actions the caller just
@@ -295,18 +374,22 @@ async function _storedParamFields(app, routine_cid) {
  * setpoint's answer is a number and reads as itself, and a command's answer is
  * an identifier the CLIENT translates (see _describeCommandChoice).
  *
+ * question is WHAT is asked ({key, label, kind}, shared questionOf) — the
+ * editor reads it to keep a second "?" from asking something else, and a
+ * routine passing its "?" down asks its callee's.
+ *
  * A group target has no cluster in its cid, so _attrType answers null there and
  * the value prints as stored. Same limit _describeAttrParam already has.
  */
 async function _paramFields(app, actions, ctx = {}, seen = new Set()) {
     const marked = markedAction(actions);
-    if (!marked) return { is_parameterized: false, param_type: null, param_options: null };
+    if (!marked) return { is_parameterized: false, param_type: null, param_options: null, question: null };
 
     // A Run Routine step handing its "?" down asks what the called routine
     // asks, typed the same. `seen` ends a chain of routines calling each other.
     if (marked.slot === 'answer') {
         const called = marked.action.target_routine_cid;
-        if (seen.has(called)) return { is_parameterized: true, param_type: null, param_options: null };
+        if (seen.has(called)) return { is_parameterized: true, param_type: null, param_options: null, question: null };
         seen.add(called);
         const inner = await _paramFields(app, await loadSteps(app.Database, called), ctx, seen);
         return { ...inner, is_parameterized: true };
@@ -321,6 +404,7 @@ async function _paramFields(app, actions, ctx = {}, seen = new Set()) {
             is_parameterized: true,
             param_type:       'mode',
             param_options:    ctx.modes.map(m => ({ value: m.mode_cid, label: m.name })),
+            question:         questionOf(marked.action),
         };
     }
 
@@ -331,6 +415,7 @@ async function _paramFields(app, actions, ctx = {}, seen = new Set()) {
         is_parameterized: true,
         param_type:       marked.slot === 'args' ? _attrType(app, marked.action) : null,
         param_options:    null,
+        question:         questionOf(marked.action),
     };
 }
 
@@ -924,6 +1009,7 @@ export function routineHandlers(app) {
             // server derives it (shared/Utils.js AUTO_NAME_PREFIX).
 
             _requireValidBlocks(app, params.actions);
+            await _requireOneQuestion(app, params.actions);
 
             const routine_cid = buildCid(ENTITY.ROUTINE);
             const now         = new Date().toISOString();
@@ -996,6 +1082,7 @@ export function routineHandlers(app) {
             }
 
             _requireValidBlocks(app, params.actions);
+            await _requireOneQuestion(app, params.actions, params.routine_cid);
 
             await app.Database.transaction(async (tx) => {
                 // A field the caller left out keeps whatever it has — including

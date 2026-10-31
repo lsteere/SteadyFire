@@ -1111,6 +1111,8 @@
   "help.action.on_error": "Qué pasa si este paso falla — continuar con el resto de la rutina o detenerla aquí. Un paso Ejecutar otra rutina falla cuando la rutina que ejecuta se detiene — en un paso Detener con error, o en uno de sus propios pasos configurado para detenerse —, así que detenerse aquí transmite la detención a lo que haya ejecutado esta rutina.",
   "help.schedules.title": "Los tres tipos de horario",
   "help.schedules.lead": "El tiempo cumple tres funciones distintas en la casa, y cada pestaña contiene una. Elige la pestaña de lo que quieres que haga el tiempo y usa + para añadir uno — crea uno del tipo de la pestaña en la que estás.",
+  "routineedit.ask_clash": "Otro paso ya pide un valor distinto. Una rutina solo puede pedir un valor.",
+  "routineedit.ask_clash_named": "Otro paso ya pide {{what}}. Una rutina solo puede pedir un valor.",
   "routineedit.ask_each_time": "Pedir este valor cada vez que se use",
   "routineedit.ask_when_used": "Quien ejecute esta rutina proporciona el valor.",
   "routineedit.ask_pending": "Se elige al ejecutar la rutina",

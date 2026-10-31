@@ -59,7 +59,7 @@ import AskMark from '../parts/askMark.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import RoutineValueField, { useRoutineRun } from '../parts/routineValue.jsx';
 import RunButton from '../parts/buttonRun.jsx';
-import { PARAM_MARK, isMark, marksCommand, marksTarget, routineDisplayName } from '../../../shared/RoutineParam.js';
+import { PARAM_MARK, isMark, marksCommand, marksTarget, routineDisplayName, questionOf, routineQuestion, withAnswerType } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgApplies,
          notifyProblem, normalizeAudience, soundArg, playArgsOf, AUDIENCE_EVERYONE,
          AUDIENCE_ROLE_PREFIX, AUDIENCE_USER_PREFIX } from '../../../shared/Notify.js';
@@ -1720,6 +1720,8 @@ export default function RoutineEditPage({
                 value={argValues[arg.name]}
                 onChange={v => setArgValue(arg.name, v)}
                 askedElsewhere={askedName !== null && askedName !== arg.name}
+                clash={markClash({ action_type: 'command', target_cid: actionForm?.draft.target_cid,
+                                   command: actionForm?.draft.command, args: { [arg.name]: PARAM_MARK } })}
             />
         ));
     }
@@ -1781,8 +1783,26 @@ export default function RoutineEditPage({
                     value={draft[arg.name]}
                     onChange={v => updateDraft(arg.name, v)}
                     askedElsewhere={askedField(draft) !== null && askedField(draft) !== arg.name}
+                    clash={markClash({ action_type: 'notify', args: { [arg.name]: PARAM_MARK } })}
                 />
             ));
+    }
+
+    // ── The routine's one question ────────────────────────────────────────────
+    // A "?" on this step that asks something other than what the routine's
+    // OTHER steps ask is not offered — the rule the server refuses a save by
+    // (shared questionOf), applied before it. A routine passing its "?" down
+    // asks its callee's question, which rides on the list as `question`.
+    const calledQuestions = new Map((routines ?? []).map(r => [r.routine_cid, r.question ?? null]));
+    const otherQuestion = routineQuestion(
+        editActions.filter((_, i) => !(actionForm?.mode === 'edit' && i === actionForm.index)).map(withAnswerType),
+        calledQuestions);
+
+    /** What the other steps ask, when marking `step` would ask something else. */
+    function markClash(step) {
+        if (!otherQuestion) return null;
+        const asked = questionOf(step, calledQuestions);
+        return asked && asked.key !== otherQuestion.key ? otherQuestion : null;
     }
 
     /**
@@ -1862,6 +1882,7 @@ export default function RoutineEditPage({
                         label={t('routineedit.action_singular')}
                         offered={!!askCluster}
                         asking={!!draft.ask_command}
+                        clash={askCluster && markClash({ action_type: 'command', target_cid: askCluster, command: PARAM_MARK })}
                         onToggle={next => onAskCommandToggle(next, askCluster)}
                     >
                         <button className="sheet-trigger" onClick={() => setActionSheetOpen(true)}>
@@ -1891,6 +1912,9 @@ export default function RoutineEditPage({
                     <AskMark
                         label={t('common.value')}
                         asking={isMark(draft.attr_value)}
+                        clash={markClash({ action_type: 'write_attribute', target_cid: draft.target_cid,
+                                           command: draft.command, attribute_id: draft.attribute_id,
+                                           args: { value: PARAM_MARK } })}
                         onToggle={next => updateDraft('attr_value', next ? PARAM_MARK : '')}
                     >
                         {isMark(draft.attr_value) && (
@@ -2199,6 +2223,7 @@ export default function RoutineEditPage({
                                 label={t('routineedit.message')}
                                 asking={isMark(draft.message)}
                                 disabled={!isMark(draft.message) && askedField(draft) !== null}
+                                clash={markClash({ action_type: 'notify', message: PARAM_MARK })}
                                 onToggle={next => updateDraft('message', next ? PARAM_MARK : '')}
                             >
                                 {isMark(draft.message)
@@ -2262,6 +2287,7 @@ export default function RoutineEditPage({
                             label={t('routineedit.mode')}
                             offered={modes.length > 1}
                             asking={!!draft.ask_mode}
+                            clash={markClash({ action_type: 'set_mode', target_cid: PARAM_MARK })}
                             onToggle={next => updateDraft('ask_mode', next)}
                         >
                             <button className="sheet-trigger" onClick={() => setModeSheetOpen(true)}>

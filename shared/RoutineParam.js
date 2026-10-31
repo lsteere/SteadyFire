@@ -77,7 +77,16 @@
 // receive the same value ("set all three zone thermostats to ?"). One value per
 // routine keeps the prompt a single control and keeps name substitution
 // unambiguous — there is only ever one "?" in a name to replace.
+//
+// ★★ SO EVERY MARK MUST ASK THE SAME THING (questionOf / mixedQuestion), and a
+// save that breaks this is refused. A routine marking both the cooling and the
+// heating setpoint prompted once — for cooling, the first line — and then wrote
+// that one answer to both. Several values per routine was scoped and declined
+// (2026-10-30); this is the guard instead.
 // ============================================================================
+
+import { formatPascalCase } from './Shared.js';
+import { parseId } from './cid.js';
 
 /**
  * The mark. A value exactly equal to this is the one the caller fills.
@@ -227,6 +236,90 @@ export function markedSlot(action) {
 }
 
 /**
+ * WHAT one action's mark asks for, or null when that row asks nothing.
+ *
+ * Two marks ask the same question exactly when their keys are equal, and the
+ * key is derived from what the step already stores — never stored itself:
+ *   an attribute write   the attribute it sets (OccupiedCoolingSetpoint), on
+ *                        any device, so "all three zones to ?" stays one question
+ *   a command argument   that argument on that cluster
+ *   a marked command     which command, on that cluster
+ *   a Change Mode        which mode;  a Tell Someone sentence — what to say
+ *   a Play argument      that argument
+ *   a Run Routine step   whatever the routine it calls asks — looked up in
+ *     passing its "?"    `called` (routine_cid → its question), because that
+ *                        needs the database. A routine there as null asks
+ *                        nothing, so neither does the step; one missing from it
+ *                        is keyed by the routine, so it matches nothing else.
+ *
+ * @param {object} action - a routine_action row (or a step as a client sends
+ *                          it, with a Run Routine answer's answer_type set)
+ * @param {Map<string, {key: string, label: string, kind: string}|null>} [called]
+ * @returns {{key: string, label: string, kind: string}|null} label is for a
+ *          person to read; kind is the slot family ('attribute', 'command',
+ *          'mode', 'message', 'arg', 'play', 'routine')
+ */
+export function questionOf(action, called = new Map()) {
+    const marked = markedSlot(action);
+    if (!marked) return null;
+
+    const target  = action.target_cid ?? '';
+    const cluster = parseId(target).cluster_id ?? target;
+    switch (marked.slot) {
+        case 'command': return { key: `command:${cluster}`, label: 'a command',   kind: 'command' };
+        case 'target':  return { key: 'mode',               label: 'a mode',      kind: 'mode' };
+        case 'message': return { key: 'message',            label: 'what to say', kind: 'message' };
+        case 'answer': {
+            const routine_cid = action.target_routine_cid;
+            if (called.has(routine_cid)) return called.get(routine_cid);
+            return { key: `routine:${routine_cid}`, label: 'the value another routine asks for', kind: 'routine' };
+        }
+    }
+    if (action.action_type === 'write_attribute') {
+        // `command` carries the attribute's name on a write row.
+        const attribute = action.command ?? String(action.attribute_id);
+        return { key: `attribute:${attribute}`, label: formatPascalCase(attribute), kind: 'attribute' };
+    }
+    if (action.action_type === 'notify') return { key: `play:${marked.key}`, label: marked.key, kind: 'play' };
+    return { key: `arg:${cluster}:${marked.key}`, label: marked.key, kind: 'arg' };
+}
+
+/**
+ * What a routine asks for: its first mark that asks anything. Once mixedQuestion
+ * has passed, every other mark asks the same.
+ *
+ * @param {Array<object>} actions - in execution order
+ * @param {Map} [called] - as questionOf takes it
+ * @returns {{key, label, kind}|null}
+ */
+export function routineQuestion(actions, called = new Map()) {
+    for (const action of actions || []) {
+        const asked = questionOf(action, called);
+        if (asked) return asked;
+    }
+    return null;
+}
+
+/**
+ * The first two marked actions that ask DIFFERENT things, or null when every
+ * mark in the routine asks the same one (or there is at most one).
+ *
+ * @param {Array<object>} actions - in execution order
+ * @param {Map} [called] - as questionOf takes it
+ * @returns {[{key, label}, {key, label}]|null}
+ */
+export function mixedQuestion(actions, called = new Map()) {
+    let first = null;
+    for (const action of actions || []) {
+        const asked = questionOf(action, called);
+        if (!asked) continue;
+        if (!first) { first = asked; continue; }
+        if (asked.key !== first.key) return [first, asked];
+    }
+    return null;
+}
+
+/**
  * Does this action leave the CHOICE OF COMMAND to the caller?
  *
  * Asked of the row rather than of the column because `command` carries the
@@ -296,6 +389,20 @@ export function bindTarget(action, value) {
  */
 export function marksAnswer(action) {
     return action?.action_type === 'run_routine' && action.answer_type === 'mark';
+}
+
+/**
+ * A step as a client holds or sends it, with its Run Routine answer typed the
+ * way the stored row is, for marksAnswer. On the wire the answer is a plain
+ * value, and a lone "?" there IS the mark (answerColumns). A stored row is
+ * returned as it is.
+ *
+ * @param {object} step
+ * @returns {object}
+ */
+export function withAnswerType(step) {
+    if (step?.action_type !== 'run_routine' || step.answer_type !== undefined) return step;
+    return { ...step, answer_type: isMark(step.answer) ? 'mark' : null };
 }
 
 /**

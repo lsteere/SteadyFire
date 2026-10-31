@@ -139,10 +139,11 @@ function isNumberArg(arg) {
  * value with the mark; the routine's name grows a "?" (derived on the server),
  * and every watch, time-frame or mode that runs it is asked for the value.
  *
- * Only ONE argument in a routine may be marked, so the "?" is disabled once
- * another one carries it — `askedElsewhere` says so.
+ * Only ONE argument in a step may be marked, so the "?" is disabled once
+ * another one carries it — `askedElsewhere` says so. Another STEP asking
+ * something different is `clash`, passed on to AskMark.
  */
-export function AskableArg({ arg, value, onChange, askedElsewhere = false }) {
+export function AskableArg({ arg, value, onChange, askedElsewhere = false, clash = null }) {
     const { t }        = useT();
     const { settings } = useUser();
     if (!arg || isHiddenArg(arg)) return null;
@@ -163,6 +164,7 @@ export function AskableArg({ arg, value, onChange, askedElsewhere = false }) {
             under={<ArgUnder arg={arg} value={value} onChange={onChange} asking={asking} />}
             asking={asking}
             disabled={!asking && askedElsewhere}
+            clash={clash}
             onToggle={next => onChange(next ? PARAM_MARK : undefined)}
         >
             {asking

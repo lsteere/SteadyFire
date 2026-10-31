@@ -45,10 +45,14 @@ import { useFeature } from '../hooks/useFeature.js';
  * @param disabled — the mark is spoken for elsewhere (only ONE per routine)
  * @param offered  — false where this value can't be asked for at all; the input
  *                   renders bare rather than beside a mark it can never use
+ * @param clash    — what ANOTHER step already asks for, when marking this one
+ *                   would ask something else ({label, kind}, shared questionOf).
+ *                   The mark is disabled and the field says why; a mark already
+ *                   set stays live, or it could not be taken off.
  * @param onToggle — fn(nextAsking)
  * @param children — the CONTROL the mark governs, and nothing else
  */
-export default function AskMark({ label, under, asking, disabled = false, offered = true, onToggle, children }) {
+export default function AskMark({ label, under, asking, disabled = false, offered = true, clash = null, onToggle, children }) {
     const { t } = useT();
     // ★ Every "?" in the app is offered here, so this is the one place the
     // Routine Parameters switch is read. A mark already set stays on offer, or
@@ -66,6 +70,7 @@ export default function AskMark({ label, under, asking, disabled = false, offere
     // bare "?" button is meaningless to a screen reader, and the tooltip is
     // where a first-time user finds out what the glyph promises.
     const hint = t('routineedit.ask_each_time');
+    const blocked = !asking && clash;
 
     return (
         <div className="field mb-xs">
@@ -77,13 +82,22 @@ export default function AskMark({ label, under, asking, disabled = false, offere
                     aria-pressed={asking}
                     aria-label={hint}
                     title={hint}
-                    disabled={disabled}
+                    disabled={disabled || !!blocked}
                     onClick={() => onToggle(!asking)}
                 >
                     {PARAM_MARK}
                 </button>
                 <div className="grow">{children}</div>
             </div>
+            {/* Only an attribute's label is a name a person knows; the rest are
+                said generically rather than in the server's English. */}
+            {blocked && (
+                <p className="font-sm dim">
+                    {clash.kind === 'attribute'
+                        ? t('routineedit.ask_clash_named', { what: clash.label })
+                        : t('routineedit.ask_clash')}
+                </p>
+            )}
             {under}
         </div>
     );
