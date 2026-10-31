@@ -1047,7 +1047,7 @@ on a kit, they count toward the kit's picture (§5.5).
 ## 10. Worked example: the crawl space
 
 **The sensor:** YoLink "Temp & Humidity", location *Crawl Space*. Temperature is
-service 1 (`…d88b4c010009229f.1.1026.0`), humidity is service 2 (`….2.1029.0`).
+service 1 (`…<device_id>.1.1026.0`), humidity is service 2 (`….2.1029.0`).
 Hourly rollups since 2026-06-27.
 
 **What its history says** (dew point by Magnus, from hourly averages):

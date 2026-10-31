@@ -44,7 +44,7 @@ export class Endpoint {
         const { protocol, fabric_cid, fabric_id, node_id, endpoint_id } = parseId(Data.endpoint_cid);
 
         // Identity — composite ID is canonical, components stored at construction
-        this.endpoint_cid = Data.endpoint_cid;  // "matter.12870094331232977000.1.1"
+        this.endpoint_cid = Data.endpoint_cid;  // "matter.12345678901234567890.1.1"
         this.fabric_cid   = fabric_cid;
         this.fabric_id    = fabric_id;
         this.node_id      = node_id;

@@ -28,8 +28,8 @@ export class Fabric {
     constructor(Data = {}) {
         // Identity
         this.protocol = Data.protocol;    // "matter"
-        this.fabric_id = Data.fabric_id;   // "12870094331232977000"
-        this.fabric_cid = Data.fabric_cid;  // "matter.12870094331232977000"
+        this.fabric_id = Data.fabric_id;   // "12345678901234567890"
+        this.fabric_cid = Data.fabric_cid;  // "matter.12345678901234567890"
         this.created_at = Data.created_at || null;
     }
 
@@ -73,7 +73,7 @@ export class Fabric {
 
     /**
      * Create a Fabric instance from a composite ID.
-     * @param {string} fabric_cid - e.g. "matter.12870094331232977000"
+     * @param {string} fabric_cid - e.g. "matter.12345678901234567890"
      * @returns {Fabric}
      */
 /*     static fromId(fabric_cid) {

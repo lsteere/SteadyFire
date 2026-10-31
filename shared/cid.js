@@ -223,9 +223,9 @@ export function isAttrSuffixOf(cid, base) {
  * Build a composite dot-separated ID from parts.
  *
  * Examples:
- *   buildId('matter', '12870094331232977000')           → "matter.12870094331232977000"
- *   buildId('matter', '12870094331232977000', 1, 1)     → "matter.12870094331232977000.1.1"
- *   buildId(fabric_id, node_id, endpoint_id)            → "matter.12870094331232977000.1.1"
+ *   buildId('matter', '12345678901234567890')           → "matter.12345678901234567890"
+ *   buildId('matter', '12345678901234567890', 1, 1)     → "matter.12345678901234567890.1.1"
+ *   buildId(fabric_id, node_id, endpoint_id)            → "matter.12345678901234567890.1.1"
  *
  * @param {...(string|number)} parts - ID components
  * @returns {string} Dot-separated composite ID
@@ -239,11 +239,11 @@ export function buildId(...parts) {
  * Returns snake_case field names to match database column naming convention.
  *
  * Depth determines what level the ID represents:
- *   2 = fabric:    "matter.12870094331232977000"
- *   3 = node:      "matter.12870094331232977000.1"
- *   4 = endpoint:  "matter.12870094331232977000.1.1"
- *   5 = cluster:   "matter.12870094331232977000.1.1.6"
- *   6 = attribute: "matter.12870094331232977000.1.1.6.0"
+ *   2 = fabric:    "matter.12345678901234567890"
+ *   3 = node:      "matter.12345678901234567890.1"
+ *   4 = endpoint:  "matter.12345678901234567890.1.1"
+ *   5 = cluster:   "matter.12345678901234567890.1.1.6"
+ *   6 = attribute: "matter.12345678901234567890.1.1.6.0"
  *
  * @param {string} cid - Composite dot-separated ID
  * @returns {Object} Parsed components

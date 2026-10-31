@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Larry Steere
 
-REPO_DIR="/home/lsteere/auto/connectedhomeip"
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)/connectedhomeip"
 REPO_URL="https://github.com/project-chip/connectedhomeip.git"
 SPARSE_PATH="src/app/zap-templates/zcl/data-model/chip"
 

@@ -26,13 +26,13 @@ import { parseId } from '../../../shared/cid.js';
 export class Cluster {
     constructor(Data = {}) {
         // Identity — composite ID is canonical
-        this.cluster_cid = Data.cluster_cid;    // "matter.12870094331232977000.1.1.6"
+        this.cluster_cid = Data.cluster_cid;    // "matter.12345678901234567890.1.1.6"
         this.cluster_id  = Data.cluster_id;     // raw cluster ID (integer, e.g. 6)
         this.revision    = Data.revision;       // cluster spec revision
         this.is_server   = Data.is_server ?? 1; // server-side cluster flag
 
         // Parent identity (derived from cluster_cid at construction)
-        this.fabric_cid  = Data.fabric_cid;     // "matter.12870094331232977000"
+        this.fabric_cid  = Data.fabric_cid;     // "matter.12345678901234567890"
         this.node_id     = Data.node_id;        // raw node ID (integer)
         this.endpoint_id = Data.endpoint_id;    // raw endpoint ID (integer)
 

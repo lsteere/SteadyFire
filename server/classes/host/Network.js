@@ -15,8 +15,8 @@
 // IPv6 and global IPv6 with no loss, and was advertising itself on mDNS, while
 // matterjs-server had sent 152 unanswered CASE handshakes to it over 4h45m.
 //
-//   fe80::dac8:cff:fe9a:eee8 dev wlan0                             FAILED
-//   fe80::dac8:cff:fe9a:f68c dev wlan0 lladdr d8:c8:0c:9a:f6:8c REACHABLE  ← sibling
+//   fe80::a8bb:ccff:fe00:1 dev wlan0                             FAILED
+//   fe80::a8bb:ccff:fe00:2 dev wlan0 lladdr aa:bb:cc:00:00:02 REACHABLE  ← sibling
 //
 // ⚠ THIS IS WHY POWER-CYCLING A DEVICE "FIXES" IT. Re-joining the network makes
 // it send a gratuitous ARP / unsolicited neighbour advertisement, which flushes
@@ -62,7 +62,7 @@ const _IFACE = /^[A-Za-z0-9_.-]{1,15}$/;
  * ★ DERIVED, NOT LOOKED UP, and that is the whole point: the broken entry is
  * the one with no `lladdr` on it —
  *
- *   fe80::dac8:cff:fe9a:eee8 dev wlan0 FAILED     ← no lladdr to match on
+ *   fe80::a8bb:ccff:fe00:1 dev wlan0 FAILED     ← no lladdr to match on
  *
  * so searching the neighbour table by MAC finds every address EXCEPT the one
  * that is wedged. Deriving it reconstructs exactly that address.
@@ -75,7 +75,7 @@ const _IFACE = /^[A-Za-z0-9_.-]{1,15}$/;
  * identify a unit.)
  *
  * @param {string} mac  validated six-byte MAC
- * @returns {string} e.g. "fe80::dac8:0cff:fe9a:eee8"
+ * @returns {string} e.g. "fe80::a8bb:ccff:fe00:0001"
  */
 function _linkLocalOf(mac) {
     const b = mac.toLowerCase().split(':');

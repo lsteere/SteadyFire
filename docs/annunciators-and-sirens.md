@@ -27,8 +27,8 @@ Read from the live DB, the source, or YoLink's published API — not assumed.
 
 | Fact | Where |
 |---|---|
-| The Siren is already in the account and skipped every sync (`d88b4c0100093ec1`, type string exactly `Siren`) | live `system_log` |
-| `SpeakerHub` (`d88b4c160400a443`), `Hub` and `SmartRemoter` are skipped too | live `system_log` |
+| The Siren is already in the account and skipped every sync (type string exactly `Siren`) | live `system_log` |
+| `SpeakerHub`, `Hub` and `SmartRemoter` are skipped too | live `system_log` |
 | `Siren` documents exactly two methods; `setState` writes only `params.state.alarm` | doc.yosmart.com/docs/yolinkapi/Siren, re-fetched live 2026-08-07, last updated 10/27/2025 |
 | `soundLevel` and `alarmDuation` are readable, with **no documented setter** | same |
 | Nine different ad-hoc setter names exist across YoLink types (`setAttributes`, `setSettings`, `setDeviceAttributes`, `setOption`, `setProperties`, …) | cached API docs |

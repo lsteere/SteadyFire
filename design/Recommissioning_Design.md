@@ -126,7 +126,7 @@ There are two identity layers, and only one of them moves.
 | Layer | Example | Survives a re-pair? |
 |---|---|---|
 | **Entity cids** (`shared/cid.js` `ENTITY`) | `Device.019de0c7-…`, `Rout.`, `Wtch.`, `Group.`, `Curve.` | **Yes — never change** |
-| **Protocol cids** (`buildId`) | `Matter.12870094331232977000.30.1.6` | **No — the node_id segment is reassigned** |
+| **Protocol cids** (`buildId`) | `Matter.12345678901234567890.30.1.6` | **No — the node_id segment is reassigned** |
 
 The fabric is ours and does not change. Endpoint, cluster and attribute ids are
 properties of the model, so for the same hardware they come back identical. The

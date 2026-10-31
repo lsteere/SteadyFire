@@ -21,7 +21,7 @@ const VALUE_OVERRIDES = JSON.parse(
 const PROTOCOL        = 'Matter';
 const UNIVERSAL_FLOOR = 65528;   // skip attributes 65528-65533
 const INT_MAX         = 2147483647;  // skip test/internal clusters with out-of-range IDs
-const XML_DIR         = '/home/lsteere/auto/connectedhomeip/src/app/zap-templates/zcl/data-model/chip';
+const XML_DIR         = path.join(_dir, '..', 'connectedhomeip/src/app/zap-templates/zcl/data-model/chip');
 
 // ─────────────────────────────────────────────────────────────
 // Counters for final summary log

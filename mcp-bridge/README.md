@@ -71,8 +71,8 @@ built-in `--env-file`, which loads `.env` into the bridge's environment:
     "auto-home": {
       "command": "node",
       "args": [
-        "--env-file=/home/lsteere/auto/.env",
-        "/home/lsteere/auto/mcp-bridge/server.js"
+        "--env-file=/path/to/auto/.env",
+        "/path/to/auto/mcp-bridge/server.js"
       ]
     }
   }

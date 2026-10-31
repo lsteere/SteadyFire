@@ -31,7 +31,7 @@ import { parse_cluster_file, to_int } from '../../import/lib/xml_parser.js';
 import { build_command_rows } from '../../import/lib/commands.js';
 
 const PROTOCOL = 'Matter';
-const XML_DIR  = '/home/lsteere/auto/connectedhomeip/src/app/zap-templates/zcl/data-model/chip';
+const XML_DIR  = 'connectedhomeip/src/app/zap-templates/zcl/data-model/chip';
 const DB_PATH  = 'server/data/auto.db';
 const INT_MAX  = 2147483647;
 

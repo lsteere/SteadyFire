@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import fs from 'fs';
-import db from './lib/db.js';
+import fs   from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import db   from './lib/db.js';
 import {
     to_int,
     ensure_array,
     parse_device_types_file
 } from './lib/xml_parser.js';
 
+const _dir = path.dirname(fileURLToPath(import.meta.url));
+
 const PROTOCOL         = 'Matter';
-const DEVICE_TYPE_FILE = '/home/lsteere/auto/connectedhomeip/src/app/zap-templates/zcl/data-model/chip/matter-devices.xml';
+const DEVICE_TYPE_FILE = path.join(_dir, '..', 'connectedhomeip/src/app/zap-templates/zcl/data-model/chip/matter-devices.xml');
 
 const counts = {
     device_types:     0,

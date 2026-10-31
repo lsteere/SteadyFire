@@ -2988,7 +2988,7 @@ export class Matter extends ProtocolAdapter {
 
     /**
      * The hardware address of this node's radio, as canonical lower-case hex
-     * (`e0:d3:62:80:ce:c5` for a 6-byte MAC, 8 bytes for a Thread EUI64).
+     * (`aa:bb:cc:dd:ee:01` for a 6-byte MAC, 8 bytes for a Thread EUI64).
      *
      * Read from GeneralDiagnostics (cluster 51) NetworkInterfaces (attribute 0)
      * on endpoint 0. It is already in the subscription cache every sync walks,

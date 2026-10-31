@@ -29,10 +29,10 @@ import { enabledFlag } from '../../../shared/Utils.js';
 
 export class Node {
     constructor(Data = {}) {
-        // Identity (composite ID: "matter.12870094331232977000.1")
+        // Identity (composite ID: "matter.12345678901234567890.1")
         this.node_cid   = Data.node_cid;
         this.protocol   = Data.protocol;
-        this.fabric_id  = Data.fabric_id;  // "12870094331232977000"
+        this.fabric_id  = Data.fabric_id;  // "12345678901234567890"
         this.node_id    = Data.node_id;    // raw protocol node ID (integer)
 
         // Device info (from protocol discovery)
