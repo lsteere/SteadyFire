@@ -344,7 +344,7 @@ export default function RangeEditPage({
                              onClick={isNew && !preset ? () => setMeasuresOpen(true) : undefined}>
                             <span className="dim">{t('range.measures_label')}</span>
                             <span className="row">
-                                <span className="font-md">{measures ? measuresLabel(measures, devices, t) : t('range.measures_pick')}</span>
+                                <span className="font-md">{measures ? measuresLabel(measures, devices, t, initialRange) : t('range.measures_pick')}</span>
                                 {isNew && !preset && <ForwardIcon />}
                             </span>
                         </div>

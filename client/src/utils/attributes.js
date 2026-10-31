@@ -506,13 +506,23 @@ export function measuresOptions(devices, t) {
     return [...byMeasures.values()].sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** What a Range's `measures` is, in words — from the house's readings, or the calculated kind. */
-export function measuresLabel(measures, devices, t) {
+/**
+ * What a Range's `measures` is, in words — from the house's readings, or the
+ * calculated kind. With no device reporting it (a starter Range before its
+ * sensor is paired, or one whose sensor was removed), from the catalog names
+ * the server sends with the Range (`Range_`), by the same rule.
+ */
+export function measuresLabel(measures, devices, t, Range_ = null) {
     if (measures?.startsWith('calc.')) return t(`calc.kind_${measures.slice(5)}`);
-    return measuresOptions(devices, t).find(o => o.measures === measures)?.label ?? measures;
+    const found = measuresOptions(devices, t).find(o => o.measures === measures)?.label;
+    if (found) return found;
+    if (!Range_?.cluster_system_name) return measures;
+    return readingLabel({ cluster_system_name: Range_.cluster_system_name,
+                          attribute_id: Number(measures.split('.')[1]),
+                          system_name: Range_.attribute_system_name }, t);
 }
 
 /** What a Range is about, in words: what it measures. */
 export function rangeSubject(Range_, devices, t) {
-    return measuresLabel(Range_?.measures, devices, t);
+    return measuresLabel(Range_?.measures, devices, t, Range_);
 }

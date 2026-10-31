@@ -545,11 +545,33 @@ export class Range {
             range_cid:   R_.range_cid,
             name:        R_.name,
             measures:    R_.measures,
+            ...this._measuresNames(R_.measures),
             unit:        R_.unit,
             settle:      R_.settle,
             description: R_.description,
             bands:       sortedBands(R_),
         };
+    }
+
+    /**
+     * The catalog's names for what a Range measures, so the client can name it
+     * with no device in the house reporting it — a starter Range before its
+     * sensor is paired, or one left behind when it is removed. `measures` names
+     * no protocol, so the first catalog that knows the cluster answers. Nothing
+     * for a calculated kind, which is named by its kind.
+     */
+    _measuresNames(measures) {
+        if (!measures || measures.startsWith('calc.')) return {};
+        const [cluster_id, attribute_id] = measures.split('.');
+        for (const [protocol, Clusters_] of Object.entries(this.App.Dictionaries?.CLUSTER_DICT ?? {})) {
+            const Cluster_ = Clusters_?.[cluster_id];
+            if (!Cluster_) continue;
+            return {
+                cluster_system_name:   Cluster_.name,
+                attribute_system_name: this.App.Dictionaries.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.name ?? null,
+            };
+        }
+        return {};
     }
 
     // ========================================================================
