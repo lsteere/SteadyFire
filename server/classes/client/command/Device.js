@@ -678,12 +678,12 @@ export function deviceHandlers(app) {
                     && Object.values(app.Dictionaries.adapterValues(protocol, cluster_id, attribute_id))
                         .some(R_ => String(R_.internal_value) === String(ev.new_value))
                     ? ev.new_value : null;
-                // A name another cluster also uses is named WITH its cluster,
-                // the way the watch editor already lists it.
-                const cluster_name = app.Dictionaries?.isSharedAttributeName(protocol, cluster_id, attribute_id)
-                    ? (app.Dictionaries.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? null)
-                    : null;
-                return { ...ev, ...band, attr_name, attr_type, display_value, cluster_name };
+                // The cluster and the rating link are what the client names the
+                // attribute from ("Humidity", "CO₂ · Device rating") — the same
+                // rule as the card and every picker.
+                const cluster_name       = app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? null;
+                const rates_attribute_id = attrEntry?.rates_attribute_id ?? null;
+                return { ...ev, ...band, attr_name, attr_type, display_value, cluster_name, rates_attribute_id };
             });
 
             // A rating ("Low → High") quotes the reading that decided it. The

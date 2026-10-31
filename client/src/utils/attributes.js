@@ -415,6 +415,18 @@ export function watchAttrLabel(a, t) {
 }
 
 /**
+ * An EVENTS_GET row's attribute, named as the card and the pickers name it —
+ * "Humidity : 45%", not "Relative Humidity Measurement — Measured Value". A row
+ * with no cluster (Connection, a cluster event) or a calculated reading is
+ * already its own name.
+ */
+export function logAttrLabel(ev, t) {
+    if (!ev.cluster_name) return formatPascalCase(ev.attr_name ?? '');
+    return readingLabel({ cluster_system_name: ev.cluster_name, attribute_id: parseId(ev.target_cid).attribute_id,
+                          system_name: ev.attr_name, rates_attribute_id: ev.rates_attribute_id }, t);
+}
+
+/**
  * A device EVENT's name — "Lock operation", "Initial press" — wherever one is
  * offered or a watch on one is listed. From i18n (event.<event name>), falling
  * back to the catalog's name in plain words, acronyms kept ("CO alarm"). The

@@ -34,9 +34,10 @@
 // reports, and an empty card teaches the user their app is broken.
 
 import { useState, useEffect, Fragment } from 'react';
-import { COMMANDS, formatPascalCase, ORIGIN, LOG_EVENT, REPEAT_LINK, formatDurationHMS } from '../../../shared/Shared.js';
+import { COMMANDS, ORIGIN, LOG_EVENT, REPEAT_LINK, formatDurationHMS } from '../../../shared/Shared.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { formatAttributeValue } from '../utils/display.js';
+import { logAttrLabel } from '../utils/attributes.js';
 import { useUser } from '../context/UserContext.js';
 import { useLabel } from '../context/LabelContext.jsx';
 import { useT } from '../context/I18nContext.jsx';
@@ -288,7 +289,7 @@ function chainWords(links) {
 // which leaves out rows the catalog flags hide_by_default (EVENTS_GET).
 // `emptyText` replaces the plain "no events" line — the card uses it to say
 // that the tidy view is empty but the log is not.
-export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange, showAll = false, emptyText }) {
+export function EventLogList({ send, cids = [], subjectCid = null, reloadKey = 0, onLoadingChange, showAll = false, emptyText }) {
     const { settings } = useUser();
     const { fromCid } = useLabel();
     const { t } = useT();
@@ -368,8 +369,10 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange, 
                                             // destination — and fromCid resolves a device cid,
                                             // returning a Mode cid unchanged, which would print a
                                             // raw cid on screen for the sake of that repetition.
+                                            // On a kit's own page its members are named without
+                                            // the kit — the kit is the subject (`within`).
                                             const svcName = showService && ev.event_type !== LOG_EVENT.MODE_CHANGE
-                                                ? (fromCid(ev.target_cid)?.qualified || null)
+                                                ? (fromCid(ev.target_cid, { within: subjectCid })?.qualified || null)
                                                 : null;
                                             // Override-hold rows read as their own line ("Hold engaged
                                             // — held On" / "Hold released — timer expired"), not an
@@ -421,8 +424,7 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange, 
                                                                 <RangeIcon size={ICON_SIZE_SM} />
                                                             </span>
                                                         }>
-                                                        {ev.cluster_name && `${formatPascalCase(ev.cluster_name)} — `}
-                                                        {isCalc ? ev.attr_name : formatPascalCase(ev.attr_name ?? '')}
+                                                        {isCalc ? ev.attr_name : logAttrLabel(ev, t)}
                                                         {' : '}
                                                         {ev.old_value != null && <span className="dim">{ev.old_value} → </span>}
                                                         <span className={styles.eventValue}>{ev.new_value}</span>
@@ -470,10 +472,10 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange, 
                                                         <EventOrigin links={links} effect_more={ev.effect_more} />
                                                     }
                                                     details={chainWords(links)}>
-                                                    {/* A name other clusters share ("Level Value") is
-                                                        said with its cluster, or CO₂ and PM2.5 read alike. */}
-                                                    {ev.cluster_name && `${formatPascalCase(ev.cluster_name)} — `}
-                                                    {formatPascalCase(attrName)}
+                                                    {/* Named as the card names it — "Humidity", and
+                                                        CO₂ apart from PM2.5. A cid the catalog does
+                                                        not know is shown as its ids. */}
+                                                    {ev.attr_name == null && !ev.cluster_name ? attrName : logAttrLabel(ev, t)}
                                                     {dispVal != null && (
                                                         <>{' : '}
                                                             {showRange && <span className="dim">{dispOld} → </span>}
@@ -514,7 +516,7 @@ export function EventLogList({ send, cids = [], reloadKey = 0, onLoadingChange, 
 }
 
 // ── The card ─────────────────────────────────────────────────────────────────
-export default function EventLogSection({ send, resetKey, cids = [] }) {
+export default function EventLogSection({ send, resetKey, cids = [], subjectCid = null }) {
     const { t } = useT();
 
     const subjectKey = (cids || []).join(',');
@@ -596,7 +598,7 @@ export default function EventLogSection({ send, resetKey, cids = [] }) {
                                onChange={e => setShowAll(e.target.checked)} />
                         {t('detail.events_show_all')}
                     </label>
-                    <EventLogList send={send} cids={cids} reloadKey={reloadKey}
+                    <EventLogList send={send} cids={cids} subjectCid={subjectCid} reloadKey={reloadKey}
                                   onLoadingChange={setLoading} showAll={showAll}
                                   emptyText={showAll ? undefined : t('detail.no_events_tidy')} />
                     </>

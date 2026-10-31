@@ -438,6 +438,7 @@ export default function ContainerDetailPage({
                         calculated readings' — it logs nothing of its own. */}
                     <TelemetrySection attrs={telemetryAttrs} send={send} />
                     <EventLogSection send={send} resetKey={device_cid ?? null}
+                        subjectCid={isKit ? device.device_cid : null}
                         cids={isKit
                             ? [...(device.members || []).map(m => m.endpoint_cid), ...kitReadings.map(c => c.calc_cid)]
                             : (device.services || []).map(s => s.endpoint_cid).filter(Boolean)} />

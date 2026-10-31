@@ -262,27 +262,6 @@ export class Dictionaries {
     }
 
     /**
-     * Does another cluster use this attribute's name? Then the name alone does
-     * not say what it measures: nine concentration clusters each have a
-     * LevelValue, and an air-quality sensor logging two of them read "Level
-     * Value : Low → High" twice over with no way to tell CO₂ from PM2.5.
-     * Read at call time rather than cached, so a Device Catalog rename counts at once.
-     *
-     * @param {string} protocol
-     * @param {number} cluster_id
-     * @param {number} attribute_id
-     * @returns {boolean}
-     */
-    isSharedAttributeName(protocol, cluster_id, attribute_id) {
-        const Clusters_ = this.ATTRIBUTE_DICT?.[protocol] ?? {};
-        const name = Clusters_[cluster_id]?.[attribute_id]?.name;
-        if (!name) return false;
-        return Object.entries(Clusters_).some(([other_id, Attrs_]) =>
-            Number(other_id) !== Number(cluster_id) &&
-            Object.values(Attrs_).some(Attr_ => Attr_?.name === name));
-    }
-
-    /**
      * Is this type an ENUM — one value at a time from a fixed list?
      *
      * The one place `type_kind` is interpreted for callers deciding what kind of

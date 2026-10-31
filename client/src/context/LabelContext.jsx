@@ -14,6 +14,7 @@
 //   device(dev)          → { label, location, qualified }
 //   service(svc, parent) → { label, location, qualified }
 //   fromCid(cid)         → { label, location, qualified }
+//   fromCid(cid, { within: kit_cid }) → a member of that kit by its own name
 //   fromCids(cids)       → ['Lamp (Kitchen)', …]  (deduped, for messages)
 //   removedHow(cid)      → 'deleted' | 'missing' | null
 //
@@ -106,7 +107,12 @@ export function LabelProvider({ devices = [], locations = [], removed = {}, chil
         // keyed by their own cid, which is the only thing that resolves them —
         // without this branch a watch watching a group named the group by raw cid.
         // The ":<attribute_id>" suffix a group source carries is stripped first.
-        function fromCid(cid) {
+        //
+        // `within` is the kit the reader is already looking at: a member of THAT
+        // kit is named by its own name alone. The kit and its location are the
+        // page's subject, so "Crawl space → Humidity Sensor (Crawl space)" says
+        // nothing "Humidity Sensor" does not.
+        function fromCid(cid, { within = null } = {}) {
             const key = baseCid(cid);
             // A CALCULATED reading ("Calc.<uuid>") is named for itself, in the
             // place its host service is — "Dew point gap (Crawl Space)". It has
@@ -137,6 +143,10 @@ export function LabelProvider({ devices = [], locations = [], removed = {}, chil
             if (!d) return unresolved(cid);
             const endpoint_cid = parseId(key).endpoint_cid;
             const svc = (d.services || []).find(s => s.endpoint_cid === endpoint_cid);
+            if (svc && within && svc.kit_cid === within) {
+                const label = serviceLabel(svc);
+                return { label, location: '', qualified: label };
+            }
             if (svc) return resolveLabel(serviceIdentity(svc, d), svcEntries, locations);
             // A service gone from a device that is still here is named as the
             // service it was, not as the device it was on.
