@@ -8,7 +8,7 @@
 //
 // Entirely prop-driven: every mutation is a callback the page supplies (the
 // changes themselves are NotesContext's). That is what lets Home draw the same
-// card as the Notes page.
+// card as the Organizer page.
 //
 // Home is for USING a list, not managing it: a card-level handler left null
 // (onTitle, onShare, onDelete, onArchive, onMoveItem, onToggleFavorite) takes

@@ -343,7 +343,7 @@ export default function HomePage({
         });
     });
 
-    // Note cards draw their own handle (NoteCard's cardDnd), as on the Notes page.
+    // Note cards draw their own handle (NoteCard's cardDnd), as on the Organizer page.
     const notesDrag = useDragReorder('note-card', (from, to) => {
         setOrderedFavNotes(prev => {
             const next = reorder(prev, from, to);
@@ -989,7 +989,7 @@ export default function HomePage({
             {/* ── Favourited Notes ──
                 For USING a list, not managing it: check off, add, edit, star
                 and clear finished items here; rename, share, delete or archive
-                the card, and move items between lists, on the Notes page — the
+                the card, and move items between lists, on the Organizer page — the
                 null handlers below are what take those controls away. */}
             {(showHighPriority || orderedFavNotes.length > 0) && (
                 <>

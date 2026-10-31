@@ -20,7 +20,7 @@
 //     editors use for their plain description fields);
 //   • the token button is floated into the top-right corner and the text wraps
 //     around it instead of running underneath it — the same arrangement as the
-//     to-do rows on the Notes page (pageNotes.jsx TodoItem), which is also why
+//     to-do rows on the Organizer page (pageOrganizer.jsx TodoItem), which is also why
 //     that field is contentEditable.
 //
 // The Braces button opens a Sheet listing all TEMPLATE_TOKENS. Selecting

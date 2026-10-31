@@ -5,7 +5,7 @@
 // useDoubleTap.js
 // ============================================================================
 // Pointer props that recognise a double tap, for text that is read until it is
-// asked to be edited (the Notes page's to-do items and note bodies). A single
+// asked to be edited (the Organizer page's to-do items and note bodies). A single
 // tap does nothing.
 //
 // Our own detection, not `dblclick`: mobile browsers do not send that reliably

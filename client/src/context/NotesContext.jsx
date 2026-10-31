@@ -5,9 +5,9 @@
 // NotesContext.jsx
 // ============================================================================
 // The ONE working set of notes for the whole client, and every way to change
-// it. The Notes page, Home (favourited cards + High Priority) and the quick
+// it. The Organizer page, Home (favourited cards + High Priority) and the quick
 // capture button all read and write through here, so a check-off on Home is the
-// same mutation as one on the Notes page and every surface sees it at once.
+// same mutation as one on the Organizer page and every surface sees it at once.
 // Before this, each kept its own copy over the shared on-device cache and only
 // noticed the others' writes on its next sync.
 //

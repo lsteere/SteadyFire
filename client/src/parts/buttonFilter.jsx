@@ -7,7 +7,7 @@
 // Shared filter-toggle button — single source of truth for how an active
 // filter is signalled: amber tint, the selected-filter count as a pip after the
 // icon, and the open-flash from useFilterFlash. Used by the Devices and
-// Notes pages; any future filterable page should use this too.
+// Organizer pages; any future filterable page should use this too.
 //
 // Props:
 //   count     — number of selected filters (0 = inactive)

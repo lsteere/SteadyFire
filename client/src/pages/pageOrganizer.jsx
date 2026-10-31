@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// pageNotes.jsx
+// pageOrganizer.jsx
 // ============================================================================
 // Local-first notes & to-do lists. On-device storage is the source of truth;
 // the server is a sync + per-card share backend (see utils/notes.js). The cards
@@ -30,7 +30,7 @@ import NoteCard      from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import { ArchivedCard, ArchivedItemCard }    from '../cards/cardArchived.jsx';
 import { AddIcon, SortIcon } from '../utils/Icons.jsx';
-import styles        from './pageNotes.module.css';
+import styles        from './pageOrganizer.module.css';
 import { useT }      from '../context/I18nContext.jsx';
 
 // localStorage key for the header filters (see utils/localPrefs.js).
@@ -53,13 +53,13 @@ function sortArchived(cards, items, sortBy) {
         : dateOf(b) - dateOf(a));
 }
 
-// ── NotesPage ─────────────────────────────────────────────────────────────────
+// ── OrganizerPage ─────────────────────────────────────────────────────────────
 
 // Sentinel target for the "move item" picker: create a fresh to-do list and drop
 // the item into it (routed in handleMoveSelect, distinct from a real card_id).
 const MOVE_TO_NEW_LIST = '__new_list__';
 
-export default function NotesPage({ open, send, connected, user, onClose, showToast, favorites, onToggleFavorite }) {
+export default function OrganizerPage({ open, send, connected, user, onClose, showToast, favorites, onToggleFavorite }) {
     const { t, tError } = useT();
     const user_id = user?.user_id;
     const notes = useNotes();
@@ -247,7 +247,7 @@ export default function NotesPage({ open, send, connected, user, onClose, showTo
     return (
         <Page
             open={open}
-            title={t('nav.notes')}
+            title={t('nav.organizer')}
             onClose={onClose}
             onAdd={view === 'current' ? () => setTypeSheetOpen(true) : undefined}
         >

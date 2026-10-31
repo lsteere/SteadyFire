@@ -6,7 +6,7 @@
 // ============================================================================
 // Pub/sub channel for NOTES_CHANGED events (a card changed server-side, e.g.
 // the AI created one). App.jsx owns the WebSocket and fans each event (with its
-// data payload) to all subscribers; the Notes page registers via
+// data payload) to all subscribers; the Organizer page registers via
 // useSubscribeNotesEvents(fn) to re-sync live. fn receives { owner_user_id }.
 //
 // Mirrors TimerEventsContext — same pattern, separate channel.

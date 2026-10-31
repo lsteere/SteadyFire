@@ -132,7 +132,7 @@ export function saveCards(cards) {
 // — are kept out of the sync model and out of this file. They use the generic
 // key-parameterized helpers in utils/localPrefs.js (loadCollapsed/saveCollapsed,
 // loadFilters/saveFilters); NotesContext owns the collapse key (shared by the
-// Notes page and Home), pageNotes the filters key.
+// Organizer page and Home), pageOrganizer the filters key.
 
 // ── Card factories ──────────────────────────────────────────────────────────
 
@@ -192,7 +192,7 @@ export function visibleCards(cards, user_id) {
 // The High Priority pickup list: every starred, not-yet-done item across the
 // visible to-do cards (independent of any header filter). Each entry remembers
 // its source card so edits route back to it. Takes the VISIBLE list, so the
-// Notes page and Home draw the same card from the same rule.
+// Organizer page and Home draw the same card from the same rule.
 export function highPriorityEntries(visible) {
     return visible
         .filter(c => c.type === 'todo')

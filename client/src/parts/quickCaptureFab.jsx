@@ -95,7 +95,7 @@ export default function QuickCaptureFab() {
     }, []);
 
     // Writes go through the one notes store, so a captured item shows on the
-    // Notes page and on a favourited Home card at once.
+    // Organizer page and on a favourited Home card at once.
     const notes = useNotes();
 
     if (!enabled) return null;

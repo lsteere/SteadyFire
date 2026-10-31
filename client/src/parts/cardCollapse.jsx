@@ -55,7 +55,7 @@ import { useFocusTarget } from '../hooks/useFocusTarget.js';
 import { useT } from '../context/I18nContext.jsx';
 
 // Shared chevron toggle button — the one collapse affordance reused by this
-// card and by the notes page's bespoke cards (NoteCard / HighPriorityCard /
+// card and by the Organizer page's bespoke cards (NoteCard / HighPriorityCard /
 // archived cards), which can't adopt CollapseCard wholesale (swipe wrapper,
 // rich always-visible headers). `open` drives the rotation; both click and
 // pointer-down stop propagation so the button is safe inside a clickable header

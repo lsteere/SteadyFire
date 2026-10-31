@@ -270,7 +270,7 @@ export function noteHandlers(app) {
         }
     }
 
-    // An item id already living on ANOTHER card is a move (pageNotes' moveItem
+    // An item id already living on ANOTHER card is a move (pageOrganizer's moveItem
     // keeps the id), and the upsert above takes it off that card. That is only
     // the caller's to do where they could have written the source card
     // themselves — visible to them — or knowing an id would pull an item out of

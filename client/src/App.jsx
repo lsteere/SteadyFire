@@ -93,7 +93,7 @@ const YoLinkConfigPage     = lazyPage(() => import('./pages/pageYoLinkConfig.jsx
 const UserAdminPage        = lazyPage(() => import('./pages/pageUserAdmin.jsx'));
 const UserEditPage         = lazyPage(() => import('./pages/pageUserEdit.jsx'));
 const ModeEditPage         = lazyPage(() => import('./pages/pageModeEdit.jsx'));
-const NotesPage            = lazyPage(() => import('./pages/pageNotes.jsx'));
+const OrganizerPage        = lazyPage(() => import('./pages/pageOrganizer.jsx'));
 
 import { applyClusterStateToDevices, applyCalcValueToDevices, applyBandToDevices, applyPlacementsToDevices } from './utils/clusterState.js';
 import { nodeCidOf, firstServiceEpFilter, containerHoldsDevice } from './utils/helpers.js';
@@ -1171,7 +1171,7 @@ export default function App() {
     const openSettingsManager       = () => pushPage({ page: 'settings' });
     const openAccount               = () => pushPage({ page: 'account' });
     // for a new draft). A fresh _editKey forces the keyed editor to remount.
-    const openNotes                 = () => pushPage({ page: 'notes' });
+    const openOrganizer             = () => pushPage({ page: 'organizer' });
     // `focus` deep-links a card on the page (see ServerConfigPage's focus prop).
     // Passed by anything that can name the setting it needs fixed — a broken
     // schedule's reason line sends the user straight to Home Location rather
@@ -1385,7 +1385,7 @@ export default function App() {
         theme,
         onToggleTheme:       toggleTheme,
         onFavorites:         goHome,
-        onNotes:             guardedNav(openNotes,             'notes'),
+        onOrganizer:         guardedNav(openOrganizer,         'organizer'),
         onDevices:           guardedNav(() => pushPage({ page: 'devices' }), 'devices'),
         onLocationManager:   guardedNav(openLocationManager,   'location'),
         onWatchesManager:    guardedNav(openWatchesManager,    'watches'),
@@ -1884,8 +1884,8 @@ export default function App() {
                     />
                 );
 
-            case 'notes':
-                return <NotesPage open send={send} connected={connected} user={user} onClose={popPage} showToast={showToast}
+            case 'organizer':
+                return <OrganizerPage open send={send} connected={connected} user={user} onClose={popPage} showToast={showToast}
                                   favorites={favorites} onToggleFavorite={toggleFavorite} />;
 
             case 'server_config':

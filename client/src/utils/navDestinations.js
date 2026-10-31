@@ -12,8 +12,8 @@
 // bar button for the same page, drawn with different glyphs, or offered to
 // different users.
 //
-// Notes is in the table for that reason and not by accident. It used to be a
-// glyph in the Home header and a hand-written row of its own in the hamburger
+// The Organizer (then Notes) is in the table for that reason and not by
+// accident. It used to be a glyph in the Home header and a hand-written row of its own in the hamburger
 // — two copies, and reachable from Home alone. It is a top-level page like the
 // rest, so it is a row like the rest, and the hamburger no longer spells it out
 // separately.
@@ -64,7 +64,7 @@ export const NAV_DESTINATIONS = [
     { page: 'watches',   navKey: 'onWatchesManager',   labelKey: 'menu.watches',    Icon: WatchIcon    },
     { page: 'schedules', navKey: 'onSchedulesManager', labelKey: 'menu.schedules',  Icon: ScheduleIcon },
     { page: 'ranges',    navKey: 'onRangesManager',    labelKey: 'menu.ranges',     Icon: RangeIcon,   bar: false },
-    { page: 'notes',     navKey: 'onNotes',            labelKey: 'menu.notes',      Icon: NotesIcon    },
+    { page: 'organizer', navKey: 'onOrganizer',        labelKey: 'menu.organizer',  Icon: NotesIcon    },
 ];
 
 /** The rows this user may actually open — the same answer the route guard gives. */
