@@ -39,12 +39,14 @@
 // so a two-sided Range (too dry · good · too damp) waits the same way on both
 // sides. See the waiting rule above _newMachine.
 //
-// ★ A DWELL SURVIVES A RESTART. "Above 60% for 48 hours" would start again from
-// zero at every restart if the wait lived only in memory, so at boot, at attach
-// and after an edit, the reading's raw telemetry is replayed through the
-// waiting rule: the band is the one it has earned, and a wait in progress keeps
-// the time already served. (Raw telemetry keeps about 14 days; a longer wait is
-// timed from the oldest reading still on file.)
+// ★ A DWELL — AND SETTLE — SURVIVE A RESTART. "Above 60% for 48 hours" would
+// start again from zero at every restart if the wait lived only in memory, and a
+// reading hovering inside a band's settle margin would fall back into the better
+// band, then log the same move again when it next crossed the edge. So at boot,
+// at attach, back online and after an edit, the reading's raw telemetry is
+// replayed through the waiting rule: the band is the one it has earned, and a
+// wait in progress keeps the time already served. (Raw telemetry keeps about 14
+// days; a longer wait is timed from the oldest reading still on file.)
 //
 // ★ OFFLINE IS NO BAND, SILENTLY. A reading that cannot be read is in no band
 // — never a stale "Good" — and leaving or regaining a band that way is not
@@ -313,11 +315,12 @@ export class Range {
     }
 
     /**
-     * Put one reading in its band from scratch. A Range with waits replays the
-     * reading's raw telemetry through the waiting rule, oldest first, so the
-     * band is the one it has EARNED and every wait in progress keeps the time
-     * already served (design/Ranges_Design.md §6). A Range with no waits needs
-     * no history: the value now, settled from the band it was in.
+     * Put one reading in its band from scratch. The reading's raw telemetry is
+     * replayed through the waiting rule, oldest first, so the band is the one it
+     * has EARNED and every wait in progress keeps the time already served
+     * (design/Ranges_Design.md §6). A Range with no waits replays all the same:
+     * settle depends on the band the reading came from, which a restart or an
+     * offline spell has forgotten.
      *
      * @param {object}  opts
      * @param {boolean} opts.silent   no event row (boot, attach, back online)
@@ -333,22 +336,16 @@ export class Range {
 
         this._establishing.add(value_cid);
         try {
-            let M_;
-            if (_waits(Range_)) {
-                M_ = _newMachine(null);
-                const rows = await this.App.Database.all(
-                    `SELECT value, recorded_at FROM telemetry WHERE target_cid = ? ORDER BY recorded_at ASC`,
-                    [value_cid]);
-                for (const row of rows) {
-                    const v = toRangeUnit(Number(row.value), reading, Range_.unit);
-                    if (v == null) continue;
-                    const t = new Date(row.recorded_at).getTime();
-                    _observe(Range_, M_, v, t);
-                    M_.band = _decide(Range_, M_, t);
-                }
-            } else {
-                const was = sortedBands(Range_).findIndex(b => b.band_id === this.STATE.get(value_cid)?.band_id);
-                M_ = _newMachine(was >= 0 ? was : null);
+            const M_ = _newMachine(null);
+            const rows = await this.App.Database.all(
+                `SELECT value, recorded_at FROM telemetry WHERE target_cid = ? ORDER BY recorded_at ASC`,
+                [value_cid]);
+            for (const row of rows) {
+                const v = toRangeUnit(Number(row.value), reading, Range_.unit);
+                if (v == null) continue;
+                const t = new Date(row.recorded_at).getTime();
+                _observe(Range_, M_, v, t);
+                M_.band = _decide(Range_, M_, t);
             }
             // The Range may have come off, or been edited, during the read.
             if (this._inForce(value_cid) !== Range_) return;
@@ -865,10 +862,6 @@ async function _putOn(tx, value_cid, range_cid) {
  */
 function _newMachine(band) {
     return { band, first: null, above: [], below: [] };
-}
-
-function _waits(Range_) {
-    return sortedBands(Range_).some(b => b.dwell_seconds > 0);
 }
 
 /** One value at time t: extend or break each edge's runs. */

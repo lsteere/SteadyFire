@@ -810,7 +810,10 @@ fired by the same change sees the new band) and from `App.Calc`.
 4. Arm one countdown (`range:<value_cid>`) for the next moment a band would be
    earned if the value holds still — a steady reading sends no new value.
 5. A band with no wait is earned at once, which makes this `bandForValue`
-   exactly; a Range with no waits needs no history at all.
+   exactly. A Range with no waits is still replayed from history: settle
+   depends on the band the reading came from, and a restart that forgot it put
+   a value inside the settle margin back in the better band, then logged the
+   same move twice (fixed 2026-10-31).
 
 ### 6.3 Time ranges — RETIRED (migration 3050)
 
