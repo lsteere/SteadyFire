@@ -45,7 +45,9 @@ export function applyClusterStateToNodes(nodes, data, parsed) {
 
 // Updates the device list when a cluster state change arrives.
 // Handles two cases:
-//   1. WiFi RSSI — identified by cluster/attribute system_name
+//   1. Device-level badges (signal, battery) — the server sends the fields the
+//      change moved (device_fields), recomputed by the getters the list was
+//      built with. Nothing here recognises the attribute.
 //   2. Primary attribute on one of this device's services — matched by
 //      cluster_cid and system_name.
 //
@@ -55,7 +57,7 @@ export function applyClusterStateToNodes(nodes, data, parsed) {
 // picture would freeze at whatever it was when the list loaded. A cluster cid
 // names its endpoint, so it is the same on the member and on the kit's copy.
 export function applyClusterStateToDevices(devices, data, parsed) {
-    const { display_name, new_value, hot_value, is_active, cluster_system_name, attribute_system_name, last_changed } = data;
+    const { display_name, new_value, hot_value, is_active, attribute_system_name, last_changed, device_fields } = data;
     const { node_cid, cluster_cid, endpoint_cid, attribute_id } = parsed;
 
     const carries = svc => (svc.primary_attrs || []).some(a => a.cluster_cid === cluster_cid);
@@ -71,10 +73,8 @@ export function applyClusterStateToDevices(devices, data, parsed) {
 
         let updated = { ...device };
 
-        // Case 1: WiFi RSSI (device-level — only on the owning real device)
-        if (nodeMatches && cluster_system_name === 'WiFiNetworkDiagnostics' && attribute_system_name === 'Rssi') {
-            updated.wifi_rssi = new_value;
-        }
+        // Case 1: device-level badges — only on a device of that node
+        if (nodeMatches && device_fields) Object.assign(updated, device_fields);
 
         // Case 2: Primary attribute on one of this device's services
         updated.services = (device.services || []).map(svc => {

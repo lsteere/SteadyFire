@@ -28,7 +28,7 @@ import { log, buildCid, customName, hardwareName, qualifyLabel, containerStatus,
 import { parseId, ENTITY, withAttrSuffix, baseCid, isProtocolCid } from '../../../shared/cid.js';
 import { EVENTS, LOG_EVENT, formatPascalCase } from '../../../shared/Shared.js';
 import { AutoName, ENDPOINT_ENTITY } from './AutoName.js';
-import { offeredToWatches } from '../storage/Dictionaries.js';
+import { offeredToWatches, CATALOG_NAME } from '../storage/Dictionaries.js';
 import { inheritResponse, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
 import { sweepCidReferences } from '../storage/CidReferences.js';
 import { REMOVED_HOW } from './RemovedNames.js';
@@ -140,9 +140,7 @@ export class Device {
         const Dict = this.App.Dictionaries;
 
         if (node.is_bridge) {
-            const endpointTypeDict = Dict?.ENDPOINT_TYPE_DICT;
-            const aggregatorTypeId = Object.values(endpointTypeDict?.[node.protocol] ?? {})
-                .find(e => e.name === 'Aggregator')?.endpoint_type_id ?? null;
+            const aggregatorTypeId = Dict?.endpointTypeId(node.protocol, CATALOG_NAME.AGGREGATOR) ?? null;
             const aggregator = aggregatorTypeId != null
                 ? endpoints.find(ep => ep.endpoint_type_id === aggregatorTypeId)
                 : null;
@@ -791,6 +789,7 @@ export class Device {
             const clusterDictEntry  = this.App.Dictionaries?.CLUSTER_DICT?.[ep.protocol]?.[cl.cluster_id];
             const cluster_system_name = clusterDictEntry?.name ?? null;
             const is_utility        = !!clusterDictEntry?.is_utility;
+            const describes_node    = !!clusterDictEntry?.describes_node;
             const in_primary_cluster = primary_cluster_id != null && cl.cluster_id === primary_cluster_id;
             const primaryAttrDef    = clusterAttrs[0] ?? null;  // attribute_id 0 = primary
 
@@ -826,6 +825,7 @@ export class Device {
             const declares_telemetry = this.App.TelemetryLog.isTelemetry(attrDef);
             const has_reported       = !declares_telemetry
                 || this.App.TelemetryLog.hasReported(`${cl.cluster_cid}.${attrDef.attribute_id ?? 0}`);
+            const is_primary         = in_primary_cluster && (attrDef.attribute_id ?? 0) === headline_attr_id;
 
             return {
                 cluster_cid:         cl.cluster_cid,
@@ -838,9 +838,14 @@ export class Device {
                 // LevelValue → MeasuredValue, migration 3054) — named
                 // "CO₂ · Device rating" by the client's readingLabel.
                 rates_attribute_id:  attrDef.rates_attribute_id ?? null,
-                is_utility,
+                // Not one of this service's own attributes. A cluster that
+                // describes the DEVICE (its battery, its radio) is the
+                // device's wherever it sits — unless it is what the service
+                // is about: a YoLink button's headline is its battery state.
+                is_utility:          is_utility || (describes_node && !is_primary),
+                describes_node,
                 // Role facets — the client switches on these, never on names.
-                is_primary:          in_primary_cluster && (attrDef.attribute_id ?? 0) === headline_attr_id,
+                is_primary,
                 is_telemetry:        declares_telemetry && has_reported,
                 // ★ ITS OWN COLUMN since migration 2070. This used to derive
                 // from attribute_dict.user_interactive, which answers "did a
@@ -912,7 +917,7 @@ export class Device {
 
     /**
      * Telemetry that belongs to the NODE ITSELF rather than to any of its
-     * services — Wi-Fi RSSI being the one that matters today.
+     * services — its signal and its battery.
      *
      * ★ WHICH PROTOCOL GETS A SIGNAL CHART IS NOT ENDPOINT NUMBERING'S CALL.
      * A root/administrative endpoint never becomes a device_service row —
@@ -923,7 +928,8 @@ export class Device {
      *
      * ★ The reverse holds too: YoLink carries signal on a FUNCTIONAL endpoint,
      * so it rode in as one of the service's own charts and the device page's
-     * Wi-Fi badge had nothing behind it. The Wi-Fi diagnostics cluster is
+     * Wi-Fi badge had nothing behind it. A cluster that describes the node
+     * (cluster_dict.describes_node — Wi-Fi diagnostics, PowerSource) is
      * node-level wherever it sits, so it is taken from every endpoint; the
      * client drops these cids from the service's charts so none is drawn twice.
      *
@@ -938,11 +944,10 @@ export class Device {
      */
     buildNodeTelemetryAttrs(node_cid, protocol, attrDict) {
         const Dict = this.App.Dictionaries;
-        const DS   = this.App.DeviceService;
-        return DS.getEndpointsByNode(node_cid).flatMap(ep => {
+        return this.App.DeviceService.getEndpointsByNode(node_cid).flatMap(ep => {
             const node_level = Dict?.isNodeEndpointType(protocol, ep.endpoint_type_id);
             return this.buildPrimaryAttrs(ep, attrDict)
-                .filter(a => a.is_telemetry && (node_level || DS.isWifiDiagCluster(protocol, a.cluster_id)));
+                .filter(a => a.is_telemetry && (node_level || a.describes_node));
         });
     }
 
@@ -1345,6 +1350,7 @@ export class Device {
             primary?.endpoint_cid ?? services?.[0]?.endpoint_cid ?? dev.node_cid
         );
         const is_thread = node ? this.App.DeviceService.isThread(dev.node_cid, protocol) : false;
+        const battery_cid = node ? this.App.DeviceService.batteryCid(dev.node_cid, protocol) : null;
 
         return {
             device_cid:           dev.device_cid,
@@ -1426,6 +1432,12 @@ export class Device {
             mesh_signal_cid:      is_thread && this.App.TelemetryLog?.hasReported(this.App.DeviceService.meshSignalCid(dev.node_cid))
                                   ? this.App.DeviceService.meshSignalCid(dev.node_cid) : null,
             battery:              node ? this.App.DeviceService.getBatteryLevel(dev.node_cid, protocol) : null,
+            // The battery's history, behind its badge — sent only once a
+            // reading exists, as mesh_signal_cid is.
+            battery_cid:          battery_cid && this.App.TelemetryLog?.hasReported(battery_cid) ? battery_cid : null,
+            // Whether the device page offers Identify — the cluster the command
+            // itself would send to (DeviceService.identifyCluster).
+            can_identify:         !!this.App.DeviceService.identifyCluster((services || []).map(s => s.endpoint_cid)),
             services,
         };
     }

@@ -66,6 +66,7 @@ import { Node as NodeDef }          from './Node.js';
 import { Endpoint as EndpointDef }  from './Endpoint.js';
 import { Cluster as ClusterDef }    from './Cluster.js';
 import { sweepCidReferences }       from '../storage/CidReferences.js';
+import { CATALOG_NAME }             from '../storage/Dictionaries.js';
 import { REMOVED_HOW }              from '../managers/RemovedNames.js';
 import { refreshNeighbor }          from '../host/Network.js';
 import { Periodic }                 from '../Periodic.js';
@@ -1484,13 +1485,10 @@ export class SyncService {
     async _syncEndpoints(Adapter, Node, Endpoint_List = null) {
         Endpoint_List ??= await Adapter.getEndpointList(Node.node_id);
 
-        // Detect whether this node is a bridge — an endpoint whose dict entry has
-        // system_name 'Aggregator' indicates a bridge. Update DB and in-memory node if so.
-        // Resolve the Aggregator type_id from the dict using Node.protocol; raw adapter
-        // Endpoint_List items do not carry a protocol field, so ep.protocol is unavailable.
-        const endpointTypeDict = this.App.Dictionaries?.ENDPOINT_TYPE_DICT;
-        const aggregatorTypeId = Object.values(endpointTypeDict?.[Node.protocol] ?? {})
-            .find(e => e.name === 'Aggregator')?.endpoint_type_id ?? null;
+        // Detect whether this node is a bridge — an Aggregator endpoint says so.
+        // Update DB and in-memory node if so. Resolved with Node.protocol: raw
+        // adapter Endpoint_List items carry no protocol field.
+        const aggregatorTypeId = this.App.Dictionaries?.endpointTypeId(Node.protocol, CATALOG_NAME.AGGREGATOR) ?? null;
         const isBridge = aggregatorTypeId != null &&
             Endpoint_List.some(ep => ep.endpoint_type_id === aggregatorTypeId);
         if (isBridge && !Node.is_bridge) {

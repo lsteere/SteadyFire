@@ -17,6 +17,7 @@ import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr } from '../utils/attribu
 import { deviceLabel, serviceLabel, locationPathFull, offlineWhy } from '../utils/labels.js';
 import { serviceOnline, cardActivate, isContainer } from '../utils/helpers.js';
 import { headerSwipeFor, standaloneSwipeFor, memberSwipeFor } from '../utils/deviceGestures.js';
+import { kitBadges } from '../utils/kitTypes.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import { FavoriteButton, GroupIcon, KitIcon, DeviceIcon, ForwardIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { DeviceBadges }             from '../parts/deviceComponents.jsx';
@@ -112,7 +113,7 @@ import { isEnabled } from '../../../shared/Utils.js';
 // what a caller needs INSIDE the card (Home's Acknowledge) goes in `footer`.
 // ============================================================================
 
-export default function DeviceSummary({ device, send, locations, onControl, onProperties, favorites, onToggleFavorite, onOpenService = null, onOpenKit = null, dragHandle = null, serviceCid = null, swipe = null, footer = null }) {
+export default function DeviceSummary({ device, devices = null, send, locations, onControl, onProperties, favorites, onToggleFavorite, onOpenService = null, onOpenKit = null, dragHandle = null, serviceCid = null, swipe = null, footer = null }) {
 
     const { t } = useT();
     const { forDevice } = useSeverity();
@@ -224,7 +225,8 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
     // ★ A KIT IS ONE CARD: its one service, standalone, under the kit's own name,
     // location and star. Its slide is the header's (delete; no out-of-service of
     // its own — that lives on each member). A member that is offline is said in
-    // words, since the kit stays online while any member answers.
+    // words, since the kit stays online while any member answers. Its signal
+    // and battery are its weakest member's, read live from `devices`.
     if (device.is_kit) {
         const svc = device.services?.[0];
         if (!svc) return null;
@@ -259,6 +261,7 @@ export default function DeviceSummary({ device, send, locations, onControl, onPr
                         note:         online && device.offline_members > 0
                                       ? t('devices.kit_members_offline', { count: device.offline_members, total: device.members?.length ?? 0 })
                                       : null,
+                        ...(devices ? kitBadges(device, devices, t) : {}),
                         tier:         device.importance,
                         dragHandle,
                     }}

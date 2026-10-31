@@ -40,6 +40,17 @@ export function enabledFlag(value) {
 }
 
 /**
+ * Is this attribute a LEVEL — the slider kind: a control-earning number with
+ * a range (CurrentLevel today)? Asked of a catalog row (the server's event
+ * rows) and of a service's primary_attrs entry (the client's pickLevelAttr),
+ * which carry the same four fields — one rule, never a name.
+ */
+export function isLevelAttribute(Attr_) {
+    return !!Attr_?.earns_control && Attr_.value_category === 'numeric'
+        && Attr_.min_value != null && Attr_.max_value != null;
+}
+
+/**
  * Mint an entity cid: "Prefix.uuidv7" ("Wtch.019f8b9f-…").
  *
  * The one place an entity cid is created. Pass a prefix from ENTITY — never a

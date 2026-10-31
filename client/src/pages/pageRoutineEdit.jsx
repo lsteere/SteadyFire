@@ -1132,23 +1132,19 @@ export default function RoutineEditPage({
         if (!annunciator_cid) { setPlayArgSchema(null); return; }
         setPlayArgsLoading(true); setPlayArgSchema(null);
         try {
-            const target_cid = annunciator_cid === TARGET.SPEAKER
-                ? (await (annunciatorListRef.current ??= send(COMMANDS.NOTIFICATION_ANNUNCIATOR_LIST)))?.default_cid
-                : annunciator_cid;
-            // No default speaker configured: there is no Play to describe, and
-            // the step will find that out the same way when it fires.
-            if (!target_cid) { setPlayArgSchema(null); return; }
-
-            const actions = isGroupCid(target_cid)
-                ? (await send(ROUTINE_GET_GROUP_ACTIONS, { cluster_group_cid: target_cid })).actions
-                : (await send(ROUTINE_GET_ENDPOINT_ACTIONS,
-                    { endpoint_cid: parseId(target_cid).endpoint_cid })).actions;
-            const play = (actions || []).find(a => a.kind === 'command' && a.action_name === 'Play');
+            // The server's speaker list names the Play each target sounds with
+            // — the one rule for "can this sound" — so nothing here looks a
+            // command up by name. No default speaker configured, or a target
+            // no longer listed: there is no Play to describe, and the step
+            // will find that out the same way when it fires.
+            const List_ = await (annunciatorListRef.current ??= send(COMMANDS.NOTIFICATION_ANNUNCIATOR_LIST));
+            const play = annunciator_cid === TARGET.SPEAKER
+                ? List_?.default_play
+                : (List_?.targets || []).find(T_ => T_.cid === annunciator_cid)?.play;
             if (!play) { setPlayArgSchema(null); return; }
 
-            const { protocol, cluster_id } = parseId(play.cluster_cid ?? target_cid);
             const schema = await send(COMMAND_GET_ARG_SCHEMA,
-                { cluster_id, command_id: play.command_id, protocol });
+                { cluster_id: play.cluster_id, command_id: play.command_id, protocol: play.protocol });
             setPlayArgSchema(schema);
 
             // Park each argument on what an untouched one would actually do —

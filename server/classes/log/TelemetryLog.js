@@ -18,13 +18,28 @@
 // It also answers "has this attribute ever actually reported?" — see REPORTED
 // below. A device DECLARING an attribute is not evidence it reports one, and
 // the telemetry store is the only place that knows the difference.
+//
+// And it samples every answering battery once a day (start()). A reading is
+// recorded when it CHANGES, and a battery can hold one level for months — a
+// chart window with no change in it would be empty although the level is
+// known, and a battery that never changed would have no history at all.
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
+import { Periodic } from '../Periodic.js';
 
 export class TelemetryLog {
+    static BATTERY_SAMPLE_SECONDS = 86_400;
+
     constructor(app) {
         this.app = app;
+
+        this._BatterySample = new Periodic(app, {
+            name:            'Battery sample',
+            run:             () => this._sampleBatteries(),
+            default_seconds: TelemetryLog.BATTERY_SAMPLE_SECONDS,
+            min_seconds:     TelemetryLog.BATTERY_SAMPLE_SECONDS,
+        });
 
         // target_cids that have ever recorded a reading.
         //
@@ -74,6 +89,19 @@ export class TelemetryLog {
         return this.REPORTED.has(target_cid);
     }
 
+    /**
+     * Begin the daily battery sample, with one pass now: started once every
+     * adapter has filled the device index, so a battery that has not moved
+     * since boot still has today's point.
+     */
+    start() {
+        this._BatterySample.start({ immediate: true });
+    }
+
+    stop() {
+        this._BatterySample.stop();
+    }
+
     // ========================================================================
     // CLASSIFICATION
     // ========================================================================
@@ -118,6 +146,16 @@ export class TelemetryLog {
     // ========================================================================
     // PRIVATE
     // ========================================================================
+
+    _sampleBatteries() {
+        const Readings_ = this.app.DeviceService?.batteryReadings() ?? [];
+        for (const Reading_ of Readings_) {
+            if (Number.isFinite(Number(Reading_.value))) {
+                this.record({ target_cid: Reading_.target_cid, value: Number(Reading_.value) });
+            }
+        }
+        log(this.app, 'INFO', 'TelemetryLog', `Battery sample: ${Readings_.length} device(s)`);
+    }
 
     async _write(entry, recorded_at) {
         try {

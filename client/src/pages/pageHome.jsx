@@ -913,6 +913,7 @@ export default function HomePage({
                         <DeviceSummary
                             key={device.device_cid}
                             device={device}
+                            devices={devices}
                             send={send}
                             locations={locations}
                             onControl={() => onControl(device.node_cid)}
@@ -1059,6 +1060,7 @@ export default function HomePage({
                             >
                                 <DeviceSummary
                                     device={device}
+                                    devices={devices}
                                     serviceCid={entry.serviceCid ?? null}
                                     send={send}
                                     locations={locations}

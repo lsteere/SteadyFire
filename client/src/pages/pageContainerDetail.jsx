@@ -39,7 +39,7 @@ import { useSeverity } from '../context/SeverityContext.jsx';
 import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, telemetryChartLabel, calcChartAttrs } from '../utils/attributes.js';
 import { hasPictureSlot } from '../controls/index.js';
 import { deviceLabel, serviceLabel, locationPathFull, qualifyLabel, offlineWhy } from '../utils/labels.js';
-import { resolveKitMember, kitProblemText, containerRefusal } from '../utils/kitTypes.js';
+import { resolveKitMember, kitProblemText, containerRefusal, kitUnits, kitBadges } from '../utils/kitTypes.js';
 import Header from '../parts/header.jsx';
 import PageHero from '../parts/pageHero.jsx';
 import Sheet from '../parts/sheet.jsx';
@@ -64,7 +64,8 @@ import { KIT_PROTOCOL } from '../../../shared/KitTypes.js';
 import heroStyles from './pageDeviceDetail.module.css';
 import { useUser } from '../context/UserContext.js';
 import { AddIcon, DragIcon, FavoriteButton, LocationIcon, DeveloperIcon, ForwardIcon, serviceImageKey } from '../utils/Icons.jsx';
-import { ServiceOptionIcon, DeviceKindIcon } from '../parts/deviceComponents.jsx';
+import { ServiceOptionIcon, DeviceKindIcon, DeviceBadges } from '../parts/deviceComponents.jsx';
+import { SignalSheet, BatterySheet, hasSignalHistory, hasBatteryHistory } from '../parts/sheetUnitHistory.jsx';
 
 export default function ContainerDetailPage({
     open, active, device_cid, pickMembers = false, send, devices, locations = [],
@@ -81,6 +82,8 @@ export default function ContainerDetailPage({
     // The Readings sheet — where each reading shows, its Range, calculated
     // readings — opened from Kit Settings (sheetReadings.jsx).
     const [readingsOpen, setReadingsOpen] = useState(false);
+    const [signalOpen,   setSignalOpen]   = useState(false);
+    const [batteryOpen,  setBatteryOpen]  = useState(false);
     const Ranges_ = useRangesOffer(ranges);
 
     // The container, live. Absent for a moment after New Group / New Kit,
@@ -173,7 +176,9 @@ export default function ContainerDetailPage({
     const telemetryAttrs = withRanges([
         ...(device?.services || []).flatMap(s =>
             (s.primary_attrs || [])
-                .filter(a => a.is_telemetry && a.cluster_cid && a.attribute_id != null)
+                // Not a member's signal or battery: those are its device's,
+                // behind the kit's badges.
+                .filter(a => a.is_telemetry && !a.is_utility && a.cluster_cid && a.attribute_id != null)
                 .map(a => ({
                     target_cid:   `${a.cluster_cid}.${a.attribute_id}`,
                     label:        telemetryChartLabel(a, t('detail.sensor_fallback')),
@@ -283,6 +288,10 @@ export default function ContainerDetailPage({
     // lose the signal that something is wrong with it.
     const { level: sevLevel } = forDevice(device);
 
+    // A kit's badges are its weakest member's; behind each, every member
+    // device's own history.
+    const units = isKit ? kitUnits(device, devices) : [];
+
     return (
         <div
             className="drawer-container--fullscreen"
@@ -301,6 +310,14 @@ export default function ContainerDetailPage({
                 <PageHero
                     label={deviceLabel(device)}
                     titleIcon={<DeviceKindIcon device={device} />}
+                    actions={isKit && (
+                        <DeviceBadges
+                            {...kitBadges(device, devices, t)}
+                            online={device.status === 1}
+                            onWifiClick={units.some(u => hasSignalHistory(u, t)) ? () => setSignalOpen(true) : null}
+                            onBatteryClick={units.some(u => hasBatteryHistory(u, t)) ? () => setBatteryOpen(true) : null}
+                        />
+                    )}
                     editable
                     editing={editingName}
                     value={nameInput}
@@ -352,6 +369,13 @@ export default function ContainerDetailPage({
                 {/* The kit as one service — its picture and its chips, as a
                     one-service device page's hero (above the cards, on none). */}
                 {isKit && <KitSummary kit={device} send={send} />}
+
+                {isKit && (
+                    <>
+                        <SignalSheet open={signalOpen} onClose={() => setSignalOpen(false)} units={units} send={send} />
+                        <BatterySheet open={batteryOpen} onClose={() => setBatteryOpen(false)} units={units} send={send} />
+                    </>
+                )}
 
                 <main className="card-grid">
 

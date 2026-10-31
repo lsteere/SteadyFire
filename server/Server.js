@@ -650,6 +650,9 @@ class AutoServer {
             this.TelemetryPoller = new TelemetryPoller(this);
             this.TelemetryPoller.start();
 
+            // Every answering battery, once a day — see TelemetryLog.
+            this.TelemetryLog.start();
+
             // Watch for devices advertising themselves as commissionable and
             // surface them as "waiting to be added" (protocol-agnostic; the scan
             // itself lives in each adapter). No-op when no adapter can discover.
@@ -903,6 +906,7 @@ class AutoServer {
         this.Health?.stop();
         this.Maintenance?.stop();
         this.TelemetryPoller?.stop();
+        this.TelemetryLog?.stop();
         this.Discovery?.stop();
         this.Firmware?.stop();
         this.Backup?.stop();

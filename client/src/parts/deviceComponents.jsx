@@ -7,7 +7,7 @@
 // Shared device-related components used across multiple pages.
 
 import { useState } from 'react';
-import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, DeviceIcon, GroupIcon, ScheduleDoIcon, KIND_ICONS, ICON_SIZE_XS } from '../utils/Icons.jsx';
+import { getServiceIcon, getEndpointIcon, serviceImageKey, ProtoBadge, ThreadBadge, WifiIcon, BatteryIndicator, signalOf, DeviceIcon, GroupIcon, ScheduleDoIcon, KIND_ICONS, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { formatPascalCase } from '../../../shared/Shared.js';
 import { parseId } from '../../../shared/cid.js';
 import { pickImageState } from '../../../shared/ImageStates.js';
@@ -373,20 +373,23 @@ export function ReadingTags({ items }) {
 // the favorite/actions (not inside the title), so a long title that wraps can't
 // drag the badges onto a second line away from the favorite. Renders nothing
 // when there's nothing to show.
-// onWifiClick makes the Wi-Fi glyph a button (the device page opens its signal
-// history from it); cards leave it unset and the glyph stays a plain badge.
+// onWifiClick / onBatteryClick make those glyphs buttons (a device or kit page
+// opens their history from them); cards leave them unset and the glyphs stay
+// plain badges.
 // The signal shown is the device's own radio: Wi-Fi RSSI, or for a mesh device
-// the weakest hop on its path to the border router (meshRssi). A device has
-// one or the other, never both.
-export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, wifiRssi = null, meshRssi = null, battery = null, online = true, onWifiClick = null }) {
+// the weakest hop on its path to the border router (meshRssi) — signalOf.
+// A KIT has no protocol of its own and shows its weakest member's signal, so it
+// names that member's band table with `radio` and says whose it is in the titles.
+export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, wifiRssi = null, meshRssi = null, radio = null, battery = null, online = true, onWifiClick = null, onBatteryClick = null, signalTitle, batteryTitle }) {
     const { t } = useT();
-    const showWifi    = online && wifiRssi != null;
-    const showMesh    = online && !showWifi && meshRssi != null;
+    const reading     = online ? signalOf(protocol, wifiRssi, meshRssi) : null;
     const showBattery = online && battery != null;
-    if (!protocol && !isThread && !showWifi && !showMesh && !showBattery) return null;
-    const signal = showWifi ? <WifiIcon rssi={wifiRssi} protocol={protocol} />
-                 : showMesh ? <WifiIcon rssi={meshRssi} radio="Thread" title={t('detail.mesh_signal_title', { rssi: meshRssi })} />
-                 : null;
+    if (!protocol && !isThread && !reading && !showBattery) return null;
+    const signal = reading && (
+        <WifiIcon rssi={reading.rssi} radio={radio ?? reading.radio}
+                  title={signalTitle ?? (reading.mesh ? t('detail.mesh_signal_title', { rssi: reading.rssi }) : undefined)} />
+    );
+    const batteryIcon = showBattery && <BatteryIndicator percent={battery} title={batteryTitle} />;
     return (
         <span className="row-inline gap-xs shrink-0">
             {protocol && !isThread && <ProtoBadge protocol={protocol} />}
@@ -394,7 +397,9 @@ export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, 
             {signal && (onWifiClick
                 ? <button className="btn-bare" onClick={onWifiClick}>{signal}</button>
                 : signal)}
-            {showBattery && <BatteryIndicator percent={battery} />}
+            {batteryIcon && (onBatteryClick
+                ? <button className="btn-bare" onClick={onBatteryClick}>{batteryIcon}</button>
+                : batteryIcon)}
         </span>
     );
 }

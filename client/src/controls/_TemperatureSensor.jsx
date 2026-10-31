@@ -28,6 +28,7 @@ import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import { CARD_ICON_HEIGHT, PictureChip } from '../parts/deviceComponents.jsx';
 import { createRequestCache }  from '../utils/requestCache.js';
+import { pickPrimaryAttr }     from '../utils/attributes.js';
 
 // ⚠ ONE range request per reading, not one per CARD. Every temperature card
 // mounts its own copy of this control, so a list of seventeen sensors used to
@@ -73,7 +74,10 @@ export default function TemperatureSensorControl({ service, online, variant = 'd
 
     const isDetail = variant !== 'card';
     const attrs    = service.primary_attrs ?? [];
-    const attr  = attrs.find(a => a.system_name === 'MeasuredValue') ?? null;
+    // The headline — the type's temperature (TemperatureMeasurement), never
+    // found by name: every measurement cluster calls its value MeasuredValue,
+    // and an endpoint that also measured light would have charted lux.
+    const attr  = pickPrimaryAttr(attrs);
     const target_cid = attr ? `${attr.cluster_cid}.${attr.attribute_id}` : null;
 
     // Pull this service's recorded 30-day low/high once the target is known.

@@ -13,8 +13,9 @@
 
 import { memberProblem, roleOf } from '../../../shared/KitTypes.js';
 import { isContainer } from './helpers.js';
-import { serviceLabel } from './labels.js';
+import { serviceLabel, deviceLabel } from './labels.js';
 import { stripAutoName } from '../../../shared/Utils.js';
+import { signalOf, rssiQuality } from './Icons.jsx';
 
 /** A role and its count, in words. */
 export function kitRoleLabel(R_, t) {
@@ -51,6 +52,69 @@ export function resolveKitMember(devices, endpoint_cid) {
         if (svc) return { svc, dev: d };
     }
     return null;
+}
+
+/**
+ * The devices a kit is made of, each once — two members can be services of
+ * one device, and signal and battery are the device's, not the service's.
+ */
+export function kitUnits(kit, devices) {
+    const seen = new Map();
+    for (const { dev } of kitMembers(kit, devices)) {
+        if (!seen.has(dev.device_cid)) seen.set(dev.device_cid, dev);
+    }
+    return [...seen.values()];
+}
+
+/**
+ * The answering unit with the weakest signal, with that signal ({ rssi,
+ * radio, mesh }), or null. Compared in BARS, each against its own radio's
+ * bands: −95 dBm is a good LoRa link and a weak Thread one. An offline unit
+ * shows no signal on its own badge, so it is not the kit's either — the card
+ * says in words how many members are not answering.
+ */
+export function weakestSignal(units) {
+    let worst = null;
+    for (const dev of units) {
+        if (dev.status !== 1) continue;
+        const signal = signalOf(dev.protocol, dev.wifi_rssi, dev.mesh_rssi);
+        if (!signal) continue;
+        const quality = rssiQuality(signal.rssi, signal.radio);
+        const weaker = !worst || quality < worst.quality
+            || (quality === worst.quality && signal.radio === worst.signal.radio && signal.rssi < worst.signal.rssi);
+        if (weaker) worst = { dev, signal, quality };
+    }
+    return worst && { dev: worst.dev, signal: worst.signal };
+}
+
+/** The answering unit with the lowest battery, or null. */
+export function lowestBattery(units) {
+    let worst = null;
+    for (const dev of units) {
+        if (dev.status !== 1 || dev.battery == null) continue;
+        if (!worst || dev.battery < worst.battery) worst = dev;
+    }
+    return worst;
+}
+
+/**
+ * A kit's signal and battery badges, as DeviceBadges props: the weakest and
+ * the lowest of its devices, each titled with whose it is. The worst is where
+ * the attention belongs; every device's own is behind the badge (the kit
+ * page's history sheets).
+ */
+export function kitBadges(kit, devices, t) {
+    const units = kitUnits(kit, devices);
+    const weak  = weakestSignal(units);
+    const low   = lowestBattery(units);
+    return {
+        wifiRssi:     weak && !weak.signal.mesh ? weak.signal.rssi : null,
+        meshRssi:     weak?.signal.mesh ? weak.signal.rssi : null,
+        radio:        weak?.signal.radio ?? null,
+        signalTitle:  weak ? t('kit.weakest_signal', { name: deviceLabel(weak.dev), rssi: weak.signal.rssi }) : undefined,
+        battery:      low?.battery ?? null,
+        batteryTitle: low ? t('kit.lowest_battery', { name: deviceLabel(low), percent: low.battery }) : undefined,
+    };
 }
 
 /**
@@ -96,7 +160,8 @@ export function kitCandidates(devices, Type_, endpoint_cids, { role = null, kit_
     for (const dev of (devices || [])) {
         if (isContainer(dev)) continue;
         for (const svc of (dev.services || [])) {
-            if (!svc.endpoint_type_name || svc.icon_name === 'Aggregator') continue;
+            // A bridge's one service is its Aggregator, which is nothing to kit.
+            if (!svc.endpoint_type_name || dev.is_bridge) continue;
             if (have.has(svc.endpoint_cid)) continue;
             if (svc.kit_cid && svc.kit_cid !== kit_cid) continue;
             if (memberProblem(Type_, clusters, svc.headline_cluster_id)) continue;

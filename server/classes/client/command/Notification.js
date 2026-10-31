@@ -71,22 +71,29 @@ export function notificationHandlers(app) {
         // anywhere. Deriving it on the client would mean a second copy of that
         // gate, and the copy that drifts is the one that offers somebody a
         // garage door to play a siren through.
+        //
+        // Each target carries the Play it sounds with ({ protocol, cluster_id,
+        // command_id }), so the editor asks for that command's arguments by id
+        // rather than finding a command by name a second time.
         [COMMANDS.NOTIFICATION_ANNUNCIATOR_LIST]: async (_params, _user) => {
-            const canSound = (cluster_cid) => {
+            const playOf = (cluster_cid) => {
                 const cluster = app.DeviceService.getAllClusters()[cluster_cid];
-                if (!cluster) return false;
+                if (!cluster) return null;
                 const { protocol } = parseId(cluster_cid);
                 const features = cluster.active_features ?? [];
-                return Object.values(
+                const Play_ = Object.values(
                     app.Dictionaries?.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster.cluster_id] ?? {}
-                ).some(cmd => cmd.name === 'Play'
+                ).find(cmd => cmd.name === 'Play'
                            && (cmd.required_feature == null || features.includes(cmd.required_feature)));
+                return Play_ ? { protocol, cluster_id: cluster.cluster_id, command_id: Play_.command_id } : null;
             };
+            const canSound = (cluster_cid) => !!playOf(cluster_cid);
 
             const services = [];
             for (const cluster_cid of Object.keys(app.DeviceService.getAllClusters())) {
-                if (!canSound(cluster_cid)) continue;
-                services.push({ cid: cluster_cid, label: await cidName(app, cluster_cid), kind: 'service' });
+                const play = playOf(cluster_cid);
+                if (!play) continue;
+                services.push({ cid: cluster_cid, label: await cidName(app, cluster_cid), kind: 'service', play });
             }
 
             // A group qualifies when EVERY member can sound. A partial one would
@@ -97,7 +104,7 @@ export function notificationHandlers(app) {
             for (const group of Object.values(app.Group?.getAllGroups?.() ?? {})) {
                 const members = group.members ?? [];
                 if (!members.length || !members.every(canSound)) continue;
-                groups.push({ cid: group.cluster_group_cid, label: group.name, kind: 'group' });
+                groups.push({ cid: group.cluster_group_cid, label: group.name, kind: 'group', play: playOf(members[0]) });
             }
 
             // What '@speaker' means RIGHT NOW. The picker offers the sentinel as
@@ -135,7 +142,12 @@ export function notificationHandlers(app) {
                     speaker_configured: groups.length + services.length > 0,
                 }));
 
-            return { targets: [...groups, ...services], default_cid, not_working_channels };
+            return {
+                targets: [...groups, ...services],
+                default_cid,
+                default_play: default_cid ? playOf(default_cid) : null,
+                not_working_channels,
+            };
         },
 
         // ⚠ NOTIFICATION_CHANNEL_LIST / _SET STOOD HERE AND ARE GONE (2043). They

@@ -443,7 +443,8 @@ export function FavoriteButton({ cid, favorites, onToggle, on }) {
 // BatteryIndicator — battery level icon for devices that report it. Sits in the
 // device identity row, so it defaults to ICON_SIZE like its ProtoBadge /
 // ThreadBadge / WifiIcon siblings. Low and critical levels stroke the danger tone.
-export function BatteryIndicator({ percent, size = ICON_SIZE }) {
+// `title` defaults to the percentage, as WifiIcon's does to the RSSI.
+export function BatteryIndicator({ percent, size = ICON_SIZE, title }) {
     if (percent == null) return null;
     const n = Number(percent);
     const { d, tone } =
@@ -452,7 +453,7 @@ export function BatteryIndicator({ percent, size = ICON_SIZE }) {
         n <= 60 ? { d: _d('BatteryMedium'),  tone: undefined } :
                   { d: _d('BatteryFull'),    tone: undefined };
     return (
-        <span title={`Battery: ${n}%`} style={{ display: 'flex' }}>
+        <span title={title ?? `Battery: ${n}%`} style={{ display: 'flex' }}>
             <Glyph d={d} size={size} strokeWidth={_STROKE} tone={tone} />
         </span>
     );
@@ -483,6 +484,16 @@ export function rssiQuality(rssi, radio) {
     if (rssi == null || !_RSSI_BANDS[radio]) return null;
     const i = _RSSI_BANDS[radio].findIndex(([floor]) => Number(rssi) >= floor);
     return i === -1 ? 0 : 3 - i;
+}
+
+// The signal a device's badge shows, and the band table it is read against:
+// its own radio's RSSI, else — on a mesh — the weakest hop to the border
+// router. A device has one or the other. THE rule, so a kit's weakest member
+// is chosen by the same reading its own badge draws.
+export function signalOf(protocol, wifiRssi, meshRssi) {
+    if (wifiRssi != null) return { rssi: wifiRssi, radio: _PROTOCOL_RADIO[protocol] ?? 'WiFi', mesh: false };
+    if (meshRssi != null) return { rssi: meshRssi, radio: 'Thread', mesh: true };
+    return null;
 }
 
 // WifiIcon — signal-strength indicator mapping RSSI (dBm) to one of four glyphs.

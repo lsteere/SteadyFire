@@ -14,6 +14,7 @@
 // ============================================================================
 
 import { formatPascalCase } from '../../../shared/Shared.js';
+import { isLevelAttribute } from '../../../shared/Utils.js';
 import { parseId, ENTITY } from '../../../shared/cid.js';
 import { worstBand } from '../../../shared/Ranges.js';
 import { kelvinRange } from './color.js';
@@ -207,10 +208,7 @@ export function serviceToggle(svc) {
  * @returns {object|null}
  */
 export function pickLevelAttr(primary_attrs) {
-    return (primary_attrs || []).find(a =>
-        a.earns_control && a.value_category === 'numeric'
-        && a.min_value != null && a.max_value != null)
-        ?? null;
+    return (primary_attrs || []).find(isLevelAttribute) ?? null;
 }
 
 /**
@@ -337,13 +335,6 @@ export function calcChartAttrs(readings, t, settings) {
     }));
 }
 
-// Single source of truth for "is this target controllable via Turn On / Turn Off?".
-// Consumed by the device timer card and the watches editor (pageDeviceDetail.jsx,
-// covering both individual services and groups) so the rule lives in one place.
-export const ONOFF_SYSTEM_NAME = 'OnOff';
-export function supportsOnOffActions(system_name) {
-    return system_name === ONOFF_SYSTEM_NAME;
-}
 // ── Readings: what a tag shows and what a Range is fitted to ───────────────
 // A "reading" is a number worth charting: a telemetry attribute a service
 // reports, or a calculated reading. Both carry `band` (App.Range's answer).

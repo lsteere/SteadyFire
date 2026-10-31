@@ -464,7 +464,7 @@ export function EventLogList({ send, cids = [], subjectCid = null, reloadKey = 0
                                             const showRange = dispOld != null && dispVal != null && dispOld !== dispVal;
                                             const repeatLink = (ev.cause ?? []).find(l => l.origin === REPEAT_LINK) ?? null;
                                             const links = chainLinks({ cause: ev.cause, effect: ev.effect,
-                                                                       initiated_by: ev.initiated_by, is_level: ev.attr_name === 'CurrentLevel',
+                                                                       initiated_by: ev.initiated_by, is_level: !!ev.is_level,
                                                                        method: ev.event_method, t });
                                             return (
                                                 <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}

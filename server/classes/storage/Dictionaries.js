@@ -42,9 +42,40 @@ const _DICT_FILTER = {
     cluster_command_dict: "direction = 'client'",
 };
 
+// The catalog names server code looks ids up by — the protocols' shared
+// vocabulary (Matter's names; YoLink's catalog uses them too), declared ONCE
+// and resolved through clusterId / attributeId / endpointTypeId.
+//
+// ★ A LOOKUP BY NAME FAILS SILENTLY: a misspelt name finds nothing and the
+// feature behind it just switches off. That is how the live Wi-Fi badge never
+// moved — it matched 'WiFiNetworkDiagnostics' / 'Rssi', names no catalog has.
+// So every name here is checked at boot (_auditCatalogNames): one that NO
+// protocol's catalog has is a typo, and is reported. A protocol lacking one
+// only lacks that thing — Local has no battery.
+//
+// ★ RESOLVED PER PROTOCOL. These were once cached for whichever protocol asked
+// first, so a Local or YoLink device asked first switched Wi-Fi, battery or
+// Thread off for every protocol until the next restart.
+export const CATALOG_NAME = Object.freeze({
+    POWER_SOURCE:     { cluster: 'PowerSource' },
+    BAT_PERCENT:      { cluster: 'PowerSource', attribute: 'BatPercentRemaining' },
+    BAT_CHARGE_LEVEL: { cluster: 'PowerSource', attribute: 'BatChargeLevel' },
+    WIFI_DIAG:        { cluster: 'Wi-FiNetworkDiagnostics' },
+    WIFI_RSSI:        { cluster: 'Wi-FiNetworkDiagnostics', attribute: 'RSSI' },
+    THREAD_DIAG:      { cluster: 'ThreadNetworkDiagnostics' },
+    THREAD_ROLE:      { cluster: 'ThreadNetworkDiagnostics', attribute: 'RoutingRole' },
+    // The cluster AND the command sent to it — the audit checks the pair.
+    IDENTIFY:         { cluster: 'Identify', command: 'Identify' },
+    AGGREGATOR:       { endpoint_type: 'Aggregator' },
+});
+
 export class Dictionaries {
     constructor(app) {
         this.app = app;
+        // `${protocol}|${what}` → id, or null when that protocol has none.
+        // Cleared whenever a dictionary is (re)loaded — the catalog editor
+        // reloads at runtime.
+        this.NAME_IDS = new Map();
     }
 
     // ========================================================================
@@ -165,11 +196,83 @@ export class Dictionaries {
         // attribute that happens to share the vocabulary.
         await this.loadDictionary('cluster_type_value_dict',
             ['protocol', 'cluster_id', 'type', 'item_id']);
+
+        this._auditCatalogNames();
+    }
+
+    /**
+     * Report every CATALOG_NAME that no protocol's catalog has — a typo, and
+     * whatever looks it up is silently off.
+     */
+    _auditCatalogNames() {
+        const protocols = [...new Set([
+            ...Object.keys(this.CLUSTER_DICT ?? {}),
+            ...Object.keys(this.ENDPOINT_TYPE_DICT ?? {}),
+        ])];
+        for (const [key, Name_] of Object.entries(CATALOG_NAME)) {
+            const found = protocols.some(protocol =>
+                  Name_.endpoint_type ? this.endpointTypeId(protocol, Name_) != null
+                : Name_.attribute     ? this.attributeId(protocol, Name_) != null
+                : Name_.command       ? this.commandId(protocol, Name_) != null
+                :                       this.clusterId(protocol, Name_) != null);
+            if (!found) {
+                log(this.app, 'WARN', 'Dictionaries',
+                    `Catalog name ${key} (${Object.values(Name_).join(' · ')}) is in no protocol's catalog — ` +
+                    `whatever looks it up is switched off. A typo in CATALOG_NAME, or a renamed catalog row.`);
+            }
+        }
     }
 
     // ========================================================================
     // LOOKUP HELPERS
     // ========================================================================
+
+    /**
+     * A CATALOG_NAME's cluster id in this protocol, or null when it has none.
+     *
+     * @param {string} protocol
+     * @param {object} Name_ - a CATALOG_NAME entry
+     * @returns {number|null}
+     */
+    clusterId(protocol, Name_) {
+        return this._nameId(protocol, `cluster:${Name_.cluster}`, () =>
+            Object.values(this.CLUSTER_DICT?.[protocol] ?? {})
+                .find(C_ => C_.name === Name_.cluster)?.cluster_id);
+    }
+
+    /** A CATALOG_NAME's attribute id, within its cluster, or null. */
+    attributeId(protocol, Name_) {
+        return this._nameId(protocol, `attribute:${Name_.cluster}.${Name_.attribute}`, () => {
+            const cluster_id = this.clusterId(protocol, Name_);
+            if (cluster_id == null) return null;
+            return Object.values(this.ATTRIBUTE_DICT?.[protocol]?.[cluster_id] ?? {})
+                .find(A_ => A_.name === Name_.attribute)?.attribute_id;
+        });
+    }
+
+    /** A CATALOG_NAME's command id, within its cluster, or null. */
+    commandId(protocol, Name_) {
+        return this._nameId(protocol, `command:${Name_.cluster}.${Name_.command}`, () => {
+            const cluster_id = this.clusterId(protocol, Name_);
+            if (cluster_id == null) return null;
+            return Object.values(this.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {})
+                .find(C_ => C_.name === Name_.command)?.command_id;
+        });
+    }
+
+    /** A CATALOG_NAME's endpoint type id, or null. */
+    endpointTypeId(protocol, Name_) {
+        return this._nameId(protocol, `endpoint_type:${Name_.endpoint_type}`, () =>
+            Object.values(this.ENDPOINT_TYPE_DICT?.[protocol] ?? {})
+                .find(T_ => T_.name === Name_.endpoint_type)?.endpoint_type_id);
+    }
+
+    _nameId(protocol, what, find) {
+        if (!protocol) return null;
+        const key = `${protocol}|${what}`;
+        if (!this.NAME_IDS.has(key)) this.NAME_IDS.set(key, find() ?? null);
+        return this.NAME_IDS.get(key);
+    }
 
     /**
      * One command's argument rows, in argument order.
@@ -545,6 +648,8 @@ export class Dictionaries {
         // editor's reload), and a filter passed as an argument is a filter one
         // of them will eventually forget.
         const filter = _DICT_FILTER[table_name];
+        // Ids found by name were found in the tables being replaced.
+        this.NAME_IDS.clear();
         try {
             if (table_name === 'endpoint_type_dict') {
                 Rows = await this.app.Database.all(`

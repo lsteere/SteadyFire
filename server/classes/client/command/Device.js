@@ -7,7 +7,8 @@ import { SERVICE_POJO_COLUMNS } from '../../managers/Device.js';
 import { referencesTo } from '../../storage/CidReferences.js';
 import { COMMANDS, ERRORS, EVENTS, LOG_EVENT, formatPascalCase } from '../../../../shared/Shared.js';
 import { parseId } from '../../../../shared/cid.js';
-import { log, parseJsonObject, isEnabled, enabledFlag } from '../../../../shared/Utils.js';
+import { CATALOG_NAME } from '../../storage/Dictionaries.js';
+import { log, parseJsonObject, isEnabled, enabledFlag, isLevelAttribute } from '../../../../shared/Utils.js';
 import { RESPONSE } from '../../../../shared/Severity.js';
 
 // ============================================================================
@@ -527,15 +528,11 @@ export function deviceHandlers(app) {
             const node = app.DeviceService.getNode(dev.node_cid);
             if (!node) throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${dev.node_cid}`);
 
-            const allClusters = app.DeviceService.getAllClusters();
-
-            // Find first user-facing endpoint with the Identify cluster (id=3) —
-            // skip the node's administrative root endpoint, which also carries one.
-            const identifyCluster = Object.values(allClusters).find(cl => {
-                if (!cl.cluster_cid.startsWith(node.node_cid + '.') || cl.cluster_id !== 3) return false;
-                const ep = app.DeviceService.getEndpoint(parseId(cl.cluster_cid).endpoint_cid);
-                return ep && !app.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id);
-            });
+            // The same answer the device page's `can_identify` gives.
+            const service_rows = await app.Database.all(
+                `SELECT endpoint_cid FROM device_service WHERE device_cid = ?`, [params.device_cid]
+            );
+            const identifyCluster = app.DeviceService.identifyCluster(service_rows.map(r => r.endpoint_cid));
 
             if (!identifyCluster) {
                 throw new CommandError(ERRORS.COMMAND_FAILED, 'No Identify cluster found on this device');
@@ -546,7 +543,7 @@ export function deviceHandlers(app) {
                 throw new CommandError(ERRORS.COMMAND_FAILED, `No adapter for protocol: ${node.protocol}`);
             }
 
-            await adapter.sendClusterCommand(identifyCluster.cluster_cid, 'Identify', { IdentifyTime: duration });
+            await adapter.sendClusterCommand(identifyCluster.cluster_cid, CATALOG_NAME.IDENTIFY.command, { IdentifyTime: duration });
 
             return { duration };
         },
@@ -683,7 +680,9 @@ export function deviceHandlers(app) {
                 // rule as the card and every picker.
                 const cluster_name       = app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? null;
                 const rates_attribute_id = attrEntry?.rates_attribute_id ?? null;
-                return { ...ev, ...band, attr_name, attr_type, display_value, cluster_name, rates_attribute_id };
+                // A level change set from the app draws the slider glyph.
+                const is_level           = isLevelAttribute(attrEntry);
+                return { ...ev, ...band, attr_name, attr_type, display_value, cluster_name, rates_attribute_id, is_level };
             });
 
             // A rating ("Low → High") quotes the reading that decided it. The

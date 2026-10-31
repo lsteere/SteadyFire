@@ -87,7 +87,7 @@ const _STATUS_BUCKETS = [
 // DevicesPage it would be a new component type on every render, making React
 // unmount/remount every card (and refire each control's mount effects, e.g.
 // the temperature sensor's telemetry fetch) on every device-list update.
-function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorite, onControl, onProperties, swipeFor }) {
+function DeviceCardWrapper({ device, allDevices, send, locations, favorites, onToggleFavorite, onControl, onProperties, swipeFor }) {
     // For bridge children the properties screen still keys off the underlying
     // node + the specific bridged endpoint, so we forward both.
     const ep_filter = (device.bridge_cid || device.is_bridge)
@@ -105,6 +105,7 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
     return (
         <DeviceSummary
             device={device}
+            devices={allDevices}
             send={send}
             locations={locations}
             swipe={swipe}
@@ -146,7 +147,7 @@ function DeviceCardWrapper({ device, send, locations, favorites, onToggleFavorit
 // ⚠ Do not "optimise" this back to one grid with swapped children. That is the
 // shape the bug lives in.
 function DeviceTab({
-    view, active, open, devices, locations, send, settings, updateSetting,
+    view, active, open, devices, allDevices, locations, send, settings, updateSetting,
     favorites, onToggleFavorite, onControl, onProperties, swipeFor,
     discovered, onAddDiscovered, onDismissDiscovered,
 }) {
@@ -414,6 +415,7 @@ function DeviceTab({
                     : <DeviceCardWrapper
                         key={item.key}
                         device={item.device}
+                        allDevices={allDevices}
                         send={send}
                         locations={locations}
                         favorites={favorites}
@@ -545,6 +547,9 @@ export default function DevicesPage({ open, onClose, devices, connected, onContr
                 active={view === v}
                 open={open}
                 devices={listFor[v]}
+                // A kit card reads its members' signal and battery from the
+                // whole list, not the Kits tab's.
+                allDevices={devices}
                 locations={locations}
                 send={send}
                 settings={settings}

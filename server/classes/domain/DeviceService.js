@@ -28,6 +28,7 @@ import { log, buildCid, markReported, cidName, enabledFlag, isEnabled } from '..
 import { ENTITY, parseId, isKitCid, nodeCidOf, splitAttrSuffix, buildId, TARGET } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 import { isTimeable } from '../../../shared/Ranges.js';
+import { CATALOG_NAME } from '../storage/Dictionaries.js';
 
 // How long a verified command waits for the device's state-change echo before it
 // declares the command unconfirmed. Must stay under the origin-stamp TTL (15s in
@@ -353,93 +354,65 @@ export class DeviceService {
     }
 
     // ========================================================================
-    // WIFI RSSI LOOKUP
+    // NODE-LEVEL READINGS — signal, Thread, battery
     // ========================================================================
+    // Each cluster is found by its catalog name (Dictionaries CATALOG_NAME),
+    // per protocol, on whichever endpoint the protocol keeps it: Matter puts
+    // these on the root endpoint, YoLink on a functional one.
 
-    // Cached resolution of cluster_id / attribute_id for WiFi RSSI.
-    // null  = not yet resolved
-    // -1    = resolved but not found in dict (no WiFiNetworkDiagnostics cluster)
-    // N > 0 = resolved cluster_id / attribute_id
-    _wifiClusterId   = null;
-    _wifiRssiAttrId  = null;
-    _threadClusterId = null;
-    _threadRoleAttrId = null;
-    _powerClusterId  = null;
-    _batPercentAttrId = null;
-    _batChargeAttrId  = null;
-
-    _resolveWifiCluster(protocol) {
-        if (this._wifiClusterId === null) {
-            const clusterDict = this.app.Dictionaries?.CLUSTER_DICT?.[protocol] ?? {};
-            const entry = Object.values(clusterDict).find(c => c.name === 'Wi-FiNetworkDiagnostics');
-            this._wifiClusterId = entry?.cluster_id ?? -1;
-        }
+    /**
+     * The node's clusters of one CATALOG_NAME, on any endpoint.
+     *
+     * @param {string} node_cid
+     * @param {string} protocol
+     * @param {object} Name_ - a CATALOG_NAME entry
+     * @returns {Cluster[]}
+     */
+    _nodeClusters(node_cid, protocol, Name_) {
+        const cluster_id = this.app.Dictionaries?.clusterId(protocol, Name_);
+        if (cluster_id == null) return [];
+        return this.getEndpointsByNode(node_cid)
+            .map(Endpoint => this.CLUSTERS[`${Endpoint.endpoint_cid}.${cluster_id}`])
+            .filter(Boolean);
     }
 
     /**
-     * True when cluster_id is the Wi-Fi diagnostics cluster — the cluster the
-     * device badge row reads its signal from, on whatever endpoint a protocol
-     * keeps it.
+     * The node's first value of a CATALOG_NAME attribute, with its telemetry
+     * key, or null.
      *
-     * @param {string} protocol
-     * @param {number} cluster_id
-     * @returns {boolean}
+     * @returns {{ target_cid: string, value: * }|null}
      */
-    isWifiDiagCluster(protocol, cluster_id) {
-        if (!protocol) return false;
-        this._resolveWifiCluster(protocol);
-        return this._wifiClusterId !== -1 && cluster_id === this._wifiClusterId;
+    _nodeAttribute(node_cid, protocol, Name_) {
+        const attribute_id = this.app.Dictionaries?.attributeId(protocol, Name_);
+        if (attribute_id == null) return null;
+        for (const Cluster of this._nodeClusters(node_cid, protocol, Name_)) {
+            const value = Cluster.getAttribute(attribute_id);
+            if (value != null) return { target_cid: `${Cluster.cluster_cid}.${attribute_id}`, value };
+        }
+        return null;
     }
 
     /**
      * Return the WiFi RSSI value for a node from the in-memory cluster index.
-     * Looks up WiFiNetworkDiagnostics cluster and its Rssi attribute by
-     * name so no cluster or attribute IDs are hardcoded here.
      *
      * @param {string} node_cid
      * @param {string} protocol
      * @returns {*|null}
      */
     getWifiRssi(node_cid, protocol) {
-        if (!protocol) return null;
-
-        this._resolveWifiCluster(protocol);
-        if (this._wifiClusterId === -1) return null;
-
-        if (this._wifiRssiAttrId === null) {
-            const attrDict = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[this._wifiClusterId] ?? {};
-            const entry = Object.values(attrDict).find(a => a.name === 'RSSI');
-            this._wifiRssiAttrId = entry?.attribute_id ?? -1;
-        }
-        if (this._wifiRssiAttrId === -1) return null;
-
-        // Scan the node's clusters for the diagnostics cluster on ANY endpoint
-        // (same pattern as getBatteryLevel). Matter hosts it on endpoint 0;
-        // other protocols (YoLink) carry signal on a functional endpoint — so we
-        // don't assume the Matter root-endpoint here.
-        const suffix = `.${this._wifiClusterId}`;
-        for (const [cluster_cid, Cluster] of Object.entries(this.CLUSTERS)) {
-            if (!cluster_cid.startsWith(node_cid + '.') || !cluster_cid.endsWith(suffix)) continue;
-            const rssi = Cluster.getAttribute(this._wifiRssiAttrId);
-            if (rssi != null) return rssi;
-        }
-        return null;
+        return this._nodeAttribute(node_cid, protocol, CATALOG_NAME.WIFI_RSSI)?.value ?? null;
     }
 
     /**
      * True when a node communicates over Thread, detected by the presence of a
-     * ThreadNetworkDiagnostics cluster on its root endpoint. The cluster id is
-     * resolved by name so no Matter-specific id is hardcoded here.
+     * ThreadNetworkDiagnostics cluster.
      *
      * @param {string} node_cid
      * @param {string} protocol
      * @returns {boolean}
      */
     isThread(node_cid, protocol) {
-        if (!protocol) return false;
-        const cluster_id = this._threadDiagClusterId(protocol);
-        if (cluster_id === -1) return false;
-        return !!this.CLUSTERS[`${node_cid}.0.${cluster_id}`];
+        return this._nodeClusters(node_cid, protocol, CATALOG_NAME.THREAD_DIAG).length > 0;
     }
 
     /**
@@ -450,48 +423,43 @@ export class DeviceService {
      *               of routing, promoted to Router by the mesh only when needed.
      *   null      — not a repeater ((Sleepy)EndDevice), or the role is unknown.
      *
-     * Cluster/attribute ids and role tokens are resolved by dictionary name so
-     * no Matter-specific ids are hardcoded here. The value is captured at node
-     * sync and is not pushed live, so it reflects the role as of the last sync —
-     * sufficient for a badge.
+     * The value is captured at node sync and is not pushed live, so it reflects
+     * the role as of the last sync — sufficient for a badge.
      *
      * @param {string} node_cid
      * @param {string} protocol
      * @returns {'active'|'standby'|null}
      */
     threadRepeaterRole(node_cid, protocol) {
-        if (!protocol) return null;
-        const cluster_id = this._threadDiagClusterId(protocol);
-        if (cluster_id === -1) return null;
-
-        if (this._threadRoleAttrId === null) {
-            const attrDict = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id] ?? {};
-            this._threadRoleAttrId = Object.values(attrDict).find(a => a.name === 'RoutingRole')?.attribute_id ?? -1;
-        }
-        if (this._threadRoleAttrId === -1) return null;
-
-        const Cluster = this.CLUSTERS[`${node_cid}.0.${cluster_id}`];
-        const role = Cluster?.getAttribute(this._threadRoleAttrId);
+        const role = this._nodeAttribute(node_cid, protocol, CATALOG_NAME.THREAD_ROLE)?.value;
         if (role === 'Router' || role === 'Leader') return 'active';
         if (role === 'REED') return 'standby';
         return null;
     }
 
     /**
-     * Resolve (and cache) the ThreadNetworkDiagnostics cluster id for a
-     * protocol by name; -1 when the protocol has no such cluster.
-     * Shared by isThread() and isThreadRepeater().
+     * The cluster an Identify is sent to, on one of THIS device's services, or
+     * null when it cannot identify. One answer for the command
+     * (DEVICE_IDENTIFY) and for whether the device page offers it
+     * (`can_identify`).
      *
-     * @param {string} protocol
-     * @returns {number}
+     * ★ The device's services, not its node's endpoints: a bridged child shares
+     * its bridge's node, and asking the node would flash whichever sibling
+     * carried an Identify first. A service is never the administrative root,
+     * which carries one too.
+     *
+     * @param {string[]} endpoint_cids - the device's services
+     * @returns {Cluster|null}
      */
-    _threadDiagClusterId(protocol) {
-        if (this._threadClusterId === null) {
-            const clusterDict = this.app.Dictionaries?.CLUSTER_DICT?.[protocol] ?? {};
-            const entry = Object.values(clusterDict).find(c => c.name === 'ThreadNetworkDiagnostics');
-            this._threadClusterId = entry?.cluster_id ?? -1;
+    identifyCluster(endpoint_cids) {
+        for (const endpoint_cid of endpoint_cids || []) {
+            const { protocol } = parseId(endpoint_cid);
+            const Dict = this.app.Dictionaries;
+            if (Dict?.commandId(protocol, CATALOG_NAME.IDENTIFY) == null) continue;
+            const Cluster = this.CLUSTERS[`${endpoint_cid}.${Dict.clusterId(protocol, CATALOG_NAME.IDENTIFY)}`];
+            if (Cluster) return Cluster;
         }
-        return this._threadClusterId;
+        return null;
     }
 
     // ========================================================================
@@ -630,8 +598,9 @@ export class DeviceService {
      * root), so every endpoint is checked. Cluster/attribute ids are resolved by
      * name so no Matter-specific ids are hardcoded here.
      *
-     * Prefers BatPercentRemaining (reported in half-percent units, 0–200, so
-     * halved); falls back to the coarse BatChargeLevel enum (0 OK / 1 Warning /
+     * Prefers BatPercentRemaining (resolved to a percent by its multiplier —
+     * the wire's half-percents, 0–200, are the catalog's to scale, migration
+     * 4006); falls back to the coarse BatChargeLevel enum (0 OK / 1 Warning /
      * 2 Critical) mapped to representative buckets.
      *
      * @param {string} node_cid
@@ -639,29 +608,46 @@ export class DeviceService {
      * @returns {number|null}
      */
     getBatteryLevel(node_cid, protocol) {
-        if (!protocol) return null;
+        const Percent_ = this._batteryPercent(node_cid, protocol);
+        if (Percent_) return Math.max(0, Math.min(100, Math.round(Percent_.value)));
 
-        if (this._powerClusterId === null) {
-            const clusterDict = this.app.Dictionaries?.CLUSTER_DICT?.[protocol] ?? {};
-            const entry = Object.values(clusterDict).find(c => c.name === 'PowerSource');
-            this._powerClusterId = entry?.cluster_id ?? -1;
-            const attrDict = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[this._powerClusterId] ?? {};
-            this._batPercentAttrId = Object.values(attrDict).find(a => a.name === 'BatPercentRemaining')?.attribute_id ?? -1;
-            this._batChargeAttrId  = Object.values(attrDict).find(a => a.name === 'BatChargeLevel')?.attribute_id ?? -1;
-        }
-        if (this._powerClusterId === -1) return null;
-
-        const suffix = `.${this._powerClusterId}`;
-        for (const [cluster_cid, Cluster] of Object.entries(this.CLUSTERS)) {
-            if (!cluster_cid.startsWith(node_cid + '.') || !cluster_cid.endsWith(suffix)) continue;
-
-            const pct = this._batPercentAttrId !== -1 ? Cluster.getAttribute(this._batPercentAttrId) : null;
-            if (pct != null) return Math.max(0, Math.min(100, Math.round(pct / 2)));
-
-            const level = this._batChargeAttrId !== -1 ? Cluster.getAttribute(this._batChargeAttrId) : null;
-            if (level != null) return level >= 2 ? 5 : level === 1 ? 20 : 100;
-        }
+        const level = this._nodeAttribute(node_cid, protocol, CATALOG_NAME.BAT_CHARGE_LEVEL)?.value;
+        if (level != null) return level >= 2 ? 5 : level === 1 ? 20 : 100;
         return null;
+    }
+
+    /**
+     * The telemetry key of the percentage getBatteryLevel reads, or null when
+     * the node reports none — a BatChargeLevel-only battery has no series.
+     *
+     * @param {string} node_cid
+     * @param {string} protocol
+     * @returns {string|null}  cluster_cid.attribute_id
+     */
+    batteryCid(node_cid, protocol) {
+        return this._batteryPercent(node_cid, protocol)?.target_cid ?? null;
+    }
+
+    /**
+     * Every answering node's battery percentage, as telemetry entries — the
+     * daily sample (TelemetryLog). An offline node's value is the last thing
+     * it said, not what it holds today, so it is not sampled.
+     *
+     * @returns {{ target_cid: string, value: number }[]}
+     */
+    batteryReadings() {
+        const out = [];
+        for (const Node_ of Object.values(this.NODES)) {
+            if (!Node_.isAvailable()) continue;
+            const Percent_ = this._batteryPercent(Node_.node_cid, Node_.protocol);
+            if (Percent_) out.push(Percent_);
+        }
+        return out;
+    }
+
+    // The node's battery percentage and its telemetry key, or null.
+    _batteryPercent(node_cid, protocol) {
+        return this._nodeAttribute(node_cid, protocol, CATALOG_NAME.BAT_PERCENT);
     }
 
     // ========================================================================
@@ -740,7 +726,7 @@ export class DeviceService {
             `old=${old_value}  new=${new_value}`
         );
 
-        const { protocol, cluster_id } = parsed;
+        const { protocol, cluster_id, node_cid } = parsed;
         const cluster_system_name   = this.app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.name ?? null;
         const attribute_system_name = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id]?.name ?? null;
 
@@ -753,9 +739,28 @@ export class DeviceService {
             is_active: is_active ?? null,
             cluster_system_name,
             attribute_system_name,
+            device_fields: this._deviceFields(node_cid, protocol, cluster_id),
         });
 
         return { old_value, new_value };
+    }
+
+    /**
+     * The device-level fields a change in this cluster moves — the signal and
+     * battery badges — or null when it moves none. Recomputed by the very
+     * getters the device list is built from, so a badge patched live and one
+     * refetched cannot disagree, and the client never has to recognise the
+     * attribute (it once matched names that the catalog does not use, and the
+     * badge never moved).
+     *
+     * @returns {{ wifi_rssi: *, battery: number|null }|null}
+     */
+    _deviceFields(node_cid, protocol, cluster_id) {
+        if (!this.app.Dictionaries?.CLUSTER_DICT?.[protocol]?.[cluster_id]?.describes_node) return null;
+        return {
+            wifi_rssi: this.getWifiRssi(node_cid, protocol),
+            battery:   this.getBatteryLevel(node_cid, protocol),
+        };
     }
 
     // ========================================================================

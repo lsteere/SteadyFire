@@ -44,7 +44,8 @@
 //   an embedded leaf needs both to know whether the header above it has already
 //   reported the outage. See announceOffline.
 //   <ServiceCard … standalone={{ label, kind, locationName, note, protocol, isThread,
-//       wifiRssi, meshRssi, battery, offlineSince, offlineWhy, dragHandle }} />
+//       wifiRssi, meshRssi, radio, battery, signalTitle, batteryTitle,
+//       offlineSince, offlineWhy, dragHandle }} />
 
 import { serviceTimestampLabel } from '../utils/display.js';
 import { serviceLabel } from '../utils/labels.js';
@@ -72,7 +73,8 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
     // last-changed time, colored by on/off. (A sensor's reading is shown on
     // its icon via the custom control.)
     const levelPct = (() => {
-        if (!levelAttr || primaryAttr?.cluster_system_name === 'LevelControl' || levelAttr.value == null) return null;
+        // Not when the headline already IS the level's cluster — the % would print twice.
+        if (!levelAttr || primaryAttr?.cluster_cid === levelAttr.cluster_cid || levelAttr.value == null) return null;
         const dv = levelAttr.display_value;
         return (dv && String(dv).endsWith('%')) ? dv : null;
     })();
@@ -147,7 +149,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                     (embedded member rows) or via standalone. */}
                 {hasTop && (
                     <div className="row-actions gap-xs card-flow-actions">
-                        {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} repeaterRole={sa.repeaterRole} wifiRssi={sa.wifiRssi} meshRssi={sa.meshRssi} battery={sa.battery} online={online} />}
+                        {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} repeaterRole={sa.repeaterRole} wifiRssi={sa.wifiRssi} meshRssi={sa.meshRssi} radio={sa.radio} battery={sa.battery} online={online} signalTitle={sa.signalTitle} batteryTitle={sa.batteryTitle} />}
                         {favorite && (
                             <span className="icon-slot">
                                 <FavoriteButton cid={favorite.cid} favorites={favorite.favorites} onToggle={() => favorite.onToggle(favorite.cid)} />

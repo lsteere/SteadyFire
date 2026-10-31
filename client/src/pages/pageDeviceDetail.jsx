@@ -16,7 +16,7 @@ import { useSeverity }                 from '../context/SeverityContext.jsx';
 import { OFFLINE_ALERT_KEY }           from '../../../shared/Severity.js';
 import { serviceTimestampLabel } from '../utils/display.js';
 import { commandLabel } from '../utils/args.js';
-import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, supportsOnOffActions, telemetryChartLabel, calcChartAttrs, serviceToggle, canVerifyState } from '../utils/attributes.js';
+import { pickPrimaryAttr, pickToggleAttr, pickLevelAttr, pickModeAttr, pickColorControl, pickStateCommandAttr, stateCommandPressable, telemetryChartLabel, calcChartAttrs, serviceToggle, canVerifyState } from '../utils/attributes.js';
 import ToggleButton from '../parts/buttonToggle.jsx';
 import { deviceLabel, serviceLabel, locationPathFull, offlineWhy } from '../utils/labels.js';
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
@@ -36,8 +36,8 @@ import ServiceImagePicker               from '../parts/pickerServiceImage.jsx';
 import { LevelSlider }               from '../parts/sliderLevel.jsx';
 import ModePicker                    from '../parts/pickerMode.jsx';
 import { ColorControl }              from '../parts/colorControl.jsx';
-import TelemetryChart, { TelemetrySection, RangeButtons } from '../parts/telemetryChart.jsx';
-import MeshPath from '../parts/meshPath.jsx';
+import { TelemetrySection } from '../parts/telemetryChart.jsx';
+import { SignalSheet, BatterySheet, unitCharts, hasSignalHistory, hasBatteryHistory } from '../parts/sheetUnitHistory.jsx';
 import DurationPicker                  from '../parts/pickerDuration.jsx';
 import styles                          from './pageDeviceDetail.module.css';
 import { LocationIcon, TimerIcon, ForwardIcon, KitIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton, ICON_SIZE_SM } from '../utils/Icons.jsx';
@@ -222,7 +222,7 @@ export default function ServiceDetailPage({
     const [offlineSheetOpen, setOfflineSheetOpen] = useState(false);
     const [deviceSheetOpen,  setDeviceSheetOpen]  = useState(false);
     const [wifiSheetOpen,    setWifiSheetOpen]    = useState(false);
-    const [wifiRangeKey,     setWifiRangeKey]     = useState('24h');
+    const [batterySheetOpen, setBatterySheetOpen] = useState(false);
     // Service image picker state
     const [imageSheetOpen, setImageSheetOpen] = useState(false);
 
@@ -700,18 +700,12 @@ export default function ServiceDetailPage({
     });
 
     // Sensor History is the selected service's own charts. The node's telemetry
-    // (Wi-Fi RSSI) describes the UNIT, not the service, so it sits above the
-    // service tabs: a tap on the Wi-Fi badge in the hero opens its chart, the
-    // reading and its history in one place.
-    // A protocol that keeps signal on a functional endpoint (YoLink) also ships
+    // (signal, battery) describes the UNIT, not the service, so it opens from
+    // its badge in the hero — the reading and its history in one place.
+    // A protocol that keeps either on a functional endpoint (YoLink) also ships
     // it in that service's primary_attrs, so the node's cids are dropped here.
-    const nodeTelemetryAttrs = (device?.node_telemetry_attrs || []).filter(chartable).map(toChart);
-    // A mesh device's signal is its path's weakest hop — recorded under the
-    // node's own key, not an attribute's, so it joins the sheet's charts here.
-    const signalCharts = device?.mesh_signal_cid
-        ? [...nodeTelemetryAttrs, { target_cid: device.mesh_signal_cid, label: t('detail.mesh_signal'), unit: 'dBm', type: null }]
-        : nodeTelemetryAttrs;
-    const nodeChartCids      = new Set(nodeTelemetryAttrs.map(a => a.target_cid));
+    const unitChartsNow = unitCharts(device, t);
+    const nodeChartCids = new Set([...unitChartsNow.signal, ...unitChartsNow.battery].map(a => a.target_cid));
     // Calculated readings belong to a SERVICE (or a kit) — the one this tab
     // shows. A reading on two services lives on a kit, never on the device.
     //
@@ -742,7 +736,9 @@ export default function ServiceDetailPage({
             .filter(a => !nodeChartCids.has(a.target_cid)),
         ...calcCharts,
     ], rangeReadings, ranges);
-    const onOffTimerAttr    = supportsOnOffActions(targetPrimaryAttr?.system_name) ? targetPrimaryAttr : null;
+    // The timer sends On, then Off: only a toggle that can go both ways — the
+    // one the power button is drawn from — can carry one.
+    const onOffTimerAttr    = pickToggleAttr(targetService?.primary_attrs);
     const timerDeviceIsOn  = onOffTimerAttr?.is_active === true;
     // Default to flipping the current state, but honour an explicit user choice
     // so they can force ON or OFF regardless of the present state.
@@ -804,9 +800,7 @@ export default function ServiceDetailPage({
     // write it nor offer to: the banner says which record is switched off and
     // sends the user to the bridge, where that flag lives with its own card.
     const isBridgeChild = !!device?.bridge_cid && !device?.is_bridge;
-    const hasIdentify      = device?.services?.some(svc =>
-        svc.primary_attrs?.some(attr => attr.cluster_system_name === 'Identify')
-    );
+    const hasIdentify      = !!device?.can_identify;
 
     const serviceRows = (device?.services || [])
         .filter(svc => svc.endpoint_type_name)
@@ -890,8 +884,9 @@ export default function ServiceDetailPage({
                             repeaterRole={device.repeater_role}
                             wifiRssi={device.wifi_rssi}
                             meshRssi={device.mesh_rssi}
-                            onWifiClick={signalCharts.length > 0 || device.is_thread ? () => setWifiSheetOpen(true) : null}
+                            onWifiClick={hasSignalHistory(device, t) ? () => setWifiSheetOpen(true) : null}
                             battery={device.battery}
+                            onBatteryClick={hasBatteryHistory(device, t) ? () => setBatterySheetOpen(true) : null}
                             online={online}
                         />
                     )}
@@ -997,23 +992,10 @@ export default function ServiceDetailPage({
                     )}
                 </div>
 
-                <Sheet
-                    open={wifiSheetOpen}
-                    title={t('detail.signal_history')}
-                    onClose={() => setWifiSheetOpen(false)}
-                >
-                    <div className="col gap-lg">
-                        {device?.is_thread && wifiSheetOpen && <MeshPath node_cid={device.node_cid} send={send} t={t} />}
-                        {signalCharts.length > 0 && <RangeButtons rangeKey={wifiRangeKey} onChange={setWifiRangeKey} />}
-                        {signalCharts.map(a => (
-                            <div key={a.target_cid}>
-                                <div className="font-md dim mb-xs">{a.label}</div>
-                                <TelemetryChart target_cid={a.target_cid} unit={a.unit} type={a.type}
-                                                rangeKey={wifiRangeKey} send={send} />
-                            </div>
-                        ))}
-                    </div>
-                </Sheet>
+                <SignalSheet open={wifiSheetOpen} onClose={() => setWifiSheetOpen(false)}
+                             units={device ? [device] : []} send={send} />
+                <BatterySheet open={batterySheetOpen} onClose={() => setBatterySheetOpen(false)}
+                              units={device ? [device] : []} send={send} />
 
                 {/* Device Settings — the header gear's sheet. One row today; it
                     is a sheet of rows rather than the offline picker itself so
