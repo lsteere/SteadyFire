@@ -256,6 +256,13 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
         if (N.missing_network)         return t('mesh.border_router_not_found', { network: N.missing_network });
         return N.name ?? t(`mesh.unknown_${N.role}`);
     };
+    // The list under the map names a border router by its mesh too: the map's
+    // label stays short to fit under its mark, but a list line has to say
+    // WHICH border router once a house has more than one.
+    const fullNameOf = id => {
+        const N = byId.get(id);
+        return N?.role === 'border_router' && N.detail ? `${nameOf(id)} · ${N.detail}` : nameOf(id);
+    };
 
     const attachedIds = new Set(Shown.links.filter(L => L.kind === 'attached').map(L => L.to));
 
@@ -395,7 +402,7 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
             <div className="col gap-xs">
                 {Measured_.map(L => (
                     <div key={`l-${L.from}-${L.to}`} className="col pt-xs">
-                        <span className="font-sm">{`${nameOf(L.from)} ↔ ${nameOf(L.to)}`}</span>
+                        <span className="font-sm">{`${fullNameOf(L.from)} ↔ ${fullNameOf(L.to)}`}</span>
                         <span className="dim font-sm">
                             {L.rssi == null
                                 ? t('mesh.no_reading')
@@ -403,7 +410,7 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
                         </span>
                         {L.readings.length > 1 && (
                             <span className="dim font-sm">
-                                {L.readings.map(R => t('mesh.hears', { name: nameOf(R.heard_by), rssi: R.average_rssi })).join(' · ')}
+                                {L.readings.map(R => t('mesh.hears', { name: fullNameOf(R.heard_by), rssi: R.average_rssi })).join(' · ')}
                             </span>
                         )}
                     </div>
