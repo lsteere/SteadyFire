@@ -518,6 +518,7 @@ export function EventLogList({ send, cids = [], subjectCid = null, reloadKey = 0
 // ── The card ─────────────────────────────────────────────────────────────────
 export default function EventLogSection({ send, resetKey, cids = [], subjectCid = null }) {
     const { t } = useT();
+    const { settings, updateSetting } = useUser();
 
     const subjectKey = (cids || []).join(',');
 
@@ -527,17 +528,21 @@ export default function EventLogSection({ send, resetKey, cids = [], subjectCid 
     // null = not yet probed. The card renders nothing until the answer is known,
     // so a subject with no events never flashes a card that then disappears.
     const [hasAny,    setHasAny]    = useState(null);
-    // "Show all data". Off every time the card opens, so the default is always
-    // the tidy view — remembered, it would greet a later visit with a noisy log
-    // and no memory of why.
-    const [showAll,   setShowAll]   = useState(false);
+    // "Show all data" — a per-user setting, remembered across cards, subjects
+    // and devices. Someone who turns it on is usually working through several
+    // devices, and re-ticking it on every one was the cost of forgetting. The
+    // ticked box sits directly above the list, so a remembered "on" always says
+    // why the log is noisy. ABSENT reads as off: accounts that never chose get
+    // the tidy view. ⚠ The mode bar's sheet has no such box, so it stays tidy —
+    // there a remembered "on" would have nothing on screen to explain it.
+    const showAll = settings?.events_show_all === 1;
 
     // Subject changed → collapse back to the on-demand button and re-probe.
     // ⚠ hasAny is NOT reset to null here. Switching service tabs changes the
     // subject, and blanking the card until the probe answered unmounted it and
     // remounted it a round trip later — every card below it jumped up and back
     // down on each tab tap. The previous answer stands until the new one lands.
-    useEffect(() => { setExpanded(false); setShowAll(false); }, [resetKey]);
+    useEffect(() => { setExpanded(false); }, [resetKey]);
 
     // Emptiness probe. Deliberately the SAME command the list uses, with
     // limit 1 — the handler returns the full count alongside, so one cheap
@@ -595,7 +600,7 @@ export default function EventLogSection({ send, resetKey, cids = [], subjectCid 
                     <>
                     <label className="checkbox-row font-sm mt-sm">
                         <input type="checkbox" checked={showAll}
-                               onChange={e => setShowAll(e.target.checked)} />
+                               onChange={e => updateSetting('events_show_all', e.target.checked ? 1 : 0).catch(() => {})} />
                         {t('detail.events_show_all')}
                     </label>
                     <EventLogList send={send} cids={cids} subjectCid={subjectCid} reloadKey={reloadKey}
