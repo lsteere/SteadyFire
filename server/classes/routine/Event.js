@@ -701,7 +701,12 @@ export class Event {
         // Transition-coalescing attributes (dimmer ramps) collapse a burst to a
         // single settled row: recordAudit returns false while a change is HELD
         // in a burst and is not yet a durable audit anchor.
-        const auditedNow = log_changes && !isTelemetry;
+        // ★ A LIST OR STRUCT IS NEVER A LOG ROW, whatever log_changes says (it
+        // defaults on). event_log holds text, and a Thread neighbour table read
+        // "[object Object],[object Object]" — a change on every radio wobble
+        // that nobody could read. A watch cannot be written on one either.
+        const isComplex  = attrDef?.value_category === 'complex';
+        const auditedNow = log_changes && !isTelemetry && !isComplex;
         let auditAnchored = false;
         if (auditedNow) {
             auditAnchored = this.app.EventLog.recordAudit(eventEntry, coalesce);
