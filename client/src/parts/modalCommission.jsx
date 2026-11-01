@@ -25,6 +25,14 @@
 // this, the lock was on Home while this sheet said "Failed", and each retry
 // started a pairing that fought the one still running.
 //
+// ★ The last code sent is remembered (this browser only) and offered on both
+// the Scan and Enter Code tabs — a retry after a failure, or a re-pair of the
+// same unit after a factory reset, uses the same label code. ONE value for both
+// tabs: a scanned MT: payload and a typed code are the same thing to
+// onCommission. The targeted PIN tab neither saves nor offers it, because that
+// PIN is bound to one discovered device and reusing it elsewhere pairs the
+// wrong unit.
+//
 // Camera strategy:
 //   • Enumerates rear-facing cameras on open, scores them to prefer main lens.
 //   • Restores the previously-selected camera via localStorage.
@@ -92,6 +100,8 @@ const CAMERA_AVAILABLE =
 // reply never came or the socket dropped, so the pairing may well be running.
 const OUTCOME_UNKNOWN = new Set(['CLIENT_TIMEOUT', 'CONNECTION_CLOSED']);
 
+const LAST_CODE_KEY = 'last_setup_code';
+
 // Devices awaiting setup — the set a newly paired one joins.
 const newDeviceCids = (devices) => (devices || [])
     .filter(d => d.is_new && !isContainer(d))
@@ -135,6 +145,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     const [pinCode,      setPinCode]      = useState('');   // 8-digit setup PIN (targeted)
     const [busy,         setBusy]         = useState(false);
     const [multipleCams, setMultipleCams] = useState(false);
+    const [lastCode,     setLastCode]     = useState('');   // last code sent, from this browser
 
     const pinValid = /^\d{8}$/.test(pinCode);
 
@@ -179,6 +190,9 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     const timerRef    = useRef(null);
     const camerasRef  = useRef([]);
     const camIndexRef = useRef(0);
+    // Bumped by every stop, so a start still awaiting the camera when it was
+    // stopped knows to hand the stream back instead of keeping it live.
+    const scanGenRef  = useRef(0);
 
     // Derived: which code is ready to commission (scan or manual tab). The PIN
     // tab is a separate targeted path, gated by pinValid rather than pendingCode.
@@ -192,6 +206,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     // ---- Scanner start/stop ------------------------------------------------
 
     const stopScanner = useCallback(() => {
+        scanGenRef.current++;
         clearInterval(timerRef.current);
         timerRef.current = null;
         if (streamRef.current) {
@@ -203,6 +218,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
 
     const startScanner = useCallback(async () => {
         if (!videoRef.current || !canvasRef.current) return;
+        const gen = scanGenRef.current;
 
         if (typeof jsQR === 'undefined') {
             setStatusMsg(t('commission.qr_unavailable'));
@@ -239,6 +255,11 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     height: { ideal: 2160 },
                 },
             });
+
+            if (gen !== scanGenRef.current || !videoRef.current) {
+                stream.getTracks().forEach(t => t.stop());
+                return;
+            }
 
             streamRef.current            = stream;
             videoRef.current.srcObject   = stream;
@@ -307,12 +328,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         setActiveTab(name);
         setStatusMsg('');
         setStatusType('');
-        if (name === 'scan') {
-            setScannedCode(null);
-            startScanner();
-        } else {
-            stopScanner();
-        }
+        if (name === 'scan') setScannedCode(null);
     }
 
     // ---- Camera switch button ----------------------------------------------
@@ -321,6 +337,21 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         camIndexRef.current = (camIndexRef.current + 1) % camerasRef.current.length;
         stopScanner();
         await startScanner();
+    }
+
+    // ---- Last code ---------------------------------------------------------
+
+    // On Scan it stands in for a scan; on Enter Code it fills the field, where
+    // it can still be edited.
+    function applyLastCode() {
+        if (activeTab === 'scan') {
+            stopScanner();
+            setScannedCode(lastCode);
+            setStatusMsg(t('commission.using_last', { code: lastCode }));
+            setStatusType('');
+        } else {
+            setManualCode(lastCode);
+        }
     }
 
     // ---- Commission --------------------------------------------------------
@@ -349,6 +380,10 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     async function handleCommission() {
         if (!canCommit) return;
         knownRef.current = new Set(newDeviceCids(devices));
+        if (activeTab !== 'pin') {
+            saveString(LAST_CODE_KEY, pendingCode);
+            setLastCode(pendingCode);
+        }
         setBusy(true);
         setStatusMsg(t('commission.in_progress'));
         setStatusType('');
@@ -397,7 +432,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         onClose();
     }
 
-    // Start scanner when modal opens on the scan tab
+    // Reset state on each open
     useEffect(() => {
         if (!open) return;
         // Reset state on each open
@@ -407,24 +442,36 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         setScannedCode(null);
         setManualCode('');
         setPinCode('');
+        setLastCode(loadString(LAST_CODE_KEY));
         setBusy(false);
         setCommissioned(false);
         setStillPairing(false);
         knownRef.current = null;
-        // Small delay to allow the video element to mount. Only autostart the
-        // camera when the scanner is the landing tab (not in targeted PIN mode).
-        const t = defaultTab === 'scan' ? setTimeout(startScanner, 50) : null;
-        return () => {
-            clearTimeout(t);
-            stopScanner();
-        };
     }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // ★ The camera runs while the Scan panel shows and has no code yet. It is
+    // started HERE, after the render that mounts the panel — started from the
+    // tab tap, it ran before the video element existed, gave up silently, and
+    // Enter Code → Scan left a blank frame. Leaving the tab, capturing a code
+    // or closing all stop it through the cleanup.
+    useEffect(() => {
+        if (!open || activeTab !== 'scan' || scannedCode) return;
+        startScanner();
+        return stopScanner;
+    }, [open, activeTab, scannedCode, startScanner, stopScanner]);
 
     if (!open) return null;
 
     // The code-entry UI, hidden once there is nothing left to enter.
     const entering     = !commissioned && !stillPairing;
     const confirmLabel = busy ? t('commission.commissioning') : t('commission.commission');
+    const offerLast    = !!lastCode && !busy && (activeTab === 'scan' ? !scannedCode
+        : activeTab === 'manual' && manualCode.trim() !== lastCode);
+    const lastButton   = offerLast && (
+        <button className="btn btn-secondary" onClick={applyLastCode}>
+            {t('commission.use_last', { code: lastCode })}
+        </button>
+    );
 
     return (
         <div className="modal-overlay" ref={overlayRef}>
@@ -436,6 +483,11 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     <p className="font-md dim my-0">
                         {t('commission.adding', { name: target.display_name })}
                     </p>
+                )}
+
+                {/* Range — it is the SERVER's radio that has to reach the device. */}
+                {entering && !targeted && (
+                    <p className="font-md dim my-0">{t('commission.ble_range')}</p>
                 )}
 
                 {/* Bluetooth cannot pair — said before the attempt, not after. */}
@@ -477,10 +529,13 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     </div>
                 )}
 
-                {/* Scan tab */}
+                {/* Scan tab. Once a code is in hand the camera has stopped, so its
+                    frame and hint go — a black square held through minutes of
+                    pairing. Hidden, not unmounted: startScanner needs the
+                    video element to exist. */}
                 {entering && activeTab === 'scan' && (
                     <div className={`${styles.tabPanel} ${styles.active}`}>
-                        <div className={styles.videoContainer}>
+                        <div className={styles.videoContainer} hidden={!!scannedCode}>
                             <video ref={videoRef} autoPlay playsInline muted />
                             <canvas ref={canvasRef} style={{ display: 'none' }} />
                             <div className={styles.scanFrame} />
@@ -498,9 +553,10 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                                 </button>
                             )}
                         </div>
-                        <p className={`${styles.scanHint}`}>
+                        <p className="font-md dim" hidden={!!scannedCode}>
                             {t('commission.scan_hint')}
                         </p>
+                        {lastButton}
                     </div>
                 )}
 
@@ -514,11 +570,12 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                             value={manualCode}
                             onChange={e => setManualCode(e.target.value)}
                         />
-                        <p className={`${styles.scanHint}`}>
+                        {lastButton}
+                        <p className="font-md dim">
                             {t('commission.manual_hint')}
                         </p>
                         {!CAMERA_AVAILABLE && (
-                            <p className={`${styles.scanHint}`}>
+                            <p className="font-md dim">
                                 {t('commission.scan_unavailable_hint')}
                             </p>
                         )}
@@ -539,20 +596,24 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                             onChange={e => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
                             onKeyDown={e => { if (e.key === 'Enter' && pinValid && !busy) handleCommission(); }}
                         />
-                        <p className={`${styles.scanHint}`}>
+                        <p className="font-md dim">
                             {t('commission.pin_hint')}
                         </p>
                     </div>
                 )}
 
-                {/* Status message */}
-                <div className={`${styles.statusMsg} ${statusType ? ' ' + styles[statusType] : ''}`}>
-                    {statusMsg}
-                </div>
+                {/* Status message — a paragraph like the rest, so it takes the
+                    modal's line spacing, and only there while it has something
+                    to say rather than holding a blank band above the buttons. */}
+                {statusMsg && (
+                    <p className={`font-md ${styles.statusMsg} ${statusType ? styles[statusType] : 'dim'}`}>
+                        {statusMsg}
+                    </p>
+                )}
 
                 {/* Post-commission hint — where to configure the new device. */}
                 {commissioned && (
-                    <p className="font-sm dim">{t('commission.setup_hint')}</p>
+                    <p className="font-md dim">{t('commission.setup_hint')}</p>
                 )}
 
                 {/* Buttons */}

@@ -30,8 +30,8 @@
     pointer-events: none;
 }
 
-.scanHint { text-align: center; color: var(--text-muted); }
-
-.statusMsg         { text-align: center; min-height: 1.2em; color: var(--text-muted); }
+/* The status line's outcome colours. Its size, spacing and alignment are every
+   other paragraph's in the modal; only these are its own. Two classes, so they
+   outrank .font-md's colour whichever stylesheet loads last. */
 .statusMsg.error   { color: var(--offline); }
 .statusMsg.success { color: var(--online); }

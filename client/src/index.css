@@ -3362,7 +3362,17 @@ textarea:focus { border-color: var(--accent); }
     overflow-y: auto;
 }
 
-.modal p  { color: var(--text-muted); line-height: 1.5; }
+/* ★ `:where` above, so a modal paragraph's DEFAULT colour never outranks a
+   colour class on it — as `.modal p` it beat every single-class utility, and
+   the commissioning dialog's Bluetooth warning rendered muted, not warning. */
+
+/* ★ The modal scrolls, so its children must never SHRINK to fit it. A child
+   with an explicit min-height (or overflow) loses flex's content-sized floor,
+   squeezes to that height, and its text spills over the buttons below — the
+   commissioning message did exactly that beneath the scanner's video. */
+.modal > * { flex-shrink: 0; }
+
+:where(.modal p) { color: var(--text-muted); line-height: 1.5; }
 
 .modal-buttons { display: flex; flex-wrap: wrap; gap: var(--space-md); justify-content: flex-end; }
 
