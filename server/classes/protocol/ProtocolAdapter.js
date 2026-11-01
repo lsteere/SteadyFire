@@ -506,6 +506,10 @@ export class ProtocolAdapter {
      *                  readings  one per end that reported: { heard_by,
      *                            average_rssi, last_rssi, link_margin,
      *                            frame_error_rate }
+     *   network_id   the mesh's own unique id (Thread: extended PAN id, hex), or null
+     *   border_routers  every border router heard on the LAN, ours included,
+     *                whatever mesh it runs: { network_id, network, id, name,
+     *                address } — what a device on ANOTHER mesh reaches us through
      *
      * Throws when the mesh cannot be read at all; a router that does not answer
      * is reported on the map, not thrown.
@@ -559,6 +563,9 @@ export class ProtocolAdapter {
      *            signal band table ('WiFi' | 'LoRa' | 'Thread'); `measured`
      *            false is a connection with no signal reading; `placement`
      *            false is drawn but does not decide where a node sits.
+     *            `kind: 'attached'` is equipment physically part of what it
+     *            links to — a radio plugged into the server — drawn as a pipe
+     *            with the node pinned beside its parent.
      *
      * The default hangs every device straight off the server, unmeasured — true
      * of a protocol whose devices are the server itself (Local).

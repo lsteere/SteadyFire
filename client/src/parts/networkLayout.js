@@ -20,6 +20,13 @@
 // that hear each other are joined even when neither is the other's parent on
 // the tree — which is exactly the redundancy a person looking at a mesh wants
 // to see.
+//
+// ★ ATTACHED EQUIPMENT SITS BESIDE ITS PARENT, not on a ring. The border
+// router that runs on this server is part of the same machine — a radio
+// plugged into it — so it is pinned level with the server, joined by a pipe,
+// and the circle is turned so what it carries fans out on its side. Only its
+// own place moves: what it carries keeps the rings it had, so the first ring
+// on its side stays clear for it.
 // ============================================================================
 
 // Least distance between rings, in viewBox units. The labels need the room
@@ -33,6 +40,9 @@ const PAD = { top: 30, bottom: 90, side: 70 };
 // device has it, so a big house draws bigger rather than overlapping; the card
 // scrolls the map instead of shrinking the names away.
 const LEAF_ARC = 95;
+// Centre to centre between a node and the equipment attached to it: room for
+// the two names side by side, close enough to read as one machine.
+export const ATTACH = 110;
 
 // Equipment before relays before devices around any one parent, then by name,
 // so the same network always draws the same way.
@@ -56,16 +66,19 @@ export function layoutNetwork(Mesh) {
     if (!root) return { positions, box: { x: -PAD.side, y: -PAD.top, width: 2 * PAD.side, height: PAD.top + PAD.bottom } };
 
     const neighbours = new Map(Devices_.map(D => [D.id, []]));
+    const attached = new Set();   // "a|b" for each attached pair, both ways
     for (const L of Mesh.links ?? []) {
         if (L.placement === false) continue;   // drawn, but not where it sits
         neighbours.get(L.from)?.push(L.to);
         neighbours.get(L.to)?.push(L.from);
+        if (L.kind === 'attached') attached.add(`${L.from}|${L.to}`).add(`${L.to}|${L.from}`);
     }
 
     // Breadth-first from the root: each device's tree parent is the
     // first one that reached it, which is its shortest path home.
-    const kids  = new Map([[root, []]]);
-    const depth = new Map([[root, 0]]);
+    const kids   = new Map([[root, []]]);
+    const depth  = new Map([[root, 0]]);
+    const pinned = new Set();   // attached to its tree parent
     let frontier = [root];
     while (frontier.length > 0) {
         const next = [];
@@ -75,6 +88,7 @@ export function layoutNetwork(Mesh) {
                 depth.set(other, depth.get(id) + 1);
                 kids.get(id).push(other);
                 kids.set(other, []);
+                if (attached.has(`${id}|${other}`)) pinned.add(other);
                 next.push(other);
             }
         }
@@ -105,20 +119,35 @@ export function layoutNetwork(Mesh) {
         : Math.max(RING, Math.ceil(LEAF_ARC * leaves.get(root) / (2 * Math.PI * maxDepth)));
 
     // Rotated a quarter turn so a lone device sits ABOVE the router (SVG's y
-    // grows downward) and two sit either side of it.
-    const place = (id, from, to) => {
+    // grows downward) and two sit either side of it — unless something is
+    // attached to the root, when the turn puts the middle of its slice level
+    // with the root, on the right, so it sits beside it.
+    let turn = Math.PI / 2;
+    const Beside = kids.get(root).find(k => pinned.has(k));
+    for (let at = 0, i = 0; Beside && i < kids.get(root).length; i++) {
+        const k = kids.get(root)[i];
+        const span = 2 * Math.PI * leaves.get(k) / leaves.get(root);
+        if (k === Beside) { turn = -(at + span / 2); break; }
+        at += span;
+    }
+
+    const place = (id, from, to, Parent) => {
         const d = depth.get(id);
-        const angle = (from + to) / 2 + Math.PI / 2;
-        const r = (kids.get(id).length === 0 ? maxDepth : d) * ring;
-        positions.set(id, d === 0 ? { x: 0, y: 0 } : { x: r * Math.cos(angle), y: r * Math.sin(angle) });
+        const angle = (from + to) / 2 + turn;
+        if (pinned.has(id)) {
+            positions.set(id, { x: Parent.x + ATTACH * Math.cos(angle), y: Parent.y + ATTACH * Math.sin(angle) });
+        } else {
+            const r = (kids.get(id).length === 0 ? maxDepth : d) * ring;
+            positions.set(id, d === 0 ? { x: 0, y: 0 } : { x: r * Math.cos(angle), y: r * Math.sin(angle) });
+        }
         let at = from;
         for (const k of kids.get(id)) {
             const span = (to - from) * leaves.get(k) / leaves.get(id);
-            place(k, at, at + span);
+            place(k, at, at + span, positions.get(id));
             at += span;
         }
     };
-    place(root, 0, 2 * Math.PI);
+    place(root, 0, 2 * Math.PI, null);
 
     const xs = [...positions.values()].map(P => P.x);
     const ys = [...positions.values()].map(P => P.y);

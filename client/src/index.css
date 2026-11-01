@@ -393,6 +393,9 @@
     --toggle-knob:      var(--palette-white);
     --toggle-on:        var(--palette-amber);
 
+    /* ── Network map ── */
+    --map-cloud:        var(--palette-white);   /* a vendor's cloud; outlined in --accent, so it holds on a white page */
+
     /* ── Misc ── */
     --video-bg:         var(--palette-black);
     --modal-overlay:    var(--palette-overlay);

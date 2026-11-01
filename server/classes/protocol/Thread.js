@@ -53,8 +53,19 @@
 // names its factory EUI-64 instead, so a lookup by extended address alone
 // leaves it unmatched. The ML-EID interface id (from the same device list)
 // is a second name for the same radio that every Thread device does carry.
+//
+// ★ OURS IS NOT THE ONLY BORDER ROUTER. A device paired here can be joined to
+// another mesh entirely — kept from a server it was moved off without a reset
+// — and reach us over the LAN through THAT mesh's border router. Our walk
+// never sees it. Every border router announces itself on the LAN
+// (`_meshcop._udp`, mDNS) with the extended PAN id of the mesh it runs, which
+// is the id a device names its own network by, so each walk also lists them.
+// ⚠ The query is sent from port 5353, shared with avahi: avahi does not
+// answer a query from any other port (legacy unicast) sent by another host.
 // ============================================================================
 
+import dgram   from 'node:dgram';
+import os      from 'node:os';
 import { log } from '../../../shared/Utils.js';
 
 // The OTBR build default. The REST server binds loopback only, so this is the
@@ -80,6 +91,17 @@ const _LINK_COST = { 3: 1, 2: 2, 1: 4, 0: 16 };
 // A route longer than this is a loop in figures caught mid-change, not a path.
 const _MAX_HOPS = 32;
 
+// The border-router announcement, and how long to listen for answers. A
+// responder answers within a few hundred ms; the query is sent twice in case
+// one is lost.
+const _MESHCOP     = '_meshcop._udp.local';
+const _MDNS_GROUP  = '224.0.0.251';
+const _MDNS_PORT   = 5353;
+const _BROWSE_MS   = 2000;
+const _RESEND_MS   = 700;
+const _DNS_PTR     = 12;
+const _DNS_TXT     = 16;
+
 // A router's id is the top six bits of its RLOC16 ("0x8000" -> 32).
 function _routerId(rloc16) {
     const n = parseInt(rloc16, 16);
@@ -97,11 +119,93 @@ function _linkQuality(link_margin) {
     return 0;
 }
 
+// ── mDNS, as much of DNS as the border-router browse needs ──────────────────
+
+// A one-question query for `name` of `type`.
+function _dnsQuery(name, type) {
+    const Labels_ = name.split('.').map(label => Buffer.concat([Buffer.from([label.length]), Buffer.from(label)]));
+    const Tail = Buffer.alloc(4);
+    Tail.writeUInt16BE(type, 0);
+    Tail.writeUInt16BE(1, 2);   // class IN
+    return Buffer.concat([Buffer.from([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]), ...Labels_, Buffer.from([0]), Tail]);
+}
+
+// A name at `at`, following compression pointers: { name, end } where end is
+// just past the name as written at `at`. Null for a malformed name.
+function _readName(Message, at) {
+    const Labels_ = [];
+    let end = null;
+    for (let guard = 0; guard < 128; guard++) {
+        const length = Message[at];
+        if (length === undefined) return null;
+        if (length === 0) return { name: Labels_.join('.'), end: end ?? at + 1 };
+        if ((length & 0xc0) === 0xc0) {
+            end ??= at + 2;
+            at = ((length & 0x3f) << 8) | Message[at + 1];
+            continue;
+        }
+        Labels_.push(Message.toString('utf8', at + 1, at + 1 + length));
+        at += 1 + length;
+    }
+    return null;
+}
+
+// Every resource record in a message, of every section: { name, type, data }.
+// A malformed message answers what was read before the fault.
+function _parseDns(Message) {
+    const Records_ = [];
+    try {
+        let at = 12;
+        for (let i = Message.readUInt16BE(4); i > 0; i--) at = _readName(Message, at).end + 4;
+        const count = Message.readUInt16BE(6) + Message.readUInt16BE(8) + Message.readUInt16BE(10);
+        for (let i = 0; i < count; i++) {
+            const Name = _readName(Message, at);
+            if (!Name) break;
+            const type   = Message.readUInt16BE(Name.end);
+            const length = Message.readUInt16BE(Name.end + 8);
+            const start  = Name.end + 10;
+            Records_.push({ name: Name.name, type, data: Message.subarray(start, start + length) });
+            at = start + length;
+        }
+    } catch { /* truncated */ }
+    return Records_;
+}
+
+// A TXT record's key=value strings, values as raw bytes (some are binary).
+function _readTxt(Data) {
+    const Txt = {};
+    for (let at = 0; at < Data.length; at += 1 + Data[at]) {
+        const Entry = Data.subarray(at + 1, at + 1 + Data[at]);
+        const eq = Entry.indexOf(0x3d);
+        if (eq > 0) Txt[Entry.toString('latin1', 0, eq)] = Entry.subarray(eq + 1);
+    }
+    return Txt;
+}
+
 export class Thread {
 
     constructor(app, config = {}) {
         this.App  = app;
         this._url = config.url || _DEFAULT_URL;
+    }
+
+    /**
+     * Does the border router run on THIS machine? True for the build default
+     * (loopback — the REST API binds nowhere else) and for a configured
+     * address that is one of this machine's own; false for one elsewhere on
+     * the LAN. What the map asks to draw it attached to the server rather
+     * than reached over the network.
+     *
+     * @returns {boolean}
+     */
+    get is_local() {
+        let host;
+        try { host = new URL(this._url).hostname.replace(/^\[|\]$/g, ''); }
+        catch { return false; }
+        if (host === 'localhost' || host === '::1' || host.startsWith('127.')) return true;
+        const name = os.hostname();
+        if (host === name || host === `${name}.local`) return true;
+        return Object.values(os.networkInterfaces()).flat().some(I => I?.address === host);
     }
 
     /**
@@ -119,6 +223,10 @@ export class Thread {
         if (!Self_?.extAddress) {
             throw new Error('The border router did not say which device it is');
         }
+
+        // Listening for the LAN's border routers takes a fixed couple of
+        // seconds, so it runs alongside the walk rather than after it.
+        const Browse = this._browseBorderRouters();
 
         await this._refreshDevices();
 
@@ -183,12 +291,68 @@ export class Thread {
         }
 
         return {
-            technology:  'Thread',
-            network:     Self_.networkName ?? null,
-            captured_at: new Date().toISOString(),
-            devices:     [...Devices.values()],
-            links:       [...Links.values()],
+            technology:     'Thread',
+            network:        Self_.networkName ?? null,
+            network_id:     Self_.extPanId?.toLowerCase() ?? null,
+            captured_at:    new Date().toISOString(),
+            devices:        [...Devices.values()],
+            links:          [...Links.values()],
+            border_routers: await Browse,
         };
+    }
+
+    /**
+     * Every border router announcing itself on the LAN, ours included:
+     * { network_id, network, id, name, address }, network_id being the
+     * extended PAN id of the mesh it runs and id its own extended address,
+     * both as bare lower-case hex. The address is the host that answered.
+     * Never throws — a LAN that cannot be asked answers empty, logged.
+     *
+     * @returns {Promise<object[]>}
+     */
+    _browseBorderRouters() {
+        return new Promise(resolve => {
+            const Found = new Map();   // instance name -> border router
+            let Socket, done = false;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                try { Socket?.close(); } catch { /* never opened */ }
+                resolve([...Found.values()]);
+            };
+            const send = query => { if (!done) Socket.send(query, _MDNS_PORT, _MDNS_GROUP); };
+            try {
+                Socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+                Socket.on('error', err => {
+                    log(this.App, 'DEBUG', 'THREAD', `Border router browse failed: ${err.message}`);
+                    finish();
+                });
+                Socket.on('message', (Message, Sender) => {
+                    for (const Record of _parseDns(Message)) {
+                        if (Record.type !== _DNS_TXT || !Record.name.endsWith(_MESHCOP)) continue;
+                        const Txt = _readTxt(Record.data);
+                        if (!Txt.xp) continue;
+                        Found.set(Record.name, {
+                            network_id: Txt.xp.toString('hex'),
+                            network:    Txt.nn?.toString('utf8') ?? null,
+                            id:         Txt.xa?.toString('hex') ?? null,
+                            name:       [Txt.vn, Txt.mn].filter(Boolean).map(v => v.toString('utf8')).join(' ') || null,
+                            address:    Sender.address,
+                        });
+                    }
+                });
+                Socket.bind(_MDNS_PORT, () => {
+                    Socket.addMembership(_MDNS_GROUP);
+                    const query = _dnsQuery(_MESHCOP, _DNS_PTR);
+                    send(query);
+                    setTimeout(() => send(query), _RESEND_MS);
+                    setTimeout(finish, _BROWSE_MS);
+                });
+            } catch (err) {
+                log(this.App, 'DEBUG', 'THREAD', `Border router browse failed: ${err.message}`);
+                finish();
+            }
+        });
     }
 
     /**

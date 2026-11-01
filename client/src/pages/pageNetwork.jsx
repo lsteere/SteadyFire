@@ -32,6 +32,11 @@
 // wire, a bridge, the internet. Those draw as a thin plain line, never in a
 // weak band's dash, or the map would call a wired device a bad link.
 //
+// ★ ATTACHED IS NOT A CONNECTION. Equipment that is part of the machine it
+// joins — the border router running on this server, its radio plugged in — is
+// joined by a PIPE, a hollow tube no signal line can be mistaken for, and sits
+// beside the server (networkLayout.js).
+//
 // ★ A LINE SHOWS ITS WEAKER END. Two Thread repeaters each report how well
 // they hear the other, and the figures differ by a few dB. A link is only as
 // good as the direction that hears worse, so that is the band the line is
@@ -46,7 +51,7 @@ import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
 import { formatTime } from '../utils/display.js';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
-import { rssiQuality, getGenericServiceIcon, IncreaseIcon, DecreaseIcon } from '../utils/Icons.jsx';
+import { rssiQuality, getGenericServiceIcon, IncreaseIcon, DecreaseIcon, VendorCloudIcon } from '../utils/Icons.jsx';
 import { useServiceImage } from '../parts/deviceComponents.jsx';
 import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption } from '../parts/sheet.jsx';
 import FilterButton from '../parts/buttonFilter.jsx';
@@ -61,6 +66,12 @@ const ZOOM_KEY    = 'network-map-zoom';
 
 // A device picture's side, in viewBox units.
 const IMAGE = 40;
+
+// The cloud glyph's box, in viewBox units. The artwork fills about 20 × 14 of
+// the glyph's 24-unit square, so this draws a cloud about 47 wide — the oval's
+// size it replaced. Its stroke is given in the glyph's own units.
+const CLOUD = 56;
+const GLYPH_UNITS = 24;
 
 // One unit of the map's viewBox, in CSS pixels, before anyone zooms. Not
 // fitted, so a big house gives a bigger map to scroll and its names stay
@@ -87,6 +98,9 @@ const BAND = {
     null: { width: 1.5, dash: '2 6' },
 };
 const UNMEASURED = { width: 1.25, dash: null, opacity: 0.35 };
+
+// The pipe: a wide stroke with a page-coloured core, so it reads as a tube.
+const PIPE = { outer: 12, inner: 6, opacity: 0.45 };
 
 // The quality a link is drawn at: Thread's own link quality, or a Wi-Fi /
 // LoRa reading put in the same band its device's badge shows.
@@ -239,8 +253,11 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
         if (N.role === 'server')       return t('network.role_server');
         if (N.role === 'access_point') return t('network.role_access_point');
         if (N.role === 'cloud')        return t('network.role_cloud', { name: N.name });
+        if (N.missing_network)         return t('mesh.border_router_not_found', { network: N.missing_network });
         return N.name ?? t(`mesh.unknown_${N.role}`);
     };
+
+    const attachedIds = new Set(Shown.links.filter(L => L.kind === 'attached').map(L => L.to));
 
     const { positions, box } = layoutNetwork({
         devices: Shown.nodes.map(N => ({ ...N, name: nameOf(N.id) })),
@@ -320,6 +337,9 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
                     {Shown.links.map(L => {
                         const A = positions.get(L.from), B = positions.get(L.to);
                         if (!A || !B) return null;
+                        if (L.kind === 'attached') {
+                            return <Pipe key={`${L.from}-${L.to}`} x1={A.x} y1={A.y} x2={B.x} y2={B.y} />;
+                        }
                         const { width, dash, opacity } = lineOf(L);
                         return (
                             <line key={`${L.from}-${L.to}`} x1={A.x} y1={A.y} x2={B.x} y2={B.y}
@@ -337,6 +357,7 @@ function NetworkView({ Network, filters, onSelectFilter, devices, onOpenCid, t }
                             name,
                             N.connection && !N.infra ? connectionLabel(N.connection) : null,
                             N.detail,
+                            attachedIds.has(N.id) ? t('network.attached') : null,
                             N.sleepy ? t('mesh.role_sleepy') : null,
                             N.online === false ? t('network.not_answering') : null,
                         ].filter(Boolean).join(' — ');
@@ -404,7 +425,15 @@ function NodeMark({ role, silent, x, y, svc = null }) {
         strokeDasharray: silent ? '4 3' : undefined,
     };
     if (role === 'server') return <rect x={x - 20} y={y - 20} width="40" height="40" rx="7" {...outline} />;
-    if (role === 'cloud')  return <ellipse cx={x} cy={y} rx="24" ry="15" {...outline} />;
+    if (role === 'cloud') {
+        const per = GLYPH_UNITS / CLOUD;
+        return (
+            <VendorCloudIcon x={x - CLOUD / 2} y={y - CLOUD / 2} size={CLOUD}
+                             style={{ fill: 'var(--map-cloud)', stroke: 'var(--accent)' }}
+                             strokeWidth={outline.strokeWidth * per}
+                             strokeDasharray={silent ? `${4 * per} ${3 * per}` : undefined} />
+        );
+    }
     if (role === 'border_router' || role === 'access_point') {
         return <rect x={x - 16} y={y - 16} width="32" height="32" rx="6" {...outline} />;
     }
@@ -451,6 +480,17 @@ function DevicePicture({ svc, x, y, relay, silent }) {
     );
 }
 
+// Equipment joined to the machine it is part of. Never a signal line.
+function Pipe({ x1, y1, x2, y2 }) {
+    return (
+        <g>
+            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="currentColor"
+                  strokeOpacity={PIPE.opacity} strokeWidth={PIPE.outer} />
+            <line x1={x1} y1={y1} x2={x2} y2={y2} style={{ stroke: 'var(--bg)' }} strokeWidth={PIPE.inner} />
+        </g>
+    );
+}
+
 // One key for both questions a reader has: what the shapes are and what the
 // lines mean.
 function Legend({ t }) {
@@ -487,6 +527,12 @@ function Legend({ t }) {
                 {swatch('q1', { ...BAND[1], opacity: 0.6 }, t('mesh.quality_1'))}
                 {swatch('q0', { ...BAND[0], opacity: 0.6 }, t('mesh.quality_0'))}
                 {swatch('un', UNMEASURED, t('network.not_measured'))}
+                <span className="row-inline gap-xs">
+                    <svg viewBox="0 0 28 14" width="28" height="14" aria-hidden="true" style={{ color: 'var(--text)' }}>
+                        <Pipe x1={0} y1={7} x2={28} y2={7} />
+                    </svg>
+                    {t('network.attached')}
+                </span>
             </span>
         </div>
     );

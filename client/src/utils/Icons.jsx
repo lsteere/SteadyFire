@@ -406,6 +406,9 @@ export const CircleCheckIcon      = (props) => <Glyph d={_d('CircleCheck')} {...
 export const CheckIcon            = (props) => <Glyph d={_d('Check')} {...props} />;
 export const SyncedIcon           = (props) => <Glyph d={_d('Cloud')} {...props} />;
 export const UnsyncedIcon         = (props) => <Glyph d={_d('CloudOff')} {...props} />;
+// A vendor's cloud on the network map — the same artwork as Synced, a
+// different meaning.
+export const VendorCloudIcon      = (props) => <Glyph d={_d('Cloud')} {...props} />;
 export const TodoListIcon         = (props) => <Glyph d={_d('ListTodo')} {...props} />;
 export const StarIcon             = (props) => <Glyph d={_d('Star')} fill="none" {...props} />;
 export const StarFilledIcon       = (props) => <Glyph d={_d('Star')} fill="currentColor" {...props} />;

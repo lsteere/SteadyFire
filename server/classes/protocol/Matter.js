@@ -137,6 +137,8 @@ export class Matter extends ProtocolAdapter {
         LEVEL_CONTROL:     8,  // Dimming (CurrentLevel 0–254)
         WIFI_DIAGNOSTICS: 54,  // Wi-FiNetworkDiagnostics (RSSI etc.) — Wi-Fi nodes only
         GENERAL_DIAGNOSTICS: 51,  // NetworkInterfaces (the radio's hardware address), RebootCount
+        NETWORK_COMMISSIONING: 49,  // Networks — which network the radio is joined to
+        THREAD_DIAGNOSTICS:  53,  // NetworkName — the Thread mesh's name for a person
         DOOR_LOCK:       257,  // DoorLock — the only cluster carrying user credentials
         OTA_REQUESTOR:    42,  // OtaSoftwareUpdateRequestor — firmware update progress
         SWITCH:           59,  // Switch — buttons: presses arrive as events
@@ -173,6 +175,12 @@ export class Matter extends ProtocolAdapter {
         GENERAL_DIAGNOSTICS: {
             NETWORK_INTERFACES: 0,  // list of interface structs — see _getHardwareId
             REBOOT_COUNT:       1,  // uint16 — moves on every restart; see _noteRebootCount
+        },
+        NETWORK_COMMISSIONING: {
+            NETWORKS: 1,  // list of { networkID, connected } — see threadNetworkOf
+        },
+        THREAD_DIAGNOSTICS: {
+            NETWORK_NAME: 2,  // string
         },
         OTA_REQUESTOR: {
             UPDATE_STATE:          2,  // OtaUpdateStateEnum — see _FIRMWARE_STATE
@@ -2703,11 +2711,16 @@ export class Matter extends ProtocolAdapter {
      * Matter's part of the network map (ProtocolAdapter.networkSegment).
      *
      *   Thread    the last mesh walk, re-keyed onto our devices: every link
-     *             with its link quality, and our border router hung off the
-     *             server. A radio that is not one of our devices (another hub's
-     *             border router) stays on the map, unnamed. A Thread device the
-     *             walk did not place (asleep through it, offline, or no walk
-     *             yet) hangs off the border router, unmeasured.
+     *             with its link quality, and our border router attached to
+     *             the server when it runs on it, else under the LAN. A radio that is not one of our devices stays on the
+     *             map, named when it is another border router announcing
+     *             itself. A Thread device the walk did not place hangs off the
+     *             border router of the mesh it says it is ON (threadNetworkOf):
+     *             ours when that is ours or it cannot say (asleep through the
+     *             walk, offline, no walk yet), else that mesh's own border
+     *             router under the LAN — the way we really reach it, and a
+     *             mesh we cannot walk, so unmeasured. A mesh no border router
+     *             announces gets one that is not answering.
      *   Wi-Fi     every Wi-Fi device under the house's router / Wi-Fi ('lan'),
      *             with its RSSI where it reports one (54/4). The access point's
      *             BSSID (54/0) is that node's detail, as the devices see it.
@@ -2719,16 +2732,22 @@ export class Matter extends ProtocolAdapter {
         const device_of = new Map(Rows_.map(Row => [Row.node_cid, Row.device_cid]));
 
         const Mesh = this.app.DeviceService.getLastMesh(this.protocol);
+        const Announced_ = Mesh?.border_routers ?? [];
+        const borderRouterName = BR => [BR.name, BR.network, BR.address].filter(Boolean).join(' · ');
+
         const id_of = new Map();   // extended address -> map id
         let border_router = null;
         for (const Radio of Mesh?.devices ?? []) {
             const device_cid = Radio.node_cid ? device_of.get(Radio.node_cid) : null;
             const id = device_cid ?? `${this.protocol}.thread.${Radio.id}`;
             id_of.set(Radio.id, id);
+            const Announced = Announced_.find(BR => BR.id === Radio.id);
             if (device_cid) devices[device_cid] = { role: Radio.role, sleepy: Radio.sleepy };
             // Our border router is equipment; any other radio is a device on
-            // the mesh that is not ours, filtered with Thread like ours are.
-            else if (Radio.role === 'border_router') nodes.push({ id, role: Radio.role, online: Radio.answered });
+            // the mesh that is not ours, filtered with Thread like ours are —
+            // another hub's border router named as it announces itself.
+            else if (Radio.role === 'border_router') nodes.push({ id, role: Radio.role, online: Radio.answered, detail: Mesh.network });
+            else if (Announced) nodes.push({ id, role: 'border_router', name: borderRouterName(Announced), online: Radio.answered, infra: false, connection: 'thread' });
             else nodes.push({ id, role: Radio.role, sleepy: Radio.sleepy, online: Radio.answered, infra: false, connection: 'thread' });
             if (Radio.role === 'border_router') border_router = id;
         }
@@ -2751,11 +2770,26 @@ export class Matter extends ProtocolAdapter {
             return border_router;
         };
 
+        // Another mesh's border router, reached over the LAN; one per mesh.
+        const foreign_parent = Network_ => {
+            const id = `${this.protocol}.thread.network.${Network_.network_id}`;
+            if (!nodes.some(N => N.id === id)) {
+                const Announced = Announced_.find(BR => BR.network_id === Network_.network_id);
+                nodes.push(Announced
+                    ? { id, role: 'border_router', name: borderRouterName(Announced), online: true }
+                    : { id, role: 'border_router', missing_network: Network_.network ?? Network_.network_id, online: false });
+                links.push({ from: 'lan', to: id, kind: 'ip' });
+            }
+            return id;
+        };
+
         const bssids = new Set();
         for (const Row of Rows_) {
             if (Row.connection === 'thread') {
                 if (!devices[Row.device_cid]) {
-                    links.push({ from: thread_parent(), to: Row.device_cid, kind: 'thread' });
+                    const Network_ = this.threadNetworkOf(Row.node_id);
+                    const parent = Network_?.ours === false ? foreign_parent(Network_) : thread_parent();
+                    links.push({ from: parent, to: Row.device_cid, kind: 'thread' });
                 }
             } else if (Row.connection === 'wifi') {
                 const bssid = this._bssid(this._SYNC_CACHE.get(Number(Row.node_id)));
@@ -2767,7 +2801,13 @@ export class Matter extends ProtocolAdapter {
             }
         }
 
-        if (border_router) links.push({ from: 'server', to: border_router, kind: 'thread' });
+        // Our border router runs on this machine (the radio plugged into it)
+        // or is another box reached over the LAN.
+        if (border_router) {
+            links.push(this._Thread.is_local
+                ? { from: 'server', to: border_router, kind: 'attached' }
+                : { from: 'lan',    to: border_router, kind: 'ip' });
+        }
         if (bssids.size) nodes.push({ id: 'lan', detail: [...bssids].sort().join(', ') });
         return { nodes, devices, links };
     }
@@ -2856,6 +2896,43 @@ export class Matter extends ProtocolAdapter {
             return { address, iids };
         }
         return null;
+    }
+
+    /**
+     * The Thread mesh a node is joined to, as the node itself reports it, and
+     * whether it is the one our border router runs: { network_id, network,
+     * ours }. THE one answer to "is this device on our mesh" — a device moved
+     * here from another server without a factory reset keeps the mesh it was
+     * on, and pairing never moves it. ours is null when there is no walk to
+     * compare with; null for a node not on Thread or that does not say.
+     *
+     * ★ The id is the connected entry of NetworkCommissioning Networks (49/1):
+     * an octet string, so exact. ThreadNetworkDiagnostics ExtendedPanId (53/4)
+     * holds the same id as a JSON number, and 64 bits do not survive that.
+     *
+     * @param {string|number} node_id
+     * @returns {{network_id: string, network: string|null, ours: boolean|null}|null}
+     */
+    threadNetworkOf(node_id) {
+        const Raw_Node = this._SYNC_CACHE.get(Number(node_id));
+        if (!this._threadInterface(Raw_Node)) return null;
+
+        const Networks_ = this._getRawAttr(Raw_Node, 0,
+            Matter.CLUSTER.NETWORK_COMMISSIONING, Matter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS);
+        const Joined = (Array.isArray(Networks_) ? Networks_ : []).find(N => (N?.[1] ?? N?.connected) === true);
+        // Octet strings arrive base64 on this wire, never as hex.
+        const raw = Joined?.[0] ?? Joined?.networkID;
+        if (typeof raw !== 'string' || raw === '') return null;
+        const network_id = Buffer.from(raw, 'base64').toString('hex');
+
+        const name = this._getRawAttr(Raw_Node, 0,
+            Matter.CLUSTER.THREAD_DIAGNOSTICS, Matter.ATTRIBUTE.THREAD_DIAGNOSTICS.NETWORK_NAME);
+        const ours_id = this.app.DeviceService.getLastMesh(this.protocol)?.network_id ?? null;
+        return {
+            network_id,
+            network: typeof name === 'string' && name !== '' ? name : null,
+            ours:    ours_id ? network_id === ours_id : null,
+        };
     }
 
     // ========================================================================
