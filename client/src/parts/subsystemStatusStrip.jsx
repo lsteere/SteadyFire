@@ -586,9 +586,7 @@ function InventoryDetail({ detail, severityOfDevice, onOpenCid, onOpenFix, t }) 
     const sections = [
         {
             // Offline rows are all one kind of thing, so they carry no
-            // sub-heading. Names come from the SERVER (cidName): a node cid is
-            // depth 3 and the client's deviceFromCid only resolves from depth 4
-            // up, so every client-side attempt printed the raw cid. A cid must
+            // sub-heading. Names come from the SERVER (cidName). A cid must
             // never reach the screen as a name.
             key:   'offline',
             title: t('monitor.section_offline'),

@@ -168,8 +168,9 @@ export { qualifyLabel, locationPathParts, locationPathFull };
 export function deviceFromCid(cid, devices) {
     if (!cid || !devices?.length) return null;
     const { endpoint_cid, node_cid, depth } = parseId(cid);
-    if (depth < 4) return null;
-    return devices.find(d => (d.services || []).some(s => s.endpoint_cid === endpoint_cid))
+    // A bare node cid (online/offline rows) has no endpoint: matched by node.
+    if (depth < 3) return null;
+    return (endpoint_cid && devices.find(d => (d.services || []).some(s => s.endpoint_cid === endpoint_cid)))
         ?? devices.find(d => d.node_cid === node_cid && !d.bridge_cid)
         ?? null;
 }
