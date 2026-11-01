@@ -245,6 +245,8 @@ if [ "$NO_MATTER" -eq 0 ]; then
     ensure_primary_interface
     # Loopback only: matterjs-server has no login of its own (see _lib.sh).
     ensure_matterjs_loopback
+    # Device clocks: a device with none asks hourly until it is told (_lib.sh).
+    ensure_matterjs_time_sync
 fi
 
 # ============================================================================

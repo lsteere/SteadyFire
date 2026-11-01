@@ -514,24 +514,53 @@ ensure_primary_interface() {
 # existing key is left alone, so a host that genuinely needs the middleware
 # reachable keeps what it chose — at the price stated above.
 #
-# ⚠ Restarts a RUNNING middleware when it adds the key. converge_matterjs only
-# restarts when it rebuilds, so on an update already at the peg the new
-# setting would otherwise wait for the next reboot — leaving the port open on
-# exactly the boxes this is for.
+# ⚠ Restarts a RUNNING middleware when it adds the key — otherwise the port
+# stays open until the next reboot on exactly the boxes this is for.
 # ----------------------------------------------------------------------------
 ensure_matterjs_loopback() {
     local file="$PREFIX/matter_data/matterjs.env"
     grep -q '^LISTEN_ADDRESS=' "$file" 2>/dev/null && return 0
 
     set_matterjs_env LISTEN_ADDRESS lo
+    restart_running_matterjs "bind it to loopback"
+}
 
-    # ⚠ Not under --no-systemd: the running middleware belongs to whatever
-    # install owns this MACHINE, not to the scratch prefix whose env file this
-    # just wrote. update.sh called this outside its own guard, and a rehearsal
-    # against a scratch prefix restarted the live matterjs-server.
+# ----------------------------------------------------------------------------
+# ensure_matterjs_time_sync — let matterjs-server keep device clocks
+#
+# A Matter device with no clock of its own is told the time by its controller,
+# and asks for it with an hourly TimeFailure event until it is. matterjs-server
+# answers — on that event, on reconnect and every 24 hours, with the host's time
+# zone and DST to a device that keeps local time — but only with
+# ENABLE_TIME_SYNC, off by default because a host with no reliable NTP would
+# hand every device a wrong time. Ours run systemd-timesyncd. Off, a device
+# asked forever and nobody answered.
+#
+# An existing key is left alone, so a host without reliable time can turn it off.
+# ----------------------------------------------------------------------------
+ensure_matterjs_time_sync() {
+    local file="$PREFIX/matter_data/matterjs.env"
+    grep -q '^ENABLE_TIME_SYNC=' "$file" 2>/dev/null && return 0
+
+    set_matterjs_env ENABLE_TIME_SYNC true
+    restart_running_matterjs "turn on device time sync"
+}
+
+# ----------------------------------------------------------------------------
+# restart_running_matterjs <why> — restart the middleware so a matterjs.env key
+# just added takes effect now. converge_matterjs only restarts when it rebuilds,
+# so on an update already at the peg the setting would otherwise wait for the
+# next reboot. A middleware that is not running starts with the file as it is.
+#
+# ⚠ Not under --no-systemd: the running middleware belongs to whatever install
+# owns this MACHINE, not to the scratch prefix whose env file was just written.
+# update.sh called this outside its own guard, and a rehearsal against a
+# scratch prefix restarted the live matterjs-server.
+# ----------------------------------------------------------------------------
+restart_running_matterjs() {
     if [ "${NO_SYSTEMD:-0}" -eq 0 ] && command -v systemctl >/dev/null 2>&1 \
        && systemctl is-active --quiet matterjs-server.service; then
-        say "Restarting matterjs-server to bind it to loopback..."
+        say "Restarting matterjs-server to $1..."
         systemctl restart matterjs-server.service || say "WARNING: matterjs-server restart failed."
     fi
 }
@@ -583,6 +612,7 @@ converge_host() {
     # The one that matters most: an install from before it has matterjs-server
     # listening, unauthenticated, on every interface.
     ensure_matterjs_loopback
+    ensure_matterjs_time_sync
 }
 
 # ----------------------------------------------------------------------------
