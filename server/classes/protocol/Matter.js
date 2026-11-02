@@ -47,6 +47,7 @@ import { COMMISSION_TIMEOUT_MS, ERRORS } from '../../../shared/Shared.js';
 import { buildId, parseId }        from '../../../shared/cid.js';
 import { listAdapters, resolveAdapterChoice } from '../host/Bluetooth.js';
 import { unitProperty, parseEnvironmentFiles, parseMainPid, parseExecArg } from '../host/Systemd.js';
+import { hasIpv6Route }           from '../host/Network.js';
 import { Fabric }                 from '../domain/Fabric.js';
 import { Thread }                 from './Thread.js';
 
@@ -116,6 +117,9 @@ export class Matter extends ProtocolAdapter {
     // OTBR (Thread border router) systemd service — a Matter/Thread transport
     // detail, so reachability checks for it live in this adapter.
     static OTBR_SERVICE = 'otbr-agent';
+    // How long hearing another machine's border router is believed. See
+    // borderRouterHealth.
+    static BORDER_ROUTER_HEARD_MS = 5 * 60 * 1000;
 
     // GeneralDiagnostics InterfaceTypeEnum: the network interface is Thread.
     static INTERFACE_TYPE_THREAD = 4;
@@ -345,6 +349,9 @@ export class Matter extends ProtocolAdapter {
         this._threadSelection = null;
         // Nodes being moved onto it right now (moveNodeNetwork), by node id.
         this._MOVING = new Set();
+        // The last time another machine's border router was heard, for the
+        // network in use: { network_id, at, Routers_ }. See borderRouterHealth.
+        this._Heard_Routers = null;
     }
 
     // ========================================================================
@@ -4165,6 +4172,59 @@ export class Matter extends ProtocolAdapter {
     }
 
     /**
+     * Can this server reach its Thread network? { reachable, gaps } for
+     * HealthMonitor: reachable null = not configured, false = down, true = up
+     * (degraded when gaps are present); gaps show as monitor.gap_<code>.
+     *
+     * With our own border router, that is its service. Without one, a server
+     * that has chosen a network reaches it through another machine's border
+     * router, and depends on two things:
+     *
+     *   heard   a border router for that network answers on the LAN
+     *   route   this host took the route that border router advertises
+     *
+     * ★ A STORED CREDENTIAL ALONE IS NEVER "UP". It says which network was
+     * chosen, and stays true after the only border router has gone.
+     *
+     * ★ A ROUTE MISSING IS A GAP, NOT AN OUTAGE. It is a setting on this host
+     * (deploy/_lib.sh ensure_thread_routes), absent for a few minutes on any new
+     * setup until the next advertisement, and devices it cuts off raise their
+     * own offline notices. A border router that does not announce its route
+     * cannot be tested, so hearing it has to do.
+     */
+    async borderRouterHealth() {
+        const own = await this._otbrServiceUp();
+        if (own !== null) return { reachable: own, gaps: [] };
+
+        const Selected = this.selectedNetwork();
+        if (!Selected) return { reachable: null, gaps: [] };
+
+        const Routers_ = await this._heardRouters(Selected.network_id);
+        if (Routers_.length === 0) return { reachable: false, gaps: ['no_thread_router'] };
+
+        const Offered_ = Routers_.map(BR => BR.Omr).filter(Boolean);
+        if (Offered_.length === 0) return { reachable: true, gaps: [] };
+
+        const Routes_ = await Promise.all(Offered_.map(Omr => hasIpv6Route(Omr.prefix, Omr.length)));
+        return { reachable: true, gaps: Routes_.every(has => has === false) ? ['no_thread_route'] : [] };
+    }
+
+    // The border routers heard for a network. Hearing one is believed for
+    // BORDER_ROUTER_HEARD_MS, since a browse listens for ~2 s and the health
+    // check runs far more often than that. Hearing none is never believed: it is
+    // asked again on every pass, so one lost reply cannot reach the alert
+    // threshold on its own.
+    async _heardRouters(network_id) {
+        const Heard = this._Heard_Routers;
+        if (Heard?.network_id === network_id && Date.now() - Heard.at < Matter.BORDER_ROUTER_HEARD_MS) {
+            return Heard.Routers_;
+        }
+        const Routers_ = (await this._Thread.browseBorderRouters()).filter(BR => BR.network_id === network_id);
+        this._Heard_Routers = Routers_.length > 0 ? { network_id, at: Date.now(), Routers_ } : null;
+        return Routers_;
+    }
+
+    /**
      * Thread border-router reachability, via the OTBR systemd service state.
      * The server runs unprivileged, so `ot-ctl` isn't available; `systemctl`
      * works without sudo and reflects the failure we care about (radio unplug →
@@ -4180,10 +4240,10 @@ export class Matter extends ProtocolAdapter {
      * LoadState separates them for free, in the same call that reads the state.
      *
      * @returns {Promise<boolean|null>} true = reachable, false = down,
-     *   null = not applicable (no systemctl, or OTBR was never installed) so the
-     *   health monitor reports not_configured and never alerts.
+     *   null = no border router of our own (no systemctl, or OTBR was never
+     *   installed); borderRouterHealth decides what that means.
      */
-    async isBorderRouterReachable() {
+    async _otbrServiceUp() {
         let load, active;
         try {
             const { stdout } = await execAsync(

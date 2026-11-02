@@ -1238,6 +1238,8 @@
   "monitor.gap_no_credentials": "No Wi-Fi or Thread credentials — can't add devices",
   "monitor.gap_no_wifi": "No Wi-Fi credentials set",
   "monitor.gap_no_thread": "No Thread credentials set",
+  "monitor.gap_no_thread_router": "Can't hear a border router for the Thread network in use",
+  "monitor.gap_no_thread_route": "A border router can be heard, but this server has no route to its Thread network",
   "monitor.why_dangling": "Missing device",
   "monitor.why_unavailable": "Offline device",
   "monitor.why_not_configured": "Does nothing",

@@ -26,9 +26,12 @@
 // not Matter, and a node is addressed here by its MAC, which every LAN protocol
 // has and no cloud protocol does. A protocol with no hardware_id gets a no-op
 // for free rather than an exception to write.
+//
+// Also the one read of this host's IPv6 routing table (hasIpv6Route).
 // ============================================================================
 
 import { exec }      from 'child_process';
+import { readFile }  from 'fs/promises';
 import { promisify } from 'util';
 
 import { log } from '../../../shared/Utils.js';
@@ -55,6 +58,12 @@ const _ADDR = /^[0-9a-fA-F.:]+$/;
 // command, so each piece is checked against what it is ALLOWED to look like
 // rather than scrubbed for what it must not contain.
 const _IFACE = /^[A-Za-z0-9_.-]{1,15}$/;
+
+// The kernel's routing table: readable unprivileged, no shell, no `ip`. Columns
+// are destination, prefix length, source, source length, next hop, metric,
+// refcount, use, flags, device.
+const _IPV6_ROUTES = '/proc/net/ipv6_route';
+const _RTF_REJECT  = 0x0200;
 
 /**
  * The IPv6 link-local address a MAC takes under EUI-64.
@@ -126,6 +135,32 @@ async function _defaultIface() {
     } catch {
         return null;
     }
+}
+
+/**
+ * Does this host have a route to exactly this IPv6 prefix? Exact, so the default
+ * route — which would carry the packets somewhere that cannot deliver them —
+ * never counts.
+ *
+ * @param {string} prefix_hex  the prefix as bare hex, e.g. "fd78768423140001"
+ * @param {number} length      its length in bits
+ * @returns {Promise<boolean|null>} null = the table cannot be read (no IPv6)
+ */
+export async function hasIpv6Route(prefix_hex, length) {
+    const destination = prefix_hex.toLowerCase().padEnd(32, '0');
+    const bits        = length.toString(16).padStart(2, '0');
+
+    let table;
+    try {
+        table = await readFile(_IPV6_ROUTES, 'utf8');
+    } catch {
+        return null;
+    }
+    return table.split('\n').some(line => {
+        const Fields_ = line.trim().split(/\s+/);
+        return Fields_[0] === destination && Fields_[1] === bits
+            && (parseInt(Fields_[8], 16) & _RTF_REJECT) === 0;
+    });
 }
 
 /**

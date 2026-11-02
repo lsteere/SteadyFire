@@ -1239,6 +1239,8 @@
   "monitor.gap_no_credentials": "No hay credenciales de Wi-Fi ni de Thread — no se pueden añadir dispositivos",
   "monitor.gap_no_wifi": "No hay credenciales de Wi-Fi configuradas",
   "monitor.gap_no_thread": "No hay credenciales de Thread configuradas",
+  "monitor.gap_no_thread_router": "No se detecta ningún router fronterizo de la red Thread en uso",
+  "monitor.gap_no_thread_route": "Se detecta un router fronterizo, pero este servidor no tiene ruta a su red Thread",
   "monitor.why_dangling": "Dispositivo que falta",
   "monitor.why_unavailable": "Dispositivo desconectado",
   "monitor.why_not_configured": "No hace nada",

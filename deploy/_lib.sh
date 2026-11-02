@@ -226,7 +226,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (restart/stop/start matterjs-server, read Thread dataset, reboot, poweroff, reconnect WiFi, unblock Bluetooth)."
+    say "Installed $dest (restart/stop/start matterjs-server, reboot, poweroff, reconnect WiFi, unblock Bluetooth)."
 }
 
 # ----------------------------------------------------------------------------
@@ -546,6 +546,43 @@ ensure_matterjs_time_sync() {
 }
 
 # ----------------------------------------------------------------------------
+# ensure_thread_routes — accept the route to a Thread network from the LAN
+#
+# ★★ A SERVER WITH NO BORDER ROUTER OF ITS OWN STILL NEEDS THIS. Its Thread
+# devices are reached through another machine's border router, which advertises
+# the route over the LAN. Linux ignores an advertised route unless this setting
+# allows it, and defaults it to 0. OTBR's own installer sets it, which is why it
+# only ever went wrong on a machine without one: pairing can look fine, then the
+# device never answers. Harmless on a machine with a border router, so there is
+# no branch for it.
+#
+# Every interface rather than the detected one, so a box that moves from Wi-Fi
+# to wired keeps working: udev re-runs systemd-sysctl as an interface appears.
+# accept_ra is left alone — NetworkManager manages it where it takes routes
+# itself. A host that ignores advertisements altogether shows up on the Thread
+# icon in the System Monitor as "no route".
+#
+# ⚠ Not under --no-systemd: like the units, this belongs to whatever install
+# owns this MACHINE, not to a scratch prefix.
+# ----------------------------------------------------------------------------
+ensure_thread_routes() {
+    [ "${NO_SYSTEMD:-0}" -eq 0 ] || return 0
+    [ "$(id -u)" -eq 0 ] || { say "Not root — skipping the Thread route setting."; return 0; }
+
+    cat > /etc/sysctl.d/60-thread-routes.conf <<EOF
+# Installed by $BRAND. Do not edit by hand — reinstalling overwrites it.
+# Lets this machine reach Thread devices through a border router on the LAN.
+net.ipv6.conf.*.accept_ra_rt_info_max_plen = 64
+EOF
+
+    # Now, not at the next reboot. No IPv6 on a kernel leaves nothing to set.
+    local setting
+    for setting in /proc/sys/net/ipv6/conf/*/accept_ra_rt_info_max_plen; do
+        if [ -w "$setting" ]; then echo 64 > "$setting" || true; fi
+    done
+}
+
+# ----------------------------------------------------------------------------
 # restart_running_matterjs <why> — restart the middleware so a matterjs.env key
 # just added takes effect now. converge_matterjs only restarts when it rebuilds,
 # so on an update already at the peg the setting would otherwise wait for the
@@ -601,6 +638,8 @@ converge_host() {
         # the HCI socket, and it need not be the one on this shell's PATH.
         grant_ble_capability "$(awk -F'=' '/^ExecStart=/{print $2; exit}' \
             /etc/systemd/system/matterjs-server.service 2>/dev/null | awk '{print $1}')"
+
+        ensure_thread_routes
     fi
 
     # The install's own matterjs.env, so under --no-systemd too. An install that

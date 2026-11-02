@@ -34,7 +34,8 @@
 //   matter         — connection to matterjs-server, the network credentials it
 //                    would hand a new device, AND its own use of Bluetooth.
 //                    Every one of those is a matterjs-server fact.
-//   border_router  — Thread border router; delegated to Matter (OTBR service),
+//   border_router  — Thread border router; delegated to Matter (OTBR service, or
+//                    another machine's border router and the route to it),
 //                    keeping the Thread-specific detail inside Matter.js.
 //   yolink         — YoLink cloud MQTT link (adapter isConnected; not_configured
 //                    when the adapter isn't enabled).
@@ -390,8 +391,12 @@ export class HealthMonitor {
             case 'yolink':
                 // Absent adapter = YoLink not enabled → not_configured.
                 return this.App.YoLink ? this.App.YoLink.isConnected() : null;
-            case 'border_router':
-                return (await this.App.Matter?.isBorderRouterReachable?.()) ?? null;
+            case 'border_router': {
+                // Degraded rides on gaps, like Backup below.
+                const { reachable, gaps } = (await this.App.Matter?.borderRouterHealth?.()) ?? { reachable: null, gaps: [] };
+                this._Gaps.border_router = gaps;
+                return reachable;
+            }
             case 'bluetooth':
                 return await this._isBluetoothReady();
             case 'email':

@@ -18,14 +18,37 @@ you do edit a file directly, apply it with
 ## Thread devices: OpenThread Border Router
 
 Matter-over-WiFi/Ethernet devices work out of the box. Matter-over-**Thread**
-devices additionally need a Thread border router with a Thread radio (USB
-dongle, e.g. nRF52840). Setting up OTBR is hardware-specific and not automated
-by the installer — follow the official guide at
-<https://openthread.io/guides/border-router> and make sure `otbr-agent` runs as
-a systemd service so it survives reboots and dongle re-plugs.
+devices additionally need a Thread border router, either on this machine or on
+another machine on the same network.
 
-Once OTBR is running, the rest is in-app: **System Settings → Protocol Adapters → Matter → Thread Network**
-fetches the active dataset from the local border router (or paste one in).
+**On this machine.** You need a Thread radio (USB dongle, e.g. nRF52840).
+Setting up OTBR is hardware-specific and not automated by the installer — follow
+the official guide at <https://openthread.io/guides/border-router> and make sure
+`otbr-agent` runs as a systemd service so it survives reboots and dongle
+re-plugs. Then open **System Settings → Protocol Adapters → Matter → Thread
+Network** and choose its network with **Join this network**.
+
+**On another machine.** No radio or OTBR is needed here. On the same page, press
+**Join this network** beside that border router's network and paste its
+credentials. If that machine also runs this server, **Copy credentials** on its
+Thread Network card gives you them. Apple, Google and Amazon don't share theirs;
+pair the device in their app first, then add it here.
+
+Your Thread devices then depend on that machine, or on another border router on
+the same Thread network, so the System Monitor reports Thread down if none can
+be heard.
+
+If the System Monitor says this server has no route to the Thread network,
+check that it is taking the route the border router advertises:
+
+```bash
+sudo sysctl -w net.ipv6.conf.wlan0.accept_ra_rt_info_max_plen=64   # your network interface
+ip -6 route show | grep '^fd'                                      # may take several minutes
+```
+
+Installs and updates set this for you. If it is already 64 and the route still
+doesn't appear, IPv6 forwarding may be on with `accept_ra` at 1, which makes
+Linux ignore advertisements altogether.
 
 If you run a firewall, read
 [Slow or delayed device reports](TROUBLESHOOTING.md#slow-or-delayed-device-reports-firewall)

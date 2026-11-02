@@ -247,6 +247,8 @@ if [ "$NO_MATTER" -eq 0 ]; then
     ensure_matterjs_loopback
     # Device clocks: a device with none asks hourly until it is told (_lib.sh).
     ensure_matterjs_time_sync
+    # Thread devices reached through a border router on the LAN (_lib.sh).
+    ensure_thread_routes
 fi
 
 # ============================================================================
@@ -338,4 +340,4 @@ say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u $
 if [ -f "$PREFIX/current/deploy/Verify.js" ]; then
     HOST_CONVERGED=1 "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
 fi
-say "Thread devices need a border router — see OPTIONAL-FEATURES.md, section 'Thread devices: OpenThread Border Router'."
+say "Thread devices need a border router, on this machine or another on your network — see OPTIONAL-FEATURES.md, section 'Thread devices: OpenThread Border Router'."

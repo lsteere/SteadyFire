@@ -221,6 +221,14 @@ function _readTxt(Data) {
     return Txt;
 }
 
+// The route a border router offers to its mesh: an `omr` TXT value is one byte
+// of prefix length in bits, then the prefix. { prefix (hex), length }, or null
+// for a border router that does not announce one.
+function _readOmr(Value) {
+    if (!Value || Value.length < 2 || (Value.length - 1) * 8 < Value[0]) return null;
+    return { prefix: Value.subarray(1).toString('hex'), length: Value[0] };
+}
+
 export class Thread {
 
     constructor(app, config = {}) {
@@ -346,9 +354,10 @@ export class Thread {
 
     /**
      * Every border router announcing itself on the LAN, ours included:
-     * { network_id, network, id, name, address }, network_id being the
+     * { network_id, network, id, name, address, Omr }, network_id being the
      * extended PAN id of the mesh it runs and id its own extended address,
-     * both as bare lower-case hex. The address is the host that answered.
+     * both as bare lower-case hex. The address is the host that answered; Omr
+     * is the route it offers to the mesh, null if it does not say.
      * Never throws — a LAN that cannot be asked answers empty, logged.
      *
      * @returns {Promise<object[]>}
@@ -381,6 +390,7 @@ export class Thread {
                             id:         Txt.xa?.toString('hex') ?? null,
                             name:       [Txt.vn, Txt.mn].filter(Boolean).map(v => v.toString('utf8')).join(' ') || null,
                             address:    Sender.address,
+                            Omr:        _readOmr(Txt.omr),
                         });
                     }
                 });
