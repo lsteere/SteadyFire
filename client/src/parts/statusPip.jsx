@@ -10,6 +10,7 @@
 //
 //   <StatusPip state="up" />                              — on an icon's corner
 //   <StatusPip state="down" standalone label="Too hot" /> — alone, in a line
+//   <StatusPip state="degraded" className="status-pip--secondary" /> — the other corner
 // ============================================================================
 
 // Fixed, theme-independent palette + redundant glyph per state, from the shared
@@ -31,8 +32,9 @@ export const PIP_STATES = {
  * @param {boolean} [props.standalone] - drawn in the flow, not on an icon's corner
  * @param {string}  [props.label]      - what the state means here; standalone only
  *                                      (on an icon, the icon carries the label)
+ * @param {string}  [props.className]  - added to .status-pip: the corner, the ring
  */
-export default function StatusPip({ state, standalone = false, label = undefined }) {
+export default function StatusPip({ state, standalone = false, label = undefined, className = '' }) {
     const s = PIP_STATES[state] ?? PIP_STATES.not_configured;
     // Geometry lives in .status-pip (shared with the Thread repeater badge);
     // only the per-state colors are set here. On an icon the ring defaults to
@@ -41,7 +43,8 @@ export default function StatusPip({ state, standalone = false, label = undefined
     const Style_ = standalone
         ? { '--pip-bg': s.color, color: s.ink, position: 'static', '--pip-ring': 'var(--card-bg, var(--surface))' }
         : { '--pip-bg': s.color, color: s.ink };
+    const classes = className ? `status-pip ${className}` : 'status-pip';
     return standalone
-        ? <span className="status-pip" role="img" title={label} aria-label={label} style={Style_}>{s.glyph}</span>
-        : <span className="status-pip" aria-hidden="true" style={Style_}>{s.glyph}</span>;
+        ? <span className={classes} role="img" title={label} aria-label={label} style={Style_}>{s.glyph}</span>
+        : <span className={classes} aria-hidden="true" style={Style_}>{s.glyph}</span>;
 }

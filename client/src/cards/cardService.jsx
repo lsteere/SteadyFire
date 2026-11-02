@@ -149,7 +149,7 @@ export default function ServiceCard({ svc, primaryAttr, onOffAttr = null, levelA
                     (embedded member rows) or via standalone. */}
                 {hasTop && (
                     <div className="row-actions gap-xs card-flow-actions">
-                        {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} repeaterRole={sa.repeaterRole} wifiRssi={sa.wifiRssi} meshRssi={sa.meshRssi} radio={sa.radio} battery={sa.battery} online={online} signalTitle={sa.signalTitle} batteryTitle={sa.batteryTitle} />}
+                        {sa && <DeviceBadges protocol={sa.protocol} isThread={sa.isThread} repeaterRole={sa.repeaterRole} meshNetwork={sa.meshNetwork} wifiRssi={sa.wifiRssi} meshRssi={sa.meshRssi} radio={sa.radio} battery={sa.battery} online={online} signalTitle={sa.signalTitle} batteryTitle={sa.batteryTitle} />}
                         {favorite && (
                             <span className="icon-slot">
                                 <FavoriteButton cid={favorite.cid} favorites={favorite.favorites} onToggle={() => favorite.onToggle(favorite.cid)} />

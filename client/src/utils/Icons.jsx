@@ -82,6 +82,7 @@
 // Only the service/device-type artwork (getServiceIcon / getEndpointIcon) sits
 // outside this set — those are photographic-style images, not UI glyphs.
 import { useT } from '../context/I18nContext.jsx';
+import StatusPip from '../parts/statusPip.jsx';
 
 export const ICON_SIZE_XS = 10;
 export const ICON_SIZE    = 23;
@@ -547,24 +548,34 @@ export function ProtoBadge({ protocol, size = ICON_SIZE, className }) {
 // now), slate/--status-off = 'standby' (REED, router-capable and promoted only
 // when the mesh needs it). The tooltip names the state, so the distinction never
 // leans on hue alone. repeaterRole null → no pip.
-export function ThreadBadge({ isThread, repeaterRole = null, size = ICON_SIZE, className }) {
+//
+// `elsewhere` — the device is on another Thread network than the one this
+// server chose — is said in words (the tooltip text, passed in) and drawn as
+// the degraded "!" disc in the OTHER corner, so the two never overlap. A shape,
+// never only a hue: the owner is red/green colour impaired.
+export function ThreadBadge({ isThread, repeaterRole = null, elsewhere = null, size = ICON_SIZE, className }) {
     if (!isThread) return null;
-    if (repeaterRole !== 'active' && repeaterRole !== 'standby') {
+    const repeater = repeaterRole === 'active' || repeaterRole === 'standby';
+    if (!repeater && !elsewhere) {
         return (
             <span title="Thread" style={{ display: 'inline-flex' }}>
                 <Glyph d={_d('ThreadLogo')} size={size} strokeWidth={_PROTO_STROKE} className={className} />
             </span>
         );
     }
-    const label = repeaterRole === 'active'
-        ? 'Thread repeater (active)'
-        : 'Thread repeater (standby)';
+    const label = [
+        repeater && (repeaterRole === 'active' ? 'Thread repeater (active)' : 'Thread repeater (standby)'),
+        elsewhere,
+    ].filter(Boolean).join(' · ');
     return (
-        <span className={`thread-badge--repeater thread-badge--repeater-${repeaterRole}`} title={label} aria-label={label}>
+        <span className={`thread-badge--repeater${repeater ? ` thread-badge--repeater-${repeaterRole}` : ''}`} title={label} aria-label={label}>
             <Glyph d={_d('ThreadLogo')} size={size} strokeWidth={_PROTO_STROKE} className={className} />
-            <span className="status-pip thread-repeater-pip" aria-hidden="true">
-                <Glyph d={_d('Repeat')} size={ICON_SIZE_XS} strokeWidth={2.5} />
-            </span>
+            {repeater && (
+                <span className="status-pip thread-repeater-pip" aria-hidden="true">
+                    <Glyph d={_d('Repeat')} size={ICON_SIZE_XS} strokeWidth={2.5} />
+                </span>
+            )}
+            {elsewhere && <StatusPip state="degraded" className="status-pip--secondary thread-repeater-pip" />}
         </span>
     );
 }

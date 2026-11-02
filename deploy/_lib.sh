@@ -209,13 +209,12 @@ install_sudoers() {
 # Grants the server the exact privileged commands it invokes:
 #   Matter.restartServer()      — apply a Bluetooth adapter change
 #   Matter.backupSettle()       — hold matterjs-server still during a backup
-#   Matter.readThreadDataset()  — Matter -> Thread -> Fetch from Border Router
 #   Host.reboot()               — Server Config -> Reboot
 #   Host.shutdown()             — Server Config -> Shut Down
 #   Host.reconnectWifi()        — health check: WiFi NetworkManager gave up on
 #   Host.unblockBluetooth()     — Server Config -> Bluetooth -> Turn on
 # (Bootable backups have their OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/bin/systemctl stop matterjs-server, /usr/bin/systemctl start matterjs-server, /usr/sbin/ot-ctl dataset active -x, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/nmcli --wait 0 device connect *, /usr/sbin/rfkill unblock bluetooth
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/bin/systemctl stop matterjs-server, /usr/bin/systemctl start matterjs-server, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/nmcli --wait 0 device connect *, /usr/sbin/rfkill unblock bluetooth
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then

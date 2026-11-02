@@ -45,7 +45,8 @@ page by page; §5 is the order; §6 is what the build changed from this plan.
 6. **Actions are not settings.** They happen at once on every page, in an
    editor too, and are never part of a draft: **Enable / Disable**, Delete,
    run a routine, operate a device, Test, firmware update, Re-commission,
-   force a password reset, apply a Bluetooth adapter. Anything that destroys
+   force a password reset, apply a Bluetooth adapter, choose the Thread
+   network, move a device onto it. Anything that destroys
    or disrupts asks first. On a record not yet saved there is nothing to act
    on, so Enable/Disable/Delete stay hidden until the first Save (already so).
 

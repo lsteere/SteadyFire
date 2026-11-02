@@ -417,6 +417,7 @@ export default function ContainerDetailPage({
                                         protocol:     svc.protocol,
                                         isThread:     svc.is_thread,
                                         repeaterRole: svc.repeater_role,
+                                        meshNetwork:  svc.mesh_network,
                                         wifiRssi:     svc.wifi_rssi,
                                         meshRssi:     svc.mesh_rssi,
                                         battery:      svc.battery,

@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Larry Steere
 
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { CommandError, getLatestRelease, isNewerVersion } from './_shared.js';
-import { cidName } from '../../../../shared/Utils.js';
+import { CommandError, getLatestRelease, isNewerVersion, requireParams } from './_shared.js';
+import { cidName, log } from '../../../../shared/Utils.js';
 import { REPO } from '../../../../shared/Brand.js';
 import { inventoryCounts, inventoryList } from '../../monitor/Inventory.js';
 import { networkMap, deviceConnections } from '../../domain/NetworkMap.js';
@@ -14,6 +14,41 @@ function meshProtocols(app) {
     return [...new Set(Object.values(app.DeviceService?.getAllNodes() ?? {}).map(N => N.protocol))]
         .filter(protocol => app.adapterFor(protocol)?.can_map_mesh)
         .sort();
+}
+
+// The adapter that chooses `protocol`'s network, or a refusal a person can read.
+function networkAdapter(app, protocol) {
+    const adapter = protocol ? app.adapterFor(protocol) : null;
+    if (!adapter?.can_choose_network) {
+        throw new CommandError(ERRORS.INVALID_OPERATION,
+            `${protocol ?? 'That protocol'} has no network of its own to choose.`);
+    }
+    return adapter;
+}
+
+// Per protocol that chooses its network, our devices that are not on the
+// chosen one — for Current Issues. A second network in the house is not an
+// issue by itself (the Thread card lists it); only our devices on it are.
+// Only what is already held (the node caches): this rides the status poll, so
+// it never browses or asks a border router.
+function networkStatus(app) {
+    const Nodes_ = Object.values(app.DeviceService?.getAllNodes() ?? {});
+    const Out_ = [];
+    for (const protocol of [...new Set(Nodes_.map(N => N.protocol))].sort()) {
+        const adapter = app.adapterFor(protocol);
+        if (!adapter?.can_choose_network || !adapter.selectedNetwork()) continue;
+
+        const elsewhere = Nodes_
+            .filter(N => N.protocol === protocol && adapter.networkOf(N.node_id)?.selected === false)
+            .map(N => N.node_cid);
+        if (elsewhere.length === 0) continue;
+        Out_.push({
+            protocol,
+            technology: app.DeviceService.getLastMesh(protocol)?.technology ?? null,
+            elsewhere,
+        });
+    }
+    return Out_;
 }
 
 // What the house has, for the System card: devices and services per protocol
@@ -160,6 +195,38 @@ export function systemHandlers(app) {
             return { ...await networkMap(app), mesh_captured_at, errors };
         },
 
+        // ── Which network this server uses ──────────────────────────────────
+        // `read`: what is seen and who is where. The two below change the
+        // house's network or hand out its key, so they are admin's.
+        [COMMANDS.NETWORK_GET_ALL]: async (params) => {
+            requireParams(params, ['protocol']);
+            const Networks = await networkAdapter(app, params.protocol).getNetworks();
+            for (const Node of Networks.elsewhere) Node.name = await cidName(app, Node.node_cid);
+            return Networks;
+        },
+
+        [COMMANDS.NETWORK_GET_CREDENTIALS]: async (params) => {
+            requireParams(params, ['protocol']);
+            return { credentials: await networkAdapter(app, params.protocol).getNetworkCredentials() };
+        },
+
+        // `{ protocol, own: true }` or `{ protocol, credentials }`; `dry_run`
+        // answers what would move, for the confirm, without moving anything.
+        [COMMANDS.NETWORK_SELECT]: async (params, user) => {
+            requireParams(params, ['protocol']);
+            const adapter = networkAdapter(app, params.protocol);
+            const Result = await adapter.chooseNetwork({
+                own:         params.own === true,
+                credentials: params.credentials ?? null,
+                dry_run:     params.dry_run === true,
+            });
+            if (!params.dry_run) {
+                log(app, 'WARN', 'System',
+                    `${params.protocol} network set to ${Result.network ?? Result.network_id} by ${user?.email || user?.user_id || 'unknown'}`);
+            }
+            return Result;
+        },
+
         // What this server IS — version, schema, update notice, source link —
         // for the System Monitor's System card. Fetched once on open, NOT on
         // the SYSTEM_STATUS tick: the update notice is a GitHub round trip, and
@@ -208,6 +275,9 @@ export function systemHandlers(app) {
                 // a status poll.
                 firmware:         app.Firmware?.getStatus()
                                   || { count: 0, checked: false, checked_at: null, devices: [] },
+
+                // Our devices left on another radio network. See networkStatus.
+                networks:         networkStatus(app),
 
                 // Set only while this system is running FROM its backup disk:
                 // { copied_at }. Home shows everyone a banner — anything

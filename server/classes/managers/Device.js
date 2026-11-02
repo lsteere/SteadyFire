@@ -1297,6 +1297,20 @@ export class Device {
         return Adapter ? Adapter.can_remove_node : true;
     }
 
+    // The projection's `mesh_network`, from the adapter's one rule (networkOf):
+    // { name, selected, moving, target } — target the chosen network's name,
+    // what a Move would put it on.
+    _meshNetwork(protocol, node_id) {
+        const Adapter = this.App.adapterFor(protocol);
+        if (!Adapter?.can_choose_network) return null;
+        const Network_ = Adapter.networkOf(node_id);
+        const Target   = Adapter.selectedNetwork();
+        return Network_
+            ? { name: Network_.network ?? Network_.network_id, selected: Network_.selected,
+                moving: Network_.moving, target: Target ? Target.network ?? Target.network_id : null }
+            : null;
+    }
+
     /**
      * ★★ THE DEVICE POJO — the one shape every client-facing device projection
      * returns, and the only place it is written down.
@@ -1425,6 +1439,12 @@ export class Device {
                                   : [],
             is_thread,
             repeater_role:        is_thread ? this.App.DeviceService.threadRepeaterRole(dev.node_cid, protocol) : null,
+            // Which radio network it is on, and whether that is the one this
+            // server chose: { name, selected, moving }. `selected` null is
+            // "cannot tell" — no warning shown for it. The node-owning device
+            // only: a bridged child rides its bridge's radio.
+            mesh_network:         is_thread && node && dev.bridge_cid == null
+                                  ? this._meshNetwork(protocol, node.node_id) : null,
             // The WEAKEST hop on the mesh path to the border router, from the
             // last walk — a mesh device's answer to wifi_rssi. The chart key is
             // sent only once a reading exists, so no empty chart is offered.
@@ -1601,6 +1621,7 @@ export class Device {
                 protocol:      dev.protocol ?? null,
                 is_thread:     dev.is_thread ?? null,
                 repeater_role: dev.repeater_role ?? null,
+                mesh_network:  dev.mesh_network ?? null,
                 battery:       dev.battery ?? null,
                 wifi_rssi:     dev.wifi_rssi ?? null,
                 mesh_rssi:     dev.mesh_rssi ?? null,

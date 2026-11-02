@@ -33,6 +33,12 @@ export const COMMANDS = {
     // Walk every mappable mesh (Thread today) and return its links with their
     // signal strength. A live walk of the radio network, so on demand only.
     SYSTEM_MESH_TOPOLOGY:     'system.meshTopology',
+    // Which radio network this server uses (Thread today): every network
+    // seen with its border routers, the chosen one, and the devices not on
+    // it; the credentials of our own, to share; and choosing one.
+    NETWORK_GET_ALL:          'network.getAll',
+    NETWORK_GET_CREDENTIALS:  'network.getCredentials',
+    NETWORK_SELECT:           'network.select',
     SYSTEM_DUMP:              'system.dump',
     SYSTEM_BOOTSTRAP_STATUS:  'system.bootstrapStatus',
 
@@ -42,7 +48,6 @@ export const COMMANDS = {
     SYSTEM_APLAY_ENUMERATE:   'system.aplay.enumerate',
     SYSTEM_EMAIL_TEST:        'system.email.test',
     SYSTEM_PIPER_MODEL_LIST:  'system.piper.modelList',
-    SYSTEM_OTBR_DATASET_GET:  'system.otbr.datasetGet',
     SYSTEM_BT_INFO_GET:       'system.bt.infoGet',
     SYSTEM_SET_BT_ADAPTER:    'system.setBtAdapter',
     SYSTEM_BT_POWER_ON:       'system.bt.powerOn',
@@ -75,7 +80,6 @@ export const COMMANDS = {
 
     // Matter (commissioning only — everything else is protocol-agnostic)
     MATTER_SET_WIFI:        'matter.setWifi',
-    MATTER_SET_THREAD:      'matter.setThread',
     MATTER_COMMISSION:      'matter.commission',
 
     // Discovery (protocol-agnostic — devices "waiting to be added")
@@ -110,6 +114,8 @@ export const COMMANDS = {
     NODE_GET_FIRMWARE:      'node.getFirmware',
     NODE_GET_MESH_PATH:     'node.getMeshPath',
     NODE_UPDATE_FIRMWARE:   'node.updateFirmware',
+    // Move a device onto the chosen network without a factory reset.
+    NODE_MOVE_NETWORK:      'node.moveNetwork',
 
     // Endpoints
     //
@@ -431,6 +437,11 @@ export const HEALTH_DISK_LOW_PERCENT_DEFAULT    = 10;
 // waits LONGER than the server: a client that gives up first reports a failure
 // the server never made — which is what its old blanket 60s timeout did.
 export const COMMISSION_TIMEOUT_MS = 15 * 60_000;
+
+// How long a client waits on NODE_MOVE_NETWORK: the device's fail-safe (five
+// minutes) plus the reads either side, so the client never gives up on a move
+// the server is still finishing.
+export const NETWORK_MOVE_TIMEOUT_MS = 7 * 60_000;
 
 // The advanced editor features a house can switch off (config.features, System
 // Settings › User Interface › Features), so a new user is not offered what they do not need yet.

@@ -63,14 +63,6 @@ const _MATTERJS_RESTART  = '/usr/bin/systemctl restart matterjs-server';
 const _MATTERJS_STOP     = '/usr/bin/systemctl stop matterjs-server';
 const _MATTERJS_START    = '/usr/bin/systemctl start matterjs-server';
 
-// OTBR's ot-ctl, run through sudo to read the Thread dataset. Absolute path
-// because the sudoers rule grants this exact string — OTBR installs it in
-// /usr/sbin, and a rule naming any other path authorises nothing. ot-ctl talks
-// to otbr-agent over a local socket and never returns if that is wedged, so the
-// read is bounded.
-const _OTCTL_DATASET     = '/usr/sbin/ot-ctl dataset active -x';
-const _OTCTL_TIMEOUT_MS  = 10_000;
-
 // CAP_NET_RAW, from <linux/capability.h>. matter.js opens raw HCI sockets, and
 // this is the bit the kernel checks before letting an unprivileged process do it.
 const _CAP_NET_RAW = 13;
@@ -138,6 +130,7 @@ export class Matter extends ProtocolAdapter {
         WIFI_DIAGNOSTICS: 54,  // Wi-FiNetworkDiagnostics (RSSI etc.) — Wi-Fi nodes only
         GENERAL_DIAGNOSTICS: 51,  // NetworkInterfaces (the radio's hardware address), RebootCount
         NETWORK_COMMISSIONING: 49,  // Networks — which network the radio is joined to
+        GENERAL_COMMISSIONING: 48,  // the fail-safe a network move is made under
         THREAD_DIAGNOSTICS:  53,  // NetworkName — the Thread mesh's name for a person
         DOOR_LOCK:       257,  // DoorLock — the only cluster carrying user credentials
         OTA_REQUESTOR:    42,  // OtaSoftwareUpdateRequestor — firmware update progress
@@ -177,7 +170,10 @@ export class Matter extends ProtocolAdapter {
             REBOOT_COUNT:       1,  // uint16 — moves on every restart; see _noteRebootCount
         },
         NETWORK_COMMISSIONING: {
-            NETWORKS: 1,  // list of { networkID, connected } — see threadNetworkOf
+            NETWORKS: 1,  // list of { networkID, connected } — see networkOf
+        },
+        GENERAL_COMMISSIONING: {
+            BASIC_COMMISSIONING_INFO: 1,  // { failSafeExpiryLengthSeconds, maxCumulativeFailsafeSeconds }
         },
         THREAD_DIAGNOSTICS: {
             NETWORK_NAME: 2,  // string
@@ -341,6 +337,14 @@ export class Matter extends ProtocolAdapter {
         // The Thread border router, for mapping the mesh under Matter-over-Thread.
         // Thread knows radios, not nodes; this adapter joins the two.
         this._Thread = new Thread(app, { url: config.otbrUrl });
+
+        // The Thread network this server has chosen: matterjs-server's stored
+        // credential, read back without its key — { network_id, network } or
+        // null. Cached because networkOf answers synchronously; refreshed on
+        // connect and whenever the credential changes. See selectedNetwork.
+        this._threadSelection = null;
+        // Nodes being moved onto it right now (moveNodeNetwork), by node id.
+        this._MOVING = new Set();
     }
 
     // ========================================================================
@@ -387,6 +391,7 @@ export class Matter extends ProtocolAdapter {
                     // Shaped once, here, because the send path may not query a
                     // dictionary and a command must not wait on one.
                     await this._loadCommandMaps();
+                    await this._refreshThreadSelection();
 
                     if (this._onConnected) await this._onConnected();
 
@@ -558,6 +563,20 @@ export class Matter extends ProtocolAdapter {
                     this._noteRebootCount(node_id, raw_value);
                 }
 
+                // Which Thread network a node is on (networkOf) is read from the
+                // sync cache, which only a sync refreshes — and a border router
+                // switching networks moves every device on it at once, with no
+                // sync. Kept current from the reports instead, or each of them
+                // would read as left behind until its next sync.
+                if (endpoint_id === 0
+                 && ((cluster_id === Matter.CLUSTER.NETWORK_COMMISSIONING
+                      && attribute_id === Matter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS)
+                  || (cluster_id === Matter.CLUSTER.THREAD_DIAGNOSTICS
+                      && attribute_id === Matter.ATTRIBUTE.THREAD_DIAGNOSTICS.NETWORK_NAME))) {
+                    const Cached = this._SYNC_CACHE.get(Number(node_id));
+                    if (Cached?.attributes) Cached.attributes[raw[1]] = raw_value;
+                }
+
                 log(this.app, 'DEBUG', 'Matter.normalizeMessage',
                     `event=${message.event}: node_id=${node_id}: endpoint_id=${endpoint_id}: ` +
                     `cluster_id=${cluster_id}: attribute_id=${attribute_id}: value=${raw_value}`
@@ -646,6 +665,7 @@ export class Matter extends ProtocolAdapter {
                 // Keep the getServerInfo() cache fresh so status/config reads
                 // reflect credential/bluetooth changes without a round-trip.
                 this._serverInfo = { ...(this._serverInfo || {}), ...raw };
+                this._refreshThreadSelection();
                 return {
                     event:                 'server_info_updated',
                     wifi_credentials_set:  !!raw?.wifi_credentials_set,
@@ -2715,7 +2735,7 @@ export class Matter extends ProtocolAdapter {
      *             the server when it runs on it, else under the LAN. A radio that is not one of our devices stays on the
      *             map, named when it is another border router announcing
      *             itself. A Thread device the walk did not place hangs off the
-     *             border router of the mesh it says it is ON (threadNetworkOf):
+     *             border router of the mesh it says it is ON (networkOf `own`):
      *             ours when that is ours or it cannot say (asleep through the
      *             walk, offline, no walk yet), else that mesh's own border
      *             router under the LAN — the way we really reach it, and a
@@ -2787,8 +2807,8 @@ export class Matter extends ProtocolAdapter {
         for (const Row of Rows_) {
             if (Row.connection === 'thread') {
                 if (!devices[Row.device_cid]) {
-                    const Network_ = this.threadNetworkOf(Row.node_id);
-                    const parent = Network_?.ours === false ? foreign_parent(Network_) : thread_parent();
+                    const Network_ = this.networkOf(Row.node_id);
+                    const parent = Network_?.own === false ? foreign_parent(Network_) : thread_parent();
                     links.push({ from: parent, to: Row.device_cid, kind: 'thread' });
                 }
             } else if (Row.connection === 'wifi') {
@@ -2898,41 +2918,386 @@ export class Matter extends ProtocolAdapter {
         return null;
     }
 
+    // ========================================================================
+    // NETWORK — which Thread network this server uses, and moving onto it
+    // ========================================================================
+    // ★ THE SELECTED NETWORK IS matterjs-server's STORED CREDENTIAL. It is what
+    // a device paired over Bluetooth is put on, so it is the house's network
+    // by definition, and `get_all_credentials` reads it back by name and id
+    // without the key. No second copy is kept here.
+    //
+    // ★ OUR BORDER ROUTER FOLLOWS THE SELECTION (chooseNetwork). Left on the old
+    // network it would go on running a mesh the app now calls another one.
+    //
+    // ★ "OWN" AND "SELECTED" ARE DIFFERENT QUESTIONS, both answered by networkOf.
+    // The map draws where a device physically is — under our border router or
+    // another one — so it asks `own`. The badge asks whether it is where it
+    // belongs, `selected`. They differ only while our border router is
+    // switching, or when this server runs no border router at all.
+
+    // The fail-safe a move is made under, and how long the confirm is left to
+    // land before it runs out. Measured on an IKEA sleepy device (2026-11-01):
+    // reachable again ~2 minutes after ConnectNetwork.
+    static NETWORK_MOVE_FAILSAFE_S  = 300;
+    static NETWORK_MOVE_MARGIN_MS   = 30_000;
+    // ConnectNetwork's reply is expected to be lost — the device leaves the
+    // path it would come back on — so it is not waited for long.
+    static NETWORK_CONNECT_REPLY_MS = 45_000;
+    static NETWORK_READ_MS          = 20_000;
+    static NETWORK_RETRY_MS         = 5_000;
+    // A network switch waits twice the longest child timeout (a child may
+    // check in that late, once), and never less than this.
+    static NETWORK_SWITCH_MIN_MS    = 5 * 60_000;
+
+    // NetworkCommissioningStatusEnum and CommissioningErrorEnum, for refusals.
+    static _NETWORKING_STATUS = {
+        1: 'OutOfRange', 2: 'BoundsExceeded', 3: 'NetworkIdNotFound', 4: 'DuplicateNetworkId',
+        5: 'NetworkNotFound', 6: 'RegulatoryError', 7: 'AuthFailure', 8: 'UnsupportedSecurity',
+        9: 'OtherConnectionFailure', 10: 'IPV6Failed', 11: 'IPBindFailed', 12: 'UnknownError',
+    };
+    static _COMMISSIONING_ERROR = {
+        1: 'ValueOutsideRange', 2: 'InvalidAuthentication', 3: 'NoFailSafe', 4: 'BusyWithOtherAdmin',
+    };
+
+    get can_choose_network() {
+        return true;
+    }
+
+    async _refreshThreadSelection() {
+        try {
+            const Credentials = await this.sendCommand('get_all_credentials');
+            const Default = (Credentials?.thread ?? []).find(C => C.id === 'default');
+            this._threadSelection = Default?.extPanId
+                ? { network_id: Default.extPanId.toLowerCase(), network: Default.networkName ?? null }
+                : null;
+        } catch (err) {
+            log(this.app, 'WARN', 'Matter', `Could not read the stored Thread network: ${err.message}`);
+        }
+    }
+
     /**
-     * The Thread mesh a node is joined to, as the node itself reports it, and
-     * whether it is the one our border router runs: { network_id, network,
-     * ours }. THE one answer to "is this device on our mesh" — a device moved
-     * here from another server without a factory reset keeps the mesh it was
-     * on, and pairing never moves it. ours is null when there is no walk to
-     * compare with; null for a node not on Thread or that does not say.
+     * The network this server has chosen, else the one its own border router
+     * runs (a fresh install that never chose), else null.
+     *
+     * @returns {{network_id: string, network: string|null}|null}
+     */
+    selectedNetwork() {
+        if (this._threadSelection) return this._threadSelection;
+        const Mesh = this.app.DeviceService.getLastMesh(this.protocol);
+        return Mesh?.network_id ? { network_id: Mesh.network_id, network: Mesh.network ?? null } : null;
+    }
+
+    /**
+     * The Thread network a node is joined to, as the node itself reports it:
+     * { network_id, network, own, selected, moving }. THE one answer to "which
+     * network is this device on" — a device moved here from another server
+     * without a factory reset keeps the network it was on, and pairing never
+     * moves it.
+     *   own       is that the network our border router runs (null: no walk)
+     *   selected  is it the one this server has chosen (null: none chosen)
+     *   moving    a move onto the selected network is under way
+     * Null for a node not on Thread or that does not say.
      *
      * ★ The id is the connected entry of NetworkCommissioning Networks (49/1):
      * an octet string, so exact. ThreadNetworkDiagnostics ExtendedPanId (53/4)
      * holds the same id as a JSON number, and 64 bits do not survive that.
      *
      * @param {string|number} node_id
-     * @returns {{network_id: string, network: string|null, ours: boolean|null}|null}
+     * @returns {{network_id: string, network: string|null, own: boolean|null, selected: boolean|null, moving: boolean}|null}
      */
-    threadNetworkOf(node_id) {
+    networkOf(node_id) {
         const Raw_Node = this._SYNC_CACHE.get(Number(node_id));
         if (!this._threadInterface(Raw_Node)) return null;
 
-        const Networks_ = this._getRawAttr(Raw_Node, 0,
-            Matter.CLUSTER.NETWORK_COMMISSIONING, Matter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS);
-        const Joined = (Array.isArray(Networks_) ? Networks_ : []).find(N => (N?.[1] ?? N?.connected) === true);
-        // Octet strings arrive base64 on this wire, never as hex.
-        const raw = Joined?.[0] ?? Joined?.networkID;
-        if (typeof raw !== 'string' || raw === '') return null;
-        const network_id = Buffer.from(raw, 'base64').toString('hex');
+        const network_id = this._joinedNetworkId(this._getRawAttr(Raw_Node, 0,
+            Matter.CLUSTER.NETWORK_COMMISSIONING, Matter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS));
+        if (!network_id) return null;
 
         const name = this._getRawAttr(Raw_Node, 0,
             Matter.CLUSTER.THREAD_DIAGNOSTICS, Matter.ATTRIBUTE.THREAD_DIAGNOSTICS.NETWORK_NAME);
-        const ours_id = this.app.DeviceService.getLastMesh(this.protocol)?.network_id ?? null;
+        const own_id      = this.app.DeviceService.getLastMesh(this.protocol)?.network_id ?? null;
+        const selected_id = this.selectedNetwork()?.network_id ?? null;
         return {
             network_id,
-            network: typeof name === 'string' && name !== '' ? name : null,
-            ours:    ours_id ? network_id === ours_id : null,
+            network:  typeof name === 'string' && name !== '' ? name : null,
+            own:      own_id      ? network_id === own_id      : null,
+            selected: selected_id ? network_id === selected_id : null,
+            moving:   this._MOVING.has(Number(node_id)),
         };
+    }
+
+    // The connected network's id in a NetworkCommissioning Networks list, as
+    // bare lower-case hex, or null. Octet strings arrive base64 on this wire.
+    _joinedNetworkId(Networks_) {
+        const Joined = (Array.isArray(Networks_) ? Networks_ : []).find(N => (N?.[1] ?? N?.connected) === true);
+        const raw = Joined?.[0] ?? Joined?.networkID;
+        return typeof raw === 'string' && raw !== '' ? Buffer.from(raw, 'base64').toString('hex') : null;
+    }
+
+    // What our own border router runs and is switching to, or nulls with the
+    // reason when this server has none (or it does not answer).
+    async _ownBorderRouter() {
+        try {
+            const hex = await this._Thread.readActiveDataset();
+            return {
+                hex,
+                Network:   hex ? Thread.summarizeDataset(hex) : null,
+                switching: await this._Thread.pendingSwitch(),
+                error:     null,
+            };
+        } catch (err) {
+            return { hex: null, Network: null, switching: null, error: err.message };
+        }
+    }
+
+    /**
+     * Every Thread network this server can see, for the Thread card:
+     *   selected        { network_id, network } this server has chosen, or null
+     *   border_router   { network_id, network } our own runs, or null
+     *   border_router_error  why there is none to read, or null
+     *   switching       { network_id, network, at } our border router is about to move to
+     *   networks        [{ network_id, network, selected, own, border_routers:
+     *                    [{ name, address, here }] }] — selected first, then ours
+     *   elsewhere       [{ node_cid, network_id, network }] our devices not on the
+     *                   selected network
+     *
+     * Border routers are heard fresh (mDNS, ~2 s), not from the last walk: a
+     * router just plugged in is what this list is opened to find.
+     */
+    async getNetworks() {
+        await this._refreshThreadSelection();
+        const Selected = this.selectedNetwork();
+        const Own      = await this._ownBorderRouter();
+        const here_id  = this.app.DeviceService.getLastMesh(this.protocol)?.devices
+            ?.find(D => D.role === 'border_router')?.id ?? null;
+
+        const By_Id = new Map();
+        const entry = (network_id, network) => {
+            if (!By_Id.has(network_id)) {
+                By_Id.set(network_id, {
+                    network_id, network: network ?? null,
+                    selected: network_id === Selected?.network_id,
+                    own:      network_id === Own.Network?.network_id,
+                    border_routers: [],
+                });
+            }
+            const Entry = By_Id.get(network_id);
+            Entry.network ??= network ?? null;
+            return Entry;
+        };
+        if (Selected)    entry(Selected.network_id, Selected.network);
+        if (Own.Network) entry(Own.Network.network_id, Own.Network.network);
+        for (const BR of await this._Thread.browseBorderRouters()) {
+            entry(BR.network_id, BR.network).border_routers.push({
+                name: BR.name, address: BR.address, here: here_id != null && BR.id === here_id,
+            });
+        }
+
+        const elsewhere = [];
+        for (const Node of Object.values(this.app.DeviceService.getAllNodes() ?? {})) {
+            if (Node.protocol !== this.protocol) continue;
+            const Network_ = this.networkOf(Node.node_id);
+            if (Network_?.selected === false) {
+                elsewhere.push({ node_cid: Node.node_cid, network_id: Network_.network_id,
+                                 network: Network_.network, moving: Network_.moving });
+            }
+        }
+
+        const rank = N => (N.selected ? 0 : N.own ? 1 : 2);
+        return {
+            technology:          'Thread',
+            selected:            Selected,
+            border_router:       Own.Network ? { network_id: Own.Network.network_id, network: Own.Network.network } : null,
+            border_router_error: Own.error,
+            switching:           Own.switching,
+            networks:            [...By_Id.values()].sort((a, b) =>
+                                     rank(a) - rank(b) || String(a.network).localeCompare(String(b.network))),
+            elsewhere,
+        };
+    }
+
+    /**
+     * Our own border router's credentials, for "Copy credentials" — another
+     * server pastes them to join this network. Holds the network key.
+     *
+     * @returns {Promise<string>} hex
+     */
+    async getNetworkCredentials() {
+        const hex = await this._Thread.readActiveDataset();
+        if (!hex) throw new Error('This server\'s border router is not running a Thread network');
+        return hex;
+    }
+
+    /**
+     * Make a network this server's: the one new devices are paired onto, and
+     * the one our own border router runs. `own` takes our border router's own
+     * credentials; else `credentials` is another network's, pasted.
+     *
+     * When our border router runs a different network it is switched by
+     * Pending Dataset, carrying every device on it along (Thread.js
+     * schedulePending), timed from a fresh walk's child timeouts. That walk
+     * failing refuses the switch — a delay guessed short strands sleepy
+     * devices. `dry_run` answers the same question without acting, for the
+     * confirm dialog.
+     *
+     * @returns {Promise<{network_id: string, network: string|null,
+     *   moving: {devices: number, at: string}|null}>}
+     */
+    async chooseNetwork({ credentials = null, own = false, dry_run = false } = {}) {
+        const Own = await this._ownBorderRouter();
+        const hex = own ? Own.hex : String(credentials ?? '').replace(/\s+/g, '').toUpperCase();
+        const Target = hex ? Thread.summarizeDataset(hex) : null;
+        if (!Target) {
+            throw new Error(own
+                ? 'This server\'s border router is not running a Thread network'
+                : 'Those are not Thread network credentials — copy them again from the app that runs that border router');
+        }
+
+        let moving = null;
+        if (Own.Network && Own.Network.network_id !== Target.network_id) {
+            if (Own.switching) {
+                throw new Error(`This border router is already switching to ${Own.switching.network ?? 'another network'} — wait for it to finish`);
+            }
+            const Mesh = await this.app.DeviceService.walkMesh(this.protocol);
+            const longest_s = Math.max(0, ...Mesh.devices.map(D => D.timeout_s ?? 0));
+            const delay_ms  = Math.max(Matter.NETWORK_SWITCH_MIN_MS, longest_s * 2000);
+            moving = {
+                devices: Mesh.devices.filter(D => D.role !== 'border_router').length,
+                at:      new Date(Date.now() + delay_ms).toISOString(),
+            };
+            if (!dry_run) await this._Thread.schedulePending(hex, delay_ms);
+        }
+        if (!dry_run) {
+            await this.sendCommand('set_thread_dataset', { dataset: hex });
+            await this._refreshThreadSelection();
+            log(this.app, 'INFO', 'Matter', `Thread network chosen: ${Target.network ?? Target.network_id}` +
+                (moving ? ` — border router switching at ${moving.at}, ${moving.devices} device(s) with it` : ''));
+        }
+        return { network_id: Target.network_id, network: Target.network, moving };
+    }
+
+    /**
+     * Move one device onto the selected network without a factory reset — the
+     * Matter way to change a device's network, as an administrator over its
+     * existing session:
+     *
+     *   ArmFailSafe → RemoveNetwork(old) → AddOrUpdateThreadNetwork(ours) →
+     *   ConnectNetwork(ours) → find it again → CommissioningComplete
+     *
+     * ★ THE FAIL-SAFE IS THE SAFETY NET. Until CommissioningComplete lands, the
+     * device restores its old network itself when the fail-safe runs out, so
+     * a move that fails anywhere leaves it where it was. The old network is
+     * removed first because a device may hold only one (MaxNetworks), and a
+     * removal under the fail-safe is undone the same way.
+     *
+     * ⚠ ConnectNetwork's reply is EXPECTED TO BE LOST: the device leaves the
+     * path it would answer on. Only a reply that arrives AND refuses is a
+     * failure; silence means carry on and look for it on the new network.
+     *
+     * Only onto the network our own border router runs: that is the one whose
+     * credentials this server holds (matterjs-server returns its stored copy
+     * without the key), and the one a moved device is reached through.
+     *
+     * @param {string|number} node_id
+     * @returns {Promise<{network_id: string, network: string|null}>}
+     */
+    async moveNodeNetwork(node_id) {
+        const id = Number(node_id);
+        if (this._MOVING.has(id)) throw new Error('This device is already being moved');
+
+        const Selected = this.selectedNetwork();
+        const Own      = await this._ownBorderRouter();
+        if (!Own.Network || Own.Network.network_id !== Selected?.network_id) {
+            throw new Error('A device can be moved only onto the Thread network this server\'s own border router runs');
+        }
+        if (Own.switching) {
+            throw new Error('The border router is switching networks — wait for it to finish, then move devices left behind');
+        }
+
+        this._MOVING.add(id);
+        try {
+            return await this._moveNode(id, Own.hex, Own.Network);
+        } finally {
+            this._MOVING.delete(id);
+        }
+    }
+
+    async _moveNode(id, target_hex, Target) {
+        const label = `node ${id}`;
+        const read = async (path, timeout_ms = Matter.NETWORK_READ_MS) => {
+            const Result = await this.sendCommand('read_attribute', { node_id: id, attribute_path: path }, { timeout_ms });
+            return Object.values(Result ?? {})[0] ?? null;
+        };
+        const invoke = (cluster_id, command_name, payload, timeout_ms = Matter.TIMEOUT_MS) =>
+            this.sendCommand('device_command', { node_id: id, endpoint_id: 0, cluster_id, command_name, payload }, { timeout_ms });
+        const joined = async () => this._joinedNetworkId(await read(`0/${Matter.CLUSTER.NETWORK_COMMISSIONING}/${Matter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS}`));
+        const base64 = hex => Buffer.from(hex, 'hex').toString('base64');
+        const refused = (Reply, what) => {
+            const status = Reply?.networkingStatus ?? Reply?.errorCode ?? 0;
+            if (status === 0) return;
+            const name = (Reply?.networkingStatus != null ? Matter._NETWORKING_STATUS : Matter._COMMISSIONING_ERROR)[status] ?? status;
+            throw new Error(`The device refused ${what} (${name})`);
+        };
+        const disarm = () => invoke(Matter.CLUSTER.GENERAL_COMMISSIONING, 'ArmFailSafe',
+            { expiryLengthSeconds: 0, breadcrumb: 0 }).catch(() => {});
+
+        const from = await joined();
+        if (!from) throw new Error('The device did not say which Thread network it is on');
+        if (from !== Target.network_id) {
+            const Info = await read(`0/${Matter.CLUSTER.GENERAL_COMMISSIONING}/${Matter.ATTRIBUTE.GENERAL_COMMISSIONING.BASIC_COMMISSIONING_INFO}`);
+            const max_s    = Info?.[1] ?? Info?.maxCumulativeFailsafeSeconds ?? Matter.NETWORK_MOVE_FAILSAFE_S;
+            const expiry_s = Math.min(Matter.NETWORK_MOVE_FAILSAFE_S, max_s);
+
+            log(this.app, 'INFO', 'Matter', `Moving ${label} from Thread network ${from} to ${Target.network ?? Target.network_id}`);
+            const armed_at = Date.now();
+            refused(await invoke(Matter.CLUSTER.GENERAL_COMMISSIONING, 'ArmFailSafe',
+                { expiryLengthSeconds: expiry_s, breadcrumb: 1 }), 'to start the move');
+            try {
+                refused(await invoke(Matter.CLUSTER.NETWORK_COMMISSIONING, 'RemoveNetwork',
+                    { networkId: base64(from), breadcrumb: 2 }), 'to let go of its old network');
+                refused(await invoke(Matter.CLUSTER.NETWORK_COMMISSIONING, 'AddOrUpdateThreadNetwork',
+                    { operationalDataset: base64(target_hex), breadcrumb: 3 }), 'the new network');
+            } catch (err) {
+                await disarm();
+                throw err;
+            }
+
+            let Reply = null;
+            try {
+                Reply = await invoke(Matter.CLUSTER.NETWORK_COMMISSIONING, 'ConnectNetwork',
+                    { networkId: base64(Target.network_id), breadcrumb: 4 }, Matter.NETWORK_CONNECT_REPLY_MS);
+            } catch {
+                // Expected — see above.
+            }
+            if (Reply) {
+                try { refused(Reply, 'to join the new network'); }
+                catch (err) { await disarm(); throw err; }
+            }
+
+            const deadline = armed_at + expiry_s * 1000 - Matter.NETWORK_MOVE_MARGIN_MS;
+            let now = null;
+            while (Date.now() < deadline) {
+                try { now = await joined(); break; }
+                catch { await new Promise(resolve => setTimeout(resolve, Matter.NETWORK_RETRY_MS)); }
+            }
+            const back_in = Math.max(0, Math.ceil((armed_at + expiry_s * 1000 - Date.now()) / 60_000));
+            if (now !== Target.network_id) {
+                if (now) await disarm();
+                throw new Error(`The device did not come back on the new network. It returns to its old one by itself within ${back_in} minute${back_in === 1 ? '' : 's'}.`);
+            }
+
+            refused(await invoke(Matter.CLUSTER.GENERAL_COMMISSIONING, 'CommissioningComplete', {}), 'to finish the move');
+            if (await joined() !== Target.network_id) {
+                throw new Error('The device did not stay on the new network');
+            }
+            log(this.app, 'INFO', 'Matter', `Moved ${label} to Thread network ${Target.network ?? Target.network_id}`);
+        }
+
+        // The sync cache carries the network the badge reads; refresh it now
+        // rather than at the next sync.
+        this.app.SyncService.syncNodeById(this, id).catch(err =>
+            log(this.app, 'WARN', 'Matter', `Resync after moving ${label} failed: ${err.message}`));
+        return { network_id: Target.network_id, network: Target.network };
     }
 
     // ========================================================================
@@ -3258,49 +3623,6 @@ export class Matter extends ProtocolAdapter {
         });
     }
 
-    // Read the active Thread dataset (hex) from the local OTBR. Throws
-    // 'PERMISSION_DENIED' when sudoers does not grant _OTCTL_DATASET, so the
-    // client can show the one sudoers rule.
-    async readThreadDataset() {
-        return new Promise((resolve, reject) => {
-            // ⚠ `-n` AND A TIMEOUT, both for the same reason: this must fail
-            // rather than hang. A plain `sudo` with no matching sudoers rule
-            // sits on a password prompt nobody can answer, and ot-ctl itself
-            // does not return when otbr-agent is wedged — which is a state this
-            // deployment has been in before. Either one left the promise
-            // unsettled forever, stranding the request and orphaning the child;
-            // repeated calls accumulated both.
-            exec(`sudo -n ${_OTCTL_DATASET}`, { timeout: _OTCTL_TIMEOUT_MS }, (error, stdout, stderr) => {
-                if (error) {
-                    if (error.killed || error.signal) {
-                        reject(new Error(
-                            `ot-ctl did not answer within ${_OTCTL_TIMEOUT_MS / 1000}s — is otbr-agent running?`));
-                        return;
-                    }
-                    const msg = stderr || error.message || '';
-                    if (msg.includes('password') || msg.includes('Permission') || msg.includes('NOPASSWD')) {
-                        const err = new Error('PERMISSION_DENIED');
-                        err.code  = 'PERMISSION_DENIED';
-                        reject(err);
-                    } else {
-                        reject(new Error(msg || 'Failed to read Thread dataset'));
-                    }
-                    return;
-                }
-                const hex = stdout.trim().split('\n')[0].trim();
-                if (!hex || !/^[0-9a-fA-F]+$/.test(hex)) {
-                    reject(new Error('Unexpected output from ot-ctl — is OTBR running?'));
-                    return;
-                }
-                resolve(hex);
-            });
-        });
-    }
-
-    async setThreadDataset(dataset) {
-        return await this.sendCommand('set_thread_dataset', { dataset });
-    }
-
     // The matterjs-server deployment paths a client needs to render one-time BLE
     // setup instructions (env transport carries only code+message, so the paths
     // travel with the info read, not the error).
@@ -3549,7 +3871,7 @@ export class Matter extends ProtocolAdapter {
     // Host.sudoersRule() takes these as `extra` precisely so it never has to
     // know a protocol's unit name.
     sudoCommands() {
-        return [_MATTERJS_RESTART, _MATTERJS_STOP, _MATTERJS_START, _OTCTL_DATASET];
+        return [_MATTERJS_RESTART, _MATTERJS_STOP, _MATTERJS_START];
     }
 
     /**

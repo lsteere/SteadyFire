@@ -380,7 +380,7 @@ export function ReadingTags({ items }) {
 // the weakest hop on its path to the border router (meshRssi) — signalOf.
 // A KIT has no protocol of its own and shows its weakest member's signal, so it
 // names that member's band table with `radio` and says whose it is in the titles.
-export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, wifiRssi = null, meshRssi = null, radio = null, battery = null, online = true, onWifiClick = null, onBatteryClick = null, signalTitle, batteryTitle }) {
+export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, meshNetwork = null, wifiRssi = null, meshRssi = null, radio = null, battery = null, online = true, onWifiClick = null, onBatteryClick = null, signalTitle, batteryTitle }) {
     const { t } = useT();
     const reading     = online ? signalOf(protocol, wifiRssi, meshRssi) : null;
     const showBattery = online && battery != null;
@@ -393,7 +393,8 @@ export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, 
     return (
         <span className="row-inline gap-xs shrink-0">
             {protocol && !isThread && <ProtoBadge protocol={protocol} />}
-            <ThreadBadge isThread={isThread} repeaterRole={repeaterRole} />
+            <ThreadBadge isThread={isThread} repeaterRole={repeaterRole}
+                         elsewhere={meshNetwork?.selected === false ? t('detail.thread_elsewhere', { network: meshNetwork.name }) : null} />
             {signal && (onWifiClick
                 ? <button className="btn-bare" onClick={onWifiClick}>{signal}</button>
                 : signal)}

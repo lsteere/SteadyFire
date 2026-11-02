@@ -22,6 +22,7 @@ import { deviceLabel, serviceLabel, locationPathFull, offlineWhy } from '../util
 import { applyClusterStateToDevices } from '../utils/clusterState.js';
 import { IMPORTANCE_LEVELS, importanceLevel, removeBlockReason, disableTarget } from '../utils/helpers.js';
 import { EndpointIcon, DeviceBadges, ServiceArtwork, DeviceKindIcon, ReadingTags } from '../parts/deviceComponents.jsx';
+import MoveNetworkButton from '../parts/buttonMoveNetwork.jsx';
 import Header                          from '../parts/header.jsx';
 import Sheet  from '../parts/sheet.jsx';
 import { useLocationPicker } from '../hooks/useLocationPicker.jsx';
@@ -801,6 +802,8 @@ export default function ServiceDetailPage({
     // sends the user to the bridge, where that flag lives with its own card.
     const isBridgeChild = !!device?.bridge_cid && !device?.is_bridge;
     const hasIdentify      = !!device?.can_identify;
+    // The device's Thread network, when it is not the one this server chose.
+    const elsewhere = device?.mesh_network?.selected === false ? device.mesh_network : null;
 
     const serviceRows = (device?.services || [])
         .filter(svc => svc.endpoint_type_name)
@@ -882,6 +885,7 @@ export default function ServiceDetailPage({
                             protocol={device.protocol}
                             isThread={device.is_thread}
                             repeaterRole={device.repeater_role}
+                            meshNetwork={device.mesh_network}
                             wifiRssi={device.wifi_rssi}
                             meshRssi={device.mesh_rssi}
                             onWifiClick={hasSignalHistory(device, t) ? () => setWifiSheetOpen(true) : null}
@@ -943,6 +947,23 @@ export default function ServiceDetailPage({
                                 ? () => setServiceEnabled(s.endpoint_cid, true) : null}
                         />
                     ))}
+
+                    {/* On a Thread network other than the one this server chose:
+                        a device moved here from another server without a reset
+                        stays on that server's network — it works through that
+                        border router, and dies with it. A fact to act on, so the
+                        same strip as a re-pair, with the move in it. The badge's
+                        "!" says the same thing; this is where it is acted on. */}
+                    {elsewhere && (
+                        <div className="notice-strip">
+                            <span className="grow">{t('thread.network_elsewhere', { network: elsewhere.name })}</span>
+                            {elsewhere.target && canRun(user, COMMANDS.NODE_MOVE_NETWORK) && (
+                                <MoveNetworkButton send={send} node_cid={device.node_cid} name={deviceLabel(device)}
+                                                   target={elsewhere.target}
+                                                   moving={elsewhere.moving} showToast={showToast} />
+                            )}
+                        </div>
+                    )}
                 </>)}
 
                 {/* Device-level rows (location + When Offline). These are

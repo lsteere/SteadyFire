@@ -641,6 +641,10 @@ export default function HomePage({
     const subsystems   = systemStatus ? (systemStatus.subsystems || []) : null;
     const inventory    = systemStatus?.inventory || null;
     const firmware     = systemStatus?.firmware  || null;
+    // Our devices left on a radio network other than the one this server
+    // chose — moved back on the Thread card, which is where these open. The
+    // server sends a protocol only while it has some.
+    const networkIssues = systemStatus?.networks ?? [];
 
     // Running from the backup disk (design/Backup_Design.md §9). First thing
     // under the mode bar on both layouts: it changes how everything below it
@@ -692,7 +696,7 @@ export default function HomePage({
     // No "disconnected" message here — the ConnectionNotice under the header
     // already reports connection status. Cached favourites stay visible.
 
-    if (!hasAny) {
+    if (!hasAny && networkIssues.length === 0) {
         return (
             <main className="card-grid">
                 {modeBar}
@@ -740,7 +744,7 @@ export default function HomePage({
                 One header per offline device (cause); the routines/watches it
                 broke nest beneath it (effect). Header links to the device page.
                 Benign devices are excluded; orphaned breakage falls to Other. */}
-            {hasIssues && (
+            {(hasIssues || networkIssues.length > 0) && (
                 <>
                     <div className="grid-section-header font-lg row gap-sm">
                         <span>{t('home.current_issues')}</span>
@@ -840,6 +844,21 @@ export default function HomePage({
                                 )}
                             </div>
                             <IssueEffects watchBlocks={watchBlocks} looseRoutines={looseRoutines} onOpen={onNavigateToCid} />
+                        </div>
+                    ))}
+
+                    {networkIssues.map(N => (
+                        <div key={N.protocol} className="card" data-severity={LEVEL.NOTICE}>
+                            <div className="drawer-item drawer-item--spread pointer p-0"
+                                 onClick={() => onOpenSubsystem?.('border_router')}>
+                                <div className="col gap-xs">
+                                    <span className="font-md">{t('home.network_elsewhere', { technology: N.technology ?? N.protocol })}</span>
+                                    <span className="font-sm dim">
+                                        {(devices || []).filter(d => !isContainer(d) && N.elsewhere.includes(d.node_cid)).map(d => deviceLabel(d)).join(', ')}
+                                    </span>
+                                </div>
+                                <span className="shrink-0"><ForwardIcon /></span>
+                            </div>
                         </div>
                     ))}
 

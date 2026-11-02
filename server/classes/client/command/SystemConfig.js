@@ -5,7 +5,7 @@
 // SYSTEM CONFIG HANDLERS — admin-only access to config.json and .env
 // ============================================================================
 
-import { CommandError, requireParams, requireMatter, getLatestRelease, isNewerVersion } from './_shared.js';
+import { CommandError, requireParams, getLatestRelease, isNewerVersion } from './_shared.js';
 import { sudoersRule } from '../../host/Host.js';
 import { currentTimezone, isValidTimezone, isDebugForced, RUNTIME_SECRETS } from '../../Config.js';
 import { listAdapters, findAdapter, readBlock, powerOn } from '../../host/Bluetooth.js';
@@ -396,11 +396,6 @@ export function systemConfigHandlers(app) {
         [COMMANDS.SYSTEM_REBOOT]:   async (_params, user) => app.Host.reboot(user),
 
         [COMMANDS.SYSTEM_SHUTDOWN]: async (_params, user) => app.Host.shutdown(user),
-
-        [COMMANDS.SYSTEM_OTBR_DATASET_GET]: async (_params, user) => {
-            requireMatter(app);
-            return { dataset: await app.Matter.readThreadDataset() };
-        },
 
         [COMMANDS.SYSTEM_PIPER_MODEL_LIST]: async (_params, user) => {
             const voices_dir = app.config.piper_voices_dir;

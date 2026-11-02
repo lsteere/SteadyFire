@@ -4,8 +4,8 @@
 // ============================================================================
 // pageMatterConfig.jsx
 // ============================================================================
-// Matter protocol adapter configuration — server URL, commissioning credentials
-// (Thread dataset, Wi-Fi).
+// Matter protocol adapter configuration — server URL, Wi-Fi commissioning
+// credentials, and which Thread network this server uses (cardThreadNetwork).
 //
 // Reached from the System Settings page via the Protocol Adapters card.
 //
@@ -18,14 +18,16 @@
 //   showToast   — App toast ("Saved", or why a Save was refused)
 //
 // An editor with one header Save (design/Save_Rules_Design.md §4.2): the
-// adapter switch, the server URL and the Wi-Fi / Thread credentials are all
-// kept by it. Fetching the Thread dataset only reads, so it is an action.
+// adapter switch, the server URL and the Wi-Fi credentials are all kept by it.
+// The Thread card holds no draft — choosing a network and moving a device are
+// actions (rule 6), each confirmed where it is pressed.
 
 import { useState, useEffect } from 'react';
 import { COMMANDS }            from '../../../shared/Shared.js';
 import { useFocusTarget }      from '../hooks/useFocusTarget.js';
 import Header                  from '../parts/header.jsx';
-import { RestartBadge, SectionError, CommandFixBox, sudoersSetupCmd } from '../parts/configComponents.jsx';
+import { RestartBadge } from '../parts/configComponents.jsx';
+import ThreadNetworkCard       from '../cards/cardThreadNetwork.jsx';
 import SaveButton              from '../parts/buttonSave.jsx';
 import PasswordInput           from '../parts/inputPassword.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
@@ -57,7 +59,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
     const [loadError, setLoadError] = useState(null);
     const [configRef, setConfigRef] = useState(null);
     const [envFlags,  setEnvFlags]  = useState({
-        thread_credentials_set: false,
         wifi_credentials_set:   false,
         wifi_ssid:              null,
     });
@@ -71,15 +72,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
     // Matter Server URL
     const [matterDraft,      setMatterDraft]      = useState({});
     const [matterVersions,   setMatterVersions]   = useState({ server: null, recommended: null, updateAvailable: false, serverLatest: null, lib: null });
-    const [osUser,           setOsUser]           = useState(null);
-    const [sudoersRule,      setSudoersRule]      = useState(null);  // server-composed NOPASSWD line
-
-    // Thread Network
-    const [threadError,    setThreadError]    = useState('');   // the fetch's — an action
-    const [threadDraft,    setThreadDraft]    = useState('');
-    const [threadEditing,  setThreadEditing]  = useState(false);
-    const [threadFetching, setThreadFetching] = useState(false);
-    const [threadPermErr,  setThreadPermErr]  = useState(false);
 
     // Deep-link landing for the Thread subsystem icon. Armed only once the page
     // body exists, since the target card renders behind the loading gate.
@@ -102,7 +94,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                 const c = result.config;
                 setConfigRef(JSON.parse(JSON.stringify(c)));
                 setEnvFlags({
-                    thread_credentials_set: result.thread_credentials_set ?? false,
                     wifi_credentials_set:   result.wifi_credentials_set   ?? false,
                     wifi_ssid:              result.wifi_ssid               ?? null,
                 });
@@ -113,8 +104,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                     serverLatest:    result.matterjs_server_latest_version      ?? null,
                     lib:             result.matterjs_lib_version                ?? null,
                 });
-                setOsUser(result.os_user ?? null);
-                setSudoersRule(result.sudoers_rule ?? null);
                 setEnabledDraft(c.matter?.enabled !== false);
                 setMatterDraft({ matterServerUrl: c.matterServerUrl ?? '' });
                 setLoading(false);
@@ -131,7 +120,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
         setEnvFlags(prev => ({
             ...prev,
             wifi_credentials_set:   adapterInfo.wifi_credentials_set   ?? prev.wifi_credentials_set,
-            thread_credentials_set: adapterInfo.thread_credentials_set ?? prev.thread_credentials_set,
             wifi_ssid:              adapterInfo.wifi_ssid               ?? prev.wifi_ssid,
         }));
     }, [adapterInfo]);
@@ -151,8 +139,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
 
     // Credentials being typed are part of the draft, kept by the header Save.
     const wifiTyped   = wifiEditing && (wifiDraft.ssid.trim().length > 0 || wifiDraft.password.length > 0);
-    const threadTyped = threadEditing && threadDraft.trim().length > 0;
-    const anyDirty = matterDirty || enabledDirty || wifiTyped || threadTyped;
+    const anyDirty = matterDirty || enabledDirty || wifiTyped;
 
     // Each card's part of the one system.config.set patch.
     const enabledPatch = () => ({ matter: { enabled: enabledDraft } });
@@ -189,12 +176,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                 setWifiEditing(false);
                 setWifiDraft({ ssid: '', password: '' });
             }
-            if (threadTyped) {
-                await send(COMMANDS.MATTER_SET_THREAD, { dataset: threadDraft.trim() });
-                setEnvFlags(prev => ({ ...prev, thread_credentials_set: true }));
-                setThreadEditing(false);
-                setThreadDraft('');
-            }
             if (Object.keys(patch).length > 0) {
                 await send(COMMANDS.SYSTEM_CONFIG_SET, { patch, unpair: unpairDraft });
                 setConfigRef(prev => ({ ...prev, ...patch, matter: { ...(prev?.matter ?? {}), ...(patch.matter ?? {}) } }));
@@ -219,24 +200,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
             onProceed: unpair => { setEnabledDraft(false); setUnpairDraft(unpair); },
         });
     }
-
-    async function fetchThreadDataset() {
-        setThreadFetching(true); setThreadError(''); setThreadPermErr(false);
-        try {
-            const result = await send(COMMANDS.SYSTEM_OTBR_DATASET_GET);
-            setThreadDraft(result.dataset);
-            setThreadEditing(true);
-        } catch (e) {
-            if (e.message === 'PERMISSION_DENIED' || e.code === 'PERMISSION_DENIED') {
-                setThreadPermErr(true);
-            } else {
-                setThreadError(e.message || t('matter.dataset_failed'));
-            }
-        } finally {
-            setThreadFetching(false);
-        }
-    }
-
 
     // ---- Render -------------------------------------------------------------
 
@@ -389,73 +352,8 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                 </div>
 
                 {/* ── Thread Network ───────────────────────────────────────── */}
-                <div ref={threadRef} className={threadFocus ? `card ${threadFocus}` : 'card'}>
-                    <div className="drawer-section-title">{t('matter.thread_section')}</div>
-
-                    <div className="drawer-item drawer-item--stack">
-                        <span className="dim font-sm">{t('matter.dataset_label')}</span>
-
-                        {!threadEditing ? (
-                            <div className="col gap-sm w-full">
-                                <span className="font-md dim">
-                                    {envFlags.thread_credentials_set ? t('matter.set_masked') : t('matter.not_set')}
-                                </span>
-                                <div className="col items-start">
-                                    <button
-                                        className="btn btn-primary"
-                                        style={{ alignSelf: 'flex-start', padding: 'var(--space-xs) var(--space-md)', fontSize: 'var(--font-size-md)' }}
-                                        onClick={fetchThreadDataset}
-                                        disabled={threadFetching}
-                                    >
-                                        {threadFetching ? '…' : t('matter.fetch_br')}
-                                    </button>
-                                    <button
-                                        className="btn btn-secondary"
-                                        style={{ alignSelf: 'flex-start', padding: 'var(--space-xs) var(--space-md)', fontSize: 'var(--font-size-md)' }}
-                                        onClick={() => { setThreadDraft(''); setThreadError(''); setThreadPermErr(false); setThreadEditing(true); }}
-                                    >
-                                        {envFlags.thread_credentials_set ? t('matter.change_manually') : t('matter.enter_manually')}
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="col gap-sm w-full">
-                                <input
-                                    type="text"
-                                    placeholder={t('matter.dataset_placeholder')}
-                                    value={threadDraft}
-                                    onChange={e => setThreadDraft(e.target.value)}
-                                    autoFocus
-                                    className="mono"
-                                    style={{ fontSize: 'var(--font-size-md)' }}
-                                />
-                                <div className="row">
-                                    <button
-                                        className="btn btn-secondary font-md py-xs px-md"
-                                        onClick={() => { setThreadEditing(false); setThreadDraft(''); setThreadError(''); setThreadPermErr(false); }}
-                                        disabled={saving}
-                                    >
-                                        {t('common.cancel')}
-                                    </button>
-                                </div>
-                                <SectionError msg={threadError} />
-                            </div>
-                        )}
-
-                        {threadPermErr && (
-                            <div className="w-full">
-                                <CommandFixBox
-                                    msg={t('matter.perm_denied')}
-                                    commands={[sudoersSetupCmd(sudoersRule, osUser)]}
-                                />
-                            </div>
-                        )}
-
-                        <span className="font-md dim">
-                            {t('matter.thread_hint')}
-                        </span>
-                    </div>
-                </div>
+                <ThreadNetworkCard send={send} protocol="Matter" showToast={showToast}
+                                   cardRef={threadRef} className={threadFocus ? `card ${threadFocus}` : 'card'} />
 
                 </>)}
 

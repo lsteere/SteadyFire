@@ -46,6 +46,15 @@
 //   can_map_mesh                               can this protocol draw its mesh
 //   getMeshTopology()                          devices, links, signal per link
 //
+// Network interface -- choosing the radio network, IF this protocol runs one:
+//   can_choose_network                         can this server choose its network
+//   selectedNetwork()                          the one chosen (sync, held)
+//   networkOf(node_id)                         which network a node is on
+//   getNetworks()                              every network seen, and who is where
+//   getNetworkCredentials()                    our own network's, to share
+//   chooseNetwork(choice)                      make a network this server's
+//   moveNodeNetwork(node_id)                   move one device onto it
+//
 // Lifecycle interface:
 //   connect() / disconnect() / isConnected() / getFabric()
 //
@@ -520,6 +529,86 @@ export class ProtocolAdapter {
      */
     async getMeshTopology() {
         throw new Error(`${this.constructor.name}.getMeshTopology() not implemented`);
+    }
+
+    // ========================================================================
+    // NETWORK
+    // ========================================================================
+
+    /**
+     * Whether this server chooses the radio network its devices join — and
+     * can move a device onto it. A cloud protocol has no network of ours.
+     *
+     * @returns {boolean}
+     */
+    get can_choose_network() {
+        return false;
+    }
+
+    /**
+     * The network this server has chosen, from what is already held — cheap
+     * enough for a status poll: { network_id, network } or null.
+     *
+     * @returns {object|null}
+     */
+    selectedNetwork() {
+        return null;
+    }
+
+    /**
+     * Which network a node is joined to, as it reports it:
+     *   { network_id, network, own, selected, moving }
+     *   own       on the network this server's own radio runs (null: unknown)
+     *   selected  on the network this server has chosen (null: none chosen)
+     *   moving    a move onto the chosen network is under way
+     * Null when the protocol cannot say — never a guess.
+     *
+     * @param {string|number} node_id
+     * @returns {object|null}
+     */
+    networkOf(node_id) {
+        return null;
+    }
+
+    /**
+     * Every network this server can see, which it has chosen, and the devices
+     * not on it. Shape in the implementing adapter.
+     *
+     * Mandatory-IF-you-declare-it (can_choose_network).
+     */
+    async getNetworks() {
+        throw new Error(`${this.constructor.name}.getNetworks() not implemented`);
+    }
+
+    /**
+     * The credentials of the network this server's own radio runs, for
+     * another server to join it with. A secret.
+     *
+     * Mandatory-IF-you-declare-it (can_choose_network).
+     */
+    async getNetworkCredentials() {
+        throw new Error(`${this.constructor.name}.getNetworkCredentials() not implemented`);
+    }
+
+    /**
+     * Make a network this server's: { own: true } for the one its own radio
+     * runs, or { credentials } for another's. { dry_run: true } answers what
+     * it would do without doing it.
+     *
+     * Mandatory-IF-you-declare-it (can_choose_network).
+     */
+    async chooseNetwork(choice) {
+        throw new Error(`${this.constructor.name}.chooseNetwork() not implemented`);
+    }
+
+    /**
+     * Move one device onto the chosen network without a factory reset.
+     * Resolves once it is there; throws, leaving it where it was, otherwise.
+     *
+     * Mandatory-IF-you-declare-it (can_choose_network).
+     */
+    async moveNodeNetwork(node_id) {
+        throw new Error(`${this.constructor.name}.moveNodeNetwork() not implemented`);
     }
 
     // ========================================================================

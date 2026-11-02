@@ -528,6 +528,32 @@ export function nodeHandlers(app) {
         },
 
         // ====================================================================
+        // NETWORK MOVE — onto the network this server has chosen
+        // ====================================================================
+        // Resolves once the device is there — about two minutes for a sleepy
+        // one, so the client waits NETWORK_MOVE_TIMEOUT_MS. A failure leaves it
+        // where it was (the adapter's fail-safe), and the message says when.
+        [COMMANDS.NODE_MOVE_NETWORK]: async (params, user) => {
+            requireParams(params, ['node_cid']);
+            const node = app.DeviceService.getNode(params.node_cid);
+            if (!node) {
+                throw new CommandError(ERRORS.NODE_NOT_FOUND, `Node not found: ${params.node_cid}`);
+            }
+            const adapter = app.adapterFor(node.protocol);
+            if (!adapter?.can_choose_network) {
+                throw new CommandError(ERRORS.INVALID_OPERATION,
+                    `${node.protocol} devices have no network to move between.`);
+            }
+            log(app, 'INFO', 'NODE_MOVE_NETWORK',
+                `${params.node_cid} moved by ${user?.email || user?.user_id || 'unknown'}`);
+            try {
+                return await adapter.moveNodeNetwork(node.node_id);
+            } catch (err) {
+                throw new CommandError(ERRORS.COMMAND_FAILED, err.message);
+            }
+        },
+
+        // ====================================================================
         // MESH PATH — the hops a mesh device's traffic takes to the house
         // ====================================================================
         // The latest walk's path, each end named. `refresh` walks the mesh now

@@ -18,13 +18,6 @@ export function matterHandlers(app) {
             return { success: true };
         },
 
-        [COMMANDS.MATTER_SET_THREAD]: async (params, user) => {
-            requireMatter(app);
-            requireParams(params, ['dataset']);
-            await app.Matter.setThreadDataset(params.dataset);
-            return { success: true };
-        },
-
         [COMMANDS.MATTER_COMMISSION]: async (params, user, token, onProgress) => {
             requireMatter(app);
             requireParams(params, ['setupCode']);

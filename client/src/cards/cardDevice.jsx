@@ -316,6 +316,7 @@ export default function DeviceSummary({ device, devices = null, send, locations,
                         protocol: device.protocol,
                         isThread: device.is_thread,
                         repeaterRole: device.repeater_role,
+                        meshNetwork: device.mesh_network,
                         wifiRssi: device.wifi_rssi,
                         meshRssi: device.mesh_rssi,
                         battery: device.battery,
@@ -394,7 +395,7 @@ export default function DeviceSummary({ device, devices = null, send, locations,
                             so a wrapping device title can't drag them onto a second line. */}
                         {((isMemberContainer && onToggleFavorite) || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.mesh_rssi != null) || (online && device.battery != null)) && (
                             <div className="row-actions gap-xs card-flow-actions">
-                                <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} wifiRssi={device.wifi_rssi} meshRssi={device.mesh_rssi} battery={device.battery} online={online} />
+                                <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} meshNetwork={device.mesh_network} wifiRssi={device.wifi_rssi} meshRssi={device.mesh_rssi} battery={device.battery} online={online} />
                                 {isMemberContainer && onToggleFavorite && (
                                     <span className="icon-slot">
                                         {/* CONTAINER star only — a group or kit is favourited as
@@ -499,6 +500,7 @@ export default function DeviceSummary({ device, devices = null, send, locations,
                                     protocol:     svc.protocol,
                                     isThread:     svc.is_thread,
                                     repeaterRole: svc.repeater_role,
+                                    meshNetwork:  svc.mesh_network,
                                     wifiRssi:     svc.wifi_rssi,
                                     meshRssi:     svc.mesh_rssi,
                                     battery:      svc.battery,

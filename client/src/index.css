@@ -1351,8 +1351,9 @@ header h1 {
    with words and a glyph, never color alone.
    .disabled-banner — this record is switched off.
    .notice-strip    — a fact the user has to act on (a device that was re-paired
-                      and is now defunct). Same strip, different fact, so it
-                      shares the rule rather than copying it. */
+                      and is now defunct, or one on another Thread network).
+                      Same strip, different fact, so it shares the rule rather
+                      than copying it. */
 .disabled-banner,
 .notice-strip {
     display: flex;
