@@ -63,6 +63,9 @@ const _MATTERJS_RESTART  = '/usr/bin/systemctl restart matterjs-server';
 // A bootable backup holds matterjs-server still while it copies matter_data.
 const _MATTERJS_STOP     = '/usr/bin/systemctl stop matterjs-server';
 const _MATTERJS_START    = '/usr/bin/systemctl start matterjs-server';
+// systemd already bounds these (TimeoutStopSec), and cutting one off would report
+// a failure about a unit that is still going down.
+const _MATTERJS_NO_TIME_LIMIT = 0;
 
 // CAP_NET_RAW, from <linux/capability.h>. matter.js opens raw HCI sockets, and
 // this is the bit the kernel checks before letting an unprivileged process do it.
@@ -4062,25 +4065,16 @@ export class Matter extends ProtocolAdapter {
         return {
             paths:   [storage],
             exclude: ['matter.lock', 'matter.pid'],
-            quiesce: () => execAsync(`sudo -n ${_MATTERJS_STOP}`),
-            resume:  () => execAsync(`sudo -n ${_MATTERJS_START}`),
+            quiesce: () => this.App.Host.runPrivileged(_MATTERJS_STOP, _MATTERJS_NO_TIME_LIMIT),
+            resume:  () => this.App.Host.runPrivileged(_MATTERJS_START, _MATTERJS_NO_TIME_LIMIT),
         };
     }
 
     // Restart matterjs-server so it re-reads its env (e.g. after a BLE-adapter
-    // change). Throws 'PERMISSION_DENIED' if the unprivileged restart isn't
-    // permitted, so the client can surface the one-time sudoers rule.
+    // change). Throws 'PERMISSION_DENIED' if sudo refuses, so the client can
+    // surface the one-time sudoers rule; any other failure is the restart's own.
     async restartServer() {
-        try {
-            // -n so a missing rule fails immediately instead of blocking on a
-            // password prompt no daemon can answer. Absolute path because the
-            // sudoers rule grants that exact string.
-            await execAsync(`sudo -n ${_MATTERJS_RESTART}`);
-        } catch {
-            const err = new Error('PERMISSION_DENIED');
-            err.code = 'PERMISSION_DENIED';
-            throw err;
-        }
+        await this.App.Host.runPrivileged(_MATTERJS_RESTART, _MATTERJS_NO_TIME_LIMIT);
     }
 
     async commissionWithCode(setup_code) {

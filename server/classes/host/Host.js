@@ -22,9 +22,10 @@
 // it here would have meant two ways to restart, which is the duplicate logic
 // this file exists to prevent.
 //
-// What is NOT here either: `systemctl restart matterjs-server`. Per the
-// protocol-adapter rule that lives in Matter.js, because the unit name is a
-// Matter deployment detail and nothing agnostic should know it.
+// What is NOT here either: the words `systemctl restart matterjs-server`. Per
+// the protocol-adapter rule those live in Matter.js, because the unit name is a
+// Matter deployment detail and nothing agnostic should know it. Matter.js names
+// the command and runs it through runPrivileged().
 // ============================================================================
 
 import { exec, spawn } from 'child_process';
@@ -101,6 +102,22 @@ export function sudoersRule(os_user, extra = []) {
 // wrong — and if it does fire while the machine is in fact going down, a
 // spurious error message is the harmless outcome.
 const _EXEC_TIMEOUT_MS = 10000;
+
+// The error CODE is the contract — the client matches on it to show the
+// one-time sudoers rule, the same way the Bluetooth adapter flow does.
+function _permissionDenied() {
+    const err = new Error('PERMISSION_DENIED');
+    err.code  = 'PERMISSION_DENIED';
+    return err;
+}
+
+// sudo refused rather than the command failing: everything printed is sudo's
+// own. Every line, because a warning such as "sudo: unable to resolve host" can
+// come before a command's real error. The prefix is not translated, the sentence
+// after it is.
+function _isSudoRefusal(message) {
+    return message.trim().split('\n').every(line => line.startsWith('sudo:'));
+}
 
 export class Host {
     constructor(App) {
@@ -207,7 +224,9 @@ export class Host {
                 clearTimeout(timer);
                 if (pending) take(pending);
                 if (!got_result) {
-                    reject(new Error(`Backup ${phase} ended without a result${stderr.trim() ? `: ${stderr.trim()}` : ''}`));
+                    reject(_isSudoRefusal(stderr)
+                        ? _permissionDenied()
+                        : new Error(`Backup ${phase} ended without a result${stderr.trim() ? `: ${stderr.trim()}` : ''}`));
                 } else {
                     resolve();
                 }
@@ -271,9 +290,7 @@ export class Host {
      */
     async reconnectWifi(device) {
         if (!_IFACE.test(device)) throw new Error(`Not an interface name: ${device}`);
-        const argv = `${_NMCLI} --wait 0 device connect ${device}`;
-        await this._requirePermission(argv);
-        await this._sudo(argv);
+        await this.runPrivileged(`${_NMCLI} --wait 0 device connect ${device}`);
     }
 
     /**
@@ -283,9 +300,19 @@ export class Host {
      * Bluetooth.powerOn.
      */
     async unblockBluetooth() {
-        const argv = `${_RFKILL} unblock bluetooth`;
+        await this.runPrivileged(`${_RFKILL} unblock bluetooth`);
+    }
+
+    /**
+     * Run one privileged command. A refusal from sudo is PERMISSION_DENIED;
+     * anything else is the command's own error.
+     *
+     * @param {string} argv          the exact string sudoers grants
+     * @param {number} [timeout_ms]  0 for no limit
+     */
+    async runPrivileged(argv, timeout_ms = _EXEC_TIMEOUT_MS) {
         await this._requirePermission(argv);
-        await this._sudo(argv);
+        return this._sudo(argv, timeout_ms);
     }
 
     // ========================================================================
@@ -314,6 +341,10 @@ export class Host {
      * The permission probe stays even though the command is now awaited: it
      * turns the most likely failure into a typed PERMISSION_DENIED with a repair
      * instruction, rather than a raw sudo message the user has to interpret.
+     *
+     * ⚠ ONLY THE PROBE'S NO CAN BE TRUSTED. `sudo -n -l` reports what the policy
+     * allows, password or not, so for a member of group sudo it says yes to
+     * everything and the run is then refused. _sudo() types that refusal too.
      *
      * Nothing here shuts the server down by hand first. systemd stops our unit
      * as part of the transition, and Server.js's SIGTERM handler already runs
@@ -349,18 +380,13 @@ export class Host {
     }
 
     /**
-     * Throw PERMISSION_DENIED unless sudoers allows this exact command.
-     *
-     * The error CODE is the contract — the client matches on it to show the
-     * one-time sudoers rule, the same way the Bluetooth adapter flow does.
+     * Throw PERMISSION_DENIED if sudoers rules this exact command out.
      */
     async _requirePermission(argv) {
         try {
             await this._sudoAllows(argv);
         } catch {
-            const err = new Error('PERMISSION_DENIED');
-            err.code  = 'PERMISSION_DENIED';
-            throw err;
+            throw _permissionDenied();
         }
     }
 
@@ -368,8 +394,12 @@ export class Host {
     // call from a daemon: a plain `sudo` with no matching rule would sit waiting
     // on a password prompt nobody can answer, hanging the request instead of
     // failing it.
-    _sudo(argv) {
-        return this._exec(`sudo -n ${argv}`);
+    async _sudo(argv, timeout_ms = _EXEC_TIMEOUT_MS) {
+        try {
+            return await this._exec(`sudo -n ${argv}`, timeout_ms);
+        } catch (err) {
+            throw _isSudoRefusal(err.message) ? _permissionDenied() : err;
+        }
     }
 
     // Ask the sudoers policy about a command WITHOUT running it. Same argv, same
@@ -379,9 +409,9 @@ export class Host {
         return this._exec(`sudo -n -l ${argv}`);
     }
 
-    _exec(cmd) {
+    _exec(cmd, timeout_ms = _EXEC_TIMEOUT_MS) {
         return new Promise((resolve, reject) => {
-            exec(cmd, { timeout: _EXEC_TIMEOUT_MS }, (err, stdout, stderr) => {
+            exec(cmd, { timeout: timeout_ms }, (err, stdout, stderr) => {
                 // stderr first: sudo and systemctl both put the useful sentence
                 // there ("Interactive authentication required"), while err.message
                 // is only the exit status.
