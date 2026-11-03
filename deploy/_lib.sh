@@ -580,6 +580,7 @@ EOF
     for setting in /proc/sys/net/ipv6/conf/*/accept_ra_rt_info_max_plen; do
         if [ -w "$setting" ]; then echo 64 > "$setting" || true; fi
     done
+    say "Installed /etc/sysctl.d/60-thread-routes.conf (accept routes to Thread networks from border routers on the LAN)."
 }
 
 # ----------------------------------------------------------------------------
