@@ -4065,8 +4065,8 @@ export class Matter extends ProtocolAdapter {
         return {
             paths:   [storage],
             exclude: ['matter.lock', 'matter.pid'],
-            quiesce: () => this.App.Host.runPrivileged(_MATTERJS_STOP, _MATTERJS_NO_TIME_LIMIT),
-            resume:  () => this.App.Host.runPrivileged(_MATTERJS_START, _MATTERJS_NO_TIME_LIMIT),
+            quiesce: () => this.app.Host.runPrivileged(_MATTERJS_STOP, _MATTERJS_NO_TIME_LIMIT),
+            resume:  () => this.app.Host.runPrivileged(_MATTERJS_START, _MATTERJS_NO_TIME_LIMIT),
         };
     }
 
@@ -4074,7 +4074,7 @@ export class Matter extends ProtocolAdapter {
     // change). Throws 'PERMISSION_DENIED' if sudo refuses, so the client can
     // surface the one-time sudoers rule; any other failure is the restart's own.
     async restartServer() {
-        await this.App.Host.runPrivileged(_MATTERJS_RESTART, _MATTERJS_NO_TIME_LIMIT);
+        await this.app.Host.runPrivileged(_MATTERJS_RESTART, _MATTERJS_NO_TIME_LIMIT);
     }
 
     async commissionWithCode(setup_code) {
