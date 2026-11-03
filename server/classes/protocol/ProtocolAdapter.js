@@ -593,7 +593,8 @@ export class ProtocolAdapter {
     /**
      * Make a network this server's: { own: true } for the one its own radio
      * runs, or { credentials } for another's. { dry_run: true } answers what
-     * it would do without doing it.
+     * it would do without doing it. Work that takes minutes runs on after this
+     * resolves, and getNetworks reports it.
      *
      * Mandatory-IF-you-declare-it (can_choose_network).
      */

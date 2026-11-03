@@ -28,7 +28,8 @@ function networkAdapter(app, protocol) {
 
 // Per protocol that chooses its network, our devices that are not on the
 // chosen one — for Current Issues. A second network in the house is not an
-// issue by itself (the Thread card lists it); only our devices on it are.
+// issue by itself (the Thread card lists it); only our devices on it are, and
+// not one on its way over, which is what somebody just asked for.
 // Only what is already held (the node caches): this rides the status poll, so
 // it never browses or asks a border router.
 function networkStatus(app) {
@@ -39,7 +40,11 @@ function networkStatus(app) {
         if (!adapter?.can_choose_network || !adapter.selectedNetwork()) continue;
 
         const elsewhere = Nodes_
-            .filter(N => N.protocol === protocol && adapter.networkOf(N.node_id)?.selected === false)
+            .filter(N => {
+                if (N.protocol !== protocol) return false;
+                const Network_ = adapter.networkOf(N.node_id);
+                return Network_?.selected === false && !Network_.moving;
+            })
             .map(N => N.node_cid);
         if (elsewhere.length === 0) continue;
         Out_.push({
@@ -202,6 +207,11 @@ export function systemHandlers(app) {
             requireParams(params, ['protocol']);
             const Networks = await networkAdapter(app, params.protocol).getNetworks();
             for (const Node of Networks.elsewhere) Node.name = await cidName(app, Node.node_cid);
+            if (Networks.joining) {
+                const { current_cid, failed_cid } = Networks.joining;
+                Networks.joining.current_name = current_cid ? await cidName(app, current_cid) : null;
+                Networks.joining.failed_name  = failed_cid  ? await cidName(app, failed_cid)  : null;
+            }
             return Networks;
         },
 
@@ -220,6 +230,12 @@ export function systemHandlers(app) {
                 credentials: params.credentials ?? null,
                 dry_run:     params.dry_run === true,
             });
+            // Named for the confirm, which has to say who is at risk.
+            if (Result.moving) {
+                const names = Cids_ => Promise.all(Cids_.map(cid => cidName(app, cid)));
+                Result.moving.first       = await names(Result.moving.first);
+                Result.moving.left_behind = await names(Result.moving.left_behind);
+            }
             if (!params.dry_run) {
                 log(app, 'WARN', 'System',
                     `${params.protocol} network set to ${Result.network ?? Result.network_id} by ${user?.email || user?.user_id || 'unknown'}`);
