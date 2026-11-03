@@ -38,7 +38,9 @@ never inline in `update.sh`. The updater that installs a release is the one
 already installed, so a step added to `update.sh` never runs on the update that
 ships it, and an old updater writes its own, older version of the rest (0.5.5's
 put back its own sudoers rule). `converge_host` is also run by the new release's
-`Verify.js` whenever an older updater did the install.
+`Verify.js` whenever the list that ran came from another release, which on an
+ordinary update it did. So a new step reaches a box only at the END of the update
+that ships it, after the server has restarted.
 
 ---
 

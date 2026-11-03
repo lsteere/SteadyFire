@@ -336,8 +336,9 @@ say "Config: $PREFIX/config.json   Secrets: $PREFIX/.env   Logs: journalctl -u $
 # ⚠ NODE_BIN is only set inside the systemd block above, so resolve it again —
 # --no-systemd would otherwise call "" and print a confusing shell error at the
 # very end of an otherwise clean install.
-# HOST_CONVERGED: this script set the host up itself (see converge_host).
+# HOST_CONVERGED: this script set the host up itself for this release (see
+# converge_host).
 if [ -f "$PREFIX/current/deploy/Verify.js" ]; then
-    HOST_CONVERGED=1 "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
+    HOST_CONVERGED="$VERSION" "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
 fi
 say "Thread devices need a border router, on this machine or another on your network — see OPTIONAL-FEATURES.md, section 'Thread devices: OpenThread Border Router'."

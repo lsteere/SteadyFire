@@ -57,6 +57,10 @@ PREFIX="${PREFIX:-/opt/$SLUG}"
 
 [ -d "$PREFIX/releases" ] || fail "No $BRAND install found at $PREFIX (use --prefix)."
 
+# The release this script and its converge_host came from, which is what Verify.js
+# is told at the end. Read now, while it is certainly still there.
+UPDATER_VERSION=$(node -p "require('$SCRIPT_DIR/../server/package.json').version" 2>/dev/null || echo "")
+
 CURRENT=$(current_version)
 say "Installed version: ${CURRENT:-none}"
 
@@ -141,8 +145,8 @@ say "Updated: ${CURRENT:-none} -> $VERSION"
 # Same report as install.sh. Worth repeating on every update because a node
 # upgrade silently drops the BLE capability, and this is where anyone would
 # notice — the alternative is finding out weeks later when a device won't pair.
-# HOST_CONVERGED tells it converge_host already ran: only an older updater,
-# which has no such step, leaves Verify.js to run it.
+# HOST_CONVERGED says whose converge_host ran above. The updater is normally older
+# than the release it just installed, so Verify.js then runs the new release's.
 if [ -f "$PREFIX/current/deploy/Verify.js" ]; then
-    HOST_CONVERGED=1 "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
+    HOST_CONVERGED="$UPDATER_VERSION" "$(command -v node)" "$PREFIX/current/deploy/Verify.js" || true
 fi

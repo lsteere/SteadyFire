@@ -612,8 +612,8 @@ restart_running_matterjs() {
 # step added since it shipped never does: a 0.5.5 updater wrote its own sudoers
 # rule over the newer one and had no matterjs loopback step at all. So update.sh
 # calls this, and the NEW release's Verify.js — the one file of it every
-# updater runs, last and as root — calls it again when an older updater did the
-# install (deploy/Verify.js).
+# updater runs, last and as root — calls it again whenever the list that ran was
+# not its own, which on an ordinary update it is not (deploy/Verify.js).
 #
 # ★★ --prefix does NOT confine the host half — it writes /etc/systemd/system and
 # /etc/sudoers.d, which belong to whatever install owns this MACHINE. Run against

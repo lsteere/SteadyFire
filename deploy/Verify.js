@@ -31,10 +31,13 @@
 // its own copy of the host steps runs — a 0.5.5 updater wrote its sudoers rule
 // over the newer one, and had no matterjs loopback step at all. This file is
 // the one part of the new release every updater runs, last and as root, so it
-// runs the release's own converge_host (deploy/_lib.sh). A current updater has
-// already, and says so with HOST_CONVERGED. Only for the install the system
-// service runs (Install.js serviceOwns): a release rehearsed in a scratch
-// prefix must never rewrite the live machine.
+// runs the release's own converge_host (deploy/_lib.sh). HOST_CONVERGED names the
+// release whose steps have already run, and this skips only when that is THIS
+// release. ⚠ An updater that has a converge_host still ran its OWN list: 0.6.2's
+// sent a bare "1", so 0.6.3's steps never reached a box updating from it. That
+// "1" now reads as older, like any other version. Only for the install the system
+// service runs (Install.js serviceOwns): a release rehearsed in a scratch prefix
+// must never rewrite the live machine.
 // ============================================================================
 
 import fs, { promises as fsp } from 'fs';
@@ -70,8 +73,10 @@ async function readConfig() {
 
 // See the header: an older updater installed this release.
 function convergeHost() {
-    if (process.env.HOST_CONVERGED === '1' || process.getuid?.() !== 0) return;
+    if (process.getuid?.() !== 0) return;
     const release_dir = fs.realpathSync(path.join(__dirname, '..'));
+    const Package_    = JSON.parse(fs.readFileSync(path.join(release_dir, 'server', 'package.json'), 'utf8'));
+    if (process.env.HOST_CONVERGED === Package_.version) return;
     const prefix      = prefixOf(release_dir);
     if (!serviceOwns(prefix)) return;
     console.log('\nBringing this machine into line with this release (an older updater installed it):');
