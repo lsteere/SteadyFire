@@ -41,15 +41,15 @@ import { exec }                   from 'child_process';
 import { promisify }             from 'util';
 import { promises as fsp }        from 'fs';
 import path                       from 'path';
-import { ProtocolAdapter }        from './ProtocolAdapter.js';
-import { log }                     from '../../../shared/Utils.js';
-import { COMMISSION_TIMEOUT_MS, ERRORS } from '../../../shared/Shared.js';
-import { buildId, parseId }        from '../../../shared/cid.js';
-import { listAdapters, resolveAdapterChoice } from '../host/Bluetooth.js';
-import { unitProperty, parseEnvironmentFiles, parseMainPid, parseExecArg } from '../host/Systemd.js';
-import { hasIpv6Route }           from '../host/Network.js';
-import { Fabric }                 from '../domain/Fabric.js';
-import { ThreadBorderRouter }     from '../host/ThreadBorderRouter.js';
+import { ProtocolAdapter }        from '../ProtocolAdapter.js';
+import { log }                     from '../../../../shared/Utils.js';
+import { COMMISSION_TIMEOUT_MS, ERRORS } from '../../../../shared/Shared.js';
+import { buildId, parseId }        from '../../../../shared/cid.js';
+import { listAdapters, resolveAdapterChoice } from '../../host/Bluetooth.js';
+import { unitProperty, parseEnvironmentFiles, parseMainPid, parseExecArg } from '../../host/Systemd.js';
+import { hasIpv6Route }           from '../../host/Network.js';
+import { Fabric }                 from '../../domain/Fabric.js';
+import { ThreadBorderRouter }     from '../../host/ThreadBorderRouter.js';
 
 const execAsync = promisify(exec);
 

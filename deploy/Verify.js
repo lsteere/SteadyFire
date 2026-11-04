@@ -98,7 +98,7 @@ async function main() {
     const adapters = await listAdapters();
     let Probe = null, env_file = null, in_use = null;
     if (matter_on) {
-        const { MatterAdapter } = await import('../server/classes/protocol/MatterAdapter.js');
+        const { MatterAdapter } = await import('../server/classes/protocol/matter/MatterAdapter.js');
         Probe    = Object.create(MatterAdapter.prototype);
         env_file = await Probe._envFilePath();
         in_use   = await Probe._configuredAdapterId(env_file);
