@@ -340,6 +340,10 @@ export class MatterDirectAdapter extends MatterAdapter {
         return this._cacheAndBuildNodeInfo(this._rawNode(Peer));
     }
 
+    async _freshRawNodes() {
+        return this._Link.peers().map(Peer => this._rawNode(Peer));
+    }
+
     _getRawAttr(Raw_Node, endpoint_id, cluster_id, attribute_id) {
         if (!Raw_Node?.Peer) return null;
         return this._Link.storedValue(Raw_Node.Peer, endpoint_id, cluster_id, attribute_id);

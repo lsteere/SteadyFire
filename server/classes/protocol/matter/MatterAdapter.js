@@ -2871,8 +2871,7 @@ export class MatterAdapter extends ProtocolAdapter {
     _bssid(Raw_Node) {
         const raw = this._getRawAttr(Raw_Node, 0, MatterAdapter.CLUSTER.WIFI_DIAGNOSTICS, MatterAdapter.ATTRIBUTE.WIFI_DIAGNOSTICS.BSSID);
         if (typeof raw !== 'string' || raw === '') return null;
-        // Octet strings arrive base64 on this wire, never as hex.
-        const bytes = Buffer.from(raw, 'base64');
+        const bytes = this._bytesOf(raw);
         return bytes.length === 6 ? [...bytes].map(b => b.toString(16).padStart(2, '0')).join(':') : null;
     }
 
@@ -2903,7 +2902,7 @@ export class MatterAdapter extends ProtocolAdapter {
         const node_cid_of     = new Map();   // ext address (hex)       -> node_cid
         const node_cid_of_iid = new Map();   // IPv6 interface id (hex) -> node_cid
         if (this.isConnected() && this.Fabric) {
-            const Raw_Nodes = await this.sendCommand('get_nodes');
+            const Raw_Nodes = await this._freshRawNodes();
             for (const Raw_Node of Raw_Nodes ?? []) {
                 const Thread_ = this._threadInterface(Raw_Node);
                 if (!Thread_) continue;
@@ -2919,6 +2918,11 @@ export class MatterAdapter extends ProtocolAdapter {
                 ?? null;
         }
         return Mesh;
+    }
+
+    // Every node as it is now, not as of the last sync.
+    async _freshRawNodes() {
+        return this.sendCommand('get_nodes');
     }
 
     /**
@@ -2938,14 +2942,13 @@ export class MatterAdapter extends ProtocolAdapter {
         for (const Interface of Interfaces) {
             const type = Interface?.[7] ?? Interface?.type;
             if (type !== MatterAdapter.INTERFACE_TYPE_THREAD) continue;
-            // Octet strings arrive base64 on this wire, never as hex.
             const raw = Interface[4] ?? Interface.hardwareAddress;
             const address = (typeof raw === 'string' && raw !== '')
-                ? Buffer.from(raw, 'base64').toString('hex') : null;
+                ? this._bytesOf(raw).toString('hex') : null;
             const iids = [];
-            for (const ip of Interface[6] ?? Interface.IPv6Addresses ?? []) {
+            for (const ip of Interface[6] ?? Interface.iPv6Addresses ?? []) {
                 if (typeof ip !== 'string') continue;
-                const bytes = Buffer.from(ip, 'base64');
+                const bytes = this._bytesOf(ip);
                 if (bytes.length === 16) iids.push(bytes.subarray(8).toString('hex'));
             }
             return { address, iids };
@@ -3067,11 +3070,11 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     // The connected network's id in a NetworkCommissioning Networks list, as
-    // bare lower-case hex, or null. Octet strings arrive base64 on this wire.
+    // bare lower-case hex, or null.
     _joinedNetworkId(Networks_) {
         const Joined = (Array.isArray(Networks_) ? Networks_ : []).find(N => (N?.[1] ?? N?.connected) === true);
-        const raw = Joined?.[0] ?? Joined?.networkID;
-        return typeof raw === 'string' && raw !== '' ? Buffer.from(raw, 'base64').toString('hex') : null;
+        const raw = Joined?.[0] ?? Joined?.networkId;
+        return typeof raw === 'string' && raw !== '' ? this._bytesOf(raw).toString('hex') : null;
     }
 
     // What our own border router runs and is switching to, or nulls with the
