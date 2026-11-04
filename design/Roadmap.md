@@ -362,6 +362,16 @@ columns (3075). Not yet verified in the UI; not released.
 
 ---
 
+## Step 12 — Replace matterjs-server with @matter/main — NEXT (decided 2026-11-03)
+
+**Spec: `Matter_Direct_Design.md`.** `MatterAdapter.js` calls the library directly, in
+process, and matterjs-server goes away with its data model, peg, service and port 5580.
+Renames are done (`1607253`). **Next: the proof in that doc's §5**, which needs a go
+before each live step. Bluetooth discovery of new devices waits on this
+(`Discovery_Design.md` §8). Not started; no release implied.
+
+---
+
 ## Not in this plan
 
 Parked or undecided; each has its own note:
