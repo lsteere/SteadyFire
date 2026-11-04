@@ -402,8 +402,17 @@ export class MatterDirectAdapter extends MatterAdapter {
         return Peer;
     }
 
-    async _deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload) {
-        return this._Link.invoke(this._requirePeer(node_id), endpoint_id, cluster_id, command_name, payload);
+    async _deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload, timeout_ms = null) {
+        return this._Link.invoke(this._requirePeer(node_id), endpoint_id, cluster_id, command_name, payload, timeout_ms);
+    }
+
+    async _readLive(node_id, endpoint_id, cluster_id, attribute_id, timeout_ms) {
+        return this._Link.readAttribute(this._requirePeer(node_id), endpoint_id, cluster_id, attribute_id, timeout_ms);
+    }
+
+    // A hex string is what the value conversion takes for bytes.
+    _hexArgument(hex) {
+        return hex;
     }
 
     async _writeAttribute(node_id, endpoint_id, cluster_id, attribute_id, value) {

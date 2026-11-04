@@ -1355,14 +1355,28 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     /** The one way a command reaches a device. */
-    async _deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload) {
+    async _deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload, timeout_ms = null) {
         return await this.sendCommand('device_command', {
             node_id: this._wireNodeId(node_id),
             endpoint_id,
             cluster_id,
             command_name,
             payload,
-        });
+        }, timeout_ms ? { timeout_ms } : {});
+    }
+
+    /** Read one attribute from the device itself. Throws when it cannot be read. */
+    async _readLive(node_id, endpoint_id, cluster_id, attribute_id, timeout_ms) {
+        const Result = await this.sendCommand('read_attribute', {
+            node_id: this._wireNodeId(node_id),
+            attribute_path: `${endpoint_id}/${cluster_id}/${attribute_id}`,
+        }, { timeout_ms });
+        return Object.values(Result ?? {})[0] ?? null;
+    }
+
+    // A hex string as a command's bytes argument: base64 on this wire.
+    _hexArgument(hex) {
+        return Buffer.from(hex, 'hex').toString('base64');
     }
 
     /** The one way an attribute write reaches a device. */
@@ -3414,14 +3428,10 @@ export class MatterAdapter extends ProtocolAdapter {
 
     async _moveNode(id, target_hex, Target) {
         const label = `node ${id}`;
-        const read = async (path, timeout_ms = MatterAdapter.NETWORK_READ_MS) => {
-            const Result = await this.sendCommand('read_attribute', { node_id: id, attribute_path: path }, { timeout_ms });
-            return Object.values(Result ?? {})[0] ?? null;
-        };
+        const read = (cluster_id, attribute_id) => this._readLive(id, 0, cluster_id, attribute_id, MatterAdapter.NETWORK_READ_MS);
         const invoke = (cluster_id, command_name, payload, timeout_ms = MatterAdapter.TIMEOUT_MS) =>
-            this.sendCommand('device_command', { node_id: id, endpoint_id: 0, cluster_id, command_name, payload }, { timeout_ms });
-        const joined = async () => this._joinedNetworkId(await read(`0/${MatterAdapter.CLUSTER.NETWORK_COMMISSIONING}/${MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS}`));
-        const base64 = hex => Buffer.from(hex, 'hex').toString('base64');
+            this._deviceCommand(id, 0, cluster_id, command_name, payload, timeout_ms);
+        const joined = async () => this._joinedNetworkId(await read(MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS));
         const refused = (Reply, what) => {
             const status = Reply?.networkingStatus ?? Reply?.errorCode ?? 0;
             if (status === 0) return;
@@ -3434,7 +3444,7 @@ export class MatterAdapter extends ProtocolAdapter {
         const from = await joined();
         if (!from) throw new Error('The device did not say which Thread network it is on');
         if (from !== Target.network_id) {
-            const Info = await read(`0/${MatterAdapter.CLUSTER.GENERAL_COMMISSIONING}/${MatterAdapter.ATTRIBUTE.GENERAL_COMMISSIONING.BASIC_COMMISSIONING_INFO}`);
+            const Info = await read(MatterAdapter.CLUSTER.GENERAL_COMMISSIONING, MatterAdapter.ATTRIBUTE.GENERAL_COMMISSIONING.BASIC_COMMISSIONING_INFO);
             const max_s    = Info?.[1] ?? Info?.maxCumulativeFailsafeSeconds ?? MatterAdapter.NETWORK_MOVE_FAILSAFE_S;
             const expiry_s = Math.min(MatterAdapter.NETWORK_MOVE_FAILSAFE_S, max_s);
 
@@ -3444,9 +3454,9 @@ export class MatterAdapter extends ProtocolAdapter {
                 { expiryLengthSeconds: expiry_s, breadcrumb: 1 }), 'to start the move');
             try {
                 refused(await invoke(MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, 'RemoveNetwork',
-                    { networkId: base64(from), breadcrumb: 2 }), 'to let go of its old network');
+                    { networkId: this._hexArgument(from), breadcrumb: 2 }), 'to let go of its old network');
                 refused(await invoke(MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, 'AddOrUpdateThreadNetwork',
-                    { operationalDataset: base64(target_hex), breadcrumb: 3 }), 'the new network');
+                    { operationalDataset: this._hexArgument(target_hex), breadcrumb: 3 }), 'the new network');
             } catch (err) {
                 await disarm();
                 throw err;
@@ -3455,7 +3465,7 @@ export class MatterAdapter extends ProtocolAdapter {
             let Reply = null;
             try {
                 Reply = await invoke(MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, 'ConnectNetwork',
-                    { networkId: base64(Target.network_id), breadcrumb: 4 }, MatterAdapter.NETWORK_CONNECT_REPLY_MS);
+                    { networkId: this._hexArgument(Target.network_id), breadcrumb: 4 }, MatterAdapter.NETWORK_CONNECT_REPLY_MS);
             } catch {
                 // Expected — see above.
             }

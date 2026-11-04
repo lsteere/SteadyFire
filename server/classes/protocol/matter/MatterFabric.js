@@ -34,6 +34,19 @@ const _SEED_WAIT_MS      = 60000;
 const _STORAGE_DRIVER      = 'wal';
 const _STORAGE_BLOB_DRIVER = 'dir';
 
+// The library puts no limit on how long a request waits for a device.
+async function _within(Work, timeout_ms, message) {
+    let timer;
+    const Timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), timeout_ms);
+    });
+    try {
+        return await Promise.race([Work, Timeout]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 export class MatterFabric {
 
     /**
@@ -399,7 +412,7 @@ export class MatterFabric {
      * @returns {Promise<*>} the value in the app's vocabulary
      * @throws if the device cannot be read
      */
-    async readAttribute(Peer, endpoint_id, cluster_id, attribute_id) {
+    async readAttribute(Peer, endpoint_id, cluster_id, attribute_id, timeout_ms = _READ_TIMEOUT_MS) {
         const { Read, EndpointNumber, ClusterId, AttributeId } = this._Lib;
         const Request = Read({ attributes: [{
             endpointId:  EndpointNumber(Number(endpoint_id)),
@@ -421,15 +434,7 @@ export class MatterFabric {
             return null;
         })();
 
-        let timer;
-        const Timeout = new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error('Read timed out')), _READ_TIMEOUT_MS);
-        });
-        try {
-            return await Promise.race([reading, Timeout]);
-        } finally {
-            clearTimeout(timer);
-        }
+        return _within(reading, timeout_ms, 'Read timed out');
     }
 
     _clusterModel(cluster_id) {
@@ -443,10 +448,12 @@ export class MatterFabric {
      * it as a timed request by itself when the command requires one.
      *
      * @param {object} Fields_ - arguments in the app's vocabulary, by camelCase name
+     * @param {number|null} timeout_ms - how long to wait for the reply, or no limit.
+     *        The command may still arrive: this only stops waiting.
      * @returns {Promise<object|undefined>} the device's reply, if the command has one
      * @throws if the device refuses it or cannot be reached
      */
-    async invoke(Peer, endpoint_id, cluster_id, command_name, Fields_) {
+    async invoke(Peer, endpoint_id, cluster_id, command_name, Fields_, timeout_ms = null) {
         const { Invoke, ClusterType, EndpointNumber, Status } = this._Lib;
         const Cluster_ = this._clusterModel(cluster_id);
         const lower = String(command_name).toLowerCase();
@@ -468,18 +475,21 @@ export class MatterFabric {
             fields:   Object.keys(Converted).length > 0 ? Converted : undefined,
         }] });
 
-        for await (const Data_ of Peer.interaction.invoke(Request)) {
-            for (const Entry of Data_) {
-                if (Entry.kind === 'cmd-response') return toAppValue(Entry.data);
-                if (Entry.kind === 'cmd-status') {
-                    if (Entry.status !== Status.Success) {
-                        throw Object.assign(new Error(`Device answered status ${Entry.status}`), { cluster_status: Entry.clusterStatus });
+        const invoking = (async () => {
+            for await (const Data_ of Peer.interaction.invoke(Request)) {
+                for (const Entry of Data_) {
+                    if (Entry.kind === 'cmd-response') return toAppValue(Entry.data);
+                    if (Entry.kind === 'cmd-status') {
+                        if (Entry.status !== Status.Success) {
+                            throw Object.assign(new Error(`Device answered status ${Entry.status}`), { cluster_status: Entry.clusterStatus });
+                        }
+                        return undefined;
                     }
-                    return undefined;
                 }
             }
-        }
-        return undefined;
+            return undefined;
+        })();
+        return timeout_ms ? _within(invoking, timeout_ms, `${command_name} timed out`) : invoking;
     }
 
     /**
