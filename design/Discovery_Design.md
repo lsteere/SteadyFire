@@ -1,6 +1,8 @@
 # Commissionable Device Discovery — Design
 
-Status: **SPEC — not started**
+Status: **BUILT** — network scan (Phase 1) and targeted PIN (1b). Bluetooth discovery is
+**not built**: see §8 for what was tried and why it was removed. Sections 2–7 are the
+original spec.
 Roadmap item: CLAUDE.md → Upcoming → "Commission via device broadcast"
 
 ---
@@ -149,7 +151,7 @@ async discoverCommissionable() { return []; }
 
 ### 3.2 `Matter.discoverCommissionable()`
 
-Lives in [Matter.js](../server/classes/protocol/Matter.js), next to
+Lives in [MatterAdapter.js](../server/classes/protocol/MatterAdapter.js), next to
 `commissionWithCode()` (~L1285). Calls
 `this.sendCommand('discover_commissionable_nodes', {})` and maps the wire
 payload to the agnostic POJO below. **Raw wire objects never leave the adapter**
@@ -552,3 +554,37 @@ Server-side, without hardware:
 With hardware — a factory-reset Matter device on Ethernet or an open
 commissioning window from another ecosystem is the cheapest real test; a
 Thread/WiFi virgin device will **not** appear and that is expected, not a bug.
+
+---
+
+## 8. Bluetooth discovery: tried and removed (2026-11-03)
+
+**The gap.** The network scan cannot find a new device: a sealed Thread or Wi-Fi device
+announces only over Bluetooth until commissioning puts it on a network. Over 5 days of
+logs: 6,336 scans, 6,325 empty, and the rest were devices already commissioned.
+
+**What was tried.** Our own BlueZ scan of the radio matterjs-server pairs with, reading
+service `fff6` (`bluetoothctl scan le` held open, then one `GetManagedObjects` call).
+Reading the announcement worked: 8 bytes of service data, little-endian: opcode 0,
+discriminator in the low 12 bits, vendor id, product id, flags.
+
+**★★ Why it was removed: it breaks pairing.** matterjs-server's Bluetooth library reads
+the radio through a raw socket, so it hears every announcement, including during our
+scan. Its scanner keeps each address, and those records age only by its OWN listening
+time, which does not pass while it is not scanning. A device re-entering pairing can come
+back under a new address (the test button used four in one evening). A commission tries
+every matching record and the library connects one at a time, so an old address blocks
+the current one until the attempt times out. Seen on a retry, with the button announcing
+and heard. After restarting matterjs-server, the same button paired in 18 seconds. There
+is no websocket command to clear the records.
+
+**Facts worth keeping.**
+- Identify a device by vendor + product + discriminator, never by Bluetooth address.
+- Do not use a BlueZ UUID filter: `fff6` is service data, and only unfiltered was proven.
+- A Bluetooth `RSSI` is what says a device was heard during the current scan.
+- Ending a BlueZ scan may also end another scan on the same radio.
+- matterjs-server 1.5.5 returns every device found, so §2.1 #2 is out of date.
+- `commission_on_network` is network-only, so a Bluetooth-found device cannot pair by PIN.
+
+**Where this goes.** Replacing matterjs-server with `@matter/main` called directly makes
+this `discoveryCapabilities: { ble: true }` on its own scan, which ages records properly.
