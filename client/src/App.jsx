@@ -1319,8 +1319,8 @@ export default function App() {
     // Phase 1b: pair a specific discovered device by id. The server resolves the
     // targeting (long discriminator) from its stored protocol_ref — the client
     // only supplies the id and the 8-digit setup PIN.
-    function handleCommissionTarget(discovery_id, setup_pin_code) {
-        return send(COMMANDS.DISCOVERY_COMMISSION, { discovery_id, setup_pin_code }, COMMISSION_WAIT);
+    function handleCommissionTarget(discovery_id, Secret_) {
+        return send(COMMANDS.DISCOVERY_COMMISSION, { discovery_id, ...Secret_ }, COMMISSION_WAIT);
     }
 
     // ---- Render ------------------------------------------------------------

@@ -29,6 +29,8 @@ import { Fabric }        from '../../domain/Fabric.js';
 // How long start-up waits for devices before its first sync, so a device still
 // connecting does not read as offline and raise a notice. Measured: 5 seconds.
 const _PEER_SETTLE_MS = 10000;
+// A short discriminator is the top 4 bits of the 12-bit long one.
+const _SHORT_DISCRIMINATOR_SHIFT = 8;
 // CAP_NET_RAW, which the Bluetooth client's raw socket needs.
 const _CAP_NET_RAW = 13n;
 
@@ -173,10 +175,28 @@ export class MatterDirectAdapter extends MatterAdapter {
             () => this._pair(decodeSetupCode(this._Link.library, setup_code)));
     }
 
-    async commissionDiscovered(protocol_ref, { passcode }) {
+    /**
+     * Pair the device on a card, with its PIN or its typed setup code.
+     *
+     * ★ The card supplies the exact discriminator, so a typed code cannot pair a
+     * different unit of the same model. A code whose short discriminator disagrees
+     * with the card is for some other device, and is refused.
+     */
+    async commissionDiscovered(protocol_ref, { passcode, setup_code }) {
         const long_discriminator = protocol_ref?.long_discriminator;
-        const Find_ = Number.isInteger(long_discriminator) ? { passcode, longDiscriminator: long_discriminator } : { passcode };
-        return this._commissionOnce(`disc:${long_discriminator ?? '?'}:${passcode}`,
+        const has_long = Number.isInteger(long_discriminator);
+        let pin = passcode;
+        if (setup_code) {
+            const Code = decodeSetupCode(this._Link.library, setup_code);
+            const { longDiscriminator: code_long, shortDiscriminator: code_short } = Code;
+            const differs = has_long && (code_long !== undefined
+                ? code_long !== long_discriminator
+                : code_short !== undefined && code_short !== long_discriminator >> _SHORT_DISCRIMINATOR_SHIFT);
+            if (differs) throw new Error('That code is for a different device');
+            pin = Code.passcode;
+        }
+        const Find_ = has_long ? { passcode: pin, longDiscriminator: long_discriminator } : { passcode: pin };
+        return this._commissionOnce(`disc:${long_discriminator ?? '?'}:${pin}`,
             'MatterDirectAdapter.commissionDiscovered',
             `Commissioning discovered device (D=${long_discriminator ?? '?'})`,
             () => this._pair(Find_));

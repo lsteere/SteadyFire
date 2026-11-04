@@ -4177,7 +4177,10 @@ export class MatterAdapter extends ProtocolAdapter {
      * @param {object} protocol_ref  { long_discriminator, ... }
      * @param {{ passcode:number }} opts  8-digit setup PIN as a number
      */
-    async commissionDiscovered(protocol_ref, { passcode }) {
+    async commissionDiscovered(protocol_ref, { passcode, setup_code }) {
+        // This middleware takes a typed code only as an untargeted pairing.
+        if (setup_code) return this.commissionWithCode(setup_code);
+
         const long_discriminator = protocol_ref?.long_discriminator;
         // filter_type 2 = long discriminator (matterjs-server
         // #handleCommissionOnNetwork). If we somehow lack the discriminator,
@@ -4276,6 +4279,7 @@ export class MatterAdapter extends ProtocolAdapter {
                 product_id:          Number.isFinite(product_id) ? product_id : null,
                 type_name,
                 is_open_window:      Raw.commissioning_mode === 2,
+                over_bluetooth:      !!Raw.over_bluetooth,
                 pairing_instruction: Raw.pairing_instruction || null,
                 pairing_hint:        Number.isInteger(Raw.pairing_hint) && Raw.pairing_hint >= 0 ? Raw.pairing_hint : null,
                 // Opaque — only MatterAdapter.js reads this. Carries what a later

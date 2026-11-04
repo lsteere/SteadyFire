@@ -123,12 +123,34 @@ export class MatterFabric {
     }
 
     /**
+     * Drop what earlier scans heard from this device, so pairing uses only an address
+     * it announces from now.
+     *
+     * ★ A device can change its Bluetooth address every time it enters pairing mode,
+     * and our once-a-minute scan keeps the old ones on file for many minutes (they age
+     * only while listening). Pairing then races a connection to every one of them. It
+     * picked the right address and the device still fell silent part way through, 2
+     * times in 2 with old addresses on file, and paired 2 times in 2 once they were
+     * cleared. Why the race upsets the device is not known.
+     */
+    _forgetBluetoothRecords({ longDiscriminator, shortDiscriminator }) {
+        const { ScannerSet, ChannelType } = this._Lib;
+        const Scanner = this._Node.env.get(ScannerSet).scannerFor(ChannelType.BLE);
+        if (!Scanner) return;
+        const Identifier = longDiscriminator !== undefined ? { longDiscriminator } : { shortDiscriminator };
+        for (const Record of Scanner.getDiscoveredCommissionableDevices(Identifier)) {
+            Scanner.forgetCommissionedDevice(Record.addresses, { D: Record.D, VP: Record.VP });
+        }
+    }
+
+    /**
      * Pair a device, and return it once it has reported itself.
      *
      * @param {object} Options_ - from MatterCommissioning.pairingOptions
      * @returns {Promise<object>} the commissioned peer
      */
     async commission(Options_) {
+        this._forgetBluetoothRecords(Options_);
         const Peer = await this._Node.peers.commission(Options_);
 
         if (!Peer.lifecycle.isSeeded) {
@@ -170,7 +192,8 @@ export class MatterFabric {
     }
 
     /**
-     * One scan for devices waiting to pair, over the network only.
+     * One scan for devices waiting to pair, on the network and over Bluetooth, where
+     * a sealed device announces itself until it has a network to join.
      *
      * @returns {Promise<object[]>} advertisements, the newest of each device
      */
@@ -178,13 +201,15 @@ export class MatterFabric {
         const { Seconds, CommissioningClient } = this._Lib;
         const Found_ = await this._Node.peers.discover({
             timeout: Seconds(_SCAN_SECONDS),
-            discoveryCapabilities: { onIpNetwork: true },
+            discoveryCapabilities: { onIpNetwork: true, ble: this.ble_enabled },
         });
 
         const By_Device = new Map();
         for (const Peer of Found_) {
             const Descriptor_ = await Peer.act(Agent => Agent.get(CommissioningClient).descriptor);
-            if (Descriptor_) By_Device.set(Descriptor_.deviceIdentifier, advertFields(Descriptor_, this._Lib));
+            if (!Descriptor_) continue;
+            const Fields_ = advertFields(Descriptor_, this._Lib);
+            By_Device.set(Fields_.instance_name, Fields_);
         }
         return [...By_Device.values()];
     }

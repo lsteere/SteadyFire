@@ -101,6 +101,10 @@ const CAMERA_AVAILABLE =
 const OUTCOME_UNKNOWN = new Set(['CLIENT_TIMEOUT', 'CONNECTION_CLOSED']);
 
 const LAST_CODE_KEY = 'last_setup_code';
+// What can be typed on a discovered device's card: the PIN, or a manual setup code.
+const TYPED_PIN_LENGTH   = 8;
+const TYPED_CODE_LENGTHS = [TYPED_PIN_LENGTH, 11, 21];
+const TYPED_CODE_MAX     = Math.max(...TYPED_CODE_LENGTHS);
 
 // Devices awaiting setup — the set a newly paired one joins.
 const newDeviceCids = (devices) => (devices || [])
@@ -127,10 +131,9 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     useTouchScrollContain(overlayRef, open);
 
     // Targeted mode (Phase 1b): opened from a specific discovered device's "Add".
-    // The precise paths are the 8-digit PIN (server targets it by long
-    // discriminator) and a QR scan (already carries the long discriminator). The
-    // imprecise 11-digit manual entry is dropped here so a targeted add can't
-    // silently pair the wrong same-model unit.
+    // A QR scan carries the long discriminator. A typed PIN or setup code goes with
+    // the card's id and the server supplies the discriminator, so it cannot pair
+    // another unit of the same model.
     const targeted   = !!target;
     const defaultTab = targeted ? 'pin' : (CAMERA_AVAILABLE ? 'scan' : 'manual');
     const tabList    = targeted
@@ -147,12 +150,13 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     const [multipleCams, setMultipleCams] = useState(false);
     const [lastCode,     setLastCode]     = useState('');   // last code sent, from this browser
 
-    const pinValid = /^\d{8}$/.test(pinCode);
+    const pinValid = TYPED_CODE_LENGTHS.includes(pinCode.length);
 
-    // A device picked from the discovered list was found on the NETWORK, so
-    // Bluetooth does not stand between it and pairing; only an untargeted add
-    // asks. `radioOn` hides a radio_off the health check has not caught up on.
-    const Status_      = useSystemStatus(send, open && !target);
+    // A device found on the NETWORK has no use for Bluetooth; one found over it,
+    // and an untargeted add, need the radio. `radioOn` hides a radio_off the
+    // health check has not caught up on.
+    const needsRadio   = !target || !!target.over_bluetooth;
+    const Status_      = useSystemStatus(send, open && needsRadio);
     const [radioOn,    setRadioOn]    = useState(false);
     const [powering,   setPowering]   = useState(false);
     const reported_gap = firstBleGap(Status_);
@@ -388,11 +392,15 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
         setStatusMsg(t('commission.in_progress'));
         setStatusType('');
         try {
-            // Targeted PIN path hands the discovery id + PIN to the server, which
+            // Targeted path hands the discovery id + typed code to the server, which
             // resolves the long discriminator; every other path commissions by the
             // scanned/typed code as before.
-            if (activeTab === 'pin') await onCommissionTarget(target.discovery_id, Number(pinCode));
-            else                     await onCommission(pendingCode);
+            if (activeTab === 'pin') {
+                await onCommissionTarget(target.discovery_id, pinCode.length === TYPED_PIN_LENGTH
+                    ? { setup_pin_code: Number(pinCode) } : { setup_code: pinCode });
+            } else {
+                await onCommission(pendingCode);
+            }
             if (!knownRef.current) return;   // the device already arrived
             succeed();
         } catch (err) {
@@ -486,12 +494,12 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                 )}
 
                 {/* Range — it is the SERVER's radio that has to reach the device. */}
-                {entering && !targeted && (
+                {entering && needsRadio && (
                     <p className="font-md dim my-0">{t('commission.ble_range')}</p>
                 )}
 
                 {/* Bluetooth cannot pair — said before the attempt, not after. */}
-                {entering && !targeted && ble_gap && (
+                {entering && needsRadio && ble_gap && (
                     <div className="col gap-sm">
                         <p className="font-md text-warning my-0">
                             {t('commission.ble_blocked', { reason: t(`monitor.gap_${ble_gap}`) })}
@@ -582,7 +590,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     </div>
                 )}
 
-                {/* PIN tab (targeted add) — 8-digit setup PIN only; the server
+                {/* Typed tab (targeted add) — the setup code or PIN; the server
                     targets the exact device by its advertised discriminator. */}
                 {entering && activeTab === 'pin' && (
                     <div className={`${styles.tabPanel} ${styles.active}`}>
@@ -590,10 +598,9 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                             type="text"
                             inputMode="numeric"
                             autoComplete="off"
-                            maxLength={8}
                             placeholder={t('commission.pin_placeholder')}
                             value={pinCode}
-                            onChange={e => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                            onChange={e => setPinCode(e.target.value.replace(/\D/g, '').slice(0, TYPED_CODE_MAX))}
                             onKeyDown={e => { if (e.key === 'Enter' && pinValid && !busy) handleCommission(); }}
                         />
                         <p className="font-md dim">

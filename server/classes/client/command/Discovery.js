@@ -47,21 +47,22 @@ export function discoveryHandlers(app) {
         // manager routes to the adapter that surfaced it and applies the targeting
         // precision (e.g. Matter's long discriminator) from the stored
         // protocol_ref, which never crosses this boundary. setup_pin_code is the
-        // user's 8-digit setup PIN — discovery supplies the target, never the
-        // secret. Broadcasts DEVICE_ADDED exactly like MATTER_COMMISSION so the
+        // user's 8-digit setup PIN, setup_code the longer code on the device or its
+        // box — discovery supplies the target, never the secret. Broadcasts DEVICE_ADDED exactly like MATTER_COMMISSION so the
         // client's device-list refresh + post-commission naming panel are reused.
         [COMMANDS.DISCOVERY_COMMISSION]: async (params, _user, _token, onProgress) => {
-            requireParams(params, ['discovery_id', 'setup_pin_code']);
-            const setup_pin_code = params.setup_pin_code;
-            if (!Number.isInteger(setup_pin_code)) {
-                throw new CommandError(ERRORS.INVALID_REQUEST, 'setup_pin_code must be a number');
+            requireParams(params, ['discovery_id']);
+            const { setup_pin_code, setup_code } = params;
+            const has_code = typeof setup_code === 'string' && setup_code !== '';
+            if (!has_code && !Number.isInteger(setup_pin_code)) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'A setup code or PIN is required');
             }
             if (!app.Discovery) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'Discovery is not available');
             }
             onProgress?.('Commissioning device...');
             const result  = await app.Discovery.commissionDiscovered(
-                params.discovery_id, { passcode: setup_pin_code });
+                params.discovery_id, has_code ? { setup_code } : { passcode: setup_pin_code });
             const node_id = result.node_id;
             // matterjs-server fires node_added itself; broadcasting here mirrors
             // MATTER_COMMISSION and drives the immediate list refresh.

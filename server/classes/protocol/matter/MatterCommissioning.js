@@ -103,8 +103,12 @@ export function advertFields(Descriptor_, Lib_) {
     const { deviceIdentifier = '', addresses = [], DT, DN, PH, PI, VP } = Descriptor_;
     const [vendor_id = -1, product_id = -1] = VP === undefined ? [] : VP.split('+').map(Number);
     const Ips_ = addresses.filter(Lib_.ServerAddress.isIp);
+    // ★ Over Bluetooth deviceIdentifier is the radio address, and one device can
+    // announce from several within seconds. What it announces says who it is.
+    const has_identity = VP !== undefined && Descriptor_.D !== undefined;
     return {
-        instance_name:       deviceIdentifier,
+        instance_name:       has_identity ? `${VP}+${Descriptor_.D}` : deviceIdentifier,
+        over_bluetooth:      Ips_.length === 0 && addresses.some(Address => Address.type === 'ble'),
         vendor_id,
         product_id,
         commissioning_mode:  Descriptor_.CM ?? 0,
