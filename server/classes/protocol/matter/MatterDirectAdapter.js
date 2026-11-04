@@ -19,7 +19,7 @@ import { MatterAdapter } from './MatterAdapter.js';
 import { MatterFabric }  from './MatterFabric.js';
 import { MatterTime }    from './MatterTime.js';
 import { MatterFirmware } from './MatterFirmware.js';
-import { decodeSetupCode, pairingOptions } from './MatterCommissioning.js';
+import { decodeSetupCode, pairingFailure, pairingOptions } from './MatterCommissioning.js';
 import { promises as fsp } from 'fs';
 import { log }           from '../../../../shared/Utils.js';
 import { COMMISSION_TIMEOUT_MS } from '../../../../shared/Shared.js';
@@ -167,7 +167,9 @@ export class MatterDirectAdapter extends MatterAdapter {
             timeout_ms:     COMMISSION_TIMEOUT_MS,
             onRefusal: refusal => log(this.app, 'WARN', 'MatterDirectAdapter._pair', refusal),
         });
-        const Peer = await this._Link.commission(Options_);
+        const Peer = await this._Link.commission(Options_).catch(error => {
+            throw pairingFailure(Lib_, error);
+        });
         return { node_id: this._Link.nodeIdOf(Peer) };
     }
 

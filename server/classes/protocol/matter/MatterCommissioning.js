@@ -64,6 +64,20 @@ export function attestationRefusal(Lib_, Findings_) {
 }
 
 /**
+ * What a failed pairing says to the person. One that dropped reaches us as the
+ * library's bare "Operation aborted", which tells them nothing they can act on.
+ *
+ * @param {object} Lib_  - the library's AbortedError
+ * @param {Error}  error
+ * @returns {Error}
+ */
+export function pairingFailure(Lib_, error) {
+    if (!Lib_.AbortedError?.is(error)) return error;
+    return new Error('The connection to the device dropped. Keep it close to this server and try again.',
+        { cause: error });
+}
+
+/**
  * The options one pairing runs with.
  *
  * @param {object} Lib_
