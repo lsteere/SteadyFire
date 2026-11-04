@@ -12,6 +12,7 @@
 // Mounted on App.Config. No initialize() — methods are called on demand.
 // ============================================================================
 
+import dotenv          from 'dotenv';
 import fs              from 'fs/promises';
 import net             from 'net';
 import path            from 'path';
@@ -84,6 +85,25 @@ export const RUNTIME_SECRETS = [
 export const ALLOWED_ENV_KEYS = RUNTIME_SECRETS.map(Secret => Secret.env_key);
 
 /**
+ * One .env line that reads back as exactly `value`.
+ *
+ * ★ Unquoted, dotenv takes a `#` as the start of a comment, so a password with
+ * one in it was silently cut short: a 9-character Wi-Fi password read as 6, and
+ * the first anyone heard of it was a device refusing to pair. Single quotes come
+ * first because they are literal, where double quotes expand `\n`. Proven by
+ * reading it back, because a secret that would come back changed must fail here
+ * rather than at whatever uses it next.
+ */
+function _envAssignment(key, value) {
+    const quote = /^[^\s#"'`\\]*$/.test(value) ? '' : ["'", '`', '"'].find(Mark => !value.includes(Mark));
+    const assignment = `${key}=${quote ?? ''}${value}${quote ?? ''}`;
+    if (quote === undefined || dotenv.parse(assignment)[key] !== value) {
+        throw new Error(`Refusing to write env key ${key}: its value cannot be stored so that it reads back the same`);
+    }
+    return assignment;
+}
+
+/**
  * Upsert `KEY=value` into .env content. Pure — the disk half lives in
  * writeEnv().
  *
@@ -102,7 +122,7 @@ export function upsertEnvLine(content, key, value) {
     }
 
     const lines      = String(content).split('\n');
-    const assignment = `${key}=${value}`;
+    const assignment = _envAssignment(key, String(value));
     const isLive     = line => line.startsWith(`${key}=`);
     const isComment  = line => /^#\s*/.test(line) && line.replace(/^#\s*/, '').startsWith(`${key}=`);
 
