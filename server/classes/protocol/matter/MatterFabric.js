@@ -96,6 +96,17 @@ export class MatterFabric {
         }
     }
 
+    // They hold stores open under the same folder, which a backup copies while the
+    // library is closed, and which a clean exit has to let go of.
+    async _closeDclServices() {
+        if (!this._Lib) return;
+        const { Environment, DclCertificateService, DclVendorInfoService, DclOtaUpdateService } = this._Lib;
+        const Root = Environment.default.root;
+        for (const Type of [DclOtaUpdateService, DclVendorInfoService, DclCertificateService]) {
+            if (Root.maybeGet(Type)) await Root.close(Type);
+        }
+    }
+
     get library() {
         return this._Lib;
     }
@@ -236,15 +247,17 @@ export class MatterFabric {
      * case, deliberately.
      */
     async open() {
-        const { Environment, ServerNode, ControllerBehavior, DclBehavior, FabricId, VendorId, NodeId,
+        const { Environment, Logger, ServerNode, ControllerBehavior, DclBehavior, FabricId, VendorId, NodeId,
                 FabricManager, FabricAuthority, ChangeNotificationService,
                 Endpoint, OtaProviderEndpoint, SoftwareUpdateManager } = await this._importLibrary();
-        const { storage_path, store, fabric_id, vendor_id, fabric_label, bluetooth_hci } = this._Config;
+        const { storage_path, store, fabric_id, vendor_id, bluetooth_hci } = this._Config;
 
         const Env = Environment.default;
         Env.vars.set('storage.path', storage_path);
         Env.vars.set('runtime.signals', false);     // the app owns process signals
         Env.vars.set('log.level', 'notice');
+        // Its scan announces itself at every pass, and our discovery scans once a minute.
+        Logger.facilityLevels = { Discovery: 'warn' };
         if (this._Config.interface) Env.vars.set('mdns.networkInterface', this._Config.interface);
         if (bluetooth_hci !== undefined && bluetooth_hci !== null) {
             Env.vars.set('ble.enable', true);
@@ -255,7 +268,9 @@ export class MatterFabric {
         this._startDclServices(Env);
 
         const Admin_ = {
-            adminFabricLabel: fabric_label,
+            // What a device's other apps call us. The library sends a changed label
+            // to each device itself, when it next connects.
+            adminFabricLabel: BRAND,
             adminFabricId:    FabricId(BigInt(fabric_id)),
             adminNodeId:      NodeId(_ADMIN_NODE_ID),
         };
@@ -306,6 +321,7 @@ export class MatterFabric {
         this._Fabric = null;
         this._Provider = null;
         if (Node_) await Node_.close();
+        await this._closeDclServices();
     }
 
     /**
