@@ -23,6 +23,7 @@ import { advertFields } from './MatterCommissioning.js';
 
 const _ADMIN_NODE_ID     = 112233n;
 const _READ_TIMEOUT_MS   = 30000;
+const _OTA_PROVIDER_ID   = 'ota-provider';
 const _AGGREGATOR_DEVICE_TYPE = 14;
 const _DESCRIPTOR_CLUSTER     = 29;
 const _DEVICE_TYPE_LIST       = 0;
@@ -84,6 +85,17 @@ export class MatterFabric {
 
     get library() {
         return this._Lib;
+    }
+
+    get otaProvider() {
+        return this._Provider;
+    }
+
+    /** The library's service for what the registry offers and what is stored here. */
+    async otaUpdateService() {
+        const Service = await this._Node.act(Agent => Agent.get(this._Lib.DclBehavior).otaUpdateService);
+        await Service.construction;
+        return Service;
     }
 
     /**
@@ -178,7 +190,7 @@ export class MatterFabric {
         const Argv_ = process.argv;
         process.argv = Argv_.slice(0, 2);
         try {
-            const [Main, Protocol, Types, Node_, Model_, Clusters, Dcl_Data] = await Promise.all([
+            const [Main, Protocol, Types, Node_, Model_, Clusters, Dcl_Data, Ota_Provider, Basic_Information] = await Promise.all([
                 import('@matter/main'),
                 import('@matter/main/protocol'),
                 import('@matter/main/types'),
@@ -186,12 +198,16 @@ export class MatterFabric {
                 import('@matter/main/model'),
                 import('@matter/main/clusters'),
                 import('@matter/dcl-data/node'),
+                import('@matter/node/endpoints/ota-provider'),
+                import('@matter/node/behaviors/basic-information'),
             ]);
             this._Lib = {
                 ...Main, ...Protocol, ...Types, ...Node_,
                 Matter: Model_.Matter,
                 GeneralCommissioning: Clusters.GeneralCommissioning,
                 Dcl_Data,
+                OtaProviderEndpoint: Ota_Provider.OtaProviderEndpoint,
+                BasicInformationClient: Basic_Information.BasicInformationClient,
             };
         } finally {
             process.argv = Argv_;
@@ -208,7 +224,8 @@ export class MatterFabric {
      */
     async open() {
         const { Environment, ServerNode, ControllerBehavior, DclBehavior, FabricId, VendorId, NodeId,
-                FabricManager, FabricAuthority, ChangeNotificationService } = await this._importLibrary();
+                FabricManager, FabricAuthority, ChangeNotificationService,
+                Endpoint, OtaProviderEndpoint, SoftwareUpdateManager } = await this._importLibrary();
         const { storage_path, store, fabric_id, vendor_id, fabric_label, bluetooth_hci } = this._Config;
 
         const Env = Environment.default;
@@ -244,6 +261,9 @@ export class MatterFabric {
             dcl:           { fetchTestCertificates: true },
         });
 
+        // The id is the one this store already holds it under.
+        this._Provider = await this._Node.add(new Endpoint(OtaProviderEndpoint.with(SoftwareUpdateManager), { id: _OTA_PROVIDER_ID }));
+
         const Stored_ = Array.from(await this._Node.env.load(FabricManager));
         if (Stored_.length !== 1 || BigInt(Stored_[0].fabricId) !== BigInt(fabric_id)) {
             await this.close();
@@ -271,6 +291,7 @@ export class MatterFabric {
         const Node_ = this._Node;
         this._Node = null;
         this._Fabric = null;
+        this._Provider = null;
         if (Node_) await Node_.close();
     }
 

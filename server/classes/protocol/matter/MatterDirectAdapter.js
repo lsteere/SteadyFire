@@ -18,6 +18,7 @@
 import { MatterAdapter } from './MatterAdapter.js';
 import { MatterFabric }  from './MatterFabric.js';
 import { MatterTime }    from './MatterTime.js';
+import { MatterFirmware } from './MatterFirmware.js';
 import { decodeSetupCode, pairingOptions } from './MatterCommissioning.js';
 import { promises as fsp } from 'fs';
 import { log }           from '../../../../shared/Utils.js';
@@ -46,6 +47,7 @@ export class MatterDirectAdapter extends MatterAdapter {
             onPeerRemoved:  node_id => this._onNodeEvent('node_removed', node_id),
         });
         this._Time = new MatterTime(app, this._Link);
+        this._Firmware = new MatterFirmware(this._Link);
         // Nothing is passed on until the first sync has built the index it needs.
         this._synced = 0;
         this._CHANGED_DURING_SYNC = new Set();
@@ -411,6 +413,22 @@ export class MatterDirectAdapter extends MatterAdapter {
     // The library takes the bytes themselves.
     _octetArgument(value) {
         return new Uint8Array(Buffer.from(value, 'utf8'));
+    }
+
+    // ========================================================================
+    // FIRMWARE
+    // ========================================================================
+
+    async checkFirmwareUpdate(node_id) {
+        return this._Firmware.check(this._requirePeer(node_id));
+    }
+
+    async applyFirmwareUpdate(node_id, version) {
+        const state = this.getFirmware(node_id).state;
+        if (state !== 'idle') throw new Error(`This device is already updating (${state}).`);
+        await this._Firmware.apply(this._requirePeer(node_id), version);
+        this._stampFirmwareHeard(node_id);
+        this._FIRMWARE_ATTEMPTS.delete(Number(node_id));
     }
 
     // ========================================================================
