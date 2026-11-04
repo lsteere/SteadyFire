@@ -44,6 +44,20 @@ export async function unitProperty(unit, property, { timeout_ms = 4000 } = {}) {
 }
 
 /**
+ * Whether this machine says its clock is synced: true, false, or null if it
+ * cannot say (no timedatectl, a timeout).
+ */
+export async function clockSynced({ timeout_ms = 4000 } = {}) {
+    try {
+        const { stdout } = await execAsync('timedatectl show -p NTPSynchronized --value', { timeout: timeout_ms });
+        const answer = stdout.trim();
+        return answer === 'yes' ? true : answer === 'no' ? false : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * Pull the env-file path out of a `-p EnvironmentFiles --value` reading.
  *
  * systemd prints one per line, each annotated with how a missing file is

@@ -451,7 +451,9 @@ export class MatterFabric {
             for (const Entry of Data_) {
                 if (Entry.kind === 'cmd-response') return toAppValue(Entry.data);
                 if (Entry.kind === 'cmd-status') {
-                    if (Entry.status !== Status.Success) throw new Error(`Device answered status ${Entry.status}`);
+                    if (Entry.status !== Status.Success) {
+                        throw Object.assign(new Error(`Device answered status ${Entry.status}`), { cluster_status: Entry.clusterStatus });
+                    }
                     return undefined;
                 }
             }

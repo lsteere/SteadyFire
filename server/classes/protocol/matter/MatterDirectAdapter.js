@@ -17,6 +17,7 @@
 
 import { MatterAdapter } from './MatterAdapter.js';
 import { MatterFabric }  from './MatterFabric.js';
+import { MatterTime }    from './MatterTime.js';
 import { decodeSetupCode, pairingOptions } from './MatterCommissioning.js';
 import { promises as fsp } from 'fs';
 import { log }           from '../../../../shared/Utils.js';
@@ -37,10 +38,14 @@ export class MatterDirectAdapter extends MatterAdapter {
         this._Link = new MatterFabric(app, config.direct, {
             onAttribute:    Report => this._onAttribute(Report),
             onClusterEvent: Report => this._onClusterEvent(Report),
-            onPeerChange:   node_id => this._onNodeEvent('node_updated', node_id),
+            onPeerChange:   node_id => {
+                this._onNodeEvent('node_updated', node_id);
+                this._Time.peerChanged(node_id);
+            },
             onPeerAdded:    node_id => this._onNodeEvent('node_added', node_id),
             onPeerRemoved:  node_id => this._onNodeEvent('node_removed', node_id),
         });
+        this._Time = new MatterTime(app, this._Link);
         // Nothing is passed on until the first sync has built the index it needs.
         this._synced = 0;
         this._CHANGED_DURING_SYNC = new Set();
@@ -75,6 +80,7 @@ export class MatterDirectAdapter extends MatterAdapter {
         this._synced = 1;
         for (const node_id of this._CHANGED_DURING_SYNC) this._onNodeEvent('node_updated', node_id);
         this._CHANGED_DURING_SYNC.clear();
+        this._Time.start();
 
         return this.Fabric.fabric_cid;
     }
@@ -84,6 +90,7 @@ export class MatterDirectAdapter extends MatterAdapter {
         this._cancelReconnect();
         this._connected = 0;
         this._synced = 0;
+        this._Time.stop();
         await this._Link.close();
     }
 
@@ -300,6 +307,7 @@ export class MatterDirectAdapter extends MatterAdapter {
 
     _onClusterEvent({ node_id, endpoint_id, cluster_id, event_id, data, event_number }) {
         if (!this._synced || !this.Fabric) return;
+        this._Time.clusterEvent(node_id, cluster_id, event_id);
         this.dispatchEvent(this._clusterEvent(node_id, endpoint_id, cluster_id, event_id, data, event_number));
     }
 
