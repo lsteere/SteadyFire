@@ -6,7 +6,7 @@
 // ============================================================================
 // The host half of Bluetooth, and only the host half. Nothing here knows what
 // BLE is FOR: no matterjs-server, no capabilities, no commissioning. Those are
-// a protocol adapter's deployment details and live in Matter.js.
+// a protocol adapter's deployment details and live in MatterAdapter.js.
 //
 // ★ That line is the point of the file. "Bluetooth" was one status covering two
 // different owners — the Pi's radio and Matter's ability to use it — so a

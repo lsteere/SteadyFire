@@ -80,14 +80,14 @@ export function needsAudience(channels) {
  * The `Sound` argument a Play should carry for these channels.
  *
  * ⚠ UNTICKING `sound` WRITES THE EMPTY ANSWER, IT DOES NOT OMIT THE FIELD, and
- * the difference is load-bearing rather than tidy. `Local.getArgApplies` decides
+ * the difference is load-bearing rather than tidy. `LocalAdapter.getArgApplies` decides
  * Repeat-vs-Duration from the Sound VALUE: the empty string is on the Repeat
  * side deliberately ("a Play that only speaks can still be asked to say it
  * twice"), while an ABSENT Sound resolves to the configured default and lands on
  * whichever side that sound is on. Omitting it would make "say it twice" appear
  * and disappear according to which .wav happens to be the server default.
  *
- * '' is `Local.SOUND_NONE` — the empty answer playParts already reads as "no
+ * '' is `LocalAdapter.SOUND_NONE` — the empty answer playParts already reads as "no
  * sound". Stated there, spelled here, never redefined.
  *
  * ⚠ TICKED BUT NEVER PICKED STAYS ABSENT, never ''. The picker shows the default
@@ -102,7 +102,7 @@ export function soundArg(channels, picked_sound) {
  * Which Play arguments this step is allowed to carry.
  *
  * ⚠ ONLY THE OUTER GATE. Repeat-vs-Duration is NOT decided here and must never
- * be copied here: `Local.getArgApplies` already answers it from the live sounds
+ * be copied here: `LocalAdapter.getArgApplies` already answers it from the live sounds
  * directory, ships the answer as an `applies_when` rule on the arg schema, and
  * the editor's generic `argApplies` honours it. Drop a `siren_loop.wav` in and
  * Duration starts being offered with nothing in this file to update. A second

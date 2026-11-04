@@ -473,7 +473,7 @@ const _RSSI_BANDS = {
     WiFi: [[-50, 'Wifi'], [-65, 'WifiHigh'], [-75, 'WifiLow', 'danger']],
     LoRa: [[-70, 'Wifi'], [-90, 'WifiHigh'], [-105, 'WifiLow', 'danger']],
     // Thread's own link-quality bands (margin > 20 / > 10 / > 2 dB, the
-    // server's Thread.js) read against a 2.4 GHz 802.15.4 noise floor of about
+    // server's ThreadBorderRouter.js) read against a 2.4 GHz 802.15.4 noise floor of about
     // -100 dBm, so the bars agree with the Mesh card's Strong / Good / Weak.
     Thread: [[-80, 'Wifi'], [-90, 'WifiHigh'], [-98, 'WifiLow', 'danger']],
 };

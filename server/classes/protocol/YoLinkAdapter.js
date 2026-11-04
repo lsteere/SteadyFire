@@ -4,7 +4,7 @@
 // ============================================================================
 // YOLINK PROTOCOL ADAPTER
 // ============================================================================
-// All YoLink-specific logic lives here (the analogue of Matter.js).
+// All YoLink-specific logic lives here (the analogue of MatterAdapter.js).
 // Extends ProtocolAdapter -- implements the standard adapter interface so
 // SyncService/DeviceService drive it without knowing anything about YoLink's
 // cloud API or MQTT wire format.
@@ -110,7 +110,7 @@ const _SPEAKER_TONES = {
     [LEVEL.EMERGENCY]: 'Emergency',
 };
 
-export class YoLink extends ProtocolAdapter {
+export class YoLinkAdapter extends ProtocolAdapter {
     // The switch on the YoLink settings page. OFF unless switched on. The
     // account secret is a separate question: switched on without one, the
     // adapter is simply not started (Server.js).
@@ -275,7 +275,7 @@ export class YoLink extends ProtocolAdapter {
 
             const params = {
                 tone:   _SPEAKER_TONES[level] ?? _SPEAKER_TONES[LEVEL.SERIOUS],
-                repeat: Math.max(0, Math.min(YoLink.SPEAKER_MAX_REPEAT, repeat)),
+                repeat: Math.max(0, Math.min(YoLinkAdapter.SPEAKER_MAX_REPEAT, repeat)),
             };
             if (message) params.message = String(message);
             return params;
@@ -327,7 +327,7 @@ export class YoLink extends ProtocolAdapter {
     constructor(app, config = {}) {
         super();
         this.app      = app;
-        this.protocol = YoLink.PROTOCOL;
+        this.protocol = YoLinkAdapter.PROTOCOL;
 
         this._uacId     = config.uac_id     || '';
         this._uacSecret = config.uac_secret || '';
@@ -429,7 +429,7 @@ export class YoLink extends ProtocolAdapter {
             protocol:   this.protocol,
             fabric_id,
         });
-        log(this.app, 'INFO', 'YoLink.connect', `Fabric CID: ${this.Fabric.fabric_cid}`);
+        log(this.app, 'INFO', 'YoLinkAdapter.connect', `Fabric CID: ${this.Fabric.fabric_cid}`);
 
         await this._connectMqtt();
 
@@ -515,7 +515,7 @@ export class YoLink extends ProtocolAdapter {
         }
 
         this._token = res.access_token;
-        log(this.app, 'INFO', 'YoLink.authenticate', 'Access token acquired');
+        log(this.app, 'INFO', 'YoLinkAdapter.authenticate', 'Access token acquired');
 
         // Refresh ahead of expiry. expires_in is in seconds.
         //
@@ -528,7 +528,7 @@ export class YoLink extends ProtocolAdapter {
         // it by rate-limiting or blocking the account. Flooring what is
         // actually scheduled is the only place the guarantee can be made.
         const ttlMs   = (Number(res.expires_in) || 7200) * 1000;
-        const delayMs = ttlMs - YoLink.TOKEN_REFRESH_MARGIN_MS;
+        const delayMs = ttlMs - YoLinkAdapter.TOKEN_REFRESH_MARGIN_MS;
         this._scheduleRefresh(delayMs);
         this._refreshBackoffMs = 0;   // a good token resets the failure backoff
     }
@@ -545,10 +545,10 @@ export class YoLink extends ProtocolAdapter {
         if (this._refreshTimer) clearTimeout(this._refreshTimer);
 
         const asked = Number(delayMs);
-        const wait  = Math.max(YoLink.MIN_REFRESH_MS,
-                               Number.isFinite(asked) ? asked : YoLink.MIN_REFRESH_MS);
+        const wait  = Math.max(YoLinkAdapter.MIN_REFRESH_MS,
+                               Number.isFinite(asked) ? asked : YoLinkAdapter.MIN_REFRESH_MS);
         if (wait !== asked) {
-            log(this.app, 'WARN', 'YoLink.refresh',
+            log(this.app, 'WARN', 'YoLinkAdapter.refresh',
                 `Token refresh asked for in ${Math.round(asked / 1000)}s — holding to ${wait / 1000}s`);
         }
 
@@ -566,9 +566,9 @@ export class YoLink extends ProtocolAdapter {
                 // doubling to a cap keeps a real outage recoverable without
                 // making a misconfiguration look like an attack.
                 this._refreshBackoffMs = Math.min(
-                    this._refreshBackoffMs ? this._refreshBackoffMs * 2 : YoLink.RECONNECT_DELAY_MS,
-                    YoLink.MAX_REFRESH_BACKOFF_MS);
-                log(this.app, 'ERROR', 'YoLink.refresh',
+                    this._refreshBackoffMs ? this._refreshBackoffMs * 2 : YoLinkAdapter.RECONNECT_DELAY_MS,
+                    YoLinkAdapter.MAX_REFRESH_BACKOFF_MS);
+                log(this.app, 'ERROR', 'YoLinkAdapter.refresh',
                     `Token refresh failed: ${err.message} — retrying in ${this._refreshBackoffMs / 1000}s`);
                 this._scheduleRefresh(this._refreshBackoffMs);
             }
@@ -593,8 +593,8 @@ export class YoLink extends ProtocolAdapter {
             const client = mqtt.connect(this._mqttUrl, {
                 username:        this._token,   // YoLink uses the access token as the username
                 password:        '',
-                reconnectPeriod: YoLink.RECONNECT_DELAY_MS,
-                connectTimeout:  YoLink.REQUEST_TIMEOUT_MS,
+                reconnectPeriod: YoLinkAdapter.RECONNECT_DELAY_MS,
+                connectTimeout:  YoLinkAdapter.REQUEST_TIMEOUT_MS,
                 clean:           true,
             });
 
@@ -602,7 +602,7 @@ export class YoLink extends ProtocolAdapter {
             client.on('connect', () => {
                 client.subscribe(topic, (err) => {
                     if (err) { if (!settled) { settled = 1; reject(err); } return; }
-                    log(this.app, 'INFO', 'YoLink.mqtt', `Subscribed to ${topic}`);
+                    log(this.app, 'INFO', 'YoLinkAdapter.mqtt', `Subscribed to ${topic}`);
                     if (!settled) { settled = 1; resolve(); return; }
 
                     // Already settled, so this is a background reconnect by
@@ -612,7 +612,7 @@ export class YoLink extends ProtocolAdapter {
                     // never synced. Run the deferred sync here instead.
                     if (this._disconnecting) return;
                     this._fireConnected().catch(e =>
-                        log(this.app, 'ERROR', 'YoLink.mqtt', `Deferred sync failed: ${e.message}`));
+                        log(this.app, 'ERROR', 'YoLinkAdapter.mqtt', `Deferred sync failed: ${e.message}`));
                 });
             });
             client.on('message', (t, payload) => this._handleMqttMessage(t, payload));
@@ -622,7 +622,7 @@ export class YoLink extends ProtocolAdapter {
                 // blips far more than a local socket. A gap that closes itself
                 // seconds later is a log line and nothing more; HealthMonitor
                 // debounces the link and announces only a confirmed outage.
-                log(this.app, 'ERROR', 'YoLink.mqtt', `MQTT error: ${err.message}`);
+                log(this.app, 'ERROR', 'YoLinkAdapter.mqtt', `MQTT error: ${err.message}`);
                 if (!settled) { settled = 1; reject(err); }
             });
             this._mqtt = client;
@@ -639,7 +639,7 @@ export class YoLink extends ProtocolAdapter {
         let msg;
         try { msg = JSON.parse(payload.toString()); }
         catch (e) {
-            log(this.app, 'WARN', 'YoLink.mqtt', `Unparseable report on ${topic}`);
+            log(this.app, 'WARN', 'YoLinkAdapter.mqtt', `Unparseable report on ${topic}`);
             return;
         }
 
@@ -648,7 +648,7 @@ export class YoLink extends ProtocolAdapter {
         if (!Device) {
             // Report for a device we haven't synced yet — ignore; the next sync
             // will pick it up.
-            log(this.app, 'DEBUG', 'YoLink.mqtt', `Report for unknown device ${deviceId}`);
+            log(this.app, 'DEBUG', 'YoLinkAdapter.mqtt', `Report for unknown device ${deviceId}`);
             return;
         }
 
@@ -686,11 +686,11 @@ export class YoLink extends ProtocolAdapter {
         // periodic re-check — we can't tell what it needs from here.
         if (this.app.DeviceService?.getNode(node_cid)?.status !== 2) return;
 
-        log(this.app, 'INFO', 'YoLink.mqtt',
+        log(this.app, 'INFO', 'YoLinkAdapter.mqtt',
             `Report from an offline device — restoring: ${node_cid}`);
 
         this._RESTORE_PENDING.add(deviceId);
-        setTimeout(() => this._RESTORE_PENDING.delete(deviceId), YoLink.RESTORE_DEBOUNCE_MS).unref?.();
+        setTimeout(() => this._RESTORE_PENDING.delete(deviceId), YoLinkAdapter.RESTORE_DEBOUNCE_MS).unref?.();
 
         this.dispatchEvent({ event: 'node_updated', node_id: deviceId });
     }
@@ -720,7 +720,7 @@ export class YoLink extends ProtocolAdapter {
     async _loadCatalog() {
         const Dict  = this.app.Dictionaries;
         const MODEL = new Map();
-        const warn  = (msg) => log(this.app, 'WARN', 'YoLink.catalog', msg);
+        const warn  = (msg) => log(this.app, 'WARN', 'YoLinkAdapter.catalog', msg);
 
         // Filename (minus .json) IS the type key — one source for it, so it can't
         // drift from an inner field. Sorted for deterministic load order. A missing
@@ -775,7 +775,7 @@ export class YoLink extends ProtocolAdapter {
                         if (!Dict.ATTRIBUTE_DICT?.[this.protocol]?.[A_.cluster_id]?.[A_.attribute_id]) {
                             warn(`${type}.${Ep_.endpoint_id}: unknown attribute ${A_.cluster_id}.${A_.attribute_id}`);
                         }
-                        if (!YoLink._TRANSFORMS[A_.transform]) {
+                        if (!YoLinkAdapter._TRANSFORMS[A_.transform]) {
                             warn(`${type}.${Ep_.endpoint_id}: unknown transform '${A_.transform}'`);
                         }
                         return {
@@ -795,7 +795,7 @@ export class YoLink extends ProtocolAdapter {
             const commands = new Map();
             for (const [cluster_id, By_Name_] of Object.entries(Type_.commands ?? {})) {
                 for (const [command_name, Cmd_] of Object.entries(By_Name_)) {
-                    if (Cmd_.param_builder && !YoLink._PARAM_BUILDERS[Cmd_.param_builder]) {
+                    if (Cmd_.param_builder && !YoLinkAdapter._PARAM_BUILDERS[Cmd_.param_builder]) {
                         warn(`${type}: unknown param_builder '${Cmd_.param_builder}'`);
                     }
                     commands.set(`${cluster_id} ${command_name}`, {
@@ -812,7 +812,7 @@ export class YoLink extends ProtocolAdapter {
         }
 
         this._MODEL = MODEL;
-        log(this.app, 'INFO', 'YoLink.catalog', `Loaded device definitions for ${MODEL.size} type(s)`);
+        log(this.app, 'INFO', 'YoLinkAdapter.catalog', `Loaded device definitions for ${MODEL.size} type(s)`);
     }
 
     /**
@@ -833,10 +833,10 @@ export class YoLink extends ProtocolAdapter {
      */
     _eventDecls(type, Ep_) {
         const Dict = this.app.Dictionaries;
-        const warn = (msg) => log(this.app, 'WARN', 'YoLink.catalog', msg);
+        const warn = (msg) => log(this.app, 'WARN', 'YoLinkAdapter.catalog', msg);
 
         return (Ep_.events ?? []).map(Ev_ => {
-            if (!YoLink._EVENT_BUILDERS[Ev_.builder]) {
+            if (!YoLinkAdapter._EVENT_BUILDERS[Ev_.builder]) {
                 warn(`${type}.${Ep_.endpoint_id}: unknown event builder '${Ev_.builder}'`);
             }
             for (const [token, event_id] of Object.entries(Ev_.events ?? {})) {
@@ -883,12 +883,12 @@ export class YoLink extends ProtocolAdapter {
         const Maps_     = new Map();
         const clusters  = new Set([
             ...Object.keys(Declared_).map(Number),
-            YoLink.ONOFF_CLUSTER_ID,
+            YoLinkAdapter.ONOFF_CLUSTER_ID,
         ]);
 
         for (const cluster_id of clusters) {
             const codes = Declared_[cluster_id] ?? Declared_[String(cluster_id)]
-                ?? (cluster_id === YoLink.ONOFF_CLUSTER_ID ? YoLink.ONOFF_FEATURES_DEFAULT : null);
+                ?? (cluster_id === YoLinkAdapter.ONOFF_CLUSTER_ID ? YoLinkAdapter.ONOFF_FEATURES_DEFAULT : null);
             if (!codes) continue;
 
             const Bits_ = this.app.Dictionaries?.CLUSTER_BIT_DICT?.[`${this.protocol}_${cluster_id}`] ?? [];
@@ -896,7 +896,7 @@ export class YoLink extends ProtocolAdapter {
             for (const code of codes) {
                 const Bit_ = Bits_.find(b => b.code === code);
                 if (!Bit_) {
-                    log(this.app, 'WARN', 'YoLink.catalog',
+                    log(this.app, 'WARN', 'YoLinkAdapter.catalog',
                         `${type}.${Ep_.endpoint_id}: unknown feature '${code}' on cluster ${cluster_id}`);
                     continue;
                 }
@@ -910,10 +910,10 @@ export class YoLink extends ProtocolAdapter {
     /** Does this device type's endpoint answer Play — i.e. is it an annunciator? */
     _isAnnunciator(type, endpoint_id) {
         const ep = this._MODEL.get(type)?.endpoints.find(e => e.endpoint_id === endpoint_id);
-        const Bits_ = this.app.Dictionaries?.CLUSTER_BIT_DICT?.[`${this.protocol}_${YoLink.ONOFF_CLUSTER_ID}`] ?? [];
-        const Bit_  = Bits_.find(b => b.code === YoLink.ANNUNCIATOR_FEATURE);
+        const Bits_ = this.app.Dictionaries?.CLUSTER_BIT_DICT?.[`${this.protocol}_${YoLinkAdapter.ONOFF_CLUSTER_ID}`] ?? [];
+        const Bit_  = Bits_.find(b => b.code === YoLinkAdapter.ANNUNCIATOR_FEATURE);
         if (!ep || !Bit_) return false;
-        return ((ep.features?.get(YoLink.ONOFF_CLUSTER_ID) ?? 0) & (1 << Bit_.bit_position)) !== 0;
+        return ((ep.features?.get(YoLinkAdapter.ONOFF_CLUSTER_ID) ?? 0) & (1 << Bit_.bit_position)) !== 0;
     }
 
     /**
@@ -953,7 +953,7 @@ export class YoLink extends ProtocolAdapter {
         if (!ep) return [];
 
         const Tuples_ = ep.attrs.map(a => {
-            const fn  = YoLink._TRANSFORMS[a.transform];
+            const fn  = YoLinkAdapter._TRANSFORMS[a.transform];
             const raw = this._resolveField(blob, a.source_field);
             return {
                 cluster_id: a.cluster_id, attribute_id: a.attribute_id,
@@ -981,7 +981,7 @@ export class YoLink extends ProtocolAdapter {
             if (!declared.has(cluster_id)) continue;   // cluster not on this endpoint
             Tuples_.push({
                 cluster_id,
-                attribute_id: YoLink.FEATURE_MAP_ATTRIBUTE_ID,
+                attribute_id: YoLinkAdapter.FEATURE_MAP_ATTRIBUTE_ID,
                 value:        mask,
                 inferred:     true,
             });
@@ -1084,7 +1084,7 @@ export class YoLink extends ProtocolAdapter {
                     // WARN people learn to scroll past, and this one has to be
                     // read the one time it means the declaration is wrong.
                     const seen = `${Device.type}.${report_event}`;
-                    log(this.app, this._SEEN_REPORTS.has(seen) ? 'DEBUG' : 'WARN', 'YoLink.event',
+                    log(this.app, this._SEEN_REPORTS.has(seen) ? 'DEBUG' : 'WARN', 'YoLinkAdapter.event',
                         `${Device.type} report '${report_event}' carries ${Decl_.source_field} but is not a declared press report — ignoring. `
                         + `Add it to report_events in ${Device.type}.json if this is how presses arrive.`);
                     this._SEEN_REPORTS.add(seen);
@@ -1097,10 +1097,10 @@ export class YoLink extends ProtocolAdapter {
                     this._LAST_REPORTS.set(guard, report_id);
                 }
 
-                const build = YoLink._EVENT_BUILDERS[Decl_.builder];
+                const build = YoLinkAdapter._EVENT_BUILDERS[Decl_.builder];
                 const Emissions_ = build ? (build(raw, Decl_, data) ?? []) : [];
                 if (!Emissions_.length) {
-                    log(this.app, 'WARN', 'YoLink.event',
+                    log(this.app, 'WARN', 'YoLinkAdapter.event',
                         `${Device.type} ${Decl_.source_field} produced no event: ${JSON.stringify(raw)}`);
                     continue;
                 }
@@ -1111,7 +1111,7 @@ export class YoLink extends ProtocolAdapter {
                 for (const E_ of Emissions_) {
                     const Resolved = this._resolveEventPayload(
                         Decl_.cluster_id, E_.cluster_event_id, E_.data);
-                    log(this.app, 'DEBUG', 'YoLink.event',
+                    log(this.app, 'DEBUG', 'YoLinkAdapter.event',
                         `${report_event} -> ${Resolved.event_name ?? E_.cluster_event_id} `
                         + `${JSON.stringify(E_.data)} on ${cluster_cid}`);
                     this.dispatchEvent({
@@ -1119,7 +1119,7 @@ export class YoLink extends ProtocolAdapter {
                         // ⚠ cluster_cid is the ADDRESS; the event's identity rides
                         // in the payload. A cid's sixth segment is the attribute
                         // slot, so `...59.1` is equally CurrentPosition and
-                        // InitialPress. Same rule as Matter.normalizeEvent.
+                        // InitialPress. Same rule as MatterAdapter.normalizeEvent.
                         event_cid:        buildId(cluster_cid, E_.cluster_event_id),
                         event_data:       E_.data,
                         cluster_cid,
@@ -1153,7 +1153,7 @@ export class YoLink extends ProtocolAdapter {
     // and the map drew no line between it and the router. A failed read never
     // gets here, so it never erases an uplink already known.
     _noteHubUplink(Device, state) {
-        if (!YoLink.HUB_TYPES.has(Device.type)) return;
+        if (!YoLinkAdapter.HUB_TYPES.has(Device.type)) return;
         const uplink = state?.eth?.enable ? 'ethernet' : state?.wifi?.enable ? 'wifi' : null;
         if (uplink) this._HUB_UPLINK.set(Device.deviceId, uplink);
         else this._HUB_UPLINK.delete(Device.deviceId);
@@ -1185,7 +1185,7 @@ export class YoLink extends ProtocolAdapter {
         const hub_of  = new Map();   // node_id -> device_cid, hubs only
 
         for (const Row of Rows_) {
-            if (!YoLink.HUB_TYPES.has(this._DEVICES.get(Row.node_id)?.type)) continue;
+            if (!YoLinkAdapter.HUB_TYPES.has(this._DEVICES.get(Row.node_id)?.type)) continue;
             hub_of.set(Row.node_id, Row.device_cid);
             devices[Row.device_cid] = { role: 'hub' };
             links.push({ from: cloud, to: Row.device_cid, kind: 'internet' });
@@ -1237,7 +1237,7 @@ export class YoLink extends ProtocolAdapter {
             );
             for (const r of rows) this._LAST_RSSI.set(r.node_id, r.last_wifi_rssi);
         } catch (err) {
-            log(this.app, 'WARN', 'YoLink.getNodeList', `Preload of last RSSI failed: ${err.message}`);
+            log(this.app, 'WARN', 'YoLinkAdapter.getNodeList', `Preload of last RSSI failed: ${err.message}`);
         }
 
         const node_list = [];
@@ -1245,7 +1245,7 @@ export class YoLink extends ProtocolAdapter {
             // Only surface types with a mapping defined; others are skipped for
             // now (a catalog row without map rows is documented-but-unimplemented).
             if (!this._MODEL.has(d.type)) {
-                log(this.app, 'DEBUG', 'YoLink.getNodeList', `Skipping unmapped type ${d.type} (${d.deviceId})`);
+                log(this.app, 'DEBUG', 'YoLinkAdapter.getNodeList', `Skipping unmapped type ${d.type} (${d.deviceId})`);
                 continue;
             }
             // Register the device FIRST so it's always known to pingNode and
@@ -1266,7 +1266,7 @@ export class YoLink extends ProtocolAdapter {
             try {
                 this._SYNC_CACHE.set(d.deviceId, await this._readRawState(d.deviceId));
             } catch (err) {
-                log(this.app, 'WARN', 'YoLink.getNodeList',
+                log(this.app, 'WARN', 'YoLinkAdapter.getNodeList',
                     `Initial state read failed for ${d.deviceId} (${d.type}): ${err.message}`);
                 this._SYNC_CACHE.set(d.deviceId, {});
             }
@@ -1290,7 +1290,7 @@ export class YoLink extends ProtocolAdapter {
     async getEndpointList(node_id) {
         const Device = this._DEVICES.get(node_id);
         if (!Device) {
-            log(this.app, 'WARN', 'YoLink.getEndpointList', `Device ${node_id} not in sync cache`);
+            log(this.app, 'WARN', 'YoLinkAdapter.getEndpointList', `Device ${node_id} not in sync cache`);
             return [];
         }
         const model = this._MODEL.get(Device.type);
@@ -1306,7 +1306,7 @@ export class YoLink extends ProtocolAdapter {
         const Device = this._DEVICES.get(node_id);
         const state  = this._SYNC_CACHE.get(node_id);
         if (!Device || state === undefined) {
-            log(this.app, 'WARN', 'YoLink.getClusterList', `No cached state for ${node_id}`);
+            log(this.app, 'WARN', 'YoLinkAdapter.getClusterList', `No cached state for ${node_id}`);
             return [];
         }
         if (!this._MODEL.get(Device.type)?.endpoints.some(e => e.endpoint_id === endpoint_id)) return [];
@@ -1399,7 +1399,7 @@ export class YoLink extends ProtocolAdapter {
             throw new Error(`YoLink: unsupported command ${command_name} on cluster ${cluster_id} for ${Device.type}`);
         }
 
-        log(this.app, 'DEBUG', 'YoLink.sendClusterCommand',
+        log(this.app, 'DEBUG', 'YoLinkAdapter.sendClusterCommand',
             `${cluster_cid} ${command_name} -> ${command.method} ${JSON.stringify(command.params)}`);
 
         // Brightness (LevelControl): a slider produces a stream of MoveToLevel
@@ -1420,7 +1420,7 @@ export class YoLink extends ProtocolAdapter {
         // Only after the send resolves: a command that failed made no noise, and
         // a service that claims to be sounding when nothing is would be the one
         // lie this whole design exists to avoid.
-        if (cluster_id === YoLink.ONOFF_CLUSTER_ID
+        if (cluster_id === YoLinkAdapter.ONOFF_CLUSTER_ID
             && (command_name === 'On' || command_name === 'Play')
             && this._isAnnunciator(Device.type, endpoint_id)) {
             this._markSounding(Device.deviceId, endpoint_id, value);
@@ -1462,7 +1462,7 @@ export class YoLink extends ProtocolAdapter {
             this._soundingTimers.delete(key);
             this._emitSounding(deviceId, endpoint_id, false);
             settle();
-        }, plays * YoLink.SPEAKER_TONE_MS);
+        }, plays * YoLinkAdapter.SPEAKER_TONE_MS);
         Timer_.unref?.();                       // never hold the process open for a chime
         this._soundingTimers.set(key, { Timer_, settle, Done_ });
     }
@@ -1485,14 +1485,14 @@ export class YoLink extends ProtocolAdapter {
 
     /** Report whether an annunciator is making a noise. */
     _emitSounding(deviceId, endpoint_id, sounding) {
-        const key = `${deviceId}.${endpoint_id}.${YoLink.ONOFF_CLUSTER_ID}.${YoLink.ONOFF_ATTRIBUTE_ID}`;
+        const key = `${deviceId}.${endpoint_id}.${YoLinkAdapter.ONOFF_CLUSTER_ID}.${YoLinkAdapter.ONOFF_ATTRIBUTE_ID}`;
         if (this._LAST_VALUES.get(key) === sounding) return;
         this._LAST_VALUES.set(key, sounding);
 
         this.dispatchEvent({
             event:     'attribute_updated',
             event_cid: buildId(this.Fabric.fabric_cid, deviceId, endpoint_id,
-                               YoLink.ONOFF_CLUSTER_ID, YoLink.ONOFF_ATTRIBUTE_ID, sounding),
+                               YoLinkAdapter.ONOFF_CLUSTER_ID, YoLinkAdapter.ONOFF_ATTRIBUTE_ID, sounding),
         });
     }
 
@@ -1509,13 +1509,13 @@ export class YoLink extends ProtocolAdapter {
      *  The backoff doubles either way, so extra attempts wait longer rather
      *  than asking harder (see BUSY_MAX_ATTEMPTS). */
     async _sendCommand(Device, command) {
-        const max_attempts = command.max_attempts ?? YoLink.BUSY_MAX_ATTEMPTS;
+        const max_attempts = command.max_attempts ?? YoLinkAdapter.BUSY_MAX_ATTEMPTS;
         for (let attempt = 1; ; attempt++) {
             try {
                 return await this._sendCommandOnce(Device, command);
             } catch (err) {
-                if (YoLink.RETRYABLE_RE.test(err.message) && attempt < max_attempts) {
-                    await new Promise(r => setTimeout(r, YoLink.busyBackoffMs(attempt)));
+                if (YoLinkAdapter.RETRYABLE_RE.test(err.message) && attempt < max_attempts) {
+                    await new Promise(r => setTimeout(r, YoLinkAdapter.busyBackoffMs(attempt)));
                     continue;
                 }
                 throw err;
@@ -1531,7 +1531,7 @@ export class YoLink extends ProtocolAdapter {
      * BUSY_MAX_ATTEMPTS for why it doubles rather than repeating.
      */
     static busyBackoffMs(attempt) {
-        return YoLink.BUSY_RETRY_MS * 2 ** (attempt - 1);
+        return YoLinkAdapter.BUSY_RETRY_MS * 2 ** (attempt - 1);
     }
 
     /** One YoLink API call; emit the echoed state so the write confirmation
@@ -1573,7 +1573,7 @@ export class YoLink extends ProtocolAdapter {
         sender.running = true;
         try {
             while (sender.target) {
-                const wait = YoLink.LEVEL_MIN_INTERVAL_MS - (Date.now() - sender.lastSentAt);
+                const wait = YoLinkAdapter.LEVEL_MIN_INTERVAL_MS - (Date.now() - sender.lastSentAt);
                 if (wait > 0) await new Promise(r => setTimeout(r, wait));
 
                 const command = sender.target;
@@ -1582,13 +1582,13 @@ export class YoLink extends ProtocolAdapter {
                     await this._sendCommandOnce(Device, command);
                     if (sender.target === command) sender.target = null;   // delivered (unless superseded)
                 } catch (err) {
-                    const transient = YoLink.RETRYABLE_RE.test(err.message);
-                    if (transient && ++sender.busy < YoLink.LEVEL_MAX_BUSY) {
+                    const transient = YoLinkAdapter.RETRYABLE_RE.test(err.message);
+                    if (transient && ++sender.busy < YoLinkAdapter.LEVEL_MAX_BUSY) {
                         // Keep the target — the throttle interval doubles as the
                         // backoff; the latest level is retried next cycle.
-                        log(this.app, 'DEBUG', 'YoLink.level', `${Device.deviceId} transient (${err.message}) — retry latest (${sender.busy})`);
+                        log(this.app, 'DEBUG', 'YoLinkAdapter.level', `${Device.deviceId} transient (${err.message}) — retry latest (${sender.busy})`);
                     } else {
-                        log(this.app, 'WARN', 'YoLink.level',
+                        log(this.app, 'WARN', 'YoLinkAdapter.level',
                             `Brightness set failed for ${Device.deviceId}: ${err.message}`);
                         if (sender.target === command) sender.target = null;   // give up on this one
                     }
@@ -1634,7 +1634,7 @@ export class YoLink extends ProtocolAdapter {
 
     async pingNode(node_id) {
         try {
-            await this._readRawState(node_id, YoLink.PING_TIMEOUT_MS);
+            await this._readRawState(node_id, YoLinkAdapter.PING_TIMEOUT_MS);
             return true;
         } catch {
             // Deliberately silent — see the pingNode contract in
@@ -1662,7 +1662,7 @@ export class YoLink extends ProtocolAdapter {
 
         let params = cmd.params ?? {};
         if (cmd.param_builder) {
-            const build = YoLink._PARAM_BUILDERS[cmd.param_builder];
+            const build = YoLinkAdapter._PARAM_BUILDERS[cmd.param_builder];
             params = build ? build(value) : null;
             if (params == null) return null;   // no usable params — don't send a bad command
         }
@@ -1719,7 +1719,7 @@ export class YoLink extends ProtocolAdapter {
         this._LAST_RSSI.set(node_id, rssi);
         const node_cid = buildId(this.Fabric.fabric_cid, node_id);
         Node.setWifiRssi(this.app.Database, node_cid, rssi)
-            .catch(err => log(this.app, 'WARN', 'YoLink.rssi', `Persist RSSI failed for ${node_id}: ${err.message}`));
+            .catch(err => log(this.app, 'WARN', 'YoLinkAdapter.rssi', `Persist RSSI failed for ${node_id}: ${err.message}`));
     }
 
     /**
@@ -1731,11 +1731,11 @@ export class YoLink extends ProtocolAdapter {
         this._LAST_GATEWAY.set(node_id, gateway_id);
         const node_cid = buildId(this.Fabric.fabric_cid, node_id);
         Node.setLastGateway(this.app.Database, node_cid, gateway_id)
-            .catch(err => log(this.app, 'WARN', 'YoLink.gateway', `Persist hub failed for ${node_id}: ${err.message}`));
+            .catch(err => log(this.app, 'WARN', 'YoLinkAdapter.gateway', `Persist hub failed for ${node_id}: ${err.message}`));
     }
 
     /** Fetch a device's live raw state blob via {Type}.getState. */
-    async _readRawState(node_id, timeoutMs = YoLink.REQUEST_TIMEOUT_MS) {
+    async _readRawState(node_id, timeoutMs = YoLinkAdapter.REQUEST_TIMEOUT_MS) {
         const Device = this._DEVICES.get(node_id);
         if (!Device) throw new Error(`unknown device ${node_id}`);
         const raw = await this._api(`${Device.type}.getState`, {
@@ -1764,7 +1764,7 @@ export class YoLink extends ProtocolAdapter {
     }
 
     /** POST a BDDP request to the YoLink API and return the BUDP data block. */
-    async _api(method, body = {}, timeoutMs = YoLink.REQUEST_TIMEOUT_MS) {
+    async _api(method, body = {}, timeoutMs = YoLinkAdapter.REQUEST_TIMEOUT_MS) {
         const payload = { time: Date.now(), method, ...body };
         const res = await this._fetchJson(this._apiUrl, {
             method:  'POST',
@@ -1782,7 +1782,7 @@ export class YoLink extends ProtocolAdapter {
     }
 
     /** fetch() with a timeout, returning parsed JSON. */
-    async _fetchJson(url, options, timeoutMs = YoLink.REQUEST_TIMEOUT_MS) {
+    async _fetchJson(url, options, timeoutMs = YoLinkAdapter.REQUEST_TIMEOUT_MS) {
         const ctrl = new AbortController();
         const t    = setTimeout(() => ctrl.abort(), timeoutMs);
         try {

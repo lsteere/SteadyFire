@@ -36,7 +36,7 @@
 //                    Every one of those is a matterjs-server fact.
 //   border_router  — Thread border router; delegated to Matter (OTBR service, or
 //                    another machine's border router and the route to it),
-//                    keeping the Thread-specific detail inside Matter.js.
+//                    keeping the Thread-specific detail inside MatterAdapter.js.
 //   yolink         — YoLink cloud MQTT link (adapter isConnected; not_configured
 //                    when the adapter isn't enabled).
 //   local_audio    — the host's own speakers: is every configured audio output

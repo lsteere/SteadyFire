@@ -316,7 +316,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const [scanSheetOpen, setScanSheetOpen] = useState(false);
 
     // config id -> is that speaker still plugged in. From the SERVER, which
-    // holds the one membership test (Local.isEndpointAvailable) — diffing
+    // holds the one membership test (LocalAdapter.isEndpointAvailable) — diffing
     // scanResults against audioDevices here would be a second copy of it, free
     // to say a speaker is fine while the adapter has it marked missing.
     //

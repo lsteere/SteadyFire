@@ -36,7 +36,7 @@ import { LEVEL } from './Severity.js';
  * A loopable sound with no duration plays a COUNT like anything else, which is
  * what keeps an existing alert that plays alarm.wav sounding exactly once — and
  * what a loopable sound falls back to now that the editor offers it no Repeat
- * to set (Local.getArgApplies), so an absent duration is the only way one can
+ * to set (LocalAdapter.getArgApplies), so an absent duration is the only way one can
  * arrive.
  *
  * @param   {object}  Request_
@@ -178,7 +178,7 @@ export function playLevel(urgency) {
  * ★ ONLY AN EMPTY SOUND IS SILENCE. An ABSENT sound is the default sound, with
  * or without a message — the Sound picker shows the default for an untouched
  * field, so reading absent as "no sound" played nothing under a picker that
- * said "Chime". '' (Local.SOUND_NONE) is what an unticked Sound toggle sends,
+ * said "Chime". '' (LocalAdapter.SOUND_NONE) is what an unticked Sound toggle sends,
  * and it is the one way to ask for words alone.
  *
  * A request with neither still makes a noise, even with an empty sound: `On` is

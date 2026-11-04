@@ -2165,7 +2165,7 @@ export class Routine {
         //
         // ⚠ ONE PLAY CARRIES BOTH SPEAKER CHANNELS, NOT ONE EACH. A sound and the
         // words after it are ONE announcement — that is what Repeat counts (see
-        // Local._buildJobs) — so sending two Plays would queue them as two, and a
+        // LocalAdapter._buildJobs) — so sending two Plays would queue them as two, and a
         // user who asked for two announcements would hear two chimes and one
         // message. The channels choose the PARTS of a single Play.
         const Sends_ = channels

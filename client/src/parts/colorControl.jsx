@@ -38,7 +38,7 @@
 // ★★ KELVIN IN, KELVIN OUT. The wire unit is mireds, which run BACKWARDS to
 // Kelvin, and this file never says the word. Reads arrive converted
 // (attribute_dict conversion_type 'color_temp'); writes send { kelvin } and
-// Matter.js inverts it on the send path, beside the two transforms that already
+// MatterAdapter.js inverts it on the send path, beside the two transforms that already
 // live there. The two physical limits are named Min/MaxMireds and arrive with
 // the "min" holding the LARGER Kelvin — kelvinRange sorts them, because the
 // names cannot be trusted.
@@ -364,7 +364,7 @@ export function ColorControl({ color, online, send }) {
         return send(COMMANDS.CLUSTER_TOGGLE, {
             cluster_cid: color.cluster_cid,
             command:     'MoveToColorTemperature',
-            // Kelvin, deliberately. Matter.js turns it into the mireds the
+            // Kelvin, deliberately. MatterAdapter.js turns it into the mireds the
             // command declares — see _applyColorTemperature.
             value:       { kelvin, ...AT_ONCE },
         });

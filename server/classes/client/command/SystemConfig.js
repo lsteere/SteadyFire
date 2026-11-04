@@ -432,7 +432,7 @@ export function systemConfigHandlers(app) {
         // into a settings file, wrong the moment a speaker is plugged back in.
         //
         // ★ And presence is ASKED, not re-derived. The membership test lives in
-        // Local.isEndpointAvailable and nowhere else; a client-side diff of
+        // LocalAdapter.isEndpointAvailable and nowhere else; a client-side diff of
         // `devices` against config would be a second copy of it, free to tell
         // the user a speaker is fine while the adapter has it marked missing.
         [COMMANDS.SYSTEM_APLAY_ENUMERATE]: async (_params, user) => {

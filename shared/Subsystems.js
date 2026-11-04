@@ -24,7 +24,7 @@ export const SUBSYSTEMS = Object.freeze([
     // The links. Network is this server's own LAN link (a gateway ping, over
     // either medium); Bluetooth the host radio that commissions; Thread the
     // border router that carries a mesh — a link, not a protocol, which is why
-    // it left Matter's side although its detail is still delegated to Matter.js.
+    // it left Matter's side although its detail is still delegated to MatterAdapter.js.
     { key: 'network',       label: 'Network',   i18n: 'serverconfig.sub_network',      alerting: true,  group: 'link'     },
     { key: 'bluetooth',     label: 'Bluetooth', i18n: null,                            alerting: false, group: 'link'     },
     { key: 'border_router', label: 'Thread',    i18n: 'serverconfig.sub_thread',       alerting: true,  group: 'link'     },

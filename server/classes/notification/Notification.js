@@ -783,21 +783,21 @@ export class Notification {
      *
      *   Server.js uncaughtException  the house is about to lose its server
      *   _deliverEmail                mail is configured and being refused
-     *   Local.sendClusterCommand     a present speaker was told to sound and could not
+     *   LocalAdapter.sendClusterCommand     a present speaker was told to sound and could not
      *
      * ⚠ EVERYTHING ELSE IN THAT LOG WAS REJECTED, and the counts are why —
      * re-adding any of these is re-adding the "every ERROR raises an alert"
      * behaviour this function replaced:
      *
-     *   YoLink.mqtt connack timeouts (61 rows)  the yolink subsystem announced
+     *   YoLinkAdapter.mqtt connack timeouts (61 rows)  the yolink subsystem announced
      *       the same fortnight as THREE outages. 20 log lines per event is
      *       exactly what a debounce is for, and it already ran.
      *   PwaServer / ClientConnector command errors (50)  already returned to the
      *       client that asked. A person saw it; nobody needs telling twice.
-     *   Matter.readAttribute, processClusterCommand, _handleNodeOffline (24)
+     *   MatterAdapter.readAttribute, processClusterCommand, _handleNodeOffline (24)
      *       a device being dark, restated by whichever layer noticed. fireOffline
      *       owns that, severity-gated, once.
-     *   Matter.connect (2)  the matter subsystem, alerting, behind a retry loop.
+     *   MatterAdapter.connect (2)  the matter subsystem, alerting, behind a retry loop.
      *   HealthMonitor "probe could not run" (1)  the probe's own designed answer
      *       — it reports unknown rather than down, which is the point.
      *   _log write failures  a database that cannot be written cannot be

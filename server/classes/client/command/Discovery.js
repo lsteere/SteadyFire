@@ -8,7 +8,7 @@ import { CommandError, requireParams } from './_shared.js';
 // DISCOVERY HANDLERS — commissionable devices "waiting to be added"
 // ============================================================================
 // Protocol-agnostic surface over App.Discovery (the scan itself lives in each
-// adapter). NOT in command/Matter.js by design — YoLink and future protocols
+// adapter). NOT in command/MatterHandlers.js by design — YoLink and future protocols
 // feed the same set.
 //
 // Both commands are gated at device.manage (see the 0008 migration): a pairable

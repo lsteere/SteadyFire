@@ -49,7 +49,7 @@ import { listAdapters, resolveAdapterChoice } from '../host/Bluetooth.js';
 import { unitProperty, parseEnvironmentFiles, parseMainPid, parseExecArg } from '../host/Systemd.js';
 import { hasIpv6Route }           from '../host/Network.js';
 import { Fabric }                 from '../domain/Fabric.js';
-import { Thread }                 from './Thread.js';
+import { ThreadBorderRouter }     from '../host/ThreadBorderRouter.js';
 
 const execAsync = promisify(exec);
 
@@ -71,7 +71,7 @@ const _MATTERJS_NO_TIME_LIMIT = 0;
 // this is the bit the kernel checks before letting an unprivileged process do it.
 const _CAP_NET_RAW = 13;
 
-export class Matter extends ProtocolAdapter {
+export class MatterAdapter extends ProtocolAdapter {
     // The switch on the Matter settings page. ON unless switched off — an
     // install from before the switch existed has no `matter` block at all.
     static PROTOCOL       = 'Matter';
@@ -286,7 +286,7 @@ export class Matter extends ProtocolAdapter {
         this._disconnecting  = 0;  // set by disconnect() to suppress reconnect
 
         // Protocol identity
-        this.protocol = Matter.PROTOCOL;
+        this.protocol = MatterAdapter.PROTOCOL;
 
         // Fabric domain object -- populated by connect()
         this.Fabric = null;
@@ -343,7 +343,7 @@ export class Matter extends ProtocolAdapter {
 
         // The Thread border router, for mapping the mesh under Matter-over-Thread.
         // Thread knows radios, not nodes; this adapter joins the two.
-        this._Thread = new Thread(app, { url: config.otbrUrl });
+        this._BorderRouter = new ThreadBorderRouter(app, { url: config.otbrUrl });
 
         // The Thread network this server has chosen: matterjs-server's stored
         // credential, read back without its key — { network_id, network } or
@@ -369,7 +369,7 @@ export class Matter extends ProtocolAdapter {
         this._disconnecting = 0;
 
         return new Promise((resolve, reject) => {
-            log(this.app, 'INFO', 'Matter.connect', `Connecting to ${this._url}...`);
+            log(this.app, 'INFO', 'MatterAdapter.connect', `Connecting to ${this._url}...`);
 
             this._Ws = new WebSocket(this._url);
 
@@ -380,7 +380,7 @@ export class Matter extends ProtocolAdapter {
 
             this._Ws.on('open', async () => {
                 clearTimeout(connectionTimeout);
-                log(this.app, 'INFO', 'Matter.connect', 'Connected successfully');
+                log(this.app, 'INFO', 'MatterAdapter.connect', 'Connected successfully');
                 this._connected = 1;
 
                 this._cancelReconnect();
@@ -397,10 +397,10 @@ export class Matter extends ProtocolAdapter {
                         fabric_id
                     });
 
-                    log(this.app, 'INFO', 'Matter.connect', `Fabric CID: ${this.Fabric.fabric_cid}`);
+                    log(this.app, 'INFO', 'MatterAdapter.connect', `Fabric CID: ${this.Fabric.fabric_cid}`);
 
                     await this.sendCommand('start_listening');
-                    log(this.app, 'INFO', 'Matter.connect', 'Started listening for events');
+                    log(this.app, 'INFO', 'MatterAdapter.connect', 'Started listening for events');
 
                     // Shaped once, here, because the send path may not query a
                     // dictionary and a command must not wait on one.
@@ -411,7 +411,7 @@ export class Matter extends ProtocolAdapter {
 
                     resolve(this.Fabric.fabric_cid);
                 } catch (error) {
-                    log(this.app, 'ERROR', 'Matter.connect', 'Post-connection setup failed', error);
+                    log(this.app, 'ERROR', 'MatterAdapter.connect', 'Post-connection setup failed', error);
                     reject(error);
                 }
             });
@@ -424,12 +424,12 @@ export class Matter extends ProtocolAdapter {
                 // One line per retry attempt while matterjs-server is down.
                 // HealthMonitor owns telling anyone: it debounces the link and
                 // fires once on a confirmed transition, not once per retry.
-                log(this.app, 'ERROR', 'Matter.connect', 'Connection error', error);
+                log(this.app, 'ERROR', 'MatterAdapter.connect', 'Connection error', error);
                 reject(error);
             });
 
             this._Ws.on('close', () => {
-                log(this.app, 'WARN', 'Matter.connect', 'Disconnected');
+                log(this.app, 'WARN', 'MatterAdapter.connect', 'Disconnected');
                 this._connected = 0;
                 // A reply can only come over this socket, so nothing still
                 // waiting on it will ever be answered. Only disconnect() used to
@@ -478,7 +478,7 @@ export class Matter extends ProtocolAdapter {
         try {
             message = JSON.parse(data.toString());
         } catch (error) {
-            log(this.app, 'ERROR', 'Matter.handleMessage', 'Failed to parse message', error);
+            log(this.app, 'ERROR', 'MatterAdapter.handleMessage', 'Failed to parse message', error);
             return;
         }
 
@@ -496,11 +496,11 @@ export class Matter extends ProtocolAdapter {
 
         // If it's server info
         } else if (message.fabric_id !== undefined) {
-            log(this.app, 'DEBUG', 'Matter.handleMessage', 'Received server info', message);
+            log(this.app, 'DEBUG', 'MatterAdapter.handleMessage', 'Received server info', message);
 
         // otherwise it's a message type we don't yet handle
         } else {
-            log(this.app, 'DEBUG', 'Matter.handleMessage', 'Unhandled message type', message);
+            log(this.app, 'DEBUG', 'MatterAdapter.handleMessage', 'Unhandled message type', message);
         }
     }
 
@@ -527,12 +527,12 @@ export class Matter extends ProtocolAdapter {
             case 'attribute_updated': {
                 // Wire format: [node_id, "endpoint/cluster/attribute", value]
                 if (!Array.isArray(raw) || raw.length < 3) {
-                    log(this.app, 'WARN', 'Matter.normalizeMessage', 'Malformed attribute_updated event', raw);
+                    log(this.app, 'WARN', 'MatterAdapter.normalizeMessage', 'Malformed attribute_updated event', raw);
                     return null;
                 }
                 const parts = String(raw[1]).split('/');
                 if (parts.length !== 3) {
-                    log(this.app, 'WARN', 'Matter.normalizeMessage', 'Invalid attribute path in attribute_updated', raw[1]);
+                    log(this.app, 'WARN', 'MatterAdapter.normalizeMessage', 'Invalid attribute path in attribute_updated', raw[1]);
                     return null;
                 }
 
@@ -557,23 +557,23 @@ export class Matter extends ProtocolAdapter {
                 // 0 level, so this keeps the two protocols consistent. The
                 // remembered brightness is preserved because in-memory
                 // CurrentLevel never sees the floor value.
-                if (cluster_id   === Matter.CLUSTER.LEVEL_CONTROL
-                 && attribute_id === Matter.ATTRIBUTE.LEVEL_CONTROL.CURRENT_LEVEL
+                if (cluster_id   === MatterAdapter.CLUSTER.LEVEL_CONTROL
+                 && attribute_id === MatterAdapter.ATTRIBUTE.LEVEL_CONTROL.CURRENT_LEVEL
                  && Number(raw_value) <= 1) {
-                    log(this.app, 'DEBUG', 'Matter.normalizeMessage',
+                    log(this.app, 'DEBUG', 'MatterAdapter.normalizeMessage',
                         `Dropped transient CurrentLevel=${raw_value} (0% floor) for node=${node_id} endpoint=${endpoint_id}`);
                     return null;
                 }
 
-                if (cluster_id === Matter.CLUSTER.OTA_REQUESTOR) {
+                if (cluster_id === MatterAdapter.CLUSTER.OTA_REQUESTOR) {
                     this._stampFirmwareHeard(node_id);
-                    if (attribute_id === Matter.ATTRIBUTE.OTA_REQUESTOR.UPDATE_STATE) {
+                    if (attribute_id === MatterAdapter.ATTRIBUTE.OTA_REQUESTOR.UPDATE_STATE) {
                         this._countFirmwareAttempt(node_id, raw_value);
                     }
                 }
 
-                if (cluster_id   === Matter.CLUSTER.GENERAL_DIAGNOSTICS
-                 && attribute_id === Matter.ATTRIBUTE.GENERAL_DIAGNOSTICS.REBOOT_COUNT) {
+                if (cluster_id   === MatterAdapter.CLUSTER.GENERAL_DIAGNOSTICS
+                 && attribute_id === MatterAdapter.ATTRIBUTE.GENERAL_DIAGNOSTICS.REBOOT_COUNT) {
                     this._noteRebootCount(node_id, raw_value);
                 }
 
@@ -583,15 +583,15 @@ export class Matter extends ProtocolAdapter {
                 // sync. Kept current from the reports instead, or each of them
                 // would read as left behind until its next sync.
                 if (endpoint_id === 0
-                 && ((cluster_id === Matter.CLUSTER.NETWORK_COMMISSIONING
-                      && attribute_id === Matter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS)
-                  || (cluster_id === Matter.CLUSTER.THREAD_DIAGNOSTICS
-                      && attribute_id === Matter.ATTRIBUTE.THREAD_DIAGNOSTICS.NETWORK_NAME))) {
+                 && ((cluster_id === MatterAdapter.CLUSTER.NETWORK_COMMISSIONING
+                      && attribute_id === MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS)
+                  || (cluster_id === MatterAdapter.CLUSTER.THREAD_DIAGNOSTICS
+                      && attribute_id === MatterAdapter.ATTRIBUTE.THREAD_DIAGNOSTICS.NETWORK_NAME))) {
                     const Cached = this._SYNC_CACHE.get(Number(node_id));
                     if (Cached?.attributes) Cached.attributes[raw[1]] = raw_value;
                 }
 
-                log(this.app, 'DEBUG', 'Matter.normalizeMessage',
+                log(this.app, 'DEBUG', 'MatterAdapter.normalizeMessage',
                     `event=${message.event}: node_id=${node_id}: endpoint_id=${endpoint_id}: ` +
                     `cluster_id=${cluster_id}: attribute_id=${attribute_id}: value=${raw_value}`
                 );
@@ -615,7 +615,7 @@ export class Matter extends ProtocolAdapter {
                     ? raw.node_id
                     : raw;
                 if (node_id === undefined || node_id === null) {
-                    log(this.app, 'WARN', 'Matter.normalizeEvent', `Malformed ${message.event} event`, raw);
+                    log(this.app, 'WARN', 'MatterAdapter.normalizeEvent', `Malformed ${message.event} event`, raw);
                     return null;
                 }
                 return { event: message.event, node_id };
@@ -629,14 +629,14 @@ export class Matter extends ProtocolAdapter {
                 // route this through the existing node_updated path.
                 const node_id = raw?.node_id;
                 if (node_id === undefined || node_id === null) {
-                    log(this.app, 'WARN', 'Matter.normalizeEvent', `Malformed ${message.event} event`, raw);
+                    log(this.app, 'WARN', 'MatterAdapter.normalizeEvent', `Malformed ${message.event} event`, raw);
                     return null;
                 }
                 return { event: 'node_updated', node_id };
             }
 
             case 'node_event': {
-                log(this.app, 'DEBUG', 'Matter.normalizeEvent', 'node_event raw payload', JSON.stringify(raw));
+                log(this.app, 'DEBUG', 'MatterAdapter.normalizeEvent', 'node_event raw payload', JSON.stringify(raw));
                 const event_cid  = buildId(this.Fabric.fabric_cid, raw?.node_id, raw?.endpoint_id, raw?.cluster_id, raw?.event_id);
                 const event_data = raw?.data ?? {};
                 const Resolved   = this._resolveEventPayload(raw?.cluster_id, raw?.event_id, event_data);
@@ -688,7 +688,7 @@ export class Matter extends ProtocolAdapter {
                 };
 
             default:
-                log(this.app, 'WARN', 'Matter.normalizeEvent', `Unknown event: ${message.event}`, raw);
+                log(this.app, 'WARN', 'MatterAdapter.normalizeEvent', `Unknown event: ${message.event}`, raw);
                 return { event: message.event, raw };
         }
     }
@@ -705,7 +705,7 @@ export class Matter extends ProtocolAdapter {
             // this was about and gets reported properly there. What is left here
             // is message_id and error_code: wire correlation detail, useful when
             // tracing the protocol and noise at any other time.
-            log(this.app, 'DEBUG', 'Matter.handleResponse', 'Error response', message);
+            log(this.app, 'DEBUG', 'MatterAdapter.handleResponse', 'Error response', message);
             const errorMsg = message.details || message.error || message.message || 'Unknown error';
             request.reject(new Error(errorMsg));
             return;
@@ -780,7 +780,7 @@ export class Matter extends ProtocolAdapter {
      * matterjs-server addresses nodes by NUMERIC id. In the protocol-agnostic
      * cid contract (parseId) node_id is an opaque string, so coerce to a number
      * here at the wire — "node ids are numbers" is a Matter detail and stays in
-     * Matter.js. Every outbound matterjs-server call routes node_id through this.
+     * MatterAdapter.js. Every outbound matterjs-server call routes node_id through this.
      */
     _wireNodeId(node_id) {
         return Number(node_id);
@@ -856,7 +856,7 @@ export class Matter extends ProtocolAdapter {
             this.COMMAND_ARGS    = Args;
             this.COMMAND_REPLIES = Replies;
 
-            log(this.app, 'INFO', 'Matter._loadCommandMaps',
+            log(this.app, 'INFO', 'MatterAdapter._loadCommandMaps',
                 `Loaded ${Object.keys(Args).length} command signatures, ` +
                 `${Object.keys(Replies).length} reply shapes, ` +
                 `Options bits for ${Object.keys(Bits).length} cluster(s)`);
@@ -869,7 +869,7 @@ export class Matter extends ProtocolAdapter {
             this.OPTION_BITS     = null;
             this.COMMAND_ARGS    = null;
             this.COMMAND_REPLIES = null;
-            log(this.app, 'ERROR', 'Matter._loadCommandMaps', 'Failed to load command maps', error);
+            log(this.app, 'ERROR', 'MatterAdapter._loadCommandMaps', 'Failed to load command maps', error);
         }
     }
 
@@ -993,7 +993,7 @@ export class Matter extends ProtocolAdapter {
                        `device will ignore them: ${unknown.join(', ')}`);
         }
 
-        log(this.app, 'WARN', 'Matter.sendClusterCommand',
+        log(this.app, 'WARN', 'MatterAdapter.sendClusterCommand',
             `${cluster_id}.${command_name}: ${parts.join('; ')}. ` +
             `Declared: ${[...Declared.keys()].join(', ') || '(none)'}`);
     }
@@ -1332,7 +1332,7 @@ export class Matter extends ProtocolAdapter {
         const payloadStr = Object.keys(payload).length > 0
             ? JSON.stringify(logged)
             : '(none)';
-        log(this.app, 'DEBUG', 'Matter.sendClusterCommand', `Sending command: ${cluster_cid} command=${command_name} payload=${payloadStr}`);
+        log(this.app, 'DEBUG', 'MatterAdapter.sendClusterCommand', `Sending command: ${cluster_cid} command=${command_name} payload=${payloadStr}`);
 
         return await this.sendCommand('device_command', {
             node_id: this._wireNodeId(node_id),
@@ -1405,8 +1405,8 @@ export class Matter extends ProtocolAdapter {
         const accepted = new Set(
             this.app.DeviceService.eligibleCommands(cluster_cid).map(c => c.name)
         );
-        return accepted.has(Matter.CREDENTIAL_COMMAND.LIST)
-            && accepted.has(Matter.CREDENTIAL_COMMAND.SET);
+        return accepted.has(MatterAdapter.CREDENTIAL_COMMAND.LIST)
+            && accepted.has(MatterAdapter.CREDENTIAL_COMMAND.SET);
     }
 
     /**
@@ -1429,7 +1429,7 @@ export class Matter extends ProtocolAdapter {
      */
     async listCredentials(cluster_cid, include_codes = true) {
         const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
-        const A = Matter.ATTRIBUTE.DOOR_LOCK;
+        const A = MatterAdapter.ATTRIBUTE.DOOR_LOCK;
 
         const [capacity, max_length, min_length] = await Promise.all([
             this.readAttribute(node_id, endpoint_id, cluster_id, A.TOTAL_USERS),
@@ -1585,10 +1585,10 @@ export class Matter extends ProtocolAdapter {
      * list of one and the editor leaves the field out.
      */
     eventFieldChoices(cluster_cid, event_id, field_name) {
-        if (Number(parseId(cluster_cid).cluster_id) !== Matter.CLUSTER.SWITCH) return null;
+        if (Number(parseId(cluster_cid).cluster_id) !== MatterAdapter.CLUSTER.SWITCH) return null;
         const Cluster = this.app.DeviceService?.getCluster(cluster_cid);
         if (!Cluster) return null;
-        const A = Matter.ATTRIBUTE.SWITCH;
+        const A = MatterAdapter.ATTRIBUTE.SWITCH;
 
         if (field_name === 'TotalNumberOfPressesCounted' || field_name === 'CurrentNumberOfPressesCounted') {
             const max = Number(Cluster.getAttribute(A.MULTI_PRESS_MAX));
@@ -1605,7 +1605,7 @@ export class Matter extends ProtocolAdapter {
             const positions = Number(Cluster.getAttribute(A.NUMBER_OF_POSITIONS));
             if (!(positions >= 2)) return null;
             const features  = Number(Cluster.getFeatureMap() ?? 0);
-            const momentary = (features & Matter.SWITCH_FEATURE.MOMENTARY) && !(features & Matter.SWITCH_FEATURE.LATCHING);
+            const momentary = (features & MatterAdapter.SWITCH_FEATURE.MOMENTARY) && !(features & MatterAdapter.SWITCH_FEATURE.LATCHING);
             const out = [];
             for (let p = momentary ? 1 : 0; p < positions; p++) out.push({ value: String(p), position: p });
             return out;
@@ -1619,10 +1619,10 @@ export class Matter extends ProtocolAdapter {
      * MultiPressComplete knows single from double (ProtocolAdapter.watchEventNote).
      */
     watchEventNote(cluster_cid, event_id) {
-        if (Number(parseId(cluster_cid).cluster_id) !== Matter.CLUSTER.SWITCH) return null;
-        if (event_id !== Matter.SWITCH_EVENT.INITIAL_PRESS && event_id !== Matter.SWITCH_EVENT.SHORT_RELEASE) return null;
+        if (Number(parseId(cluster_cid).cluster_id) !== MatterAdapter.CLUSTER.SWITCH) return null;
+        if (event_id !== MatterAdapter.SWITCH_EVENT.INITIAL_PRESS && event_id !== MatterAdapter.SWITCH_EVENT.SHORT_RELEASE) return null;
         const features = Number(this.app.DeviceService?.getCluster(cluster_cid)?.getFeatureMap() ?? 0);
-        return (features & Matter.SWITCH_FEATURE.MULTI_PRESS)
+        return (features & MatterAdapter.SWITCH_FEATURE.MULTI_PRESS)
             ? { every_press: true, use_event: 'MultiPressComplete' }
             : null;
     }
@@ -1641,13 +1641,13 @@ export class Matter extends ProtocolAdapter {
                 node_id: this._wireNodeId(node_id),
                 endpoint_id,
                 cluster_id,
-                command_name: Matter.CREDENTIAL_COMMAND.LIST,
+                command_name: MatterAdapter.CREDENTIAL_COMMAND.LIST,
                 payload: { userIndex: index },
             });
         } catch (error) {
             // One unreadable slot must not lose the slots after it: a sleepy
             // lock can abort a single request under load. Reported, skipped.
-            log(this.app, 'WARN', 'Matter.listCredentials',
+            log(this.app, 'WARN', 'MatterAdapter.listCredentials',
                 `Slot ${index} on ${node_id}/${endpoint_id}/${cluster_id} unreadable: ${error.message}`);
             return null;
         }
@@ -1655,7 +1655,7 @@ export class Matter extends ProtocolAdapter {
         // The catalog knows this reply's shape and that UserStatus is a
         // UserStatusEnum — it used to be named here by hand, which was a second
         // copy of what _resolveCommandReply now reads off the dictionary.
-        const { fields } = this._resolveCommandReply(cluster_id, Matter.CREDENTIAL_COMMAND.LIST, raw);
+        const { fields } = this._resolveCommandReply(cluster_id, MatterAdapter.CREDENTIAL_COMMAND.LIST, raw);
         const Field_ = new Map(fields.map(f => [f.name, f]));
         const valueOf   = (name) => Field_.get(name)?.value ?? null;
         const displayOf = (name) => Field_.get(name)?.display ?? null;
@@ -1826,7 +1826,7 @@ export class Matter extends ProtocolAdapter {
             try {
                 await this.removeCredential(cluster_cid, index);
             } catch (undoError) {
-                log(this.app, 'ERROR', 'Matter.addCredential',
+                log(this.app, 'ERROR', 'MatterAdapter.addCredential',
                     `Slot ${index} on ${cluster_cid} was created but neither filled nor removed: ${undoError.message}`);
             }
             throw error;
@@ -1925,7 +1925,7 @@ export class Matter extends ProtocolAdapter {
     async _userCommand(node_id, endpoint_id, cluster_id, command_name, payload) {
         payload = this._applyOctetStrings(cluster_id, command_name, payload);
 
-        log(this.app, 'DEBUG', 'Matter._userCommand',
+        log(this.app, 'DEBUG', 'MatterAdapter._userCommand',
             `Sending ${command_name} to ${node_id}/${endpoint_id}/${cluster_id} ` +
             `payload=${JSON.stringify(this._redactSecrets(cluster_id, command_name, payload))}`);
 
@@ -1948,7 +1948,7 @@ export class Matter extends ProtocolAdapter {
     async writeClusterAttribute(cluster_cid, attribute_id, value) {
         const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
 
-        log(this.app, 'DEBUG', 'Matter.writeClusterAttribute', `Writing attribute: ${cluster_cid} attribute_id=${attribute_id} value=${JSON.stringify(value)}`);
+        log(this.app, 'DEBUG', 'MatterAdapter.writeClusterAttribute', `Writing attribute: ${cluster_cid} attribute_id=${attribute_id} value=${JSON.stringify(value)}`);
 
         return await this.sendCommand('write_attribute', {
             node_id: this._wireNodeId(node_id),
@@ -1973,7 +1973,7 @@ export class Matter extends ProtocolAdapter {
             // point of the probe.
             await this.sendCommand('read_attribute', {
                 node_id: this._wireNodeId(node_id),
-                attribute_path: `0/${Matter.CLUSTER.BASIC_INFO}/0`
+                attribute_path: `0/${MatterAdapter.CLUSTER.BASIC_INFO}/0`
             });
             return true;
         } catch {
@@ -2018,7 +2018,7 @@ export class Matter extends ProtocolAdapter {
             const Node = this.Fabric
                 ? this.app.DeviceService.getNode(buildId(this.Fabric.fabric_cid, node_id))
                 : null;
-            log(this.app, Node && !Node.isAvailable() ? 'DEBUG' : 'ERROR', 'Matter.readAttribute',
+            log(this.app, Node && !Node.isAvailable() ? 'DEBUG' : 'ERROR', 'MatterAdapter.readAttribute',
                 `Failed to read ${node_id}/${endpoint_id}/${cluster_id}/${attribute_id}: ${error.message}`
             );
             return null;
@@ -2054,8 +2054,8 @@ export class Matter extends ProtocolAdapter {
     async pollTelemetry() {
         if (!this.isConnected() || !this.Fabric) return [];
 
-        const cluster_id   = Matter.CLUSTER.WIFI_DIAGNOSTICS;
-        const attribute_id = Matter.ATTRIBUTE.WIFI_DIAGNOSTICS.RSSI;
+        const cluster_id   = MatterAdapter.CLUSTER.WIFI_DIAGNOSTICS;
+        const attribute_id = MatterAdapter.ATTRIBUTE.WIFI_DIAGNOSTICS.RSSI;
         const sampled = [];
 
         for (const Node of Object.values(this.app.DeviceService.getAllNodes())) {
@@ -2131,7 +2131,7 @@ export class Matter extends ProtocolAdapter {
             // fault — swallow it and return null.
             Raw_Node = await this.sendCommand('get_node', { node_id: this._wireNodeId(node_id) });
         } catch (error) {
-            log(this.app, 'INFO', 'Matter.getNodeInfo',
+            log(this.app, 'INFO', 'MatterAdapter.getNodeInfo',
                 `Node ${node_id} no longer present: ${error.message}`);
             return null;
         }
@@ -2152,7 +2152,7 @@ export class Matter extends ProtocolAdapter {
         const Raw_Node = this._SYNC_CACHE.get(node_id);
 
         if (!Raw_Node) {
-            log(this.app, 'WARN', 'Matter.getEndpointList', `getEndpointList: node ${node_id} not in sync cache`);
+            log(this.app, 'WARN', 'MatterAdapter.getEndpointList', `getEndpointList: node ${node_id} not in sync cache`);
             return [];
         }
 
@@ -2162,8 +2162,8 @@ export class Matter extends ProtocolAdapter {
         // Ethernet diagnostics, etc.) that contain useful data.
         // Fall back to scanning attribute keys if PartsList is missing.
         const Parts_List = this._getRawAttr(Raw_Node, 0,
-            Matter.CLUSTER.DESCRIPTOR,
-            Matter.ATTRIBUTE.DESCRIPTOR.PARTS_LIST
+            MatterAdapter.CLUSTER.DESCRIPTOR,
+            MatterAdapter.ATTRIBUTE.DESCRIPTOR.PARTS_LIST
         );
 
         let endpoint_ids;
@@ -2194,7 +2194,7 @@ export class Matter extends ProtocolAdapter {
                     endpoint_type_revision: Type_Info.revision
                 });
             } else {
-                log(this.app, 'WARN', 'Matter.getEndpointList', `No endpoint type found for node ${node_id} endpoint ${ep_id}`);
+                log(this.app, 'WARN', 'MatterAdapter.getEndpointList', `No endpoint type found for node ${node_id} endpoint ${ep_id}`);
             }
         }
 
@@ -2213,19 +2213,19 @@ export class Matter extends ProtocolAdapter {
         const Raw_Node = this._SYNC_CACHE.get(node_id);
 
         if (!Raw_Node) {
-            log(this.app, 'WARN', 'Matter.getClusterList', `Node ${node_id} not in sync cache`);
+            log(this.app, 'WARN', 'MatterAdapter.getClusterList', `Node ${node_id} not in sync cache`);
             return [];
         }
 
         // ServerList (Descriptor cluster, attr 1) lists cluster IDs implemented
         // as servers on this endpoint.
         const server_list = this._getRawAttr(Raw_Node, endpoint_id,
-            Matter.CLUSTER.DESCRIPTOR,
-            Matter.ATTRIBUTE.DESCRIPTOR.SERVER_LIST
+            MatterAdapter.CLUSTER.DESCRIPTOR,
+            MatterAdapter.ATTRIBUTE.DESCRIPTOR.SERVER_LIST
         );
 
         if (!Array.isArray(server_list)) {
-            log(this.app, 'WARN', 'Matter.getClusterList', `No ServerList for node ${node_id} endpoint ${endpoint_id}`);
+            log(this.app, 'WARN', 'MatterAdapter.getClusterList', `No ServerList for node ${node_id} endpoint ${endpoint_id}`);
             return [];
         }
 
@@ -2237,7 +2237,7 @@ export class Matter extends ProtocolAdapter {
 
             // ClusterRevision is attribute 65533 on every cluster
             const revision = this._getRawAttr(Raw_Node, endpoint_id, cluster_id,
-                Matter.ATTRIBUTE.UNIVERSAL.CLUSTER_REVISION
+                MatterAdapter.ATTRIBUTE.UNIVERSAL.CLUSTER_REVISION
             ) ?? null;
 
             // Collect all raw attribute values for this cluster into a Map.
@@ -2557,17 +2557,17 @@ export class Matter extends ProtocolAdapter {
         const Raw_Node = this._SYNC_CACHE.get(Number(node_id));
 
         const version = Raw_Node
-            ? this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.SOFTWARE_VERSION)
+            ? this._getAttr(Raw_Node, MatterAdapter.ATTRIBUTE.BASIC_INFO.SOFTWARE_VERSION)
             : null;
         const version_string = Raw_Node
-            ? this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.SOFTWARE_VERSION_STRING)
+            ? this._getAttr(Raw_Node, MatterAdapter.ATTRIBUTE.BASIC_INFO.SOFTWARE_VERSION_STRING)
             : null;
 
         // Cluster 42 lives on the ROOT endpoint, which is indexed like any other
         // (getEndpointList always prepends endpoint 0) even though it never
         // becomes a service.
         const Cluster = this.app.DeviceService?.getCluster(buildId(
-            this.Fabric.fabric_cid, node_id, 0, Matter.CLUSTER.OTA_REQUESTOR
+            this.Fabric.fabric_cid, node_id, 0, MatterAdapter.CLUSTER.OTA_REQUESTOR
         ));
 
         // No cluster 42 at all — a device that declares no Requestor cannot be
@@ -2577,12 +2577,12 @@ export class Matter extends ProtocolAdapter {
         //
         // The value here is a RESOLVED name ('Idle', 'Downloading'), not an
         // ordinal — see _FIRMWARE_STATE.
-        const reported_state = Cluster?.getAttribute(Matter.ATTRIBUTE.OTA_REQUESTOR.UPDATE_STATE);
-        const state          = Matter._FIRMWARE_STATE[reported_state] ?? 'idle';
+        const reported_state = Cluster?.getAttribute(MatterAdapter.ATTRIBUTE.OTA_REQUESTOR.UPDATE_STATE);
+        const state          = MatterAdapter._FIRMWARE_STATE[reported_state] ?? 'idle';
 
         // Spec-nullable, and null means "not saying" rather than zero — drawing
         // it as 0% would claim a download had made no progress.
-        const raw_progress = Cluster?.getAttribute(Matter.ATTRIBUTE.OTA_REQUESTOR.UPDATE_STATE_PROGRESS);
+        const raw_progress = Cluster?.getAttribute(MatterAdapter.ATTRIBUTE.OTA_REQUESTOR.UPDATE_STATE_PROGRESS);
         const progress = (state === 'downloading' && typeof raw_progress === 'number')
             ? raw_progress
             : null;
@@ -2631,7 +2631,7 @@ export class Matter extends ProtocolAdapter {
      */
     _countFirmwareAttempt(node_id, raw_state) {
         const key    = Number(node_id);
-        const phase  = Matter._FIRMWARE_STATE[raw_state] ?? 'idle';
+        const phase  = MatterAdapter._FIRMWARE_STATE[raw_state] ?? 'idle';
         const Seen   = this._FIRMWARE_ATTEMPTS.get(key) ?? { phase: 'idle', attempt: 0 };
         const begins = phase === 'downloading' && Seen.phase !== 'downloading';
         this._FIRMWARE_ATTEMPTS.set(key, { phase, attempt: Seen.attempt + (begins ? 1 : 0) });
@@ -2652,9 +2652,9 @@ export class Matter extends ProtocolAdapter {
      * reboot. Any change counts: a factory reset starts the count from 0.
      */
     _noteRebootCount(node_id, raw_value) {
-        const cluster_cid = buildId(this.Fabric.fabric_cid, node_id, 0, Matter.CLUSTER.GENERAL_DIAGNOSTICS);
+        const cluster_cid = buildId(this.Fabric.fabric_cid, node_id, 0, MatterAdapter.CLUSTER.GENERAL_DIAGNOSTICS);
         const previous    = this.app.DeviceService?.getCluster(cluster_cid)
-            ?.getAttribute(Matter.ATTRIBUTE.GENERAL_DIAGNOSTICS.REBOOT_COUNT);
+            ?.getAttribute(MatterAdapter.ATTRIBUTE.GENERAL_DIAGNOSTICS.REBOOT_COUNT);
         if (previous == null || Number(previous) === Number(raw_value)) return;
         this.dispatchEvent({ event: 'node_rebooted', node_cid: buildId(this.Fabric.fabric_cid, node_id) });
     }
@@ -2670,7 +2670,7 @@ export class Matter extends ProtocolAdapter {
     async checkFirmwareUpdate(node_id) {
         const Result = await this.sendCommand('check_node_update', {
             node_id: this._wireNodeId(node_id),
-        }, { timeout_ms: Matter.FIRMWARE_TIMEOUT_MS });
+        }, { timeout_ms: MatterAdapter.FIRMWARE_TIMEOUT_MS });
 
         if (!Result || typeof Result.software_version !== 'number') return null;
 
@@ -2694,7 +2694,7 @@ export class Matter extends ProtocolAdapter {
         await this.sendCommand('update_node', {
             node_id:          this._wireNodeId(node_id),
             software_version: version,
-        }, { timeout_ms: Matter.FIRMWARE_TIMEOUT_MS });
+        }, { timeout_ms: MatterAdapter.FIRMWARE_TIMEOUT_MS });
         this._stampFirmwareHeard(node_id);
         this._FIRMWARE_ATTEMPTS.delete(Number(node_id));
     }
@@ -2722,12 +2722,12 @@ export class Matter extends ProtocolAdapter {
     connectionOf(node_row) {
         const Raw_Node   = this._SYNC_CACHE.get(Number(node_row?.node_id));
         const Interfaces = this._getRawAttr(Raw_Node, 0,
-            Matter.CLUSTER.GENERAL_DIAGNOSTICS,
-            Matter.ATTRIBUTE.GENERAL_DIAGNOSTICS.NETWORK_INTERFACES
+            MatterAdapter.CLUSTER.GENERAL_DIAGNOSTICS,
+            MatterAdapter.ATTRIBUTE.GENERAL_DIAGNOSTICS.NETWORK_INTERFACES
         );
         for (const Interface of Array.isArray(Interfaces) ? Interfaces : []) {
             if ((Interface?.[1] ?? Interface?.isOperational) === false) continue;
-            const connection = Matter._CONNECTION_OF_INTERFACE[Interface?.[7] ?? Interface?.type];
+            const connection = MatterAdapter._CONNECTION_OF_INTERFACE[Interface?.[7] ?? Interface?.type];
             if (connection) return connection;
         }
 
@@ -2739,7 +2739,7 @@ export class Matter extends ProtocolAdapter {
 
     // GeneralDiagnostics InterfaceTypeEnum -> connection. Cellular (3) and
     // Unspecified (0) are not named; a node with only those falls through.
-    static _CONNECTION_OF_INTERFACE = { 1: 'wifi', 2: 'ethernet', [Matter.INTERFACE_TYPE_THREAD]: 'thread' };
+    static _CONNECTION_OF_INTERFACE = { 1: 'wifi', 2: 'ethernet', [MatterAdapter.INTERFACE_TYPE_THREAD]: 'thread' };
 
     /**
      * Matter's part of the network map (ProtocolAdapter.networkSegment).
@@ -2838,7 +2838,7 @@ export class Matter extends ProtocolAdapter {
         // Our border router runs on this machine (the radio plugged into it)
         // or is another box reached over the LAN.
         if (border_router) {
-            links.push(this._Thread.is_local
+            links.push(this._BorderRouter.is_local
                 ? { from: 'server', to: border_router, kind: 'attached' }
                 : { from: 'lan',    to: border_router, kind: 'ip' });
         }
@@ -2848,7 +2848,7 @@ export class Matter extends ProtocolAdapter {
 
     /** The access point a Wi-Fi node is joined to (WiFiNetworkDiagnostics BSSID), as colon hex, or null. */
     _bssid(Raw_Node) {
-        const raw = this._getRawAttr(Raw_Node, 0, Matter.CLUSTER.WIFI_DIAGNOSTICS, Matter.ATTRIBUTE.WIFI_DIAGNOSTICS.BSSID);
+        const raw = this._getRawAttr(Raw_Node, 0, MatterAdapter.CLUSTER.WIFI_DIAGNOSTICS, MatterAdapter.ATTRIBUTE.WIFI_DIAGNOSTICS.BSSID);
         if (typeof raw !== 'string' || raw === '') return null;
         // Octet strings arrive base64 on this wire, never as hex.
         const bytes = Buffer.from(raw, 'base64');
@@ -2873,12 +2873,12 @@ export class Matter extends ProtocolAdapter {
      * So the nodes are fetched fresh rather than read from the sync cache.
      */
     async getMeshTopology() {
-        const Mesh = await this._Thread.getTopology();
+        const Mesh = await this._BorderRouter.getTopology();
 
         // A radio is matched by its extended address, else by its mesh-local
         // address — some devices report their factory EUI-64 as the interface's
         // hardware address rather than the extended address the mesh knows them
-        // by (a U-tec lock does). See Thread.js.
+        // by (a U-tec lock does). See ThreadBorderRouter.js.
         const node_cid_of     = new Map();   // ext address (hex)       -> node_cid
         const node_cid_of_iid = new Map();   // IPv6 interface id (hex) -> node_cid
         if (this.isConnected() && this.Fabric) {
@@ -2909,14 +2909,14 @@ export class Matter extends ProtocolAdapter {
      */
     _threadInterface(Raw_Node) {
         const Interfaces = this._getRawAttr(Raw_Node, 0,
-            Matter.CLUSTER.GENERAL_DIAGNOSTICS,
-            Matter.ATTRIBUTE.GENERAL_DIAGNOSTICS.NETWORK_INTERFACES
+            MatterAdapter.CLUSTER.GENERAL_DIAGNOSTICS,
+            MatterAdapter.ATTRIBUTE.GENERAL_DIAGNOSTICS.NETWORK_INTERFACES
         );
         if (!Array.isArray(Interfaces)) return null;
 
         for (const Interface of Interfaces) {
             const type = Interface?.[7] ?? Interface?.type;
-            if (type !== Matter.INTERFACE_TYPE_THREAD) continue;
+            if (type !== MatterAdapter.INTERFACE_TYPE_THREAD) continue;
             // Octet strings arrive base64 on this wire, never as hex.
             const raw = Interface[4] ?? Interface.hardwareAddress;
             const address = (typeof raw === 'string' && raw !== '')
@@ -3029,11 +3029,11 @@ export class Matter extends ProtocolAdapter {
         if (!this._threadInterface(Raw_Node)) return null;
 
         const network_id = this._joinedNetworkId(this._getRawAttr(Raw_Node, 0,
-            Matter.CLUSTER.NETWORK_COMMISSIONING, Matter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS));
+            MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS));
         if (!network_id) return null;
 
         const name = this._getRawAttr(Raw_Node, 0,
-            Matter.CLUSTER.THREAD_DIAGNOSTICS, Matter.ATTRIBUTE.THREAD_DIAGNOSTICS.NETWORK_NAME);
+            MatterAdapter.CLUSTER.THREAD_DIAGNOSTICS, MatterAdapter.ATTRIBUTE.THREAD_DIAGNOSTICS.NETWORK_NAME);
         const own_id      = this.app.DeviceService.getLastMesh(this.protocol)?.network_id ?? null;
         const selected_id = this.selectedNetwork()?.network_id ?? null;
         return {
@@ -3057,11 +3057,11 @@ export class Matter extends ProtocolAdapter {
     // reason when this server has none (or it does not answer).
     async _ownBorderRouter() {
         try {
-            const hex = await this._Thread.readActiveDataset();
+            const hex = await this._BorderRouter.readActiveDataset();
             return {
                 hex,
-                Network:   hex ? Thread.summarizeDataset(hex) : null,
-                switching: await this._Thread.pendingSwitch(),
+                Network:   hex ? ThreadBorderRouter.summarizeDataset(hex) : null,
+                switching: await this._BorderRouter.pendingSwitch(),
                 error:     null,
             };
         } catch (err) {
@@ -3109,7 +3109,7 @@ export class Matter extends ProtocolAdapter {
         };
         if (Selected)    entry(Selected.network_id, Selected.network);
         if (Own.Network) entry(Own.Network.network_id, Own.Network.network);
-        for (const BR of await this._Thread.browseBorderRouters()) {
+        for (const BR of await this._BorderRouter.browseBorderRouters()) {
             entry(BR.network_id, BR.network).border_routers.push({
                 name: BR.name, address: BR.address, here: here_id != null && BR.id === here_id,
             });
@@ -3154,7 +3154,7 @@ export class Matter extends ProtocolAdapter {
      * @returns {Promise<string>} hex
      */
     async getNetworkCredentials() {
-        const hex = await this._Thread.readActiveDataset();
+        const hex = await this._BorderRouter.readActiveDataset();
         if (!hex) throw new Error('This server\'s border router is not running a Thread network');
         return hex;
     }
@@ -3198,7 +3198,7 @@ export class Matter extends ProtocolAdapter {
         this._refuseWhileJoining();
         const Own = await this._ownBorderRouter();
         const hex = own ? Own.hex : String(credentials ?? '').replace(/\s+/g, '').toUpperCase();
-        const Target = hex ? Thread.summarizeDataset(hex) : null;
+        const Target = hex ? ThreadBorderRouter.summarizeDataset(hex) : null;
         if (!Target) {
             throw new Error(own
                 ? 'This server\'s border router is not running a Thread network'
@@ -3287,8 +3287,8 @@ export class Matter extends ProtocolAdapter {
         const Following_ = Mesh.devices.filter(D => D.role !== 'border_router' && !Moved.has(D.node_cid));
         const longest_s = Math.max(0, ...Following_.map(D => D.timeout_s ?? 0));
         const floor_ms  = Following_.length > 0 || Left_Behind_.length > 0
-            ? Matter.NETWORK_SWITCH_SHARED_MS
-            : Matter.NETWORK_SWITCH_MIN_MS;
+            ? MatterAdapter.NETWORK_SWITCH_SHARED_MS
+            : MatterAdapter.NETWORK_SWITCH_MIN_MS;
         return Math.max(floor_ms, longest_s * 2000);
     }
 
@@ -3323,7 +3323,7 @@ export class Matter extends ProtocolAdapter {
             // Fresh: who is left is what the wait is for.
             const Mesh = await this.app.DeviceService.walkMesh(this.protocol);
             const delay_ms = this._switchDelay(Mesh, Plan.First_, Plan.Left_Behind_);
-            await this._Thread.schedulePending(hex, delay_ms);
+            await this._BorderRouter.schedulePending(hex, delay_ms);
             await this._selectNetwork(hex, Target);
             log(this.app, 'INFO', 'Matter', `Moved ${Job.done} device(s) to ${Target.network ?? Target.network_id}; ` +
                 `border router switching in ${Math.round(delay_ms / 60_000)} minutes`);
@@ -3390,38 +3390,38 @@ export class Matter extends ProtocolAdapter {
 
     async _moveNode(id, target_hex, Target) {
         const label = `node ${id}`;
-        const read = async (path, timeout_ms = Matter.NETWORK_READ_MS) => {
+        const read = async (path, timeout_ms = MatterAdapter.NETWORK_READ_MS) => {
             const Result = await this.sendCommand('read_attribute', { node_id: id, attribute_path: path }, { timeout_ms });
             return Object.values(Result ?? {})[0] ?? null;
         };
-        const invoke = (cluster_id, command_name, payload, timeout_ms = Matter.TIMEOUT_MS) =>
+        const invoke = (cluster_id, command_name, payload, timeout_ms = MatterAdapter.TIMEOUT_MS) =>
             this.sendCommand('device_command', { node_id: id, endpoint_id: 0, cluster_id, command_name, payload }, { timeout_ms });
-        const joined = async () => this._joinedNetworkId(await read(`0/${Matter.CLUSTER.NETWORK_COMMISSIONING}/${Matter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS}`));
+        const joined = async () => this._joinedNetworkId(await read(`0/${MatterAdapter.CLUSTER.NETWORK_COMMISSIONING}/${MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS}`));
         const base64 = hex => Buffer.from(hex, 'hex').toString('base64');
         const refused = (Reply, what) => {
             const status = Reply?.networkingStatus ?? Reply?.errorCode ?? 0;
             if (status === 0) return;
-            const name = (Reply?.networkingStatus != null ? Matter._NETWORKING_STATUS : Matter._COMMISSIONING_ERROR)[status] ?? status;
+            const name = (Reply?.networkingStatus != null ? MatterAdapter._NETWORKING_STATUS : MatterAdapter._COMMISSIONING_ERROR)[status] ?? status;
             throw new Error(`The device refused ${what} (${name})`);
         };
-        const disarm = () => invoke(Matter.CLUSTER.GENERAL_COMMISSIONING, 'ArmFailSafe',
+        const disarm = () => invoke(MatterAdapter.CLUSTER.GENERAL_COMMISSIONING, 'ArmFailSafe',
             { expiryLengthSeconds: 0, breadcrumb: 0 }).catch(() => {});
 
         const from = await joined();
         if (!from) throw new Error('The device did not say which Thread network it is on');
         if (from !== Target.network_id) {
-            const Info = await read(`0/${Matter.CLUSTER.GENERAL_COMMISSIONING}/${Matter.ATTRIBUTE.GENERAL_COMMISSIONING.BASIC_COMMISSIONING_INFO}`);
-            const max_s    = Info?.[1] ?? Info?.maxCumulativeFailsafeSeconds ?? Matter.NETWORK_MOVE_FAILSAFE_S;
-            const expiry_s = Math.min(Matter.NETWORK_MOVE_FAILSAFE_S, max_s);
+            const Info = await read(`0/${MatterAdapter.CLUSTER.GENERAL_COMMISSIONING}/${MatterAdapter.ATTRIBUTE.GENERAL_COMMISSIONING.BASIC_COMMISSIONING_INFO}`);
+            const max_s    = Info?.[1] ?? Info?.maxCumulativeFailsafeSeconds ?? MatterAdapter.NETWORK_MOVE_FAILSAFE_S;
+            const expiry_s = Math.min(MatterAdapter.NETWORK_MOVE_FAILSAFE_S, max_s);
 
             log(this.app, 'INFO', 'Matter', `Moving ${label} from Thread network ${from} to ${Target.network ?? Target.network_id}`);
             const armed_at = Date.now();
-            refused(await invoke(Matter.CLUSTER.GENERAL_COMMISSIONING, 'ArmFailSafe',
+            refused(await invoke(MatterAdapter.CLUSTER.GENERAL_COMMISSIONING, 'ArmFailSafe',
                 { expiryLengthSeconds: expiry_s, breadcrumb: 1 }), 'to start the move');
             try {
-                refused(await invoke(Matter.CLUSTER.NETWORK_COMMISSIONING, 'RemoveNetwork',
+                refused(await invoke(MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, 'RemoveNetwork',
                     { networkId: base64(from), breadcrumb: 2 }), 'to let go of its old network');
-                refused(await invoke(Matter.CLUSTER.NETWORK_COMMISSIONING, 'AddOrUpdateThreadNetwork',
+                refused(await invoke(MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, 'AddOrUpdateThreadNetwork',
                     { operationalDataset: base64(target_hex), breadcrumb: 3 }), 'the new network');
             } catch (err) {
                 await disarm();
@@ -3430,8 +3430,8 @@ export class Matter extends ProtocolAdapter {
 
             let Reply = null;
             try {
-                Reply = await invoke(Matter.CLUSTER.NETWORK_COMMISSIONING, 'ConnectNetwork',
-                    { networkId: base64(Target.network_id), breadcrumb: 4 }, Matter.NETWORK_CONNECT_REPLY_MS);
+                Reply = await invoke(MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, 'ConnectNetwork',
+                    { networkId: base64(Target.network_id), breadcrumb: 4 }, MatterAdapter.NETWORK_CONNECT_REPLY_MS);
             } catch {
                 // Expected — see above.
             }
@@ -3440,11 +3440,11 @@ export class Matter extends ProtocolAdapter {
                 catch (err) { await disarm(); throw err; }
             }
 
-            const deadline = armed_at + expiry_s * 1000 - Matter.NETWORK_MOVE_MARGIN_MS;
+            const deadline = armed_at + expiry_s * 1000 - MatterAdapter.NETWORK_MOVE_MARGIN_MS;
             let now = null;
             while (Date.now() < deadline) {
                 try { now = await joined(); break; }
-                catch { await new Promise(resolve => setTimeout(resolve, Matter.NETWORK_RETRY_MS)); }
+                catch { await new Promise(resolve => setTimeout(resolve, MatterAdapter.NETWORK_RETRY_MS)); }
             }
             const back_in = Math.max(0, Math.ceil((armed_at + expiry_s * 1000 - Date.now()) / 60_000));
             if (now !== Target.network_id) {
@@ -3452,7 +3452,7 @@ export class Matter extends ProtocolAdapter {
                 throw new Error(`The device did not come back on the new network. It returns to its old one by itself within ${back_in} minute${back_in === 1 ? '' : 's'}.`);
             }
 
-            refused(await invoke(Matter.CLUSTER.GENERAL_COMMISSIONING, 'CommissioningComplete', {}), 'to finish the move');
+            refused(await invoke(MatterAdapter.CLUSTER.GENERAL_COMMISSIONING, 'CommissioningComplete', {}), 'to finish the move');
             if (await joined() !== Target.network_id) {
                 throw new Error('The device did not stay on the new network');
             }
@@ -3495,12 +3495,12 @@ export class Matter extends ProtocolAdapter {
     reportedUnit(cluster_cid, attribute_id) {
         const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
         const Attrs_ = this.app.Dictionaries?.ATTRIBUTE_DICT?.[this.protocol]?.[cluster_id];
-        if (Attrs_?.[Matter.MEASUREMENT_UNIT_ATTR]?.type !== 'MeasurementUnitEnum') return null;
+        if (Attrs_?.[MatterAdapter.MEASUREMENT_UNIT_ATTR]?.type !== 'MeasurementUnitEnum') return null;
         if (Attrs_[attribute_id]?.type !== 'single') return null;
 
         const raw = this._getRawAttr(this._SYNC_CACHE.get(Number(node_id)),
-            endpoint_id, cluster_id, Matter.MEASUREMENT_UNIT_ATTR);
-        return Matter.MEASUREMENT_UNITS[raw] ?? null;
+            endpoint_id, cluster_id, MatterAdapter.MEASUREMENT_UNIT_ATTR);
+        return MatterAdapter.MEASUREMENT_UNITS[raw] ?? null;
     }
 
     /**
@@ -3514,10 +3514,10 @@ export class Matter extends ProtocolAdapter {
      * @returns {number|null}
      */
     readingBehind(cluster_id, attribute_id) {
-        if (Number(attribute_id) !== Matter.LEVEL_VALUE_ATTR) return null;
+        if (Number(attribute_id) !== MatterAdapter.LEVEL_VALUE_ATTR) return null;
         const Attrs_ = this.app.Dictionaries?.ATTRIBUTE_DICT?.[this.protocol]?.[cluster_id];
-        if (Attrs_?.[Matter.MEASUREMENT_UNIT_ATTR]?.type !== 'MeasurementUnitEnum') return null;
-        return Attrs_[Matter.MEASURED_VALUE_ATTR] ? Matter.MEASURED_VALUE_ATTR : null;
+        if (Attrs_?.[MatterAdapter.MEASUREMENT_UNIT_ATTR]?.type !== 'MeasurementUnitEnum') return null;
+        return Attrs_[MatterAdapter.MEASURED_VALUE_ATTR] ? MatterAdapter.MEASURED_VALUE_ATTR : null;
     }
 
     /**
@@ -3567,7 +3567,7 @@ export class Matter extends ProtocolAdapter {
             }
 
             default:
-                log(this.app, 'WARN', 'Matter.resolveConversion',
+                log(this.app, 'WARN', 'MatterAdapter.resolveConversion',
                     `No conversion for conversion_type="${Attr_Def.conversion_type}" — passing raw`);
                 return { new_value: raw_value, display_name: String(raw_value) };
         }
@@ -3591,7 +3591,7 @@ export class Matter extends ProtocolAdapter {
      * endpoint 0, using a numeric attribute ID. Shorthand for device identity.
      */
     _getAttr(Raw_Node, attribute_id) {
-        return this._getRawAttr(Raw_Node, 0, Matter.CLUSTER.BASIC_INFO, attribute_id);
+        return this._getRawAttr(Raw_Node, 0, MatterAdapter.CLUSTER.BASIC_INFO, attribute_id);
     }
 
     /**
@@ -3624,8 +3624,8 @@ export class Matter extends ProtocolAdapter {
      */
     _getHardwareId(Raw_Node) {
         const Interfaces = this._getRawAttr(Raw_Node, 0,
-            Matter.CLUSTER.GENERAL_DIAGNOSTICS,
-            Matter.ATTRIBUTE.GENERAL_DIAGNOSTICS.NETWORK_INTERFACES
+            MatterAdapter.CLUSTER.GENERAL_DIAGNOSTICS,
+            MatterAdapter.ATTRIBUTE.GENERAL_DIAGNOSTICS.NETWORK_INTERFACES
         );
         if (!Array.isArray(Interfaces)) return null;
 
@@ -3677,8 +3677,8 @@ export class Matter extends ProtocolAdapter {
     _parseEndpointType(Raw_Node, endpoint_id) {
         const type_list = this._getRawAttr(
             Raw_Node, endpoint_id,
-            Matter.CLUSTER.DESCRIPTOR,
-            Matter.ATTRIBUTE.DESCRIPTOR.ENDPOINT_TYPE_LIST
+            MatterAdapter.CLUSTER.DESCRIPTOR,
+            MatterAdapter.ATTRIBUTE.DESCRIPTOR.ENDPOINT_TYPE_LIST
         );
 
         if (!Array.isArray(type_list) || type_list.length === 0) {
@@ -3690,7 +3690,7 @@ export class Matter extends ProtocolAdapter {
         const candidates = [];
         for (const entry of type_list) {
             if (typeof entry !== 'object' || entry === null) {
-                log(this.app, 'WARN', 'Matter._parseEndpointType', `Unexpected EndpointTypeList entry: ${JSON.stringify(entry)}`);
+                log(this.app, 'WARN', 'MatterAdapter._parseEndpointType', `Unexpected EndpointTypeList entry: ${JSON.stringify(entry)}`);
                 continue;
             }
             const endpoint_type_id = entry['0'] ?? entry.endpoint_type_id ?? null;
@@ -3705,7 +3705,7 @@ export class Matter extends ProtocolAdapter {
         // Multi-type endpoints are where this decision is made, and the whole
         // list is what makes a wrong pick readable after the fact.
         if (candidates.length > 1) {
-            log(this.app, 'DEBUG', 'Matter._parseEndpointType',
+            log(this.app, 'DEBUG', 'MatterAdapter._parseEndpointType',
                 `endpoint=${endpoint_id} declared [${candidates.map(c => c.endpoint_type_id).join(', ')}] ` +
                 `→ picked ${picked.endpoint_type_id}`);
         }
@@ -3725,13 +3725,13 @@ export class Matter extends ProtocolAdapter {
 
         return this.nodeInfo({
             node_id:           Raw_Node.node_id,
-            vendor_name:       this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.VENDOR_NAME),
-            vendor_id:         this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.VENDOR_ID),
-            product_name:      this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.PRODUCT_NAME),
-            product_id:        this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.PRODUCT_ID),
-            part_number:       this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.PART_NUMBER),
-            serial_number:     this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.SERIAL_NUMBER),
-            unique_id:         this._getAttr(Raw_Node, Matter.ATTRIBUTE.BASIC_INFO.UNIQUE_ID),
+            vendor_name:       this._getAttr(Raw_Node, MatterAdapter.ATTRIBUTE.BASIC_INFO.VENDOR_NAME),
+            vendor_id:         this._getAttr(Raw_Node, MatterAdapter.ATTRIBUTE.BASIC_INFO.VENDOR_ID),
+            product_name:      this._getAttr(Raw_Node, MatterAdapter.ATTRIBUTE.BASIC_INFO.PRODUCT_NAME),
+            product_id:        this._getAttr(Raw_Node, MatterAdapter.ATTRIBUTE.BASIC_INFO.PRODUCT_ID),
+            part_number:       this._getAttr(Raw_Node, MatterAdapter.ATTRIBUTE.BASIC_INFO.PART_NUMBER),
+            serial_number:     this._getAttr(Raw_Node, MatterAdapter.ATTRIBUTE.BASIC_INFO.SERIAL_NUMBER),
+            unique_id:         this._getAttr(Raw_Node, MatterAdapter.ATTRIBUTE.BASIC_INFO.UNIQUE_ID),
             hardware_id:       this._getHardwareId(Raw_Node),
             is_bridge:         Raw_Node.is_bridge ? 1 : 0,
             date_commissioned: Raw_Node.date_commissioned || null,
@@ -3756,18 +3756,18 @@ export class Matter extends ProtocolAdapter {
         if (!Raw_Node) return null;
 
         const servers = endpoint_id != null
-            ? this._getRawAttr(Raw_Node, endpoint_id, Matter.CLUSTER.DESCRIPTOR, Matter.ATTRIBUTE.DESCRIPTOR.SERVER_LIST)
+            ? this._getRawAttr(Raw_Node, endpoint_id, MatterAdapter.CLUSTER.DESCRIPTOR, MatterAdapter.ATTRIBUTE.DESCRIPTOR.SERVER_LIST)
             : null;
-        const is_bridged = Array.isArray(servers) && servers.includes(Matter.CLUSTER.BRIDGED_BASIC_INFO);
+        const is_bridged = Array.isArray(servers) && servers.includes(MatterAdapter.CLUSTER.BRIDGED_BASIC_INFO);
         const read = is_bridged
-            ? (attribute_id) => this._getRawAttr(Raw_Node, endpoint_id, Matter.CLUSTER.BRIDGED_BASIC_INFO, attribute_id)
+            ? (attribute_id) => this._getRawAttr(Raw_Node, endpoint_id, MatterAdapter.CLUSTER.BRIDGED_BASIC_INFO, attribute_id)
             : (attribute_id) => this._getAttr(Raw_Node, attribute_id);
 
         return {
-            reported_name: read(Matter.ATTRIBUTE.BASIC_INFO.NODE_LABEL)    || null,
-            vendor_name:   read(Matter.ATTRIBUTE.BASIC_INFO.VENDOR_NAME)   || null,
-            product_name:  read(Matter.ATTRIBUTE.BASIC_INFO.PRODUCT_NAME)  || null,
-            serial_number: read(Matter.ATTRIBUTE.BASIC_INFO.SERIAL_NUMBER) || null,
+            reported_name: read(MatterAdapter.ATTRIBUTE.BASIC_INFO.NODE_LABEL)    || null,
+            vendor_name:   read(MatterAdapter.ATTRIBUTE.BASIC_INFO.VENDOR_NAME)   || null,
+            product_name:  read(MatterAdapter.ATTRIBUTE.BASIC_INFO.PRODUCT_NAME)  || null,
+            serial_number: read(MatterAdapter.ATTRIBUTE.BASIC_INFO.SERIAL_NUMBER) || null,
         };
     }
 
@@ -4078,7 +4078,7 @@ export class Matter extends ProtocolAdapter {
     }
 
     async commissionWithCode(setup_code) {
-        return this._commissionOnce(`code:${setup_code}`, 'Matter.commissionWithCode',
+        return this._commissionOnce(`code:${setup_code}`, 'MatterAdapter.commissionWithCode',
             `Commissioning with code: ${setup_code}`,
             () => this.sendCommand('commission_with_code', { code: setup_code },
                 { timeout_ms: this.constructor.COMMISSION_TIMEOUT_MS }));
@@ -4150,7 +4150,7 @@ export class Matter extends ProtocolAdapter {
             args.filter      = long_discriminator;
         }
         return this._commissionOnce(`disc:${long_discriminator ?? '?'}:${passcode}`,
-            'Matter.commissionDiscovered',
+            'MatterAdapter.commissionDiscovered',
             `Commissioning discovered device (D=${long_discriminator ?? '?'})`,
             () => this.sendCommand('commission_on_network', args,
                 { timeout_ms: this.constructor.COMMISSION_TIMEOUT_MS }));
@@ -4183,7 +4183,7 @@ export class Matter extends ProtocolAdapter {
         try {
             Raw_List = await this.sendCommand('discover_commissionable_nodes', {});
         } catch (err) {
-            log(this.app, 'DEBUG', 'Matter.discoverCommissionable', `Scan failed: ${err?.message ?? err}`);
+            log(this.app, 'DEBUG', 'MatterAdapter.discoverCommissionable', `Scan failed: ${err?.message ?? err}`);
             return [];
         }
         if (!Array.isArray(Raw_List) || Raw_List.length === 0) return [];
@@ -4200,7 +4200,7 @@ export class Matter extends ProtocolAdapter {
         const Fresh = Raw_List.filter((Raw) => {
             const addrs = Array.isArray(Raw.addresses) ? Raw.addresses : [];
             const known = addrs.some(a => Fabric_Ips.has(String(a).split('%')[0]));
-            if (known) log(this.app, 'DEBUG', 'Matter.discoverCommissionable',
+            if (known) log(this.app, 'DEBUG', 'MatterAdapter.discoverCommissionable',
                 `Suppressed already-in-fabric device ${Raw.instance_name} (${addrs.join(', ')})`);
             return !known;
         });
@@ -4240,7 +4240,7 @@ export class Matter extends ProtocolAdapter {
                 is_open_window:      Raw.commissioning_mode === 2,
                 pairing_instruction: Raw.pairing_instruction || null,
                 pairing_hint:        Number.isInteger(Raw.pairing_hint) && Raw.pairing_hint >= 0 ? Raw.pairing_hint : null,
-                // Opaque — only Matter.js reads this. Carries what a later
+                // Opaque — only MatterAdapter.js reads this. Carries what a later
                 // commission needs and keeps long_discriminator out of the
                 // manager, commands, and client. short_discriminator is the top
                 // 4 bits of the 12-bit discriminator (not sent separately).
@@ -4268,7 +4268,7 @@ export class Matter extends ProtocolAdapter {
             const map = await this.sendCommand('get_vendor_names', { filter_vendors: [] });
             this._vendorNames = (map && typeof map === 'object') ? map : {};
         } catch (err) {
-            log(this.app, 'DEBUG', 'Matter._getVendorNames', `Fetch failed: ${err?.message ?? err}`);
+            log(this.app, 'DEBUG', 'MatterAdapter._getVendorNames', `Fetch failed: ${err?.message ?? err}`);
             return {};   // don't cache the failure — retry next scan
         }
         return this._vendorNames;
@@ -4282,7 +4282,7 @@ export class Matter extends ProtocolAdapter {
     // un-suppress paired devices.
     async _getFabricNodeIps() {
         const now = Date.now();
-        if (this._fabricIps && (now - this._fabricIpsAt) < Matter.FABRIC_IPS_TTL_MS) {
+        if (this._fabricIps && (now - this._fabricIpsAt) < MatterAdapter.FABRIC_IPS_TTL_MS) {
             return this._fabricIps;
         }
 
@@ -4366,10 +4366,10 @@ export class Matter extends ProtocolAdapter {
     // threshold on its own.
     async _heardRouters(network_id) {
         const Heard = this._Heard_Routers;
-        if (Heard?.network_id === network_id && Date.now() - Heard.at < Matter.BORDER_ROUTER_HEARD_MS) {
+        if (Heard?.network_id === network_id && Date.now() - Heard.at < MatterAdapter.BORDER_ROUTER_HEARD_MS) {
             return Heard.Routers_;
         }
-        const Routers_ = (await this._Thread.browseBorderRouters()).filter(BR => BR.network_id === network_id);
+        const Routers_ = (await this._BorderRouter.browseBorderRouters()).filter(BR => BR.network_id === network_id);
         this._Heard_Routers = Routers_.length > 0 ? { network_id, at: Date.now(), Routers_ } : null;
         return Routers_;
     }
@@ -4397,7 +4397,7 @@ export class Matter extends ProtocolAdapter {
         let load, active;
         try {
             const { stdout } = await execAsync(
-                `systemctl show ${Matter.OTBR_SERVICE} -p LoadState -p ActiveState`,
+                `systemctl show ${MatterAdapter.OTBR_SERVICE} -p LoadState -p ActiveState`,
                 { timeout: 4000 });
             load   = stdout.match(/^LoadState=(.*)$/m)?.[1].trim();
             active = stdout.match(/^ActiveState=(.*)$/m)?.[1].trim();

@@ -83,7 +83,7 @@ export const FIELD_SLIDER = {
  * what makes the echo arrive at once.
  *
  * transition_ms, not transitionTime: the duration crosses the wire in the unit
- * the system speaks, and Matter's tenths-of-a-second belong to Matter.js.
+ * the system speaks, and Matter's tenths-of-a-second belong to MatterAdapter.js.
  * Ramping on PURPOSE — a curve waking a room slowly — is a different question
  * and names its own duration.
  */

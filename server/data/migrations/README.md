@@ -108,7 +108,7 @@ far back to adopt.
 - **Bucket 1 — product catalog** (`*_dict`): developer-curated
   lookup data loaded into memory at startup. Ships as product data.
   *Not* in this bucket: YoLink's device definitions, which are adapter-private
-  and version-locked to `YoLink.js`, so they ship as committed JSON
+  and version-locked to `YoLinkAdapter.js`, so they ship as committed JSON
   (`server/data/yolink/types/<Type>.json`) instead of catalog tables.
 - **Bucket 2 — user/runtime data** (nodes, routines, watches, groups, human
   users, …): starts empty on a fresh install; migrations never seed or mutate it.

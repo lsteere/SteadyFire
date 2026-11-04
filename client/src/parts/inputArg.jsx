@@ -336,7 +336,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
         // ★ COLOUR IS NOT ONE LINE, so it is not a slider. Hue and saturation
         // reach every color together and neither means anything alone — which
         // is exactly why the adapter hands them over as ONE argument (see
-        // Matter.reviseArgList) rather than two boxes of 0-254.
+        // MatterAdapter.reviseArgList) rather than two boxes of 0-254.
         //
         // The same square the device page opens, for the same reason the "?" and
         // the picklist are shared: a color authored into a routine is chosen

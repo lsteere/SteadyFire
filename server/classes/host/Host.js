@@ -12,7 +12,7 @@
 // Mounted on App.Host. No initialize() — methods are called on demand.
 //
 // ★ THE ONE PLACE THIS SERVER RUNS A PRIVILEGED HOST COMMAND. There were
-// already two private execAsync helpers shelling out to systemctl (Matter.js
+// already two private execAsync helpers shelling out to systemctl (MatterAdapter.js
 // and SystemConfig.js); a third copy inside a command handler would have made
 // "what can this process do as root?" a question you answer by grepping. It is
 // answered by reading this file and the sudoers drop-in installed alongside it.
@@ -23,8 +23,8 @@
 // this file exists to prevent.
 //
 // What is NOT here either: the words `systemctl restart matterjs-server`. Per
-// the protocol-adapter rule those live in Matter.js, because the unit name is a
-// Matter deployment detail and nothing agnostic should know it. Matter.js names
+// the protocol-adapter rule those live in MatterAdapter.js, because the unit name is a
+// Matter deployment detail and nothing agnostic should know it. MatterAdapter.js names
 // the command and runs it through runPrivileged().
 // ============================================================================
 

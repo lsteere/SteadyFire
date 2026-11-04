@@ -13,7 +13,7 @@
 // dev-only (this whole directory is export-ignore'd), so it isn't present in a
 // release. Everything else — endpoint_type_id / cluster_id / attribute_id and
 // the transform + param_builder names — is validated at load by
-// YoLink._loadCatalog against the in-memory dictionaries and registries. Don't
+// YoLinkAdapter._loadCatalog against the in-memory dictionaries and registries. Don't
 // duplicate those checks here.
 //
 // Usage:  node server/data/yolink/dev/lint_definitions.mjs
@@ -28,7 +28,7 @@ const HERE     = dirname(fileURLToPath(import.meta.url));
 const TYPES    = join(HERE, '..', 'types');
 const Catalog_ = JSON.parse(readFileSync(join(HERE, 'catalog.json'), 'utf8'));
 
-// Filename (minus .json) is the type key, exactly as YoLink._loadCatalog reads it.
+// Filename (minus .json) is the type key, exactly as YoLinkAdapter._loadCatalog reads it.
 const Defs_ = readdirSync(TYPES)
     .filter(name => name.endsWith('.json'))
     .sort()

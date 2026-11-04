@@ -11,7 +11,7 @@
 //
 // ★ THREAD, NOT MATTER. Thread is the radio network under Matter-over-Thread,
 // and nothing here knows a Matter node exists. Devices are named by their
-// Thread extended address; Matter.js owns the step that turns one into a
+// Thread extended address; MatterAdapter.js owns the step that turns one into a
 // node_cid, because only Matter knows a node's address.
 //
 // ★ REST, NOT ot-ctl. ot-ctl needs root; the REST API listens on loopback and
@@ -229,7 +229,7 @@ function _readOmr(Value) {
     return { prefix: Value.subarray(1).toString('hex'), length: Value[0] };
 }
 
-export class Thread {
+export class ThreadBorderRouter {
 
     constructor(app, config = {}) {
         this.App  = app;
@@ -671,8 +671,8 @@ export class Thread {
      */
     async schedulePending(target_hex, delay_ms) {
         const own_hex = await this.readActiveDataset();
-        const Own     = own_hex ? Thread.summarizeDataset(own_hex) : null;
-        const Target  = Thread.summarizeDataset(target_hex);
+        const Own     = own_hex ? ThreadBorderRouter.summarizeDataset(own_hex) : null;
+        const Target  = ThreadBorderRouter.summarizeDataset(target_hex);
         if (!Target) throw new Error('Those are not Thread network credentials');
 
         const seconds = Math.max(Own?.active_seconds ?? 0, Target.active_seconds ?? 0) + 1;

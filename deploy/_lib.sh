@@ -207,8 +207,8 @@ install_sudoers() {
     cat > "$tmp" <<EOF
 # Installed by $BRAND. Do not edit by hand — reinstalling overwrites it.
 # Grants the server the exact privileged commands it invokes:
-#   Matter.restartServer()      — apply a Bluetooth adapter change
-#   Matter.backupSettle()       — hold matterjs-server still during a backup
+#   MatterAdapter.restartServer()      — apply a Bluetooth adapter change
+#   MatterAdapter.backupSettle()       — hold matterjs-server still during a backup
 #   Host.reboot()               — Server Config -> Reboot
 #   Host.shutdown()             — Server Config -> Shut Down
 #   Host.reconnectWifi()        — health check: WiFi NetworkManager gave up on
@@ -434,7 +434,7 @@ enable_bluetooth() {
 # preserving every other key in the file
 #
 # ★ THE FILE HAS TWO WRITERS AND THEY MUST NOT CLOBBER EACH OTHER. The other is
-# the app (Matter.prepareBluetoothAdapter, for the Bluetooth picker). Whole-file
+# the app (MatterAdapter.prepareBluetoothAdapter, for the Bluetooth picker). Whole-file
 # writes are why this is a merge and not a `>`: one writer rewriting the file to
 # set its own key silently deletes the other's, and the loss only shows up as
 # behaviour — devices timing out again, or BLE going quiet — with nothing

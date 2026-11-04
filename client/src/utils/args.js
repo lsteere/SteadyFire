@@ -81,7 +81,7 @@ export function argStep(arg) {
 
 /**
  * The display type of an argument that has no dictionary row — one the ADAPTER
- * composed (Matter.reviseArgList) rather than one the protocol declares.
+ * composed (MatterAdapter.reviseArgList) rather than one the protocol declares.
  *
  * ⚠ THE ROUTINE LIST READS STORED PARAMS WITH NO DESCRIPTOR ANYWHERE NEAR IT.
  * The server stamps `param_types` for arguments it can look up in the arg

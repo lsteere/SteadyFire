@@ -23,7 +23,7 @@ import { sweepAfterCommand } from '../storage/CidReferences.js';
 import { systemHandlers }        from './command/System.js';
 import { systemConfigHandlers }  from './command/SystemConfig.js';
 import { backupHandlers }        from './command/Backup.js';
-import { matterHandlers }        from './command/Matter.js';
+import { matterHandlers }        from './command/MatterHandlers.js';
 import { discoveryHandlers }     from './command/Discovery.js';
 import { nodeHandlers }          from './command/Node.js';
 import { endpointHandlers }      from './command/Endpoint.js';

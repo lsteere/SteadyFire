@@ -513,7 +513,7 @@ export class Dictionaries {
      * qualifies. Such an endpoint must never become a service row.
      *
      * This replaces per-protocol conventions like "endpoint 0 is the root" —
-     * a Matter detail that has no business outside Matter.js and says nothing
+     * a Matter detail that has no business outside MatterAdapter.js and says nothing
      * about how other protocols number their endpoints.
      *
      * @param {string} protocol

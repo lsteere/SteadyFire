@@ -48,9 +48,9 @@ import { fileURLToPath } from 'url';
 
 import { log, setDebug }     from '../shared/Utils.js';
 import { NAME as BRAND, SLUG } from '../shared/Brand.js';
-import { Matter }            from './classes/protocol/Matter.js';
-import { YoLink }            from './classes/protocol/YoLink.js';
-import { Local }             from './classes/protocol/Local.js';
+import { MatterAdapter }     from './classes/protocol/MatterAdapter.js';
+import { YoLinkAdapter }     from './classes/protocol/YoLinkAdapter.js';
+import { LocalAdapter }      from './classes/protocol/LocalAdapter.js';
 import { DeviceService }     from './classes/domain/DeviceService.js';
 import { SyncService }       from './classes/domain/SyncService.js';
 import { RemapService }      from './classes/domain/RemapService.js';
@@ -497,8 +497,8 @@ class AutoServer {
             // YoLink. Leaving it absent keeps Matter ON (default), so existing installs
             // are unaffected. A disabled Matter also skips the whole matterjs-server /
             // border-router stack: HealthMonitor reports it as not_configured, not down.
-            if (Matter.isSwitchedOn(this.config)) {
-                this.Matter = new Matter(this, {
+            if (MatterAdapter.isSwitchedOn(this.config)) {
+                this.Matter = new MatterAdapter(this, {
                     url:         this.config.matter?.url || this.config.matterServerUrl,
                     otbrUrl:     this.config.matter?.otbr_url,
                     onConnected: () => this.SyncService.syncAdapter(this.Matter),
@@ -532,12 +532,12 @@ class AutoServer {
             // left exactly as the user stored it — self-healing it to false
             // would silently rewrite their setting, and the moment they add the
             // secret this starts working with no second trip to the UI.
-            if (YoLink.isSwitchedOn(this.config) && !this.config.yolink?.uac_secret) {
+            if (YoLinkAdapter.isSwitchedOn(this.config) && !this.config.yolink?.uac_secret) {
                 this.log('WARN', 'Server',
                     'YoLink is enabled but YOLINK_UAC_SECRET is not set — adapter not started. '
                     + 'Enter the account secret in YoLink settings to activate it.');
-            } else if (YoLink.isSwitchedOn(this.config)) {
-                this.YoLink = new YoLink(this, {
+            } else if (YoLinkAdapter.isSwitchedOn(this.config)) {
+                this.YoLink = new YoLinkAdapter(this, {
                     ...this.config.yolink,
                     onConnected: () => this.SyncService.syncAdapter(this.YoLink),
                 });
@@ -563,7 +563,7 @@ class AutoServer {
             // Started AFTER Matter and YoLink so an annunciator can be grouped
             // with a siren that is already in the index, and after Notification
             // (initialized above) because the audio player it commands lives there.
-            this.Local = new Local(this, {
+            this.Local = new LocalAdapter(this, {
                 onConnected: () => this.SyncService.syncAdapter(this.Local),
             });
             await this.Local.connectWithRetry();

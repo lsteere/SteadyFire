@@ -54,7 +54,7 @@ const _SPEECH_SERVICE    = 'piper-tts.service';
 const _SPEECH_PROBE_MS   = 1500;
 
 // ⚠ HOW DEEP ONE OUTPUT'S QUEUE MAY GET. A speaker plays in real time and
-// nothing upstream waits for it: Local.sendClusterCommand fires play() and
+// nothing upstream waits for it: LocalAdapter.sendClusterCommand fires play() and
 // returns on the spot, so the adapter acks immediately and neither the
 // per-cluster in-flight guard nor the routine re-entrancy guard applies. A
 // flapping sensor driving a "Play chime" routine therefore enqueued faster than

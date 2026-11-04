@@ -1107,7 +1107,7 @@ export default function RoutineEditPage({
      *
      * ★★ FETCHED, NEVER RESTATED. The complement rule (a looping sound is bounded
      * by a Duration, everything else by a Repeat) is computed by
-     * Local.getArgApplies from the LIVE sounds directory and arrives as an
+     * LocalAdapter.getArgApplies from the LIVE sounds directory and arrives as an
      * `applies_when` on these args, which the generic argApplies honours. Drop a
      * `siren_loop.wav` in and Duration starts being offered here with nothing in
      * this file to change. Deciding it client-side would be the second copy that

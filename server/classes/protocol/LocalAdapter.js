@@ -42,7 +42,7 @@ import { outputEndpointId, playParts, playCount } from '../../../shared/Audio.js
 import { NAME as BRAND }  from '../../../shared/Brand.js';
 import { Fabric }          from '../domain/Fabric.js';
 
-export class Local extends ProtocolAdapter {
+export class LocalAdapter extends ProtocolAdapter {
     // There is exactly one host per install and its database is its own, so
     // these are constants rather than discovered identity. They are also the
     // most stable thing available: a hostname or a machine-id would change on a
@@ -99,11 +99,11 @@ export class Local extends ProtocolAdapter {
         this._loadOutputs();
 
         this.Fabric = new Fabric({
-            fabric_cid: buildId(this.protocol, Local.FABRIC_ID),
+            fabric_cid: buildId(this.protocol, LocalAdapter.FABRIC_ID),
             protocol:   this.protocol,
-            fabric_id:  Local.FABRIC_ID,
+            fabric_id:  LocalAdapter.FABRIC_ID,
         });
-        log(this.app, 'INFO', 'Local.connect',
+        log(this.app, 'INFO', 'LocalAdapter.connect',
             `Fabric CID: ${this.Fabric.fabric_cid} — ${this._OUTPUTS.size} audio output(s)`);
 
         if (this._onConnected) await this._onConnected();
@@ -150,12 +150,12 @@ export class Local extends ProtocolAdapter {
 
             const output_id  = Device_.id ?? Device_.alsa_device;
             if (!output_id) {
-                log(this.app, 'WARN', 'Local.outputs', 'Audio device with no id — skipped');
+                log(this.app, 'WARN', 'LocalAdapter.outputs', 'Audio device with no id — skipped');
                 continue;
             }
             const endpoint_id = outputEndpointId(output_id);
             if (this._OUTPUTS.has(endpoint_id)) {
-                log(this.app, 'ERROR', 'Local.outputs',
+                log(this.app, 'ERROR', 'LocalAdapter.outputs',
                     `Audio device "${output_id}" collides with "${this._OUTPUTS.get(endpoint_id).output_id}" `
                     + `on endpoint ${endpoint_id} — skipped. Change one of their ids in config.json.`);
                 continue;
@@ -190,7 +190,7 @@ export class Local extends ProtocolAdapter {
     async getNodeList() {
         this._loadOutputs();
         if (this._OUTPUTS.size === 0) {
-            log(this.app, 'INFO', 'Local.getNodeList',
+            log(this.app, 'INFO', 'LocalAdapter.getNodeList',
                 'No audio devices configured — this host exposes no services');
             return [];
         }
@@ -198,16 +198,16 @@ export class Local extends ProtocolAdapter {
     }
 
     async getNodeInfo(node_id) {
-        if (String(node_id) !== Local.NODE_ID) return null;
+        if (String(node_id) !== LocalAdapter.NODE_ID) return null;
         this._loadOutputs();
         return this._OUTPUTS.size === 0 ? null : this._buildNodeInfo();
     }
 
     async getEndpointList(node_id) {
-        if (String(node_id) !== Local.NODE_ID) return [];
+        if (String(node_id) !== LocalAdapter.NODE_ID) return [];
         return [...this._OUTPUTS.keys()].map(endpoint_id => ({
             endpoint_id,
-            endpoint_type_id:       Local.ANNUNCIATOR_TYPE_ID,
+            endpoint_type_id:       LocalAdapter.ANNUNCIATOR_TYPE_ID,
             endpoint_type_revision: 1,
         }));
     }
@@ -216,10 +216,10 @@ export class Local extends ProtocolAdapter {
         const Output_ = this._output(node_id, endpoint_id);
         if (!Output_) return [];
         return [{
-            cluster_id: Local.ONOFF_CLUSTER_ID,
+            cluster_id: LocalAdapter.ONOFF_CLUSTER_ID,
             revision:   1,
             is_server:  1,
-            attributes: new Map([[Local.ONOFF_ATTRIBUTE_ID, this._isSounding(Output_)]]),
+            attributes: new Map([[LocalAdapter.ONOFF_ATTRIBUTE_ID, this._isSounding(Output_)]]),
         }];
     }
 
@@ -254,7 +254,7 @@ export class Local extends ProtocolAdapter {
     annunciatorClusterCid(output_id) {
         const endpoint_id = outputEndpointId(output_id);
         if (!this.Fabric || !this._OUTPUTS.has(endpoint_id)) return null;
-        return buildId(this.Fabric.fabric_cid, Local.NODE_ID, endpoint_id, Local.ONOFF_CLUSTER_ID);
+        return buildId(this.Fabric.fabric_cid, LocalAdapter.NODE_ID, endpoint_id, LocalAdapter.ONOFF_CLUSTER_ID);
     }
 
     async readEndpointState(node_id, endpoint_id, Attribute_Mappings) {
@@ -263,7 +263,7 @@ export class Local extends ProtocolAdapter {
 
         const state = {};
         for (const m of Attribute_Mappings) {
-            if (m.cluster_id === Local.ONOFF_CLUSTER_ID && m.attribute_id === Local.ONOFF_ATTRIBUTE_ID) {
+            if (m.cluster_id === LocalAdapter.ONOFF_CLUSTER_ID && m.attribute_id === LocalAdapter.ONOFF_ATTRIBUTE_ID) {
                 state[m.name] = this._isSounding(Output_);
             }
         }
@@ -337,7 +337,7 @@ export class Local extends ProtocolAdapter {
         this._emitSounding(endpoint_id, true);
         const Sounding_ = Promise.all(Jobs_.map(Job_ => this.app.Notification.Audio.play(Job_)))
             .catch(err => {
-                log(this.app, 'WARN', 'Local.play',
+                log(this.app, 'WARN', 'LocalAdapter.play',
                     `Playback failed on "${Output_.name}": ${err.message}`);
                 // ★★ NOTHING ELSE REPORTS THIS, WHICH IS WHY IT IS A FAULT. The
                 // command was ACCEPTED — Play does not await the sound (see the
@@ -504,7 +504,7 @@ export class Local extends ProtocolAdapter {
      * value really is a fixed 0.
      */
     getArgDefault(cluster_id, arg_name) {
-        if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID) return null;
+        if (Number(cluster_id) !== LocalAdapter.ONOFF_CLUSTER_ID) return null;
         if (arg_name === 'Volume') return this._defaultVolume();
         if (arg_name === 'Sound')  return this._defaultSound();
         return null;
@@ -537,7 +537,7 @@ export class Local extends ProtocolAdapter {
      * Duration comes back (see migration 2019).
      */
     getArgApplies(cluster_id, arg_name) {
-        if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID) return null;
+        if (Number(cluster_id) !== LocalAdapter.ONOFF_CLUSTER_ID) return null;
         if (arg_name === 'Duration') return this._soundsThatLoop(true);
         if (arg_name === 'Repeat')   return this._soundsThatLoop(false);
         return null;
@@ -569,7 +569,7 @@ export class Local extends ProtocolAdapter {
         // Without this line, choosing None matched neither side and BOTH fields
         // vanished: the message could only ever be said once, with nothing on
         // screen to say why.
-        if (!loops) values.push(Local.SOUND_NONE);
+        if (!loops) values.push(LocalAdapter.SOUND_NONE);
 
         return { arg: 'Sound', values };
     }
@@ -595,7 +595,7 @@ export class Local extends ProtocolAdapter {
         if (name) {
             const Named_ = Sounds_.get(String(name));
             if (Named_) return Named_;
-            log(this.app, 'WARN', 'Local.play',
+            log(this.app, 'WARN', 'LocalAdapter.play',
                 `Sound "${name}" is not in the sounds directory — falling back to the default`);
         }
 
@@ -652,12 +652,12 @@ export class Local extends ProtocolAdapter {
      * adapter rather than beside the argument in the dictionary.
      */
     getArgLabel(cluster_id, arg_name) {
-        if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID) return null;
+        if (Number(cluster_id) !== LocalAdapter.ONOFF_CLUSTER_ID) return null;
         return arg_name === 'Message' ? 'Message (Needs TTS to work)' : null;
     }
 
     getArgOptions(cluster_id, arg_name) {
-        if (Number(cluster_id) !== Local.ONOFF_CLUSTER_ID || arg_name !== 'Sound') return null;
+        if (Number(cluster_id) !== LocalAdapter.ONOFF_CLUSTER_ID || arg_name !== 'Sound') return null;
         // ⚠ NO "None" ENTRY. Whether a step makes a sound is the Sound TOGGLE's
         // question; a None here contradicted a ticked toggle, and was what an
         // untouched picker silently turned into. Unticking is the only "no sound".
@@ -678,8 +678,8 @@ export class Local extends ProtocolAdapter {
     _emitSounding(endpoint_id, sounding) {
         this.dispatchEvent({
             event:     'attribute_updated',
-            event_cid: buildId(this.Fabric.fabric_cid, Local.NODE_ID, endpoint_id,
-                               Local.ONOFF_CLUSTER_ID, Local.ONOFF_ATTRIBUTE_ID, sounding),
+            event_cid: buildId(this.Fabric.fabric_cid, LocalAdapter.NODE_ID, endpoint_id,
+                               LocalAdapter.ONOFF_CLUSTER_ID, LocalAdapter.ONOFF_ATTRIBUTE_ID, sounding),
         });
     }
 
@@ -688,7 +688,7 @@ export class Local extends ProtocolAdapter {
     }
 
     _output(node_id, endpoint_id) {
-        if (String(node_id) !== Local.NODE_ID) return null;
+        if (String(node_id) !== LocalAdapter.NODE_ID) return null;
         return this._OUTPUTS.get(Number(endpoint_id)) ?? null;
     }
 
@@ -703,7 +703,7 @@ export class Local extends ProtocolAdapter {
      * the HDMI output and every other speaker on the box down with it.
      */
     async pingNode(node_id) {
-        return String(node_id) === Local.NODE_ID;
+        return String(node_id) === LocalAdapter.NODE_ID;
     }
 
     /**
@@ -726,7 +726,7 @@ export class Local extends ProtocolAdapter {
      * condemned on a technicality.
      */
     isEndpointAvailable(node_id, endpoint_id) {
-        if (String(node_id) !== Local.NODE_ID) return false;
+        if (String(node_id) !== LocalAdapter.NODE_ID) return false;
         if (this._PRESENT === null) return true;
 
         const Output_ = this._OUTPUTS.get(Number(endpoint_id));
@@ -767,7 +767,7 @@ export class Local extends ProtocolAdapter {
             const was = this._PRESENT === null ? true : this._PRESENT.has(Output_.alsa_device);
             const now = present.has(Output_.alsa_device);
             if (was === now) continue;
-            log(this.app, now ? 'INFO' : 'WARN', 'Local.outputs',
+            log(this.app, now ? 'INFO' : 'WARN', 'LocalAdapter.outputs',
                 `Audio output ${now ? 'reappeared' : 'is no longer present'}: `
                 + `"${Output_.name}" (${Output_.alsa_device}, endpoint ${endpoint_id})`);
         }
@@ -785,7 +785,7 @@ export class Local extends ProtocolAdapter {
      */
     isOutputPresent(output_id) {
         if (!output_id) return true;
-        return this.isEndpointAvailable(Local.NODE_ID, outputEndpointId(output_id));
+        return this.isEndpointAvailable(LocalAdapter.NODE_ID, outputEndpointId(output_id));
     }
 
     /**
@@ -811,7 +811,7 @@ export class Local extends ProtocolAdapter {
         await this.refreshEndpointAvailability();
 
         for (const endpoint_id of this._OUTPUTS.keys()) {
-            if (!this.isEndpointAvailable(Local.NODE_ID, endpoint_id)) return false;
+            if (!this.isEndpointAvailable(LocalAdapter.NODE_ID, endpoint_id)) return false;
         }
         return true;
     }
@@ -834,8 +834,8 @@ export class Local extends ProtocolAdapter {
     // on the next boot.
     _buildNodeInfo() {
         return this.nodeInfo({
-            node_id:      Local.NODE_ID,
-            fabric_id:    Local.FABRIC_ID,
+            node_id:      LocalAdapter.NODE_ID,
+            fabric_id:    LocalAdapter.FABRIC_ID,
             vendor_name:  BRAND,
             product_name: 'Server',
             product_id:   'host',

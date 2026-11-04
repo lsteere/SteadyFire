@@ -17,7 +17,7 @@
 // ⚠ Kept free of third-party imports on purpose: the release gate runs the test
 // suite in a staging tree with NO node_modules, so anything a test needs to
 // import must resolve against the standard library alone. This module exists
-// precisely because the parse below started life in Matter.js, whose `ws`
+// precisely because the parse below started life in MatterAdapter.js, whose `ws`
 // import made it untestable there.
 // ============================================================================
 
