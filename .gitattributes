@@ -1,7 +1,6 @@
 # Dev-only content excluded from release tarballs (git archive honors these).
 # The client source tree IS archived — make-release.sh builds it, then strips
 # everything but the built bundle.
-docs/                      export-ignore
 import/                    export-ignore
 mcp-bridge/                export-ignore
 scripts/                   export-ignore
