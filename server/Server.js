@@ -498,9 +498,16 @@ class AutoServer {
             // are unaffected. A disabled Matter also skips the whole matterjs-server /
             // border-router stack: HealthMonitor reports it as not_configured, not down.
             if (MatterAdapter.isSwitchedOn(this.config)) {
-                this.Matter = new MatterAdapter(this, {
+                // config.matter.direct: Matter through @matter/main in this process,
+                // on the dev server only while it is built. Loaded only when asked
+                // for, so no other server touches the library.
+                const Adapter_Class = this.config.matter?.direct
+                    ? (await import('./classes/protocol/matter/MatterDirectAdapter.js')).MatterDirectAdapter
+                    : MatterAdapter;
+                this.Matter = new Adapter_Class(this, {
                     url:         this.config.matter?.url || this.config.matterServerUrl,
                     otbrUrl:     this.config.matter?.otbr_url,
+                    direct:      this.config.matter?.direct,
                     onConnected: () => this.SyncService.syncAdapter(this.Matter),
                 });
                 try {
@@ -805,7 +812,7 @@ class AutoServer {
      * @returns {Array<typeof ProtocolAdapter>}
      */
     get SwitchableAdapters() {
-        return [Matter, YoLink];
+        return [MatterAdapter, YoLinkAdapter];
     }
 
     /**

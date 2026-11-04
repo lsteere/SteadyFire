@@ -1,0 +1,418 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// MATTER FABRIC — @matter/main, running in this process
+// ============================================================================
+// Starts the library, opens the store, and watches the devices. Reports what it
+// sees through the handlers it is given; it knows nothing of the app.
+//
+// ★ NOTHING FROM THE LIBRARY IS IMPORTED AT THE TOP OF THIS FILE. Importing it
+// reads process.env and process.argv on the spot, so both have to be right first
+// (_importLibrary), and a server with this switched off never loads it at all.
+//
+// ★ AN OBSERVER MUST NOT THROW. These observables belong to the library and
+// rethrow: a throw starves its own listeners, and the decommission event fires
+// inside a transaction. Every handler runs through _guard.
+// ============================================================================
+
+import { log } from '../../../../shared/Utils.js';
+import { NAME as BRAND } from '../../../../shared/Brand.js';
+import { clusterValues, fromAppValue, toAppValue } from './MatterValues.js';
+
+const _ADMIN_NODE_ID     = 112233n;
+const _READ_TIMEOUT_MS   = 30000;
+const _AGGREGATOR_DEVICE_TYPE = 14;
+const _DESCRIPTOR_CLUSTER     = 29;
+const _DEVICE_TYPE_LIST       = 0;
+
+// The drivers the existing store was written with, read when the library loads.
+const _STORAGE_DRIVER      = 'wal';
+const _STORAGE_BLOB_DRIVER = 'dir';
+
+export class MatterFabric {
+
+    /**
+     * @param {object} app
+     * @param {object} Config_    - { storage_path, store, interface, fabric_id, vendor_id, fabric_label }
+     * @param {object} Handlers_  - onAttribute, onClusterEvent, onPeerChange, onPeerAdded, onPeerRemoved
+     */
+    constructor(app, Config_, Handlers_) {
+        this.app       = app;
+        this._Config   = Config_;
+        this._Handlers = Handlers_;
+        this._Lib      = null;
+        this._Node     = null;
+        this._Fabric   = null;
+        // Peers whose changes are passed on. A peer's first report repeats every
+        // attribute it has, which is a seed rather than news, so it starts here
+        // only once that report is done. onPeerChange then has it re-read whole.
+        this._REPORTING = new WeakSet();
+    }
+
+    async _importLibrary() {
+        if (this._Lib) return this._Lib;
+
+        process.env.MATTER_STORAGE_DRIVER     ??= _STORAGE_DRIVER;
+        process.env.MATTER_STORAGE_BLOBDRIVER ??= _STORAGE_BLOB_DRIVER;
+
+        // It would read our own flags as settings of its own.
+        const Argv_ = process.argv;
+        process.argv = Argv_.slice(0, 2);
+        try {
+            const [Main, Protocol, Types, Node_, Model_] = await Promise.all([
+                import('@matter/main'),
+                import('@matter/main/protocol'),
+                import('@matter/main/types'),
+                import('@matter/node'),
+                import('@matter/main/model'),
+            ]);
+            this._Lib = { ...Main, ...Protocol, ...Types, ...Node_, Matter: Model_.Matter };
+        } finally {
+            process.argv = Argv_;
+        }
+        return this._Lib;
+    }
+
+    /**
+     * Open the store and bring the devices up.
+     *
+     * ★ THE STORE MUST ALREADY EXIST, or the library would create a brand new
+     * fabric beside the devices paired to the old one. Stage 3 adds the first-run
+     * case, deliberately.
+     */
+    async open() {
+        const { Environment, ServerNode, ControllerBehavior, FabricId, VendorId, NodeId,
+                FabricManager, FabricAuthority, ChangeNotificationService } = await this._importLibrary();
+        const { storage_path, store, fabric_id, vendor_id, fabric_label } = this._Config;
+
+        const Env = Environment.default;
+        Env.vars.set('storage.path', storage_path);
+        Env.vars.set('runtime.signals', false);     // the app owns process signals
+        Env.vars.set('log.level', 'notice');
+        if (this._Config.interface) Env.vars.set('mdns.networkInterface', this._Config.interface);
+
+        const Admin_ = {
+            adminFabricLabel: fabric_label,
+            adminFabricId:    FabricId(BigInt(fabric_id)),
+            adminNodeId:      NodeId(_ADMIN_NODE_ID),
+        };
+
+        this._Node = await ServerNode.create(ServerNode.RootEndpointWithoutGroupcast.with(ControllerBehavior), {
+            environment: Env,
+            id:          store,
+            network:     { ble: false, tcp: true, transportPreference: 'tcp' },
+            basicInformation: {
+                vendorName: BRAND, productName: BRAND, productId: 1,
+                hardwareVersion: 1, softwareVersion: 1, vendorId: VendorId(vendor_id),
+            },
+            controller:    { ...Admin_, ble: false },
+            commissioning: { enabled: false },              // a controller is never itself commissionable
+            subscriptions: { persistenceEnabled: false },
+        });
+
+        const Stored_ = Array.from(await this._Node.env.load(FabricManager));
+        if (Stored_.length !== 1 || BigInt(Stored_[0].fabricId) !== BigInt(fabric_id)) {
+            await this.close();
+            throw new Error(`Store ${store} does not hold the expected fabric ${fabric_id} (found ${Stored_.length})`);
+        }
+
+        const Authority = await this._Node.env.load(FabricAuthority);
+        this._Fabric = await Authority.defaultFabric({ ...Admin_, adminVendorId: VendorId(vendor_id) });
+
+        this._Node.env.get(ChangeNotificationService).change.on(Change => this._guard('change', () => this._onChange(Change)));
+        for (const Peer of this._Node.peers) this._watchPeer(Peer);
+        this._Node.peers.added.on(Peer => this._guard('peer added', () => {
+            this._watchPeer(Peer);
+            this._Handlers.onPeerAdded?.(this.nodeIdOf(Peer));
+        }));
+        this._Node.peers.deleted.on(Peer => this._guard('peer removed', () => {
+            this._Handlers.onPeerRemoved?.(this.nodeIdOf(Peer));
+        }));
+
+        await this._Node.start();
+        log(this.app, 'INFO', 'MatterFabric.open', `Fabric ${fabric_id} open with ${this.peers().length} device(s)`);
+    }
+
+    async close() {
+        const Node_ = this._Node;
+        this._Node = null;
+        this._Fabric = null;
+        if (Node_) await Node_.close();
+    }
+
+    /**
+     * The id our cids are built on: the fabric's compressed id, ROUNDED.
+     *
+     * ★★ Every Matter cid already stored holds this id as it arrived over
+     * matterjs-server's JSON, as a number too big to hold exactly (…976836 stored
+     * as …977000). The exact value is a different fabric as far as the app can
+     * tell, so it would duplicate every device. Rounded the same way, on purpose.
+     */
+    get compressed_id() {
+        return this._Fabric ? String(Number(this._Fabric.globalId)) : null;
+    }
+
+    peers() {
+        return this._Node ? [...this._Node.peers.commissioned] : [];
+    }
+
+    nodeIdOf(Peer) {
+        return toAppValue(Peer.peerAddress?.nodeId);
+    }
+
+    peerOf(node_id) {
+        return this.peers().find(Peer => String(this.nodeIdOf(Peer)) === String(node_id)) ?? null;
+    }
+
+    isAvailable(Peer) {
+        return Peer.lifecycle.isConnected === true;
+    }
+
+    /**
+     * Wait until every device has connected, or the time runs out. A device that
+     * has not connected by then reports later through onPeerChange.
+     */
+    async peersSettled(timeout_ms) {
+        const Waiting_ = this.peers().filter(Peer => !this.isAvailable(Peer));
+        if (Waiting_.length === 0) return;
+
+        await new Promise(resolve => {
+            const timer = setTimeout(finish, timeout_ms);
+            function finish() {
+                clearTimeout(timer);
+                for (const Peer of Waiting_) Peer.lifecycle.connectionStateChanged.off(check);
+                resolve();
+            }
+            const check = () => {
+                if (Waiting_.every(Peer => this.isAvailable(Peer))) finish();
+            };
+            for (const Peer of Waiting_) Peer.lifecycle.connectionStateChanged.on(check);
+        });
+    }
+
+    endpointsOf(Peer) {
+        const Out_ = [];
+        const walk = Endpoint => {
+            Out_.push(Endpoint);
+            for (const Child of Endpoint.parts) walk(Child);
+        };
+        walk(Peer);
+        return Out_;
+    }
+
+    endpointOf(Peer, endpoint_id) {
+        return this.endpointsOf(Peer).find(Endpoint => Endpoint.number === Number(endpoint_id)) ?? null;
+    }
+
+    clusterTypeOf(Endpoint, cluster_id) {
+        const { ClusterBehavior } = this._Lib;
+        return Object.values(Endpoint.behaviors.supported)
+            .find(Type => ClusterBehavior.is(Type) && Type.cluster.id === Number(cluster_id)) ?? null;
+    }
+
+    /**
+     * Every attribute one cluster holds, as last reported. Costs no network.
+     *
+     * @returns {Map<number, *>} attribute_id -> value, empty for an absent cluster
+     */
+    clusterAttributes(Peer, endpoint_id, cluster_id) {
+        const Endpoint = this.endpointOf(Peer, endpoint_id);
+        const Type = Endpoint ? this.clusterTypeOf(Endpoint, cluster_id) : null;
+        return Type ? clusterValues(Endpoint.stateOf(Type), Type.cluster) : new Map();
+    }
+
+    /** One attribute as last reported, or null. Costs no network. */
+    storedValue(Peer, endpoint_id, cluster_id, attribute_id) {
+        return this.clusterAttributes(Peer, endpoint_id, cluster_id).get(Number(attribute_id)) ?? null;
+    }
+
+    /** A bridge is a node with an Aggregator endpoint. */
+    isBridge(Peer) {
+        return this.endpointsOf(Peer).some(Endpoint => {
+            const Types_ = this.storedValue(Peer, Endpoint.number, _DESCRIPTOR_CLUSTER, _DEVICE_TYPE_LIST);
+            return Array.isArray(Types_) && Types_.some(Item => Item?.deviceType === _AGGREGATOR_DEVICE_TYPE);
+        });
+    }
+
+    commissionedAt(Peer) {
+        return Peer.maybeStateOf(this._Lib.CommissioningClient)?.commissionedAt ?? null;
+    }
+
+    /**
+     * Read one attribute from the device itself.
+     *
+     * @returns {Promise<*>} the value in the app's vocabulary
+     * @throws if the device cannot be read
+     */
+    async readAttribute(Peer, endpoint_id, cluster_id, attribute_id) {
+        const { Read, EndpointNumber, ClusterId, AttributeId } = this._Lib;
+        const Request = Read({ attributes: [{
+            endpointId:  EndpointNumber(Number(endpoint_id)),
+            clusterId:   ClusterId(Number(cluster_id)),
+            attributeId: AttributeId(Number(attribute_id)),
+        }] });
+
+        const Endpoint = this.endpointOf(Peer, endpoint_id);
+        const Type = Endpoint ? this.clusterTypeOf(Endpoint, cluster_id) : null;
+        const Model = Object.values(Type?.cluster.attributes ?? {}).find(Item => Item?.id === Number(attribute_id))?.schema ?? null;
+
+        const reading = (async () => {
+            for await (const Chunk of Peer.interaction.read(Request)) {
+                for await (const Entry of Chunk) {
+                    if (Entry.kind === 'attr-value') return toAppValue(Entry.value, Model);
+                    if (Entry.kind === 'attr-status') throw new Error(`Device answered status ${Entry.status}`);
+                }
+            }
+            return null;
+        })();
+
+        let timer;
+        const Timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Read timed out')), _READ_TIMEOUT_MS);
+        });
+        try {
+            return await Promise.race([reading, Timeout]);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    _clusterModel(cluster_id) {
+        const Cluster_ = this._Lib.Matter.clusters.find(Item => Item.id === Number(cluster_id));
+        if (!Cluster_) throw new Error(`Cluster ${cluster_id} is not defined by the library`);
+        return Cluster_;
+    }
+
+    /**
+     * Send a command to a device, by the command's catalog name. The library sends
+     * it as a timed request by itself when the command requires one.
+     *
+     * @param {object} Fields_ - arguments in the app's vocabulary, by camelCase name
+     * @returns {Promise<object|undefined>} the device's reply, if the command has one
+     * @throws if the device refuses it or cannot be reached
+     */
+    async invoke(Peer, endpoint_id, cluster_id, command_name, Fields_) {
+        const { Invoke, ClusterType, EndpointNumber, Status } = this._Lib;
+        const Cluster_ = this._clusterModel(cluster_id);
+        const lower = String(command_name).toLowerCase();
+        const Command_ = Cluster_.commands.find(Item => Item.name.toLowerCase() === lower && Item.isRequest !== false);
+        if (!Command_) throw new Error(`Command ${command_name} is not defined on cluster ${cluster_id}`);
+
+        // A command can take its arguments from another's: MoveToLevelWithOnOff
+        // declares none of its own and is typed as MoveToLevel.
+        const Declared_ = Command_.children?.length ? Command_.children : (Command_.definingModel?.children ?? []);
+        const Converted = {};
+        for (const [key, value] of Object.entries(Fields_ ?? {})) {
+            Converted[key] = fromAppValue(value, Declared_.find(Item => Item.propertyName === key) ?? null);
+        }
+
+        const Request = Invoke({ commands: [{
+            endpoint: EndpointNumber(Number(endpoint_id)),
+            cluster:  ClusterType(Cluster_),
+            command:  Command_.propertyName,
+            fields:   Object.keys(Converted).length > 0 ? Converted : undefined,
+        }] });
+
+        for await (const Data_ of Peer.interaction.invoke(Request)) {
+            for (const Entry of Data_) {
+                if (Entry.kind === 'cmd-response') return toAppValue(Entry.data);
+                if (Entry.kind === 'cmd-status') {
+                    if (Entry.status !== Status.Success) throw new Error(`Device answered status ${Entry.status}`);
+                    return undefined;
+                }
+            }
+        }
+        return undefined;
+    }
+
+    /**
+     * Write one attribute on a device.
+     *
+     * @throws if the device refuses it or cannot be reached
+     */
+    async writeAttribute(Peer, endpoint_id, cluster_id, attribute_id, value) {
+        const { Write, ClusterType, EndpointNumber, Status } = this._Lib;
+        const Cluster_ = this._clusterModel(cluster_id);
+        const Attribute_ = Cluster_.attributes.find(Item => Item.id === Number(attribute_id));
+        if (!Attribute_) throw new Error(`Attribute ${attribute_id} is not defined on cluster ${cluster_id}`);
+
+        const Results_ = await Peer.interaction.write(Write(Write.Attribute({
+            endpoint:   EndpointNumber(Number(endpoint_id)),
+            cluster:    ClusterType(Cluster_),
+            attributes: Attribute_.propertyName,
+            value:      fromAppValue(value, Attribute_),
+        })));
+        for (const Result of Results_) {
+            if (Result.status !== Status.Success) throw new Error(`Device answered status ${Result.status}`);
+        }
+        return Results_.map(Result => ({ status: Result.status }));
+    }
+
+    _guard(what, work) {
+        try {
+            work();
+        } catch (error) {
+            log(this.app, 'WARN', 'MatterFabric', `Failed handling ${what}: ${error.message}`);
+        }
+    }
+
+    _watchPeer(Peer) {
+        const { NetworkClient, NodeConnectionState } = this._Lib;
+        const node_id = this.nodeIdOf(Peer);
+
+        // The peer is up before it is observed when it was commissioned just now.
+        if (Peer.lifecycle.connectionState === NodeConnectionState.Connected) this._REPORTING.add(Peer);
+
+        Peer.lifecycle.connectionStateChanged.on(() => this._guard('connection state', () => {
+            this._Handlers.onPeerChange?.(node_id);
+        }));
+        Peer.eventsOf(NetworkClient).subscriptionStatusChanged.on(is_active => this._guard('subscription', () => {
+            if (!is_active || this._REPORTING.has(Peer)) return;
+            this._REPORTING.add(Peer);
+            this._Handlers.onPeerChange?.(node_id);
+        }));
+    }
+
+    _peerOfEndpoint(Endpoint) {
+        let Root = Endpoint;
+        while (Root.owner !== undefined && Root.owner !== this._Node) Root = Root.owner;
+        return Root !== this._Node && Root.owner === this._Node ? Root : null;
+    }
+
+    _onChange(Change) {
+        const { ClusterBehavior } = this._Lib;
+        if (!Change.behavior || !ClusterBehavior.is(Change.behavior)) return;
+        const Peer = this._peerOfEndpoint(Change.endpoint);
+        if (!Peer || !this._REPORTING.has(Peer)) return;
+
+        const node_id     = this.nodeIdOf(Peer);
+        const endpoint_id = Change.endpoint.number;
+        const Cluster_    = Change.behavior.cluster;
+
+        if (Change.kind === 'event') {
+            this._Handlers.onClusterEvent?.({
+                node_id, endpoint_id,
+                cluster_id:   Cluster_.id,
+                event_id:     Change.event.id,
+                data:         toAppValue(Change.payload ?? {}),
+                event_number: toAppValue(Change.number),
+            });
+            return;
+        }
+        if (Change.kind !== 'update') return;
+
+        // A name, not a number: a change names the attribute. A whole-cluster
+        // update names none, and is every attribute it has.
+        const Values = clusterValues(Change.endpoint.stateOf(Change.behavior), Cluster_);
+        const ids = (Change.properties ?? Object.keys(Cluster_.attributes ?? {}))
+            .map(property => Cluster_.attributes?.[property]?.id)
+            .filter(id => id !== undefined && Values.has(id));
+
+        for (const attribute_id of ids) {
+            this._Handlers.onAttribute?.({
+                node_id, endpoint_id, cluster_id: Cluster_.id, attribute_id, value: Values.get(attribute_id),
+            });
+        }
+    }
+}

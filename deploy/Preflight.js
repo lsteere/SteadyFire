@@ -37,8 +37,9 @@ const say = (msg) => console.log(`[Preflight] ${msg}`);
 function targets(config) {
     const list = [];
 
-    // Matter middleware. Opt-out mirrors Server.js: absent means ON.
-    if (config.matter?.enabled !== false) {
+    // Matter middleware. Opt-out mirrors Server.js: absent means ON. With
+    // matter.direct there is no middleware: Matter runs inside the server.
+    if (config.matter?.enabled !== false && !config.matter?.direct) {
         const url = config.matter?.url || config.matterServerUrl;
         if (url) {
             const { hostname, port } = new URL(url);

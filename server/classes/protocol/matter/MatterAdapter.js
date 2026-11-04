@@ -75,6 +75,7 @@ export class MatterAdapter extends ProtocolAdapter {
     // The switch on the Matter settings page. ON unless switched off — an
     // install from before the switch existed has no `matter` block at all.
     static PROTOCOL       = 'Matter';
+    static OBSOLETE_SCENES_CLUSTER = 5;
     static CONFIG_SECTION = 'matter';
     static isSwitchedOn(config) {
         return config?.matter?.enabled !== false;
@@ -542,54 +543,7 @@ export class MatterAdapter extends ProtocolAdapter {
                 const attribute_id = parseInt(parts[2]);
                 const raw_value    = raw[2];
 
-                // A Matter dimmer crossing an on/off transition snaps CurrentLevel
-                // to its MinLevel floor (spec behavior; raw 1 on devices without a
-                // MinLevel attribute, observed on the wire) before reporting the
-                // real brightness up to a second later. Raw 0–1 resolves to 0% —
-                // not a meaningful brightness (being off is the OnOff cluster's
-                // job) — and fed into the pipeline it logs a throwaway
-                // "Current Level: 0" row and steals the turn-on command's origin
-                // stamp from the settled value (see Event origin stamps), so the
-                // curve icon lands on the 0 and the real level logs as a bare
-                // device report. Drop anything that resolves to 0% here at the
-                // wire boundary (raw 2 already rounds to 1%) — deterministic and
-                // independent of device or server timing. YoLink never reports a
-                // 0 level, so this keeps the two protocols consistent. The
-                // remembered brightness is preserved because in-memory
-                // CurrentLevel never sees the floor value.
-                if (cluster_id   === MatterAdapter.CLUSTER.LEVEL_CONTROL
-                 && attribute_id === MatterAdapter.ATTRIBUTE.LEVEL_CONTROL.CURRENT_LEVEL
-                 && Number(raw_value) <= 1) {
-                    log(this.app, 'DEBUG', 'MatterAdapter.normalizeMessage',
-                        `Dropped transient CurrentLevel=${raw_value} (0% floor) for node=${node_id} endpoint=${endpoint_id}`);
-                    return null;
-                }
-
-                if (cluster_id === MatterAdapter.CLUSTER.OTA_REQUESTOR) {
-                    this._stampFirmwareHeard(node_id);
-                    if (attribute_id === MatterAdapter.ATTRIBUTE.OTA_REQUESTOR.UPDATE_STATE) {
-                        this._countFirmwareAttempt(node_id, raw_value);
-                    }
-                }
-
-                if (cluster_id   === MatterAdapter.CLUSTER.GENERAL_DIAGNOSTICS
-                 && attribute_id === MatterAdapter.ATTRIBUTE.GENERAL_DIAGNOSTICS.REBOOT_COUNT) {
-                    this._noteRebootCount(node_id, raw_value);
-                }
-
-                // Which Thread network a node is on (networkOf) is read from the
-                // sync cache, which only a sync refreshes — and a border router
-                // switching networks moves every device on it at once, with no
-                // sync. Kept current from the reports instead, or each of them
-                // would read as left behind until its next sync.
-                if (endpoint_id === 0
-                 && ((cluster_id === MatterAdapter.CLUSTER.NETWORK_COMMISSIONING
-                      && attribute_id === MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS)
-                  || (cluster_id === MatterAdapter.CLUSTER.THREAD_DIAGNOSTICS
-                      && attribute_id === MatterAdapter.ATTRIBUTE.THREAD_DIAGNOSTICS.NETWORK_NAME))) {
-                    const Cached = this._SYNC_CACHE.get(Number(node_id));
-                    if (Cached?.attributes) Cached.attributes[raw[1]] = raw_value;
-                }
+                if (!this._inspectReport(node_id, endpoint_id, cluster_id, attribute_id, raw_value)) return null;
 
                 log(this.app, 'DEBUG', 'MatterAdapter.normalizeMessage',
                     `event=${message.event}: node_id=${node_id}: endpoint_id=${endpoint_id}: ` +
@@ -637,42 +591,7 @@ export class MatterAdapter extends ProtocolAdapter {
 
             case 'node_event': {
                 log(this.app, 'DEBUG', 'MatterAdapter.normalizeEvent', 'node_event raw payload', JSON.stringify(raw));
-                const event_cid  = buildId(this.Fabric.fabric_cid, raw?.node_id, raw?.endpoint_id, raw?.cluster_id, raw?.event_id);
-                const event_data = raw?.data ?? {};
-                const Resolved   = this._resolveEventPayload(raw?.cluster_id, raw?.event_id, event_data);
-
-                // ★ THE LOCK TELLS US WHEN OUR NAMES WENT STALE. Every add and
-                // clear arrives as a LockUserChange, so the cache is invalidated
-                // by the device rather than by a timer nobody can tune. Dropped
-                // rather than re-read: the next reader pays for the refresh, and
-                // an event burst then costs one read instead of one per event.
-                if (Resolved.event_name === 'LockUserChange') {
-                    this._credentialNames.delete(
-                        buildId(this.Fabric.fabric_cid, raw?.node_id, raw?.endpoint_id, raw?.cluster_id));
-                }
-
-                // ⚠ cluster_cid, NOT event_cid, is what travels as the ADDRESS.
-                // A cid's sixth segment is the attribute slot — parseId() reads
-                // parts[5] as attribute_id and event_id BOTH — so
-                // `...257.2` is equally DoorLock's ActuatorEnabled attribute and
-                // its LockOperation event. Everything downstream that resolves a
-                // cid to a name would read it as the attribute. The event's
-                // identity therefore rides in the payload, where it is
-                // unambiguous, and the cid names the cluster it happened on.
-                return {
-                    event:      'node_event',
-                    event_cid,
-                    event_data,
-                    cluster_cid: buildId(this.Fabric.fabric_cid, raw?.node_id, raw?.endpoint_id, raw?.cluster_id),
-                    cluster_event_id: raw?.event_id,
-                    event_name: Resolved.event_name,
-                    fields:     Resolved.fields,
-                    // Matter's per-node monotonic event counter. Unique in
-                    // practice — 127 payloads measured, 127 distinct
-                    // (node_id, event_number), zero repeats — so it is the
-                    // idempotency key if a reconnect ever re-delivers.
-                    sequence:   raw?.event_number ?? null,
-                };
+                return this._clusterEvent(raw?.node_id, raw?.endpoint_id, raw?.cluster_id, raw?.event_id, raw?.data ?? {}, raw?.event_number);
             }
 
             case 'server_info_updated':
@@ -691,6 +610,104 @@ export class MatterAdapter extends ProtocolAdapter {
                 log(this.app, 'WARN', 'MatterAdapter.normalizeEvent', `Unknown event: ${message.event}`, raw);
                 return { event: message.event, raw };
         }
+    }
+
+    /**
+     * What every attribute report is checked for, wherever it came from.
+     *
+     * @returns {boolean} false if the report is to be dropped
+     */
+    _inspectReport(node_id, endpoint_id, cluster_id, attribute_id, raw_value) {
+        // A Matter dimmer crossing an on/off transition snaps CurrentLevel
+        // to its MinLevel floor (spec behavior; raw 1 on devices without a
+        // MinLevel attribute, observed on the wire) before reporting the
+        // real brightness up to a second later. Raw 0–1 resolves to 0% —
+        // not a meaningful brightness (being off is the OnOff cluster's
+        // job) — and fed into the pipeline it logs a throwaway
+        // "Current Level: 0" row and steals the turn-on command's origin
+        // stamp from the settled value (see Event origin stamps), so the
+        // curve icon lands on the 0 and the real level logs as a bare
+        // device report. Drop anything that resolves to 0% here at the
+        // wire boundary (raw 2 already rounds to 1%) — deterministic and
+        // independent of device or server timing. YoLink never reports a
+        // 0 level, so this keeps the two protocols consistent. The
+        // remembered brightness is preserved because in-memory
+        // CurrentLevel never sees the floor value.
+        if (cluster_id   === MatterAdapter.CLUSTER.LEVEL_CONTROL
+         && attribute_id === MatterAdapter.ATTRIBUTE.LEVEL_CONTROL.CURRENT_LEVEL
+         && Number(raw_value) <= 1) {
+            log(this.app, 'DEBUG', 'MatterAdapter.normalizeMessage',
+                `Dropped transient CurrentLevel=${raw_value} (0% floor) for node=${node_id} endpoint=${endpoint_id}`);
+            return false;
+        }
+
+        if (cluster_id === MatterAdapter.CLUSTER.OTA_REQUESTOR) {
+            this._stampFirmwareHeard(node_id);
+            if (attribute_id === MatterAdapter.ATTRIBUTE.OTA_REQUESTOR.UPDATE_STATE) {
+                this._countFirmwareAttempt(node_id, raw_value);
+            }
+        }
+
+        if (cluster_id   === MatterAdapter.CLUSTER.GENERAL_DIAGNOSTICS
+         && attribute_id === MatterAdapter.ATTRIBUTE.GENERAL_DIAGNOSTICS.REBOOT_COUNT) {
+            this._noteRebootCount(node_id, raw_value);
+        }
+
+        // Which Thread network a node is on (networkOf) is read from the
+        // sync cache, which only a sync refreshes — and a border router
+        // switching networks moves every device on it at once, with no
+        // sync. Kept current from the reports instead, or each of them
+        // would read as left behind until its next sync.
+        if (endpoint_id === 0
+         && ((cluster_id === MatterAdapter.CLUSTER.NETWORK_COMMISSIONING
+              && attribute_id === MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS)
+          || (cluster_id === MatterAdapter.CLUSTER.THREAD_DIAGNOSTICS
+              && attribute_id === MatterAdapter.ATTRIBUTE.THREAD_DIAGNOSTICS.NETWORK_NAME))) {
+            const Cached = this._SYNC_CACHE.get(Number(node_id));
+            if (Cached?.attributes) Cached.attributes[`${endpoint_id}/${cluster_id}/${attribute_id}`] = raw_value;
+        }
+
+        return true;
+    }
+
+    /**
+     * A cluster event, named from the catalog, as dispatchEvent carries it.
+     */
+    _clusterEvent(node_id, endpoint_id, cluster_id, event_id, event_data, event_number) {
+        const event_cid = buildId(this.Fabric.fabric_cid, node_id, endpoint_id, cluster_id, event_id);
+        const Resolved  = this._resolveEventPayload(cluster_id, event_id, event_data);
+
+        // ★ THE LOCK TELLS US WHEN OUR NAMES WENT STALE. Every add and
+        // clear arrives as a LockUserChange, so the cache is invalidated
+        // by the device rather than by a timer nobody can tune. Dropped
+        // rather than re-read: the next reader pays for the refresh, and
+        // an event burst then costs one read instead of one per event.
+        if (Resolved.event_name === 'LockUserChange') {
+            this._credentialNames.delete(buildId(this.Fabric.fabric_cid, node_id, endpoint_id, cluster_id));
+        }
+
+        // ⚠ cluster_cid, NOT event_cid, is what travels as the ADDRESS.
+        // A cid's sixth segment is the attribute slot — parseId() reads
+        // parts[5] as attribute_id and event_id BOTH — so
+        // `...257.2` is equally DoorLock's ActuatorEnabled attribute and
+        // its LockOperation event. Everything downstream that resolves a
+        // cid to a name would read it as the attribute. The event's
+        // identity therefore rides in the payload, where it is
+        // unambiguous, and the cid names the cluster it happened on.
+        return {
+            event:      'node_event',
+            event_cid,
+            event_data,
+            cluster_cid: buildId(this.Fabric.fabric_cid, node_id, endpoint_id, cluster_id),
+            cluster_event_id: event_id,
+            event_name: Resolved.event_name,
+            fields:     Resolved.fields,
+            // Matter's per-node monotonic event counter. Unique in
+            // practice — 127 payloads measured, 127 distinct
+            // (node_id, event_number), zero repeats — so it is the
+            // idempotency key if a reconnect ever re-delivers.
+            sequence:   event_number ?? null,
+        };
     }
 
     _handleResponse(message) {
@@ -1334,13 +1351,32 @@ export class MatterAdapter extends ProtocolAdapter {
             : '(none)';
         log(this.app, 'DEBUG', 'MatterAdapter.sendClusterCommand', `Sending command: ${cluster_cid} command=${command_name} payload=${payloadStr}`);
 
+        return await this._deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload);
+    }
+
+    /** The one way a command reaches a device. */
+    async _deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload) {
         return await this.sendCommand('device_command', {
             node_id: this._wireNodeId(node_id),
             endpoint_id,
             cluster_id,
             command_name,
-            payload
+            payload,
         });
+    }
+
+    /** The one way an attribute write reaches a device. */
+    async _writeAttribute(node_id, endpoint_id, cluster_id, attribute_id, value) {
+        return await this.sendCommand('write_attribute', {
+            node_id: this._wireNodeId(node_id),
+            attribute_path: `${endpoint_id}/${cluster_id}/${attribute_id}`,
+            value,
+        });
+    }
+
+    // An octet string argument goes base64 on this wire.
+    _octetArgument(value) {
+        return Buffer.from(value, 'utf8').toString('base64');
     }
 
     /**
@@ -1637,13 +1673,8 @@ export class MatterAdapter extends ProtocolAdapter {
     async _getUserSlot(node_id, endpoint_id, cluster_id, index) {
         let raw;
         try {
-            raw = await this.sendCommand('device_command', {
-                node_id: this._wireNodeId(node_id),
-                endpoint_id,
-                cluster_id,
-                command_name: MatterAdapter.CREDENTIAL_COMMAND.LIST,
-                payload: { userIndex: index },
-            });
+            raw = await this._deviceCommand(node_id, endpoint_id, cluster_id,
+                MatterAdapter.CREDENTIAL_COMMAND.LIST, { userIndex: index });
         } catch (error) {
             // One unreadable slot must not lose the slots after it: a sleepy
             // lock can abort a single request under load. Reported, skipped.
@@ -1722,7 +1753,7 @@ export class MatterAdapter extends ProtocolAdapter {
             if (typeof value !== 'string') continue;
             if (!/octet/i.test(Declared.get(key)?.type ?? '')) continue;
             encoded ??= { ...payload };
-            encoded[key] = Buffer.from(value, 'utf8').toString('base64');
+            encoded[key] = this._octetArgument(value);
         }
         return encoded ?? payload;
     }
@@ -1929,13 +1960,7 @@ export class MatterAdapter extends ProtocolAdapter {
             `Sending ${command_name} to ${node_id}/${endpoint_id}/${cluster_id} ` +
             `payload=${JSON.stringify(this._redactSecrets(cluster_id, command_name, payload))}`);
 
-        return await this.sendCommand('device_command', {
-            node_id: this._wireNodeId(node_id),
-            endpoint_id,
-            cluster_id,
-            command_name,
-            payload,
-        });
+        return await this._deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload);
     }
 
     /**
@@ -1950,11 +1975,7 @@ export class MatterAdapter extends ProtocolAdapter {
 
         log(this.app, 'DEBUG', 'MatterAdapter.writeClusterAttribute', `Writing attribute: ${cluster_cid} attribute_id=${attribute_id} value=${JSON.stringify(value)}`);
 
-        return await this.sendCommand('write_attribute', {
-            node_id: this._wireNodeId(node_id),
-            attribute_path: `${endpoint_id}/${cluster_id}/${attribute_id}`,
-            value
-        });
+        return await this._writeAttribute(node_id, endpoint_id, cluster_id, attribute_id, value);
     }
 
     /**
@@ -2233,7 +2254,7 @@ export class MatterAdapter extends ProtocolAdapter {
         for (const cluster_id of server_list) {
             // Cluster 5 (Scenes) is obsolete — dropped from the spec and absent
             // from our cluster definitions, but some devices still advertise it.
-            if (cluster_id === 5) continue;
+            if (cluster_id === MatterAdapter.OBSOLETE_SCENES_CLUSTER) continue;
 
             // ClusterRevision is attribute 65533 on every cluster
             const revision = this._getRawAttr(Raw_Node, endpoint_id, cluster_id,
@@ -3586,6 +3607,11 @@ export class MatterAdapter extends ProtocolAdapter {
         return Raw_Node?.attributes?.[`${endpoint_id}/${cluster_id}/${attribute_id}`] ?? null;
     }
 
+    // Octet strings arrive base64 on this wire, never as hex.
+    _bytesOf(raw) {
+        return Buffer.from(raw, 'base64');
+    }
+
     /**
      * Read an attribute from the Basic Information cluster (cluster 40) on
      * endpoint 0, using a numeric attribute ID. Shorthand for device identity.
@@ -3640,8 +3666,7 @@ export class MatterAdapter extends ProtocolAdapter {
             const raw = Interface[4] ?? Interface.hardwareAddress;
             if (typeof raw !== 'string' || raw === '') continue;
 
-            // Octet strings arrive base64 on this wire, never as hex.
-            const bytes = Buffer.from(raw, 'base64');
+            const bytes = this._bytesOf(raw);
             if (bytes.length !== 6 && bytes.length !== 8) continue;   // not a MAC or an EUI64
             if (bytes.every(b => b === 0)) continue;                  // all-zero is "no address"
 
@@ -3693,7 +3718,7 @@ export class MatterAdapter extends ProtocolAdapter {
                 log(this.app, 'WARN', 'MatterAdapter._parseEndpointType', `Unexpected EndpointTypeList entry: ${JSON.stringify(entry)}`);
                 continue;
             }
-            const endpoint_type_id = entry['0'] ?? entry.endpoint_type_id ?? null;
+            const endpoint_type_id = entry['0'] ?? entry.endpoint_type_id ?? entry.deviceType ?? null;
             const revision         = entry['1'] ?? entry.revision         ?? 1;
             if (endpoint_type_id !== null) candidates.push({ endpoint_type_id, revision });
         }

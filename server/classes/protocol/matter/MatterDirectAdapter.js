@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// MATTER DIRECT ADAPTER — Matter through @matter/main, with no matterjs-server
+// ============================================================================
+// Chosen by config.matter.direct, on the dev server only while this is built.
+//
+// ★ THIS EXTENDS THE OLD ADAPTER ON PURPOSE, FOR NOW. Everything not yet replaced
+// keeps working with no copy of it, and every override below names something that
+// depended on the websocket. Shared knowledge moves out into its own file here as
+// each part is rebuilt. When the old adapter is empty, this becomes MatterAdapter.
+//
+// A "raw node" in the inherited code is, here, { node_id, Peer, ... }. It has no
+// attribute map: _getRawAttr reads the library's state.
+// ============================================================================
+
+import { MatterAdapter } from './MatterAdapter.js';
+import { MatterFabric }  from './MatterFabric.js';
+import { log }           from '../../../../shared/Utils.js';
+import { buildId }       from '../../../../shared/cid.js';
+import { Fabric }        from '../../domain/Fabric.js';
+
+// How long start-up waits for devices before its first sync, so a device still
+// connecting does not read as offline and raise a notice. Measured: 5 seconds.
+const _PEER_SETTLE_MS = 10000;
+
+export class MatterDirectAdapter extends MatterAdapter {
+
+    constructor(app, config = {}) {
+        super(app, config);
+        this._Link = new MatterFabric(app, config.direct, {
+            onAttribute:    Report => this._onAttribute(Report),
+            onClusterEvent: Report => this._onClusterEvent(Report),
+            onPeerChange:   node_id => this._onNodeEvent('node_updated', node_id),
+            onPeerAdded:    node_id => this._onNodeEvent('node_added', node_id),
+            onPeerRemoved:  node_id => this._onNodeEvent('node_removed', node_id),
+        });
+        // Nothing is passed on until the first sync has built the index it needs.
+        this._synced = 0;
+        this._CHANGED_DURING_SYNC = new Set();
+    }
+
+    // ========================================================================
+    // CONNECTION
+    // ========================================================================
+
+    async connect() {
+        this._disconnecting = 0;
+        this._synced = 0;
+        this._cancelReconnect();
+
+        await this._Link.open();
+        await this._Link.peersSettled(_PEER_SETTLE_MS);
+
+        const fabric_id = this._Link.compressed_id;
+        this.Fabric = new Fabric({
+            fabric_cid: buildId(this.protocol, fabric_id),
+            protocol:   this.protocol,
+            fabric_id,
+        });
+        log(this.app, 'INFO', 'MatterDirectAdapter.connect', `Fabric CID: ${this.Fabric.fabric_cid}`);
+
+        this._connected = 1;
+        this._serverInfo = { compressed_fabric_id: fabric_id };
+
+        await this._loadCommandMaps();
+        if (this._onConnected) await this._onConnected();
+
+        this._synced = 1;
+        for (const node_id of this._CHANGED_DURING_SYNC) this._onNodeEvent('node_updated', node_id);
+        this._CHANGED_DURING_SYNC.clear();
+
+        return this.Fabric.fabric_cid;
+    }
+
+    async disconnect() {
+        this._disconnecting = 1;
+        this._cancelReconnect();
+        this._connected = 0;
+        this._synced = 0;
+        await this._Link.close();
+    }
+
+    /**
+     * Anything still reaching for the websocket says so by name, rather than
+     * quietly reading as a device fault.
+     */
+    async sendCommand(command) {
+        throw new Error(`Not built yet on @matter/main: ${command}`);
+    }
+
+    // Stage 3. The inherited one asks matterjs-server for its stored credentials.
+    async _refreshThreadSelection() {}
+
+    /**
+     * Hold the store still for a bootable backup: the library is closed while it
+     * is copied, then opened again and everything re-read.
+     */
+    async backupSettle() {
+        return {
+            paths:   [this._Link._Config.storage_path],
+            exclude: ['matter.lock', 'matter.pid'],
+            quiesce: () => this.disconnect(),
+            resume:  () => this.connect(),
+        };
+    }
+
+    // ========================================================================
+    // REPORTS FROM THE LIBRARY
+    // ========================================================================
+
+    _onAttribute({ node_id, endpoint_id, cluster_id, attribute_id, value }) {
+        if (!this._synced || !this.Fabric) return;
+        if (!this._inspectReport(node_id, endpoint_id, cluster_id, attribute_id, value)) return;
+        this.dispatchEvent({
+            event:     'attribute_updated',
+            event_cid: buildId(this.Fabric.fabric_cid, node_id, endpoint_id, cluster_id, attribute_id, value),
+        });
+    }
+
+    _onClusterEvent({ node_id, endpoint_id, cluster_id, event_id, data, event_number }) {
+        if (!this._synced || !this.Fabric) return;
+        this.dispatchEvent(this._clusterEvent(node_id, endpoint_id, cluster_id, event_id, data, event_number));
+    }
+
+    _onNodeEvent(event, node_id) {
+        if (!this._synced) {
+            this._CHANGED_DURING_SYNC.add(node_id);
+            return;
+        }
+        this.dispatchEvent({ event, node_id });
+    }
+
+    // ========================================================================
+    // SYNC: reads the library's state instead of a raw node
+    // ========================================================================
+
+    _rawNode(Peer) {
+        const commissioned_at = this._Link.commissionedAt(Peer);
+        return {
+            node_id:           this._Link.nodeIdOf(Peer),
+            Peer,
+            is_bridge:         this._Link.isBridge(Peer),
+            date_commissioned: commissioned_at === null ? null : new Date(commissioned_at).toISOString(),
+            available:         this._Link.isAvailable(Peer),
+        };
+    }
+
+    async getNodeList() {
+        this._SYNC_CACHE.clear();
+        return this._Link.peers().map(Peer => this._cacheAndBuildNodeInfo(this._rawNode(Peer)));
+    }
+
+    async getNodeInfo(node_id) {
+        const Peer = this._Link.peerOf(node_id);
+        if (!Peer) {
+            log(this.app, 'INFO', 'MatterDirectAdapter.getNodeInfo', `Node ${node_id} no longer present`);
+            return null;
+        }
+        return this._cacheAndBuildNodeInfo(this._rawNode(Peer));
+    }
+
+    _getRawAttr(Raw_Node, endpoint_id, cluster_id, attribute_id) {
+        if (!Raw_Node?.Peer) return null;
+        return this._Link.storedValue(Raw_Node.Peer, endpoint_id, cluster_id, attribute_id);
+    }
+
+    // MatterValues hands bytes over as hex.
+    _bytesOf(raw) {
+        return Buffer.from(raw, 'hex');
+    }
+
+    async getClusterList(node_id, endpoint_id) {
+        const Raw_Node = this._SYNC_CACHE.get(node_id);
+        if (!Raw_Node) {
+            log(this.app, 'WARN', 'MatterDirectAdapter.getClusterList', `Node ${node_id} not in sync cache`);
+            return [];
+        }
+
+        const server_list = this._getRawAttr(Raw_Node, endpoint_id,
+            MatterAdapter.CLUSTER.DESCRIPTOR, MatterAdapter.ATTRIBUTE.DESCRIPTOR.SERVER_LIST);
+        if (!Array.isArray(server_list)) {
+            log(this.app, 'WARN', 'MatterDirectAdapter.getClusterList', `No ServerList for node ${node_id} endpoint ${endpoint_id}`);
+            return [];
+        }
+
+        const cluster_list = [];
+        for (const cluster_id of server_list) {
+            if (cluster_id === MatterAdapter.OBSOLETE_SCENES_CLUSTER) continue;
+            const attributes = this._Link.clusterAttributes(Raw_Node.Peer, endpoint_id, cluster_id);
+            cluster_list.push({
+                cluster_id,
+                revision:  attributes.get(MatterAdapter.ATTRIBUTE.UNIVERSAL.CLUSTER_REVISION) ?? null,
+                is_server: 1,
+                attributes,
+            });
+        }
+        return cluster_list;
+    }
+
+    // ========================================================================
+    // COMMANDS AND WRITES
+    // ========================================================================
+
+    _requirePeer(node_id) {
+        const Peer = this._Link.peerOf(node_id);
+        if (!Peer) throw new Error(`Node ${node_id} is not on this fabric`);
+        return Peer;
+    }
+
+    async _deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload) {
+        return this._Link.invoke(this._requirePeer(node_id), endpoint_id, cluster_id, command_name, payload);
+    }
+
+    async _writeAttribute(node_id, endpoint_id, cluster_id, attribute_id, value) {
+        return this._Link.writeAttribute(this._requirePeer(node_id), endpoint_id, cluster_id, attribute_id, value);
+    }
+
+    // The library takes the bytes themselves.
+    _octetArgument(value) {
+        return new Uint8Array(Buffer.from(value, 'utf8'));
+    }
+
+    // ========================================================================
+    // READS
+    // ========================================================================
+
+    async pingNode(node_id) {
+        const Peer = this._Link.peerOf(node_id);
+        if (!Peer) return false;
+        try {
+            await this._Link.readAttribute(Peer, 0, MatterAdapter.CLUSTER.BASIC_INFO, 0);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    async readAttribute(node_id, endpoint_id, cluster_id, attribute_id) {
+        const Peer = this._Link.peerOf(node_id);
+        if (!Peer) return null;
+        try {
+            return await this._Link.readAttribute(Peer, endpoint_id, cluster_id, attribute_id);
+        } catch (error) {
+            const Node = this.Fabric ? this.app.DeviceService.getNode(buildId(this.Fabric.fabric_cid, node_id)) : null;
+            log(this.app, Node && !Node.isAvailable() ? 'DEBUG' : 'ERROR', 'MatterDirectAdapter.readAttribute',
+                `Failed to read ${node_id}/${endpoint_id}/${cluster_id}/${attribute_id}: ${error.message}`);
+            return null;
+        }
+    }
+}
