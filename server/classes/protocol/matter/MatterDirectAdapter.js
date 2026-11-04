@@ -95,6 +95,9 @@ export class MatterDirectAdapter extends MatterAdapter {
         this._connected = 0;
         this._synced = 0;
         this._Time.stop();
+        // These hold the library's device objects, which close with it. Reading
+        // one throws, so nothing may find them before the next sync refills this.
+        this._SYNC_CACHE.clear();
         await this._Link.close();
     }
 
