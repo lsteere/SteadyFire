@@ -17,13 +17,18 @@
 
 import { MatterAdapter } from './MatterAdapter.js';
 import { MatterFabric }  from './MatterFabric.js';
+import { decodeSetupCode, pairingOptions } from './MatterCommissioning.js';
+import { promises as fsp } from 'fs';
 import { log }           from '../../../../shared/Utils.js';
+import { COMMISSION_TIMEOUT_MS } from '../../../../shared/Shared.js';
 import { buildId }       from '../../../../shared/cid.js';
 import { Fabric }        from '../../domain/Fabric.js';
 
 // How long start-up waits for devices before its first sync, so a device still
 // connecting does not read as offline and raise a notice. Measured: 5 seconds.
 const _PEER_SETTLE_MS = 10000;
+// CAP_NET_RAW, which the Bluetooth client's raw socket needs.
+const _CAP_NET_RAW = 13n;
 
 export class MatterDirectAdapter extends MatterAdapter {
 
@@ -62,9 +67,9 @@ export class MatterDirectAdapter extends MatterAdapter {
         log(this.app, 'INFO', 'MatterDirectAdapter.connect', `Fabric CID: ${this.Fabric.fabric_cid}`);
 
         this._connected = 1;
-        this._serverInfo = { compressed_fabric_id: fabric_id };
 
         await this._loadCommandMaps();
+        await this._refreshThreadSelection();
         if (this._onConnected) await this._onConnected();
 
         this._synced = 1;
@@ -90,9 +95,6 @@ export class MatterDirectAdapter extends MatterAdapter {
         throw new Error(`Not built yet on @matter/main: ${command}`);
     }
 
-    // Stage 3. The inherited one asks matterjs-server for its stored credentials.
-    async _refreshThreadSelection() {}
-
     /**
      * Hold the store still for a bootable backup: the library is closed while it
      * is copied, then opened again and everything re-read.
@@ -104,6 +106,183 @@ export class MatterDirectAdapter extends MatterAdapter {
             quiesce: () => this.disconnect(),
             resume:  () => this.connect(),
         };
+    }
+
+    // ========================================================================
+    // PAIRING
+    // ========================================================================
+
+    get _Settings() {
+        return this.app.config?.matter ?? {};
+    }
+
+    // ★ A save under `matter` restarts the server, because a person changing Matter
+    // settings needs that. Our own state is already in effect, and a restart here
+    // would kill the very pairing that asked for it.
+    async _saveState(Patch_) {
+        await this.app.Config.write({ matter: Patch_ }, { keep_running: true });
+    }
+
+    /**
+     * The next node number, claimed for good before it is used.
+     *
+     * ★ IT ONLY EVER GOES UP. A removed device's watches and routines are kept,
+     * flagged and still naming its cid, so handing its number to a new device
+     * would quietly attach them to it. The highest number on the fabric plus one
+     * would do exactly that after the newest device is removed. The library's own
+     * default is a random 64-bit number, which is too big for a JS number.
+     *
+     * @returns {Promise<number>}
+     */
+    async _claimNodeId() {
+        const Ids_ = this._Link.peers().map(Peer => Number(this._Link.nodeIdOf(Peer)));
+        const node_id = Math.max(Number(this._Settings.next_node_id) || 1, ...Ids_.map(id => id + 1));
+        await this._saveState({ next_node_id: node_id + 1 });
+        return node_id;
+    }
+
+    async _pair(Find_) {
+        const node_id = await this._claimNodeId();
+        const Lib_ = this._Link.library;
+        const Options_ = pairingOptions(Lib_, Find_, {
+            node_id,
+            use_ble:        this._Link.ble_enabled,
+            wifi_ssid:      this._Settings.wifi_ssid,
+            wifi_password:  this._Settings.wifi_password,
+            thread_dataset: this._Settings.thread_dataset,
+            timeout_ms:     COMMISSION_TIMEOUT_MS,
+            onRefusal: refusal => log(this.app, 'WARN', 'MatterDirectAdapter._pair', refusal),
+        });
+        const Peer = await this._Link.commission(Options_);
+        return { node_id: this._Link.nodeIdOf(Peer) };
+    }
+
+    // The code itself is never logged: it proves ownership of the device.
+    async commissionWithCode(setup_code) {
+        return this._commissionOnce(`code:${setup_code}`, 'MatterDirectAdapter.commissionWithCode',
+            'Commissioning with a setup code',
+            () => this._pair(decodeSetupCode(this._Link.library, setup_code)));
+    }
+
+    async commissionDiscovered(protocol_ref, { passcode }) {
+        const long_discriminator = protocol_ref?.long_discriminator;
+        const Find_ = Number.isInteger(long_discriminator) ? { passcode, longDiscriminator: long_discriminator } : { passcode };
+        return this._commissionOnce(`disc:${long_discriminator ?? '?'}:${passcode}`,
+            'MatterDirectAdapter.commissionDiscovered',
+            `Commissioning discovered device (D=${long_discriminator ?? '?'})`,
+            () => this._pair(Find_));
+    }
+
+    async removeNode(node_id) {
+        return this._Link.removePeer(this._requirePeer(node_id));
+    }
+
+    async _scanCommissionable() {
+        return this._Link.discoverCommissionable();
+    }
+
+    async _getVendorNames() {
+        return this._Link.vendorNames();
+    }
+
+    async _getFabricNodeIps() {
+        const Ips_ = new Set();
+        for (const Peer of this._Link.peers()) {
+            for (const ip of this._Link.peerAddresses(Peer)) Ips_.add(String(ip).split('%')[0]);
+        }
+        return Ips_;
+    }
+
+    // ========================================================================
+    // NETWORK CREDENTIALS: this server's own settings now
+    // ========================================================================
+
+    async setWifiCredentials(ssid, password) {
+        await this._saveState({ wifi_ssid: ssid, wifi_password: password });
+    }
+
+    async _selectNetwork(hex, Target) {
+        await this._saveState({ thread_dataset: hex });
+        await this._refreshThreadSelection();
+        log(this.app, 'INFO', 'Matter', `Thread network chosen: ${Target.network ?? Target.network_id}`);
+    }
+
+    async _refreshThreadSelection() {
+        const hex = this._Settings.thread_dataset;
+        if (!hex) {
+            this._threadSelection = null;
+            return;
+        }
+        try {
+            const Dataset = this._Link.library.OperationalDataset.decode(hex);
+            this._threadSelection = {
+                network_id: Buffer.from(Dataset.extPanId).toString('hex').toLowerCase(),
+                network:    Dataset.networkName ?? null,
+            };
+        } catch (error) {
+            log(this.app, 'WARN', 'Matter', `Could not read the stored Thread network: ${error.message}`);
+        }
+    }
+
+    getServerInfo() {
+        return {
+            compressed_fabric_id:   this._Link.compressed_id,
+            bluetooth_enabled:      this._Link.ble_enabled,
+            wifi_credentials_set:   !!(this._Settings.wifi_ssid && this._Settings.wifi_password),
+            thread_credentials_set: !!this._Settings.thread_dataset,
+            wifi_ssid:              this._Settings.wifi_ssid ?? null,
+        };
+    }
+
+    // ========================================================================
+    // BLUETOOTH: inside this process, so nothing to ask of a unit
+    // ========================================================================
+
+    async getBluetoothSetupInfo() {
+        return { envFile: null, service: null };
+    }
+
+    async _nodeCanScanBle() {
+        try {
+            const status = await fsp.readFile('/proc/self/status', 'utf8');
+            const hex = status.match(/^CapEff:\s*([0-9a-f]+)/mi)?.[1];
+            return hex ? (BigInt(`0x${hex}`) & (1n << _CAP_NET_RAW)) !== 0n : null;
+        } catch {
+            return null;
+        }
+    }
+
+    async getCommissionFacts() {
+        const Info = this.getServerInfo();
+        return {
+            can_scan:           await this._nodeCanScanBle(),
+            env_wired:          true,
+            adapter_chosen:     Info.bluetooth_enabled,
+            adapter_present:    Info.bluetooth_enabled ? true : null,
+            middleware_ble:     Info.bluetooth_enabled,
+            wifi_credentials:   Info.wifi_credentials_set,
+            thread_credentials: Info.thread_credentials_set,
+        };
+    }
+
+    async bluetoothAdapterInUse() {
+        return this._Link._Config.bluetooth_hci ?? null;
+    }
+
+    async prepareBluetoothAdapter(hci_id) {
+        if (this._Link._Config.bluetooth_hci === hci_id) return false;
+        await this._saveState({ direct: { bluetooth_hci: hci_id } });
+        return true;
+    }
+
+    // Reads the Bluetooth setting again by reopening the library.
+    async restartServer() {
+        await this.disconnect();
+        await this.connect();
+    }
+
+    sudoCommands() {
+        return [];
     }
 
     // ========================================================================

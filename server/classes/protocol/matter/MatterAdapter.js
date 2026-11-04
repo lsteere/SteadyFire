@@ -4206,7 +4206,7 @@ export class MatterAdapter extends ProtocolAdapter {
 
         let Raw_List;
         try {
-            Raw_List = await this.sendCommand('discover_commissionable_nodes', {});
+            Raw_List = await this._scanCommissionable();
         } catch (err) {
             log(this.app, 'DEBUG', 'MatterAdapter.discoverCommissionable', `Scan failed: ${err?.message ?? err}`);
             return [];
@@ -4279,6 +4279,10 @@ export class MatterAdapter extends ProtocolAdapter {
                 },
             };
         });
+    }
+
+    async _scanCommissionable() {
+        return this.sendCommand('discover_commissionable_nodes', {});
     }
 
     // Lazily fetch and cache the vendor-id → name map. Vendor ids are static, so

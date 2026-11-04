@@ -27,6 +27,7 @@ const __dirname  = path.dirname(__filename);
 
 export const CONFIG_PATH = path.join(__dirname, '..', '..', 'config.json');
 const ENV_PATH    = path.join(__dirname, '..', '..', '.env');
+const _RESTART_SHUTDOWN_LIMIT_MS = 15000;
 
 /**
  * Secrets that Server.js merges from .env into the live config at boot.
@@ -67,6 +68,14 @@ export const RUNTIME_SECRETS = [
     // The YoLink adapter cannot authenticate without it.
     { section: 'yolink', key: 'uac_secret', env_key: 'YOLINK_UAC_SECRET',
       requiredWhen: Section => Section?.enabled === true },
+
+    // What a newly paired device is handed so it can join the house's networks.
+    // Optional: a house may have only one of them, and pairing says so if it
+    // needs the other. The Thread dataset holds that network's key.
+    { section: 'matter', key: 'wifi_password',  env_key: 'MATTER_WIFI_PASSWORD',
+      requiredWhen: () => false },
+    { section: 'matter', key: 'thread_dataset', env_key: 'MATTER_THREAD_DATASET',
+      requiredWhen: () => false },
 ];
 
 // ⚠ DERIVED, never hand-listed. This was a separate literal array that did not
@@ -373,8 +382,9 @@ export class Config {
      *        has passed and before anything is written: switching a protocol
      *        off forgets its devices there (SYSTEM_CONFIG_SET), so a save that
      *        is refused for some other reason forgets nothing.
+     * @param {boolean}  [options.keep_running] - never restart for this save
      */
-    async write(patch, { beforeMerge = null } = {}) {
+    async write(patch, { beforeMerge = null, keep_running = false } = {}) {
         // ⚠ EVERY refusal below runs BEFORE the merge, so a rejected save leaves
         // the live config untouched and in step with what is on disk.
         //
@@ -410,7 +420,9 @@ export class Config {
         // Read BEFORE the merge below overwrites the live config with the patch:
         // afterwards there is nothing left to compare the new zone against, and
         // process.env.TZ is the only record of what is actually in effect.
-        const needsRestart = patchRestarts(patch, currentTimezone());
+        // keep_running: an adapter recording its own state, not a person changing a
+        // setting. It already acts on the value, and a pairing would die mid-way.
+        const needsRestart = !keep_running && patchRestarts(patch, currentTimezone());
 
         // Occupancy is asked separately because it is I/O and it is about OTHER
         // processes, not about the number being sane. Only a port this save
@@ -504,7 +516,17 @@ export class Config {
     async restart() {
         this.App.broadcastEvent(EVENTS.SYSTEM_GOING_DOWN, { action: 'restart' });
         log(this.App, 'INFO', 'Config', 'Restarting server...');
-        setTimeout(() => process.exit(0), 500);
+        // ★ Shut down rather than just exit: Matter's store is open in this process,
+        // and the time limit is there because a restart must never hang on it.
+        setTimeout(async () => {
+            setTimeout(() => process.exit(0), _RESTART_SHUTDOWN_LIMIT_MS).unref();
+            try {
+                await this.App.shutdown();
+            } catch (error) {
+                console.error('ERROR: Shutdown error:', error.message);
+            }
+            process.exit(0);
+        }, 500);
     }
 
     /**

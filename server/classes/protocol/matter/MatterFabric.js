@@ -19,12 +19,15 @@
 import { log } from '../../../../shared/Utils.js';
 import { NAME as BRAND } from '../../../../shared/Brand.js';
 import { clusterValues, fromAppValue, toAppValue } from './MatterValues.js';
+import { advertFields } from './MatterCommissioning.js';
 
 const _ADMIN_NODE_ID     = 112233n;
 const _READ_TIMEOUT_MS   = 30000;
 const _AGGREGATOR_DEVICE_TYPE = 14;
 const _DESCRIPTOR_CLUSTER     = 29;
 const _DEVICE_TYPE_LIST       = 0;
+const _SCAN_SECONDS      = 3;
+const _SEED_WAIT_MS      = 60000;
 
 // The drivers the existing store was written with, read when the library loads.
 const _STORAGE_DRIVER      = 'wal';
@@ -48,6 +51,121 @@ export class MatterFabric {
         // attribute it has, which is a seed rather than news, so it starts here
         // only once that report is done. onPeerChange then has it re-read whole.
         this._REPORTING = new WeakSet();
+        // Commissioned peers being watched -> node_id. A removed peer no longer
+        // has an address to ask.
+        this._WATCHED = new WeakMap();
+    }
+
+    get ble_enabled() {
+        const { bluetooth_hci } = this._Config;
+        return bluetooth_hci !== undefined && bluetooth_hci !== null;
+    }
+
+    /**
+     * The registry's certificates and vendor names, seeded with the copy that ships
+     * in the package so neither waits on the internet. Once per environment: they
+     * outlive a close and reopen.
+     */
+    _startDclServices(Env) {
+        const { DclCertificateService, DclVendorInfoService, Dcl_Data } = this._Lib;
+        if (!Env.maybeGet(DclCertificateService)) {
+            new DclCertificateService(Env.root, {
+                fetchTestCertificates: true,
+                seed: {
+                    paaRoots:  Dcl_Data.paaRoots({ includeTest: true }),
+                    cdSigners: Dcl_Data.cdSigners({ includeTest: true }),
+                },
+            });
+        }
+        if (!Env.maybeGet(DclVendorInfoService)) {
+            new DclVendorInfoService(Env.root, { seed: { vendors: Dcl_Data.vendors({ includeTest: false }) } });
+        }
+    }
+
+    get library() {
+        return this._Lib;
+    }
+
+    /**
+     * Pair a device, and return it once it has reported itself.
+     *
+     * @param {object} Options_ - from MatterCommissioning.pairingOptions
+     * @returns {Promise<object>} the commissioned peer
+     */
+    async commission(Options_) {
+        const Peer = await this._Node.peers.commission(Options_);
+
+        if (!Peer.lifecycle.isSeeded) {
+            await new Promise(resolve => {
+                const timer = setTimeout(done, _SEED_WAIT_MS);
+                function done() {
+                    clearTimeout(timer);
+                    Peer.lifecycle.seeded.off(done);
+                    resolve();
+                }
+                Peer.lifecycle.seeded.on(done);
+            });
+        }
+
+        this._watchPeer(Peer);
+        this._REPORTING.add(Peer);
+        this._guard('peer added', () => this._Handlers.onPeerAdded?.(this.nodeIdOf(Peer)));
+        return Peer;
+    }
+
+    /**
+     * Unpair a device. A reachable one is told to drop the fabric, or it never
+     * pairs again without a factory reset. One that cannot be told only goes from
+     * here, and keeps thinking it is paired.
+     *
+     * @returns {Promise<boolean>} whether the device itself was told
+     */
+    async removePeer(Peer) {
+        if (this.isAvailable(Peer)) {
+            try {
+                await Peer.decommission();
+                return true;
+            } catch (error) {
+                log(this.app, 'WARN', 'MatterFabric.removePeer', `Could not tell the device: ${error.message}`);
+            }
+        }
+        await Peer.delete();
+        return false;
+    }
+
+    /**
+     * One scan for devices waiting to pair, over the network only.
+     *
+     * @returns {Promise<object[]>} advertisements, the newest of each device
+     */
+    async discoverCommissionable() {
+        const { Seconds, CommissioningClient } = this._Lib;
+        const Found_ = await this._Node.peers.discover({
+            timeout: Seconds(_SCAN_SECONDS),
+            discoveryCapabilities: { onIpNetwork: true },
+        });
+
+        const By_Device = new Map();
+        for (const Peer of Found_) {
+            const Descriptor_ = await Peer.act(Agent => Agent.get(CommissioningClient).descriptor);
+            if (Descriptor_) By_Device.set(Descriptor_.deviceIdentifier, advertFields(Descriptor_, this._Lib));
+        }
+        return [...By_Device.values()];
+    }
+
+    /** The addresses a paired device was last known at. */
+    peerAddresses(Peer) {
+        const { CommissioningClient, ServerAddress } = this._Lib;
+        const Addresses_ = Peer.maybeStateOf(CommissioningClient)?.addresses ?? [];
+        return Addresses_.filter(ServerAddress.isIp).map(Address => Address.ip);
+    }
+
+    /** Vendor id -> name, from the registry's seed and whatever it has fetched since. */
+    vendorNames() {
+        const Vendors_ = this._Node?.env.maybeGet(this._Lib.DclVendorInfoService)?.vendors;
+        const Names = {};
+        for (const [vendor_id, Vendor_] of Vendors_ ?? []) Names[vendor_id] = Vendor_.vendorName;
+        return Names;
     }
 
     async _importLibrary() {
@@ -60,14 +178,21 @@ export class MatterFabric {
         const Argv_ = process.argv;
         process.argv = Argv_.slice(0, 2);
         try {
-            const [Main, Protocol, Types, Node_, Model_] = await Promise.all([
+            const [Main, Protocol, Types, Node_, Model_, Clusters, Dcl_Data] = await Promise.all([
                 import('@matter/main'),
                 import('@matter/main/protocol'),
                 import('@matter/main/types'),
                 import('@matter/node'),
                 import('@matter/main/model'),
+                import('@matter/main/clusters'),
+                import('@matter/dcl-data/node'),
             ]);
-            this._Lib = { ...Main, ...Protocol, ...Types, ...Node_, Matter: Model_.Matter };
+            this._Lib = {
+                ...Main, ...Protocol, ...Types, ...Node_,
+                Matter: Model_.Matter,
+                GeneralCommissioning: Clusters.GeneralCommissioning,
+                Dcl_Data,
+            };
         } finally {
             process.argv = Argv_;
         }
@@ -82,15 +207,22 @@ export class MatterFabric {
      * case, deliberately.
      */
     async open() {
-        const { Environment, ServerNode, ControllerBehavior, FabricId, VendorId, NodeId,
+        const { Environment, ServerNode, ControllerBehavior, DclBehavior, FabricId, VendorId, NodeId,
                 FabricManager, FabricAuthority, ChangeNotificationService } = await this._importLibrary();
-        const { storage_path, store, fabric_id, vendor_id, fabric_label } = this._Config;
+        const { storage_path, store, fabric_id, vendor_id, fabric_label, bluetooth_hci } = this._Config;
 
         const Env = Environment.default;
         Env.vars.set('storage.path', storage_path);
         Env.vars.set('runtime.signals', false);     // the app owns process signals
         Env.vars.set('log.level', 'notice');
         if (this._Config.interface) Env.vars.set('mdns.networkInterface', this._Config.interface);
+        if (bluetooth_hci !== undefined && bluetooth_hci !== null) {
+            Env.vars.set('ble.enable', true);
+            Env.vars.set('ble.hci.id', Number(bluetooth_hci));
+            // Reads those settings as it loads, so it comes after them.
+            await import('@matter/nodejs-ble');
+        }
+        this._startDclServices(Env);
 
         const Admin_ = {
             adminFabricLabel: fabric_label,
@@ -98,7 +230,7 @@ export class MatterFabric {
             adminNodeId:      NodeId(_ADMIN_NODE_ID),
         };
 
-        this._Node = await ServerNode.create(ServerNode.RootEndpointWithoutGroupcast.with(ControllerBehavior), {
+        this._Node = await ServerNode.create(ServerNode.RootEndpointWithoutGroupcast.with(ControllerBehavior, DclBehavior), {
             environment: Env,
             id:          store,
             network:     { ble: false, tcp: true, transportPreference: 'tcp' },
@@ -106,9 +238,10 @@ export class MatterFabric {
                 vendorName: BRAND, productName: BRAND, productId: 1,
                 hardwareVersion: 1, softwareVersion: 1, vendorId: VendorId(vendor_id),
             },
-            controller:    { ...Admin_, ble: false },
+            controller:    { ...Admin_, ble: this.ble_enabled },
             commissioning: { enabled: false },              // a controller is never itself commissionable
             subscriptions: { persistenceEnabled: false },
+            dcl:           { fetchTestCertificates: true },
         });
 
         const Stored_ = Array.from(await this._Node.env.load(FabricManager));
@@ -121,13 +254,13 @@ export class MatterFabric {
         this._Fabric = await Authority.defaultFabric({ ...Admin_, adminVendorId: VendorId(vendor_id) });
 
         this._Node.env.get(ChangeNotificationService).change.on(Change => this._guard('change', () => this._onChange(Change)));
-        for (const Peer of this._Node.peers) this._watchPeer(Peer);
-        this._Node.peers.added.on(Peer => this._guard('peer added', () => {
-            this._watchPeer(Peer);
-            this._Handlers.onPeerAdded?.(this.nodeIdOf(Peer));
-        }));
+        for (const Peer of this.peers()) this._watchPeer(Peer);
+        // ⚠ peers.added also fires for every advertisement a scan sees and for a
+        // pairing still under way, so "added" is announced by commission() once a
+        // device has really joined. Only a watched peer's removal is news.
         this._Node.peers.deleted.on(Peer => this._guard('peer removed', () => {
-            this._Handlers.onPeerRemoved?.(this.nodeIdOf(Peer));
+            if (!this._WATCHED.has(Peer)) return;
+            this._Handlers.onPeerRemoved?.(this._WATCHED.get(Peer));
         }));
 
         await this._Node.start();
@@ -360,6 +493,7 @@ export class MatterFabric {
     _watchPeer(Peer) {
         const { NetworkClient, NodeConnectionState } = this._Lib;
         const node_id = this.nodeIdOf(Peer);
+        this._WATCHED.set(Peer, node_id);
 
         // The peer is up before it is observed when it was commissioned just now.
         if (Peer.lifecycle.connectionState === NodeConnectionState.Connected) this._REPORTING.add(Peer);
