@@ -163,6 +163,7 @@ if [ ! -f "$PREFIX/.env" ]; then
 # EMAIL_PASSWORD=
 # YOLINK_UAC_SECRET=
 EOF
+    chmod 600 "$PREFIX/.env"
 fi
 
 if [ ! -f "$PREFIX/config.json" ]; then

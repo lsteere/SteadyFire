@@ -155,11 +155,11 @@ async function _writeSettings(prefix, Old_, bluetooth_hci) {
         (await fsp.stat(config_path)).mode & 0o777);
 
     const env_path = path.join(prefix, '.env');
-    const env_mode = await fsp.stat(env_path).then(Stat => Stat.mode & 0o777, () => 0o600);
     let env = await fsp.readFile(env_path, 'utf8').catch(() => '');
     if (Old_.wifiCredentials) env = upsertEnvLine(env, 'MATTER_WIFI_PASSWORD', Old_.wifiCredentials);
     if (Old_.threadDataset)   env = upsertEnvLine(env, 'MATTER_THREAD_DATASET', Old_.threadDataset);
-    await _replaceFile(env_path, env, Owner_, env_mode);
+    // Owner only, whatever it was: it now holds the Wi-Fi password and the Thread key.
+    await _replaceFile(env_path, env, Owner_, 0o600);
 }
 
 function _systemctl(...Args_) {
