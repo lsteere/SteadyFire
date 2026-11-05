@@ -39,6 +39,7 @@ export const COMMANDS = {
     NETWORK_GET_ALL:          'network.getAll',
     NETWORK_GET_CREDENTIALS:  'network.getCredentials',
     NETWORK_SELECT:           'network.select',
+    NETWORK_SWITCH_BORDER_ROUTER: 'network.switchBorderRouter',
     SYSTEM_DUMP:              'system.dump',
     SYSTEM_BOOTSTRAP_STATUS:  'system.bootstrapStatus',
 

@@ -23,6 +23,7 @@ import { advertFields } from './MatterCommissioning.js';
 
 const _ADMIN_NODE_ID     = 112233n;
 const _READ_TIMEOUT_MS   = 30000;
+const _RENEW_WAIT_MS     = 5000;
 const _OTA_PROVIDER_ID   = 'ota-provider';
 const _AGGREGATOR_DEVICE_TYPE = 14;
 const _DESCRIPTOR_CLUSTER     = 29;
@@ -473,6 +474,33 @@ export class MatterFabric {
     /** One attribute as last reported, or null. Costs no network. */
     storedValue(Peer, endpoint_id, cluster_id, attribute_id) {
         return this.clusterAttributes(Peer, endpoint_id, cluster_id).get(Number(attribute_id)) ?? null;
+    }
+
+    /**
+     * Replace a device's subscription with a new one, for when it has gone silent
+     * in a way the library will only notice when the old one times out.
+     *
+     * ★ It waits for the old one to end first. The library acts on the setting when
+     * it gets round to it, so false then true at once could read true both times
+     * and replace nothing.
+     */
+    async renewSubscription(Peer) {
+        const { NetworkClient } = this._Lib;
+        const Status = Peer.eventsOf(NetworkClient).subscriptionStatusChanged;
+        let onStatus, timer;
+        const ended = new Promise(resolve => {
+            onStatus = is_active => { if (!is_active) resolve(); };
+            Status.on(onStatus);
+            timer = setTimeout(resolve, _RENEW_WAIT_MS);
+        });
+        try {
+            await Peer.setStateOf(NetworkClient, { autoSubscribe: false });
+            await ended;
+        } finally {
+            clearTimeout(timer);
+            Status.off(onStatus);
+        }
+        await Peer.setStateOf(NetworkClient, { autoSubscribe: true });
     }
 
     /** A bridge is a node with an Aggregator endpoint. */

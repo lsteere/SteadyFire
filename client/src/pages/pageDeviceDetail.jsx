@@ -960,7 +960,8 @@ export default function ServiceDetailPage({
                             {elsewhere.target && canRun(user, COMMANDS.NODE_MOVE_NETWORK) && (
                                 <MoveNetworkButton send={send} node_cid={device.node_cid} name={deviceLabel(device)}
                                                    target={elsewhere.target}
-                                                   moving={elsewhere.moving} showToast={showToast} />
+                                                   moving={elsewhere.moving} showToast={showToast}
+                                                   onMoved={reloadDevice} />
                             )}
                         </div>
                     )}

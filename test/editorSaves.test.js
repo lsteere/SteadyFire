@@ -69,7 +69,7 @@ const ACTIONS = [
     /^(notification|system\.email)\.test$/,                       // Test
     /^(node\.updateFirmware|system\.firmwareSweep)$/,             // firmware
     /^node\.remap$/,                                              // re-commission
-    /^(network\.select|node\.moveNetwork)$/,                       // choose a network, move a device onto it
+    /^(network\.select|network\.switchBorderRouter|node\.moveNetwork)$/, // choose a network, move a device or the border router onto it
     /^user\.forceReset$/,                                         // force a password reset
     /^system\.setBtAdapter$/,                                     // apply a Bluetooth adapter
 ];

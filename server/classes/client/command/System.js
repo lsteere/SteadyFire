@@ -201,17 +201,13 @@ export function systemHandlers(app) {
         },
 
         // ── Which network this server uses ──────────────────────────────────
-        // `read`: what is seen and who is where. The two below change the
+        // `read`: what is seen and who is where. The ones below change the
         // house's network or hand out its key, so they are admin's.
         [COMMANDS.NETWORK_GET_ALL]: async (params) => {
             requireParams(params, ['protocol']);
             const Networks = await networkAdapter(app, params.protocol).getNetworks();
             for (const Node of Networks.elsewhere) Node.name = await cidName(app, Node.node_cid);
-            if (Networks.joining) {
-                const { current_cid, failed_cid } = Networks.joining;
-                Networks.joining.current_name = current_cid ? await cidName(app, current_cid) : null;
-                Networks.joining.failed_name  = failed_cid  ? await cidName(app, failed_cid)  : null;
-            }
+            for (const Node of Networks.needs_border_router) Node.name = await cidName(app, Node.node_cid);
             return Networks;
         },
 
@@ -220,26 +216,26 @@ export function systemHandlers(app) {
             return { credentials: await networkAdapter(app, params.protocol).getNetworkCredentials() };
         },
 
-        // `{ protocol, own: true }` or `{ protocol, credentials }`; `dry_run`
-        // answers what would move, for the confirm, without moving anything.
+        // `{ protocol, own: true }` or `{ protocol, credentials }`. Only records
+        // the choice: devices and the border router are moved separately.
         [COMMANDS.NETWORK_SELECT]: async (params, user) => {
             requireParams(params, ['protocol']);
             const adapter = networkAdapter(app, params.protocol);
             const Result = await adapter.chooseNetwork({
                 own:         params.own === true,
                 credentials: params.credentials ?? null,
-                dry_run:     params.dry_run === true,
             });
-            // Named for the confirm, which has to say who is at risk.
-            if (Result.moving) {
-                const names = Cids_ => Promise.all(Cids_.map(cid => cidName(app, cid)));
-                Result.moving.first       = await names(Result.moving.first);
-                Result.moving.left_behind = await names(Result.moving.left_behind);
-            }
-            if (!params.dry_run) {
-                log(app, 'WARN', 'System',
-                    `${params.protocol} network set to ${Result.network ?? Result.network_id} by ${user?.email || user?.user_id || 'unknown'}`);
-            }
+            log(app, 'WARN', 'System',
+                `${params.protocol} network set to ${Result.network ?? Result.network_id} by ${user?.email || user?.user_id || 'unknown'}`);
+            return Result;
+        },
+
+        // The last step, once devices have moved. Refused while any still need it.
+        [COMMANDS.NETWORK_SWITCH_BORDER_ROUTER]: async (params, user) => {
+            requireParams(params, ['protocol']);
+            const Result = await networkAdapter(app, params.protocol).switchBorderRouter();
+            log(app, 'WARN', 'System',
+                `${params.protocol} border router switched to ${Result.network ?? Result.network_id} by ${user?.email || user?.user_id}`);
             return Result;
         },
 

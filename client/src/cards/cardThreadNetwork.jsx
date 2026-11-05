@@ -12,12 +12,11 @@
 //   Join this network  our own border router's: one tap. Another network's:
 //                      paste its credentials, copied from the app that runs
 //                      that border router (Apple, Google and Amazon do not
-//                      share theirs). Choosing one our border router does not
-//                      run moves our devices there one at a time, then SWITCHES
-//                      our border router. The confirm names who goes first and
-//                      who is at risk; the card follows the moves while they run.
-//   Copy credentials   our own network's, for another server to join it.
+//                      share theirs). Only records the choice; nothing moves.
 //   Left behind        our devices on another network, each with Move.
+//   Switch             our border router, onto the chosen network, last. The
+//                      server refuses while devices still need it.
+//   Copy credentials   our own network's, for another server to join it.
 //
 // Every control here is an ACTION (Save rules, rule 6): it happens at once,
 // after a confirm, and is never part of the page's draft.
@@ -31,24 +30,18 @@ import ModalConfirm from '../parts/modalConfirm.jsx';
 import MoveNetworkButton from '../parts/buttonMoveNetwork.jsx';
 import { SectionError } from '../parts/configComponents.jsx';
 import { copyText } from '../utils/clipboard.js';
-import { formatTime } from '../utils/display.js';
-import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
-
-// How often the card asks while devices are moving: a move takes about 2 minutes.
-const _JOIN_POLL_MS = 10_000;
 
 export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, className = 'card' }) {
     const { t } = useT();
-    const { settings } = useUser() ?? {};
 
     const [state,    setState]    = useState(null);    // NETWORK_GET_ALL
     const [error,    setError]    = useState('');
     const [loading,  setLoading]  = useState(true);
     const [pasting,  setPasting]  = useState(null);    // network_id whose credentials are being pasted
     const [pasted,   setPasted]   = useState('');
-    const [choice,   setChoice]   = useState(null);    // { params, network, moving } awaiting confirm
-    const [checking, setChecking] = useState(false);
+    const [choice,   setChoice]   = useState(null);    // { params, network, own } awaiting confirm
+    const [switching, setSwitching] = useState(null);  // 'asking' | 'busy' for the border router
     const [copied,   setCopied]   = useState(null);    // hex shown when the clipboard refused
 
     const load = useCallback(async () => {
@@ -65,33 +58,12 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
 
     useEffect(() => { load(); }, [load]);
 
-    const joining = state?.joining?.status === 'moving';
-    useEffect(() => {
-        if (!joining) return undefined;
-        const timer = setInterval(load, _JOIN_POLL_MS);
-        return () => clearInterval(timer);
-    }, [joining, load]);
-
-    // Ask the server what choosing would do — who moves first, who is at risk,
-    // and how long the border router waits — before asking the person.
-    async function preview(params) {
-        setChecking(true);
-        try {
-            const Result = await send(COMMANDS.NETWORK_SELECT, { protocol, ...params, dry_run: true });
-            setChoice({ params, network: Result.network ?? Result.network_id, moving: Result.moving });
-        } catch (e) {
-            showToast?.(e.message);
-        } finally {
-            setChecking(false);
-        }
-    }
-
     async function choose() {
         const Choice = choice;
         setChoice(null);
         try {
-            await send(COMMANDS.NETWORK_SELECT, { protocol, ...Choice.params });
-            showToast?.(t(Choice.moving ? 'thread.join_started' : 'thread.chosen', { network: Choice.network }));
+            const Result = await send(COMMANDS.NETWORK_SELECT, { protocol, ...Choice.params });
+            showToast?.(t('thread.chosen', { network: Result.network ?? Result.network_id }));
             setPasting(null);
             setPasted('');
             await load();
@@ -100,10 +72,23 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
         }
     }
 
+    async function switchBorderRouter() {
+        setSwitching('busy');
+        try {
+            await send(COMMANDS.NETWORK_SWITCH_BORDER_ROUTER, { protocol });
+            showToast?.(t('thread.switched', { network: target }));
+            await load();
+        } catch (e) {
+            showToast?.(e.message);
+        } finally {
+            setSwitching(null);
+        }
+    }
+
     // Our own network needs nothing more; another one needs its credentials.
     function pickNetwork(N) {
         if (N.own) {
-            preview({ own: true });
+            setChoice({ params: { own: true }, network: N.network ?? N.network_id, own: true });
             return;
         }
         setPasting(N.network_id);
@@ -127,9 +112,10 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
     const Selected = state?.selected ?? null;
     const target   = Selected ? Selected.network ?? Selected.network_id : null;
 
-    const Joining = state?.joining ?? null;
-    const Moving  = choice?.moving ?? null;
-    const minutes = Moving ? Math.round(Moving.delay_ms / 60_000) : 0;
+    // Our border router runs something other than what was chosen.
+    const Radio = state?.border_router ?? null;
+    const radio_behind = !!Radio && !!Selected && Radio.network_id !== Selected.network_id;
+    const Needed_By_   = state?.needs_border_router ?? [];
 
     return (
         <div ref={cardRef} className={className}>
@@ -137,31 +123,6 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
 
             {loading && !state && <div className="drawer-item font-md dim">{t('common.loading')}</div>}
             {error && <div className="drawer-item"><SectionError msg={error} /></div>}
-
-            {state?.switching && (
-                <div className="drawer-item font-md">
-                    {t('thread.switching', {
-                        network: state.switching.network ?? state.switching.network_id,
-                        time:    formatTime(state.switching.at, settings),
-                    })}
-                </div>
-            )}
-
-            {joining && (
-                <div className="drawer-item font-md">
-                    {Joining.current_name
-                        ? t('thread.joining', { network: Joining.network, done: Joining.done, total: Joining.total, name: Joining.current_name })
-                        : t('thread.joining_finishing', { network: Joining.network })}
-                </div>
-            )}
-
-            {Joining?.status === 'failed' && (
-                <div className="drawer-item">
-                    <SectionError msg={Joining.failed_name
-                        ? t('thread.join_stopped', { network: Joining.network, name: Joining.failed_name, error: Joining.error, done: Joining.done })
-                        : t('thread.join_stopped_switch', { network: Joining.network, error: Joining.error, done: Joining.done })} />
-                </div>
-            )}
 
             {state && state.networks.length === 0 && (
                 <div className="drawer-item font-md dim">{t('thread.none_heard')}</div>
@@ -176,7 +137,6 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                         </span>
                         {!N.selected && (
                             <button className="btn btn-secondary font-md py-xs px-md shrink-0"
-                                    disabled={checking || !!state.switching || joining}
                                     onClick={() => pickNetwork(N)}>
                                 {t('thread.join')}
                             </button>
@@ -203,8 +163,8 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                                     {t('common.cancel')}
                                 </button>
                                 <button className="btn btn-primary font-md py-xs px-md"
-                                        disabled={!pasted.trim() || checking}
-                                        onClick={() => preview({ credentials: pasted.trim() })}>
+                                        disabled={!pasted.trim()}
+                                        onClick={() => setChoice({ params: { credentials: pasted.trim() }, network: N.network ?? N.network_id, own: false })}>
                                     {t('thread.join')}
                                 </button>
                             </div>
@@ -247,30 +207,41 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                 </div>
             )}
 
+            {radio_behind && (
+                <div className="drawer-item drawer-item--stack">
+                    <span className="font-md">{t('thread.switch_note', { from: Radio.network ?? Radio.network_id, network: target })}</span>
+                    {Needed_By_.length > 0 && (
+                        <span className="font-sm dim">{t('thread.switch_waiting', { names: Needed_By_.map(D => D.name).join(', ') })}</span>
+                    )}
+                    <div className="col items-start">
+                        <button className="btn btn-secondary font-md py-xs px-md"
+                                disabled={switching === 'busy' || Needed_By_.length > 0} onClick={() => setSwitching('asking')}>
+                            {t('thread.switch_button')}
+                        </button>
+                    </div>
+                </div>
+            )}
+
             <div className="drawer-item font-md dim">{t('matter.thread_hint')}</div>
 
             <ModalConfirm
                 open={!!choice}
                 title={t('thread.join_title', { network: choice?.network })}
-                body={Moving
-                    ? <div className="col gap-sm">
-                        {!Moving.target_heard && <span>{t('thread.join_no_router', { network: choice.network })}</span>}
-                        {Moving.first.length > 0 && (
-                            <span>{t('thread.join_first', { network: choice.network, names: Moving.first.join(', ') })}</span>
-                        )}
-                        {Moving.left_behind.length > 0 && (
-                            <span>{t('thread.join_left_behind', { names: Moving.left_behind.join(', ') })}</span>
-                        )}
-                        {Moving.others > 0 && (
-                            <span>{t('thread.join_others', { count: Moving.others, minutes })}</span>
-                        )}
-                        <span>{t('thread.join_then_switch', { network: choice.network, minutes })}</span>
-                      </div>
-                    : t('thread.use_body', { network: choice?.network })}
+                body={t(choice?.own ? 'thread.use_body' : 'thread.use_body_other', { network: choice?.network })}
                 confirmLabel={t('thread.join')}
-                danger={!!Moving && (Moving.left_behind.length > 0 || Moving.others > 0)}
+                danger={false}
                 onConfirm={choose}
                 onCancel={() => setChoice(null)}
+            />
+
+            <ModalConfirm
+                open={switching === 'asking'}
+                title={t('thread.switch_title', { network: target })}
+                body={t('thread.switch_body', { from: Radio?.network ?? Radio?.network_id, network: target })}
+                confirmLabel={t('thread.switch_button')}
+                danger={false}
+                onConfirm={switchBorderRouter}
+                onCancel={() => setSwitching(null)}
             />
         </div>
     );

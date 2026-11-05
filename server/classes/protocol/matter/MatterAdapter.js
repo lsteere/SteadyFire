@@ -330,10 +330,9 @@ export class MatterAdapter extends ProtocolAdapter {
         this._threadSelection = null;
         // Nodes being moved onto it right now (moveNodeNetwork), by node id.
         this._MOVING = new Set();
-        // Our devices moving onto a network before our border router switches,
-        // or the report of the attempt that stopped. See chooseNetwork. Memory
-        // only: a restart ends the attempt, which leaves everything safe.
-        this._Joining = null;
+        // The network a device was found on at the end of a move. It outranks the
+        // stored value, which a device can change without saying so. Memory only.
+        this._MOVED_TO = new Map();
         // The last time another machine's border router was heard, for the
         // network in use: { network_id, at, Routers_ }. See borderRouterHealth.
         this._Heard_Routers = null;
@@ -382,20 +381,6 @@ export class MatterAdapter extends ProtocolAdapter {
         if (cluster_id   === MatterAdapter.CLUSTER.GENERAL_DIAGNOSTICS
          && attribute_id === MatterAdapter.ATTRIBUTE.GENERAL_DIAGNOSTICS.REBOOT_COUNT) {
             this._noteRebootCount(node_id, raw_value);
-        }
-
-        // Which Thread network a node is on (networkOf) is read from the
-        // sync cache, which only a sync refreshes — and a border router
-        // switching networks moves every device on it at once, with no
-        // sync. Kept current from the reports instead, or each of them
-        // would read as left behind until its next sync.
-        if (endpoint_id === 0
-         && ((cluster_id === MatterAdapter.CLUSTER.NETWORK_COMMISSIONING
-              && attribute_id === MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS)
-          || (cluster_id === MatterAdapter.CLUSTER.THREAD_DIAGNOSTICS
-              && attribute_id === MatterAdapter.ATTRIBUTE.THREAD_DIAGNOSTICS.NETWORK_NAME))) {
-            const Cached = this._SYNC_CACHE.get(Number(node_id));
-            if (Cached?.attributes) Cached.attributes[`${endpoint_id}/${cluster_id}/${attribute_id}`] = raw_value;
         }
 
         return true;
@@ -2340,14 +2325,17 @@ export class MatterAdapter extends ProtocolAdapter {
     // ★ THE SELECTED NETWORK IS THE STORED THREAD DATASET. It is what a device
     // paired over Bluetooth is put on, so it is the house's network by definition.
     //
-    // ★ OUR BORDER ROUTER FOLLOWS THE SELECTION (chooseNetwork). Left on the old
-    // network it would go on running a mesh the app now calls another one.
+    // ★★ NOTHING MOVES BY ITSELF. Choosing a network only records it. Each device
+    // is then moved by hand (moveNodeNetwork), and our border router last, by hand
+    // (switchBorderRouter). A Pending Dataset, which asked a whole network to follow
+    // by itself, was removed on 2026-11-04: on 2026-11-02 both sleepy devices that
+    // had to follow one were stranded, and hand moves had landed every time.
     //
     // ★ "OWN" AND "SELECTED" ARE DIFFERENT QUESTIONS, both answered by networkOf.
     // The map draws where a device physically is — under our border router or
     // another one — so it asks `own`. The badge asks whether it is where it
-    // belongs, `selected`. They differ only while our border router is
-    // switching, or when this server runs no border router at all.
+    // belongs, `selected`. They differ while devices are being moved
+    // to a chosen network, or when this server runs no border router at all.
 
     // The fail-safe a move is made under, and how long the confirm is left to
     // land before it runs out. Measured on an IKEA sleepy device (2026-11-01):
@@ -2359,15 +2347,6 @@ export class MatterAdapter extends ProtocolAdapter {
     static NETWORK_CONNECT_REPLY_MS = 45_000;
     static NETWORK_READ_MS          = 20_000;
     static NETWORK_RETRY_MS         = 5_000;
-    // A network switch waits twice the longest child timeout (a child may
-    // check in that late, once), and never less than this.
-    static NETWORK_SWITCH_MIN_MS    = 5 * 60_000;
-    // ...or this, when anything is left to follow by itself: a device of some
-    // other controller's, or one of ours that could not go first. Measured
-    // 2026-11-02: at 8 minutes the one router followed and both sleepy devices
-    // did not, so a generous wait is a better chance rather than a promise.
-    static NETWORK_SWITCH_SHARED_MS = 60 * 60_000;
-
     // NetworkCommissioningStatusEnum and CommissioningErrorEnum, for refusals.
     static _NETWORKING_STATUS = {
         1: 'OutOfRange', 2: 'BoundsExceeded', 3: 'NetworkIdNotFound', 4: 'DuplicateNetworkId',
@@ -2413,24 +2392,46 @@ export class MatterAdapter extends ProtocolAdapter {
      * @returns {{network_id: string, network: string|null, own: boolean|null, selected: boolean|null, moving: boolean}|null}
      */
     networkOf(node_id) {
-        const Raw_Node = this._SYNC_CACHE.get(Number(node_id));
+        const id = Number(node_id);
+        const Raw_Node = this._SYNC_CACHE.get(id);
         if (!this._threadInterface(Raw_Node)) return null;
+
+        const Found = this._networkFound(id, Raw_Node);
+        if (!Found) return null;
+
+        const own_id      = this.app.DeviceService.getLastMesh(this.protocol)?.network_id ?? null;
+        const selected_id = this.selectedNetwork()?.network_id ?? null;
+        return {
+            network_id: Found.network_id,
+            network:    Found.network,
+            own:        own_id      ? Found.network_id === own_id      : null,
+            selected:   selected_id ? Found.network_id === selected_id : null,
+            moving:     this._MOVING.has(id),
+        };
+    }
+
+    // ★ THE STORED VALUE IS THE LAST RESORT. A device can change network without
+    // saying so: an IKEA switch moved to a new network on 2026-11-04 and its stored
+    // value still named the old one. So what was seen outranks what was reported:
+    // the live read that ended a move, then being in our own mesh walk.
+    _networkFound(id, Raw_Node) {
+        const Moved = this._MOVED_TO.get(id);
+        if (Moved) return Moved;
+
+        const Mesh = this.app.DeviceService.getLastMesh(this.protocol);
+        if (Mesh?.network_id && this.Fabric) {
+            const node_cid = buildId(this.Fabric.fabric_cid, id);
+            if (Mesh.devices?.some(D => D.node_cid === node_cid)) {
+                return { network_id: Mesh.network_id, network: Mesh.network ?? null };
+            }
+        }
 
         const network_id = this._joinedNetworkId(this._getRawAttr(Raw_Node, 0,
             MatterAdapter.CLUSTER.NETWORK_COMMISSIONING, MatterAdapter.ATTRIBUTE.NETWORK_COMMISSIONING.NETWORKS));
         if (!network_id) return null;
-
         const name = this._getRawAttr(Raw_Node, 0,
             MatterAdapter.CLUSTER.THREAD_DIAGNOSTICS, MatterAdapter.ATTRIBUTE.THREAD_DIAGNOSTICS.NETWORK_NAME);
-        const own_id      = this.app.DeviceService.getLastMesh(this.protocol)?.network_id ?? null;
-        const selected_id = this.selectedNetwork()?.network_id ?? null;
-        return {
-            network_id,
-            network:  typeof name === 'string' && name !== '' ? name : null,
-            own:      own_id      ? network_id === own_id      : null,
-            selected: selected_id ? network_id === selected_id : null,
-            moving:   this._MOVING.has(Number(node_id)) || !!this._Joining?.Node_Ids.has(Number(node_id)),
-        };
+        return { network_id, network: typeof name === 'string' && name !== '' ? name : null };
     }
 
     // The connected network's id in a NetworkCommissioning Networks list, as
@@ -2441,19 +2442,18 @@ export class MatterAdapter extends ProtocolAdapter {
         return typeof raw === 'string' && raw !== '' ? this._bytesOf(raw).toString('hex') : null;
     }
 
-    // What our own border router runs and is switching to, or nulls with the
-    // reason when this server has none (or it does not answer).
+    // What our own border router runs, or nulls with the reason when this
+    // server has none (or it does not answer).
     async _ownBorderRouter() {
         try {
             const hex = await this._BorderRouter.readActiveDataset();
             return {
                 hex,
-                Network:   hex ? ThreadBorderRouter.summarizeDataset(hex) : null,
-                switching: await this._BorderRouter.pendingSwitch(),
-                error:     null,
+                Network: hex ? ThreadBorderRouter.summarizeDataset(hex) : null,
+                error:   null,
             };
         } catch (err) {
-            return { hex: null, Network: null, switching: null, error: err.message };
+            return { hex: null, Network: null, error: err.message };
         }
     }
 
@@ -2462,10 +2462,7 @@ export class MatterAdapter extends ProtocolAdapter {
      *   selected        { network_id, network } this server has chosen, or null
      *   border_router   { network_id, network } our own runs, or null
      *   border_router_error  why there is none to read, or null
-     *   switching       { network_id, network, at } our border router is about to move to
-     *   joining         the move in progress or stopped (chooseNetwork), or null:
-     *                   { network, status: 'moving'|'failed', total, done,
-     *                     current_cid, failed_cid, error }
+     *   needs_border_router  [{ node_cid }] our devices it cannot leave behind
      *   networks       [{ network_id, network, selected, own, border_routers:
      *                    [{ name, address, here }] }] — selected first, then ours
      *   elsewhere       [{ node_cid, network_id, network }] our devices not on the
@@ -2497,7 +2494,8 @@ export class MatterAdapter extends ProtocolAdapter {
         };
         if (Selected)    entry(Selected.network_id, Selected.network);
         if (Own.Network) entry(Own.Network.network_id, Own.Network.network);
-        for (const BR of await this._BorderRouter.browseBorderRouters()) {
+        const Heard_ = await this._BorderRouter.browseBorderRouters();
+        for (const BR of Heard_) {
             entry(BR.network_id, BR.network).border_routers.push({
                 name: BR.name, address: BR.address, here: here_id != null && BR.id === here_id,
             });
@@ -2519,16 +2517,7 @@ export class MatterAdapter extends ProtocolAdapter {
             selected:            Selected,
             border_router:       Own.Network ? { network_id: Own.Network.network_id, network: Own.Network.network } : null,
             border_router_error: Own.error,
-            switching:           Own.switching,
-            joining:             this._Joining ? {
-                network:     this._Joining.network ?? this._Joining.network_id,
-                status:      this._Joining.status,
-                total:       this._Joining.total,
-                done:        this._Joining.done,
-                current_cid: this._Joining.current_cid,
-                failed_cid:  this._Joining.failed_cid,
-                error:       this._Joining.error,
-            } : null,
+            needs_border_router: this._needingBorderRouter(Own, Heard_, here_id).map(node_cid => ({ node_cid })),
             networks:            [...By_Id.values()].sort((a, b) =>
                                      rank(a) - rank(b) || String(a.network).localeCompare(String(b.network))),
             elsewhere,
@@ -2548,43 +2537,14 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     /**
-     * Make a network this server's: the one new devices are paired onto, and
-     * the one our own border router runs. `own` takes our border router's own
-     * credentials; else `credentials` is another network's, pasted.
+     * Make a network this server's: the one new devices are paired onto, and the
+     * one a device is moved to. `own` takes our border router's own credentials;
+     * else `credentials` is another network's, pasted. Only records the choice.
      *
-     * When our border router runs a different network, it has to switch.
-     *
-     * ★★ OUR DEVICES GO FIRST, AND THE BORDER ROUTER GOES LAST. A Pending
-     * Dataset asks every device on the network to follow by itself, and one that
-     * does not is stranded: the new network has a different key, so it can never
-     * rejoin. On 2026-11-02 the router followed and both sleepy devices did not,
-     * while the same device moved by moveNodeNetwork landed 2 times out of 2. So
-     * each of our devices is moved the tested way, one at a time, and checked.
-     *
-     * ★ A DEVICE THAT CANNOT MOVE STOPS IT THERE. The fail-safe puts that device
-     * back, the border router and the selection stay as they were, and anything
-     * already moved keeps working through the target's border router. Joining
-     * again carries on, since a device already there is no longer in the plan. A
-     * restart leaves the same state, which is why nothing about this is stored.
-     *
-     * The Pending Dataset then matters only for what could not go first: other
-     * controllers' devices, ours that are offline, and all of ours when no border
-     * router for the target is heard, since a device moved there would find
-     * nothing to attach to. The confirm names them as at risk.
-     *
-     * Moves take about 2 minutes each, so the work runs on after this returns:
-     * getNetworks reports `joining`. A walk that fails refuses the switch, since
-     * the plan and the delay both rest on it. `dry_run` answers the same question
-     * without acting, for the confirm dialog.
-     *
-     * @returns {Promise<{network_id: string, network: string|null,
-     *   moving: {first: string[], left_behind: string[], others: number,
-     *            target_heard: boolean, delay_ms: number}|null}>}
-     *   first and left_behind are node_cids
+     * @returns {Promise<{network_id: string, network: string|null}>}
      */
-    async chooseNetwork({ credentials = null, own = false, dry_run = false } = {}) {
-        this._refuseWhileJoining();
-        const Own = await this._ownBorderRouter();
+    async chooseNetwork({ credentials = null, own = false } = {}) {
+        const Own = own ? await this._ownBorderRouter() : null;
         const hex = own ? Own.hex : String(credentials ?? '').replace(/\s+/g, '').toUpperCase();
         const Target = hex ? ThreadBorderRouter.summarizeDataset(hex) : null;
         if (!Target) {
@@ -2592,137 +2552,63 @@ export class MatterAdapter extends ProtocolAdapter {
                 ? 'This server\'s border router is not running a Thread network'
                 : 'Those are not Thread network credentials — copy them again from the app that runs that border router');
         }
-
-        let Plan = null;
-        if (Own.Network && Own.Network.network_id !== Target.network_id) {
-            if (Own.switching) {
-                throw new Error(`This border router is already switching to ${Own.switching.network ?? 'another network'} — wait for it to finish`);
-            }
-            Plan = await this._planSwitch(Own, Target);
-        }
-
-        if (!dry_run) {
-            this._refuseWhileJoining();
-            this._Joining = null;
-            if (Plan) {
-                this._join(hex, Target, Plan);
-            } else {
-                await this._selectNetwork(hex, Target);
-            }
-        }
-        return {
-            network_id: Target.network_id,
-            network:    Target.network,
-            moving:     Plan && {
-                first:        Plan.First_.map(Device => Device.node_cid),
-                left_behind:  Plan.Left_Behind_,
-                others:       Plan.others,
-                target_heard: Plan.target_heard,
-                delay_ms:     Plan.delay_ms,
-            },
-        };
-    }
-
-    _refuseWhileJoining() {
-        if (this._Joining?.status === 'moving') {
-            throw new Error(`Devices are moving to ${this._Joining.network ?? 'another network'} — wait for that to finish`);
-        }
-    }
-
-    // What switching our border router onto Target would do. A device of ours
-    // goes first if it is available and a router for the target is heard. Sleepy
-    // devices and other end devices go before routers, so the old network keeps
-    // its paths for as long as anything still needs them.
-    async _planSwitch(Own, Target) {
-        const Mesh = await this.app.DeviceService.walkMesh(this.protocol);
-        const Radios = new Map(Mesh.devices.filter(D => D.node_cid).map(D => [D.node_cid, D]));
-        const target_heard = (Mesh.border_routers ?? []).some(BR => BR.network_id === Target.network_id);
-
-        const First_ = [], Left_Behind_ = [];
-        for (const Node of Object.values(this.app.DeviceService.getAllNodes() ?? {})) {
-            if (Node.protocol !== this.protocol) continue;
-            const Radio = Radios.get(Node.node_cid);
-            // The walk is live, but a sleepy child can be missing from it for a
-            // moment, so the network the node itself reported counts too.
-            if (!Radio && this.networkOf(Node.node_id)?.network_id !== Own.Network.network_id) continue;
-
-            if (target_heard && Node.isAvailable()) {
-                First_.push({ id: Number(Node.node_id), node_cid: Node.node_cid, router: Radio?.role === 'router' });
-            } else {
-                Left_Behind_.push(Node.node_cid);
-            }
-        }
-        First_.sort((a, b) => a.router - b.router);
-
-        return {
-            First_, Left_Behind_, target_heard,
-            others:   Mesh.devices.filter(D => D.role !== 'border_router' && !D.node_cid).length,
-            delay_ms: this._switchDelay(Mesh, First_, Left_Behind_),
-        };
-    }
-
-    // How long the border router waits to switch, given who has gone first. A
-    // moved child can linger in its old parent's table until it times out, so
-    // the devices that went first never count as still following.
-    _switchDelay(Mesh, First_, Left_Behind_) {
-        const Moved = new Set(First_.map(Device => Device.node_cid));
-        const Following_ = Mesh.devices.filter(D => D.role !== 'border_router' && !Moved.has(D.node_cid));
-        const longest_s = Math.max(0, ...Following_.map(D => D.timeout_s ?? 0));
-        const floor_ms  = Following_.length > 0 || Left_Behind_.length > 0
-            ? MatterAdapter.NETWORK_SWITCH_SHARED_MS
-            : MatterAdapter.NETWORK_SWITCH_MIN_MS;
-        return Math.max(floor_ms, longest_s * 2000);
-    }
-
-    // Runs on after chooseNetwork has returned, so it reports through _Joining
-    // and never rejects. Set before the first await, so a second request is
-    // refused from here on.
-    async _join(hex, Target, Plan) {
-        const Job = this._Joining = {
-            network_id: Target.network_id,
-            network:    Target.network,
-            status:     'moving',
-            total:      Plan.First_.length,
-            done:       0,
-            current_cid: null,
-            failed_cid:  null,
-            error:       null,
-            Node_Ids:    new Set(Plan.First_.map(Device => Device.id)),
-        };
-        try {
-            for (const Device of Plan.First_) {
-                Job.current_cid = Device.node_cid;
-                this._MOVING.add(Device.id);
-                try {
-                    await this._moveNode(Device.id, hex, Target);
-                } finally {
-                    this._MOVING.delete(Device.id);
-                }
-                Job.done++;
-            }
-            Job.current_cid = null;
-
-            // Fresh: who is left is what the wait is for.
-            const Mesh = await this.app.DeviceService.walkMesh(this.protocol);
-            const delay_ms = this._switchDelay(Mesh, Plan.First_, Plan.Left_Behind_);
-            await this._BorderRouter.schedulePending(hex, delay_ms);
-            await this._selectNetwork(hex, Target);
-            log(this.app, 'INFO', 'Matter', `Moved ${Job.done} device(s) to ${Target.network ?? Target.network_id}; ` +
-                `border router switching in ${Math.round(delay_ms / 60_000)} minutes`);
-            this._Joining = null;
-        } catch (err) {
-            Job.status     = 'failed';
-            Job.failed_cid = Job.current_cid;
-            Job.current_cid = null;
-            Job.error      = err.message;
-            Job.Node_Ids   = new Set();
-            log(this.app, 'WARN', 'Matter', `Joining Thread network ${Target.network ?? Target.network_id} stopped ` +
-                `after ${Job.done} of ${Job.total} device(s), border router not switched: ${err.message}`);
-        }
+        await this._selectNetwork(hex, Target);
+        return { network_id: Target.network_id, network: Target.network };
     }
 
     /**
-     * Move one device onto the selected network without a factory reset — the
+     * Put our own border router onto the chosen network: the last step, once the
+     * devices have been moved.
+     *
+     * ★★ IT GOES ALONE, AND ONLY WHEN NOTHING OF OURS NEEDS IT. It stops, takes the
+     * new dataset and starts, so no other device is asked to follow. A device left
+     * behind with no border router could not be reached to move it, so this refuses
+     * while any of ours is on its network, unless another border router for that
+     * network is heard. A walk that fails refuses too.
+     *
+     * @returns {Promise<{network_id: string, network: string|null}>}
+     */
+    async switchBorderRouter() {
+        const hex    = this._Settings.thread_dataset;
+        const Target = hex ? ThreadBorderRouter.summarizeDataset(hex) : null;
+        if (!Target) throw new Error('Choose a Thread network for this server first');
+
+        const Own = await this._ownBorderRouter();
+        if (!Own.Network) throw new Error(Own.error ?? 'This server\'s border router is not running a Thread network');
+
+        if (Own.Network.network_id !== Target.network_id) {
+            if (this._MOVING.size > 0) throw new Error('A device is moving: wait for it to finish');
+
+            const Mesh    = await this.app.DeviceService.walkMesh(this.protocol);
+            const here_id = Mesh.devices.find(D => D.role === 'border_router')?.id ?? null;
+            const waiting = this._needingBorderRouter(Own, Mesh.border_routers ?? [], here_id).length;
+            if (waiting > 0) {
+                throw new Error(`${waiting} of this server's devices still need this border router. Move them to ${Target.network ?? Target.network_id} first.`);
+            }
+
+            await this._BorderRouter.switchTo(hex);
+            log(this.app, 'INFO', 'Matter', `Border router switched from ${Own.Network.network ?? Own.Network.network_id} to ${Target.network ?? Target.network_id}`);
+        }
+        return { network_id: Target.network_id, network: Target.network };
+    }
+
+    // Our devices that could not be reached if our border router left its network:
+    // those on that network, unless another border router for it is heard. The one
+    // rule for greying the button and for refusing the switch. Not knowing which
+    // border router is ours counts as no other one heard.
+    _needingBorderRouter(Own, Heard_, here_id) {
+        if (!Own.Network) return [];
+        const another = here_id != null && Heard_.some(BR =>
+            BR.network_id === Own.Network.network_id && BR.id !== here_id);
+        if (another) return [];
+        return Object.values(this.app.DeviceService.getAllNodes() ?? {})
+            .filter(Node => Node.protocol === this.protocol
+                && this.networkOf(Node.node_id)?.network_id === Own.Network.network_id)
+            .map(Node => Node.node_cid);
+    }
+
+    /**
+     * Move one device onto the chosen network without a factory reset — the
      * Matter way to change a device's network, as an administrator over its
      * existing session:
      *
@@ -2739,8 +2625,9 @@ export class MatterAdapter extends ProtocolAdapter {
      * path it would answer on. Only a reply that arrives AND refuses is a
      * failure; silence means carry on and look for it on the new network.
      *
-     * Only onto the network our own border router runs: that is the one whose
-     * credentials this server holds, and the one a moved device is reached through.
+     * ★ Refused when nothing is known to run the target network, since the device
+     * would have nothing to join. A lost mDNS reply can refuse wrongly, which costs
+     * a retry, where going ahead could only fail after 5 minutes.
      *
      * @param {string|number} node_id
      * @returns {Promise<{network_id: string, network: string|null}>}
@@ -2748,22 +2635,26 @@ export class MatterAdapter extends ProtocolAdapter {
     async moveNodeNetwork(node_id) {
         const id = Number(node_id);
         if (this._MOVING.has(id)) throw new Error('This device is already being moved');
-        this._refuseWhileJoining();
 
         const Selected = this.selectedNetwork();
         const Own      = await this._ownBorderRouter();
-        if (!Own.Network || Own.Network.network_id !== Selected?.network_id) {
-            throw new Error('A device can be moved only onto the Thread network this server\'s own border router runs');
-        }
-        if (Own.switching) {
-            throw new Error('The border router is switching networks — wait for it to finish, then move devices left behind');
+        const own_runs = !!Own.Network && Own.Network.network_id === Selected?.network_id;
+        const hex      = this._Settings.thread_dataset ?? (own_runs ? Own.hex : null);
+        const Target   = hex ? ThreadBorderRouter.summarizeDataset(hex) : null;
+        if (!Target) throw new Error('Choose a Thread network for this server first');
+
+        if (Own.Network?.network_id !== Target.network_id) {
+            const Heard_ = await this._BorderRouter.browseBorderRouters();
+            if (!Heard_.some(BR => BR.network_id === Target.network_id)) {
+                log(this.app, 'WARN', 'Matter', `Not moving node ${id}: no border router heard for ${Target.network ?? Target.network_id}; ` +
+                    `heard [${Heard_.map(BR => BR.network ?? BR.network_id).join(', ')}]`);
+                throw new Error(`No border router for ${Target.network ?? Target.network_id} could be heard just now, so the device would have nothing to join. Nothing was changed. Try again in a moment.`);
+            }
         }
 
-        // Moving one back is how a stopped join is undone, so its report ends here.
-        this._Joining = null;
         this._MOVING.add(id);
         try {
-            return await this._moveNode(id, Own.hex, Own.Network);
+            return await this._moveNode(id, hex, Target);
         } finally {
             this._MOVING.delete(id);
         }
@@ -2834,10 +2725,17 @@ export class MatterAdapter extends ProtocolAdapter {
                 throw new Error('The device did not stay on the new network');
             }
             log(this.app, 'INFO', 'Matter', `Moved ${label} to Thread network ${Target.network ?? Target.network_id}`);
-        }
 
-        // The sync cache carries the network the badge reads; refresh it now
-        // rather than at the next sync.
+            // ★★ REPORTS DO NOT SURVIVE A MOVE. Commands work at once, but on
+            // 2026-11-04 nothing was reported for 9 and 15 minutes, until the
+            // library gave up on the old subscription. So replace it now.
+            this._Link.renewSubscription(this._requirePeer(id)).catch(err =>
+                log(this.app, 'WARN', 'Matter', `Could not renew reports from ${label} after its move: ${err.message}`));
+        }
+        this._MOVED_TO.set(id, { network_id: Target.network_id, network: Target.network });
+
+        // Refresh the rest of what the device page shows now rather than at the
+        // next sync.
         this.app.SyncService.syncNodeById(this, id).catch(err =>
             log(this.app, 'WARN', 'Matter', `Resync after moving ${label} failed: ${err.message}`));
         return { network_id: Target.network_id, network: Target.network };

@@ -109,7 +109,6 @@ const _TEXT = 'text/plain';
 const _TLV_CHANNEL          = 0;
 const _TLV_EXT_PAN_ID       = 2;
 const _TLV_NETWORK_NAME     = 3;
-const _TLV_ACTIVE_TIMESTAMP = 14;
 
 // A dataset's TLVs, type -> value, or null for hex that is not a whole set.
 function _parseTlvs(hex) {
@@ -124,21 +123,6 @@ function _parseTlvs(hex) {
         at += 2 + length;
     }
     return Tlvs;
-}
-
-// The same dataset with its active timestamp set to `seconds` (ticks 0, not
-// authoritative), as hex. Every other TLV is kept as it was, in order.
-function _withActiveTimestamp(hex, seconds) {
-    const Stamp = Buffer.alloc(10);
-    Stamp[0] = _TLV_ACTIVE_TIMESTAMP;
-    Stamp[1] = 8;
-    Stamp.writeUIntBE(seconds, 2, 6);
-    const Bytes = Buffer.from(hex.trim(), 'hex');
-    const Kept_ = [];
-    for (let at = 0; at < Bytes.length; at += 2 + Bytes[at + 1]) {
-        if (Bytes[at] !== _TLV_ACTIVE_TIMESTAMP) Kept_.push(Bytes.subarray(at, at + 2 + Bytes[at + 1]));
-    }
-    return Buffer.concat([Stamp, ...Kept_]).toString('hex').toUpperCase();
 }
 
 // A router's id is the top six bits of its RLOC16 ("0x8000" -> 32).
@@ -310,13 +294,9 @@ export class ThreadBorderRouter {
                 for (const C of Diag.children ?? []) {
                     if (!C.extAddress) continue;
                     if (!Devices.has(C.extAddress)) {
-                        // timeout_s: the longest this child may go without
-                        // checking in with its parent — what bounds how long a
-                        // network switch must wait for it (schedulePending).
                         Devices.set(C.extAddress, {
                             id: C.extAddress, role: 'end_device',
                             sleepy: C.rxOnWhenIdle === false, answered: false,
-                            timeout_s: C.timeout ?? null,
                         });
                     }
                     this._addReading(Links, id, C.extAddress, 'child', C);
@@ -631,69 +611,33 @@ export class ThreadBorderRouter {
     }
 
     /**
-     * The switch this border router has been told to make and has not made
-     * yet: { network_id, network, at }, or null when none is pending.
+     * Put this border router alone onto the network `target_hex` describes: stop,
+     * take the dataset, start. Stopped, it has nothing to spread the dataset over,
+     * so no other device hears of it, and OTBR refuses the write unless it is
+     * stopped. It starts again whatever happens, on its old network if refused.
      *
-     * @returns {Promise<{network_id: string|null, network: string|null, at: string}|null>}
+     * @param {string} target_hex
      */
-    async pendingSwitch() {
-        const Pending = await this._request('/node/dataset/pending', { method: 'GET' }, { accept: 'application/json' });
-        if (!Pending?.activeDataset || typeof Pending.delay !== 'number') return null;
-        return {
-            network_id: Pending.activeDataset.extPanId?.toLowerCase() ?? null,
-            network:    Pending.activeDataset.networkName ?? null,
-            at:         new Date(Date.now() + Pending.delay).toISOString(),
-        };
-    }
-
-    /**
-     * Move this border router — and every device on its network — onto the
-     * network `target_hex` describes, `delay_ms` from now.
-     *
-     * A Pending Dataset: the border router hands it to every device on its
-     * network (a sleepy one on its next check-in), and when the delay runs out
-     * they all switch at once. A device that has not heard by then keeps the
-     * old network key and is stranded, so the caller sizes the delay from the
-     * children's own timeouts.
-     *
-     * ★ EVERY FIELD IS SENT. With no pending dataset already held, OTBR starts
-     * from a freshly generated random network and overlays only what the
-     * request names — a partial dataset would switch the house to a network
-     * nobody has the key to.
-     *
-     * The carried active timestamp must be newer than ours, or our network
-     * refuses it, and newer than the target's, so that when the two networks
-     * meet the copy with our devices on it is not taken for the stale one.
-     * The content is otherwise the target's own, byte for byte.
-     *
-     * @param {string} target_hex  the target network's active dataset
-     * @param {number} delay_ms
-     */
-    async schedulePending(target_hex, delay_ms) {
-        const own_hex = await this.readActiveDataset();
-        const Own     = own_hex ? ThreadBorderRouter.summarizeDataset(own_hex) : null;
-        const Target  = ThreadBorderRouter.summarizeDataset(target_hex);
-        if (!Target) throw new Error('Those are not Thread network credentials');
-
-        const seconds = Math.max(Own?.active_seconds ?? 0, Target.active_seconds ?? 0) + 1;
-        await this._request('/node/dataset/pending', {
-            method: 'PUT',
-            body:   JSON.stringify({
-                activeDataset:    _withActiveTimestamp(target_hex, seconds),
-                pendingTimestamp: { seconds: Math.floor(Date.now() / 1000), ticks: 0, authoritative: false },
-                delay:            Math.round(delay_ms),
-            }),
-        }, { content: 'application/json', accept: _TEXT });
+    async switchTo(target_hex) {
+        const state = want => this._request('/node/state', { method: 'PUT', body: JSON.stringify(want) },
+            { content: 'application/json', accept: 'application/json' });
+        await state('disable');
+        try {
+            await this._request('/node/dataset/active', { method: 'PUT', body: target_hex },
+                { content: _TEXT, accept: _TEXT });
+        } finally {
+            await state('enable');
+        }
     }
 
     /**
      * What a dataset names, without its secrets: { network_id, network,
-     * channel, active_seconds }, network_id as bare lower-case hex (the
+     * channel }, network_id as bare lower-case hex (the
      * spelling a device and an mDNS announcement use). Null for anything that
      * is not a dataset with a network id.
      *
      * @param {string} hex
-     * @returns {{network_id: string, network: string|null, channel: number|null, active_seconds: number|null}|null}
+     * @returns {{network_id: string, network: string|null, channel: number|null}|null}
      */
     static summarizeDataset(hex) {
         const Tlvs = _parseTlvs(hex);
@@ -701,12 +645,10 @@ export class ThreadBorderRouter {
         if (!Ext || Ext.length !== 8) return null;
         const Name    = Tlvs.get(_TLV_NETWORK_NAME);
         const Channel = Tlvs.get(_TLV_CHANNEL);
-        const Stamp   = Tlvs.get(_TLV_ACTIVE_TIMESTAMP);
         return {
-            network_id:     Ext.toString('hex'),
-            network:        Name ? Name.toString('utf8') : null,
-            channel:        Channel?.length === 3 ? Channel.readUInt16BE(1) : null,
-            active_seconds: Stamp?.length === 8 ? Stamp.readUIntBE(0, 6) : null,
+            network_id: Ext.toString('hex'),
+            network:    Name ? Name.toString('utf8') : null,
+            channel:    Channel?.length === 3 ? Channel.readUInt16BE(1) : null,
         };
     }
 

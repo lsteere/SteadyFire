@@ -54,6 +54,7 @@
 //   getNetworkCredentials()                    our own network's, to share
 //   chooseNetwork(choice)                      make a network this server's
 //   moveNodeNetwork(node_id)                   move one device onto it
+//   switchBorderRouter()                       move our own radio onto it, last
 //
 // Lifecycle interface:
 //   connect() / disconnect() / isConnected() / getFabric()
@@ -592,9 +593,8 @@ export class ProtocolAdapter {
 
     /**
      * Make a network this server's: { own: true } for the one its own radio
-     * runs, or { credentials } for another's. { dry_run: true } answers what
-     * it would do without doing it. Work that takes minutes runs on after this
-     * resolves, and getNetworks reports it.
+     * runs, or { credentials } for another's. Only records the choice: nothing
+     * moves until moveNodeNetwork and switchBorderRouter are asked to.
      *
      * Mandatory-IF-you-declare-it (can_choose_network).
      */
@@ -610,6 +610,16 @@ export class ProtocolAdapter {
      */
     async moveNodeNetwork(node_id) {
         throw new Error(`${this.constructor.name}.moveNodeNetwork() not implemented`);
+    }
+
+    /**
+     * Move this server's own radio onto the chosen network, alone. Refuses while
+     * any of its devices would be left with no way to be reached.
+     *
+     * Mandatory-IF-you-declare-it (can_choose_network).
+     */
+    async switchBorderRouter() {
+        throw new Error(`${this.constructor.name}.switchBorderRouter() not implemented`);
     }
 
     // ========================================================================
