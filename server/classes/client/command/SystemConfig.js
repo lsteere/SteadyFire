@@ -326,9 +326,9 @@ export function systemConfigHandlers(app) {
             log(app, 'INFO', 'SystemConfig',
                 `Bluetooth turned on (${Targets_.map(Adapter_ => Adapter_.name).join(', ')}) by ${user?.email || user?.user_id || 'unknown'}`);
 
-            // ★ Restart the middleware onto the radio rather than leave it to
-            // notice. On the dev Pi (2026-10-25), switching the radio off and on
-            // under a running matterjs-server wedged it three seconds later —
+            // ★ Reopen Matter onto the radio rather than leave it to notice. On the
+            // dev Pi (2026-10-25), switching the radio off and on under the program
+            // that used to run Matter wedged it three seconds later —
             // main thread parked in a netlink recvmsg, every Matter device
             // unreachable until systemd killed it. The cause is not pinned down;
             // a restart is ~10s of Matter and can never leave it wedged.

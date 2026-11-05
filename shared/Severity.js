@@ -193,7 +193,7 @@ const _DISPLAY_LEVEL = Object.freeze({
     // was answering a question the ALERT already answers better.
     //
     // Every one of these conditions has its own editable system alert —
-    // "Matter Server Unreachable", "Network Unreachable", "System Fault" — and
+    // "Matter Could Not Start", "Network Unreachable", "System Fault" — and
     // that alert already carries an on/off switch, a channel list, targets, a
     // sound and a priority. A second per-subsystem knob could only ever
     // contradict it, and for `database` and `bluetooth` it was worse than

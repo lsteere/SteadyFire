@@ -712,7 +712,7 @@ export class ProtocolAdapter {
     // CONNECTION RECOVERY (concrete — inherited by all adapters)
     // ========================================================================
     // Every adapter talks to something that can be absent when the server
-    // starts: a local matterjs-server that hasn't finished booting, a cloud API
+    // starts: a store still locked by something else, a cloud API
     // behind an internet link that comes up minutes after the Pi does. An
     // adapter that gives up after its one startup attempt stays dead until a
     // human restarts the server — the exact failure a power cut produces, since

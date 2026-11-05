@@ -58,47 +58,6 @@ export async function clockSynced({ timeout_ms = 4000 } = {}) {
 }
 
 /**
- * Pull the env-file path out of a `-p EnvironmentFiles --value` reading.
- *
- * systemd prints one per line, each annotated with how a missing file is
- * treated: `/opt/steadyfire/matter_data/matterjs.env (ignore_errors=yes)`. The
- * annotation is not part of the path.
- *
- * ⚠ The LAST entry wins. systemd applies environment files in order, so when a
- * drop-in adds a second one it is the later assignment that takes effect — and
- * writing a setting anywhere else would be silently overridden by it.
- *
- * Returns null when nothing is declared. That is an ANSWER, not a failure: it
- * means the unit has no env file, and substituting a plausible default is
- * exactly the bug this replaced.
- */
-export function parseEnvironmentFiles(stdout) {
-    const paths = String(stdout ?? '')
-        .split('\n')
-        .map(line => line.trim().replace(/\s*\(ignore_errors=\w+\)\s*$/, '').trim())
-        .filter(Boolean);
-
-    return paths.length > 0 ? paths[paths.length - 1] : null;
-}
-
-/**
- * The value of one command-line option in a `-p ExecStart --value` reading:
- * `--storage-path /x` or `--storage-path=/x`, from the `argv[]=` segment.
- *
- * Returns null when the option is absent or nothing could be read. As with the
- * env file, that is an answer to report, never a cue to substitute a default.
- * ⚠ Splits on whitespace, so a value containing a space is not supported.
- */
-export function parseExecArg(stdout, flag) {
-    const argv = String(stdout ?? '').match(/argv\[\]=([^;]*)/)?.[1]?.trim().split(/\s+/) ?? [];
-    for (let i = 0; i < argv.length; i++) {
-        if (argv[i] === flag) return argv[i + 1] ?? null;
-        if (argv[i].startsWith(`${flag}=`)) return argv[i].slice(flag.length + 1) || null;
-    }
-    return null;
-}
-
-/**
  * The main PID of a unit, or null when it is not running / not readable.
  *
  * systemd reports 0 for a stopped unit, which is not a pid — collapsing that to

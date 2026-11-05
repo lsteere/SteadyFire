@@ -5,7 +5,7 @@
 // EVENT HANDLER
 // ============================================================================
 // Central handler for all incoming events — protocol-agnostic.
-// Receives already-translated events from protocol adapters (matter.js, etc.)
+// Receives already-translated events from protocol adapters
 //
 // Event sources:
 //   - Protocol adapters: device attribute changes, node add/remove/update

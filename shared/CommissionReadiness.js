@@ -11,12 +11,10 @@
 //                      powered controller? BlueZ answers, and nothing else.
 //   matterReadiness() — MATTER's ability to commission: its link, the network
 //                      credentials it would hand a new device, and its own use
-//                      of Bluetooth (capability, adapter, unit, middleware).
+//                      of Bluetooth (capability, adapter).
 //
-// ★★ The split is the correction. "Bluetooth" used to carry all of it, so four
-// of its six facts were really about matterjs-server — its process, its unit,
-// its env file — and a perfectly healthy radio reported red because a middleware
-// deployment detail was wrong. The message said Bluetooth and meant Matter, and
+// ★★ The split is the correction. "Bluetooth" used to carry all of it, so facts
+// about Matter reported as the radio, and a perfectly healthy radio went red. The message said Bluetooth and meant Matter, and
 // no amount of rewording fixes a status that names the wrong owner.
 //
 // They still share a module because they remain two halves of ONE question —
@@ -40,16 +38,16 @@
 //
 //   radio_powered   — the host controller exists and is on. BlueZ knows this.
 //                     ★ THE ONLY ONE THE BLUETOOTH SUBSYSTEM REPORTS.
-//   can_scan        — the node binary running the Matter middleware holds
-//                     cap_net_raw. matter.js opens RAW HCI SOCKETS, and without
+//   can_scan        — the node binary running Matter holds
+//                     cap_net_raw. @matter/main opens RAW HCI SOCKETS, and without
 //                     the capability a non-root process scans and finds nothing.
 //                     It does not error. This is the one that cost a day: BLE
 //                     reported enabled and discovery returned empty forever.
 //   adapter_present — the adapter that was CHOSEN is still on this host, and the
-//                     number the middleware runs on is that radio's. A USB
+//                     number Matter runs on is that radio's. A USB
 //                     dongle selected and later unplugged leaves the config
-//                     pointing at nothing, and the middleware does not notice.
-//   ble_enabled  — the middleware accepted an adapter. This is the OBSERVED
+//                     pointing at nothing, and Matter does not notice.
+//   ble_enabled  — Matter accepted an adapter. This is the OBSERVED
 //                     EFFECT of the configuration chain, which is why it is
 //                     checked instead of the chain: if the unit never pulled in
 //                     its env file, or no adapter was ever applied, this is
@@ -77,7 +75,7 @@ export const BLE_GAPS = {
     NO_CAPABILITY:  'no_capability',   // node lacks cap_net_raw — scans find nothing
     NO_ADAPTER:     'no_adapter',      // no adapter has been chosen yet
     ADAPTER_MISSING: 'adapter_missing', // the chosen adapter is not on this host
-    MIDDLEWARE_OFF: 'middleware_off',  // middleware reports BLE off for some other reason
+    MIDDLEWARE_OFF: 'middleware_off',  // Matter reports BLE off for some other reason
     MIDDLEWARE_UNKNOWN: 'middleware_unknown',  // middleware never answered — BLE unprovable
 };
 
@@ -95,7 +93,7 @@ const _GAP_ORDER = [
  * @param  {object} Facts
  *   radio_powered   true | false | null   host controller powered (BlueZ)
  *   can_scan        true | false | null   node binary holds cap_net_raw
- *   ble_enabled  true | false | null   middleware reports BLE enabled
+ *   ble_enabled  true | false | null   Matter reports BLE enabled
  *   env_wired       true | false | null   unit pulls in the env file   (advice only)
  *   adapter_chosen  true | false | null   an adapter has been applied  (advice only)
  *   ble_consumer    boolean               is anything actually using BLE
@@ -144,13 +142,12 @@ export function bleReadiness(Facts = {}) {
 }
 
 /**
- * Can MATTER use Bluetooth to commission? The middleware-deployment half.
+ * Can MATTER use Bluetooth to commission? Matter-deployment half.
  *
  * ★★ Split out of bleReadiness() because these facts have a different OWNER.
- * Every one is about matterjs-server — its process capabilities, its systemd
- * unit, its env file, what it reports — and not one is about the Pi's radio.
+ * Every one is about Matter's use of the radio, and not one about the radio.
  * Sharing a heading produced this project's most confusing message: a perfectly
- * healthy controller reporting "Bluetooth" in trouble because a middleware
+ * healthy controller reporting "Bluetooth" in trouble because a Matter
  * detail was wrong, under a word that named the wrong thing.
  *
  * Returns GAPS ONLY, no state: the caller folds these into Matter's own status,
@@ -159,8 +156,8 @@ export function bleReadiness(Facts = {}) {
  * matterReadiness().
  *
  * @param  {object} Facts
- *   can_scan        true | false | null   middleware process holds cap_net_raw
- *   ble_enabled  true | false | null   middleware reports BLE enabled
+ *   can_scan        true | false | null   Matter process holds cap_net_raw
+ *   ble_enabled  true | false | null   Matter reports BLE enabled
  *   adapter_chosen  true | false | null   an adapter has been applied  (advice)
  *   adapter_present true | false | null   that adapter exists on this host
  * @returns {string[]} gaps in fix order
@@ -179,16 +176,15 @@ export function matterBleGaps(Facts = {}) {
 
     // ★ The chosen adapter is not on this host — a dongle selected and later
     // unplugged, or an id that never existed. THIS IS THE FALSE-GREEN CASE:
-    // matterjs-server reports `bluetooth_enabled: true` for an adapter it cannot
-    // possibly scan with, so without this the pip goes green and discovery
+    // Matter reports Bluetooth on for an adapter it cannot possibly scan with, so without this the pip goes green and discovery
     // silently finds nothing. Observed on a real host: adapter 1 configured,
-    // only hci0 present, middleware cheerfully reporting BLE enabled.
+    // only hci0 present, BLE cheerfully reported as enabled.
     //
     // It is also why `ble_enabled === true` is not proof BLE works, which the
     // old model treated it as. The flag means an id was ACCEPTED, nothing more.
     if (adapter_present === false) gaps.add(BLE_GAPS.ADAPTER_MISSING);
 
-    // The chain links speak only when the end state is actually wrong. A middleware
+    // The chain links speak only when the end state is actually wrong. Matter
     // that has BLE running does not need to be told its unit is unwired — that
     // combination means someone wired it by hand, which is a fix, not a fault.
     if (ble_enabled === false) {
@@ -200,7 +196,7 @@ export function matterBleGaps(Facts = {}) {
 
     // ★ A DEGRADED STATE MUST ALWAYS NAME A REASON. `ble_enabled` is the one
     // fact that has to be a hard true, so a null — we never got an answer out of
-    // the middleware — would otherwise degrade with nothing to say. That shipped
+    // Matter — would otherwise degrade with nothing to say. That shipped
     // once: Bluetooth showed a red X, the card showed no fault, and commissioning
     // worked. An unexplained warning is worse than none; it teaches people to
     // ignore the strip, which is how the original green tick did its damage.
@@ -235,9 +231,8 @@ export function orderGaps(gaps) {
 // ============================================================================
 // MATTER — the destination half
 // ============================================================================
-// ⚠ The link being up says nothing about being able to commission. The old
-// probe was `isConnected()` on the WebSocket to matterjs-server, which is true
-// on a server that cannot onboard a single device.
+// ⚠ Matter being open says nothing about being able to commission. `isConnected()`
+// is true on a server that cannot onboard a single device.
 //
 // Commissioning hands the new device a network to join. With NO credentials of
 // either kind stored, BLE pairing succeeds and the device then has nowhere to
@@ -254,7 +249,7 @@ export function orderGaps(gaps) {
 // is not missing anything. Naming WHICH kind is absent is advice for the case
 // where nothing at all is set, not a demand for both.
 export const MATTER_GAPS = {
-    LINK_DOWN:       'link_down',        // middleware unreachable
+    LINK_DOWN:       'link_down',        // Matter is not open
     NO_CREDENTIALS:  'no_credentials',   // neither WiFi nor Thread — nothing can be onboarded
     NO_WIFI:         'no_wifi',          // names which kind is missing (advice)
     NO_THREAD:       'no_thread',
@@ -269,7 +264,7 @@ const _MATTER_GAP_ORDER = [
  * Resolve Matter commissioning readiness.
  *
  * @param  {object} Facts
- *   link_up            true | false | null   middleware reachable (null = Matter off)
+ *   link_up            true | false | null   Matter reachable (null = Matter off)
  *   wifi_credentials   true | false | null   WiFi credentials stored
  *   thread_credentials true | false | null   Thread dataset stored
  * @returns {{ state: 'up'|'degraded'|'down'|'not_configured', gaps: string[] }}

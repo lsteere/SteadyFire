@@ -55,18 +55,15 @@ maintained fork carries `gpl` in its name, and it was equally true of the older
 **This project does not redistribute it.** `deploy/setup-tts.sh` installs it from PyPI on the operator's machine at the operator's direction, and only if they ask
 for text-to-speech at all. SteadyFire invokes it over a loopback HTTP socket as a separate program — no linking, no combined work.
 
-## matterjs-server (Matter middleware) — Apache-2.0, not distributed
+## @matter/main (Matter) — Apache-2.0, not distributed
 
-Matter devices are reached through [matterjs-server](https://github.com/matter-js/matterjs-server),
-which is **Apache-2.0**. It is installed by default; `--no-matter` skips it.
+Matter devices are reached through the [@matter/main](https://github.com/matter-js/matter.js)
+library and its `@matter/*` packages, which are **Apache-2.0**. `--no-matter` leaves Matter
+off; the packages are installed either way.
 
-**This project does not redistribute it.** `deploy/install.sh` clones it from
-upstream on the operator's machine at the version this release was tested
-against (`matterjsServer` in `server/package.json`), then runs `npm install` and
-builds it there. Its own license and notices arrive with that checkout, and its
-npm dependencies are resolved by its own lockfile. SteadyFire talks to it over a
-local WebSocket as a separate program under its own systemd service — no
-linking, no combined work.
+**This project does not redistribute them.** The release tarball carries no `node_modules`;
+`npm install` fetches them from npm on the operator's machine, at the exact versions pinned in
+`server/package.json`, with their own licenses and notices.
 
 ## rpi-clone (bootable backups) — BSD-3-Clause, not distributed
 

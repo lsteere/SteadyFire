@@ -7,7 +7,7 @@ labels: bug
 **Versions** (from the app: hamburger menu → Matter/System page, System card)
 - SteadyFire server: v
 - Schema: v
-- matterjs-server:
+- @matter/main:
 
 **Environment**
 - Hardware (e.g. Raspberry Pi 5):

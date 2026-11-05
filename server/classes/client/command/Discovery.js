@@ -64,7 +64,7 @@ export function discoveryHandlers(app) {
             const result  = await app.Discovery.commissionDiscovered(
                 params.discovery_id, has_code ? { setup_code } : { passcode: setup_pin_code });
             const node_id = result.node_id;
-            // matterjs-server fires node_added itself; broadcasting here mirrors
+            // The adapter fires node_added itself; broadcasting here mirrors
             // MATTER_COMMISSION and drives the immediate list refresh.
             app.broadcastEvent(EVENTS.DEVICE_ADDED, { node_id, result });
             return { node_id, result };

@@ -32,7 +32,8 @@ import { DatabaseSync }  from 'node:sqlite';
 import { readMigrations, upgradeRefusal } from '../server/classes/storage/Migrator.js';
 import { SLUG, REPO } from '../shared/Brand.js';
 import { stepThrough, currentRelease } from './SteppingStone.js';
-import { prefixOf } from './Install.js';
+import { prefixOf, serviceOwns } from './Install.js';
+import { moveOffMatterServer } from '../server/classes/protocol/matter/MatterMove.js';
 
 const ROOT   = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER = path.join(ROOT, 'server');   // the server's working directory
@@ -135,8 +136,23 @@ async function main() {
     }
 }
 
+// After the schema, and only then: a refused schema must leave the server untouched.
+// Only for the install the system service runs, and only as root, so a release
+// rehearsed in a scratch prefix never stops the live service.
+async function moveMatter() {
+    if (process.getuid?.() !== 0 || !serviceOwns(PREFIX_)) return 0;
+    const Package_ = JSON.parse(fs.readFileSync(path.join(SERVER, 'package.json'), 'utf8'));
+    try {
+        await moveOffMatterServer({ prefix: PREFIX_, version: Package_.version, say });
+        return 0;
+    } catch (err) {
+        say(`Matter could not be moved: ${err.message}`);
+        return 1;
+    }
+}
+
 try {
-    process.exit(await main());
+    process.exit(await main() || await moveMatter());
 } catch (err) {
     if (stepping) {
         say(`Stopped while updating through a stepping stone (${err.message}).`);

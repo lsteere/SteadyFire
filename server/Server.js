@@ -3,7 +3,7 @@
 
 /**
  * Matter Automation Server
- * Node.js middleware between protocol servers and routine system
+ * The home server: protocol adapters, device state and the routine system
  *
  * This is the application orchestrator — it initializes and connects
  * all the components but delegates actual work to specialized classes:
@@ -987,7 +987,7 @@ process.on('uncaughtException', async (error) => {
 
 // Unhandled promise rejections are logged but do NOT take down the server.
 // A home automation server needs to stay up — a stray rejection from a
-// fire-and-forget protocol callback (e.g. matter.js peer torn down mid-op)
+// fire-and-forget protocol callback (e.g. a Matter peer torn down mid-op)
 // shouldn't kill everything. Uncaught synchronous exceptions still exit.
 process.on('unhandledRejection', (reason) => {
     console.error('WARN: Unhandled rejection (server continues):', reason);

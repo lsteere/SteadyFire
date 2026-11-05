@@ -729,7 +729,7 @@ export class Notification {
     }
 
     /**
-     * Fire a SUBSYSTEM transition alert — matterjs-server, the YoLink cloud
+     * Fire a SUBSYSTEM transition alert — Matter, the YoLink cloud
      * link, the network, the Thread border router.
      *
      * HealthMonitor is the only caller, and that is the point. It debounces:
@@ -740,7 +740,7 @@ export class Notification {
      * email the admins a hundred times for a single outage.
      *
      * ★ There is no per-subsystem loudness setting, and that is deliberate.
-     * Each subsystem has its OWN editable alert — "Matter Server Unreachable",
+     * Each subsystem has its OWN editable alert — "Matter Could Not Start",
      * "Network Restored" — which already carries an on/off switch, a channel
      * list, targets, a sound and a priority. A second knob in a settings page
      * could only contradict it. A subsystem the user does not want to hear
@@ -1302,7 +1302,7 @@ export class Notification {
         // reported for free by actual sends, below.
         //
         // ⚠ Deliberately not awaited: a slow or hanging SMTP host must not delay
-        // boot or a config save. Same lesson as the matterjs-server status hang.
+        // boot or a config save. A status read must never wait on the thing it reports.
         this._emailHealthy = null;
         this._emailTransporter.verify()
             .then(() => { this._emailHealthy = true; })

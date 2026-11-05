@@ -167,8 +167,8 @@ export class SyncService {
         // arriving mid-loop carries strictly fresher data. Without this, the
         // loop's stale snapshot lands last and wins.
         //
-        // That is not hypothetical. Under systemd the server starts while
-        // matterjs-server is still interviewing its nodes, so the boot list says
+        // That is not hypothetical. At boot the devices are still being reached,
+        // so the list can say
         // available:false for nodes that simply have not been reached yet. The
         // thermostat was read as unavailable at T+0.0s, reported itself
         // available at T+1.9s (restoring the DB row to ONLINE), and then the
@@ -299,9 +299,7 @@ export class SyncService {
         // fabric is actually in it. Boot restores override holds exactly once,
         // just after the adapter block, on the assumption that connect() has
         // already synced — an assumption that silently fails whenever the
-        // adapter isn't up yet. matterjs-server is Type=simple, so at boot
-        // systemd calls it "started" seconds before its socket accepts; the
-        // restore then ran against an index holding no Matter devices, and every
+        // adapter isn't up yet. The restore then ran against an index holding no Matter devices, and every
         // hold whose on/off cluster couldn't be resolved was dropped. Tying the
         // restore to the index being populated, rather than to boot ordering,
         // removes the race and covers reconnects for free.
@@ -623,7 +621,7 @@ export class SyncService {
      * _syncNode() seeing available = true, which needs either a full adapter
      * sync (startup and reconnect only) or a protocol-pushed node_updated
      * event — and not every protocol pushes one. Matter self-heals through
-     * matterjs-server's node events; YoLink has no equivalent, so a device that
+     * the library's node events; YoLink has no equivalent, so a device that
      * failed its startup ping stayed offline until the next server restart.
      *
      * Adapters are resolved per row through App.adapterFor(protocol) — the same convention
@@ -985,7 +983,7 @@ export class SyncService {
         // verification queue — do NOT conclude offline here.
         // Still index its full structure: adapters serve a node's last-known
         // topology and attribute values from their sync cache even when the
-        // node is unreachable (matter.js persists the attribute cache; YoLink
+        // node is unreachable (@matter/main persists the attribute cache; YoLink
         // declares topology from its device map). Indexing endpoints AND
         // clusters keeps an offline node fully visible to pickers, groups and
         // watches — its values are just stale/absent until it returns. Fall
@@ -993,9 +991,8 @@ export class SyncService {
         if (!node_available) {
             // "The adapter has not reached this node" is not "the device is
             // down" — the same distinction pingNode() cannot make, one level up.
-            // At boot it is usually the former: systemd starts this server while
-            // matterjs-server is still interviewing its fabric, so the node list
-            // reports available:false for devices that answer seconds later. Ask
+            // At boot it is usually the former: devices are still being reached, so
+            // the node list reports available:false for devices that answer seconds later. Ask
             // the device itself, a few times, before saying anything: that is
             // exactly what the startup verification queue already exists to do,
             // and its 3 × 30s covers the settle window with room to spare.
@@ -1055,7 +1052,7 @@ export class SyncService {
             log(this.App, 'INFO', 'SyncService._syncNode', `Node ${result}: ${Node.node_cid}`);
         }
 
-        // Mark restoring for the whole index-rebuild window. matter.js can push
+        // Mark restoring for the whole index-rebuild window. @matter/main can push
         // attribute_updated events the moment start_listening completes — if one
         // lands while CLUSTERS is half-empty, DeviceService.processAttributeChange
         // uses this flag to log DEBUG instead of ERROR (which would fire the

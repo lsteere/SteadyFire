@@ -16,7 +16,7 @@
 // leaks into this manager.
 //
 // Two upstream realities shape the design (see design/Discovery_Design.md):
-//   - matterjs-server's scan is mDNS only and returns AT MOST ONE device per
+//   - A protocol's scan may return only some of the waiting devices on any one
 //     call. To surface multiple waiting devices we ACCUMULATE across scans
 //     rather than replace: a device lingers until it has been missed
 //     STALE_SCANS times in a row. A stale "waiting" card is harmless; a
@@ -134,8 +134,8 @@ export class Discovery {
                 changed = true;
             }
             // NB: do NOT clear a dismissal here. "Dismiss until it disappears and
-            // returns" means a dismissal must survive continuous re-returns — the
-            // matterjs-server stale-discovery cache re-returns a device on every
+            // returns" means a dismissal must survive continuous re-returns — a stale
+            // discovery record can re-return a device on every
             // scan, so clearing on re-return would instantly undo the dismiss. A
             // dismissal is cleared only when the entry actually ages out below
             // (the true disappear→return cycle), so a genuinely returning device

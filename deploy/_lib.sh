@@ -26,134 +26,6 @@ say()  { echo "[$SLUG] $*"; }
 fail() { echo "[$SLUG] ERROR: $*" >&2; exit 1; }
 
 # ----------------------------------------------------------------------------
-# run_as <user> <command-string> — run a shell command as another user.
-# When we're root and the target user differs, drop privileges with runuser
-# (matterjs-server's checkout is owned by the service user, not root). In a
-# non-root dev install, just run it directly.
-# ----------------------------------------------------------------------------
-run_as() {
-    local user="$1"; shift
-    if [ "$(id -u)" -eq 0 ] && [ "$user" != "root" ]; then
-        runuser -u "$user" -- bash -c "$*"
-    else
-        bash -c "$*"
-    fi
-}
-
-# ----------------------------------------------------------------------------
-# converge_matterjs <prefix> <target-ref> <service-user>
-#
-# Bring an installed matterjs-server checkout to the version THIS
-# release is pegged to. matterjs-server is a pegged implementation detail of the
-# release, so it is kept in step automatically by the installer/updater — there
-# is no user-facing "update middleware" action.
-#
-# No-op when: Matter isn't installed (no checkout), the Matter adapter is
-# disabled in config, no peg is declared, or it's already at the target.
-#
-# git/npm run as <service-user>, which must own the checkout; the service
-# restart runs as root. Build-before-restart: the restart happens only after a
-# successful build, so a failed convergence never restarts into broken middleware
-# — the running process keeps its old code in memory. Returns non-zero on
-# failure; callers warn and continue (a failed middleware build must not block
-# the update).
-#
-# ★ "Converged" is read from the BUILD MARKER (matterjs_built_marker), not from
-# the tag plus a built file. The build does not clean dist/, so a build that died
-# after checkout left the OLD MatterServer.js in place: the tag matched, the
-# file existed, and every later run said "already at pegged version" over a
-# half-rebuilt tree that the next restart would run. The marker is removed
-# before any checkout or build and written only after a build succeeds.
-# ----------------------------------------------------------------------------
-matterjs_built_marker() {
-    printf '%s' "$1/.matterjs-server-built"
-}
-
-converge_matterjs() {
-    local prefix="$1" target="$2" user="$3"
-    local dir="$prefix/matterjs-server"
-
-    [ -d "$dir/.git" ] || { say "matterjs-server not installed — skipping convergence."; return 0; }
-    [ -n "$target" ]   || { say "No matterjs-server peg declared in this release — skipping convergence."; return 0; }
-
-    # Skip when the Matter adapter is turned off — no point rebuilding middleware
-    # the server won't connect to.
-    if [ -f "$prefix/config.json" ]; then
-        local disabled
-        disabled=$(node -e "try{const c=require(process.argv[1]);process.stdout.write(String(c.matter&&c.matter.enabled===false))}catch(e){process.stdout.write('false')}" "$prefix/config.json" 2>/dev/null || echo false)
-        if [ "$disabled" = "true" ]; then
-            say "Matter adapter disabled — skipping matterjs-server convergence."
-            return 0
-        fi
-    fi
-
-    local built="$dir/packages/matter-server/dist/esm/MatterServer.js"
-    local marker
-    marker=$(matterjs_built_marker "$prefix")
-    local built_ref
-    built_ref=$(tr -d '[:space:]' 2>/dev/null < "$marker" || true)
-
-    local installed
-    installed=$(run_as "$user" "git -C '$dir' describe --tags --always 2>/dev/null" | tr -d '[:space:]' || true)
-
-    # ★★ The CHECKOUT being right is not the same as the middleware being USABLE.
-    # This used to return "already at pegged version" on the tag alone — so an
-    # install whose `npm install` or `npm run build` died (disk full, network
-    # drop, power cut on a Pi) left a correctly-checked-out tree with NO built
-    # artifact, and every subsequent run of the installer or updater cheerfully
-    # declared it converged. The unit's ExecStart points at a file that does not
-    # exist, matterjs-server never starts, and the installer said it was fine.
-    #
-    # Same rule as the readiness model: check the END STATE, not a component of
-    # it. A missing artifact falls through to the build below, which is idempotent.
-    if [ "$installed" = "$target" ] && [ "$built_ref" = "$target" ] && [ -f "$built" ]; then
-        say "matterjs-server already at pegged version ($target)."
-        return 0
-    fi
-
-    run_as "$user" "rm -f '$marker'"
-
-    if [ "$installed" = "$target" ]; then
-        # Right code, no finished build on record. Skip the network entirely —
-        # re-fetching a tag we already have can itself fail ("would clobber
-        # existing tag") and would abort the one thing this box actually needs,
-        # which is a build. Installs that predate the marker land here once.
-        say "matterjs-server is at $target with no record of a finished build — building it."
-    else
-        say "Converging matterjs-server: ${installed:-unknown} -> $target (this can take several minutes)..."
-
-        # Fetch + check out the target. Try it as a tag first (the pegged case, and
-        # what makes 'git describe' report the clean version); fall back to a plain
-        # ref for an explicit branch override. -f discards the generated
-        # package-lock.json churn that 'npm install' leaves behind.
-        if ! { run_as "$user" "git -C '$dir' fetch --depth 1 origin 'refs/tags/${target}:refs/tags/${target}'" \
-                && run_as "$user" "git -C '$dir' checkout -f '$target'"; } \
-           && ! { run_as "$user" "git -C '$dir' fetch --depth 1 origin '$target'" \
-                && run_as "$user" "git -C '$dir' checkout -f FETCH_HEAD"; }; then
-            say "WARNING: matterjs-server fetch/checkout to $target FAILED — running version left untouched."
-            return 1
-        fi
-    fi
-
-    if run_as "$user" "cd '$dir' && npm install --no-audit --no-fund --loglevel=error" \
-       && run_as "$user" "cd '$dir' && npm run build" \
-       && [ -f "$built" ]; then
-        run_as "$user" "printf '%s\\n' '$target' > '$marker'"
-        if command -v systemctl >/dev/null 2>&1 \
-           && systemctl list-unit-files matterjs-server.service >/dev/null 2>&1; then
-            say "Restarting matterjs-server..."
-            systemctl restart matterjs-server.service || say "WARNING: matterjs-server restart failed."
-        fi
-        say "matterjs-server converged to $target."
-        return 0
-    fi
-
-    say "WARNING: matterjs-server build for $target FAILED. The running process still has the old code in memory, but"
-    say "         the files on disk are half-built — re-run the updater before restarting matterjs-server or rebooting."
-    return 1
-}
-
-# ----------------------------------------------------------------------------
 # render_unit <unit-name> <release-dir> <node-bin> <user> <workdir>
 #
 # Expand a systemd unit template into /etc/systemd/system. __WORKDIR__ is passed
@@ -171,16 +43,10 @@ render_unit() {
 # install_sudoers <service-user> — allow the exact privileged commands the
 # server needs, and nothing else.
 #
-# ★ ONE FILE, listing every command this server may run as root. Before this,
-# the only privileged action (restarting matterjs-server for a BLE adapter
-# change) was granted by a sudoers line the CONFIG PAGE told the user to paste
-# by hand — a setup step that reads like a workaround, that a reinstall loses,
-# and that grows a new copy-paste ritual with every feature that needs root.
-# Adding reboot and shutdown that way would have made three.
+# ★ ONE FILE, listing every command this server may run as root.
 #
 # Deliberately NOT a blanket rule. Each entry names an absolute path and its
-# full argument list, so this grants precisely: restart one named unit, reboot,
-# power off. It cannot start an arbitrary unit, edit a unit, or run systemctl
+# full argument list, so this grants precisely: reboot, power off. It cannot start an arbitrary unit, edit a unit, or run systemctl
 # with any other verb. The one wildcard is the WiFi adapter's name, which
 # differs between machines: `nmcli device connect` joins a saved network with
 # the secret NetworkManager already holds, and cannot read or change either. `sudo -n -l <cmd>` against these exact strings is how
@@ -207,14 +73,12 @@ install_sudoers() {
     cat > "$tmp" <<EOF
 # Installed by $BRAND. Do not edit by hand — reinstalling overwrites it.
 # Grants the server the exact privileged commands it invokes:
-#   MatterAdapter.restartServer()      — apply a Bluetooth adapter change
-#   MatterAdapter.backupSettle()       — hold matterjs-server still during a backup
 #   Host.reboot()               — Server Config -> Reboot
 #   Host.shutdown()             — Server Config -> Shut Down
 #   Host.reconnectWifi()        — health check: WiFi NetworkManager gave up on
 #   Host.unblockBluetooth()     — Server Config -> Bluetooth -> Turn on
 # (Bootable backups have their OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl restart matterjs-server, /usr/bin/systemctl stop matterjs-server, /usr/bin/systemctl start matterjs-server, /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/nmcli --wait 0 device connect *, /usr/sbin/rfkill unblock bluetooth
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/nmcli --wait 0 device connect *, /usr/sbin/rfkill unblock bluetooth
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -226,7 +90,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (restart/stop/start matterjs-server, reboot, poweroff, reconnect WiFi, unblock Bluetooth)."
+    say "Installed $dest (reboot, poweroff, reconnect WiFi, unblock Bluetooth)."
 }
 
 # ----------------------------------------------------------------------------
@@ -327,16 +191,15 @@ refresh_backup_tools() {
 # grant_ble_capability [node-binary] — let a NON-ROOT node open raw HCI sockets.
 #
 # ★ Without this, Bluetooth commissioning does not work and NOTHING SAYS SO.
-# matter.js talks to the BLE controller over raw HCI sockets, which the kernel
-# gates behind CAP_NET_RAW. matterjs-server runs as the service user, so the
+# The library talks to the BLE controller over raw HCI sockets, which the kernel
+# gates behind CAP_NET_RAW. The server runs as the service user, so the
 # scan simply returns nothing — no error, no warning, no log line. The only
 # symptom is:
 #
 #   Commission failed: discovery of node with discriminator N failed:
 #   No commissionable device was discovered
 #
-# which reads like a device problem and is not one. `bluetooth_enabled: true` in
-# get_server_info is no help either — it only means an adapter id was accepted.
+# which reads like a device problem and is not one.
 #
 # This went unnoticed through the whole of development because the dev host's
 # nvm node had the capability set BY HAND years earlier and nvm binaries are not
@@ -430,122 +293,6 @@ enable_bluetooth() {
 }
 
 # ----------------------------------------------------------------------------
-# set_matterjs_env <key> <value> — set one key in matter_data/matterjs.env,
-# preserving every other key in the file
-#
-# ★ THE FILE HAS TWO WRITERS AND THEY MUST NOT CLOBBER EACH OTHER. The other is
-# the app (MatterAdapter.prepareBluetoothAdapter, for the Bluetooth picker). Whole-file
-# writes are why this is a merge and not a `>`: one writer rewriting the file to
-# set its own key silently deletes the other's, and the loss only shows up as
-# behaviour — devices timing out again, or BLE going quiet — with nothing
-# anywhere naming the setting that went missing.
-#
-# ★ An existing key is LEFT ALONE. Every value here is a host fact this script
-# only guesses at; a value already in the file was either put there by the app
-# or typed by someone who knew better than the guess, and an update is not the
-# moment to overrule either. Removing the line is how you ask for a fresh guess.
-# ----------------------------------------------------------------------------
-set_matterjs_env() {
-    local key="$1" value="$2" file="$PREFIX/matter_data/matterjs.env"
-
-    [ -n "$key" ] && [ -n "$value" ] || return 0
-
-    if [ -f "$file" ] && grep -q "^${key}=" "$file" 2>/dev/null; then
-        return 0
-    fi
-
-    mkdir -p "$(dirname "$file")"
-    printf '%s=%s\n' "$key" "$value" >> "$file"
-    say "matterjs.env: ${key}=${value}"
-}
-
-# ----------------------------------------------------------------------------
-# ensure_primary_interface — tell matterjs-server which interface link-local
-# peer addresses belong to
-#
-# ★★ WITHOUT THIS, A WI-FI MATTER DEVICE GOES OFFLINE ON A HEALTHY NETWORK.
-# matter.js ranks an fe80:: address above every other candidate
-# (ServerAddress.SelectionPreference), and a link-local address names no
-# interface of its own — so it expands to one candidate PER HOST INTERFACE and
-# tries them in turn. On a box that also runs Thread (wpan0) or a VPN
-# (tailscale0), two of the three candidates cannot carry the packet, each dud
-# burns ~45s, and the read times out as "Operation aborted" before the real
-# interface is ever tried. The device answers ping throughout, which is what
-# makes it read as a device fault rather than a routing one.
-#
-# --primary-interface declares .env("PRIMARY_INTERFACE"), so this is the flag by
-# another name, and it goes in the env file rather than the unit for the reason
-# refresh_server_unit gives: matterjs-server.service is never re-rendered, so a
-# value baked into ExecStart would never reach an existing install.
-#
-# The interface is DETECTED, never assumed — wlan0 on this Pi, eth0 on a wired
-# box, something else entirely on a host with two NICs. No default route means
-# no answer, and no answer is better than a wrong one: matter.js's own
-# all-interfaces behaviour is what we would be falling back to anyway.
-# ----------------------------------------------------------------------------
-ensure_primary_interface() {
-    command -v ip >/dev/null 2>&1 || return 0
-
-    local iface
-    iface=$(ip route show default 2>/dev/null | awk '{print $5; exit}')
-    [ -n "$iface" ] || { say "No default route — leaving PRIMARY_INTERFACE unset."; return 0; }
-
-    set_matterjs_env PRIMARY_INTERFACE "$iface"
-}
-
-# ----------------------------------------------------------------------------
-# ensure_matterjs_loopback — keep matterjs-server off the network
-#
-# ★★ matterjs-server HAS NO AUTHENTICATION, and by default it listens on every
-# interface. Anyone who could reach port 5580 could send any command to any
-# Matter device — unlock a door, open a pairing window, unpair the lot — with
-# no account, past every check this server makes. Only this server talks to it,
-# over loopback.
-#
-# `lo`, not an address: matterjs-server expands an interface name to every
-# address on it, so this binds 127.0.0.1 AND ::1 with the one value
-# LISTEN_ADDRESS takes — and `localhost` in matterServerUrl may resolve to
-# either.
-#
-# In the env file rather than ExecStart for the reason ensure_primary_interface
-# gives (the unit is never re-rendered), and as LISTEN_ADDRESS rather than
-# --listen-address so it cannot shadow a deliberate setting in the file. An
-# existing key is left alone, so a host that genuinely needs the middleware
-# reachable keeps what it chose — at the price stated above.
-#
-# ⚠ Restarts a RUNNING middleware when it adds the key — otherwise the port
-# stays open until the next reboot on exactly the boxes this is for.
-# ----------------------------------------------------------------------------
-ensure_matterjs_loopback() {
-    local file="$PREFIX/matter_data/matterjs.env"
-    grep -q '^LISTEN_ADDRESS=' "$file" 2>/dev/null && return 0
-
-    set_matterjs_env LISTEN_ADDRESS lo
-    restart_running_matterjs "bind it to loopback"
-}
-
-# ----------------------------------------------------------------------------
-# ensure_matterjs_time_sync — let matterjs-server keep device clocks
-#
-# A Matter device with no clock of its own is told the time by its controller,
-# and asks for it with an hourly TimeFailure event until it is. matterjs-server
-# answers — on that event, on reconnect and every 24 hours, with the host's time
-# zone and DST to a device that keeps local time — but only with
-# ENABLE_TIME_SYNC, off by default because a host with no reliable NTP would
-# hand every device a wrong time. Ours run systemd-timesyncd. Off, a device
-# asked forever and nobody answered.
-#
-# An existing key is left alone, so a host without reliable time can turn it off.
-# ----------------------------------------------------------------------------
-ensure_matterjs_time_sync() {
-    local file="$PREFIX/matter_data/matterjs.env"
-    grep -q '^ENABLE_TIME_SYNC=' "$file" 2>/dev/null && return 0
-
-    set_matterjs_env ENABLE_TIME_SYNC true
-    restart_running_matterjs "turn on device time sync"
-}
-
-# ----------------------------------------------------------------------------
 # ensure_thread_routes — accept the route to a Thread network from the LAN
 #
 # ★★ A SERVER WITH NO BORDER ROUTER OF ITS OWN STILL NEEDS THIS. Its Thread
@@ -584,33 +331,13 @@ EOF
 }
 
 # ----------------------------------------------------------------------------
-# restart_running_matterjs <why> — restart the middleware so a matterjs.env key
-# just added takes effect now. converge_matterjs only restarts when it rebuilds,
-# so on an update already at the peg the setting would otherwise wait for the
-# next reboot. A middleware that is not running starts with the file as it is.
-#
-# ⚠ Not under --no-systemd: the running middleware belongs to whatever install
-# owns this MACHINE, not to the scratch prefix whose env file was just written.
-# update.sh called this outside its own guard, and a rehearsal against a
-# scratch prefix restarted the live matterjs-server.
-# ----------------------------------------------------------------------------
-restart_running_matterjs() {
-    if [ "${NO_SYSTEMD:-0}" -eq 0 ] && command -v systemctl >/dev/null 2>&1 \
-       && systemctl is-active --quiet matterjs-server.service; then
-        say "Restarting matterjs-server to $1..."
-        systemctl restart matterjs-server.service || say "WARNING: matterjs-server restart failed."
-    fi
-}
-
-# ----------------------------------------------------------------------------
 # converge_host <release-dir> — bring this machine into line with that release:
-# its units, sudoers rule, backup tools, Bluetooth capability and matterjs.env
-# settings. Every step is idempotent, so running it twice changes nothing.
+# its units, sudoers rule, backup tools and Bluetooth capability. Every step is idempotent, so running it twice changes nothing.
 #
 # ★★ ONE LIST, TWO CALLERS, because the updater that installs a release is the
 # INSTALLED one — any older release. Its own copy of these steps runs, and a
 # step added since it shipped never does: a 0.5.5 updater wrote its own sudoers
-# rule over the newer one and had no matterjs loopback step at all. So update.sh
+# rule over the newer one. So update.sh
 # calls this, and the NEW release's Verify.js — the one file of it every
 # updater runs, last and as root — calls it again whenever the list that ran was
 # not its own, which on an ordinary update it is not (deploy/Verify.js).
@@ -635,23 +362,14 @@ converge_host() {
         # Re-grant on every update, not just at install: a node upgrade replaces
         # the binary and silently drops its capabilities, taking BLE
         # commissioning with it and reporting a device-discovery failure instead.
-        # The binary comes from the matterjs unit — that is the node that opens
-        # the HCI socket, and it need not be the one on this shell's PATH.
+        # The binary comes from the server's unit: that is the node that opens the
+        # HCI socket, and it need not be the one on this shell's PATH.
         grant_ble_capability "$(awk -F'=' '/^ExecStart=/{print $2; exit}' \
-            /etc/systemd/system/matterjs-server.service 2>/dev/null | awk '{print $1}')"
+            /etc/systemd/system/$SLUG-server.service 2>/dev/null | awk '{print $1}')"
 
         ensure_thread_routes
     fi
 
-    # The install's own matterjs.env, so under --no-systemd too. An install that
-    # predates a setting has a file without it, and nothing else would ever add
-    # it; a key already there is left alone. Before converge_matterjs, which is
-    # what restarts the middleware.
-    ensure_primary_interface
-    # The one that matters most: an install from before it has matterjs-server
-    # listening, unauthenticated, on every interface.
-    ensure_matterjs_loopback
-    ensure_matterjs_time_sync
 }
 
 # ----------------------------------------------------------------------------
@@ -668,10 +386,7 @@ converge_host() {
 # template body changes. Re-deriving node from `command -v node` would be wrong:
 # the updater runs under sudo, where an nvm-installed node is not on PATH.
 #
-# Deliberately does NOT touch matterjs-server.service. That unit is legitimately
-# hand-tuned after install (BLE adapter index, log level), so re-rendering it
-# would silently revert the user's Bluetooth selection. The server unit
-# has no user-tunable content — every value in it is derived here.
+# The server unit has no user-tunable content: every value in it is derived here.
 # ----------------------------------------------------------------------------
 refresh_server_unit() {
     local release_dir="$1"
@@ -820,7 +535,7 @@ unpack_release() {
 
     if [ -e "$dest" ]; then
         # ★ Re-running the installer is the natural way to repair a run that died
-        # partway (a matterjs build killed by a full disk, a dropped network).
+        # partway (a full disk, a dropped network).
         # Refusing outright turned that instinct into "rm -rf a path you must
         # retype correctly, while a service may still be running from it".
         # --force replaces the release tree, which holds ONLY tarball content —

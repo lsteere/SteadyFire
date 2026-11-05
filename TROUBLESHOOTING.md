@@ -57,7 +57,7 @@ receives the packets.
 
 The delayed response you *do* eventually get comes from the controller's own
 timeout cycle: when a device's subscription expires (look for
-`Subscription … timed out after 5m 39s` repeating in the matterjs-server logs —
+`Subscription … timed out after 5m 39s` repeating in the server's logs —
 that line repeating every cycle is the telltale sign of this problem), the
 controller reaches out itself, and the device's stale report rides in on that
 exchange.
@@ -82,8 +82,7 @@ arrives on your regular network interface and a port-based rule is impossible
 
 **Symptom:** every Thread device goes offline at once after the Thread USB
 radio (dongle) was unplugged, bumped, or the USB bus reset. Plugging it back in
-doesn't bring them back, and restarting SteadyFire or matterjs-server doesn't
-either. The System Monitor's **Thread** pip reads down.
+doesn't bring them back, and restarting SteadyFire doesn't either. The System Monitor's **Thread** pip reads down.
 
 **Cause:** the Thread network is run by the border-router program, `otbr-agent`,
 which talks to the dongle. When the dongle disappears, `otbr-agent` exits. Many
@@ -134,17 +133,17 @@ or more), most Thread devices come back on their own, but one or two
 battery-powered sensors stay offline even though the Thread pip is up again.
 
 **Cause:** battery devices spend most of their time asleep and give up looking
-for their network after a while. Separately, matterjs-server may have stopped
+for their network after a while. Separately, the server may have stopped
 retrying a device it marked unavailable during the outage. Either way, nothing
 is wrong with the device or its pairing.
 
 **Fix:** power-cycle the sensor (take the battery out for a few seconds, or
 press its reset/wake button briefly — **not** a long press, which factory-resets
 many devices). If it still doesn't appear within a few minutes, restart the
-Matter middleware so it reconnects to every device:
+server so it reconnects to every device:
 
 ```
-sudo systemctl restart matterjs-server
+sudo systemctl restart steadyfire-server
 ```
 
 ### A device deleted in the YoLink app shows as offline forever
@@ -184,7 +183,7 @@ has happened, with the two commands that fix it and **Copy** buttons. They are:
 
 ```
 sudo setcap cap_net_raw,cap_net_admin+eip "$(readlink -f "$(command -v node)")"
-sudo systemctl restart matterjs-server
+sudo systemctl restart steadyfire-server
 ```
 
 The first gives the permission back to the Node.js program; the second restarts
@@ -241,13 +240,20 @@ To follow each service's log live:
 
 ```bash
 journalctl -u steadyfire-server -f -o cat
-journalctl -u matterjs-server -f -o cat
 ```
 
 `-o cat` drops journald's own date/host/pid prefix — each service already
 stamps its own lines, so without it every line carries the time twice.
 
 ### Rolling back an update
+
+**Going back from the update that moved Matter into the server** has its own script, because that update also moved Matter's store and settings:
+
+```bash
+sudo bash /opt/steadyfire/current/deploy/rollback-matter.sh
+```
+
+For any other update:
 
 Stop the server and point `current` back at the previous release:
 

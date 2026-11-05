@@ -1,7 +1,7 @@
 [Unit]
 Description=__BRAND__ Home Automation Server
 Wants=network-online.target
-After=network-online.target matterjs-server.service
+After=network-online.target
 # A backstop for a fatal we have not classified as EX_CONFIG yet: without this,
 # any other non-zero exit loops forever at 5s. Ten tries in five minutes is
 # enough to ride out a transient dependency and few enough to leave a readable
@@ -13,11 +13,6 @@ StartLimitIntervalSec=300
 Type=simple
 User=__USER__
 WorkingDirectory=__WORKDIR__
-# After= alone is not enough: matterjs-server is Type=simple, so systemd calls
-# it "started" the instant it forks, seconds before its socket answers. The
-# preflight waits for the real thing. It reads config.json for its targets and
-# always exits 0, so it can delay this server but never block it.
-ExecStartPre=__NODE__ ../deploy/Preflight.js
 ExecStart=__NODE__ Server.js
 # ★ `always`, not `on-failure`, and the difference is load-bearing. The server
 # restarts ITSELF by exiting cleanly — Config.restart() calls process.exit(0)

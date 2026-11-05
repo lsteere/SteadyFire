@@ -14,21 +14,12 @@
 // see whether its firmware moved. It is a house-level maintenance question and
 // the house-level surfaces answer it.
 //
-// ★★ WHY WE SWEEP RATHER THAN LISTEN. matter.js raises an `updateAvailable`
-// event and matterjs-server subscribes to it — but only to fill its own cache;
-// the event is not among the eleven it forwards over the websocket, so hearing
-// it would mean patching the middleware and moving the peg
-// (see deploy/_lib.sh converge_matterjs). That is the small reason.
-//
-// The large one: that event is MATTER'S. YoLink has its own update mechanism and
+// ★★ WHY WE SWEEP RATHER THAN LISTEN. @matter/main raises an `updateAvailable`
+// event, but that event is MATTER'S. YoLink has its own update mechanism and
 // Zigbee will have a third, and none of them will ever emit it. Sweeping through
 // the ProtocolAdapter contract means one mechanism serves every protocol that
 // declares can_update_firmware, now and later, instead of a Matter path plus a
 // second mechanism for everything after it.
-//
-// The duplicated cost is real and small: matterjs-server runs its own DCL check
-// every 24h, so ours is a second pass over the same public ledger — measured at
-// eleven HTTPS GETs for this house.
 //
 // ★ NOTHING IS STORED. The result is memory-only, like HealthMonitor's subsystem
 // state, and rebuilt by each sweep. An available update is not a fact about the
@@ -49,7 +40,7 @@ import { Periodic }              from '../Periodic.js';
 export class Firmware {
     // Slow on purpose. Firmware moves a few times a year per device, so a daily
     // sweep is already far more often than the thing it watches changes — and
-    // it matches the cadence the middleware uses for its own check.
+    // it matches the cadence Matter uses for its own check.
     static SWEEP_MS = 24 * 60 * 60 * 1000;
 
     // The first sweep waits for the house to finish coming up: adapters connect,
@@ -89,7 +80,7 @@ export class Firmware {
         // answer "nothing newer", so the map's size is the count Home renders.
         this.UPDATES = new Map();
 
-        // node_cid → version, for updates the middleware has ACCEPTED and that
+        // node_cid → version, for updates Matter has ACCEPTED and that
         // have not installed yet. See progressOf for why the device's own word
         // is not enough. Memory-only: after a restart the device's reports
         // carry it, and a stale entry would hide the Install button for good.
@@ -302,7 +293,7 @@ export class Firmware {
      * ★★ A STARTED UPDATE IS NOT OVER BECAUSE THE DEVICE SAYS IDLE. A device
      * reads Idle between the accept and its first query, and again between
      * attempts — measured on a Thread sensor that rebooted ~90s into each
-     * download and was re-announced by the middleware every time. The card took
+     * download and was re-announced by Matter every time. The card took
      * each Idle as "finished", stopped polling and put Install back, and Install
      * was then refused as "already in the process of updating". Held as
      * 'checking' instead; a run that truly died goes quiet and isStalled says so.

@@ -5,7 +5,7 @@
 // BLUETOOTH CHOICE — which radio pairs new devices, handed to what uses it
 // ============================================================================
 // The choice is stored as the radio's ADDRESS (`config.bluetooth_adapter`),
-// and matterjs-server — the one Bluetooth consumer today — is handed whatever
+// and Matter — the one Bluetooth consumer today — is handed whatever
 // hci NUMBER that radio has right now. See Bluetooth.findAdapter for why the
 // number cannot be what is stored: a Pi with its own radio and a USB dongle can
 // swap hci0 and hci1 between boots, and a stored number then quietly pairs with
@@ -17,7 +17,7 @@
 //                                 runs as the server finishes starting
 //
 // ★ The reconcile is also what makes a new install work with nobody choosing
-// anything: with no stored choice it keeps the number the middleware already
+// anything: with no stored choice it keeps the number Matter already
 // uses, or else picks (Bluetooth.pickAdapter — the only radio, or the one USB
 // dongle), and stores that radio's address. "No adapter chosen yet" was one
 // more step a person had to find before pairing anything.

@@ -18,7 +18,7 @@
 //     value, so 0 !== 0 was false and THE BUTTON NEVER APPEARED AT ALL.
 //
 // The save is the only thing that writes the env file and restarts the
-// middleware, so on a single-adapter host Bluetooth could never be turned on
+// Matter, so on a single-adapter host Bluetooth could never be turned on
 // through the UI. The card looked completely settled while nothing had happened.
 //
 // The fix is not a special case, it is refusing to coalesce: unset is `null`,

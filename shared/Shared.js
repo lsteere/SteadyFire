@@ -518,7 +518,7 @@ export const EVENTS = {
     // and no 'adapter.disconnected' — the second was broadcast by Matter and
     // YoLink for years with nothing subscribed, and adding a subscriber would
     // have been the wrong fix, not the missing one. A transport close fires on
-    // every reconnect attempt while matterjs-server restarts, so the raw edge is
+    // every reconnect attempt while a protocol restarts, so the raw edge is
     // noise; HealthMonitor polls isConnected() and announces only a CONFIRMED
     // transition (fail threshold ×2), which is the state the subsystem strip
     // renders. Announcing it twice, once debounced and once not, could only

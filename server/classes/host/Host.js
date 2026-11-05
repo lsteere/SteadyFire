@@ -22,10 +22,8 @@
 // it here would have meant two ways to restart, which is the duplicate logic
 // this file exists to prevent.
 //
-// What is NOT here either: the words `systemctl restart matterjs-server`. Per
-// the protocol-adapter rule those live in MatterAdapter.js, because the unit name is a
-// Matter deployment detail and nothing agnostic should know it. MatterAdapter.js names
-// the command and runs it through runPrivileged().
+// A protocol adapter that needs a privileged command names it and runs it through
+// runPrivileged(), because a unit name belonging to one protocol has no business here.
 // ============================================================================
 
 import { exec, spawn } from 'child_process';
@@ -73,7 +71,7 @@ const _BACKUP_TIMEOUT_MS = {
  * way to tell. deploy/_lib.sh writes this rule at install time; the line the UI
  * prints is generated here and is the authoritative one.
  *
- * Protocol adapters declare their own (Matter's matterjs-server restart), and
+ * Protocol adapters declare their own, and
  * sudoersRule() takes them as `extra` rather than listing them — a unit name
  * belonging to one protocol has no business in agnostic code.
  */

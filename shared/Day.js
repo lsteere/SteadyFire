@@ -83,9 +83,6 @@ export function clockLabel(date) {
  * Storage is unaffected: `system_log.timestamp` keeps the full ISO instant,
  * because a stored instant is rendered on the reader's clock by the client.
  * This is the rendering, not the record.
- *
- * ★ The shape deliberately matches matterjs-server's own stamp, so the two
- * services on the box can be read side by side without converting either.
  */
 export function logStamp(date) {
     const p = (n, w = 2) => String(n).padStart(w, '0');

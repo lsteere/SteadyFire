@@ -5,12 +5,11 @@
 // BLUETOOTH — what radios this HOST has, and whether one is on
 // ============================================================================
 // The host half of Bluetooth, and only the host half. Nothing here knows what
-// BLE is FOR: no matterjs-server, no capabilities, no commissioning. Those are
-// a protocol adapter's deployment details and live in MatterAdapter.js.
+// BLE is FOR: no commissioning, no protocol. Those belong to a protocol adapter.
 //
 // ★ That line is the point of the file. "Bluetooth" was one status covering two
 // different owners — the Pi's radio and Matter's ability to use it — so a
-// perfectly healthy controller reported red because a middleware detail was
+// perfectly healthy controller reported red because a Matter detail was
 // wrong, under a heading that said Bluetooth and meant Matter. Splitting the
 // question needs somewhere for the host half to live.
 //
@@ -44,7 +43,7 @@ const _POWER_ON_WAIT_MS = 500;
  * numbering is 0-based and contiguous. A host whose only controller is `hci1`
  * (ordinary after a dongle is re-enumerated) would be told to use adapter 0,
  * which is exactly the silent failure this whole area exists to remove: an id
- * matterjs-server accepts and cannot scan with.
+ * Matter accepts and cannot scan with.
  */
 export function parseHciAdapters(stdout) {
     const adapters = [];

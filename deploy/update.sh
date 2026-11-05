@@ -24,7 +24,7 @@
 #   --repo OWNER/NAME GitHub repo to fetch releases from
 #   --no-restart      flip the symlink but do not restart the service
 #   --no-systemd      touch nothing outside the prefix: no unit re-render, no
-#                     sudoers, no setcap, no service stop/start, no matterjs
+#                     sudoers, no setcap, no service stop/start
 #                     convergence. For a scratch install on a machine whose
 #                     real services must not be touched (see install.sh).
 # ============================================================================
@@ -106,8 +106,8 @@ if ! "$(command -v node)" --no-warnings "$RELEASE_DIR/deploy/SchemaCheck.js"; th
     fail "Update to $VERSION stopped; $BRAND $(current_version) is installed (see the lines above)."
 fi
 
-# Bring this machine's units, sudoers rule, backup tools, Bluetooth capability
-# and matterjs.env settings into line with THIS release — before the restart,
+# Bring this machine's units, sudoers rule, backup tools and Bluetooth capability
+# into line with THIS release — before the restart,
 # so deployment-level fixes land on existing installs and not just new ones.
 # See converge_host in _lib.sh, which Verify.js also runs when an OLDER updater
 # installed this release.
@@ -126,17 +126,6 @@ if [ "$NO_RESTART" -eq 0 ] && [ "$NO_SYSTEMD" -eq 0 ] && command -v systemctl >/
 else
     activate_release "$VERSION"
     if [ "$NO_RESTART" -eq 1 ] || [ "$NO_SYSTEMD" -eq 1 ]; then say "Symlink flipped; restart skipped."; fi
-fi
-
-# Bring matterjs-server into line with the version this release is pegged to.
-# matterjs-server tracks the release (a tested pair), so it converges
-# here rather than through any user-facing action. No-op when Matter isn't
-# installed/enabled or is already at the peg; a failed build never blocks the
-# update that just completed.
-if [ "$NO_SYSTEMD" -eq 0 ]; then
-    MATTER_PEG="$(node -p "require('$RELEASE_DIR/server/package.json').matterjsServer || ''" 2>/dev/null || echo "")"
-    converge_matterjs "$PREFIX" "$MATTER_PEG" "$OWNER" \
-        || say "matterjs-server not converged (see warning above); the update itself is complete."
 fi
 
 prune_releases 3

@@ -9,18 +9,16 @@
 #
 #   sudo bash install.sh
 #
-# Downloads the latest GitHub release, installs to /opt/steadyfire, sets up
-# the matterjs-server middleware, and creates + starts the systemd services.
+# Downloads the latest GitHub release, installs to /opt/steadyfire, and creates
+# + starts the systemd service.
 #
 # Options:
 #   --prefix DIR      install root (default /opt/steadyfire)
 #   --tarball FILE    install from a local tarball instead of GitHub
 #   --repo OWNER/NAME GitHub repo to fetch releases from
 #   --user NAME       user the services run as (default: the invoking user)
-#   --matter-ref REF  matterjs-server git ref to install (default: the version
-#                     pegged in the release's server/package.json "matterjsServer")
-#   --no-matter       skip matterjs-server setup (also disables the Matter
-#                     adapter in a freshly-created config.json)
+#   --no-matter       skip Matter's setup (also disables the Matter adapter in
+#                     a freshly-created config.json)
 #   --no-systemd      skip unit creation/start (also skips the root check)
 #   --no-start        create units but do not enable/start them
 #   --force           re-install a version that is already unpacked (repairs a
@@ -32,8 +30,7 @@
 #   <prefix>/config.json, .env     your configuration (survives updates)
 #   <prefix>/data/                 SQLite database + automatic backups
 #   <prefix>/certs/, logs/         shared runtime dirs
-#   <prefix>/matter_data/          matterjs-server storage
-#   <prefix>/matterjs-server/      Matter middleware checkout
+#   <prefix>/matter_data/          Matter's store
 # ============================================================================
 set -euo pipefail
 
@@ -41,8 +38,6 @@ REPO="lsteere/SteadyFire"
 PREFIX=""        # default /opt/$SLUG, resolved once _lib.sh is loaded
 TARBALL=""
 SERVICE_USER="${SUDO_USER:-$USER}"
-MATTER_REPO="https://github.com/matter-js/matterjs-server.git"
-MATTER_REF=""   # empty = use the version pegged by the release (resolved after unpack)
 NO_MATTER=0
 NO_SYSTEMD=0
 NO_START=0
@@ -54,7 +49,6 @@ while [ $# -gt 0 ]; do
         --tarball)    TARBALL="$2";      shift 2 ;;
         --repo)       REPO="$2";         shift 2 ;;
         --user)       SERVICE_USER="$2"; shift 2 ;;
-        --matter-ref) MATTER_REF="$2";   shift 2 ;;
         --no-matter)  NO_MATTER=1;       shift ;;
         --no-systemd) NO_SYSTEMD=1;      shift ;;
         --no-start)   NO_START=1;        shift ;;
@@ -85,13 +79,12 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
 fi
 
 need curl "Install it with: sudo apt install curl"
-need git  "Install it with: sudo apt install git"
 need tar
 check_node
 
 # ⚠ Checked HERE, not where it is first used. The service user is not touched
-# until the chown near the end — after the download, the unpack, an npm install
-# and a matterjs-server build. A typo in --user therefore failed ten minutes in,
+# until the chown near the end, after the download, the unpack and an npm install.
+# A typo in --user therefore failed ten minutes in,
 # with `id: no such user` and nothing to say which flag caused it.
 id "$SERVICE_USER" >/dev/null 2>&1 \
     || fail "No such user: '$SERVICE_USER'. Pass an existing account with --user NAME."
@@ -106,13 +99,11 @@ if [ "$SERVICE_USER" = "root" ]; then
     say "         Prefer: sudo bash install.sh   (or pass --user NAME)"
 fi
 
-# npm install + build for matterjs-server needs room, and a Pi that runs out
-# mid-build leaves a checkout that looks complete and is not. Warn while there
-# is still time to free space.
+# npm install needs room. Warn while there is still time to free space.
 if command -v df >/dev/null 2>&1; then
     _free_mb=$(df -Pm "$(dirname "$PREFIX")" 2>/dev/null | awk 'NR==2 {print $4}')
-    if [ -n "${_free_mb:-}" ] && [ "$_free_mb" -lt 2048 ]; then
-        say "WARNING: only ${_free_mb}MB free on $(dirname "$PREFIX") — the matterjs-server build wants ~2GB."
+    if [ -n "${_free_mb:-}" ] && [ "$_free_mb" -lt 1024 ]; then
+        say "WARNING: only ${_free_mb}MB free on $(dirname "$PREFIX"), and the install wants about 500MB."
     fi
 fi
 
@@ -181,7 +172,7 @@ if [ ! -f "$PREFIX/config.json" ]; then
         const fs   = require("fs");
         const conf = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
         conf.db = { type: "sqlite", path: process.argv[2] + "/data/auto.db" };
-        // Keep the app in step with the install choice: skipping the middleware
+        // Keep the app in step with the install choice: skipping Matter
         // means Matter should boot disabled ("not configured"), not down. Only
         // on a fresh config — an existing config is left for the in-app toggle.
         if (process.argv[4] === "1") conf.matter = { ...(conf.matter || {}), enabled: false };
@@ -197,56 +188,9 @@ activate_release "$VERSION"
 prune_releases 3
 
 # ============================================================================
-# MATTERJS-SERVER (Matter middleware — its own service, its own upstream)
+# THREAD
 # ============================================================================
 if [ "$NO_MATTER" -eq 0 ]; then
-    # Default the matter ref to the version this release is pegged to (tested
-    # against). An explicit --matter-ref overrides. Fall back to main if unset.
-    if [ -z "$MATTER_REF" ]; then
-        MATTER_REF="$(node -p "require('$RELEASE_DIR/server/package.json').matterjsServer || 'main'" 2>/dev/null || echo main)"
-    fi
-    # ⚠ Keyed on the .git directory, not on the folder existing. A clone that was
-    # interrupted (power cut, network drop, full disk — all ordinary on a Pi)
-    # leaves a directory behind, and testing `-d` alone sent that straight to
-    # convergence, which skips out with "not installed" and returns SUCCESS. The
-    # install then reported everything fine with no middleware at all.
-    if [ -d "$PREFIX/matterjs-server" ] && [ ! -d "$PREFIX/matterjs-server/.git" ]; then
-        fail "$PREFIX/matterjs-server exists but is not a git checkout (an interrupted clone?).
-       Remove it and re-run:  sudo rm -rf $PREFIX/matterjs-server"
-    fi
-
-    if [ ! -d "$PREFIX/matterjs-server" ]; then
-        say "Cloning matterjs-server ($MATTER_REF)..."
-        git clone --depth 1 --branch "$MATTER_REF" "$MATTER_REPO" "$PREFIX/matterjs-server" \
-            || git clone "$MATTER_REPO" "$PREFIX/matterjs-server"
-        say "Installing matterjs-server (this is the slow part — several minutes)..."
-        (cd "$PREFIX/matterjs-server" && npm install --no-audit --no-fund --loglevel=error)
-        if [ ! -f "$PREFIX/matterjs-server/packages/matter-server/dist/esm/MatterServer.js" ]; then
-            say "Building matterjs-server..."
-            (cd "$PREFIX/matterjs-server" && npm run build)
-        fi
-        # Record the finished build, or the first update rebuilds it all again
-        # (converge_matterjs trusts only the marker). Only when the clone really
-        # is the ref: the fallback clone above lands on the default branch.
-        if [ "$(git -C "$PREFIX/matterjs-server" describe --tags --always 2>/dev/null)" = "$MATTER_REF" ]; then
-            printf '%s\n' "$MATTER_REF" > "$(matterjs_built_marker "$PREFIX")"
-        fi
-    else
-        # Already installed — bring it in step with this release's peg (no-op if
-        # already matching or if Matter is disabled). Never abort the install.
-        converge_matterjs "$PREFIX" "$MATTER_REF" "$SERVICE_USER" \
-            || say "Continuing despite matterjs-server convergence failure."
-    fi
-
-    # Which interface link-local peer addresses belong to. Set before the unit
-    # is started below, so the very first run already has it — a device that
-    # times out on a fresh install reads as broken hardware, not as a setting
-    # nobody wrote yet. Re-running with --force repairs a file that lost it.
-    ensure_primary_interface
-    # Loopback only: matterjs-server has no login of its own (see _lib.sh).
-    ensure_matterjs_loopback
-    # Device clocks: a device with none asks hourly until it is told (_lib.sh).
-    ensure_matterjs_time_sync
     # Thread devices reached through a border router on the LAN (_lib.sh).
     ensure_thread_routes
 fi
@@ -265,7 +209,6 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     # again means template fixes only ever reach new installs.
     unit() { render_unit "$1" "$RELEASE_DIR" "$NODE_BIN" "$SERVICE_USER" "$PREFIX/current/server"; }
     unit $SLUG-server.service
-    if [ "$NO_MATTER" -eq 0 ]; then unit matterjs-server.service; fi
     systemctl daemon-reload
 
     install_sudoers "$SERVICE_USER"
@@ -274,8 +217,8 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     # with --no-matter: nothing consumes BLE, so there is no capability to grant.
     #
     # ★★ BEFORE the services start, and that ordering is the whole point. File
-    # capabilities are applied at EXEC time, so granting this after matterjs-
-    # server is already running leaves the running process without it. The
+    # capabilities are applied at EXEC time, so granting this after the server is
+    # already running leaves the running process without it. The
     # monitor reads CapEff from that live process, correctly reports "Server
     # can't use the Bluetooth radio", and a brand-new install greets its first
     # user with a setcap command to run by hand — which then stops appearing
@@ -284,12 +227,11 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
     # and it teaches people to ignore the one message that is always true.
     if [ "$NO_MATTER" -eq 0 ]; then grant_ble_capability "$NODE_BIN"; fi
 
-    # Same ordering, same reason: matterjs-server should start on a radio that
-    # is already on. See enable_bluetooth.
+    # Same ordering, same reason: the server should start on a radio that is
+    # already on. See enable_bluetooth.
     if [ "$NO_MATTER" -eq 0 ]; then enable_bluetooth; fi
 
     if [ "$NO_START" -eq 0 ]; then
-        if [ "$NO_MATTER" -eq 0 ]; then systemctl enable --now matterjs-server.service; fi
         systemctl enable --now $SLUG-server.service
         say "Services started."
     else

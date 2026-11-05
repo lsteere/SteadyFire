@@ -6,7 +6,7 @@
 // ============================================================================
 // Run at the end of install.sh and update.sh. Prints a report and ALWAYS exits
 // 0: this is information, not a gate. Preflight.js is the gate, and it answers
-// a different question (is the middleware up yet).
+// a different question (is Matter up yet).
 //
 // ★★ Why this exists. The installer warned about MISSING TOOLS — no bluez, no
 // setcap — and nothing else. Every actual failure of the last two releases got

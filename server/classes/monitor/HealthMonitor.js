@@ -25,15 +25,14 @@
 //                    and powered? Whether Matter can USE it (capability,
 //                    adapter, unit) belongs to matter below. Splitting the two
 //                    is why a healthy Pi no longer reports a Bluetooth fault
-//                    for a matterjs-server deployment problem.
+//                    for a Matter setup problem.
 //                    ★ IT SITS BESIDE network, on the links row, because the
 //                    two are routes to the devices and the eye groups adjacent
 //                    icons whether or not anything meant it to — database
 //                    between them once read as a member of a set it is not.
 //   database       — SQL adapter connection.
-//   matter         — connection to matterjs-server, the network credentials it
-//                    would hand a new device, AND its own use of Bluetooth.
-//                    Every one of those is a matterjs-server fact.
+//   matter         — whether Matter is open, the network credentials it would
+//                    hand a new device, AND its own use of Bluetooth.
 //   border_router  — Thread border router; delegated to Matter (OTBR service, or
 //                    another machine's border router and the route to it),
 //                    keeping the Thread-specific detail inside MatterAdapter.js.
@@ -119,7 +118,7 @@ export class HealthMonitor {
     //
     // ★ How loudly a subsystem speaks is NOT declared here, and is not a
     // setting either. Each alerting subsystem has its own editable system alert
-    // ("Matter Server Unreachable", "Network Restored") carrying an on/off
+    // ("Matter Could Not Start", "Network Restored") carrying an on/off
     // switch, a channel list, targets, a sound and a priority. A subsystem you
     // do not want to hear about is one whose alert you turn off, in the place
     // that names it. A per-subsystem knob elsewhere could only contradict that.
@@ -858,17 +857,17 @@ export class HealthMonitor {
     // every host that has ever failed this way.
     //
     // The radio is now only the FIRST of the facts; the rest come from the
-    // Matter adapter (it owns the middleware's unit, env file and node binary)
+    // Matter adapter (it owns Matter's use of the radio)
     // and the verdict is resolved by the shared rule, so the pip and the
     // Bluetooth card can never tell different stories. See
     // shared/CommissionReadiness.js for what each fact means and why.
     //
     // Returns the debounce axis (true | false | null) and records the gaps for
     // getStatus() to hand the UI.
-    // ★ THE HOST RADIO ONLY. Matter's capability, adapter and middleware facts
+    // ★ THE HOST RADIO ONLY. Matter's capability and adapter facts
     // are NOT read here — they belong to Matter and are reported there. This
     // subsystem answers one question: does this machine have a working Bluetooth
-    // controller? Mixing in the middleware's problems is what made a healthy
+    // controller? Mixing in Matter's problems is what made a healthy
     // radio report a fault under a heading that named the wrong owner.
     async _isBluetoothReady() {
         // ★ THE CHOSEN RADIO, when one is chosen and present. BlueZ's default
@@ -881,7 +880,7 @@ export class HealthMonitor {
         const { state, gaps } = bleReadiness({
             radio_powered: Radio.powered,
             radio_tooling: Radio.tooling,
-            // Corroborating EVIDENCE, not a Matter gap: a middleware visibly
+            // Corroborating EVIDENCE, not a Matter gap: a Matter visibly
             // holding an adapter proves a radio exists even when BlueZ will not
             // say so — which happens precisely because that process holds it.
             ble_in_use:    this._Commission.ble_enabled === true,
@@ -933,9 +932,8 @@ export class HealthMonitor {
             });
     }
 
-    // ⚠ ALSO USED TO BE A LIE, for the same reason: `isConnected()` on the
-    // WebSocket to matterjs-server is true on a server that cannot onboard a
-    // single device. A live link says nothing about having a network to hand a
+    // ⚠ ALSO USED TO BE A LIE, for the same reason: `isConnected()` is true on a
+    // server that cannot onboard a single device. Being open says nothing about having a network to hand a
     // device once BLE has reached it.
     //
     // Missing credentials come back as `true` here on purpose — the link IS up
@@ -946,7 +944,7 @@ export class HealthMonitor {
         if (!this.App.Matter) { this._Gaps.matter = []; return null; }
 
         // ★ The BLE facts ride in here now, not on the Bluetooth subsystem —
-        // every one of them is a matterjs-server deployment detail. They come
+        // every one of them is about Matter, not the radio. They come
         // back DEGRADED, never down, for the same reason missing credentials do:
         // commissioned devices keep working, only adding new ones is lost.
         const { state, gaps } = matterReadiness({

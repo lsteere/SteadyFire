@@ -35,7 +35,7 @@ import { exec }                   from 'child_process';
 import fs, { promises as fsp }    from 'fs';
 import path                       from 'path';
 import { promisify }              from 'util';
-import { MatterFabric }           from './MatterFabric.js';
+import { MATTER_STORE_NAME, MatterFabric } from './MatterFabric.js';
 import { MatterTime }             from './MatterTime.js';
 import { MatterFirmware }         from './MatterFirmware.js';
 import { decodeSetupCode, pairingFailure, pairingOptions } from './MatterCommissioning.js';
@@ -69,10 +69,8 @@ export class MatterAdapter extends ProtocolAdapter {
 
     static TIMEOUT_MS         = 60000;   // ordinary command round-trip
 
-    // This server's fabric. The store's folder has the one name on every server,
-    // and these two identify what it holds. The vendor id is a test id, the generic
-    // choice; changing either means a new fabric.
-    static STORE_NAME = 'fabric';
+    // This server's fabric. The vendor id is a test id, the generic choice; changing
+    // either means a new fabric.
     static FABRIC_ID  = 1;
     static VENDOR_ID  = 0xFFF1;
 
@@ -264,7 +262,7 @@ export class MatterAdapter extends ProtocolAdapter {
             // Beside config.json, which is at the prefix on an install and the repo
             // root in development. Its real path: a release reaches it by a symlink.
             storage_path:  path.join(path.dirname(fs.realpathSync(CONFIG_PATH)), 'matter_data'),
-            store:         MatterAdapter.STORE_NAME,
+            store:         MATTER_STORE_NAME,
             fabric_id:     MatterAdapter.FABRIC_ID,
             vendor_id:     MatterAdapter.VENDOR_ID,
             bluetooth_hci: app.config?.matter?.bluetooth_hci ?? null,
@@ -444,7 +442,7 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     // ========================================================================
-    // COMMAND SENDING (to matterjs-server)
+    // COMMAND SENDING
     // ========================================================================
 
     // ========================================================================
@@ -567,7 +565,7 @@ export class MatterAdapter extends ProtocolAdapter {
      * with command 28, and Thermostat answers GetWeeklySchedule (2) with
      * command 0. An id rule would be right on one and wrong on the next.
      *
-     * ⚠ THE VALUES ARRIVE ALREADY NAMED. matterjs-server hands back camelCased
+     * ⚠ THE VALUES ARRIVE ALREADY NAMED. The library hands back camelCased
      * keys, so this does not have to reconstruct the payload — it says which of
      * those keys the reply DECLARES, in declared order, and what each one
      * means. A key the catalog does not declare is passed through untouched
@@ -956,7 +954,7 @@ export class MatterAdapter extends ProtocolAdapter {
      * MANDATORY and NULLABLE that the caller left out.
      *
      * ★ ABSENT AND NULL ARE NOT THE SAME ANSWER ON THE WIRE, and believing they
-     * were is what silently broke the brightness slider. matterjs-server checks
+     * were is what silently broke the brightness slider. A device checks
      * PRESENCE before it checks type: a mandatory field that is missing is
      * refused outright (ValidationMandatoryFieldMissingError), while the same
      * field sent as null is accepted and means what its absence was meant to
@@ -1356,30 +1354,8 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     /**
-     * Base64-encode any argument the catalog declares as an octet string.
-     *
-     * ★ THE MIDDLEWARE DECODES, SO THE SENDER MUST ENCODE. matterjs-server runs
-     * every command argument through convertCommandDataToMatter, and a STRING
-     * for a bytes-typed field is read as base64 (Converters.ts). So a PIN sent
-     * as "1234" does not reach the lock as those four characters — it reaches
-     * it as the three bytes "1234" base64-DECODES to, and the lock rejects the
-     * result as InvalidField. Measured 2026-08-23 against a real lock.
-     *
-     * ⚠ THIS IS A WHOLE CLASS, NOT ONE FIELD. The catalog declares 90-odd octet
-     * string arguments — Thread datasets, certificates, network credentials, and
-     * DoorLock's OWN PINCode on LockDoor/UnlockDoor/UnboltDoor, which would have
-     * hit exactly this the day RequirePINforRemoteOperation was turned on.
-     * Keying on the declared TYPE rather than on argument names means none of
-     * them has to be discovered the hard way.
-     *
-     * Callers pass the value as it is meant to arrive at the device; encoding is
-     * this boundary's job. Only plain strings are touched — a caller that
-     * already built bytes is left alone.
-     *
-     * ⚠ TOP-LEVEL ARGUMENTS ONLY. An octet string nested inside a struct
-     * argument is not reached; no command we send has one, and guessing at the
-     * shape of a struct the catalog does not describe field-by-field would be
-     * inventing a conversion nobody asked for.
+     * Turn any argument the catalog declares as an octet string into bytes: a PIN
+     * typed as "1234" reaches the lock as those four characters.
      */
     _applyOctetStrings(cluster_id, command_name, payload) {
         const Declared = this.COMMAND_ARGS?.[`${cluster_id}.${command_name}`];
@@ -1961,16 +1937,13 @@ export class MatterAdapter extends ProtocolAdapter {
     // wire without implementing either ourselves:
     //   · OTA Requestor (type 18, cluster 42) — the DEVICE. It reports progress
     //     through the two attributes read below.
-    //   · OTA Provider  (type 20, cluster 41) — serves the images. matterjs-server
-    //     hosts one, announces it to every node on the fabric, resolves images
-    //     against the Distributed Compliance Ledger and transfers them over BDX.
+    //   · OTA Provider  (type 20, cluster 41) — serves the images. MatterFabric
+    //     hosts one, which announces itself to every node on the fabric, resolves
+    //     images against the Distributed Compliance Ledger and transfers them over BDX.
     //
     // ★ So there is no image hosting, signature checking or BDX in this file, and
-    // there must never be: all of it lives in the middleware, which exposes the
-    // whole feature as the two commands used below. OTA is ON by default there
-    // (`--disable-ota` is the opt-out, which our unit does not pass); if someone
-    // does disable it, `check_node_update` answers "OTA is disabled" and that
-    // error is shown rather than being turned into a false "up to date".
+    // there must never be: all of it lives in the library's provider, which
+    // MatterFabric starts and MatterFirmware asks.
 
     // Matter's OtaUpdateStateEnum (cluster 42, attribute 2) collapsed onto the
     // five states the ProtocolAdapter contract defines. The delay states are not
@@ -2004,8 +1977,7 @@ export class MatterAdapter extends ProtocolAdapter {
     };
 
     /**
-     * matterjs-server hosts the OTA Provider, so firmware genuinely can be
-     * updated from here.
+     * We host the OTA Provider, so firmware genuinely can be updated from here.
      */
     get can_update_firmware() {
         return true;
@@ -2091,7 +2063,7 @@ export class MatterAdapter extends ProtocolAdapter {
      * Count each download the device BEGINS — an entry into Downloading from
      * any other phase, never a repeated report of it.
      *
-     * ★ A device that dies partway through is re-announced by matterjs-server
+     * ★ A device that dies partway through is announced to again
      * and starts again from 0%, so a percentage alone reads as slow progress.
      * Measured on a Thread sensor that rebooted itself ~90s into every attempt:
      * 14%, Idle, 0%, 14%, Idle — indefinitely. The count is what says "loop".
@@ -2365,10 +2337,8 @@ export class MatterAdapter extends ProtocolAdapter {
     // ========================================================================
     // NETWORK — which Thread network this server uses, and moving onto it
     // ========================================================================
-    // ★ THE SELECTED NETWORK IS matterjs-server's STORED CREDENTIAL. It is what
-    // a device paired over Bluetooth is put on, so it is the house's network
-    // by definition, and `get_all_credentials` reads it back by name and id
-    // without the key. No second copy is kept here.
+    // ★ THE SELECTED NETWORK IS THE STORED THREAD DATASET. It is what a device
+    // paired over Bluetooth is put on, so it is the house's network by definition.
     //
     // ★ OUR BORDER ROUTER FOLLOWS THE SELECTION (chooseNetwork). Left on the old
     // network it would go on running a mesh the app now calls another one.
@@ -2770,8 +2740,7 @@ export class MatterAdapter extends ProtocolAdapter {
      * failure; silence means carry on and look for it on the new network.
      *
      * Only onto the network our own border router runs: that is the one whose
-     * credentials this server holds (matterjs-server returns its stored copy
-     * without the key), and the one a moved device is reached through.
+     * credentials this server holds, and the one a moved device is reached through.
      *
      * @param {string|number} node_id
      * @returns {Promise<{network_id: string, network: string|null}>}
@@ -3010,9 +2979,7 @@ export class MatterAdapter extends ProtocolAdapter {
      * nothing. The attribute is the only route that cannot quietly lie.
      *
      * ★ WHY NOT THE DAC. The attestation certificate is genuinely per-unit, but
-     * its subject carries only VendorID and ProductID, and matterjs-server does
-     * not surface it after commissioning — reaching it would mean patching a
-     * dependency we deliberately peg to a tested version.
+     * its subject carries only VendorID and ProductID.
      *
      * Struct fields are the spec's numeric keys, with named keys accepted too
      * for the same reason _parseEndpointType accepts them: implementations
@@ -3115,7 +3082,7 @@ export class MatterAdapter extends ProtocolAdapter {
      * Prime the sync cache for a raw node and return a clean node info object.
      * Shared by getNodeList() and getNodeInfo() to eliminate duplicate logic.
      *
-     * @param {object} Raw_Node - Raw node object from matterjs-server
+     * @param {object} Raw_Node - { node_id, Peer, ... }
      * @returns {object} Clean node info object
      */
     _cacheAndBuildNodeInfo(Raw_Node) {
@@ -3178,11 +3145,11 @@ export class MatterAdapter extends ProtocolAdapter {
      *
      * ★ A SECOND REQUEST JOINS THE FIRST. A phone that reconnects mid-pairing
      * loses the reply to its request, and a person who sees nothing happen taps
-     * again — on 2026-09-27 four overlapping commissions for one lock were sent
-     * to matterjs-server, each pairing the same device while the others did.
+     * again — on 2026-09-27 four overlapping commissions for one lock were sent,
+     * each pairing the same device while the others did.
      * Joining hands every caller the one answer instead.
      *
-     * ★ matterjs-server's REPLY IS THE ANSWER, and it is waited for. The only
+     * ★ THE LIBRARY'S ANSWER IS THE ANSWER, and it is waited for. The only
      * limit is COMMISSION_TIMEOUT_MS, a safety cap for the one way it can fail to
      * reply at all (see there); reaching it is COMMISSION_UNFINISHED, not a
      * pairing that was refused.
@@ -3190,8 +3157,8 @@ export class MatterAdapter extends ProtocolAdapter {
      * @param {string}   key    identifies the device being paired
      * @param {string}   where  log function name
      * @param {string}   what   log message for a NEW attempt
-     * @param {Function} run    () => Promise — the actual middleware request
-     * @returns {Promise<object>} the middleware's result
+     * @param {Function} run    () => Promise — the pairing itself
+     * @returns {Promise<object>} its result
      */
     _commissionOnce(key, where, what, run) {
         const running = this._COMMISSIONS.get(key);
@@ -3226,8 +3193,6 @@ export class MatterAdapter extends ProtocolAdapter {
      *   - not connected: a scan would just block on the command timeout;
      *   - mid-commission: never browse across an active PASE.
      *
-     * Upstream note: matterjs-server's discover_commissionable_nodes is mDNS
-     * only ({ onIpNetwork: true }) and returns at most one device per call.
      * App.Discovery accumulates across scans to surface multiple waiting
      * devices — this method just reports whatever this scan saw.
      *
@@ -3245,9 +3210,8 @@ export class MatterAdapter extends ProtocolAdapter {
         }
         if (!Array.isArray(Raw_List) || Raw_List.length === 0) return [];
 
-        // Suppress stale adverts of devices ALREADY in our fabric. matterjs-server's
-        // chip cache keeps returning a device we just paired as commissionable
-        // (constraint #2), so filter any advert whose IP matches a fabric node's IP —
+        // Suppress stale adverts of devices ALREADY in our fabric. A device we just
+        // paired can keep reading as commissionable, so filter any advert whose IP matches a fabric node's IP —
         // it is not "waiting to be added". Sticky dismiss is the backstop for the rare
         // case where the device's IP changed (DHCP) after commissioning. This is
         // Matter-specific (get_node_ip_addresses), so it lives here, not in the
@@ -3266,11 +3230,7 @@ export class MatterAdapter extends ProtocolAdapter {
         const Vendor_Names = await this._getVendorNames();
 
         return Fresh.map((Raw) => {
-            // Wire fields are snake_case over the WS — VERIFIED against a live
-            // discover_commissionable_nodes response. (The matterjs-server handler
-            // builds a camelCase object internally, but the WS layer serializes it
-            // to snake_case before sending, matching the python-matter-server API.
-            // Ground on the wire, not the handler's return type.)
+            // From MatterCommissioning's advertFields:
             //   instance_name, vendor_id, product_id, commissioning_mode,
             //   device_type, device_name, long_discriminator, pairing_hint,
             //   pairing_instruction, addresses (string[]), port.

@@ -47,6 +47,9 @@ async function _within(Work, timeout_ms, message) {
     }
 }
 
+// The store's folder, the same on every server.
+export const MATTER_STORE_NAME = 'fabric';
+
 export class MatterFabric {
 
     /**
@@ -366,8 +369,8 @@ export class MatterFabric {
     /**
      * The id our cids are built on: the fabric's compressed id, ROUNDED.
      *
-     * ★★ Every Matter cid already stored holds this id as it arrived over
-     * matterjs-server's JSON, as a number too big to hold exactly (…976836 stored
+     * ★★ Every Matter cid already stored holds this id as it arrived over the
+     * old websocket's JSON, as a number too big to hold exactly (…976836 stored
      * as …977000). The exact value is a different fabric as far as the app can
      * tell, so it would duplicate every device. Rounded the same way, on purpose.
      */

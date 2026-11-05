@@ -338,7 +338,7 @@ export function nodeHandlers(app) {
 
             // Execute — remove from protocol adapter, clean up DB, and broadcast.
             // SyncService.removeNode() is called directly here rather than waiting
-            // for a node_removed event from matterjs-server, which may not arrive
+            // for a node_removed event from the adapter, which may not arrive
             // reliably. Event.js will handle the event if it does arrive — running
             // against already-deleted records is a harmless no-op.
             const adapter = app.adapterFor(node.protocol);

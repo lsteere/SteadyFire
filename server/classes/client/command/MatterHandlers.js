@@ -24,7 +24,7 @@ export function matterHandlers(app) {
             onProgress?.('Commissioning device...');
             const result  = await app.Matter.commissionWithCode(params.setupCode);
             const node_id = result.node_id;
-            // syncNodeById is NOT called here — matterjs-server fires node_added
+            // syncNodeById is NOT called here — the adapter fires node_added
             // immediately after commissioning, which fires the sync via the event handler.
             // Calling it here in parallel with the event handler causes a duplicate key race.
             app.broadcastEvent(EVENTS.DEVICE_ADDED, { node_id, result });

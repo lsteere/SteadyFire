@@ -22,7 +22,7 @@ SteadyFire is alpha software. Only the **latest release** receives security fixe
 
 SteadyFire is designed to be reached **only from inside your home network**, never port-forwarded to the internet (see [Keep it on your home network](README.md#keep-it-on-your-home-network)). Problems that need an attacker on your network are still in scope, and so are problems that let a signed-in user do more than their role allows.
 
-Problems in the devices themselves, their vendors' clouds (for example YoLink), or [matterjs-server](https://github.com/matter-js/matterjs-server) belong with those projects. If you are unsure, report it here anyway.
+Problems in the devices themselves, their vendors' clouds (for example YoLink), or the [@matter/main](https://github.com/matter-js/matter.js) library belong with those projects. If you are unsure, report it here anyway.
 
 See also the [Disclaimer](DISCLAIMER.md): SteadyFire is not a certified life-safety or security system.
 

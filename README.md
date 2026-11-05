@@ -38,9 +38,9 @@ curl -fsSL https://github.com/lsteere/SteadyFire/releases/latest/download/instal
 sudo bash install.sh
 ```
 
-The script checks your machine meets the requirements, downloads the latest release to `/opt/steadyfire/`, creates the SQLite database, and sets up and starts the `steadyfire-server` and `matterjs-server` systemd services.
+The script checks your machine meets the requirements, downloads the latest release to `/opt/steadyfire/`, creates the SQLite database, and sets up and starts the `steadyfire-server` systemd service.
 
-**Matter is included by default.** The installer clones and sets up [matterjs-server](https://github.com/matter-js/matterjs-server) (the Matter protocol bridge) for you — you don't need to install it yourself. If you only use YoLink, install with `sudo bash install.sh --no-matter` to skip the whole Matter stack; it then shows as "not configured" rather than down. To add Matter later, re-run the installer *without* that flag, then turn Matter on under **System Settings → Protocol Adapters → Matter** — the in-app toggle alone won't work if the middleware was never installed.
+**Matter is included by default.** It runs inside the server, through the [@matter/main](https://github.com/matter-js/matter.js) library, so there is nothing else to install. If you only use YoLink, install with `sudo bash install.sh --no-matter`.
 
 After the install completes, open `http://<your-server-ip>:8443` in a browser. **The first login creates the admin account** — enter your email and the **setup code** printed at the end of the install, then choose your password. The code proves you are the person who installed the server, so nobody else on your network can claim it first. Lost it? Run `sudo cat /opt/steadyfire/setup-code` on the server; the file is deleted once the account exists. Additional users are added later by invitation from **User Admin**.
 
@@ -64,7 +64,7 @@ sudo bash /opt/steadyfire/current/deploy/update.sh
 
 This installs the latest **published release** on GitHub. If you already have it, the script says "Already up to date" and changes nothing. If you installed somewhere other than `/opt/steadyfire` (with `--prefix`), run the `update.sh` inside that directory instead.
 
-The update takes care of everything, including Matter: matterjs-server is brought to the version this release was tested with. The new version is unpacked next to the old one, the database is backed up automatically before any schema migration, and the previous release stays on disk. SteadyFire keeps the **3 most recent releases** and the **3 most recent database backups**, pruning anything older on each update.
+The update takes care of everything, including Matter. The new version is unpacked next to the old one, the database is backed up automatically before any schema migration, and the previous release stays on disk. SteadyFire keeps the **3 most recent releases** and the **3 most recent database backups**, pruning anything older on each update.
 
 A server that has missed several updates may need to pass through an intermediate release first. The update does this by itself, restarting once for each release in between; if a step can't be done (no internet connection, say), it stops on the last release it reached and prints the commands to finish by hand.
 
@@ -73,8 +73,8 @@ To go back to the previous release, see [Rolling back an update](TROUBLESHOOTING
 ## Uninstall
 
 ```bash
-sudo systemctl disable --now steadyfire-server matterjs-server
-sudo rm /etc/systemd/system/steadyfire-server.service /etc/systemd/system/matterjs-server.service /etc/sudoers.d/steadyfire
+sudo systemctl disable --now steadyfire-server
+sudo rm /etc/systemd/system/steadyfire-server.service /etc/sudoers.d/steadyfire
 sudo systemctl daemon-reload
 sudo rm -rf /opt/steadyfire        # removes the database too — back it up first if you care
 ```
