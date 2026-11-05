@@ -276,7 +276,30 @@ export class MatterFabric {
         } finally {
             process.argv = Argv_;
         }
+        this._routeLibraryLog();
         return this._Lib;
+    }
+
+    /**
+     * The library's log lines go through ours, so they have the one format, reach
+     * system_log, and a warning or error from it counts like any other. Its NOTICE
+     * is news about normal running, which is our INFO. `@matter/` marks a line as
+     * the library's: our own Matter code logs under names beginning `Matter`.
+     */
+    _routeLibraryLog() {
+        const { Logger, LogFormat, LogLevel } = this._Lib;
+        const Levels_ = new Map([
+            [LogLevel.DEBUG,  'DEBUG'],
+            [LogLevel.INFO,   'DEBUG'],
+            [LogLevel.NOTICE, 'INFO'],
+            [LogLevel.WARN,   'WARN'],
+            [LogLevel.ERROR,  'ERROR'],
+            [LogLevel.FATAL,  'ERROR'],
+        ]);
+        Logger.destinations.default.add = Message => {
+            const text = Message.values.map(Value => LogFormat.format(Value, LogFormat.PLAIN)).join(' ');
+            log(this.app, Levels_.get(Message.level) ?? 'INFO', `@matter/${Message.facility}`, text);
+        };
     }
 
     /**
@@ -321,7 +344,7 @@ export class MatterFabric {
             id:          store,
             network:     { ble: false, tcp: true, transportPreference: 'tcp' },
             basicInformation: {
-                vendorName: BRAND, productName: BRAND, productId: 1,
+                vendorName: BRAND, productName: BRAND, productLabel: 'Server', productId: 1,
                 hardwareVersion: 1, softwareVersion: 1, vendorId: VendorId(vendor_id),
             },
             controller:    { ...Admin_, ble: this.ble_enabled },

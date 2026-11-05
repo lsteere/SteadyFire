@@ -86,8 +86,9 @@ async function _checkLibraryLoads(bluetooth_hci) {
  * applied. From a COPY: the original is locked while the service runs.
  */
 async function _readOldSettings(config_dir, prefix) {
-    const { WalStorageDriver } = await import('@matter/main');
+    const { Logger, WalStorageDriver } = await import('@matter/main');
     const { NodeJsFilesystem } = await import('@matter/nodejs');
+    Logger.level = 'notice';     // its debug lines mean nothing in an updater's output
     const copy = await fsp.mkdtemp(path.join(prefix, '.matter-move-'));
     try {
         await fsp.cp(config_dir, copy, {
