@@ -33,10 +33,7 @@ import { listAdapters, findAdapter, resolveAdapterChoice } from './Bluetooth.js'
 import { log } from '../../../shared/Utils.js';
 
 /**
- * A person chose a radio. Stage it, keep it, restart the middleware onto it.
- *
- * Order mirrors a single transaction — stage, persist, restart — so a
- * SETUP_REQUIRED never leaves a persisted-but-unstaged choice behind. Always
+ * A person chose a radio. Stage it, keep it, reopen Matter onto it. Always
  * restarts, even when the number is unchanged: a person pressing Apply after a
  * restart that sudo refused must get the restart this time.
  *
@@ -46,9 +43,9 @@ export async function chooseBluetoothAdapter(App, address) {
     const adapters = await listAdapters();
     if (adapters === null) throw new Error('Cannot list the Bluetooth adapters on this server');
 
-    // ★ Refuse a radio this host does not have. Accepting one is silent:
-    // matterjs-server reports bluetooth_enabled TRUE for an adapter that does
-    // not exist, so the monitor goes green and discovery finds nothing.
+    // ★ Refuse a radio this host does not have. Accepting one is silent: Matter
+    // reports Bluetooth on for any number it is given, so the monitor goes green
+    // and discovery finds nothing.
     const Adapter_ = findAdapter(address, adapters);
     if (!Adapter_?.address) throw new Error(`No Bluetooth adapter ${address} on this server`);
 
@@ -58,12 +55,12 @@ export async function chooseBluetoothAdapter(App, address) {
 }
 
 /**
- * Make what the middleware uses match what was chosen, choosing first if
+ * Make what Matter uses match what was chosen, choosing first if
  * nobody has. Quiet when nothing has changed, which is nearly always.
  *
  * Never throws: it runs from the health check, and a radio it
  * cannot resolve is already reported by the monitor (ADAPTER_MISSING,
- * NO_ADAPTER, NOT_WIRED) with the words to fix it.
+ * NO_ADAPTER) with the words to fix it.
  */
 export async function reconcileBluetoothChoice(App) {
     if (!App.Matter) return;
@@ -91,8 +88,6 @@ export async function reconcileBluetoothChoice(App) {
             await App.Matter.restartServer();
         }
     } catch (err) {
-        // SETUP_REQUIRED is the unit with no EnvironmentFile — NOT_WIRED says so.
-        if (err?.code === 'SETUP_REQUIRED') return;
         log(App, 'WARN', 'BluetoothChoice', 'Could not apply the chosen Bluetooth adapter', err);
     }
 }

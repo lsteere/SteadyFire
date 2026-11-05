@@ -5,7 +5,7 @@
 // SYSTEM CONFIG HANDLERS — admin-only access to config.json and .env
 // ============================================================================
 
-import { CommandError, requireParams, getLatestRelease, isNewerVersion } from './_shared.js';
+import { CommandError, requireParams } from './_shared.js';
 import { sudoersRule } from '../../host/Host.js';
 import { currentTimezone, isValidTimezone, isDebugForced, RUNTIME_SECRETS } from '../../Config.js';
 import { listAdapters, findAdapter, readBlock, powerOn } from '../../host/Bluetooth.js';
@@ -33,8 +33,6 @@ export function systemConfigHandlers(app) {
         [COMMANDS.SYSTEM_CONFIG_GET]: async (_params, user) => {
             let thread_credentials_set  = false;
             let wifi_credentials_set    = false;
-            let matterjs_server_version = null;
-            let matterjs_lib_version    = null;
             let wifi_ssid = null;
             try {
                 const info = await app.Matter?.getServerInfo();
@@ -42,24 +40,6 @@ export function systemConfigHandlers(app) {
                 wifi_credentials_set    = !!info?.wifi_credentials_set;
                 wifi_ssid               = info?.wifi_ssid ?? null;
             } catch { /* Matter not connected — leave defaults */ }
-
-            const server_path = app.config.matterjs_server_path;
-            if (server_path) {
-                // matterjs-server version: read from git tag (works for git-checkout installs)
-                try {
-                    matterjs_server_version = await new Promise((resolve, reject) => {
-                        exec('git describe --tags --always', { cwd: server_path, timeout: 2000 },
-                            (err, stdout) => err ? reject(err) : resolve(stdout.trim()));
-                    });
-                } catch { /* not a git repo or git unavailable */ }
-
-                // matter.js library version: read from node_modules
-                try {
-                    const pkg_path = path.join(server_path, 'node_modules', '@matter', 'main', 'package.json');
-                    const pkg      = JSON.parse(await fsp.readFile(pkg_path, 'utf8'));
-                    matterjs_lib_version = pkg.version ?? null;
-                } catch { /* path not found or unreadable */ }
-            }
 
             // Redact EVERY runtime secret — Server.js copies each one from .env
             // into the live config at boot, so all of them are sitting in
@@ -111,15 +91,7 @@ export function systemConfigHandlers(app) {
                 // from what sudo is being asked to allow.
                 sudoers_rule:     sudoersRule(os.userInfo().username,
                                               app.Matter?.sudoCommands?.() ?? []),
-                matterjs_server_version,
-                // The version THIS release is pegged to (tested against);
-                // the update target and the basis for the "update available" prompt.
-                matterjs_server_recommended_version: app.matterjsServerRecommended ?? null,
-                matterjs_server_update_available: isNewerVersion(matterjs_server_version, app.matterjsServerRecommended),
-                // Upstream's actual latest release — informational only; updating to
-                // it (past the pegged version) is an explicit advanced action.
-                matterjs_server_latest_version: await getLatestRelease('matter-js/matterjs-server'),
-                matterjs_lib_version,
+                matter_library_version:  app.Matter?.libraryVersion?.() ?? null,
             };
         },
 
@@ -294,11 +266,6 @@ export function systemConfigHandlers(app) {
         },
 
         [COMMANDS.SYSTEM_BT_INFO_GET]: async (_params, user) => {
-            // matterjs-server (sole BLE consumer) supplies the deployment paths the
-            // client needs to render one-time setup instructions; null when Matter
-            // is disabled. The host owns enumerating the radios themselves.
-            const setup = (await app.Matter?.getBluetoothSetupInfo?.()) ?? null;
-
             // What is actually stopping BLE from working, read from the SAME
             // place the System Monitor pip reads. Deliberately not recomputed
             // here: the card and the pip disagreeing about Bluetooth is the
@@ -312,7 +279,7 @@ export function systemConfigHandlers(app) {
             //
             // ★ BOTH subsystems, because REPAIRS LIVE IN ONE PLACE even though
             // reporting is split by owner. The strip files a capability gap
-            // under Matter (whose middleware it is) and a dead radio under
+            // under Matter (which uses it) and a dead radio under
             // Bluetooth (whose hardware it is) — but the person fixing them does
             // both on this one card, in one sitting, and sending them to two
             // screens to do it would be a worse app for a tidier model.
@@ -321,9 +288,9 @@ export function systemConfigHandlers(app) {
             const gaps    = orderGaps([...gapsFor('bluetooth'), ...gapsFor('matter').filter(isBleGap)]);
 
             // Enumerated in Bluetooth.js so the picker and HealthMonitor read
-            // one list. Each entry carries hci_id — the number the middleware
+            // one list. Each entry carries hci_id — the number Matter
             // wants — so the client never has to infer it from row position.
-            return { adapters: await listAdapters() ?? [], setup, gaps };
+            return { adapters: await listAdapters() ?? [], gaps };
         },
 
         // Bluetooth is a HOST radio setting; BluetoothChoice converges the BLE

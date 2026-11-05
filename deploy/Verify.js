@@ -29,7 +29,7 @@
 // ★★ Its one other job: bring the MACHINE into line with this release when an
 // OLDER updater installed it. The updater that runs is the installed one, and
 // its own copy of the host steps runs — a 0.5.5 updater wrote its sudoers rule
-// over the newer one, and had no matterjs loopback step at all. This file is
+// over the newer one. This file is
 // the one part of the new release every updater runs, last and as root, so it
 // runs the release's own converge_host (deploy/_lib.sh). HOST_CONVERGED names the
 // release whose steps have already run, and this skips only when that is THIS
@@ -46,7 +46,9 @@ import { fileURLToPath }   from 'url';
 
 import { prefixOf, serviceOwns, runLib } from './Install.js';
 
-import { listAdapters, resolveAdapterChoice, readRadio } from '../server/classes/host/Bluetooth.js';
+import { canOpenRawBluetooth, listAdapters, resolveAdapterChoice, readRadio } from '../server/classes/host/Bluetooth.js';
+import { unitProperty, parseMainPid }                   from '../server/classes/host/Systemd.js';
+import { SLUG }                                          from '../shared/Brand.js';
 import { bleReadiness, matterBleGaps }                   from '../shared/CommissionReadiness.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -92,17 +94,8 @@ async function main() {
     const matter_on = Config.matter?.enabled !== false;
     console.log('\nChecking this install:');
 
-    // Ask the unit where its env file lives, which radio it was started on and
-    // whether the running process can scan, exactly as the server does.
-    // Imported lazily so a --no-matter install never pays for loading the adapter.
     const adapters = await listAdapters();
-    let Probe = null, env_file = null, in_use = null;
-    if (matter_on) {
-        const { MatterAdapter } = await import('../server/classes/protocol/matter/MatterAdapter.js');
-        Probe    = Object.create(MatterAdapter.prototype);
-        env_file = await Probe._envFilePath();
-        in_use   = await Probe._configuredAdapterId(env_file);
-    }
+    const in_use   = matter_on ? Config.matter?.bluetooth_hci ?? null : null;
 
     // The radio pairing goes through — resolved by the server's own rule, so a
     // Pi with a USB dongle is judged on the dongle and not on BlueZ's default.
@@ -131,34 +124,26 @@ async function main() {
         return;
     }
 
-    const can_scan = await Probe._nodeCanScanBle();
+    // Asked of the running server, since this script runs as root and can do anything.
+    const pid      = parseMainPid(await unitProperty(`${SLUG}-server.service`, 'MainPID'));
+    const can_scan = pid === null ? null : await canOpenRawBluetooth(pid);
     const gaps = matterBleGaps({
         can_scan,
-        env_wired:       env_file !== null,
         adapter_chosen:  in_use !== null,
         adapter_present: adapters === null || in_use === null ? null : Adapter_?.hci_id === in_use,
-        // Deliberately NOT probed: the middleware was started seconds ago and may
-        // still be coming up, so its own answer would be noise here. Everything
-        // above is a deployment fact that is true the moment the files are on
-        // disk, and those are the ones that were silently wrong.
-        middleware_ble:  true,
+        // Deliberately NOT probed: the server was started seconds ago and may still
+        // be coming up, so its own answer would be noise here.
+        ble_enabled:     true,
     });
 
-    if (env_file === null) {
-        say(WARN, 'The Matter service has no EnvironmentFile, so a Bluetooth adapter cannot be applied.',
-            'Reinstall, or add EnvironmentFile=- to matterjs-server.service');
-    } else {
-        say(PASS, `Matter reads its Bluetooth setting from ${env_file}`);
-    }
-
     if (can_scan === false) {
-        say(WARN, 'The Matter service cannot open a raw Bluetooth socket, so pairing will find nothing.',
+        say(WARN, 'The server cannot open a raw Bluetooth socket, so pairing will find nothing.',
             'sudo setcap cap_net_raw,cap_net_admin+eip "$(readlink -f "$(command -v node)")"'
-            + ' && sudo systemctl restart matterjs-server');
+            + ` && sudo systemctl restart ${SLUG}-server`);
     } else if (can_scan === true) {
-        say(PASS, 'The Matter service can use the Bluetooth radio.');
+        say(PASS, 'The server can use the Bluetooth radio.');
     } else {
-        say(INFO, 'Could not read the Matter service capabilities (it may not be running yet).');
+        say(INFO, 'Could not read the server\'s capabilities (it may not be running yet).');
     }
 
     // Which radio. The server chooses on its first health check when nobody has

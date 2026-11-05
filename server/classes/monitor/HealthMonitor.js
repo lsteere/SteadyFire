@@ -884,7 +884,7 @@ export class HealthMonitor {
             // Corroborating EVIDENCE, not a Matter gap: a middleware visibly
             // holding an adapter proves a radio exists even when BlueZ will not
             // say so — which happens precisely because that process holds it.
-            ble_in_use:    this._Commission.middleware_ble === true,
+            ble_in_use:    this._Commission.ble_enabled === true,
         });
 
         this._Gaps.bluetooth = gaps;

@@ -138,6 +138,20 @@ async function _defaultIface() {
 }
 
 /**
+ * The interface this host's default route leaves by, or null with no such route.
+ *
+ * @returns {Promise<string|null>}
+ */
+export async function defaultRouteInterface() {
+    try {
+        const { stdout } = await execAsync('ip route show default', { timeout: 3000 });
+        return stdout.match(/\bdev\s+(\S+)/)?.[1] ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * Does this host have a route to exactly this IPv6 prefix? Exact, so the default
  * route — which would carry the packets somewhere that cannot deliver them —
  * never counts.

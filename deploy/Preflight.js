@@ -7,13 +7,12 @@
 // Runs before Server.js (systemd ExecStartPre) and waits until the services
 // the server depends on are actually accepting connections.
 //
-// systemd's After= is not enough on its own: matterjs-server is Type=simple, so
-// systemd calls it "started" the instant it forks — seconds before its socket
-// answers. The server then started against a middleware that was not up yet.
+// Nothing needs waiting for today: Matter runs inside the server. This stays one
+// release because an install not yet re-rendered still names it in ExecStartPre,
+// where a missing file stops the server starting.
 //
 // Every wait is bounded and this ALWAYS exits 0. A dependency that never comes
-// up must delay the server, never block it — YoLink, the PWA and the schedule
-// engine do not need Matter to run.
+// up must delay the server, never block it.
 //
 // Targets come from config.json, so a changed port cannot leave this waiting on
 // a socket nobody is listening on. To gate on something new, add one entry to
@@ -34,20 +33,8 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const say = (msg) => console.log(`[Preflight] ${msg}`);
 
 /** Everything that must be answering before the server starts. */
-function targets(config) {
-    const list = [];
-
-    // Matter middleware. Opt-out mirrors Server.js: absent means ON. With
-    // matter.direct there is no middleware: Matter runs inside the server.
-    if (config.matter?.enabled !== false && !config.matter?.direct) {
-        const url = config.matter?.url || config.matterServerUrl;
-        if (url) {
-            const { hostname, port } = new URL(url);
-            list.push({ name: 'matterjs-server', host: hostname, port: Number(port) || 5580 });
-        }
-    }
-
-    return list;
+function targets(_config) {
+    return [];
 }
 
 /** One TCP connect attempt. Resolves true if the socket answered. */

@@ -51,7 +51,7 @@ export class MatterFabric {
 
     /**
      * @param {object} app
-     * @param {object} Config_    - { storage_path, store, interface, fabric_id, vendor_id, fabric_label }
+     * @param {object} Config_    - { storage_path, store, fabric_id, vendor_id, bluetooth_hci }
      * @param {object} Handlers_  - onAttribute, onClusterEvent, onPeerChange, onPeerAdded, onPeerRemoved
      */
     constructor(app, Config_, Handlers_) {
@@ -71,8 +71,20 @@ export class MatterFabric {
     }
 
     get ble_enabled() {
-        const { bluetooth_hci } = this._Config;
-        return bluetooth_hci !== undefined && bluetooth_hci !== null;
+        return this.bluetooth_hci !== null;
+    }
+
+    get bluetooth_hci() {
+        return this._Config.bluetooth_hci ?? null;
+    }
+
+    /** Takes effect the next time the fabric opens. */
+    set bluetooth_hci(hci_id) {
+        this._Config.bluetooth_hci = hci_id;
+    }
+
+    get storage_path() {
+        return this._Config.storage_path;
     }
 
     /**
@@ -271,11 +283,12 @@ export class MatterFabric {
      * fabric beside the devices paired to the old one. Stage 3 adds the first-run
      * case, deliberately.
      */
-    async open() {
+    async open({ network_interface = null, may_create = false } = {}) {
         const { Environment, Logger, ServerNode, ControllerBehavior, DclBehavior, FabricId, VendorId, NodeId,
                 FabricManager, FabricAuthority, ChangeNotificationService,
                 Endpoint, OtaProviderEndpoint, SoftwareUpdateManager } = await this._importLibrary();
-        const { storage_path, store, fabric_id, vendor_id, bluetooth_hci } = this._Config;
+        const { storage_path, store, fabric_id, vendor_id } = this._Config;
+        const { bluetooth_hci } = this;
 
         const Env = Environment.default;
         Env.vars.set('storage.path', storage_path);
@@ -283,8 +296,8 @@ export class MatterFabric {
         Env.vars.set('log.level', 'notice');
         // Its scan announces itself at every pass, and our discovery scans once a minute.
         Logger.facilityLevels = { Discovery: 'warn' };
-        if (this._Config.interface) Env.vars.set('mdns.networkInterface', this._Config.interface);
-        if (bluetooth_hci !== undefined && bluetooth_hci !== null) {
+        if (network_interface) Env.vars.set('mdns.networkInterface', network_interface);
+        if (this.ble_enabled) {
             Env.vars.set('ble.enable', true);
             Env.vars.set('ble.hci.id', Number(bluetooth_hci));
             // Reads those settings as it loads, so it comes after them.
@@ -318,7 +331,8 @@ export class MatterFabric {
         this._Provider = await this._Node.add(new Endpoint(OtaProviderEndpoint.with(SoftwareUpdateManager), { id: _OTA_PROVIDER_ID }));
 
         const Stored_ = Array.from(await this._Node.env.load(FabricManager));
-        if (Stored_.length !== 1 || BigInt(Stored_[0].fabricId) !== BigInt(fabric_id)) {
+        const new_fabric = may_create && Stored_.length === 0;
+        if (!new_fabric && (Stored_.length !== 1 || BigInt(Stored_[0].fabricId) !== BigInt(fabric_id))) {
             await this.close();
             throw new Error(`Store ${store} does not hold the expected fabric ${fabric_id} (found ${Stored_.length})`);
         }

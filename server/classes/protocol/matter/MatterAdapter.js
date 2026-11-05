@@ -4,72 +4,58 @@
 // ============================================================================
 // MATTER PROTOCOL ADAPTER
 // ============================================================================
-// All Matter-specific logic lives here.
-// Extends ProtocolAdapter -- implements the standard adapter interface so
-// SyncService can drive the sync hierarchy without knowing anything about
-// Matter's wire format.
+// All Matter-specific logic lives in this folder. Matter runs inside this
+// process through @matter/main, and MatterFabric is the only file that touches
+// the library. Extends ProtocolAdapter, so SyncService can drive the sync
+// hierarchy without knowing anything about Matter.
 //
 // Responsibilities:
-// - Connection lifecycle with matterjs-server (WebSocket)
-// - Inbound event normalization (raw wire -> clean typed objects)
+// - Opening and closing the fabric
+// - Reports from the library -> clean typed events
 // - Outbound command translation (generic attribute -> Matter cluster command)
 // - ProtocolAdapter sync interface:
-//     getNodeList()                   fetches nodes, primes _syncCache
-//     getEndpointList(node_id)        reads from _syncCache
-//     getClusterList(node_id, ep_id)  reads from _syncCache
+//     getNodeList()                   lists the devices, primes _SYNC_CACHE
+//     getEndpointList(node_id)        reads from _SYNC_CACHE
+//     getClusterList(node_id, ep_id)  reads from _SYNC_CACHE
 // - ProtocolAdapter runtime interface:
 //     readEndpointState()             reads live attribute values
 //     sendAttributeCommand()          generic attribute -> Matter command
 //     sendAttributeCommandEntry()     pre-resolved command -> Matter command
 //
-// Sync cache (_syncCache):
-//   getNodeList() fetches raw nodes from matterjs-server and stores them
-//   by node_id. Subsequent getEndpointList() and getClusterList() read from
-//   this cache -- no extra server round-trips during a sync cycle.
-//   Raw node objects from matterjs-server never leave this file.
+// A "raw node" here is { node_id, Peer, ... }. It has no attribute map:
+// _getRawAttr reads the library's state. Raw nodes never leave this file.
 //
 // Protocol constants (static CLUSTER / ATTRIBUTE):
 //   Well-known Matter spec IDs used during discovery, namespaced by cluster
 //   to avoid ambiguity. Attribute ID 3 means PartsList in Descriptor but
 //   ProductName in Basic Information.
-//
-// This is the ONLY file that knows about Matter's data structures.
 // ============================================================================
 
-import WebSocket from 'ws';
 import { exec }                   from 'child_process';
-import { promisify }             from 'util';
-import { promises as fsp }        from 'fs';
+import fs, { promises as fsp }    from 'fs';
 import path                       from 'path';
+import { promisify }              from 'util';
+import { MatterFabric }           from './MatterFabric.js';
+import { MatterTime }             from './MatterTime.js';
+import { MatterFirmware }         from './MatterFirmware.js';
+import { decodeSetupCode, pairingFailure, pairingOptions } from './MatterCommissioning.js';
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
-import { log }                     from '../../../../shared/Utils.js';
+import { CONFIG_PATH }            from '../../Config.js';
+import { log }                    from '../../../../shared/Utils.js';
 import { COMMISSION_TIMEOUT_MS, ERRORS } from '../../../../shared/Shared.js';
-import { buildId, parseId }        from '../../../../shared/cid.js';
-import { listAdapters, resolveAdapterChoice } from '../../host/Bluetooth.js';
-import { unitProperty, parseEnvironmentFiles, parseMainPid, parseExecArg } from '../../host/Systemd.js';
-import { hasIpv6Route }           from '../../host/Network.js';
+import { buildId, parseId }       from '../../../../shared/cid.js';
+import { canOpenRawBluetooth }    from '../../host/Bluetooth.js';
+import { defaultRouteInterface, hasIpv6Route } from '../../host/Network.js';
 import { Fabric }                 from '../../domain/Fabric.js';
 import { ThreadBorderRouter }     from '../../host/ThreadBorderRouter.js';
 
 const execAsync = promisify(exec);
 
-// matterjs-server deployment paths. The middleware reads BLUETOOTH_ADAPTER from
-// this env file at startup, so applying a host BLE-adapter choice means writing
-// the file and restarting the unit — matterjs-server specifics that live here,
-// never leaking into the host/system layer.
-const _MATTERJS_UNIT     = 'matterjs-server.service';
-const _MATTERJS_SERVICE  = `/etc/systemd/system/${_MATTERJS_UNIT}`;
-const _MATTERJS_RESTART  = '/usr/bin/systemctl restart matterjs-server';
-// A bootable backup holds matterjs-server still while it copies matter_data.
-const _MATTERJS_STOP     = '/usr/bin/systemctl stop matterjs-server';
-const _MATTERJS_START    = '/usr/bin/systemctl start matterjs-server';
-// systemd already bounds these (TimeoutStopSec), and cutting one off would report
-// a failure about a unit that is still going down.
-const _MATTERJS_NO_TIME_LIMIT = 0;
-
-// CAP_NET_RAW, from <linux/capability.h>. matter.js opens raw HCI sockets, and
-// this is the bit the kernel checks before letting an unprivileged process do it.
-const _CAP_NET_RAW = 13;
+// How long start-up waits for devices before its first sync, so a device still
+// connecting does not read as offline and raise a notice. Measured: 5 seconds.
+const _PEER_SETTLE_MS = 10000;
+// A short discriminator is the top 4 bits of the 12-bit long one.
+const _SHORT_DISCRIMINATOR_SHIFT = 8;
 
 export class MatterAdapter extends ProtocolAdapter {
     // The switch on the Matter settings page. ON unless switched off — an
@@ -83,38 +69,26 @@ export class MatterAdapter extends ProtocolAdapter {
 
     static TIMEOUT_MS         = 60000;   // ordinary command round-trip
 
+    // This server's fabric. The store's folder has the one name on every server,
+    // and these two identify what it holds. The vendor id is a test id, the generic
+    // choice; changing either means a new fabric.
+    static STORE_NAME = 'fabric';
+    static FABRIC_ID  = 1;
+    static VENDOR_ID  = 0xFFF1;
+
     // ★ Commissioning is not an ordinary command. It is a multi-stage
-    // conversation — BLE discovery, PASE, network onboarding, then operational
-    // discovery over the new link — and a minute is not enough: a real pairing
-    // was abandoned at 60s while matterjs-server was still working on it, and
-    // every abandoned attempt still burns a node id (observed 3 -> 4 -> 5).
-    //
-    // ⚠ Giving up EARLY is worse than waiting. The request is abandoned on our
-    // side only; the middleware carries on, so a device can finish pairing after
-    // the UI has already called it a failure — which is how a user learns to
-    // retry something that was working, and each retry fights the last.
-    //
-    // So we wait for matterjs-server's reply rather than guess (an ULTRALOQ
-    // Bolt, a sleepy Thread lock, took ~6.5 minutes on 2026-09-27). The cap
-    // exists because that reply is not guaranteed: matter.js's commissionNode
-    // awaits the new node's `initialized` event, and a node that cannot be
-    // reached after the handshake cycles Reconnecting / WaitingForDeviceDiscovery
-    // with no final failure — so the reply can simply never come. That is how
-    // 2026-09-19's lock sat stored-but-unread until a reboot restarted the
-    // middleware. See shared COMMISSION_TIMEOUT_MS.
+    // conversation (Bluetooth discovery, PASE, network onboarding, then operational
+    // discovery over the new link), and a minute is not enough: a sleepy Thread
+    // lock took about 6.5 minutes on 2026-09-27. Giving up early teaches a person to
+    // retry something that was working. The cap exists because a device that cannot
+    // be reached after the handshake may never produce a final failure. See shared
+    // COMMISSION_TIMEOUT_MS.
     static COMMISSION_TIMEOUT_MS = COMMISSION_TIMEOUT_MS;
-    // Firmware lookups leave the house. Every other command here is a local
-    // round-trip to matterjs-server on this Pi, but a firmware check resolves
-    // against the Distributed Compliance Ledger over the internet, so it is
-    // subject to a link the rest of the protocol never touches. Given its own
-    // budget rather than sharing the ordinary one — and generously, because
-    // giving up early on a check that is still running teaches a user to retry.
+    // A firmware check resolves against the Distributed Compliance Ledger over the
+    // internet, so it depends on a link the rest of the protocol never touches.
     static FIRMWARE_TIMEOUT_MS = 120000;
 
     static FABRIC_IPS_TTL_MS  = 5 * 60 * 1000;  // rebuild the fabric-node IP set at most every 5 min
-    static CONNECT_TIMEOUT_MS = 10000;   // WS handshake to a local matterjs-server — must fail
-                                         // fast so a hung server doesn't stall each reconnect
-                                         // (or boot) for a full command-timeout cycle.
     // RECONNECT_DELAY_MS and the reconnect loop itself are inherited from
     // ProtocolAdapter — every protocol retries a missing server the same way.
 
@@ -276,14 +250,8 @@ export class MatterAdapter extends ProtocolAdapter {
     constructor(app, config = {}) {
         super();
         this.app = app;
-        this._url = config.url || 'ws://localhost:5580/ws';
-
-        // WebSocket connection state
-        this._Ws              = null;
-        this._connected       = 0;
-        this._messageId       = 0;
-        this._pendingRequests = new Map();
-        this._reconnectTimer  = null;
+        this._connected      = 0;
+        this._reconnectTimer = null;
         this._disconnecting  = 0;  // set by disconnect() to suppress reconnect
 
         // Protocol identity
@@ -292,18 +260,35 @@ export class MatterAdapter extends ProtocolAdapter {
         // Fabric domain object -- populated by connect()
         this.Fabric = null;
 
+        this._Link = new MatterFabric(app, {
+            // Beside config.json, which is at the prefix on an install and the repo
+            // root in development. Its real path: a release reaches it by a symlink.
+            storage_path:  path.join(path.dirname(fs.realpathSync(CONFIG_PATH)), 'matter_data'),
+            store:         MatterAdapter.STORE_NAME,
+            fabric_id:     MatterAdapter.FABRIC_ID,
+            vendor_id:     MatterAdapter.VENDOR_ID,
+            bluetooth_hci: app.config?.matter?.bluetooth_hci ?? null,
+        }, {
+            onAttribute:    Report => this._onAttribute(Report),
+            onClusterEvent: Report => this._onClusterEvent(Report),
+            onPeerChange:   node_id => {
+                this._onNodeEvent('node_updated', node_id);
+                this._Time.peerChanged(node_id);
+            },
+            onPeerAdded:    node_id => this._onNodeEvent('node_added', node_id),
+            onPeerRemoved:  node_id => this._onNodeEvent('node_removed', node_id),
+        });
+        this._Time = new MatterTime(app, this._Link);
+        this._Firmware = new MatterFirmware(this._Link);
+        // Nothing is passed on until the first sync has built the index it needs.
+        this._synced = 0;
+        this._CHANGED_DURING_SYNC = new Set();
+
         // cluster_cid → Map(slot → name) for access codes. Filled by
         // listCredentials, invalidated by the lock's own LockUserChange events,
         // and read when a timeline row needs to say WHO opened the door rather
         // than paying a device round-trip per row.
         this._credentialNames = new Map();
-
-        // Last-known server_info, cached so getServerInfo() never has to make a
-        // blocking round-trip. Seeded at connect() and refreshed by the
-        // server_info_updated event. A status/config read must never hang on
-        // matterjs-server being unresponsive — that's exactly the condition
-        // those reads exist to reveal.
-        this._serverInfo = null;
 
         // Called after every successful connect (initial and reconnect).
         // Assigned by the orchestrator (Server.js) so Matter doesn't need to
@@ -312,7 +297,6 @@ export class MatterAdapter extends ProtocolAdapter {
 
         // Sync cache -- populated by getNodeList(), read by getEndpointList()
         // and getClusterList(). Cleared at the start of each sync cycle.
-        // Raw matterjs-server node objects never leave this class.
         this._SYNC_CACHE = new Map();  // node_id (number) -> Raw_Node
         // node_id (number) -> ms of the last OTA Requestor report. What
         // getFirmware's `reported_at` answers from — see _stampFirmwareHeard.
@@ -326,15 +310,10 @@ export class MatterAdapter extends ProtocolAdapter {
         // (its setup code, or discriminator + PIN) -> the promise every caller for
         // that device shares. See _commissionOnce. Discovery scans short-circuit
         // while it is non-empty: a commissionable browse must not run across an
-        // active PASE handshake (harmless over mDNS today, but the guard is the
-        // real safeguard once BLE discovery shares the one radio). A single 0/1
-        // flag used to do this, and the first of two overlapping attempts to
-        // finish cleared it while the other was still pairing.
+        // active PASE handshake. A single 0/1 flag used to do this, and the first of
+        // two overlapping attempts to finish cleared it while the other was still
+        // pairing.
         this._COMMISSIONS = new Map();
-
-        // Lazy per-run cache of get_vendor_names ({ vendorId: name }). Vendor ids
-        // are static, so this is fetched at most once and reused for every scan.
-        this._vendorNames = null;
 
         // Cached IP set of nodes already in our fabric, used to suppress stale
         // commissionable adverts of devices we already have (see
@@ -346,10 +325,10 @@ export class MatterAdapter extends ProtocolAdapter {
         // Thread knows radios, not nodes; this adapter joins the two.
         this._BorderRouter = new ThreadBorderRouter(app, { url: config.otbrUrl });
 
-        // The Thread network this server has chosen: matterjs-server's stored
-        // credential, read back without its key — { network_id, network } or
-        // null. Cached because networkOf answers synchronously; refreshed on
-        // connect and whenever the credential changes. See selectedNetwork.
+        // The Thread network this server has chosen: { network_id, network } or null,
+        // read from the stored dataset without its key. Cached because networkOf
+        // answers synchronously; refreshed on connect and whenever it changes. See
+        // selectedNetwork.
         this._threadSelection = null;
         // Nodes being moved onto it right now (moveNodeNetwork), by node id.
         this._MOVING = new Set();
@@ -363,254 +342,8 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     // ========================================================================
-    // CONNECTION MANAGEMENT
+    // REPORTS
     // ========================================================================
-
-    async connect() {
-        this._disconnecting = 0;
-
-        return new Promise((resolve, reject) => {
-            log(this.app, 'INFO', 'MatterAdapter.connect', `Connecting to ${this._url}...`);
-
-            this._Ws = new WebSocket(this._url);
-
-            const connectionTimeout = setTimeout(() => {
-                this._Ws.close();
-                reject(new Error('Connection timeout'));
-            }, this.constructor.CONNECT_TIMEOUT_MS);
-
-            this._Ws.on('open', async () => {
-                clearTimeout(connectionTimeout);
-                log(this.app, 'INFO', 'MatterAdapter.connect', 'Connected successfully');
-                this._connected = 1;
-
-                this._cancelReconnect();
-
-                try {
-                    const Server_Info = await this.sendCommand('server_info');
-                    this._serverInfo  = Server_Info;
-                    const fabric_id   = String(Server_Info.compressed_fabric_id);
-                    const fabric_cid = buildId(this.protocol, fabric_id);
-
-                    this.Fabric = new Fabric({
-                        fabric_cid,
-                        protocol:  this.protocol,
-                        fabric_id
-                    });
-
-                    log(this.app, 'INFO', 'MatterAdapter.connect', `Fabric CID: ${this.Fabric.fabric_cid}`);
-
-                    await this.sendCommand('start_listening');
-                    log(this.app, 'INFO', 'MatterAdapter.connect', 'Started listening for events');
-
-                    // Shaped once, here, because the send path may not query a
-                    // dictionary and a command must not wait on one.
-                    await this._loadCommandMaps();
-                    await this._refreshThreadSelection();
-
-                    if (this._onConnected) await this._onConnected();
-
-                    resolve(this.Fabric.fabric_cid);
-                } catch (error) {
-                    log(this.app, 'ERROR', 'MatterAdapter.connect', 'Post-connection setup failed', error);
-                    reject(error);
-                }
-            });
-
-            this._Ws.on('message', (data) => this._handleMessage(data));
-
-            this._Ws.on('error', (error) => {
-                clearTimeout(connectionTimeout);
-                // Transient/self-healing: the reconnect loop retries and
-                // One line per retry attempt while matterjs-server is down.
-                // HealthMonitor owns telling anyone: it debounces the link and
-                // fires once on a confirmed transition, not once per retry.
-                log(this.app, 'ERROR', 'MatterAdapter.connect', 'Connection error', error);
-                reject(error);
-            });
-
-            this._Ws.on('close', () => {
-                log(this.app, 'WARN', 'MatterAdapter.connect', 'Disconnected');
-                this._connected = 0;
-                // A reply can only come over this socket, so nothing still
-                // waiting on it will ever be answered. Only disconnect() used to
-                // settle these; an unexpected drop (the middleware crashing or
-                // restarting) left each to its own timeout — for a commission,
-                // up to COMMISSION_TIMEOUT_MS of waiting on a pairing the restart
-                // had already ended.
-                for (const request of this._pendingRequests.values()) {
-                    request.reject(new Error('Lost the connection to matterjs-server'));
-                }
-                this._pendingRequests.clear();
-                this._scheduleReconnect('connection closed');
-            });
-        });
-    }
-
-    async disconnect() {
-        this._disconnecting = 1;
-        this._cancelReconnect();
-
-        this._pendingRequests.forEach((request) => {
-            request.reject(new Error('Connection closing'));
-        });
-        this._pendingRequests.clear();
-
-        // An already-CLOSED socket (e.g. a failed connect attempt whose
-        // reconnect was pending) never emits another 'close' — waiting on
-        // it would hang shutdown forever.
-        if (this._Ws && this._Ws.readyState !== WebSocket.CLOSED) {
-            await new Promise((resolve) => {
-                this._Ws.once('close', resolve);
-                this._Ws.close();
-            });
-        }
-        this._Ws = null;
-
-        this._connected = 0;
-    }
-
-    // ========================================================================
-    // MESSAGE HANDLING (matterjs-server wire protocol)
-    // ========================================================================
-
-    async _handleMessage(data) {
-        let message;
-        try {
-            message = JSON.parse(data.toString());
-        } catch (error) {
-            log(this.app, 'ERROR', 'MatterAdapter.handleMessage', 'Failed to parse message', error);
-            return;
-        }
-
-        // if it's a response
-        if (message.message_id && this._pendingRequests.has(message.message_id)) {
-            this._handleResponse(message);
-
-        // If it's an event
-        } else if (message.event !== undefined) {
-            // _normalizeMessage() is the single point of contact with the wire
-            // format. All shape ambiguity is resolved here. If it returns
-            // null the message is malformed and silently dropped.
-            const normalized_message = this._normalizeMessage(message);
-            if (normalized_message) this.dispatchEvent(normalized_message);
-
-        // If it's server info
-        } else if (message.fabric_id !== undefined) {
-            log(this.app, 'DEBUG', 'MatterAdapter.handleMessage', 'Received server info', message);
-
-        // otherwise it's a message type we don't yet handle
-        } else {
-            log(this.app, 'DEBUG', 'MatterAdapter.handleMessage', 'Unhandled message type', message);
-        }
-    }
-
-    /**
-     * Normalize a raw matterjs-server message into a clean typed object.
-     *
-     * This is the single point of contact with the wire format. All shape
-     * ambiguity and defensive access is handled here.
-     *
-     * matterjs-server wire shapes:
-     *   attribute_updated: [node_id, "endpoint/cluster/attribute", value]
-     *   node_added/removed/updated: plain integer OR {node_id: integer}
-     *
-     * Returns null on malformed input, causing _handleMessage() to drop the
-     * message after logging the warning.
-     *
-     * @param {object} message - Raw parsed message from matterjs-server
-     * @returns {object|null}  Clean typed event object, or null if malformed
-     */
-    _normalizeMessage(message) {
-        const raw = message.data;
-
-        switch (message.event) {
-            case 'attribute_updated': {
-                // Wire format: [node_id, "endpoint/cluster/attribute", value]
-                if (!Array.isArray(raw) || raw.length < 3) {
-                    log(this.app, 'WARN', 'MatterAdapter.normalizeMessage', 'Malformed attribute_updated event', raw);
-                    return null;
-                }
-                const parts = String(raw[1]).split('/');
-                if (parts.length !== 3) {
-                    log(this.app, 'WARN', 'MatterAdapter.normalizeMessage', 'Invalid attribute path in attribute_updated', raw[1]);
-                    return null;
-                }
-
-                const node_id      = raw[0];
-                const endpoint_id  = parseInt(parts[0]);
-                const cluster_id   = parseInt(parts[1]);
-                const attribute_id = parseInt(parts[2]);
-                const raw_value    = raw[2];
-
-                if (!this._inspectReport(node_id, endpoint_id, cluster_id, attribute_id, raw_value)) return null;
-
-                log(this.app, 'DEBUG', 'MatterAdapter.normalizeMessage',
-                    `event=${message.event}: node_id=${node_id}: endpoint_id=${endpoint_id}: ` +
-                    `cluster_id=${cluster_id}: attribute_id=${attribute_id}: value=${raw_value}`
-                );
-
-                const event_cid = buildId(
-                    this.Fabric.fabric_cid, node_id, endpoint_id, cluster_id, attribute_id, raw_value
-                );
-
-                return {
-                    event: message.event,
-                    event_cid,
-                };
-            }
-
-            case 'node_added':
-            case 'node_removed':
-            case 'node_updated': {
-                // Wire format: plain integer OR {node_id: integer}
-                // Both forms are observed in the wild -- handle both explicitly.
-                const node_id = (raw !== null && typeof raw === 'object')
-                    ? raw.node_id
-                    : raw;
-                if (node_id === undefined || node_id === null) {
-                    log(this.app, 'WARN', 'MatterAdapter.normalizeEvent', `Malformed ${message.event} event`, raw);
-                    return null;
-                }
-                return { event: message.event, node_id };
-            }
-
-            case 'endpoint_added':
-            case 'endpoint_removed': {
-                // Bridges and multi-endpoint devices emit one of these per child
-                // endpoint when their endpoint set changes. We don't track endpoints
-                // independently — a full node re-sync picks up the new shape, so
-                // route this through the existing node_updated path.
-                const node_id = raw?.node_id;
-                if (node_id === undefined || node_id === null) {
-                    log(this.app, 'WARN', 'MatterAdapter.normalizeEvent', `Malformed ${message.event} event`, raw);
-                    return null;
-                }
-                return { event: 'node_updated', node_id };
-            }
-
-            case 'node_event': {
-                log(this.app, 'DEBUG', 'MatterAdapter.normalizeEvent', 'node_event raw payload', JSON.stringify(raw));
-                return this._clusterEvent(raw?.node_id, raw?.endpoint_id, raw?.cluster_id, raw?.event_id, raw?.data ?? {}, raw?.event_number);
-            }
-
-            case 'server_info_updated':
-                // Keep the getServerInfo() cache fresh so status/config reads
-                // reflect credential/bluetooth changes without a round-trip.
-                this._serverInfo = { ...(this._serverInfo || {}), ...raw };
-                this._refreshThreadSelection();
-                return {
-                    event:                 'server_info_updated',
-                    wifi_credentials_set:  !!raw?.wifi_credentials_set,
-                    thread_credentials_set: !!raw?.thread_credentials_set,
-                    bluetooth_enabled:     !!raw?.bluetooth_enabled,
-                };
-
-            default:
-                log(this.app, 'WARN', 'MatterAdapter.normalizeEvent', `Unknown event: ${message.event}`, raw);
-                return { event: message.event, raw };
-        }
-    }
 
     /**
      * What every attribute report is checked for, wherever it came from.
@@ -710,62 +443,9 @@ export class MatterAdapter extends ProtocolAdapter {
         };
     }
 
-    _handleResponse(message) {
-        const request = this._pendingRequests.get(message.message_id);
-        if (!request) return;
-
-        this._pendingRequests.delete(message.message_id);
-
-        if (message.error_code !== undefined) {
-            // DEBUG, always. `details` — the only human-readable part — is what
-            // gets thrown below, so it reaches the layer that knows WHICH DEVICE
-            // this was about and gets reported properly there. What is left here
-            // is message_id and error_code: wire correlation detail, useful when
-            // tracing the protocol and noise at any other time.
-            log(this.app, 'DEBUG', 'MatterAdapter.handleResponse', 'Error response', message);
-            const errorMsg = message.details || message.error || message.message || 'Unknown error';
-            request.reject(new Error(errorMsg));
-            return;
-        }
-
-        request.resolve(message.result);
-    }
-
     // ========================================================================
     // COMMAND SENDING (to matterjs-server)
     // ========================================================================
-
-    async sendCommand(command, args = {}, options = {}) {
-        if (!this._connected) {
-            throw new Error('Not connected to matterjs-server');
-        }
-
-        const messageId = String(++this._messageId);
-        const message   = { message_id: messageId, command };
-
-        if (args && Object.keys(args).length > 0) {
-            message.args = args;
-        }
-
-        const timeout_ms = options.timeout_ms ?? this.constructor.TIMEOUT_MS;
-
-        const promise = new Promise((resolve, reject) => {
-            const timer = setTimeout(() => {
-                this._pendingRequests.delete(messageId);
-                const error = new Error(`Request timeout: ${command}`);
-                error.code  = 'REQUEST_TIMEOUT';
-                reject(error);
-            }, timeout_ms);
-
-            this._pendingRequests.set(messageId, {
-                resolve: (result) => { clearTimeout(timer); resolve(result); },
-                reject:  (error)  => { clearTimeout(timer); reject(error); },
-            });
-        });
-
-        this._Ws.send(JSON.stringify(message));
-        return promise;
-    }
 
     // ========================================================================
     // ENDPOINT COMMANDS (outbound translation boundary)
@@ -783,24 +463,6 @@ export class MatterAdapter extends ProtocolAdapter {
             result[this._camelKey(key)] = val;
         }
         return result;
-    }
-
-    /**
-     * Send a protocol command from a pre-resolved cluster_command_dict entry.
-     * Used by Routine.executeEndpointCommand() for routine actions.
-     *
-     * @param {string}  cluster_cid  - Composite cluster ID
-     * @param {string}  command_name - Command name
-     * @param {*|null}  value        - Params value, or null for no-payload commands
-     */
-    /**
-     * matterjs-server addresses nodes by NUMERIC id. In the protocol-agnostic
-     * cid contract (parseId) node_id is an opaque string, so coerce to a number
-     * here at the wire — "node ids are numbers" is a Matter detail and stays in
-     * MatterAdapter.js. Every outbound matterjs-server call routes node_id through this.
-     */
-    _wireNodeId(node_id) {
-        return Number(node_id);
     }
 
     /**
@@ -1352,45 +1014,6 @@ export class MatterAdapter extends ProtocolAdapter {
         log(this.app, 'DEBUG', 'MatterAdapter.sendClusterCommand', `Sending command: ${cluster_cid} command=${command_name} payload=${payloadStr}`);
 
         return await this._deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload);
-    }
-
-    /** The one way a command reaches a device. */
-    async _deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload, timeout_ms = null) {
-        return await this.sendCommand('device_command', {
-            node_id: this._wireNodeId(node_id),
-            endpoint_id,
-            cluster_id,
-            command_name,
-            payload,
-        }, timeout_ms ? { timeout_ms } : {});
-    }
-
-    /** Read one attribute from the device itself. Throws when it cannot be read. */
-    async _readLive(node_id, endpoint_id, cluster_id, attribute_id, timeout_ms) {
-        const Result = await this.sendCommand('read_attribute', {
-            node_id: this._wireNodeId(node_id),
-            attribute_path: `${endpoint_id}/${cluster_id}/${attribute_id}`,
-        }, { timeout_ms });
-        return Object.values(Result ?? {})[0] ?? null;
-    }
-
-    // A hex string as a command's bytes argument: base64 on this wire.
-    _hexArgument(hex) {
-        return Buffer.from(hex, 'hex').toString('base64');
-    }
-
-    /** The one way an attribute write reaches a device. */
-    async _writeAttribute(node_id, endpoint_id, cluster_id, attribute_id, value) {
-        return await this.sendCommand('write_attribute', {
-            node_id: this._wireNodeId(node_id),
-            attribute_path: `${endpoint_id}/${cluster_id}/${attribute_id}`,
-            value,
-        });
-    }
-
-    // An octet string argument goes base64 on this wire.
-    _octetArgument(value) {
-        return Buffer.from(value, 'utf8').toString('base64');
     }
 
     /**
@@ -1993,74 +1616,6 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     /**
-     * Verify that a node is reachable by reading a single lightweight attribute.
-     * Uses DataModelRevision (cluster 40, attribute 0) on endpoint 0 — present
-     * on every Matter node and readable without any device-specific knowledge.
-     *
-     * Returns true if the node responds, false on any error or timeout.
-     *
-     * @param {number} node_id
-     * @returns {Promise<boolean>}
-     */
-    async pingNode(node_id) {
-        try {
-            // A ping to an OFFLINE node is expected to fail — that is the whole
-            // point of the probe.
-            await this.sendCommand('read_attribute', {
-                node_id: this._wireNodeId(node_id),
-                attribute_path: `0/${MatterAdapter.CLUSTER.BASIC_INFO}/0`
-            });
-            return true;
-        } catch {
-            // Deliberately silent — see the pingNode contract in
-            // ProtocolAdapter: only the caller knows whether a failure is news.
-            return false;
-        }
-    }
-
-    /**
-     * Read a single attribute value from a live Matter endpoint.
-     */
-    async readAttribute(node_id, endpoint_id, cluster_id, attribute_id) {
-        try {
-            const result = await this.sendCommand('read_attribute', {
-                node_id: this._wireNodeId(node_id),
-                attribute_path: `${endpoint_id}/${cluster_id}/${attribute_id}`
-            });
-            // matterjs-server answers keyed by the attribute PATH
-            // ({"1/257/17": 10}), not as {value}. Reading only `value` returned
-            // null for every attribute, and every caller treats null as "not
-            // available" and moves on — so the failure was completely silent.
-            // Both shapes are accepted: the path-keyed one is what this server
-            // sends, `value` keeps an adapter answering the older shape working.
-            if (result && typeof result === 'object' && !('value' in result)) {
-                const first = Object.values(result)[0];
-                return first === undefined ? null : first;
-            }
-            return result?.value ?? null;
-        } catch (error) {
-            // ⚠ AN UNREACHABLE DEVICE IS NOT A FAULT. A read aimed at a node
-            // already known to be offline fails by definition — matterjs-server
-            // answers "Operation aborted" — so logging it at ERROR reports the
-            // outage a second time in the language of a code defect.
-            //
-            // Graded here rather than by a caller-supplied flag: "was this
-            // failure news?" has ONE answer — whether the node was up — and a
-            // flag would make every caller restate it. DEBUG follows the closest
-            // precedent, DeviceService.processAttributeChange, which demotes the
-            // same way for the same reason. A read that fails while the node
-            // still reads ONLINE is the real fault and keeps its ERROR.
-            const Node = this.Fabric
-                ? this.app.DeviceService.getNode(buildId(this.Fabric.fabric_cid, node_id))
-                : null;
-            log(this.app, Node && !Node.isAvailable() ? 'DEBUG' : 'ERROR', 'MatterAdapter.readAttribute',
-                `Failed to read ${node_id}/${endpoint_id}/${cluster_id}/${attribute_id}: ${error.message}`
-            );
-            return null;
-        }
-    }
-
-    /**
      * Sample pull-only telemetry for this fabric — Wi-Fi RSSI
      * (WiFiNetworkDiagnostics cluster 54, attribute 4 on endpoint 0). Matter
      * reads RSSI on demand but the device never pushes it as an attribute report,
@@ -2131,52 +1686,6 @@ export class MatterAdapter extends ProtocolAdapter {
     // and knows nothing about these paths.
 
     /**
-     * Fetch all nodes from matterjs-server and return clean node info objects.
-     * Also primes _syncCache so getEndpointList() / getClusterList() need no
-     * additional server round-trips during the sync walk.
-     *
-     * @returns {Promise<object[]>} Clean node info objects (see ProtocolAdapter)
-     */
-    async getNodeList() {
-        // Clear stale cache from any previous sync cycle
-        this._SYNC_CACHE.clear();
-
-        const Raw_Nodes = await this.sendCommand('get_nodes');
-
-        return Raw_Nodes.map(Raw_Node => this._cacheAndBuildNodeInfo(Raw_Node));
-    }
-
-    /**
-     * Fetch a single node from matterjs-server and return a clean node info object.
-     * Also primes _syncCache for that node so getEndpointList() / getClusterList()
-     * need no additional server round-trips during the sync walk.
-     *
-     * Used by SyncService.syncNode() for incremental single-node sync.
-     *
-     * @param {number} node_id
-     * @returns {Promise<object|null>} Clean node info object, or null if not found.
-     */
-    async getNodeInfo(node_id) {
-        let Raw_Node;
-        try {
-            // A node removal emits node_updated immediately before node_removed.
-            // The node_updated lands us here, but by the time the request
-            // reaches matterjs-server the node is already gone and it replies
-            // "does not exist". That's the documented not-found case, not a
-            // fault — swallow it and return null.
-            Raw_Node = await this.sendCommand('get_node', { node_id: this._wireNodeId(node_id) });
-        } catch (error) {
-            log(this.app, 'INFO', 'MatterAdapter.getNodeInfo',
-                `Node ${node_id} no longer present: ${error.message}`);
-            return null;
-        }
-
-        if (!Raw_Node) return null;
-
-        return this._cacheAndBuildNodeInfo(Raw_Node);
-    }
-
-    /**
      * Get all functional endpoints for a node, excluding the root endpoint (0).
      * Reads from _syncCache -- must call getNodeList() first.
      *
@@ -2234,71 +1743,6 @@ export class MatterAdapter extends ProtocolAdapter {
         }
 
         return endpoint_list;
-    }
-
-    /**
-     * Get all server clusters and their attributes for one endpoint.
-     * Reads from _syncCache -- must call getNodeList() first.
-     *
-     * @param {number} node_id
-     * @param {number} endpoint_id
-     * @returns {Promise<object[]>} Clean cluster info objects (see ProtocolAdapter)
-     */
-    async getClusterList(node_id, endpoint_id) {
-        const Raw_Node = this._SYNC_CACHE.get(node_id);
-
-        if (!Raw_Node) {
-            log(this.app, 'WARN', 'MatterAdapter.getClusterList', `Node ${node_id} not in sync cache`);
-            return [];
-        }
-
-        // ServerList (Descriptor cluster, attr 1) lists cluster IDs implemented
-        // as servers on this endpoint.
-        const server_list = this._getRawAttr(Raw_Node, endpoint_id,
-            MatterAdapter.CLUSTER.DESCRIPTOR,
-            MatterAdapter.ATTRIBUTE.DESCRIPTOR.SERVER_LIST
-        );
-
-        if (!Array.isArray(server_list)) {
-            log(this.app, 'WARN', 'MatterAdapter.getClusterList', `No ServerList for node ${node_id} endpoint ${endpoint_id}`);
-            return [];
-        }
-
-        const cluster_list = [];
-        for (const cluster_id of server_list) {
-            // Cluster 5 (Scenes) is obsolete — dropped from the spec and absent
-            // from our cluster definitions, but some devices still advertise it.
-            if (cluster_id === MatterAdapter.OBSOLETE_SCENES_CLUSTER) continue;
-
-            // ClusterRevision is attribute 65533 on every cluster
-            const revision = this._getRawAttr(Raw_Node, endpoint_id, cluster_id,
-                MatterAdapter.ATTRIBUTE.UNIVERSAL.CLUSTER_REVISION
-            ) ?? null;
-
-            // Collect all raw attribute values for this cluster into a Map.
-            // Keys are integer attribute IDs; values are the unmodified wire
-            // values from matterjs-server. SyncService.syncClusters() will
-            // pass each one through ValueResolver — keeping resolution in the
-            // protocol-agnostic layer where it belongs.
-            const attributes = new Map();
-            const prefix = `${endpoint_id}/${cluster_id}/`;
-            if (Raw_Node.attributes) {
-                for (const [key, raw_value] of Object.entries(Raw_Node.attributes)) {
-                    if (!key.startsWith(prefix)) continue;
-                    const attr_id = parseInt(key.split('/')[2]);
-                    attributes.set(attr_id, raw_value);
-                }
-            }
-
-            cluster_list.push({
-                cluster_id,
-                revision,
-                is_server: 1,
-                attributes
-            });
-        }
-
-        return cluster_list;
     }
 
     // ========================================================================
@@ -2510,13 +1954,6 @@ export class MatterAdapter extends ProtocolAdapter {
         return true;
     }
 
-    /**
-     * Remove a node from matterjs-server.
-     */
-    async removeNode(node_id) {
-        return await this.sendCommand('remove_node', { node_id });
-    }
-
     // ========================================================================
     // FIRMWARE (Matter OTA)
     // ========================================================================
@@ -2692,46 +2129,6 @@ export class MatterAdapter extends ProtocolAdapter {
             ?.getAttribute(MatterAdapter.ATTRIBUTE.GENERAL_DIAGNOSTICS.REBOOT_COUNT);
         if (previous == null || Number(previous) === Number(raw_value)) return;
         this.dispatchEvent({ event: 'node_rebooted', node_cid: buildId(this.Fabric.fabric_cid, node_id) });
-    }
-
-    /**
-     * Ask the middleware whether a newer image exists for this device.
-     *
-     * A null RESULT means "nothing newer" and is returned as null. A failure to
-     * ask throws — matterjs-server raises for a disabled OTA subsystem, and the
-     * request itself can time out. Collapsing those into "up to date" would let
-     * a broken lookup read as a patched device.
-     */
-    async checkFirmwareUpdate(node_id) {
-        const Result = await this.sendCommand('check_node_update', {
-            node_id: this._wireNodeId(node_id),
-        }, { timeout_ms: MatterAdapter.FIRMWARE_TIMEOUT_MS });
-
-        if (!Result || typeof Result.software_version !== 'number') return null;
-
-        return {
-            version:           Result.software_version,
-            version_string:    Result.software_version_string ?? null,
-            release_notes_url: Result.release_notes_url ?? null,
-            source:            Result.update_source ?? null,
-        };
-    }
-
-    /**
-     * Start the update. Returns once matterjs-server has ACCEPTED it, which is
-     * when the image has been queued and the device told to come and get it —
-     * the transfer itself then runs for minutes and ends in a reboot.
-     *
-     * The middleware refuses here, not silently, when the device is offline or
-     * already updating; those errors carry text worth showing and travel up.
-     */
-    async applyFirmwareUpdate(node_id, version) {
-        await this.sendCommand('update_node', {
-            node_id:          this._wireNodeId(node_id),
-            software_version: version,
-        }, { timeout_ms: MatterAdapter.FIRMWARE_TIMEOUT_MS });
-        this._stampFirmwareHeard(node_id);
-        this._FIRMWARE_ATTEMPTS.delete(Number(node_id));
     }
 
     // ========================================================================
@@ -2934,11 +2331,6 @@ export class MatterAdapter extends ProtocolAdapter {
         return Mesh;
     }
 
-    // Every node as it is now, not as of the last sync.
-    async _freshRawNodes() {
-        return this.sendCommand('get_nodes');
-    }
-
     /**
      * A node's Thread interface as it reports it: the hardware address, as
      * bare lower-case hex (the border router's spelling of an extended
@@ -3018,18 +2410,6 @@ export class MatterAdapter extends ProtocolAdapter {
 
     get can_choose_network() {
         return true;
-    }
-
-    async _refreshThreadSelection() {
-        try {
-            const Credentials = await this.sendCommand('get_all_credentials');
-            const Default = (Credentials?.thread ?? []).find(C => C.id === 'default');
-            this._threadSelection = Default?.extPanId
-                ? { network_id: Default.extPanId.toLowerCase(), network: Default.networkName ?? null }
-                : null;
-        } catch (err) {
-            log(this.app, 'WARN', 'Matter', `Could not read the stored Thread network: ${err.message}`);
-        }
     }
 
     /**
@@ -3277,12 +2657,6 @@ export class MatterAdapter extends ProtocolAdapter {
         if (this._Joining?.status === 'moving') {
             throw new Error(`Devices are moving to ${this._Joining.network ?? 'another network'} — wait for that to finish`);
         }
-    }
-
-    async _selectNetwork(hex, Target) {
-        await this.sendCommand('set_thread_dataset', { dataset: hex });
-        await this._refreshThreadSelection();
-        log(this.app, 'INFO', 'Matter', `Thread network chosen: ${Target.network ?? Target.network_id}`);
     }
 
     // What switching our border router onto Target would do. A device of ours
@@ -3612,20 +2986,6 @@ export class MatterAdapter extends ProtocolAdapter {
     // ========================================================================
 
     /**
-     * Read an attribute from a raw node's flat attribute map using
-     * numeric cluster and attribute IDs.
-     * Constructs the "endpoint/cluster/attribute" path internally.
-     */
-    _getRawAttr(Raw_Node, endpoint_id, cluster_id, attribute_id) {
-        return Raw_Node?.attributes?.[`${endpoint_id}/${cluster_id}/${attribute_id}`] ?? null;
-    }
-
-    // Octet strings arrive base64 on this wire, never as hex.
-    _bytesOf(raw) {
-        return Buffer.from(raw, 'base64');
-    }
-
-    /**
      * Read an attribute from the Basic Information cluster (cluster 40) on
      * endpoint 0, using a numeric attribute ID. Shorthand for device identity.
      */
@@ -3813,315 +3173,6 @@ export class MatterAdapter extends ProtocolAdapter {
     // CONVENIENCE / STATE
     // ========================================================================
 
-    // Returns the cached server_info — seeded at connect() and kept fresh by the
-    // server_info_updated event. Never makes a round-trip, so status/config reads
-    // can't hang when matterjs-server is unresponsive. null until first connect.
-    getServerInfo() {
-        return this._serverInfo;
-    }
-
-    async setWifiCredentials(ssid, password) {
-        return await this.sendCommand('set_wifi_credentials', {
-            ssid,
-            credentials: password
-        });
-    }
-
-    // The matterjs-server deployment paths a client needs to render one-time BLE
-    // setup instructions (env transport carries only code+message, so the paths
-    // travel with the info read, not the error).
-    async getBluetoothSetupInfo() {
-        return { envFile: await this._envFilePath(), service: _MATTERJS_SERVICE };
-    }
-
-    /**
-     * Where matterjs-server actually reads BLUETOOTH_ADAPTER from — ASKED OF THE
-     * UNIT, never computed from this file's location.
-     *
-     * ★★ This is the bug that broke BLE commissioning on every released install.
-     * The path was `path.resolve(__dirname, '../../..', 'matter_data', ...)`,
-     * i.e. the repo root — which on a release install is `<prefix>/current`, a
-     * symlink into `releases/<version>/`. The unit declares
-     * `EnvironmentFile=-<prefix>/matter_data/matterjs.env`. Different
-     * directories, so the picker wrote a file nothing would ever read, the `-`
-     * prefix made systemd tolerate the missing one in silence, and the
-     * middleware started with no adapter forever.
-     *
-     * It was invisible in development because there the repo root IS the prefix.
-     * A path derived from source layout can only be right when the source layout
-     * happens to match the deployment layout — so ask the thing that reads it.
-     *
-     * ⚠ `systemctl show` and not a grep of the unit file: it is systemd's own
-     * parse, so drop-ins and overrides are already folded in. Values come back
-     * as `/path/to/file (ignore_errors=yes)`.
-     *
-     * Returns null when no unit declares one — which is exactly `env_wired:
-     * false`, the NOT_WIRED gap, and a SETUP_REQUIRED from the picker. Guessing
-     * a fallback path here would resurrect the original bug in a new place.
-     */
-    async _envFilePath() {
-        return parseEnvironmentFiles(await unitProperty(_MATTERJS_UNIT, 'EnvironmentFiles'));
-    }
-
-    /**
-     * The commissioning facts only this adapter can see, for HealthMonitor to
-     * resolve through shared/CommissionReadiness.js. Every field is
-     * true | false | null, and null means "could not determine" — never "bad".
-     *
-     * ★ `can_scan` is the one that matters and the one nothing else reports.
-     * matter.js opens RAW HCI SOCKETS, which the kernel gates behind
-     * CAP_NET_RAW. matterjs-server runs unprivileged, so without the capability
-     * the scan returns EMPTY — no error, no log line — and commissioning fails
-     * with "No commissionable device was discovered", which reads like a device
-     * fault. `bluetooth_enabled: true` from the middleware does not contradict
-     * this: it only means an adapter id was accepted, not that it can be used.
-     *
-     * ⚠ Capabilities live on the REAL file, so the ExecStart binary is resolved
-     * before it is read — getcap on a symlink reports nothing and would look
-     * exactly like a missing capability.
-     *
-     * Lives here, not in HealthMonitor, because every one of these is a
-     * matterjs-server DEPLOYMENT detail (its unit, its env file, its node
-     * binary) and those must not leak out of the Matter adapter. Same reason
-     * border_router delegates here for the OTBR service.
-     */
-    async getCommissionFacts() {
-        const Facts = {
-            can_scan:           null,
-            env_wired:          null,
-            adapter_chosen:     null,
-            adapter_present:    null,
-            middleware_ble:     null,
-            wifi_credentials:   null,
-            thread_credentials: null,
-        };
-
-        // What the middleware actually ended up with — the observed end state of
-        // the whole configuration chain, and the only fact that proves BLE runs.
-        // The same read carries the network credentials a commissioned device is
-        // handed: BLE gets us to the device, these are what it joins afterwards,
-        // and with neither stored the pairing dies at that step.
-        // ⚠ getServerInfo() is a SYNCHRONOUS cached read, not a round-trip. It
-        // was called here as a promise (`.catch(() => null)`), which threw
-        // TypeError on every cycle — the whole method rejected before it read a
-        // single fact, and HealthMonitor's catch turned that into "no facts at
-        // all". Bluetooth then went red with NOTHING to explain it, on a box
-        // where commissioning worked fine.
-        const Info = this.getServerInfo();
-        if (Info) {
-            Facts.middleware_ble     = !!Info.bluetooth_enabled;
-            Facts.wifi_credentials   = !!Info.wifi_credentials_set;
-            Facts.thread_credentials = !!Info.thread_credentials_set;
-        }
-
-        // Does the unit pull in the env file the picker writes? Without this the
-        // in-app adapter choice has nowhere to land.
-        const env_file  = await this._envFilePath();
-        Facts.env_wired = env_file !== null;
-
-        // Has an adapter ever been chosen? The file only exists once one has.
-        // ⚠ Probed at the UNIT'S path. Probing a source-relative path is what
-        // made this read `true` on a box where nothing had ever been applied:
-        // it found the file the picker had just written somewhere harmless, so
-        // NO_ADAPTER never fired and the fault fell through to the catch-all
-        // MIDDLEWARE_OFF — a gap with no fix attached.
-        Facts.adapter_chosen = env_file !== null
-            && await fsp.access(env_file).then(() => true).catch(() => false);
-
-        // Can the middleware's node actually open a raw HCI socket?
-        Facts.can_scan = await this._nodeCanScanBle();
-
-        // ★ Is the radio we told it to use the one that was CHOSEN, and still
-        // on this host? A USB dongle chosen and later unplugged leaves the env
-        // file naming a radio that no longer exists, and the middleware goes on
-        // reporting BLE enabled about it — the false green this whole area
-        // exists to prevent. The env file says what the middleware was started
-        // with; the choice (an address, config.json) says which radio that
-        // number has to be. A number that now belongs to the OTHER radio is
-        // false too — BluetoothChoice re-points it on the next health check.
-        const in_use_id = await this._configuredAdapterId(env_file);
-        const adapters  = await listAdapters();
-        const { Adapter_ } = resolveAdapterChoice(this.app.config?.bluetooth_adapter ?? null, in_use_id, adapters);
-        Facts.adapter_present = adapters === null || in_use_id === null
-            ? null
-            : Adapter_?.hci_id === in_use_id;
-
-        return Facts;
-    }
-
-    /**
-     * The hci id the middleware was actually started with, read back out of the
-     * env file, or null if there isn't one.
-     *
-     * ⚠ Read from the ENV FILE, not config.json. config.json records what the
-     * user picked; the env file is what the unit hands the process. When those
-     * two disagree — which is precisely the bug that broke every released
-     * install — the env file is the one describing reality.
-     */
-    async _configuredAdapterId(env_file) {
-        if (!env_file) return null;
-        try {
-            const content = await fsp.readFile(env_file, 'utf8');
-            const value   = content.match(/^BLUETOOTH_ADAPTER=(\d+)\s*$/m)?.[1];
-            return value === undefined ? null : parseInt(value, 10);
-        } catch {
-            return null;   // no file yet, or unreadable
-        }
-    }
-
-    // Can the RUNNING middleware process actually open a raw HCI socket?
-    //
-    // ⚠ Read from /proc/<pid>/status CapEff, NOT `getcap` on the binary, and the
-    // difference is load-bearing twice over:
-    //
-    //   • getcap lives in libcap2-bin, which is not guaranteed to be installed.
-    //     A missing getcap returned null, null meant "cannot determine", and
-    //     "cannot determine" rode on the middleware's own BLE flag — so a host
-    //     where setcap had never run reported Bluetooth UP while discovery found
-    //     nothing. That is the exact deception this whole area exists to remove,
-    //     and it had been reintroduced here. /proc is always present on Linux.
-    //
-    //   • The binary's file capabilities are an INFERENCE about the process. The
-    //     effective set is the process itself, so this is also correct when the
-    //     capability arrives some other way — running as root, systemd's
-    //     AmbientCapabilities, or a container's granted set. Asking the file
-    //     would call all three of those a missing capability.
-    //
-    // Still true/false/null: null only when there is genuinely nothing to read
-    // (no systemctl, unit not running, unreadable /proc), never as a verdict.
-    async _nodeCanScanBle() {
-        try {
-            // 0 / unreadable = the unit isn't running. Nothing to measure, and
-            // its capability is not what is wrong — the middleware being down
-            // is, and that is reported by `middleware_ble` instead.
-            const pid = parseMainPid(await unitProperty(_MATTERJS_UNIT, 'MainPID'));
-            if (pid === null) return null;
-
-            const status = await fsp.readFile(`/proc/${pid}/status`, 'utf8');
-            const hex    = status.match(/^CapEff:\s*([0-9a-f]+)/mi)?.[1];
-            if (!hex) return null;
-
-            return (BigInt('0x' + hex) & (1n << BigInt(_CAP_NET_RAW))) !== 0n;
-        } catch {
-            return null;   // no systemctl, no /proc entry, unreadable status
-        }
-    }
-
-    // Stage the host's chosen Bluetooth adapter for matterjs-server — the sole
-    // BLE consumer today (BluetoothChoice owns persisting the choice). Writes the
-    // env file the unit reads at startup; the restart to pick it up is a separate
-    // step so the caller can persist between staging and restart. Throws
-    // 'SETUP_REQUIRED' if the unit doesn't pull in the env file.
-    //
-    // Returns whether the number CHANGED, so a check that finds everything as
-    // it was does not restart the middleware for nothing.
-    async prepareBluetoothAdapter(hci_id) {
-        // ★ The same path getCommissionFacts() probes and the unit actually
-        // reads — one question, asked once, so the writer and the reader cannot
-        // disagree about where the answer goes.
-        const env_file = await this._envFilePath();
-        if (env_file === null) {
-            const err = new Error('SETUP_REQUIRED');
-            err.code = 'SETUP_REQUIRED';
-            throw err;
-        }
-        if (await this._configuredAdapterId(env_file) === hci_id) return false;
-        await this._setEnvKey(env_file, 'BLUETOOTH_ADAPTER', hci_id);
-        return true;
-    }
-
-    // The hci number matterjs-server was started with, or null when none is set.
-    async bluetoothAdapterInUse() {
-        return this._configuredAdapterId(await this._envFilePath());
-    }
-
-    /**
-     * Set one key in matterjs-server's env file, leaving every other key alone.
-     *
-     * ★★ THIS USED TO BE A WHOLE-FILE WRITE, and the file has a second writer:
-     * the installer, which puts PRIMARY_INTERFACE there (deploy/_lib.sh,
-     * set_matterjs_env). Rewriting the file to set BLUETOOTH_ADAPTER deleted it,
-     * matterjs-server restarted without it, and every Wi-Fi Matter device went
-     * back to timing out on link-local addresses scoped to the wrong interface.
-     * Nothing reported a lost setting — picking a Bluetooth adapter simply made
-     * unrelated devices start dropping offline hours later.
-     *
-     * The key is always a literal from this file, never user input, so building
-     * the pattern from it is safe.
-     */
-    async _setEnvKey(env_file, key, value) {
-        let content = '';
-        try {
-            content = await fsp.readFile(env_file, 'utf8');
-        } catch {
-            // No file yet — the first write creates it.
-        }
-
-        const line    = `${key}=${value}`;
-        const key_re  = new RegExp(`^${key}=.*$`, 'm');
-        const trailed = content && !content.endsWith('\n') ? `${content}\n` : content;
-
-        const merged = key_re.test(content)
-            ? content.replace(key_re, line)
-            : `${trailed}${line}\n`;
-
-        await fsp.mkdir(path.dirname(env_file), { recursive: true });
-        await fsp.writeFile(env_file, merged, 'utf8');
-    }
-
-    // The privileged commands THIS adapter runs, for the one sudoers rule the
-    // installer writes and the config page displays. Declared here, not in the
-    // host layer, because 'matterjs-server' is a Matter deployment detail —
-    // Host.sudoersRule() takes these as `extra` precisely so it never has to
-    // know a protocol's unit name.
-    sudoCommands() {
-        return [_MATTERJS_RESTART, _MATTERJS_STOP, _MATTERJS_START];
-    }
-
-    /**
-     * matter_data, held still for a bootable backup. See
-     * ProtocolAdapter.backupSettle.
-     *
-     * ★★ The directory is ASKED OF THE UNIT (`--storage-path` in ExecStart),
-     * never derived from this file's location — the same lesson as
-     * _envFilePath: on a release install the repo-relative guess points at a
-     * directory matterjs-server never reads. No answer means no backup, with
-     * the reason, rather than a plausible guess.
-     *
-     * The lock files are excluded because matter.js checks them by PID: a copy
-     * booted with them in place can find that PID reused by an unrelated
-     * process and refuse to start, so Matter never comes up on the restored
-     * system.
-     */
-    async backupSettle() {
-        const storage = parseExecArg(await unitProperty(_MATTERJS_UNIT, 'ExecStart'), '--storage-path');
-        if (!storage || !path.isAbsolute(storage)) {
-            const err = new Error(`Could not read matterjs-server's storage directory from ${_MATTERJS_UNIT}`);
-            err.code  = 'BACKUP_SETTLE_UNKNOWN';
-            throw err;
-        }
-        return {
-            paths:   [storage],
-            exclude: ['matter.lock', 'matter.pid'],
-            quiesce: () => this.app.Host.runPrivileged(_MATTERJS_STOP, _MATTERJS_NO_TIME_LIMIT),
-            resume:  () => this.app.Host.runPrivileged(_MATTERJS_START, _MATTERJS_NO_TIME_LIMIT),
-        };
-    }
-
-    // Restart matterjs-server so it re-reads its env (e.g. after a BLE-adapter
-    // change). Throws 'PERMISSION_DENIED' if sudo refuses, so the client can
-    // surface the one-time sudoers rule; any other failure is the restart's own.
-    async restartServer() {
-        await this.app.Host.runPrivileged(_MATTERJS_RESTART, _MATTERJS_NO_TIME_LIMIT);
-    }
-
-    async commissionWithCode(setup_code) {
-        return this._commissionOnce(`code:${setup_code}`, 'MatterAdapter.commissionWithCode',
-            `Commissioning with code: ${setup_code}`,
-            () => this.sendCommand('commission_with_code', { code: setup_code },
-                { timeout_ms: this.constructor.COMMISSION_TIMEOUT_MS }));
-    }
-
     /**
      * Run one commission per device, however many times it is asked for.
      *
@@ -4160,41 +3211,6 @@ export class MatterAdapter extends ProtocolAdapter {
             .finally(() => this._COMMISSIONS.delete(key));
         this._COMMISSIONS.set(key, attempt);
         return attempt;
-    }
-
-    /**
-     * Targeted commission of a device already surfaced by discovery. The passcode
-     * (the SPAKE2+ secret) still comes from the user — discovery can never remove
-     * it. What discovery adds is TARGETING PRECISION: we supply the 12-bit long
-     * discriminator from the advertisement so the intended unit is paired even
-     * when several same-model devices are in pairing mode at once (a typed
-     * 11-digit manual code carries only a 4-bit short discriminator — 16 values).
-     *
-     * `protocol_ref` is the opaque Matter blob that discoverCommissionable()
-     * stashed on the discovery entry; only this file reads it, keeping
-     * long_discriminator out of the agnostic manager, commands, and client.
-     *
-     * @param {object} protocol_ref  { long_discriminator, ... }
-     * @param {{ passcode:number }} opts  8-digit setup PIN as a number
-     */
-    async commissionDiscovered(protocol_ref, { passcode, setup_code }) {
-        // This middleware takes a typed code only as an untargeted pairing.
-        if (setup_code) return this.commissionWithCode(setup_code);
-
-        const long_discriminator = protocol_ref?.long_discriminator;
-        // filter_type 2 = long discriminator (matterjs-server
-        // #handleCommissionOnNetwork). If we somehow lack the discriminator,
-        // omit the filter so the middleware falls back to "any commissionable".
-        const args = { setup_pin_code: passcode };
-        if (Number.isInteger(long_discriminator)) {
-            args.filter_type = 2;
-            args.filter      = long_discriminator;
-        }
-        return this._commissionOnce(`disc:${long_discriminator ?? '?'}:${passcode}`,
-            'MatterAdapter.commissionDiscovered',
-            `Commissioning discovered device (D=${long_discriminator ?? '?'})`,
-            () => this.sendCommand('commission_on_network', args,
-                { timeout_ms: this.constructor.COMMISSION_TIMEOUT_MS }));
     }
 
     // ========================================================================
@@ -4296,71 +3312,6 @@ export class MatterAdapter extends ProtocolAdapter {
                 },
             };
         });
-    }
-
-    async _scanCommissionable() {
-        return this.sendCommand('discover_commissionable_nodes', {});
-    }
-
-    // Lazily fetch and cache the vendor-id → name map. Vendor ids are static, so
-    // one fetch per server run is reused for every scan. Returns {} on failure
-    // so display falls back to type name rather than the scan erroring out.
-    async _getVendorNames() {
-        if (this._vendorNames) return this._vendorNames;
-        try {
-            // Pass an explicit empty filter: sendCommand drops an empty {} args
-            // object, but the middleware's get_vendor_names destructures `args`
-            // and throws if it is undefined. { filter_vendors: [] } = "all".
-            const map = await this.sendCommand('get_vendor_names', { filter_vendors: [] });
-            this._vendorNames = (map && typeof map === 'object') ? map : {};
-        } catch (err) {
-            log(this.app, 'DEBUG', 'MatterAdapter._getVendorNames', `Fetch failed: ${err?.message ?? err}`);
-            return {};   // don't cache the failure — retry next scan
-        }
-        return this._vendorNames;
-    }
-
-    // IP set of every node already in our fabric, used by discoverCommissionable to
-    // suppress stale commissionable adverts of devices we already have. Cached on a
-    // TTL (node IPs rarely change); one get_node_ip_addresses per node, run in
-    // parallel and each capped so an unreachable/slow node can't stall the scan. On
-    // total failure the last good set is kept so a transient blip doesn't briefly
-    // un-suppress paired devices.
-    async _getFabricNodeIps() {
-        const now = Date.now();
-        if (this._fabricIps && (now - this._fabricIpsAt) < MatterAdapter.FABRIC_IPS_TTL_MS) {
-            return this._fabricIps;
-        }
-
-        const prefix    = this.Fabric ? `${this.Fabric.fabric_cid}.` : null;
-        const node_cids = prefix
-            ? Object.keys(this.app.DeviceService?.getAllNodes() ?? {}).filter(c => c.startsWith(prefix))
-            : [];
-
-        // Bound each lookup so one slow/offline node can't hold up the whole build.
-        const cap = (promise, ms) => {
-            let timer;
-            const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('ip-timeout')), ms); });
-            return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-        };
-
-        const ips = new Set();
-        await Promise.all(node_cids.map(async (node_cid) => {
-            try {
-                const { node_id } = parseId(node_cid);
-                const addrs = await cap(
-                    this.sendCommand('get_node_ip_addresses', { node_id: this._wireNodeId(node_id) }),
-                    5000);
-                if (Array.isArray(addrs)) for (const ip of addrs) ips.add(String(ip).split('%')[0]);
-            } catch { /* offline/slow node — skip; sticky dismiss covers the gap */ }
-        }));
-
-        // Keep the last good set on a total failure so paired devices stay suppressed.
-        if (ips.size > 0 || !this._fabricIps) {
-            this._fabricIps   = ips;
-            this._fabricIpsAt = now;
-        }
-        return this._fabricIps;
     }
 
     isConnected() {
@@ -4465,5 +3416,453 @@ export class MatterAdapter extends ProtocolAdapter {
 
     getFabric() {
         return this.Fabric;
+    }
+
+    // ========================================================================
+    // CONNECTION
+    // ========================================================================
+
+    async connect() {
+        this._disconnecting = 0;
+        this._synced = 0;
+        this._cancelReconnect();
+
+        const network_interface = await defaultRouteInterface();
+        if (!network_interface) {
+            log(this.app, 'WARN', 'MatterAdapter.connect', 'No default route, so Matter will use every network interface');
+        }
+
+        const Known_Fabrics_ = await this._knownFabricIds();
+        await this._Link.open({ network_interface, may_create: Known_Fabrics_.length === 0 });
+        const fabric_id = this._Link.compressed_id;
+        if (Known_Fabrics_.length > 0 && !Known_Fabrics_.includes(fabric_id)) {
+            await this._Link.close();
+            throw new Error(`The Matter store holds fabric ${fabric_id}, but this server's devices are on ${Known_Fabrics_.join(', ')}. Matter stays off rather than duplicate them.`);
+        }
+        await this._Link.peersSettled(_PEER_SETTLE_MS);
+
+        this.Fabric = new Fabric({
+            fabric_cid: buildId(this.protocol, fabric_id),
+            protocol:   this.protocol,
+            fabric_id,
+        });
+        log(this.app, 'INFO', 'MatterAdapter.connect', `Fabric CID: ${this.Fabric.fabric_cid}`);
+
+        this._connected = 1;
+
+        await this._loadCommandMaps();
+        await this._refreshThreadSelection();
+        if (this._onConnected) await this._onConnected();
+
+        this._synced = 1;
+        for (const node_id of this._CHANGED_DURING_SYNC) this._onNodeEvent('node_updated', node_id);
+        this._CHANGED_DURING_SYNC.clear();
+        this._Time.start();
+
+        return this.Fabric.fabric_cid;
+    }
+
+    /**
+     * The fabrics the database has devices on.
+     *
+     * ★ THE STORE AND THE DATABASE MUST AGREE, or every device comes back as a new
+     * one: the exact fabric id once duplicated all 21 rows here (2026-11-03). A
+     * store missing altogether would make a new, empty fabric and leave every device
+     * unreachable. So Matter refuses both. Only a server with no Matter devices may
+     * start a fabric, which is what a fresh install is.
+     *
+     * @returns {Promise<string[]>}
+     */
+    async _knownFabricIds() {
+        const Rows_ = await this.app.Database.all('SELECT DISTINCT fabric_id FROM node WHERE protocol = ?', [this.protocol]);
+        return Rows_.map(Row => String(Row.fabric_id));
+    }
+
+    async disconnect() {
+        this._disconnecting = 1;
+        this._cancelReconnect();
+        this._connected = 0;
+        this._synced = 0;
+        this._Time.stop();
+        // These hold the library's device objects, which close with it. Reading
+        // one throws, so nothing may find them before the next sync refills this.
+        this._SYNC_CACHE.clear();
+        await this._Link.close();
+    }
+
+    /**
+     * Hold the store still for a bootable backup: the library is closed while it
+     * is copied, then opened again and everything re-read.
+     */
+    async backupSettle() {
+        return {
+            paths:   [this._Link.storage_path],
+            exclude: ['matter.lock', 'matter.pid'],
+            quiesce: () => this.disconnect(),
+            resume:  () => this.connect(),
+        };
+    }
+
+    // ========================================================================
+    // PAIRING
+    // ========================================================================
+
+    get _Settings() {
+        return this.app.config?.matter ?? {};
+    }
+
+    // ★ A save under `matter` restarts the server, because a person changing Matter
+    // settings needs that. Our own state is already in effect, and a restart here
+    // would kill the very pairing that asked for it.
+    async _saveState(Patch_) {
+        await this.app.Config.write({ matter: Patch_ }, { keep_running: true });
+    }
+
+    /**
+     * The next node number, claimed for good before it is used.
+     *
+     * ★ IT ONLY EVER GOES UP. A removed device's watches and routines are kept,
+     * flagged and still naming its cid, so handing its number to a new device
+     * would quietly attach them to it. The highest number on the fabric plus one
+     * would do exactly that after the newest device is removed. The library's own
+     * default is a random 64-bit number, which is too big for a JS number.
+     *
+     * @returns {Promise<number>}
+     */
+    async _claimNodeId() {
+        const Ids_ = this._Link.peers().map(Peer => Number(this._Link.nodeIdOf(Peer)));
+        const node_id = Math.max(Number(this._Settings.next_node_id) || 1, ...Ids_.map(id => id + 1));
+        await this._saveState({ next_node_id: node_id + 1 });
+        return node_id;
+    }
+
+    async _pair(Find_) {
+        const node_id = await this._claimNodeId();
+        const Lib_ = this._Link.library;
+        const Options_ = pairingOptions(Lib_, Find_, {
+            node_id,
+            use_ble:        this._Link.ble_enabled,
+            wifi_ssid:      this._Settings.wifi_ssid,
+            wifi_password:  this._Settings.wifi_password,
+            thread_dataset: this._Settings.thread_dataset,
+            timeout_ms:     COMMISSION_TIMEOUT_MS,
+            onRefusal: refusal => log(this.app, 'WARN', 'MatterAdapter._pair', refusal),
+        });
+        const Peer = await this._Link.commission(Options_).catch(error => {
+            throw pairingFailure(Lib_, error);
+        });
+        return { node_id: this._Link.nodeIdOf(Peer) };
+    }
+
+    // The code itself is never logged: it proves ownership of the device.
+    async commissionWithCode(setup_code) {
+        return this._commissionOnce(`code:${setup_code}`, 'MatterAdapter.commissionWithCode',
+            'Commissioning with a setup code',
+            () => this._pair(decodeSetupCode(this._Link.library, setup_code)));
+    }
+
+    /**
+     * Pair the device on a card, with its PIN or its typed setup code.
+     *
+     * ★ The card supplies the exact discriminator, so a typed code cannot pair a
+     * different unit of the same model. A code whose short discriminator disagrees
+     * with the card is for some other device, and is refused.
+     */
+    async commissionDiscovered(protocol_ref, { passcode, setup_code }) {
+        const long_discriminator = protocol_ref?.long_discriminator;
+        const has_long = Number.isInteger(long_discriminator);
+        let pin = passcode;
+        if (setup_code) {
+            const Code = decodeSetupCode(this._Link.library, setup_code);
+            const { longDiscriminator: code_long, shortDiscriminator: code_short } = Code;
+            const differs = has_long && (code_long !== undefined
+                ? code_long !== long_discriminator
+                : code_short !== undefined && code_short !== long_discriminator >> _SHORT_DISCRIMINATOR_SHIFT);
+            if (differs) throw new Error('That code is for a different device');
+            pin = Code.passcode;
+        }
+        const Find_ = has_long ? { passcode: pin, longDiscriminator: long_discriminator } : { passcode: pin };
+        return this._commissionOnce(`disc:${long_discriminator ?? '?'}:${pin}`,
+            'MatterAdapter.commissionDiscovered',
+            `Commissioning discovered device (D=${long_discriminator ?? '?'})`,
+            () => this._pair(Find_));
+    }
+
+    async removeNode(node_id) {
+        return this._Link.removePeer(this._requirePeer(node_id));
+    }
+
+    async _scanCommissionable() {
+        return this._Link.discoverCommissionable();
+    }
+
+    async _getVendorNames() {
+        return this._Link.vendorNames();
+    }
+
+    async _getFabricNodeIps() {
+        const Ips_ = new Set();
+        for (const Peer of this._Link.peers()) {
+            for (const ip of this._Link.peerAddresses(Peer)) Ips_.add(String(ip).split('%')[0]);
+        }
+        return Ips_;
+    }
+
+    // ========================================================================
+    // NETWORK CREDENTIALS: this server's own settings now
+    // ========================================================================
+
+    async setWifiCredentials(ssid, password) {
+        await this._saveState({ wifi_ssid: ssid, wifi_password: password });
+    }
+
+    async _selectNetwork(hex, Target) {
+        await this._saveState({ thread_dataset: hex });
+        await this._refreshThreadSelection();
+        log(this.app, 'INFO', 'Matter', `Thread network chosen: ${Target.network ?? Target.network_id}`);
+    }
+
+    async _refreshThreadSelection() {
+        const hex = this._Settings.thread_dataset;
+        if (!hex) {
+            this._threadSelection = null;
+            return;
+        }
+        try {
+            const Dataset = this._Link.library.OperationalDataset.decode(hex);
+            this._threadSelection = {
+                network_id: Buffer.from(Dataset.extPanId).toString('hex').toLowerCase(),
+                network:    Dataset.networkName ?? null,
+            };
+        } catch (error) {
+            log(this.app, 'WARN', 'Matter', `Could not read the stored Thread network: ${error.message}`);
+        }
+    }
+
+    // Pinned exactly in package.json, so this is the version in use.
+    libraryVersion() {
+        const Package_ = JSON.parse(fs.readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
+        return Package_.dependencies['@matter/main'] ?? null;
+    }
+
+    getServerInfo() {
+        return {
+            compressed_fabric_id:   this._Link.compressed_id,
+            bluetooth_enabled:      this._Link.ble_enabled,
+            wifi_credentials_set:   !!(this._Settings.wifi_ssid && this._Settings.wifi_password),
+            thread_credentials_set: !!this._Settings.thread_dataset,
+            wifi_ssid:              this._Settings.wifi_ssid ?? null,
+        };
+    }
+
+    // ========================================================================
+    // BLUETOOTH: inside this process, so nothing to ask of a unit
+    // ========================================================================
+
+    async getCommissionFacts() {
+        const Info = this.getServerInfo();
+        return {
+            can_scan:           await canOpenRawBluetooth(),
+            adapter_chosen:     Info.bluetooth_enabled,
+            adapter_present:    Info.bluetooth_enabled ? true : null,
+            ble_enabled:        Info.bluetooth_enabled,
+            wifi_credentials:   Info.wifi_credentials_set,
+            thread_credentials: Info.thread_credentials_set,
+        };
+    }
+
+    async bluetoothAdapterInUse() {
+        return this._Link.bluetooth_hci;
+    }
+
+    async prepareBluetoothAdapter(hci_id) {
+        if (this._Link.bluetooth_hci === hci_id) return false;
+        await this._saveState({ bluetooth_hci: hci_id });
+        this._Link.bluetooth_hci = hci_id;
+        return true;
+    }
+
+    // Reads the Bluetooth setting again by reopening the library.
+    async restartServer() {
+        await this.disconnect();
+        await this.connect();
+    }
+
+    sudoCommands() {
+        return [];
+    }
+
+    // ========================================================================
+    // REPORTS FROM THE LIBRARY
+    // ========================================================================
+
+    _onAttribute({ node_id, endpoint_id, cluster_id, attribute_id, value }) {
+        if (!this._synced || !this.Fabric) return;
+        if (!this._inspectReport(node_id, endpoint_id, cluster_id, attribute_id, value)) return;
+        this.dispatchEvent({
+            event:     'attribute_updated',
+            event_cid: buildId(this.Fabric.fabric_cid, node_id, endpoint_id, cluster_id, attribute_id, value),
+        });
+    }
+
+    _onClusterEvent({ node_id, endpoint_id, cluster_id, event_id, data, event_number }) {
+        if (!this._synced || !this.Fabric) return;
+        this._Time.clusterEvent(node_id, cluster_id, event_id);
+        this.dispatchEvent(this._clusterEvent(node_id, endpoint_id, cluster_id, event_id, data, event_number));
+    }
+
+    _onNodeEvent(event, node_id) {
+        if (!this._synced) {
+            this._CHANGED_DURING_SYNC.add(node_id);
+            return;
+        }
+        this.dispatchEvent({ event, node_id });
+    }
+
+    // ========================================================================
+    // SYNC: reads the library's state instead of a raw node
+    // ========================================================================
+
+    _rawNode(Peer) {
+        const commissioned_at = this._Link.commissionedAt(Peer);
+        return {
+            node_id:           this._Link.nodeIdOf(Peer),
+            Peer,
+            is_bridge:         this._Link.isBridge(Peer),
+            date_commissioned: commissioned_at === null ? null : new Date(commissioned_at).toISOString(),
+            available:         this._Link.isAvailable(Peer),
+        };
+    }
+
+    async getNodeList() {
+        this._SYNC_CACHE.clear();
+        return this._Link.peers().map(Peer => this._cacheAndBuildNodeInfo(this._rawNode(Peer)));
+    }
+
+    async getNodeInfo(node_id) {
+        const Peer = this._Link.peerOf(node_id);
+        if (!Peer) {
+            log(this.app, 'INFO', 'MatterAdapter.getNodeInfo', `Node ${node_id} no longer present`);
+            return null;
+        }
+        return this._cacheAndBuildNodeInfo(this._rawNode(Peer));
+    }
+
+    async _freshRawNodes() {
+        return this._Link.peers().map(Peer => this._rawNode(Peer));
+    }
+
+    _getRawAttr(Raw_Node, endpoint_id, cluster_id, attribute_id) {
+        if (!Raw_Node?.Peer) return null;
+        return this._Link.storedValue(Raw_Node.Peer, endpoint_id, cluster_id, attribute_id);
+    }
+
+    // MatterValues hands bytes over as hex.
+    _bytesOf(raw) {
+        return Buffer.from(raw, 'hex');
+    }
+
+    async getClusterList(node_id, endpoint_id) {
+        const Raw_Node = this._SYNC_CACHE.get(node_id);
+        if (!Raw_Node) {
+            log(this.app, 'WARN', 'MatterAdapter.getClusterList', `Node ${node_id} not in sync cache`);
+            return [];
+        }
+
+        const server_list = this._getRawAttr(Raw_Node, endpoint_id,
+            MatterAdapter.CLUSTER.DESCRIPTOR, MatterAdapter.ATTRIBUTE.DESCRIPTOR.SERVER_LIST);
+        if (!Array.isArray(server_list)) {
+            log(this.app, 'WARN', 'MatterAdapter.getClusterList', `No ServerList for node ${node_id} endpoint ${endpoint_id}`);
+            return [];
+        }
+
+        const cluster_list = [];
+        for (const cluster_id of server_list) {
+            if (cluster_id === MatterAdapter.OBSOLETE_SCENES_CLUSTER) continue;
+            const attributes = this._Link.clusterAttributes(Raw_Node.Peer, endpoint_id, cluster_id);
+            cluster_list.push({
+                cluster_id,
+                revision:  attributes.get(MatterAdapter.ATTRIBUTE.UNIVERSAL.CLUSTER_REVISION) ?? null,
+                is_server: 1,
+                attributes,
+            });
+        }
+        return cluster_list;
+    }
+
+    // ========================================================================
+    // COMMANDS AND WRITES
+    // ========================================================================
+
+    _requirePeer(node_id) {
+        const Peer = this._Link.peerOf(node_id);
+        if (!Peer) throw new Error(`Node ${node_id} is not on this fabric`);
+        return Peer;
+    }
+
+    async _deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload, timeout_ms = null) {
+        return this._Link.invoke(this._requirePeer(node_id), endpoint_id, cluster_id, command_name, payload, timeout_ms);
+    }
+
+    async _readLive(node_id, endpoint_id, cluster_id, attribute_id, timeout_ms) {
+        return this._Link.readAttribute(this._requirePeer(node_id), endpoint_id, cluster_id, attribute_id, timeout_ms);
+    }
+
+    // A hex string is what the value conversion takes for bytes.
+    _hexArgument(hex) {
+        return hex;
+    }
+
+    async _writeAttribute(node_id, endpoint_id, cluster_id, attribute_id, value) {
+        return this._Link.writeAttribute(this._requirePeer(node_id), endpoint_id, cluster_id, attribute_id, value);
+    }
+
+    // The library takes the bytes themselves.
+    _octetArgument(value) {
+        return new Uint8Array(Buffer.from(value, 'utf8'));
+    }
+
+    // ========================================================================
+    // FIRMWARE
+    // ========================================================================
+
+    async checkFirmwareUpdate(node_id) {
+        return this._Firmware.check(this._requirePeer(node_id));
+    }
+
+    async applyFirmwareUpdate(node_id, version) {
+        const state = this.getFirmware(node_id).state;
+        if (state !== 'idle') throw new Error(`This device is already updating (${state}).`);
+        await this._Firmware.apply(this._requirePeer(node_id), version);
+        this._stampFirmwareHeard(node_id);
+        this._FIRMWARE_ATTEMPTS.delete(Number(node_id));
+    }
+
+    // ========================================================================
+    // READS
+    // ========================================================================
+
+    async pingNode(node_id) {
+        const Peer = this._Link.peerOf(node_id);
+        if (!Peer) return false;
+        try {
+            await this._Link.readAttribute(Peer, 0, MatterAdapter.CLUSTER.BASIC_INFO, 0);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    async readAttribute(node_id, endpoint_id, cluster_id, attribute_id) {
+        const Peer = this._Link.peerOf(node_id);
+        if (!Peer) return null;
+        try {
+            return await this._Link.readAttribute(Peer, endpoint_id, cluster_id, attribute_id);
+        } catch (error) {
+            const Node = this.Fabric ? this.app.DeviceService.getNode(buildId(this.Fabric.fabric_cid, node_id)) : null;
+            log(this.app, Node && !Node.isAvailable() ? 'DEBUG' : 'ERROR', 'MatterAdapter.readAttribute',
+                `Failed to read ${node_id}/${endpoint_id}/${cluster_id}/${attribute_id}: ${error.message}`);
+            return null;
+        }
     }
 }

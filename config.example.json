@@ -1,6 +1,5 @@
 {
     "pwaPort": 8443,
-    "matterServerUrl": "ws://localhost:5580/ws",
 
     "matter": {
         "enabled": true

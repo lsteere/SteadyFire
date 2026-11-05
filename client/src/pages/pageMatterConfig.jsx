@@ -36,20 +36,6 @@ import { useProtocolSwitchOff } from '../hooks/useProtocolSwitchOff.jsx';
 import { patchRestarts }   from '../../../shared/ConfigRestart.js';
 import { useT }                from '../context/I18nContext.jsx';
 
-// ---- Helpers ----------------------------------------------------------------
-
-// Passive drift note — matterjs-server is pegged to the release and
-// converges automatically on the next update, so this is informational only,
-// NOT an actionable "update now" control.
-function MiddlewareDriftBadge({ version }) {
-    const { t } = useT();
-    return (
-        <span className="badge-warning">
-            {t('matter.middleware_drift', { version })}
-        </span>
-    );
-}
-
 // ---- Main component ---------------------------------------------------------
 
 export default function MatterConfigPage({ open, send, onClose, adapterInfo, focus = null, navGuardRef, active, showToast, onNavigateToCid }) {
@@ -70,8 +56,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
     const [unpairDraft,      setUnpairDraft]      = useState(false);
 
     // Matter Server URL
-    const [matterDraft,      setMatterDraft]      = useState({});
-    const [matterVersions,   setMatterVersions]   = useState({ server: null, recommended: null, updateAvailable: false, serverLatest: null, lib: null });
+    const [libraryVersion,   setLibraryVersion]   = useState(null);
 
     // Deep-link landing for the Thread subsystem icon. Armed only once the page
     // body exists, since the target card renders behind the loading gate.
@@ -97,15 +82,8 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                     wifi_credentials_set:   result.wifi_credentials_set   ?? false,
                     wifi_ssid:              result.wifi_ssid               ?? null,
                 });
-                setMatterVersions({
-                    server:          result.matterjs_server_version             ?? null,
-                    recommended:     result.matterjs_server_recommended_version ?? null,
-                    updateAvailable: result.matterjs_server_update_available    ?? false,
-                    serverLatest:    result.matterjs_server_latest_version      ?? null,
-                    lib:             result.matterjs_lib_version                ?? null,
-                });
+                setLibraryVersion(result.matter_library_version ?? null);
                 setEnabledDraft(c.matter?.enabled !== false);
-                setMatterDraft({ matterServerUrl: c.matterServerUrl ?? '' });
                 setLoading(false);
             })
             .catch(e => {
@@ -114,7 +92,7 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
             });
     }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Keep credential flags in sync when matterjs-server fires server_info_updated
+    // Keep credential flags in sync when the adapter's info changes
     useEffect(() => {
         if (!adapterInfo) return;
         setEnvFlags(prev => ({
@@ -127,9 +105,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
     // ---- Dirty check + unsaved-changes guard --------------------------------
     // (Above the `open` early-return: hooks must run every render.)
 
-    const matterDirty = configRef !== null &&
-        JSON.stringify(matterDraft) !== JSON.stringify({ matterServerUrl: configRef.matterServerUrl ?? '' });
-
     // Adapter enable toggle vs saved value (absent block = enabled).
     const enabledDirty = configRef !== null && enabledDraft !== (configRef.matter?.enabled !== false);
 
@@ -139,11 +114,10 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
 
     // Credentials being typed are part of the draft, kept by the header Save.
     const wifiTyped   = wifiEditing && (wifiDraft.ssid.trim().length > 0 || wifiDraft.password.length > 0);
-    const anyDirty = matterDirty || enabledDirty || wifiTyped;
+    const anyDirty = enabledDirty || wifiTyped;
 
     // Each card's part of the one system.config.set patch.
     const enabledPatch = () => ({ matter: { enabled: enabledDraft } });
-    const urlPatch     = () => ({ matterServerUrl: matterDraft.matterServerUrl });
 
     // Unsaved-changes guard — polarity, ref lifecycle and modal all live in the
     // hook, so this page cannot get the boolean backwards. See useDirtyNavGuard.
@@ -158,15 +132,15 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
     if (!open) return null;
 
     // ---- Save -------------------------------------------------------------
-    // The credentials first: matterjs-server keeps them, and neither restarts
-    // anything. The config patch last, because a switch or URL change restarts
-    // the server — after every other write has landed.
+    // The credentials first, since they restart nothing. The config patch last,
+    // because switching Matter restarts the server, after every other write has
+    // landed.
     function saveAll() {
         if (wifiTyped && !(wifiDraft.ssid.trim() && wifiDraft.password.trim())) {
             showToast?.(t('matter.wifi_incomplete'));
             return;
         }
-        const patch = { ...(enabledDirty ? enabledPatch() : {}), ...(matterDirty ? urlPatch() : {}) };
+        const patch = enabledDirty ? enabledPatch() : {};
         const restarts = patchRestarts(patch, null);
         // `unpair` rides with the patch: switching Matter off forgets its
         // devices in the same save, and can tell each one to drop this hub.
@@ -257,43 +231,16 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
 
                 {savedMatterEnabled && (<>
 
-                {/* ── Matter Server ────────────────────────────────────────── */}
-                <div className="card">
-                    <div className="drawer-section-title" style={{ display: 'flex', alignItems: 'center' }}>
-                        {t('matter.server_section')} {matterDirty && patchRestarts(urlPatch(), null) && <RestartBadge />}
-                    </div>
-
-                    <div className="drawer-item drawer-item--stack">
-                        <span className="dim font-sm">{t('matter.server_url')}</span>
-                        <input
-                            type="text"
-                            value={matterDraft.matterServerUrl ?? ''}
-                            onChange={e => setMatterDraft(prev => ({ ...prev, matterServerUrl: e.target.value }))}
-                        />
-                        <span className="font-md dim">
-                            {t('matter.server_url_hint')}
-                        </span>
-                    </div>
-
-                    {(matterVersions.server || matterVersions.lib) && (
+                {/* ── Library version ─ */}
+                {libraryVersion && (
+                    <div className="card">
+                        <div className="drawer-section-title">{t('matter.server_section')}</div>
                         <div className="drawer-item drawer-item--stack">
                             <span className="dim font-sm">{t('matter.versions')}</span>
-                            {matterVersions.server && (
-                                <span className="font-md row wrap dim">
-                                    <span>matterjs-server &nbsp;<strong>{matterVersions.server}</strong></span>
-                                    {matterVersions.updateAvailable && matterVersions.recommended && (
-                                        <MiddlewareDriftBadge version={matterVersions.recommended} />
-                                    )}
-                                </span>
-                            )}
-                            {matterVersions.lib && (
-                                <span className="font-md dim">
-                                    matter.js &nbsp;<strong>{matterVersions.lib}</strong>
-                                </span>
-                            )}
+                            <span className="font-md dim">@matter/main &nbsp;<strong>{libraryVersion}</strong></span>
                         </div>
-                    )}
-                </div>
+                    </div>
+                )}
 
                 {/* ── Wi-Fi Credentials ───────────────────────────────────── */}
                 <div className="card">

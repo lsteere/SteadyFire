@@ -49,7 +49,7 @@
 //                     number the middleware runs on is that radio's. A USB
 //                     dongle selected and later unplugged leaves the config
 //                     pointing at nothing, and the middleware does not notice.
-//   middleware_ble  — the middleware accepted an adapter. This is the OBSERVED
+//   ble_enabled  — the middleware accepted an adapter. This is the OBSERVED
 //                     EFFECT of the configuration chain, which is why it is
 //                     checked instead of the chain: if the unit never pulled in
 //                     its env file, or no adapter was ever applied, this is
@@ -59,7 +59,7 @@
 //                     That is what `adapter_present` is for.
 //
 // The chain links (`env_wired`, `adapter_chosen`) are still reported, but only
-// as ADVICE — they explain a false `middleware_ble`, they don't decide the state.
+// as ADVICE — they explain a false `ble_enabled`, they don't decide the state.
 // Keeping cause and effect apart is what stops the status from disagreeing with
 // the thing it is describing.
 //
@@ -75,7 +75,6 @@ export const BLE_GAPS = {
     NO_RADIO:       'no_radio',        // no Bluetooth controller on this host
     RADIO_OFF:      'radio_off',       // controller present, powered off
     NO_CAPABILITY:  'no_capability',   // node lacks cap_net_raw — scans find nothing
-    NOT_WIRED:      'not_wired',       // unit has no EnvironmentFile — adapter can't apply
     NO_ADAPTER:     'no_adapter',      // no adapter has been chosen yet
     ADAPTER_MISSING: 'adapter_missing', // the chosen adapter is not on this host
     MIDDLEWARE_OFF: 'middleware_off',  // middleware reports BLE off for some other reason
@@ -86,7 +85,7 @@ export const BLE_GAPS = {
 // the probes happened to answer in.
 const _GAP_ORDER = [
     BLE_GAPS.NO_TOOLING, BLE_GAPS.NO_RADIO, BLE_GAPS.RADIO_OFF, BLE_GAPS.NO_CAPABILITY,
-    BLE_GAPS.NOT_WIRED, BLE_GAPS.NO_ADAPTER, BLE_GAPS.ADAPTER_MISSING,
+    BLE_GAPS.NO_ADAPTER, BLE_GAPS.ADAPTER_MISSING,
     BLE_GAPS.MIDDLEWARE_OFF, BLE_GAPS.MIDDLEWARE_UNKNOWN,
 ];
 
@@ -96,7 +95,7 @@ const _GAP_ORDER = [
  * @param  {object} Facts
  *   radio_powered   true | false | null   host controller powered (BlueZ)
  *   can_scan        true | false | null   node binary holds cap_net_raw
- *   middleware_ble  true | false | null   middleware reports BLE enabled
+ *   ble_enabled  true | false | null   middleware reports BLE enabled
  *   env_wired       true | false | null   unit pulls in the env file   (advice only)
  *   adapter_chosen  true | false | null   an adapter has been applied  (advice only)
  *   ble_consumer    boolean               is anything actually using BLE
@@ -161,8 +160,7 @@ export function bleReadiness(Facts = {}) {
  *
  * @param  {object} Facts
  *   can_scan        true | false | null   middleware process holds cap_net_raw
- *   middleware_ble  true | false | null   middleware reports BLE enabled
- *   env_wired       true | false | null   unit pulls in the env file   (advice)
+ *   ble_enabled  true | false | null   middleware reports BLE enabled
  *   adapter_chosen  true | false | null   an adapter has been applied  (advice)
  *   adapter_present true | false | null   that adapter exists on this host
  * @returns {string[]} gaps in fix order
@@ -170,8 +168,7 @@ export function bleReadiness(Facts = {}) {
 export function matterBleGaps(Facts = {}) {
     const {
         can_scan        = null,
-        middleware_ble  = null,
-        env_wired       = null,
+        ble_enabled  = null,
         adapter_chosen  = null,
         adapter_present = null,
     } = Facts;
@@ -187,22 +184,21 @@ export function matterBleGaps(Facts = {}) {
     // silently finds nothing. Observed on a real host: adapter 1 configured,
     // only hci0 present, middleware cheerfully reporting BLE enabled.
     //
-    // It is also why `middleware_ble === true` is not proof BLE works, which the
+    // It is also why `ble_enabled === true` is not proof BLE works, which the
     // old model treated it as. The flag means an id was ACCEPTED, nothing more.
     if (adapter_present === false) gaps.add(BLE_GAPS.ADAPTER_MISSING);
 
     // The chain links speak only when the end state is actually wrong. A middleware
     // that has BLE running does not need to be told its unit is unwired — that
     // combination means someone wired it by hand, which is a fix, not a fault.
-    if (middleware_ble === false) {
-        if (env_wired      === false) gaps.add(BLE_GAPS.NOT_WIRED);
+    if (ble_enabled === false) {
         if (adapter_chosen === false) gaps.add(BLE_GAPS.NO_ADAPTER);
         // Nothing upstream explains it — say so rather than reporting no gap at
         // all, which would leave a warning with no reason attached.
-        if (env_wired !== false && adapter_chosen !== false) gaps.add(BLE_GAPS.MIDDLEWARE_OFF);
+        if (adapter_chosen !== false) gaps.add(BLE_GAPS.MIDDLEWARE_OFF);
     }
 
-    // ★ A DEGRADED STATE MUST ALWAYS NAME A REASON. `middleware_ble` is the one
+    // ★ A DEGRADED STATE MUST ALWAYS NAME A REASON. `ble_enabled` is the one
     // fact that has to be a hard true, so a null — we never got an answer out of
     // the middleware — would otherwise degrade with nothing to say. That shipped
     // once: Bluetooth showed a red X, the card showed no fault, and commissioning
@@ -212,7 +208,7 @@ export function matterBleGaps(Facts = {}) {
     // ⚠ This is NOT "null accuses" — the gap says the state is UNKNOWN, not that
     // BLE is off. We flag it because we cannot prove it works, and the reason we
     // give is exactly that.
-    if (middleware_ble === null) gaps.add(BLE_GAPS.MIDDLEWARE_UNKNOWN);
+    if (ble_enabled === null) gaps.add(BLE_GAPS.MIDDLEWARE_UNKNOWN);
 
     return orderGaps(gaps);
 }

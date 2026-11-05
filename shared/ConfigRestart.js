@@ -16,7 +16,7 @@
 // already computed their next instants from the old clock.
 // ============================================================================
 
-export const RESTART_KEYS = ['pwaPort', 'tls', 'matterServerUrl', 'matter', 'db', 'yolink'];
+export const RESTART_KEYS = ['pwaPort', 'tls', 'matter', 'db', 'yolink'];
 
 /**
  * Whether saving `patch` restarts the server.

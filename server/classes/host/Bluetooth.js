@@ -29,6 +29,9 @@ import { promisify } from 'util';
 
 const execAsync = promisify(exec);
 
+// CAP_NET_RAW, from <linux/capability.h>: what the kernel checks before a raw HCI socket.
+const _CAP_NET_RAW = 13n;
+
 const _ADDRESS          = /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/;
 const _POWER_ON_TRIES   = 8;
 const _POWER_ON_WAIT_MS = 500;
@@ -155,6 +158,22 @@ export function resolveAdapterChoice(choice, in_use_id, adapters) {
 }
 
 /**
+ * Can this process (or another, by pid) open a raw Bluetooth socket?
+ *
+ * @param {number|string} pid
+ * @returns {Promise<boolean|null>} null = could not be read
+ */
+export async function canOpenRawBluetooth(pid = 'self') {
+    try {
+        const status = await fsp.readFile(`/proc/${pid}/status`, 'utf8');
+        const hex = status.match(/^CapEff:\s*([0-9a-f]+)/mi)?.[1];
+        return hex ? (BigInt(`0x${hex}`) & (1n << _CAP_NET_RAW)) !== 0n : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * Controllers present on this host, or null when we cannot enumerate them.
  *
  * ⚠ null, not `[]`. hciconfig comes from bluez, which is not guaranteed to be
@@ -173,7 +192,7 @@ export async function listAdapters() {
 /**
  * Host BLE controller power, via BlueZ. `bluetoothctl show` runs unprivileged
  * and non-interactively; it only queries BlueZ (doesn't grab the adapter), so
- * it's safe to run while matterjs-server is commissioning over BLE.
+ * it's safe to run while Matter is commissioning over BLE.
  *
  * ★ Asks about ONE controller when given its address. Without one BlueZ answers
  * for its DEFAULT controller, which on a Pi with a USB dongle may be the radio

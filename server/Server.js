@@ -252,8 +252,7 @@ if (DEBUG) {
 class AutoServer {
     constructor(config = {}) {
         this.config = {
-            pwaPort:         8443,
-            matterServerUrl: 'ws://localhost:5580/ws',
+            pwaPort: 8443,
             ...config
         };
 
@@ -262,12 +261,6 @@ class AutoServer {
         // guard, server-info); the client carries its own UI version.
         const _pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
         this.version = _pkg.version;
-
-        // matterjs-server version this release is tested against — the
-        // pin that the installer clones and the in-app updater targets. Kept here
-        // (ships with the release) rather than in config.json (per-install, would
-        // drift). GitHub's actual latest is surfaced separately, as info only.
-        this.matterjsServerRecommended = _pkg.matterjsServer ?? null;
 
         // ====================================================================
         // Local variables
@@ -495,30 +488,20 @@ class AutoServer {
             //
             // Opt-out via config.matter.enabled === false — same adapter contract as
             // YoLink. Leaving it absent keeps Matter ON (default), so existing installs
-            // are unaffected. A disabled Matter also skips the whole matterjs-server /
+            // are unaffected. A disabled Matter also skips the
             // border-router stack: HealthMonitor reports it as not_configured, not down.
             if (MatterAdapter.isSwitchedOn(this.config)) {
-                // config.matter.direct: Matter through @matter/main in this process,
-                // on the dev server only while it is built. Loaded only when asked
-                // for, so no other server touches the library.
-                const Adapter_Class = this.config.matter?.direct
-                    ? (await import('./classes/protocol/matter/MatterDirectAdapter.js')).MatterDirectAdapter
-                    : MatterAdapter;
-                this.Matter = new Adapter_Class(this, {
-                    url:         this.config.matter?.url || this.config.matterServerUrl,
+                this.Matter = new MatterAdapter(this, {
                     otbrUrl:     this.config.matter?.otbr_url,
-                    direct:      this.config.matter?.direct,
                     onConnected: () => this.SyncService.syncAdapter(this.Matter),
                 });
                 try {
                     // Awaited so the initial Matter sync (onConnected) populates
                     // the device index before override-hold restoration below,
                     // which resolves each hold's on/off cluster from that index.
-                    // Bounded by CONNECT_TIMEOUT_MS: a hung matterjs-server fails
-                    // this in ~10s (not a full command-timeout), so boot proceeds.
                     await this.Matter.connectWithRetry();
                 } catch (error) {
-                    // matterjs-server being down must not take down the server —
+                    // Matter failing to open must not take down the server:
                     // connectWithRetry() has already armed the reconnect loop, and
                     // onConnected syncs everything once it comes up. WARN (not
                     // ERROR) because a retry that is expected to happen is not a

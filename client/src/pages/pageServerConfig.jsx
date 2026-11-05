@@ -37,7 +37,7 @@ import { patchRestarts }   from '../../../shared/ConfigRestart.js';
 import { useT }                from '../context/I18nContext.jsx';
 import { loadString, saveString } from '../utils/localPrefs.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
-import { NAME as BRAND } from '../../../shared/Brand.js';
+import { NAME as BRAND, SLUG } from '../../../shared/Brand.js';
 
 // The IANA zone list, built once on first use. ~400 entries and constant for
 // the life of the tab, so it is not worth rebuilding per render — and not worth
@@ -265,17 +265,13 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const [tzResolving,   setTzResolving]   = useState(false);  // server coords→zone lookup
 
     // Bluetooth — host BLE radio. The adapter list + per-adapter UP/DOWN are
-    // host-truth (SYSTEM_BT_INFO_GET). Applying is delegated to the BLE consumer
-    // (matterjs-server today), which restarts and so needs a NOPASSWD systemctl
-    // rule; `btSetup` carries the deployment paths for the one-time setup helper.
+    // host-truth (SYSTEM_BT_INFO_GET).
     const [osUser,      setOsUser]      = useState(null);
     const [sudoersRule, setSudoersRule] = useState(null);  // server-composed NOPASSWD line
-    const [btSetup,    setBtSetup]    = useState(null);  // { envFile, service } | null
     const [btAdapters, setBtAdapters] = useState(null);  // null = not loaded yet
     const [btAdapter,  setBtAdapter]  = useState(null);  // selected address (null = none yet)
     const [btSaving,   setBtSaving]   = useState(false);
     const [btError,    setBtError]    = useState('');
-    const [btSetupErr, setBtSetupErr] = useState(false); // service not wired for env file
     // What is actually stopping BLE from working, from the server's health probe
     // — shown WITHOUT waiting for a failed save, because the worst gap (no raw
     // radio access) makes discovery return empty rather than error, so there is
@@ -352,7 +348,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         setLoadError(null);
         setDbPassword(null);
         setEmailPassword(null);
-        setBtAdapters(null); setBtError(''); setBtSetupErr(false); setBtPermErr(false);
+        setBtAdapters(null); setBtError(''); setBtPermErr(false);
         send(COMMANDS.SYSTEM_BT_INFO_GET)
             .then(r => {
                 setBtAdapters(r.adapters || []);
@@ -361,7 +357,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 // single-adapter host without hunting for it. A radio that has
                 // not read its address yet cannot be chosen.
                 setBtAdapter(prev => prev ?? r.adapters?.find(a => a.address)?.address ?? null);
-                setBtSetup(r.setup ?? null);
                 setBtGaps(r.gaps || []);
             })
             .catch(() => { setBtAdapters([]); setBtGaps([]); });
@@ -651,14 +646,12 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     }
 
     async function saveBtAdapter() {
-        setBtSaving(true); setBtError(''); setBtSetupErr(false); setBtPermErr(false);
+        setBtSaving(true); setBtError(''); setBtPermErr(false);
         try {
             await send(COMMANDS.SYSTEM_SET_BT_ADAPTER, { adapter: btAdapter });
             setConfigRef(prev => ({ ...prev, bluetooth_adapter: btAdapter }));
         } catch (e) {
-            if (e.message === 'SETUP_REQUIRED') {
-                setBtSetupErr(true);
-            } else if (e.message === 'PERMISSION_DENIED') {
+            if (e.message === 'PERMISSION_DENIED') {
                 setBtPermErr(true);
             } else {
                 setBtError(e.message || t('serverconfig.bt_apply_failed'));
@@ -1193,7 +1186,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                                 msg={t('serverconfig.bt_no_capability_fix')}
                                 commands={[
                                     'sudo setcap cap_net_raw,cap_net_admin+eip "$(readlink -f "$(command -v node)")"',
-                                    'sudo systemctl restart matterjs-server',
+                                    `sudo systemctl restart ${SLUG}-server`,
                                 ]}
                             />
                         </div>
@@ -1217,7 +1210,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                             <div
                                 key={adapter.name}
                                 className="drawer-item drawer-item--stack"
-                                onClick={() => { if (!adapter.address) return; setBtAdapter(adapter.address); setBtError(''); setBtSetupErr(false); setBtPermErr(false); }}
+                                onClick={() => { if (!adapter.address) return; setBtAdapter(adapter.address); setBtError(''); setBtPermErr(false); }}
                                 style={{ cursor: 'pointer', background:  isSelected ? 'var(--accent-bg)' : 'transparent', borderLeft:  isSelected ? '3px solid var(--accent)' : '3px solid transparent', paddingLeft: 'var(--space-md)' }}
                             >
                                 <div className="row w-full">
@@ -1264,17 +1257,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                                 />
                             )}
 
-                            {btSetupErr && (
-                                <CommandFixBox
-                                    msg={t('serverconfig.bt_setup_required')}
-                                    commands={[
-                                        `sudo sed -i '/^\\[Service\\]/a EnvironmentFile=-${btSetup?.envFile ?? ''}' ${btSetup?.service ?? ''}`,
-                                        `sudo sed -i 's/ --bluetooth-adapter [0-9]*//' ${btSetup?.service ?? ''}`,
-                                        'sudo systemctl daemon-reload',
-                                        sudoSetupCmd,
-                                    ]}
-                                />
-                            )}
                         </div>
                     )}
                 </CollapseCard>
