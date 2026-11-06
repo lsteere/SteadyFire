@@ -42,7 +42,7 @@ import { decodeSetupCode, pairingFailure, pairingOptions } from './MatterCommiss
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
 import { CONFIG_PATH }            from '../../Config.js';
 import { log }                    from '../../../../shared/Utils.js';
-import { COMMISSION_TIMEOUT_MS, ERRORS } from '../../../../shared/Shared.js';
+import { COMMISSION_TIMEOUT_MS, ERRORS, formatDurationWords } from '../../../../shared/Shared.js';
 import { buildId, parseId }       from '../../../../shared/cid.js';
 import { canOpenRawBluetooth }    from '../../host/Bluetooth.js';
 import { defaultRouteInterface, hasIpv6Route } from '../../host/Network.js';
@@ -272,6 +272,16 @@ export class MatterAdapter extends ProtocolAdapter {
             onPeerChange:   node_id => {
                 this._onNodeEvent('node_updated', node_id);
                 this._Time.peerChanged(node_id);
+            },
+            // How long this device may go unheard before it reads offline: its
+            // own choice, so it is logged rather than assumed.
+            // ★ The first ones go live inside open(), before this.Fabric is set,
+            // so the cid is built the way connect() builds it.
+            onSubscriptionLive: (node_id, seconds) => {
+                const fabric_id = this._Link.compressed_id;
+                if (seconds === null || fabric_id === null) return;
+                log(this.app, 'INFO', 'MatterAdapter', `${buildId(this.protocol, fabric_id, node_id)} reports at least ` +
+                    `every ${formatDurationWords(seconds)}, so it can be silent that long before it reads offline`);
             },
             onPeerAdded:    node_id => this._onNodeEvent('node_added', node_id),
             onPeerRemoved:  node_id => this._onNodeEvent('node_removed', node_id),

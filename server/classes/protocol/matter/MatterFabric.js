@@ -58,7 +58,7 @@ export class MatterFabric {
     /**
      * @param {object} app
      * @param {object} Config_    - { storage_path, store, fabric_id, vendor_id, bluetooth_hci }
-     * @param {object} Handlers_  - onAttribute, onClusterEvent, onPeerChange, onPeerAdded, onPeerRemoved
+     * @param {object} Handlers_  - onAttribute, onClusterEvent, onPeerChange, onPeerAdded, onPeerRemoved, onSubscriptionLive
      */
     constructor(app, Config_, Handlers_) {
         this.app       = app;
@@ -655,10 +655,23 @@ export class MatterFabric {
             this._Handlers.onPeerChange?.(node_id);
         }));
         Peer.eventsOf(NetworkClient).subscriptionStatusChanged.on(is_active => this._guard('subscription', () => {
+            if (is_active) this._Handlers.onSubscriptionLive?.(node_id, this._reportingIntervalOf(Peer));
             if (!is_active || this._REPORTING.has(Peer)) return;
             this._REPORTING.add(Peer);
             this._Handlers.onPeerChange?.(node_id);
         }));
+    }
+
+    /**
+     * Seconds between reports the DEVICE chose for its live subscription, or null.
+     * It answers our ceiling with anything up to MAX(its idle time, 60 minutes),
+     * and the library calls it gone only once a report is that late. Read only
+     * while live: with no subscription under it the library answers one hour.
+     */
+    _reportingIntervalOf(Peer) {
+        const { NetworkClient } = this._Lib;
+        const seconds = Peer.behaviors.internalsOf(NetworkClient).activeSubscription?.maxInterval;
+        return Number.isFinite(seconds) ? seconds : null;
     }
 
     _peerOfEndpoint(Endpoint) {
