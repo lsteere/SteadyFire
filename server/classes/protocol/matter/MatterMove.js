@@ -137,6 +137,9 @@ async function _backUp(prefix, data_dir, version) {
 async function _replaceFile(file, content, Owner_, mode) {
     const temp = `${file}.matter-move`;
     await fsp.writeFile(temp, content, { mode });
+    // writeFile's mode applies only to a file it creates: a temp left by a killed
+    // run keeps its own, which would leave .env readable by everyone.
+    await fsp.chmod(temp, mode);
     await fsp.chown(temp, Owner_.uid, Owner_.gid);
     await fsp.rename(temp, file);
 }
