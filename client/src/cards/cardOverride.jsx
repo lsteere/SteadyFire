@@ -103,12 +103,14 @@ export default function OverrideSection({ service, driven, device_cid, devices, 
     // the shared service picklist. The CHOICE is named by the resolver, never by
     // finding it in this list: a device missing from memory (offline, or failing
     // to sync) is not a candidate, and the lookup used to print its raw cid.
+    // Never the held service itself: its indicator would switch it back on.
     const indicatorOptions = [
         { value: '', label: t('detail.indicator_none') },
         ...serviceRows(devices, {
             label:    labelService,
             imageKey: serviceImageKey,
-            include:  s => !!s.on_off_cluster_cid && !s.press_cluster_cid,
+            include:  s => !!s.on_off_cluster_cid && !s.press_cluster_cid
+                        && s.endpoint_cid !== service?.endpoint_cid,
         }).sort(byDeviceName).map(deviceOrGroupOption),
     ];
     const indicatorCid   = service?.override_indicator_cid ?? null;

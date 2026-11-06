@@ -428,6 +428,10 @@ export function deviceHandlers(app) {
                 if (ind_cid && !isGroupCid(ind_cid) && !(isProtocolCid(ind_cid) && parseId(ind_cid).depth === 4)) {
                     throw new CommandError(ERRORS.INVALID_REQUEST, `A hold indicator is a service or a group: ${ind_cid}`);
                 }
+                // Its indicator would switch it back on, undoing what the hold protects.
+                if (ind_cid === endpoint_cid) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, 'A service cannot be its own hold indicator');
+                }
                 await writeServiceSettings(endpoint_cid, { override_indicator_cid: ind_cid });
                 announce(params, { endpoint_cid, override_indicator_cid: ind_cid });
             }

@@ -1905,13 +1905,21 @@ export class DeviceService {
 
         const command = on ? 'On' : 'Off';
 
+        // Never the held service itself: switching it would undo what the hold
+        // protects. Saving refuses it, but a group can gain the service as a member
+        // after it was picked, and a row may predate the refusal. Silent: nothing is
+        // left for anyone to fix.
+        const isHeld = cid => parseId(cid).endpoint_cid === endpoint_cid;
+
         try {
             if (isGroupCid(target_cid)) {
                 for (const member_cid of this.app.Group?.getGroup(target_cid)?.members ?? []) {
+                    if (isHeld(member_cid)) continue;
                     await this.processClusterCommand(member_cid, command, null, 'override', { origin: ORIGIN.INDICATOR });
                 }
                 return;
             }
+            if (isHeld(target_cid)) return;
             const on_off_cid = this.getOnOffClusterCid(target_cid);
             if (!on_off_cid) {
                 log(this.app, 'WARN', 'DeviceService',
