@@ -16,6 +16,8 @@
 // inside a transaction. Every handler runs through _guard.
 // ============================================================================
 
+import fs   from 'fs';
+import path from 'path';
 import { log } from '../../../../shared/Utils.js';
 import { NAME as BRAND } from '../../../../shared/Brand.js';
 import { clusterValues, fromAppValue, toAppValue } from './MatterValues.js';
@@ -311,10 +313,19 @@ export class MatterFabric {
      * case, deliberately.
      */
     async open({ network_interface = null, may_create = false } = {}) {
+        // ★ Before the library is touched: ServerNode.create writes a store that is
+        // not there, so the fabric check below would refuse AFTER leaving an empty
+        // one, and the next move then sees two stores. A rollback once started a
+        // release that runs Matter itself beside matterjs-server's store, and its
+        // retries every 5 seconds kept rewriting it.
+        const { storage_path, store, fabric_id, vendor_id } = this._Config;
+        if (!may_create && !fs.existsSync(path.join(storage_path, store))) {
+            throw new Error(`Store ${store} is missing from ${storage_path}, and a new fabric would orphan the paired devices`);
+        }
+
         const { Environment, Logger, ServerNode, ControllerBehavior, DclBehavior, FabricId, VendorId, NodeId,
                 FabricManager, FabricAuthority, ChangeNotificationService,
                 Endpoint, OtaProviderEndpoint, SoftwareUpdateManager } = await this._importLibrary();
-        const { storage_path, store, fabric_id, vendor_id } = this._Config;
         const { bluetooth_hci } = this;
 
         const Env = Environment.default;
