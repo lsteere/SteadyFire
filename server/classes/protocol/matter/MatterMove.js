@@ -33,6 +33,8 @@ const _OLD_STORE  = 'server-1-fff1';
 const _OLD_UNIT   = 'matterjs-server.service';
 const _OLD_CONFIG = 'config';
 const _OLD_ENV    = 'matterjs.env';
+// In the backup: the release the move left. deploy/rollback-matter.sh reads it.
+const _FROM_RELEASE = 'from-release';
 // Where matterjs-server's own settings store keeps its keys.
 const _SETTINGS_CONTEXT = 'values';
 
@@ -129,6 +131,11 @@ async function _backUp(prefix, data_dir, version) {
         const source = path.join(prefix, name);
         if (await _exists(source)) await fsp.copyFile(source, path.join(partial, name));
     }
+    // ★ The release to go back to. The move runs before the updater switches
+    // `current`, so it still names the release being left. rollback-matter.sh once
+    // guessed "the newest other release" and landed on a leftover test build.
+    const from = await fsp.realpath(path.join(prefix, 'current')).catch(() => null);
+    if (from) await fsp.writeFile(path.join(partial, _FROM_RELEASE), `${path.basename(from)}\n`);
     await fsp.rename(partial, dest);
     return dest;
 }

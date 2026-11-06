@@ -34,6 +34,12 @@ BACKUP="$PREFIX/migration-backup-$CURRENT"
 [ -d "$PREFIX/matterjs-server" ] || fail "$PREFIX/matterjs-server is gone, so there is nothing to go back to."
 [ -f /etc/systemd/system/matterjs-server.service ] || fail "The matterjs-server unit is gone, so there is nothing to go back to."
 
+# The release the move left, which it wrote into the backup. Only a backup from
+# before that record guesses the newest other release, and a leftover newer
+# release fools the guess: it once landed on a test build that runs Matter itself.
+if [ -z "$TO" ] && [ -f "$BACKUP/from-release" ]; then
+    TO="$(tr -d '[:space:]' < "$BACKUP/from-release")"
+fi
 if [ -z "$TO" ]; then
     TO="$(ls "$PREFIX/releases" | grep -vxF "$CURRENT" | sort -V | tail -n1 || true)"
 fi
