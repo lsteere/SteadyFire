@@ -517,7 +517,8 @@ download_release_asset() {
 
 # ----------------------------------------------------------------------------
 # unpack_release <tarball> — unpack into $PREFIX/releases/<version>/ and echo
-# the version. Refuses to overwrite an existing release dir.
+# the version. Replaces a leftover release dir; the running one only with
+# FORCE_REINSTALL=1 (install.sh --force).
 # ----------------------------------------------------------------------------
 unpack_release() {
     local tarball="$1" stage version dest
@@ -538,12 +539,17 @@ unpack_release() {
         # partway (a full disk, a dropped network).
         # Refusing outright turned that instinct into "rm -rf a path you must
         # retype correctly, while a service may still be running from it".
-        # --force replaces the release tree, which holds ONLY tarball content —
-        # config.json, .env, data/, certs/, logs/ and matter_data/ all live at
-        # the prefix and are never touched.
-        [ "${FORCE_REINSTALL:-0}" -eq 1 ] \
-            || fail "Release $version already exists at $dest.
-       Re-run with --force to replace it (your config and database are untouched)."
+        # A release tree holds ONLY tarball content — config.json, .env, data/,
+        # certs/, logs/ and matter_data/ all live at the prefix and are never
+        # touched — so one that is not running is replaced without asking: a run
+        # that died partway, or the release rollback-matter.sh stepped off. Only
+        # the RUNNING release asks for install.sh --force. update.sh has no
+        # --force, and before this an updater re-run always ended here.
+        if [ "$(readlink -f "$dest")" = "$(readlink -f "$PREFIX/current" 2>/dev/null || true)" ]; then
+            [ "${FORCE_REINSTALL:-0}" -eq 1 ] \
+                || fail "Release $version is the one running, at $dest.
+       Run install.sh with --force to reinstall it (your config and database are untouched)."
+        fi
 
         # Swap rather than delete-then-extract, so an interrupted replace cannot
         # leave `current` pointing at nothing.

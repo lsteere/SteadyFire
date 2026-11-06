@@ -38,6 +38,7 @@ if [ -z "$TO" ]; then
     TO="$(ls "$PREFIX/releases" | grep -vxF "$CURRENT" | sort -V | tail -n1 || true)"
 fi
 [ -n "$TO" ] && [ -d "$PREFIX/releases/$TO" ] || fail "No earlier release to go back to (looked for '${TO:-any}')."
+[ "$TO" != "$CURRENT" ] || fail "$TO is the release running now, so there is nothing to go back to."
 
 # The Migrator's copy from just before this release's migrations ran.
 DB_COPY="$(ls -t "$PREFIX"/data/auto.db.bak-* 2>/dev/null | head -n1 || true)"
@@ -79,6 +80,12 @@ systemctl daemon-reload
 say "Starting matterjs-server and $SLUG-server..."
 systemctl enable --now matterjs-server.service
 systemctl start "$SLUG-server.service"
+
+# ★ The release stepped off goes, or updating again is refused: the updater now
+# running is $TO's, whose unpack_release will not replace a release folder that
+# exists. It holds only tarball content, and this script is its last user (bash
+# reads on from the open file, so removing it under a running script is safe).
+rm -rf "${PREFIX:?}/releases/$CURRENT"
 
 say "Back on $TO. Check that devices come online. Updating again would move this server again."
 say "$BACKUP was kept. Remove it once you are sure: it holds the Wi-Fi password and the Thread key."
