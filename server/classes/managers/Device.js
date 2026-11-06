@@ -53,7 +53,7 @@ import { KIT_PROTOCOL, headlineCluster, kitProblem } from '../../../shared/KitTy
 export const SERVICE_POJO_COLUMNS = `
     ds.device_cid, ds.endpoint_cid, ds.sort, ds.name, ds.service_image,
     ss.user_override_seconds, ss.override_indicator_cid,
-    ss.override_indicator_type, ss.level_curve_cid, ss.state_verification,
+    ss.level_curve_cid, ss.state_verification,
     ss.enabled
   FROM device_service ds
   LEFT JOIN service_settings ss ON ss.endpoint_cid = ds.endpoint_cid`;
@@ -1119,8 +1119,8 @@ export class Device {
             // true for the toggle latch and every timed window on a service that
             // can hold, false otherwise.
             override_engages_hold:   this.App.DeviceService.overrideEngagesHold(s.endpoint_cid, s.user_override_seconds ?? null),
+            // The service or group lit while a hold lasts, as picked.
             override_indicator_cid:  s.override_indicator_cid ?? null,
-            override_indicator_type: s.override_indicator_type ?? 'cluster',
             has_interlock:           this.App.DeviceService.hasInterlock(s.endpoint_cid),
             level_curve_cid,
             level_curve_name,
@@ -1847,7 +1847,6 @@ export class Device {
             user_override_seconds:   null,
             override_engages_hold:   false,
             override_indicator_cid:  null,
-            override_indicator_type: 'cluster',
             has_interlock:           parts.some(p => p.svc.has_interlock) || this.App.DeviceService.hasInterlock(Kit_.kit_cid),
             level_curve_cid:         null,
             level_curve_name:        null,

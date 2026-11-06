@@ -336,8 +336,8 @@ export const CID_REFERENCES = Object.freeze([
     //   until this was declared the indicator's own behaviors page showed
     //   nothing at all for it.
     //   ⭐⭐ 'group' IS IN `accepts`, and leaving it out was a live leak. The
-    //   indicator may be a GROUP (override_indicator_type = 'group', which
-    //   _fireIndicator branches on), and a column that does not accept the
+    //   indicator may be a GROUP (a group cid, which _fireIndicator branches
+    //   on; otherwise it is a SERVICE, migration 4013), and a column that does not accept the
     //   authority its value resolves to is skipped by every registry reader —
     //   so deleting that group left the pointer behind, _fireIndicator looked up
     //   a group that no longer existed and switched nothing, and neither the
@@ -874,8 +874,7 @@ export async function cidExists(App, cid) {
  *
  * Values are filtered in JS through referenceOf, exactly as the sweep does and
  * for the same three reasons: a stored cid can be deeper than the record it
- * names (an interlock reads an ATTRIBUTE of a service, an override indicator
- * points at a CLUSTER), the volumes are tiny, and the statements stay plain
+ * names (an interlock reads an ATTRIBUTE of a service), the volumes are tiny, and the statements stay plain
  * enough to run unchanged on every database. Doing the depth normalization in
  * SQL would mean a hand-written LIKE per call site, which is the drift this
  * registry exists to prevent.

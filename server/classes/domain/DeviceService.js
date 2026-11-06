@@ -25,7 +25,7 @@
 import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, formatDurationWords } from '../../../shared/Shared.js';
 import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
 import { log, buildCid, markReported, cidName, enabledFlag, isEnabled } from '../../../shared/Utils.js';
-import { ENTITY, parseId, isKitCid, nodeCidOf, splitAttrSuffix, buildId, TARGET } from '../../../shared/cid.js';
+import { ENTITY, parseId, isKitCid, isGroupCid, nodeCidOf, splitAttrSuffix, buildId, TARGET } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
 import { isTimeable } from '../../../shared/Ranges.js';
 import { CATALOG_NAME } from '../storage/Dictionaries.js';
@@ -1877,8 +1877,7 @@ export class DeviceService {
             await this._fireIndicator(endpoint_cid, false);
         }
         await this.app.Database.run(
-            `UPDATE service_settings SET override_indicator_cid = NULL, override_indicator_type = 'cluster'
-             WHERE endpoint_cid = ?`,
+            `UPDATE service_settings SET override_indicator_cid = NULL WHERE endpoint_cid = ?`,
             [endpoint_cid]
         );
         return true;
@@ -1888,28 +1887,38 @@ export class DeviceService {
      * Switch a service's configured hold indicator on or off. No-op when none is
      * set. Commanded with a non-autonomous origin so it is never itself suppressed.
      *
+     * ★ The column names the SERVICE (or group) that was picked; its on/off
+     * cluster is found here, now. It once held the cluster, so the app could name
+     * the choice only by finding that cluster in the live device list, and a
+     * device missing from memory showed as a raw cid (migration 4013).
+     *
      * @param {string}  endpoint_cid  the held service
      * @param {boolean} on
      */
     async _fireIndicator(endpoint_cid, on) {
         const row = await this.app.Database.get(
-            `SELECT override_indicator_cid, override_indicator_type FROM service_settings WHERE endpoint_cid = ?`,
+            `SELECT override_indicator_cid FROM service_settings WHERE endpoint_cid = ?`,
             [endpoint_cid]
         );
         const target_cid = row?.override_indicator_cid;
         if (!target_cid) return;
 
-        const command     = on ? 'On' : 'Off';
-        const target_type = row.override_indicator_type ?? 'cluster';
+        const command = on ? 'On' : 'Off';
 
         try {
-            if (target_type === 'group') {
+            if (isGroupCid(target_cid)) {
                 for (const member_cid of this.app.Group?.getGroup(target_cid)?.members ?? []) {
                     await this.processClusterCommand(member_cid, command, null, 'override', { origin: ORIGIN.INDICATOR });
                 }
-            } else {
-                await this.processClusterCommand(target_cid, command, null, 'override', { origin: ORIGIN.INDICATOR });
+                return;
             }
+            const on_off_cid = this.getOnOffClusterCid(target_cid);
+            if (!on_off_cid) {
+                log(this.app, 'WARN', 'DeviceService',
+                    `Override hold indicator ${target_cid} cannot be switched ${command}: it is not available`);
+                return;
+            }
+            await this.processClusterCommand(on_off_cid, command, null, 'override', { origin: ORIGIN.INDICATOR });
         } catch (error) {
             log(this.app, 'ERROR', 'DeviceService',
                 `Override hold indicator ${command} failed on ${target_cid}: ${error.message}`);

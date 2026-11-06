@@ -6,7 +6,7 @@ import { CommandError, requireParams, eventSubjectWhere, tidyEventWhere } from '
 import { SERVICE_POJO_COLUMNS } from '../../managers/Device.js';
 import { referencesTo } from '../../storage/CidReferences.js';
 import { COMMANDS, ERRORS, EVENTS, LOG_EVENT, formatPascalCase } from '../../../../shared/Shared.js';
-import { parseId } from '../../../../shared/cid.js';
+import { parseId, isGroupCid, isProtocolCid } from '../../../../shared/cid.js';
 import { CATALOG_NAME } from '../../storage/Dictionaries.js';
 import { log, parseJsonObject, isEnabled, enabledFlag, isLevelAttribute } from '../../../../shared/Utils.js';
 import { RESPONSE } from '../../../../shared/Severity.js';
@@ -414,25 +414,22 @@ export function deviceHandlers(app) {
                     // computes) so the client can gate the hold-indicator row on the
                     // new mode immediately, without re-deriving the type gates.
                     override_engages_hold: engages,
-                    ...(dropped ? { override_indicator_cid: null, override_indicator_type: 'cluster' } : {}),
+                    ...(dropped ? { override_indicator_cid: null } : {}),
                 });
             }
-            // override_indicator_cid is the on/off service (or group) switched on
-            // while a toggle hold is active on this service and off when it releases.
+            // override_indicator_cid is the SERVICE (endpoint cid) or group switched
+            // on while a toggle hold is active on this service and off when it
+            // releases; the server finds its on/off cluster when it switches it.
             // NULL clears it. Requires endpoint_cid.
             if (params.override_indicator_cid !== undefined) {
                 const endpoint_cid = requireEndpoint(params, 'override_indicator_cid');
-                const ind_cid  = params.override_indicator_cid || null;
-                const ind_type = params.override_indicator_type === 'group' ? 'group' : 'cluster';
-                await writeServiceSettings(endpoint_cid, {
-                    override_indicator_cid:  ind_cid,
-                    override_indicator_type: ind_type,
-                });
-                announce(params, {
-                    endpoint_cid,
-                    override_indicator_cid:  ind_cid,
-                    override_indicator_type: ind_type,
-                });
+                const ind_cid = params.override_indicator_cid || null;
+                // A cluster cid is refused, not saved: it is what an older app sent.
+                if (ind_cid && !isGroupCid(ind_cid) && !(isProtocolCid(ind_cid) && parseId(ind_cid).depth === 4)) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, `A hold indicator is a service or a group: ${ind_cid}`);
+                }
+                await writeServiceSettings(endpoint_cid, { override_indicator_cid: ind_cid });
+                announce(params, { endpoint_cid, override_indicator_cid: ind_cid });
             }
             // level_curve_cid assigns a reusable curve (the App.Curve library) to
             // this service as its "brightness by time of day", or null to clear.

@@ -46,11 +46,11 @@
 
 import { useState } from 'react';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
-import { compareLabels } from '../utils/labels.js';
+import { serviceRows } from '../utils/labels.js';
 import Sheet  from '../parts/sheet.jsx';
 import CollapseCard from '../parts/cardCollapse.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
-import { ServiceOptionIcon } from '../parts/deviceComponents.jsx';
+import { byDeviceName, deviceOrGroupOption } from '../parts/deviceComponents.jsx';
 import { ForwardIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useLabel } from '../context/LabelContext.jsx';
@@ -74,7 +74,7 @@ const OVERRIDE_PRESETS = [
 export default function OverrideSection({ service, driven, device_cid, devices, send, member = null }) {
     const { t }       = useT();
     const { user }    = useUser();
-    const { fromCid } = useLabel();
+    const { fromCid, service: labelService } = useLabel();
     const [modeSheetOpen,      setModeSheetOpen]      = useState(false);
     const [indicatorSheetOpen, setIndicatorSheetOpen] = useState(false);
 
@@ -99,31 +99,20 @@ export default function OverrideSection({ service, driven, device_cid, devices, 
     };
     const overrideLabel = presetLabel(overrideSecs);
 
-    // Candidate hold indicators: every on/off service in the system. Labels come
-    // from the centralized location-aware resolver so a service with no user-set
-    // name reads "Type (Location)", never a raw cid. Dedup by cluster cid — the
-    // same service can surface under more than one entry in `devices`.
-    const indicatorByCid = new Map();
-    for (const d of devices || []) {
-        for (const s of d.services || []) {
-            if (s.on_off_cluster_cid && !indicatorByCid.has(s.on_off_cluster_cid)) {
-                indicatorByCid.set(s.on_off_cluster_cid, {
-                    value: s.on_off_cluster_cid,
-                    label: fromCid(s.on_off_cluster_cid).qualified,
-                    icon:  <ServiceOptionIcon image_key={serviceImageKey(s)} />,
-                });
-            }
-        }
-    }
+    // Candidate hold indicators: every service that switches on and off, through
+    // the shared service picklist. The CHOICE is named by the resolver, never by
+    // finding it in this list: a device missing from memory (offline, or failing
+    // to sync) is not a candidate, and the lookup used to print its raw cid.
     const indicatorOptions = [
         { value: '', label: t('detail.indicator_none') },
-        ...[...indicatorByCid.values()]
-            .sort((a, b) => compareLabels(a.label, b.label)),
+        ...serviceRows(devices, {
+            label:    labelService,
+            imageKey: serviceImageKey,
+            include:  s => !!s.on_off_cluster_cid && !s.press_cluster_cid,
+        }).sort(byDeviceName).map(deviceOrGroupOption),
     ];
     const indicatorCid   = service?.override_indicator_cid ?? null;
-    const indicatorLabel = indicatorCid
-        ? (indicatorOptions.find(o => o.value === indicatorCid)?.label ?? indicatorCid)
-        : t('detail.indicator_none');
+    const indicatorLabel = indicatorCid ? fromCid(indicatorCid).qualified : t('detail.indicator_none');
 
     // Only an on/off service can be overridden, and configuring it is a
     // DEVICE_UPDATE (admin). Releasing a hold is not, which is why the live hold
@@ -216,10 +205,7 @@ export default function OverrideSection({ service, driven, device_cid, devices, 
                 onSelect={v => {
                     setIndicatorSheetOpen(false);
                     const next = v || null;
-                    if (next !== indicatorCid) update({
-                        override_indicator_cid:  next,
-                        override_indicator_type: 'cluster',
-                    });
+                    if (next !== indicatorCid) update({ override_indicator_cid: next });
                 }}
                 onClose={() => setIndicatorSheetOpen(false)}
             />
