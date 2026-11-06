@@ -1368,6 +1368,16 @@ header h1 {
     --icon-color: var(--warning-fg);
 }
 
+/* A notice is a fact, then what to do about it: the action sits UNDER the
+   message, only as wide as its label. Side by side, the message's .grow starts
+   at zero width and gets whatever the button leaves, one word a line on a
+   phone. The banner keeps its row: its glyph belongs beside its words. */
+.notice-strip {
+    flex-direction: column;
+    align-items: flex-start;
+}
+.notice-strip > .btn { align-self: flex-start; }   /* .btn centres itself */
+
 /* ── Buttons ── */
 
 .btn {
