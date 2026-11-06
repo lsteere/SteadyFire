@@ -91,26 +91,36 @@ export class ValueResolver {
         } else if (raw_value === null || raw_value === undefined) {
             Resolved = { new_value: null, display_name: 'Unknown' };
         } else {
-            switch (Attribute_.value_category) {
-                case 'mapped':
-                    Resolved = this._resolveMapped(Attribute_, raw_value, ep_type_id);
-                    break;
-                case 'numeric':
-                    Resolved = this._resolveNumeric(Attribute_, raw_value, cluster_cid);
-                    break;
-                case 'string':
-                    Resolved = { new_value: String(raw_value), display_name: String(raw_value) };
-                    break;
-                case 'complex':
-                    Resolved = this._resolveComplex(Attribute_, raw_value);
-                    break;
-                case 'custom':
-                    Resolved = this._resolveCustom(Attribute_, raw_value);
-                    break;
-                default:
-                    log(this.app, 'WARN', 'ValueResolver.resolve',
-                        `No resolver for event_cid="${event_cid}", value_category="${Attribute_.value_category}" — passing raw`);
-                    Resolved = { new_value: raw_value, display_name: String(raw_value) };
+            // ★ One value that cannot be resolved must not take its whole device out
+            // of the index. Node sync and live reports both come through here, and a
+            // throw used to fail the node's sync: prd's Eve Energy was dark for a day
+            // over one time attribute (MatterAdapter.resolveConversion, 'epoch').
+            try {
+                switch (Attribute_.value_category) {
+                    case 'mapped':
+                        Resolved = this._resolveMapped(Attribute_, raw_value, ep_type_id);
+                        break;
+                    case 'numeric':
+                        Resolved = this._resolveNumeric(Attribute_, raw_value, cluster_cid);
+                        break;
+                    case 'string':
+                        Resolved = { new_value: String(raw_value), display_name: String(raw_value) };
+                        break;
+                    case 'complex':
+                        Resolved = this._resolveComplex(Attribute_, raw_value);
+                        break;
+                    case 'custom':
+                        Resolved = this._resolveCustom(Attribute_, raw_value);
+                        break;
+                    default:
+                        log(this.app, 'WARN', 'ValueResolver.resolve',
+                            `No resolver for event_cid="${event_cid}", value_category="${Attribute_.value_category}" — passing raw`);
+                        Resolved = { new_value: raw_value, display_name: String(raw_value) };
+                }
+            } catch (error) {
+                log(this.app, 'ERROR', 'ValueResolver.resolve',
+                    `Could not resolve ${event_cid}, so it reads Unknown and the rest of the device carries on`, error);
+                Resolved = { new_value: null, display_name: 'Unknown' };
             }
         }
 
