@@ -84,7 +84,10 @@ bash -c '. "$0"; PREFIX="$1"; converge_host "$2"' \
 systemctl daemon-reload
 
 say "Starting matterjs-server and $SLUG-server..."
-systemctl enable --now matterjs-server.service
+# Restart, not `enable --now`, which leaves a running one alone: it may have been
+# started beside a release that holds its storage locks, and keeps their failures.
+systemctl enable matterjs-server.service
+systemctl restart matterjs-server.service
 systemctl start "$SLUG-server.service"
 
 # ★ The release stepped off goes, or updating again is refused: the updater now
