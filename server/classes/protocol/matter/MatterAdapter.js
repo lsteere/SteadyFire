@@ -2834,11 +2834,22 @@ export class MatterAdapter extends ProtocolAdapter {
             }
 
             case 'epoch': {
-                // Matter epoch is seconds since 2000-01-01, not Unix epoch (1970-01-01).
-                // Offset between the two: 946684800 seconds.
+                // Matter counts from 2000-01-01, not 1970-01-01: 946684800 seconds on.
+                // ★ The catalog's type says the unit, and epoch_us (UTCTime, LocalTime,
+                // StartTime, AutoCloseTime) is MICROSECONDS. Read as seconds it ran far
+                // past what a Date can hold, toISOString threw, and one attribute
+                // failed a whole node's sync: prd's Eve Energy once its clock was set.
+                // A value that is still not a time is reported, never thrown.
                 const MATTER_EPOCH_OFFSET_S = 946684800;
-                const unix_ms = (raw_value + MATTER_EPOCH_OFFSET_S) * 1000;
-                const new_value = new Date(unix_ms).toISOString();
+                const per_second = Attr_Def.type === 'epoch_us' ? 1e6 : 1;
+                // Number(): a big value arrives as exact decimal text.
+                const When = new Date((Number(raw_value) / per_second + MATTER_EPOCH_OFFSET_S) * 1000);
+                if (Number.isNaN(When.getTime())) {
+                    log(this.app, 'WARN', 'MatterAdapter.resolveConversion',
+                        `${Attr_Def.name} = ${raw_value} is not a time it can show (${Attr_Def.type})`);
+                    return { new_value: null, display_name: 'Unknown' };
+                }
+                const new_value = When.toISOString();
                 return { new_value, display_name: new_value };
             }
 
