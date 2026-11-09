@@ -323,9 +323,11 @@ export class Migrator {
 
         const plan = this._planPending(pending, applied, maxApplied);
 
-        // Only back up when SQL will actually execute — a boot that merely stamps
-        // a consolidation as adopted changes no data and needs no rollback copy.
-        if (plan.some(step => step.run)) await this._backupIfSqlite(pending);
+        // ★ Back up even when every step is only ADOPTED. Adopting a consolidation
+        // changes no data, but it writes the new epoch into the ledger, and the
+        // release before refuses that ledger as a downgrade, so going back needs
+        // this copy as much as after a migration that ran SQL.
+        await this._backupIfSqlite(pending);
 
         let ran = 0, adopted = 0;
         for (const { m, run } of plan) {
