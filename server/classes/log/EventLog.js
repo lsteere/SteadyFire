@@ -67,11 +67,6 @@ const MAX_BURST_HOLD_MS = 30_000;
 // corrupt data can never spin.
 const MAX_CAUSE_DEPTH = 8;
 
-// How many effect links one row shows before it stops and counts the rest. A
-// row reporting its consequences is a summary, not the cascade itself — the
-// cascade is readable on the timelines of the things it touched.
-const MAX_EFFECT_LINKS = 4;
-
 export class EventLog {
     constructor(app) {
         this.app = app;
@@ -203,7 +198,7 @@ export class EventLog {
         for (let depth = 0; frontier.length > 0 && depth < MAX_CAUSE_DEPTH; depth++) {
             const placeholders = frontier.map(() => '?').join(', ');
             const fetched = await this.app.Database.all(
-                `SELECT event_id, parent_event_id, event_type, initiated_by, metadata
+                `SELECT event_id, parent_event_id, event_type, initiated_by, metadata, new_value
                    FROM event_log
                   WHERE event_id IN (${placeholders})`,
                 frontier
@@ -226,8 +221,7 @@ export class EventLog {
      * newest last, read from the same parent_event_id links the cause chain
      * walks — in the other direction.
      *
-     *   rows[i].effect      = [{ origin, name }, …]
-     *   rows[i].effect_more = how many further links were left off
+     *   rows[i].effect = [{ origin, name }, …]
      *
      * ★ WHY BOTH DIRECTIONS EXIST. A cause chain answers "why did this happen",
      * which is the question a row asks when something ACTED on the device. The
@@ -238,8 +232,10 @@ export class EventLog {
      *
      * ⚠ EFFECTS BRANCH, CAUSES DO NOT. A row has one parent but any number of
      * children — one watch can run several routines. The chain is therefore
-     * flattened in time order and CAPPED: a row reports the first few links and
-     * counts the rest, rather than growing without limit down the page.
+     * flattened in time order. It is sent WHOLE (bounded only by
+     * MAX_CAUSE_DEPTH): the icon strip on the row caps what it draws, because
+     * it has a line's width to protect; the words a tap opens have none, and a
+     * cap here cut them too.
      *
      * Batched by level, like the cause walk: a page of events costs a handful of
      * queries however many rows it holds.
@@ -281,9 +277,7 @@ export class EventLog {
         }
 
         for (const row of rows) {
-            const links = this._effectChain(seedsOf(row), byParent);
-            row.effect      = links.slice(0, MAX_EFFECT_LINKS);
-            row.effect_more = Math.max(0, links.length - MAX_EFFECT_LINKS);
+            row.effect = this._effectChain(seedsOf(row), byParent);
             delete row.folded_event_ids;    // an internal seed, not wire data
         }
         return rows;
@@ -304,15 +298,19 @@ export class EventLog {
     // ========================================================================
 
     /**
-     * The actor an ancestor row stands for, or null when it is plumbing.
+     * The link a row stands for in a chain — read the same walking up (cause)
+     * or down (effect) — or null when it is plumbing.
      *
-     * Only two kinds of row name an ACTOR: a watch row (who noticed) and a
-     * routine row (who acted). A Repeat's finished row is not an actor but
-     * says HOW the routine acted — ten times, not once — so it is a link too. A command row is HOW the actor reached the
-     * device and an attribute_change is the reading that started it — neither
-     * is a someone, so neither earns an icon.
+     * Three kinds of row are links: a watch row (who noticed), a routine row
+     * (who acted) and a MODE SWITCH (the house changing state, named by the
+     * mode it arrived at — a mode's routines are its children, so it stands
+     * between whatever switched it and what it ran). A Repeat's finished row
+     * is not an actor but says HOW the routine acted — ten times, not once —
+     * so it is a link too. A command row is HOW the actor reached the device
+     * and an attribute_change is the reading that started it — neither is a
+     * someone, so neither earns an icon.
      *
-     * The actor's KIND comes from event_type, never from initiated_by: a
+     * The link's KIND comes from event_type, never from initiated_by: a
      * routine run by a mode change is a routine row carrying initiated_by
      * 'mode', and reading the origin there would call the routine a mode.
      */
@@ -320,6 +318,9 @@ export class EventLog {
         let meta = {};
         try { meta = row.metadata ? JSON.parse(row.metadata) : {}; } catch { /* unreadable metadata → unnamed actor */ }
 
+        if (row.event_type === LOG_EVENT.MODE_CHANGE) {
+            return { origin: ORIGIN.MODE, name: row.new_value ?? null };
+        }
         if (row.event_type === LOG_EVENT.WATCH) {
             // A clock-driven Do source is a watch row too — its own origin says
             // whether it was noticed or scheduled.
@@ -357,30 +358,6 @@ export class EventLog {
         } catch { return null; }
     }
 
-    /**
-     * What a descendant row stands for on the EFFECT side.
-     *
-     * The actors are the same two the cause side names — a watch that noticed,
-     * a routine that ran — plus one an effect can reach that a cause never
-     * does: a MODE SWITCH. On the way up, a mode is never an actor (a routine
-     * the mode ran is a routine row carrying initiated_by 'mode', and reading
-     * the origin there would call the routine a mode). On the way down it is
-     * the outcome itself — the house changed state — and it is named by the
-     * mode it arrived at.
-     *
-     * A command row is still HOW an actor reached a device, and an
-     * attribute_change is still a reading; a device's own echo of what it was
-     * told belongs on that device's timeline, not appended to the row that set
-     * the whole thing off.
-     */
-    static _effectOf(row) {
-        if (row.event_type === LOG_EVENT.MODE_CHANGE) {
-            const to = row.new_value ?? null;
-            return { origin: ORIGIN.MODE, name: to };
-        }
-        return EventLog._actorOf(row);
-    }
-
     // One row's descendants, flattened oldest-first. Breadth-first so a fan-out
     // reads across before it reads down: a watch's three routines are three
     // links at the same level, not a path through the first of them.
@@ -392,7 +369,7 @@ export class EventLog {
             const next = [];
             for (const id of frontier) {
                 for (const child of byParent.get(id) ?? []) {
-                    const link = EventLog._effectOf(child);
+                    const link = EventLog._actorOf(child);
                     if (link) links.push(link);
                     next.push(child.event_id);
                 }
@@ -427,27 +404,25 @@ export class EventLog {
         }
         row.person = by?.name ?? null;
 
-        // Where the row's own origin belongs depends on whether it stands
-        // BEHIND the chain or ON TOP of it, and the rows say which:
+        // Two origins the actors may not cover, each added only when no link
+        // already stands for it — an origin is one link, wherever it sits:
         //
-        //   watch  — the chain already opens with the watch itself. Adding it
-        //            again would just double the first icon.
-        //   mode   — the chain reaches only as far as the routine, and that
-        //            routine row records 'mode' as what ran it. The mode is
-        //            upstream of everything: it goes first.
-        //   curve  — the chain opens with a watch that records 'watch', not
-        //            'curve'. The curve did not cause the watch; it set the
-        //            brightness on the command the routine had already issued.
-        //            It acted LAST, so it reads last.
-        const origin = row.initiated_by ?? ORIGIN.DEVICE;
+        //   HEAD — what started the OLDEST actor (its initiated_by): the app
+        //          a person used to switch the mode or press Run, a timer, or
+        //          a mode whose switch row was never written (stopped part-way).
+        //          It caused everything, so it goes first. A watch row's origin
+        //          is the watch itself, so a watch-started chain adds nothing.
+        //   OWN  — the row's own origin. A curve set the brightness on the
+        //          command a routine had already issued: it acted LAST, so it
+        //          reads last. A device row reached through a mode switch says
+        //          'mode', and the switch is in the chain already.
+        //
         // The app link names the person who used it.
-        const own = { origin, name: origin === ORIGIN.UI ? (by?.name ?? null) : null };
-        if (chain.length === 0) {
-            chain.push(own);
-        } else if (chain[0].origin !== origin) {
-            if (headOrigin === origin) chain.unshift(own);
-            else                       chain.push(own);
-        }
+        const linkOf = (origin) => ({ origin, name: origin === ORIGIN.UI ? (by?.name ?? null) : null });
+        const has    = (origin) => chain.some(link => link.origin === origin);
+        if (headOrigin && !has(headOrigin)) chain.unshift(linkOf(headOrigin));
+        const origin = row.initiated_by ?? ORIGIN.DEVICE;
+        if (!has(origin)) chain.push(linkOf(origin));
         return chain;
     }
 

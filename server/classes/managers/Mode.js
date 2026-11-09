@@ -192,12 +192,18 @@ export class Mode {
         // only event that says it has.
         this.app.broadcastEvent(EVENTS.MODE_CHANGING, { mode });
 
+        // The switch's own row id, minted BEFORE its routines run so they can
+        // name it as their parent — see _runModeActions. The row itself is
+        // still written only once the switch is real, below.
+        const event_id = buildCid(ENTITY.EVENT);
+
         try {
             // Run deselect routines for the outgoing mode before making any changes.
             const outgoing = await this.getActiveMode();
-            const mode_switch = { from: outgoing?.mode_cid ?? null, to: mode_cid };
+            const pass = { depth, report, by, event_id,
+                           mode_switch: { from: outgoing?.mode_cid ?? null, to: mode_cid } };
             if (outgoing) {
-                await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report, mode_switch, by);
+                await this._runModeActions(outgoing.mode_cid, 'deselect', pass);
             }
             if (report?.stopped) return this._switchStopped(mode, outgoing);
 
@@ -210,7 +216,7 @@ export class Mode {
             );
 
             // Run select routines for the newly activated mode.
-            await this._runModeActions(mode_cid, 'select', depth, report, mode_switch, by);
+            await this._runModeActions(mode_cid, 'select', pass);
             if (report?.stopped) return this._switchStopped(mode, outgoing);
 
             // ★ RECORDED HERE, WHERE THE SWITCH IS REAL. A mode is not changed
@@ -224,8 +230,10 @@ export class Mode {
             // the log could not answer from any screen. The row carries its
             // parent, so it joins the chain that caused it — the unlock, the
             // watch and the routine that set it — rather than appearing as an
-            // event with no cause.
+            // event with no cause. The routines it ran already name it as
+            // their parent, so the chain continues through it.
             this.app.EventLog?.record({
+                event_id,
                 parent_event_id,
                 event_type:   LOG_EVENT.MODE_CHANGE,
                 source:       'system',
@@ -256,9 +264,10 @@ export class Mode {
      */
     async clearActiveMode({ depth = 0, origin = ORIGIN.UI, parent_event_id = null, report = null, by = null } = {}) {
         const outgoing = await this.getActiveMode();
+        const event_id = buildCid(ENTITY.EVENT);     // see setActiveMode
         if (outgoing) {
-            await this._runModeActions(outgoing.mode_cid, 'deselect', depth, report,
-                { from: outgoing.mode_cid, to: null }, by);
+            await this._runModeActions(outgoing.mode_cid, 'deselect',
+                { depth, report, by, event_id, mode_switch: { from: outgoing.mode_cid, to: null } });
             // Stopped by hand: the mode is not cleared — see _switchStopped.
             if (report?.stopped) {
                 log(this.app, 'WARN', 'Mode', `Clearing ${outgoing.name} was stopped — mode unchanged`);
@@ -274,6 +283,7 @@ export class Mode {
         // is looking at.
         if (outgoing) {
             this.app.EventLog?.record({
+                event_id,
                 parent_event_id,
                 event_type:   LOG_EVENT.MODE_CHANGE,
                 source:       'system',
@@ -313,7 +323,20 @@ export class Mode {
         return null;
     }
 
-    async _runModeActions(mode_cid, on_event, depth = 0, report = null, mode_switch = null, by = null) {
+    /**
+     * Run one pass (select or deselect) of a mode's routines.
+     *
+     * ★ `event_id` IS THE SWITCH'S OWN ROW, and every routine run here is its
+     * child. Without it the routines were recorded with no parent: an app
+     * switch was a lone row with nothing before or after it, and even a fob
+     * press's chain stopped at the switch while "Mode - Sleep" and everything
+     * it did floated as a separate story. The row is written after these
+     * routines (a switch is not real until they finish), so for those seconds
+     * a child names a parent not yet written — harmless, nothing joins on it.
+     * A stopped or failed switch never writes it, and its routines read as
+     * they always did: run by a mode, with nothing above.
+     */
+    async _runModeActions(mode_cid, on_event, { depth = 0, report = null, mode_switch = null, by = null, event_id = null } = {}) {
         // Routines AND alerts linked to this mode/event, dispatched through the
         // single shared path (same one the Watch engine uses). `depth` carries
         // the caller's cascade depth so a routine that changes mode does not reset
@@ -327,7 +350,8 @@ export class Mode {
         // one during select. It rides the context, so a Run Routine step
         // inherits it, and a Set Mode step starts its own switch with its own.
         await this.app.Routine?.runActions(mode_cid, on_event,
-            { origin: ORIGIN.MODE, run_by: 'mode', depth, mode_switch, ...(report ? { report } : {}),
+            { origin: ORIGIN.MODE, run_by: 'mode', depth, mode_switch, parent_event_id: event_id,
+              ...(report ? { report } : {}),
               ...(by ? { by } : {}) });
     }
 

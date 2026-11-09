@@ -197,7 +197,8 @@ function chainLinks({ cause, effect, initiated_by, is_level, method, t }) {
     // "fingerprint → watch → routine → Home". A row that started something has
     // no cause chain at all — it IS the start — so without this half its story
     // ended at the icon for "the device said so".
-    const after = (effect ?? []).map(toLink).filter(Boolean);
+    // Marked, so the icon strip can cap this half alone (EventOrigin).
+    const after = (effect ?? []).map(toLink).filter(Boolean).map(link => ({ ...link, effect: true }));
     // ⚠ NO MARK BETWEEN THE TWO HALVES. A dot was tried here to show where the
     // row itself sat in the chain — and it answered a question nobody asks (the
     // reader knows which row they are looking at) while rendering BESIDE the
@@ -207,19 +208,30 @@ function chainLinks({ cause, effect, initiated_by, is_level, method, t }) {
     return links;
 }
 
+// How many EFFECT icons the strip draws before it counts the rest. The strip
+// sits on the row's first line and never shrinks, so a long cascade would
+// crowd out the row's own text; the words a tap opens list every link, and the
+// cascade is readable on the timelines of the things it touched. The server
+// sends the whole chain — this is the one place with a width to protect.
+const MAX_EFFECT_ICONS = 4;
+
 /** The chain as icons, with its words as the hover title. */
-function EventOrigin({ links, effect_more = 0 }) {
+function EventOrigin({ links }) {
     if (links.length === 0) return <span className={styles.eventSource} />;
+
+    let effects = 0;
+    const shown = links.filter(link => !link.effect || ++effects <= MAX_EFFECT_ICONS);
+    const more  = links.length - shown.length;
 
     return (
         <span className={styles.eventSource} title={links.map(l => l.label).join('\n')}>
-            {links.map(({ Icon, tone }, i) => (
+            {shown.map(({ Icon, tone }, i) => (
                 <Fragment key={i}>
                     {i > 0 && <ForwardIcon size={ICON_SIZE_SM} />}
                     <Icon size={ICON_SIZE_SM} tone={tone} />
                 </Fragment>
             ))}
-            {effect_more > 0 && <span className="dim font-sm ml-xs">+{effect_more}</span>}
+            {more > 0 && <span className="dim font-sm ml-xs">+{more}</span>}
         </span>
     );
 }
@@ -440,7 +452,7 @@ export function EventLogList({ send, cids = [], subjectCid = null, reloadKey = 0
                                                 return (
                                                     <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}
                                                         icons={
-                                                            <EventOrigin links={links} effect_more={ev.effect_more} />
+                                                            <EventOrigin links={links} />
                                                         }
                                                         details={chainWords(links)}>
                                                         {from && <span className="dim">{from} → </span>}
@@ -469,7 +481,7 @@ export function EventLogList({ send, cids = [], subjectCid = null, reloadKey = 0
                                             return (
                                                 <EventRow key={ev.event_id} timeStr={timeStr} service={svcName}
                                                     icons={
-                                                        <EventOrigin links={links} effect_more={ev.effect_more} />
+                                                        <EventOrigin links={links} />
                                                     }
                                                     details={chainWords(links)}>
                                                     {/* Named as the card names it — "Humidity", and
