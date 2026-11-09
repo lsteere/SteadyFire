@@ -3063,14 +3063,14 @@ export class DeviceService {
      *
      * @param {string} cluster_cid
      * @param {object} code         - { name, pin }
-     * @param {string} initiated_by - who issued it
+     * @param {?object} by          - the person who issued it (actingPerson)
      * @returns {Promise<{index:number, name:string|null}>}
      */
-    async addCredential(cluster_cid, code, initiated_by = null) {
+    async addCredential(cluster_cid, code, by = null) {
         const Adapter = this._credentialAdapter(cluster_cid);
         const added   = await Adapter.addCredential(cluster_cid, code);
 
-        this._recordCredentialEvent(cluster_cid, initiated_by,
+        this._recordCredentialEvent(cluster_cid, by,
             'credential_add', added.index, added.name);
 
         return added;
@@ -3081,13 +3081,13 @@ export class DeviceService {
      *
      * @param {string} cluster_cid
      * @param {number} index
-     * @param {string} initiated_by
+     * @param {?object} by - the person (actingPerson)
      */
-    async removeCredential(cluster_cid, index, initiated_by = null) {
+    async removeCredential(cluster_cid, index, by = null) {
         const Adapter = this._credentialAdapter(cluster_cid);
         await Adapter.removeCredential(cluster_cid, index);
 
-        this._recordCredentialEvent(cluster_cid, initiated_by, 'credential_remove', index);
+        this._recordCredentialEvent(cluster_cid, by, 'credential_remove', index);
     }
 
     /**
@@ -3096,13 +3096,13 @@ export class DeviceService {
      * @param {string} cluster_cid
      * @param {number} index
      * @param {string} pin
-     * @param {string} initiated_by
+     * @param {?object} by - the person (actingPerson)
      */
-    async changeCredentialPin(cluster_cid, index, pin, initiated_by = null) {
+    async changeCredentialPin(cluster_cid, index, pin, by = null) {
         const Adapter = this._credentialAdapter(cluster_cid);
         await Adapter.changeCredentialPin(cluster_cid, index, pin);
 
-        this._recordCredentialEvent(cluster_cid, initiated_by, 'credential_change', index);
+        this._recordCredentialEvent(cluster_cid, by, 'credential_change', index);
     }
 
     /**
@@ -3125,21 +3125,25 @@ export class DeviceService {
      * issue a code, that is the moment this grows a context — not before, or the
      * column would carry a chain nobody was standing in.
      *
+     * ★ A person is recorded the way every app command records one: the origin
+     * is the app ('ui') and the person rides in metadata.by. initiated_by holds
+     * an ORIGIN, never a user id.
+     *
      * @param {string} cluster_cid
-     * @param {?string} initiated_by  the user who did it
+     * @param {?object} by            the person who did it (actingPerson)
      * @param {string} action         'credential_add' | 'credential_remove' | 'credential_change'
      * @param {number} index          the slot
      * @param {?string} [name]        only an add has a name to record
      */
-    _recordCredentialEvent(cluster_cid, initiated_by, action, index, name = null) {
+    _recordCredentialEvent(cluster_cid, by, action, index, name = null) {
         this.app.EventLog.record({
             event_id:   buildCid(ENTITY.EVENT),
             event_type: LOG_EVENT.COMMAND,
             source:     'client',
-            initiated_by,
+            initiated_by: ORIGIN.UI,
             target_cid: cluster_cid,
             new_value:  name,
-            metadata:   { action, index: Number(index) },
+            metadata:   { action, index: Number(index), ...(by ? { by } : {}) },
         });
     }
 

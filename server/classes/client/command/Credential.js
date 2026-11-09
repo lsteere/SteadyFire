@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { requireParams, CommandError } from './_shared.js';
+import { requireParams, CommandError, actingPerson } from './_shared.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { invalidPinReason } from '../../../../shared/Credential.js';
 
@@ -64,7 +64,7 @@ export function credentialHandlers(app) {
                 // The adapter validates it against the device — a bound checked
                 // here would be a second copy of what the lock declared.
                 { name: params.name ?? null, pin: params.pin, index: params.index ?? null },
-                user?.user_id ?? null,
+                actingPerson(user),
             );
         },
 
@@ -80,7 +80,7 @@ export function credentialHandlers(app) {
                 params.cluster_cid,
                 Number(params.index),
                 params.pin,
-                user?.user_id ?? null,
+                actingPerson(user),
             );
             return { index: Number(params.index) };
         },
@@ -91,7 +91,7 @@ export function credentialHandlers(app) {
             await app.DeviceService.removeCredential(
                 params.cluster_cid,
                 Number(params.index),
-                user?.user_id ?? null,
+                actingPerson(user),
             );
             return { index: Number(params.index) };
         },

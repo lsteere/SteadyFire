@@ -3428,7 +3428,11 @@ export class MatterAdapter extends ProtocolAdapter {
             onRefusal: refusal => log(this.app, 'WARN', 'MatterAdapter._pair', refusal),
         });
         const Peer = await this._Link.commission(Options_).catch(error => {
-            throw pairingFailure(Lib_, error);
+            // log() prints only an error's own message, so the library's text
+            // is kept here before the person's sentence replaces it.
+            const Failure = pairingFailure(Lib_, error);
+            if (Failure !== error) log(this.app, 'WARN', 'MatterAdapter._pair', `Pairing failed: ${error.message}`);
+            throw Failure;
         });
         return { node_id: this._Link.nodeIdOf(Peer) };
     }

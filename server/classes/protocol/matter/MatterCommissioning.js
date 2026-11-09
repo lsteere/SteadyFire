@@ -64,17 +64,48 @@ export function attestationRefusal(Lib_, Findings_) {
 }
 
 /**
- * What a failed pairing says to the person. One that dropped reaches us as the
- * library's bare "Operation aborted", which tells them nothing they can act on.
+ * What a failed pairing says to the person. The library's own text ("Operation
+ * aborted", "discovery of node with discriminator 3840 failed: …") tells them
+ * nothing they can act on, so each outcome they CAN act on gets a sentence. The
+ * library's error stays as the cause, and the adapter logs its text. Anything
+ * not listed passes through unchanged.
  *
- * @param {object} Lib_  - the library's AbortedError
+ * ★ The discovery outcomes, as the library reports them:
+ *   DeviceNotDiscoveredError   — nothing answered the search at all
+ *   DiscoveryIncompleteError   — found, but every attempt was cancelled or timed out
+ *   DiscoveryAggregateError    — every attempt failed, or every scanner did
+ *   NoDiscoveryTransportError  — no scanner for any transport we asked for
+ * A device that was found but could not be used is reported as ITS OWN error,
+ * not a discovery one, so it is left alone here.
+ *
+ * @param {object} Lib_  - the library (its error classes)
  * @param {Error}  error
  * @returns {Error}
  */
 export function pairingFailure(Lib_, error) {
-    if (!Lib_.AbortedError?.is(error)) return error;
-    return new Error('The connection to the device dropped. Keep it close to this server and try again.',
-        { cause: error });
+    const message = _pairingFailureMessage(Lib_, error);
+    return message === null ? error : new Error(message, { cause: error });
+}
+
+function _pairingFailureMessage(Lib_, error) {
+    const isA = Type => typeof Type === 'function' && error instanceof Type;
+    if (Lib_.AbortedError?.is(error)) {
+        return 'The connection to the device dropped. Keep it close to this server and try again.';
+    }
+    if (isA(Lib_.DeviceNotDiscoveredError)) {
+        return 'The device was not found. Check that it is in pairing mode and close to this server, then try again.';
+    }
+    if (isA(Lib_.DiscoveryIncompleteError)) {
+        return 'The device was found but did not answer. Keep it close to this server and try again.';
+    }
+    // Every attempt failed, or every scanner did: which one, only the cause says.
+    if (isA(Lib_.DiscoveryAggregateError)) {
+        return 'The device could not be reached. Keep it close to this server and try again.';
+    }
+    if (isA(Lib_.NoDiscoveryTransportError)) {
+        return 'This server has no way to search for the device: neither Bluetooth nor the network could be used.';
+    }
+    return null;
 }
 
 /**
