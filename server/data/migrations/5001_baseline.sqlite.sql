@@ -1,18 +1,18 @@
--- 4001_baseline.sqlite.sql
+-- 5001_baseline.sqlite.sql
 -- Full schema for a fresh SQLite install.
 --
--- Schema v4.1. Generated 2026-10-27T01:27:22.942Z by
--- server/tools/consolidate-migrations.mjs from the v3.83 migration
+-- Schema v5.1. Generated 2026-11-09T05:22:16.025Z by
+-- server/tools/consolidate-migrations.mjs from the v4.14 migration
 -- stream — NOT from any live database, so it carries no user data.
 --
--- @supersedes 3083
+-- @supersedes 4014
 --
 -- The line above is read by Migrator: a database already at or past
--- v3.83 records this file without executing it. A database short of
--- v3.83 is refused, and told to install the last epoch-3 release first.
+-- v4.14 records this file without executing it. A database short of
+-- v4.14 is refused, and told to install the last epoch-4 release first.
 -- IMMUTABLE once applied — ship further changes as a NEW numbered migration.
 
--- 68 table(s), 23 index(s).
+-- 67 table(s), 23 index(s).
 -- The schema_migrations ledger is owned by Migrator.js and is NOT defined here.
 
 
@@ -72,7 +72,7 @@ CREATE TABLE cluster_dict (
     define text,
     domain text,
     is_deprecated integer DEFAULT 0 NOT NULL,
-    is_utility INTEGER DEFAULT 0 NOT NULL, is_common INTEGER NOT NULL DEFAULT 0,
+    is_utility INTEGER DEFAULT 0 NOT NULL, is_common INTEGER NOT NULL DEFAULT 0, describes_node INTEGER NOT NULL DEFAULT 0,
     CONSTRAINT cluster_dict_pkey PRIMARY KEY (protocol, cluster_id)
 );
 CREATE TABLE cluster_event_dict (
@@ -381,7 +381,6 @@ CREATE TABLE service_settings (
     endpoint_cid            text PRIMARY KEY,
     user_override_seconds   integer,
     override_indicator_cid  text,
-    override_indicator_type text DEFAULT 'cluster' NOT NULL,
     override_held           integer DEFAULT 0 NOT NULL,
     override_held_state     text,
     override_held_since     text,
@@ -714,13 +713,6 @@ CREATE UNIQUE INDEX kit_member_endpoint_unique ON kit_member (endpoint_cid);
 -- TABLES
 -- ========================================================================
 
-CREATE TABLE reading_placement (
-    host_cid         text NOT NULL,
-    item_key         text NOT NULL,
-    placement        text NOT NULL,
-    CONSTRAINT reading_placement_pkey PRIMARY KEY (host_cid, item_key),
-    CONSTRAINT reading_placement_check CHECK (placement IN ('picture', 'chip', 'hidden'))
-);
 CREATE TABLE "range_attach" (
     -- An attribute cid (cluster_cid.attribute_id) or a calculated reading's cid.
     value_cid        text NOT NULL,
@@ -753,11 +745,6 @@ CREATE TABLE kit_type_role_cluster_dict (
     cluster_id       integer NOT NULL,
     sort             integer NOT NULL,
     CONSTRAINT kit_type_role_cluster_dict_pkey PRIMARY KEY (endpoint_type_id, role, cluster_id)
-);
-CREATE TABLE kit_type_calc_dict (
-    endpoint_type_id integer NOT NULL,
-    kind             text    NOT NULL,
-    CONSTRAINT kit_type_calc_dict_pkey PRIMARY KEY (endpoint_type_id, kind)
 );
 CREATE TABLE holiday_set (
     set_code text    NOT NULL,
@@ -818,4 +805,12 @@ CREATE TABLE removed_record (
     removed_at  text NOT NULL,
     CONSTRAINT removed_record_pkey PRIMARY KEY (cid),
     CONSTRAINT removed_record_how_check CHECK (how IN ('deleted', 'missing'))
+);
+CREATE TABLE "reading_placement" (
+    host_cid         text NOT NULL,
+    item_key         text NOT NULL,
+    placement        text,
+    sort_order       integer,
+    CONSTRAINT reading_placement_pkey PRIMARY KEY (host_cid, item_key),
+    CONSTRAINT reading_placement_check CHECK (placement IN ('picture', 'picture_page', 'chip', 'hidden'))
 );

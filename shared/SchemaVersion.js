@@ -43,6 +43,9 @@ export const EPOCH_SPAN = 1000;
 export const EPOCH_FINAL_RELEASE = {
     2: 'v0.2.3-alpha',
     3: 'v0.6.0-alpha',
+    // ★★ Also the only release that can move a server off matterjs-server: its
+    // own update.sh does the move. Never delete it from GitHub.
+    4: 'v0.7.0-alpha',
 };
 
 // Which consolidation generation a stored version belongs to.
