@@ -331,6 +331,50 @@ EOF
 }
 
 # ----------------------------------------------------------------------------
+# remove_matterjs_server — delete what the move off matterjs-server left behind
+#
+# v0.7.0-alpha moved Matter into the server and left the old checkout, its
+# unit, env file and settings, and a root-only backup on disk, disabled, for one
+# release, so the move could still be undone. This release removes them.
+#
+# Only after a move: the library's own store must be there, and matterjs-server
+# must not be running. The unit goes only when it runs THIS prefix's checkout,
+# so a scratch prefix rehearsed on a live box cannot take the live box's unit.
+# The library keeps fabric/, certificates/, vendors/ and ota/; config/ and
+# matterjs.env were matterjs-server's alone.
+# ----------------------------------------------------------------------------
+remove_matterjs_server() {
+    local unit=/etc/systemd/system/matterjs-server.service
+    local data="$PREFIX/matter_data"
+
+    [ -d "$data/fabric" ] || return 0
+    [ "$(id -u)" -eq 0 ] || { say "Not root — leaving the old Matter server's files in place."; return 0; }
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet matterjs-server.service; then
+        say "WARNING: matterjs-server is running — leaving it and its files in place."
+        return 0
+    fi
+
+    local removed=0
+    if [ -f "$unit" ] && [ "$(awk -F= '/^WorkingDirectory=/ {print $2; exit}' "$unit")" = "$PREFIX/matterjs-server" ]; then
+        systemctl disable matterjs-server.service >/dev/null 2>&1 || true
+        rm -f "$unit"
+        systemctl daemon-reload
+        removed=1
+    fi
+
+    local path
+    for path in "$PREFIX/matterjs-server" "$PREFIX/.matterjs-server-built" \
+                "$data/config" "$data/matterjs.env" \
+                "$PREFIX"/migration-backup-* "$PREFIX"/.matter-move-*; do
+        [ -e "$path" ] || continue
+        rm -rf "$path"
+        removed=1
+    done
+
+    [ "$removed" -eq 0 ] || say "Removed the old Matter server (matterjs-server), its settings and the backup from the move."
+}
+
+# ----------------------------------------------------------------------------
 # converge_host <release-dir> — bring this machine into line with that release:
 # its units, sudoers rule, backup tools and Bluetooth capability. Every step is idempotent, so running it twice changes nothing.
 #
@@ -368,6 +412,7 @@ converge_host() {
             /etc/systemd/system/$SLUG-server.service 2>/dev/null | awk '{print $1}')"
 
         ensure_thread_routes
+        remove_matterjs_server
     fi
 
 }
@@ -542,7 +587,7 @@ unpack_release() {
         # A release tree holds ONLY tarball content — config.json, .env, data/,
         # certs/, logs/ and matter_data/ all live at the prefix and are never
         # touched — so one that is not running is replaced without asking: a run
-        # that died partway, or the release rollback-matter.sh stepped off. Only
+        # that died partway, or a release a rollback stepped off. Only
         # the RUNNING release asks for install.sh --force. update.sh has no
         # --force, and before this an updater re-run always ended here.
         if [ "$(readlink -f "$dest")" = "$(readlink -f "$PREFIX/current" 2>/dev/null || true)" ]; then

@@ -14,8 +14,9 @@
 // runs the new release's SchemaCheck.js, so a box on any release gets it.
 //
 // Each stepping stone is installed by ITS OWN update.sh, from its own tarball:
-// the release exactly as it shipped and was tested, units, sudoers and its
-// matterjs-server pin included. Then it migrates:
+// the release exactly as it shipped and was tested, units, sudoers and any
+// one-shot step it carries (v0.7.0-alpha's move off matterjs-server) included.
+// Then it migrates:
 //   • the service runs this install → its restart boots the stepping stone,
 //     and we wait for the ledger to reach the far side of the epoch;
 //   • anything else (a scratch prefix, no service, service stopped) → the

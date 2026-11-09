@@ -315,9 +315,8 @@ export class MatterFabric {
     async open({ network_interface = null, may_create = false } = {}) {
         // ★ Before the library is touched: ServerNode.create writes a store that is
         // not there, so the fabric check below would refuse AFTER leaving an empty
-        // one, and the next move then sees two stores. A rollback once started a
-        // release that runs Matter itself beside matterjs-server's store, and its
-        // retries every 5 seconds kept rewriting it.
+        // one, and every retry (every 5 seconds) then opens a fabric the paired
+        // devices have never heard of.
         const { storage_path, store, fabric_id, vendor_id } = this._Config;
         if (!may_create && !fs.existsSync(path.join(storage_path, store))) {
             throw new Error(`Store ${store} is missing from ${storage_path}, and a new fabric would orphan the paired devices`);

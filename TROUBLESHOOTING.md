@@ -247,13 +247,7 @@ stamps its own lines, so without it every line carries the time twice.
 
 ### Rolling back an update
 
-**Going back from the update that moved Matter into the server** has its own script, because that update also moved Matter's store and settings:
-
-```bash
-sudo bash /opt/steadyfire/current/deploy/rollback-matter.sh
-```
-
-For any other update:
+A server cannot go back past v0.7.0-alpha, the release that moved Matter into the server: the release after it removes the old Matter server and its settings.
 
 Stop the server and point `current` back at the previous release:
 

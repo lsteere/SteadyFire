@@ -5,8 +5,8 @@
 // Verify.js — can this install actually do the things it claims?
 // ============================================================================
 // Run at the end of install.sh and update.sh. Prints a report and ALWAYS exits
-// 0: this is information, not a gate. Preflight.js is the gate, and it answers
-// a different question (is Matter up yet).
+// 0: this is information, not a gate. SchemaCheck.js is the gate, and it
+// answers a different question (can this database take this release).
 //
 // ★★ Why this exists. The installer warned about MISSING TOOLS — no bluez, no
 // setcap — and nothing else. Every actual failure of the last two releases got
