@@ -24,7 +24,7 @@
 #   --repo OWNER/NAME GitHub repo to fetch releases from
 #   --no-restart      flip the symlink but do not restart the service
 #   --no-systemd      touch nothing outside the prefix: no unit re-render, no
-#                     sudoers, no setcap, no service stop/start
+#                     sudoers, no service stop/start
 #                     convergence. For a scratch install on a machine whose
 #                     real services must not be touched (see install.sh).
 # ============================================================================

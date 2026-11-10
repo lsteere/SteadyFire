@@ -14,6 +14,16 @@ Type=simple
 User=__USER__
 WorkingDirectory=__WORKDIR__
 ExecStart=__NODE__ Server.js
+# ★ Bluetooth pairing opens RAW HCI sockets, which the kernel gates behind
+# CAP_NET_RAW. Without it a scan finds nothing and says nothing ("No
+# commissionable device was discovered"). Granted HERE, to this service, rather
+# than with setcap on the node binary, for two reasons:
+#   • a package upgrade REPLACES the binary and drops file capabilities, so an
+#     `apt upgrade` of nodejs (the README's NodeSource install) broke pairing
+#     silently — and unattended OS updates would do that on their own;
+#   • a file capability on /usr/bin/node hands raw sockets to EVERY account on
+#     the box that runs node. This grants them to the server alone.
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
 # ★ `always`, not `on-failure`, and the difference is load-bearing. The server
 # restarts ITSELF by exiting cleanly — Config.restart() calls process.exit(0)
 # after a restart-class config save (port, db, matter, yolink...) and behind the

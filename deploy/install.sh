@@ -90,7 +90,7 @@ id "$SERVICE_USER" >/dev/null 2>&1 \
     || fail "No such user: '$SERVICE_USER'. Pass an existing account with --user NAME."
 
 # Running the server as root defeats the design: BLE access is granted narrowly
-# with setcap precisely so this process does not need privilege, and the sudoers
+# by its unit precisely so this process does not need privilege, and the sudoers
 # rule exists to hand it three exact commands. Not fatal — a deliberate root
 # install still works — but it should never happen by accident, and it does when
 # install.sh is run from a root shell where SUDO_USER is unset.
@@ -115,18 +115,14 @@ done
 
 # Bluetooth tooling. Never fatal: a headless server with no radio, or one that
 # only ever uses YoLink or already-commissioned devices, installs perfectly well
-# without either of these. But both failures are SILENT at runtime, so they are
-# worth naming here rather than leaving to be discovered as "no device found":
+# without it. But the failure is SILENT at runtime, so it is worth naming here
+# rather than leaving to be discovered as "no device found":
 #   bluez        — bluetoothctl/hciconfig. Without it the server cannot SEE the
 #                  radio, and used to report "no Bluetooth adapter" on hosts that
 #                  had one. It now says the tools are missing instead.
-#   libcap2-bin  — setcap, needed to GRANT raw HCI access below. Without it BLE
-#                  commissioning scans and finds nothing, with no error anywhere.
 if [ "$NO_MATTER" -eq 0 ]; then
     command -v bluetoothctl >/dev/null 2>&1 \
         || say "WARNING: bluez not installed — Bluetooth commissioning unavailable. Install it with: sudo apt install bluez"
-    command -v setcap >/dev/null 2>&1 \
-        || say "WARNING: libcap2-bin not installed — cannot grant Bluetooth access. Install it with: sudo apt install libcap2-bin"
 fi
 
 # ============================================================================
@@ -217,22 +213,11 @@ if [ "$NO_SYSTEMD" -eq 0 ]; then
 
     install_sudoers "$SERVICE_USER"
 
-    # BLE commissioning needs raw HCI access from a non-root process. Skipped
-    # with --no-matter: nothing consumes BLE, so there is no capability to grant.
-    #
-    # ★★ BEFORE the services start, and that ordering is the whole point. File
-    # capabilities are applied at EXEC time, so granting this after the server is
-    # already running leaves the running process without it. The
-    # monitor reads CapEff from that live process, correctly reports "Server
-    # can't use the Bluetooth radio", and a brand-new install greets its first
-    # user with a setcap command to run by hand — which then stops appearing
-    # after the next reboot re-execs node with the capability already on the
-    # binary. A real fault that heals itself is indistinguishable from a phantom,
-    # and it teaches people to ignore the one message that is always true.
-    if [ "$NO_MATTER" -eq 0 ]; then grant_ble_capability "$NODE_BIN"; fi
-
-    # Same ordering, same reason: the server should start on a radio that is
-    # already on. See enable_bluetooth.
+    # BLE commissioning needs raw HCI access from a non-root process. The
+    # server's unit grants it (AmbientCapabilities), so it is there from the
+    # first start and survives any upgrade of the node binary. The radio is
+    # switched on before the services start, so the server starts on a radio
+    # that is already on. See enable_bluetooth.
     if [ "$NO_MATTER" -eq 0 ]; then enable_bluetooth; fi
 
     if [ "$NO_START" -eq 0 ]; then
