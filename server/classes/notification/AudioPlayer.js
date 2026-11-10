@@ -307,7 +307,7 @@ export class AudioPlayer {
         // would put two of them on one queue and two aplay processes on one
         // sound device, which is the exact collision this queue exists to stop.
         if (!Output_.draining) this._drain(key).catch(err =>
-            log(this.App, 'ERROR', 'AudioPlayer', `Queue drain failed: ${err.message}`));
+            log(this.App, 'ERROR', 'AudioPlayer', `Queue drain failed`, err));
 
         return Queued_.done;
     }

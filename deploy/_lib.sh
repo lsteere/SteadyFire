@@ -331,6 +331,44 @@ EOF
 }
 
 # ----------------------------------------------------------------------------
+# ensure_persistent_journal — keep the system journal across a reboot
+#
+# Raspberry Pi OS ships /usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf
+# (Storage=volatile), so every log — ours, the kernel's, the Wi-Fi's — lives in
+# /run and is gone at reboot. A reboot is often how a person "fixes" a fault, so
+# it erased the only record of what broke. system_log keeps our own lines; this
+# keeps the rest, and anything that crashes before our logger can write.
+#
+# A drop-in, never an edit to journald.conf, so a package upgrade cannot revert
+# it. Drop-ins apply in filename order across /usr/lib and /etc, so 60- beats
+# 40-rpi-. No size limit is set: journald's own default (10% of the disk, at
+# most 4G, always leaving 15% free) already scales to a small SD card.
+#
+# ⚠ A restart alone keeps writing to /run; `journalctl --flush` moves it.
+# ⚠ Not under --no-systemd: it belongs to whatever install owns this MACHINE.
+# ----------------------------------------------------------------------------
+ensure_persistent_journal() {
+    [ "${NO_SYSTEMD:-0}" -eq 0 ] || return 0
+    [ "$(id -u)" -eq 0 ] || { say "Not root — leaving the system journal as it is."; return 0; }
+    command -v journalctl >/dev/null 2>&1 || return 0
+
+    local conf="/etc/systemd/journald.conf.d/60-$SLUG-persistent.conf"
+    local body
+    body="# Installed by $BRAND. Do not edit by hand — reinstalling overwrites it.
+# Keeps the system journal across a reboot, so a fault can still be read after one.
+[Journal]
+Storage=persistent"
+    [ -f "$conf" ] && [ "$(cat "$conf")" = "$body" ] && return 0
+
+    mkdir -p /etc/systemd/journald.conf.d /var/log/journal
+    printf '%s\n' "$body" > "$conf"
+    systemd-tmpfiles --create --prefix /var/log/journal >/dev/null 2>&1 || true
+    systemctl restart systemd-journald || true
+    journalctl --flush >/dev/null 2>&1 || true
+    say "Installed $conf (the system journal now survives a reboot)."
+}
+
+# ----------------------------------------------------------------------------
 # remove_matterjs_server — delete what the move off matterjs-server left behind
 #
 # v0.7.0-alpha moved Matter into the server and left the old checkout, its
@@ -412,6 +450,7 @@ converge_host() {
             /etc/systemd/system/$SLUG-server.service 2>/dev/null | awk '{print $1}')"
 
         ensure_thread_routes
+        ensure_persistent_journal
         remove_matterjs_server
     fi
 

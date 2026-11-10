@@ -196,6 +196,9 @@ if [ "$NO_MATTER" -eq 0 ]; then
     ensure_thread_routes
 fi
 
+# The journal survives a reboot, so a fault can be read after one (_lib.sh).
+ensure_persistent_journal
+
 # ============================================================================
 # OWNERSHIP + SYSTEMD
 # ============================================================================

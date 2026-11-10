@@ -934,7 +934,7 @@ export class Routine {
             // ⚠ NOT AWAITED. The notice is a routine run like any other, and the
             // health poll that asks this must never wait on one.
             this._announceStuck(Run_, on_step_ms).catch(err =>
-                log(this.app, 'ERROR', 'Routine', `Stuck-run notice failed: ${err.message}`));
+                log(this.app, 'ERROR', 'Routine', `Stuck-run notice failed`, err));
         }
     }
 

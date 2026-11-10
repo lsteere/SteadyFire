@@ -345,7 +345,7 @@ export class AutoName {
 
         this._sweep_owed = false;
         this.refreshAll().catch(err =>
-            log(this.App, 'ERROR', 'autoname', `Sweep failed: ${err.message}`));
+            log(this.App, 'ERROR', 'autoname', `Sweep failed`, err));
     }
 
     // ------------------------------------------------------------------

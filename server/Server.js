@@ -970,7 +970,11 @@ process.on('SIGTERM', async () => {
 });
 
 process.on('uncaughtException', async (error) => {
-    console.error('FATAL: Uncaught exception:', error);
+    // Into system_log, stack and all, and WAITED for: shutdown closes the
+    // database next, and the journal on a Raspberry Pi may not outlive a reboot.
+    // log() prints it too. Before the schema is ready it reaches the console only.
+    try { await log(server, 'ERROR', 'Server', 'Uncaught exception — the server is exiting', error); }
+    catch { console.error('FATAL: Uncaught exception:', error); }
     // The one fault nothing else can cover: the house is about to lose its
     // server and no retry, debounce or health probe will bring it back. Raised
     // BEFORE shutdown so the notification stack is still alive to send it, and
@@ -989,8 +993,12 @@ process.on('uncaughtException', async (error) => {
 // A home automation server needs to stay up — a stray rejection from a
 // fire-and-forget protocol callback (e.g. a Matter peer torn down mid-op)
 // shouldn't kill everything. Uncaught synchronous exceptions still exit.
+//
+// ★ Logged as ERROR, into system_log: the server carries on, so nothing else
+// will ever point at it, and a rejection nobody handled is a bug by definition.
 process.on('unhandledRejection', (reason) => {
-    console.error('WARN: Unhandled rejection (server continues):', reason);
+    try { log(server, 'ERROR', 'Server', 'Unhandled rejection (server continues)', reason); }
+    catch { console.error('ERROR: Unhandled rejection (server continues):', reason); }
 });
 
 main();

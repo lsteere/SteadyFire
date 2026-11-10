@@ -244,6 +244,20 @@ export class ProtocolAdapter {
     }
 
     // ========================================================================
+    // DEBUG LOGGING (concrete — no-op default)
+    // ========================================================================
+
+    /**
+     * Follow the app's debug switch (`isDebug()`), now. Called whenever the
+     * logging setting is saved, so a protocol library with its own log level
+     * turns its detail on and off with ours rather than needing a restart.
+     *
+     * Default is a no-op: a protocol that logs only through `log()` is already
+     * gated by the switch.
+     */
+    applyDebug() {}
+
+    // ========================================================================
     // COMMISSIONABLE DISCOVERY (concrete — no-op default)
     // ========================================================================
 

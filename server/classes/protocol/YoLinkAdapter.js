@@ -612,7 +612,7 @@ export class YoLinkAdapter extends ProtocolAdapter {
                     // never synced. Run the deferred sync here instead.
                     if (this._disconnecting) return;
                     this._fireConnected().catch(e =>
-                        log(this.app, 'ERROR', 'YoLinkAdapter.mqtt', `Deferred sync failed: ${e.message}`));
+                        log(this.app, 'ERROR', 'YoLinkAdapter.mqtt', `Deferred sync failed`, e));
                 });
             });
             client.on('message', (t, payload) => this._handleMqttMessage(t, payload));

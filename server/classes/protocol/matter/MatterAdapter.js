@@ -3197,6 +3197,11 @@ export class MatterAdapter extends ProtocolAdapter {
         return this._connected;
     }
 
+    /** matter.js keeps its own log level; it follows our debug switch. */
+    applyDebug() {
+        this._Link.applyLogLevel();
+    }
+
     /**
      * Can this server reach its Thread network? { reachable, gaps } for
      * HealthMonitor: reachable null = not configured, false = down, true = up

@@ -40,6 +40,9 @@ export const COMMANDS = {
     NETWORK_GET_CREDENTIALS:  'network.getCredentials',
     NETWORK_SELECT:           'network.select',
     NETWORK_SWITCH_BORDER_ROUTER: 'network.switchBorderRouter',
+    // A crash in a client, for the server's log: what a bug report reads.
+    // Queued on the device and sent once it is signed in (crashReports.js).
+    SYSTEM_CLIENT_ERROR:      'system.clientError',
     SYSTEM_DUMP:              'system.dump',
     SYSTEM_BOOTSTRAP_STATUS:  'system.bootstrapStatus',
 

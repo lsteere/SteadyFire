@@ -102,6 +102,7 @@ import { holdMsOf } from './hooks/useHoldToFire.js';
 import { featureOffer, rangesInUse } from './hooks/useFeature.js';
 import { readCache, writeCache, clearCache, readConnectedBefore, markConnectedBefore } from './utils/appCache.js';
 import { loadString, saveString } from './utils/localPrefs.js';
+import { flushCrashes, onCrashQueued } from './utils/crashReports.js';
 import { pageAllowed } from './utils/pageAccess.js';
 
 // Ceiling on how long the mode bar will show a switch as still working. The
@@ -943,6 +944,7 @@ export default function App() {
                 setSite(result.site ?? null);
                 setTheme(result.user.settings.theme);
                 loadAuthenticatedData(result.user);
+                flushCrashes(send);
             })
             .catch(() => {
                 setToken(null);
@@ -980,6 +982,13 @@ export default function App() {
             .catch(() => {});
     }, [connected, discoveryTick, user, send]);
 
+    // A crash reported while the app is up (a widget's fallback, an uncaught
+    // error) goes at once; one from before a reload goes on sign-in, above.
+    useEffect(() => {
+        if (!connected || !user) return;
+        return onCrashQueued(() => flushCrashes(send));
+    }, [connected, user, send]);
+
     const dismissDiscovered = useCallback((discovery_id) => {
         send(COMMANDS.DISCOVERY_DISMISS, { discovery_id }).catch(() => {});
     }, [send]);
@@ -996,6 +1005,7 @@ export default function App() {
         setNeedsLogin(false);
         setTheme(loggedInUser.settings.theme);
         loadAuthenticatedData(loggedInUser);
+        flushCrashes(send);
     }
 
     function handleDisclaimerAccepted(updatedUser) {
@@ -1022,6 +1032,7 @@ export default function App() {
         inviteTokenRef.current = null;
         setTheme(loggedInUser.settings.theme);
         loadAuthenticatedData(loggedInUser);
+        flushCrashes(send);
     }
 
 

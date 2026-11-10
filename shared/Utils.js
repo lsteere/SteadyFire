@@ -771,6 +771,20 @@ export function isDebug() {
     return _debugEnabled;
 }
 
+/**
+ * An Error as what a bug report needs: its message, its stack, and its cause,
+ * at any depth inside the logged data. JSON.stringify writes an Error as `{}`,
+ * and storing `.message` alone kept the symptom and threw away where it came
+ * from. Use as JSON.stringify's replacer.
+ */
+function _errorReplacer(key, value) {
+    if (!(value instanceof Error)) return value;
+    const Detail_ = { message: value.message, stack: value.stack };
+    if (value.code  !== undefined) Detail_.code  = value.code;
+    if (value.cause !== undefined && value.cause !== value) Detail_.cause = value.cause;   // recursed into by the replacer
+    return Detail_;
+}
+
 export function log(app, level, category, message, data = null) {
     // DEBUG output is gated behind debug mode — neither shown nor stored when off.
     if (level === 'DEBUG' && !_debugEnabled) return;
@@ -780,10 +794,12 @@ export function log(app, level, category, message, data = null) {
     // how it is rendered (console) and stored (DB) — two shapes, one instant.
     const at = new Date();
 
+    // An Error prints its message, and its stack too on an ERROR line: the
+    // console is where a live fault is read, and a message alone names no file.
     const dataStr = data
         ? (data instanceof Error
-            ? data.message
-            : (typeof data === 'object' ? JSON.stringify(data, null, 2) : String(data)))
+            ? (level === 'ERROR' ? (data.stack ?? data.message) : data.message)
+            : (typeof data === 'object' ? JSON.stringify(data, _errorReplacer, 2) : String(data)))
         : '';
 
     // Composite IDs must never reach a user, so any message or data carrying one
@@ -792,11 +808,11 @@ export function log(app, level, category, message, data = null) {
     // ordinary log ordering is untouched. A failed resolve falls back to raw text.
     const regex  = _cidRegex(app);
     const hasCid = !!regex && (regex.test(message) || regex.test(dataStr));
-    if (!hasCid) {
-        _emitLog(app, level, category, at, message, dataStr, data);
-        return;
-    }
-    Promise.all([scrubCids(app, message), scrubCids(app, dataStr)])
+    // Returns the stored write, for the one caller that must wait for it: the
+    // crash handler, which closes the database right after. Everyone else
+    // ignores it, and it never rejects.
+    if (!hasCid) return _emitLog(app, level, category, at, message, dataStr, data);
+    return Promise.all([scrubCids(app, message), scrubCids(app, dataStr)])
         .then(([m, d])  => _emitLog(app, level, category, at, m, d, data))
         .catch(()       => _emitLog(app, level, category, at, message, dataStr, data));
 }
@@ -820,14 +836,14 @@ function _emitLog(app, level, category, at, message, dataStr, data) {
     // schema_ready after migrations run — on a fresh install system_log
     // doesn't exist before that). Earlier lines still reach the console.
     if (level !== 'FLOW' && app?.Database?.schema_ready) {
-        app.Database.run(
+        return app.Database.run(
             'INSERT INTO system_log (timestamp, level, function, message, data) VALUES (?, ?, ?, ?, ?)',
             [
                 at.toISOString(),   // stored as an instant; rendered on the reader's clock
                 level,
                 category,
                 message,
-                data ? JSON.stringify(data instanceof Error ? data.message : data) : null
+                data ? JSON.stringify(data, _errorReplacer) : null
             ]
         ).catch((err) => {
             console.error('LOG WRITE FAILED:', err.message);

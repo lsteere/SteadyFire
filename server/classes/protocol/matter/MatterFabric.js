@@ -18,7 +18,7 @@
 
 import fs   from 'fs';
 import path from 'path';
-import { log } from '../../../../shared/Utils.js';
+import { log, isDebug } from '../../../../shared/Utils.js';
 import { NAME as BRAND } from '../../../../shared/Brand.js';
 import { clusterValues, fromAppValue, toAppValue } from './MatterValues.js';
 import { advertFields } from './MatterCommissioning.js';
@@ -48,6 +48,37 @@ async function _within(Work, timeout_ms, message) {
     } finally {
         clearTimeout(timer);
     }
+}
+
+/**
+ * A log value with every byte string replaced by its length, before matter.js
+ * renders it. ★ At INFO the library prints each command's and write's fields,
+ * so a Door Lock SetCredential carries the access-code PIN as hex — and every
+ * log line is a stored system_log row. Bytes are where PINs, keys and
+ * certificates live, so all of them go, whatever the cluster.
+ *
+ * Walks what LogFormat walks: Diagnostic wrappers (presentation kept), lazy
+ * values (functions), arrays and plain objects. Any other class instance is
+ * left as it is, so it renders exactly as before.
+ */
+function _redactBytes(Value, Bytes, Diagnostic, depth = 0) {
+    if (Value === null || Value === undefined || depth > 12) return Value;
+    if (Bytes.isBytes(Value)) return `‹${Value.byteLength} bytes›`;
+    if (typeof Value === 'function') return _redactBytes(Value(), Bytes, Diagnostic, depth + 1);
+    if (typeof Value !== 'object') return Value;
+    if (Array.isArray(Value)) return Value.map(Item => _redactBytes(Item, Bytes, Diagnostic, depth + 1));
+    if (Diagnostic.value in Value) {
+        // Named, not spread: a class can supply either one from its prototype.
+        const Out = { [Diagnostic.value]: _redactBytes(Value[Diagnostic.value], Bytes, Diagnostic, depth + 1) };
+        if (Diagnostic.presentation in Value) Out[Diagnostic.presentation] = Value[Diagnostic.presentation];
+        return Out;
+    }
+    const Proto = Object.getPrototypeOf(Value);
+    if (Proto !== Object.prototype && Proto !== null) return Value;
+    const Out = {};
+    for (const key of Object.keys(Value)) Out[key] = _redactBytes(Value[key], Bytes, Diagnostic, depth + 1);
+    if (Diagnostic.presentation in Value) Out[Diagnostic.presentation] = Value[Diagnostic.presentation];
+    return Out;
 }
 
 // The store's folder, the same on every server.
@@ -290,7 +321,7 @@ export class MatterFabric {
      * the library's: our own Matter code logs under names beginning `Matter`.
      */
     _routeLibraryLog() {
-        const { Logger, LogFormat, LogLevel } = this._Lib;
+        const { Logger, LogFormat, LogLevel, Bytes, Diagnostic } = this._Lib;
         const Levels_ = new Map([
             [LogLevel.DEBUG,  'DEBUG'],
             [LogLevel.INFO,   'DEBUG'],
@@ -300,9 +331,27 @@ export class MatterFabric {
             [LogLevel.FATAL,  'ERROR'],
         ]);
         Logger.destinations.default.add = Message => {
-            const text = Message.values.map(Value => LogFormat.format(Value, LogFormat.PLAIN)).join(' ');
+            const text = Message.values
+                .map(Value => LogFormat.format(_redactBytes(Value, Bytes, Diagnostic), LogFormat.PLAIN))
+                .join(' ');
             log(this.app, Levels_.get(Message.level) ?? 'INFO', `@matter/${Message.facility}`, text);
         };
+    }
+
+    /**
+     * matter.js logs at our debug detail while debug is on, and only its news
+     * otherwise. Its INFO is every read, write, command and subscription — what
+     * debug is for; its DEBUG is every frame, mDNS packet and crypto step, too
+     * much to store a row per line. Applied live; does nothing before the
+     * library is loaded, because open() applies it then.
+     */
+    applyLogLevel() {
+        if (!this._Lib) return;
+        const level = isDebug() ? 'info' : 'notice';
+        // Both: the environment's variable is re-read into Logger.level when it
+        // changes, so setting only one would be undone by the other.
+        this._Lib.Environment.default.vars.set('log.level', level);
+        this._Lib.Logger.level = level;
     }
 
     /**
@@ -330,8 +379,9 @@ export class MatterFabric {
         const Env = Environment.default;
         Env.vars.set('storage.path', storage_path);
         Env.vars.set('runtime.signals', false);     // the app owns process signals
-        Env.vars.set('log.level', 'notice');
-        // Its scan announces itself at every pass, and our discovery scans once a minute.
+        this.applyLogLevel();
+        // Its scan announces itself at every pass, and our discovery scans once a
+        // minute — held at warn even with debug on.
         Logger.facilityLevels = { Discovery: 'warn' };
         if (network_interface) Env.vars.set('mdns.networkInterface', network_interface);
         if (this.ble_enabled) {

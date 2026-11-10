@@ -680,7 +680,7 @@ export class Timer {
                 if (new Date(entry.fire_at).getTime() > now) continue;
                 entry._firing = true;
                 Promise.resolve(fire(key)).catch(error =>
-                    log(this.app, 'ERROR', 'Timer', `Fire failed for ${key}: ${error.message}`));
+                    log(this.app, 'ERROR', 'Timer', `Fire failed for ${key}`, error));
             }
         };
 

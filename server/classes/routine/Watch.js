@@ -125,7 +125,7 @@ export class Watch {
                     fired = true;
                 }
             } catch (err) {
-                log(this.app, 'ERROR', 'Watch', `Watch evaluation failed: ${err?.message ?? err}`);
+                log(this.app, 'ERROR', 'Watch', `Watch evaluation failed`, err);
             }
         }
         return fired;
@@ -630,7 +630,7 @@ export class Watch {
                 }
                 fired = true;
             } catch (err) {
-                log(this.app, 'ERROR', 'Watch', `Band watch "${watch.name}" failed: ${err?.message ?? err}`);
+                log(this.app, 'ERROR', 'Watch', `Band watch "${watch.name}" failed`, err);
             }
         }
         return fired;
@@ -920,7 +920,7 @@ export class Watch {
             this._armReminder(watch, source, member_cid, 0, null);
             await this._fireHeldSource(watch, source, member_cid, { late });
         } catch (err) {
-            log(this.app, 'ERROR', 'Watch', `Held source ${source_cid} on ${member_cid} failed: ${err?.message ?? err}`);
+            log(this.app, 'ERROR', 'Watch', `Held source ${source_cid} on ${member_cid} failed`, err);
         }
     }
 
@@ -1033,7 +1033,7 @@ export class Watch {
                         await this.app.StateClock?.establish(member_cid);
                         await this._armHeld(watch, source, member_cid, { recover: true });
                     } catch (err) {
-                        log(this.app, 'ERROR', 'Watch', `Could not time ${member_cid} for "${watch.name}": ${err?.message ?? err}`);
+                        log(this.app, 'ERROR', 'Watch', `Could not time ${member_cid} for "${watch.name}"`, err);
                     }
                 }
             }

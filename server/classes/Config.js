@@ -660,6 +660,8 @@ export class Config {
         // reports that state rather than offering the switch.
         if (patch.logging) {
             setDebug(isDebugForced() || this.App.config.logging?.debug === true);
+            // A protocol library with a log level of its own follows the switch.
+            for (const Adapter of this.App.Adapters) Adapter.applyDebug();
             reloaded.push('logging');
         }
 

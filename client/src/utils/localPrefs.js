@@ -16,10 +16,9 @@
 // documented empty default instead of throwing. Writes swallow failure — a UI
 // preference that can't persist (quota, privacy mode) is never fatal.
 
-// ── Active filter keys (array of strings) ─────────────────────────────────────
-// Used by the Notes header filters and the device-list filters (both store an
-// array of prefix-encoded selection values).
-export function loadFilters(key) {
+// ── List (array of JSON values) ──────────────────────────────────────────────
+// A missing, malformed or non-array value reads as [].
+export function loadList(key) {
     try {
         const a = JSON.parse(localStorage.getItem(key) || '[]');
         return Array.isArray(a) ? a : [];
@@ -28,11 +27,18 @@ export function loadFilters(key) {
     }
 }
 
-export function saveFilters(key, filters) {
+export function saveList(key, list) {
     try {
-        localStorage.setItem(key, JSON.stringify(filters));
+        localStorage.setItem(key, JSON.stringify(list));
     } catch { /* ignore */ }
 }
+
+// ── Active filter keys (array of strings) ─────────────────────────────────────
+// Used by the Notes header filters and the device-list filters (both store an
+// array of prefix-encoded selection values). A list, under the name its
+// callers ask by.
+export const loadFilters = loadList;
+export const saveFilters = saveList;
 
 // ── String preference (single enum/string value) ─────────────────────────────
 // One persisted string choice (e.g. a per-tab sort order). A missing value

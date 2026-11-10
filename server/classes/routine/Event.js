@@ -672,7 +672,7 @@ export class Event {
         try {
             await this.app.Watch?.onTimedValue(target_cid);
         } catch (err) {
-            log(this.app, 'ERROR', 'Event.onEndpointAttributeChange', `Timed watch evaluation failed: ${err.message}`);
+            log(this.app, 'ERROR', 'Event.onEndpointAttributeChange', `Timed watch evaluation failed`, err);
         }
 
         // event_id anchors the audit chain — watch/routine rows link back via
@@ -746,14 +746,14 @@ export class Event {
                 this.app.EventLog.recordAnchor(eventEntry);
             }
         } catch (err) {
-            log(this.app, 'ERROR', 'Event.onEndpointAttributeChange', `Watch evaluation failed: ${err.message}`);
+            log(this.app, 'ERROR', 'Event.onEndpointAttributeChange', `Watch evaluation failed`, err);
         }
 
         if (this.app.Timer) {
             try {
                 await this.app.Timer._onAttributeChange(attribute_cid, old_value, resolved_values.new_value);
             } catch (err) {
-                log(this.app, 'ERROR', 'Event.onEndpointAttributeChange', `Timer evaluation failed: ${err.message}`);
+                log(this.app, 'ERROR', 'Event.onEndpointAttributeChange', `Timer evaluation failed`, err);
             }
         }
     }

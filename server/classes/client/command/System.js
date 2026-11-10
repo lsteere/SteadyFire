@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
-import { CommandError, getLatestRelease, isNewerVersion, requireParams } from './_shared.js';
+import { CommandError, actingPerson, getLatestRelease, isNewerVersion, requireParams } from './_shared.js';
 import { cidName, log } from '../../../../shared/Utils.js';
 import { REPO } from '../../../../shared/Brand.js';
 import { inventoryCounts, inventoryList } from '../../monitor/Inventory.js';
@@ -76,6 +76,27 @@ async function deviceCounts(app) {
         || b.devices - a.devices);
 }
 
+// Client crash reports a person may file per hour. A real crash is a handful;
+// beyond this it is a loop, and the first few already say what it is.
+const _CLIENT_ERRORS_PER_HOUR = 30;
+const _CLIENT_ERROR_WINDOW_MS = 60 * 60 * 1000;
+const _CLIENT_ERROR_COUNTS    = new Map();   // user_id → { since, count }
+
+function _clientErrorAllowed(app, user) {
+    const now     = Date.now();
+    let Count_    = _CLIENT_ERROR_COUNTS.get(user.user_id);
+    if (!Count_ || now - Count_.since > _CLIENT_ERROR_WINDOW_MS) {
+        Count_ = { since: now, count: 0 };
+        _CLIENT_ERROR_COUNTS.set(user.user_id, Count_);
+    }
+    Count_.count += 1;
+    if (Count_.count === _CLIENT_ERRORS_PER_HOUR + 1) {
+        log(app, 'WARN', 'Client', `More than ${_CLIENT_ERRORS_PER_HOUR} crash reports this hour from ` +
+            `${actingPerson(user)?.name ?? 'unknown'} — the rest of the hour's are dropped`);
+    }
+    return Count_.count <= _CLIENT_ERRORS_PER_HOUR;
+}
+
 // ============================================================================
 // SYSTEM HANDLERS — ping, status
 // ============================================================================
@@ -85,6 +106,25 @@ export function systemHandlers(app) {
 
         [COMMANDS.SYSTEM_PING]: async (_params, _user) => {
             return { status: 'pong', timestamp: Date.now() };
+        },
+
+        // A client crash, into system_log. Every field is the client's word,
+        // so each is clipped, and a client in a crash loop is capped per person
+        // rather than allowed to fill the log.
+        [COMMANDS.SYSTEM_CLIENT_ERROR]: async (params, user) => {
+            requireParams(params, ['message']);
+            if (!_clientErrorAllowed(app, user)) return {};
+            const clip = (value, max) => (value == null ? null : String(value).slice(0, max));
+            const page = clip(params.page, 200) ?? '(unknown page)';
+            const who  = actingPerson(user)?.name ?? 'unknown';
+            log(app, 'ERROR', 'Client', `${clip(params.kind, 20) ?? 'crash'} on ${page} for ${who}: ${clip(params.message, 500)}`, {
+                stack:           clip(params.stack, 8000),
+                component_stack: clip(params.component_stack, 8000),
+                label:           clip(params.label, 100),
+                at:              clip(params.at, 40),
+                user_agent:      clip(params.user_agent, 300),
+            });
+            return {};
         },
 
         [COMMANDS.SYSTEM_DUMP]: async (_params, _user) => {

@@ -14,6 +14,9 @@
 // file. It shows the message and the component stack, and offers to copy them,
 // because the person who hits the crash is usually not sitting at a keyboard.
 //
+// The crash is also queued for the server's log (crashReports.js) and sent
+// once the app is back — Reload below is what usually brings it back.
+//
 // It also restores a way out. A crashed page used to trap the user (the nav
 // stack is gone along with everything else), so Reload is offered as the one
 // action that always works.
@@ -29,6 +32,7 @@
 import { Component } from 'react';
 import { useT } from '../context/I18nContext.jsx';
 import { copyText } from '../utils/clipboard.js';
+import { queueCrash } from '../utils/crashReports.js';
 
 class Boundary extends Component {
     constructor(props) {
@@ -44,6 +48,7 @@ class Boundary extends Component {
         this.setState({ stack: info?.componentStack ?? null });
         // Still log it: on a desktop the console remains the richer view.
         console.error('[ErrorBoundary]', error, info?.componentStack);
+        queueCrash('crash', error, { component_stack: info?.componentStack });
     }
 
     render() {
@@ -131,6 +136,7 @@ export class FallbackBoundary extends Component {
         // only record this happened — say WHICH widget, or it is unfindable.
         console.error(`[FallbackBoundary${this.props.label ? ' ' + this.props.label : ''}]`,
             error, info?.componentStack);
+        queueCrash('widget', error, { component_stack: info?.componentStack, label: this.props.label });
     }
 
     render() {

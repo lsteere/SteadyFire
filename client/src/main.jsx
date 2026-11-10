@@ -9,11 +9,16 @@ import { I18nProvider } from './context/I18nContext.jsx';
 import { applyIconSizeVars } from './utils/Icons.jsx';
 import { applyStoredOverrides as applySeverityColors } from './utils/severityColors.js';
 import { installChunkRecovery } from './utils/chunkRecovery.js';
+import { installCrashListeners } from './utils/crashReports.js';
 
 // A chunk request that 404s because this tab outlived a rebuild is recoverable
 // by reloading — see chunkRecovery.js. Installed first so it covers a preload
 // failure during the very first render, not just later navigations.
 installChunkRecovery();
+
+// An error React never sees — an event handler, a promise nobody caught — is
+// queued for the server's log like a crash. See crashReports.js.
+installCrashListeners();
 
 // Mirror the icon-size constants (Icons.jsx) into CSS custom properties before
 // first paint, so CSS-sized icons and JS `size`-prop icons share one source of
