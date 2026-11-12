@@ -27,7 +27,8 @@
 // has and no cloud protocol does. A protocol with no hardware_id gets a no-op
 // for free rather than an exception to write.
 //
-// Also the one read of this host's IPv6 routing table (hasIpv6Route).
+// Also the one read of this host's IPv6 routing table (hasIpv6Route) and of
+// its IPv6 addresses (hasIpv6Address).
 // ============================================================================
 
 import { exec }      from 'child_process';
@@ -64,6 +65,9 @@ const _IFACE = /^[A-Za-z0-9_.-]{1,15}$/;
 // refcount, use, flags, device.
 const _IPV6_ROUTES = '/proc/net/ipv6_route';
 const _RTF_REJECT  = 0x0200;
+
+// The kernel's IPv6 addresses, one per line, interface name last.
+const _IPV6_ADDRESSES = '/proc/net/if_inet6';
 
 /**
  * The IPv6 link-local address a MAC takes under EUI-64.
@@ -175,6 +179,32 @@ export async function hasIpv6Route(prefix_hex, length) {
         return Fields_[0] === destination && Fields_[1] === bits
             && (parseInt(Fields_[8], 16) & _RTF_REJECT) === 0;
     });
+}
+
+/**
+ * Does this interface have any IPv6 address at all?
+ *
+ * ★ ANY, NOT A GLOBAL ONE. A house whose router hands out no IPv6 still has a
+ * link-local on every interface, and Matter on the LAN runs on exactly that —
+ * so only an interface with NONE is broken. That is what NetworkManager leaves
+ * behind when it switches IPv6 off after a link drop (see ensure_lan_ipv6 in
+ * deploy/_lib.sh): IPv4 comes back, this stays empty.
+ *
+ * Read from /proc/net/if_inet6 (address, index, prefix length, scope, flags,
+ * name): unprivileged, no shell.
+ *
+ * @param {string} iface
+ * @returns {Promise<boolean|null>} null = no IPv6 in this kernel at all, which
+ *   is a deliberate build or boot choice rather than a lost address
+ */
+export async function hasIpv6Address(iface) {
+    let table;
+    try {
+        table = await readFile(_IPV6_ADDRESSES, 'utf8');
+    } catch {
+        return null;
+    }
+    return table.split('\n').some(line => line.trim().split(/\s+/)[5] === iface);
 }
 
 /**

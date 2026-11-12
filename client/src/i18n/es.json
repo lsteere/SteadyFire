@@ -1246,6 +1246,7 @@
   "monitor.gap_no_thread": "No hay credenciales de Thread configuradas",
   "monitor.gap_no_thread_router": "No se detecta ningún router fronterizo de la red Thread en uso",
   "monitor.gap_no_thread_route": "Se detecta un router fronterizo, pero este servidor no tiene ruta a su red Thread",
+  "monitor.gap_no_ipv6": "No hay IPv6 en la conexión de red de este servidor — no se puede llegar a los dispositivos Matter por Wi-Fi",
   "monitor.why_dangling": "Dispositivo que falta",
   "monitor.why_unavailable": "Dispositivo desconectado",
   "monitor.why_not_configured": "No hace nada",

@@ -190,6 +190,8 @@ prune_releases 3
 if [ "$NO_MATTER" -eq 0 ]; then
     # Thread devices reached through a border router on the LAN (_lib.sh).
     ensure_thread_routes
+    # IPv6 survives a Wi-Fi drop on an Imager-built connection (_lib.sh).
+    ensure_lan_ipv6
 fi
 
 # The journal survives a reboot, so a fault can be read after one (_lib.sh).

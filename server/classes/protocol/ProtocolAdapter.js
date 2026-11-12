@@ -337,6 +337,20 @@ export class ProtocolAdapter {
     }
 
     /**
+     * Does this protocol reach its devices over IPv6 on the LAN?
+     *
+     * Read by the health monitor, which reports the LAN interface losing IPv6
+     * only when something running here would lose its devices with it. A cloud
+     * protocol rides whatever reaches the internet, IPv4 included, so the
+     * default is no.
+     *
+     * @returns {boolean}
+     */
+    get needs_lan_ipv6() {
+        return false;
+    }
+
+    /**
      * What this adapter needs from a bootable backup's settle pass
      * (design/Backup_Design.md §3, §4.2), or null for nothing.
      *

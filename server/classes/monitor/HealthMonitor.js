@@ -20,7 +20,9 @@
 //                    if none is answered, the kernel's neighbour state for it as
 //                    a second witness that does not speak ICMP. Also reports
 //                    which medium the default route runs over, and the RSSI
-//                    when that is WiFi, as getStatus() `detail`.
+//                    when that is WiFi, as getStatus() `detail` — and, as a
+//                    reason with its own notices, that route's interface
+//                    losing IPv6 while a protocol needs it (_checkLanIpv6).
 //   bluetooth      — THE HOST RADIO, and nothing else: is a controller present
 //                    and powered? Whether Matter can USE it (capability,
 //                    adapter, unit) belongs to matter below. Splitting the two
@@ -92,6 +94,7 @@ import { SITUATIONS }     from '../../../shared/Severity.js';
 import { SUBSYSTEMS }     from '../../../shared/Subsystems.js';
 import { bleReadiness, matterReadiness } from '../../../shared/CommissionReadiness.js';
 import { readRadio, listAdapters, findAdapter } from '../host/Bluetooth.js';
+import { hasIpv6Address } from '../host/Network.js';
 import { reconcileBluetoothChoice } from '../host/BluetoothChoice.js';
 import { Periodic }  from '../Periodic.js';
 import { readHostResources } from '../host/HostResources.js';
@@ -203,6 +206,10 @@ export class HealthMonitor {
         // probe. Null until the first check completes.
         this._Network_Link = null;
 
+        // Whether that interface has lost IPv6, debounced like a subsystem.
+        // See _checkLanIpv6.
+        this._Ipv6 = { failures: 0, lost: false };
+
         // This machine's figures, re-read once per check cycle (see _check);
         // the judged copy each resource subsystem reports as its `detail`; and
         // which readings are past their limit right now (see _strain).
@@ -281,6 +288,10 @@ export class HealthMonitor {
         for (const { key, alerting } of HealthMonitor.SUBSYSTEMS) {
             await this._evaluate(key, await this._probe(key), alerting);
         }
+
+        // After network, whose probe just named the interface to look at.
+        await this._checkLanIpv6()
+            .catch(err => log(this.App, 'ERROR', 'HealthMonitor', 'IPv6 check failed', err));
 
         // Not a subsystem, but the same kind of question on the same clock: is
         // anything in the house stuck? Synchronous — it never waits on the
@@ -364,6 +375,62 @@ export class HealthMonitor {
         }
         for (const device of this._Wifi.keys()) {
             if (!seen.has(device)) this._Wifi.delete(device);
+        }
+    }
+
+    /**
+     * Has the interface the LAN runs over lost IPv6 altogether?
+     *
+     * ★★ THE NETWORK CAN BE UP AND MATTER STILL CUT OFF. The network probe
+     * answers over IPv4, so after a Wi-Fi drop that left the interface with no
+     * IPv6 (ensure_lan_ipv6 in deploy/_lib.sh has the mechanism) it reported
+     * "recovered" while every Wi-Fi Matter device stayed unreachable — nearly
+     * seven hours on 2026-11-12, with one offline device as the only clue,
+     * naming the device rather than the cause.
+     *
+     * A REASON on the network row (`no_ipv6`), not a network outage: the
+     * gateway, email and the cloud protocols all still work, and calling that
+     * "down" would sound the network alarm over something it does not mean.
+     * Its own notices instead, debounced on the same threshold, once per loss
+     * and once per return.
+     *
+     * Asked only while a protocol here needs it (needs_lan_ipv6) and while
+     * there is a default route to name the interface; with neither there is no
+     * answer, so the state is held rather than cleared — a loss that outlives a
+     * network outage is still announced as restored when it ends.
+     */
+    async _checkLanIpv6() {
+        const iface  = this._Network_Link?.iface ?? null;
+        const needed = this.App.Adapters?.some(Adapter => Adapter.needs_lan_ipv6) ?? false;
+        const has    = needed && iface ? await hasIpv6Address(iface) : null;
+        const State_ = this._Ipv6;
+
+        if (has === false) {
+            this._Gaps.network = ['no_ipv6'];
+            State_.failures += 1;
+            if (!State_.lost && State_.failures >= this._threshold) {
+                State_.lost = true;
+                await this._fireLanIpv6(iface, true);
+            }
+            return;
+        }
+
+        delete this._Gaps.network;
+        State_.failures = 0;
+        if (has === true && State_.lost) {
+            State_.lost = false;
+            await this._fireLanIpv6(iface, false);
+        }
+    }
+
+    async _fireLanIpv6(iface, lost) {
+        log(this.App, 'WARN', 'HealthMonitor',
+            lost ? `${iface} has no IPv6 address — devices reached over the LAN by IPv6 cannot be reached`
+                 : `${iface} has IPv6 again`);
+        try {
+            await this.App.Notification?.fireSystem(lost ? 'network.ipv6_lost' : 'network.ipv6_restored');
+        } catch (err) {
+            log(this.App, 'ERROR', 'HealthMonitor', `Failed to announce IPv6 ${lost ? 'lost' : 'restored'}`, err);
         }
     }
 

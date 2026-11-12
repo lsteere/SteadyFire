@@ -280,6 +280,63 @@ EOF
 }
 
 # ----------------------------------------------------------------------------
+# ensure_lan_ipv6 — keep IPv6 on the LAN connection after the link drops
+#
+# ★★ ONE WI-FI DROP SWITCHES IPV6 OFF FOR GOOD. Raspberry Pi Imager's
+# network-config gives eth0 `dhcp6: true` and wlan0 only `dhcp4: true`, which
+# netplan renders as ipv6.method=ignore on the Wi-Fi connection: NetworkManager
+# leaves IPv6 to the kernel. That works from boot, so nothing looks wrong. But
+# the first time the link fails, NetworkManager sets disable_ipv6=1 on the
+# interface, and under `ignore` it never sets it back. IPv4 returns and the
+# house looks fine; every Wi-Fi Matter device, and every Thread device reached
+# through another machine's border router, is gone. On 2026-11-12 a 90-second
+# router blip did this to two servers at once, and one stayed that way.
+#
+# ★ `auto`, not a repair after each drop. It is what the same file already
+# gives eth0, and NetworkManager under `auto` installs the advertised routes to
+# a Thread network itself — the one thing a server without a border router of
+# its own needs (ensure_thread_routes covers the kernel's half).
+#
+# Only `ignore` is changed: it is the default nobody chose. `disabled`,
+# `manual` and `link-local` are somebody's decision and are left alone. A host
+# without NetworkManager is not affected by this and is skipped.
+#
+# The connection's interface gets the change now (`device reapply`, which does
+# not drop the link), so a server already stranded comes back without a reboot.
+#
+# ⚠ Not under --no-systemd: like the units, this belongs to whatever install
+# owns this MACHINE, not to a scratch prefix.
+# ----------------------------------------------------------------------------
+ensure_lan_ipv6() {
+    [ "${NO_SYSTEMD:-0}" -eq 0 ] || return 0
+    [ "$(id -u)" -eq 0 ] || { say "Not root — leaving IPv6 on the network connections as it is."; return 0; }
+    command -v nmcli >/dev/null 2>&1 || return 0
+    [ "$(nmcli -t -f RUNNING general 2>/dev/null)" = "running" ] || return 0
+
+    local uuid type dev
+    while IFS=: read -r uuid type; do
+        case "$type" in 802-11-wireless|802-3-ethernet) ;; *) continue ;; esac
+        [ "$(nmcli -g ipv6.method connection show "$uuid" 2>/dev/null </dev/null)" = "ignore" ] || continue
+
+        if ! nmcli connection modify "$uuid" ipv6.method auto </dev/null; then
+            say "WARNING: could not turn on IPv6 for network connection $uuid — Wi-Fi Matter devices may drop off after a network outage."
+            continue
+        fi
+        say "Turned on IPv6 for network connection $uuid (it was left to the system, and lost after any link drop)."
+
+        # Applied now on the interface it is up on, if it is up at all.
+        dev=$(nmcli -g GENERAL.DEVICES connection show "$uuid" 2>/dev/null </dev/null)
+        [ -n "$dev" ] || continue
+        if ! nmcli device reapply "$dev" >/dev/null 2>&1 </dev/null; then
+            # The profile is saved either way; this only restores IPv6 until
+            # the next time the connection comes up.
+            [ -w "/proc/sys/net/ipv6/conf/$dev/disable_ipv6" ] \
+                && echo 0 > "/proc/sys/net/ipv6/conf/$dev/disable_ipv6" || true
+        fi
+    done < <(nmcli -t -f UUID,TYPE connection show 2>/dev/null)
+}
+
+# ----------------------------------------------------------------------------
 # ensure_persistent_journal — keep the system journal across a reboot
 #
 # Raspberry Pi OS ships /usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf
@@ -392,6 +449,7 @@ converge_host() {
         refresh_backup_tools "$release_dir"
 
         ensure_thread_routes
+        ensure_lan_ipv6
         ensure_persistent_journal
         remove_matterjs_server
     fi

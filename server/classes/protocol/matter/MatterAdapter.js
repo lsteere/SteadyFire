@@ -1972,6 +1972,16 @@ export class MatterAdapter extends ProtocolAdapter {
     };
 
     /**
+     * Matter's operational transport on Wi-Fi and Ethernet is IPv6, and a
+     * Thread device behind another machine's border router is reached over the
+     * LAN's IPv6 too. A device that also answers on IPv4 hides a lost address
+     * rather than surviving it.
+     */
+    get needs_lan_ipv6() {
+        return true;
+    }
+
+    /**
      * We host the OTA Provider, so firmware genuinely can be updated from here.
      */
     get can_update_firmware() {

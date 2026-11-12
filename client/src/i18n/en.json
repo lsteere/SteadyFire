@@ -1245,6 +1245,7 @@
   "monitor.gap_no_thread": "No Thread credentials set",
   "monitor.gap_no_thread_router": "Can't hear a border router for the Thread network in use",
   "monitor.gap_no_thread_route": "A border router can be heard, but this server has no route to its Thread network",
+  "monitor.gap_no_ipv6": "No IPv6 on this server's network connection — Wi-Fi Matter devices can't be reached",
   "monitor.why_dangling": "Missing device",
   "monitor.why_unavailable": "Offline device",
   "monitor.why_not_configured": "Does nothing",
