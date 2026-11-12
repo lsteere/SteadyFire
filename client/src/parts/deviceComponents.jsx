@@ -18,6 +18,7 @@ import { placements } from '../utils/placements.js';
 import { sourceGroupCid } from '../utils/behavior.js';
 import { useUser } from '../context/UserContext.js';
 import { useT } from '../context/I18nContext.jsx';
+import { useRangeView } from './sheetRange.jsx';
 
 // ----------------------------------------------------------------------------
 // deviceOrGroupOption — single source of truth for "Device or Group" picklist
@@ -305,15 +306,21 @@ export function EndpointIcon({ svc, onToggle, overlayText, iconHeight = CARD_ICO
 // Shared by EndpointIcon and any custom control that draws only the picture
 // (the thermometer), so every slot under a picture is the same chip. `variant`
 // is the caller's, 'card' or 'detail': a card leaves out a chip placed on the
-// page only.
+// page only. On a page it opens its Range (TagChip); the worst level opens
+// the Range of the value that is worst right now.
 export function PictureChip({ svc, online = true, variant = 'detail' }) {
     const { settings } = useUser();
     const { t } = useT();
+    const opener  = useRangeView();
+    const open    = variant === 'card' ? null : opener;
     const picture = placements(svc, { onCard: variant === 'card' }).picture;
     if (!picture) return null;
     if (picture.kind === 'level') {
         if (!online || picture.level == null) return null;
-        return <span className="reading-tag font-md text-center" data-level={picture.level}>{picture.band_name}</span>;
+        return (
+            <TagChip reading={serviceWorstBand(svc)?.readings[0]} open={open}
+                     className="reading-tag font-md text-center" data-level={picture.level}>{picture.band_name}</TagChip>
+        );
     }
     const r    = picture.reading;
     const text = readingValueText(r, settings);
@@ -321,9 +328,22 @@ export function PictureChip({ svc, online = true, variant = 'detail' }) {
     // With no Range attached it is a caption, in the card's own shade
     // (--band-caption-*); a Range makes it a graded chip like any other.
     return (
-        <span className="reading-tag font-md text-center" data-level={r.band?.band_id != null ? r.band.level : undefined}
-              data-caption={r.band ? undefined : ''}
-              title={r.band?.name ?? undefined}>{text}</span>
+        <TagChip reading={r} open={open}
+                 className="reading-tag font-md text-center" data-level={r.band?.band_id != null ? r.band.level : undefined}
+                 data-caption={r.band ? undefined : ''}
+                 title={r.band?.name ?? undefined}>{text}</TagChip>
+    );
+}
+
+// A chip as a button that opens its reading's Range, where the page offers
+// that (sheetRange.jsx RangeViewProvider), or as a plain label everywhere
+// else. The tap is the chip's own: it must not also toggle the picture it
+// sits under, or open the card it sits on.
+function TagChip({ reading, open, children, ...rest }) {
+    if (!open || !reading) return <span {...rest}>{children}</span>;
+    return (
+        <button type="button" {...rest} data-no-activate=""
+                onClick={e => { e.stopPropagation(); open(reading); }}>{children}</button>
     );
 }
 
@@ -337,11 +357,13 @@ export function PictureChip({ svc, online = true, variant = 'detail' }) {
 // that cannot be read says so rather than dropping out, so the card does not
 // change shape when a sensor goes dark.
 //
-// A chip is a display, never a control: where it shows and its Range are set
-// in the Readings sheet, from Service Settings (sheetReadings.jsx).
+// On a page, a chip opens its Range to LOOK at (sheetRange.jsx) — every chip,
+// a Range or not. Where it shows and its Range are still SET only in the
+// Readings sheet, from Service Settings (sheetReadings.jsx).
 export function ReadingTags({ items }) {
     const { settings } = useUser();
     const { t } = useT();
+    const open = useRangeView();
     if (!items?.length) return null;
     return (
         <div className="reading-tags">
@@ -354,14 +376,14 @@ export function ReadingTags({ items }) {
                     || t(`reading.${r.cluster_system_name}`) !== `reading.${r.cluster_system_name}`;
                 const level = r.band?.band_id != null ? r.band.level : undefined;
                 return (
-                    <span key={readingCid(r)} className="reading-tag font-sm" data-level={level}
-                          title={r.band?.name ?? undefined}>
+                    <TagChip key={readingCid(r)} reading={r} open={open} className="reading-tag font-sm" data-level={level}
+                             title={r.band?.name ?? undefined}>
                         {/* On a kit, a reading two members share is named by
                             its member (`member_name`) — two temperatures are told
                             apart by which service each is. */}
                         {named && <span className="reading-tag-name">{r.member_name ?? readingLabel(r, t)}</span>}
                         <span>{value || t('calc.no_reading')}</span>
-                    </span>
+                    </TagChip>
                 );
             })}
         </div>

@@ -66,6 +66,7 @@ import { useUser } from '../context/UserContext.js';
 import { AddIcon, DragIcon, FavoriteButton, LocationIcon, DeveloperIcon, ForwardIcon, serviceImageKey } from '../utils/Icons.jsx';
 import { ServiceOptionIcon, DeviceKindIcon, DeviceBadges } from '../parts/deviceComponents.jsx';
 import { SignalSheet, BatterySheet, hasSignalHistory, hasBatteryHistory } from '../parts/sheetUnitHistory.jsx';
+import { RangeViewProvider } from '../parts/sheetRange.jsx';
 
 export default function ContainerDetailPage({
     open, active, device_cid, pickMembers = false, send, devices, locations = [],
@@ -293,6 +294,9 @@ export default function ContainerDetailPage({
     const units = isKit ? kitUnits(device, devices) : [];
 
     return (
+        // A kit's chips open their Range to look at (sheetRange.jsx). A
+        // group's member cards stay cards: their chips are inert.
+        <RangeViewProvider ranges={ranges} services={kitSvc ? [kitSvc] : []}>
         <div
             className="drawer-container--fullscreen"
             data-severity={sevLevel || undefined}
@@ -601,5 +605,6 @@ export default function ContainerDetailPage({
             {Location_.sheet}
             {dirtyModal}
         </div>
+        </RangeViewProvider>
     );
 }

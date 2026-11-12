@@ -58,6 +58,7 @@ import { useT }                      from '../context/I18nContext.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import ActiveTimerCard, { buildReminders, formatCountdown } from '../cards/cardActiveTimers.jsx';
 import OfflineLabel                 from '../parts/offlineLabel.jsx';
+import { RangeViewProvider }        from '../parts/sheetRange.jsx';
 import { isEnabled, stripAutoName } from '../../../shared/Utils.js';
 
 // (Safety Interlocks are rows of the Service Settings card below. User Override
@@ -836,6 +837,8 @@ export default function ServiceDetailPage({
     const { level: sevLevel } = forDevice(device);
 
     return (
+        // A chip on this page opens its Range to look at (sheetRange.jsx).
+        <RangeViewProvider ranges={ranges} services={liveDevice?.services}>
         <div
             className="drawer-container--fullscreen"
             data-severity={sevLevel || undefined}
@@ -1782,5 +1785,6 @@ export default function ServiceDetailPage({
             </>}
             {dirtyModal}
         </div>
+        </RangeViewProvider>
     );
 }
