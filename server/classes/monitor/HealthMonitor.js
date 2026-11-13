@@ -86,7 +86,7 @@
 // local speaker still announces it.
 // ============================================================================
 
-import { exec }            from 'child_process';
+import { execFile }        from 'child_process';
 import { promisify }       from 'util';
 import { promises as fsp } from 'fs';
 import { log }             from '../../../shared/Utils.js';
@@ -98,17 +98,21 @@ import { hasIpv6Address } from '../host/Network.js';
 import { reconcileBluetoothChoice } from '../host/BluetoothChoice.js';
 import { Periodic }  from '../Periodic.js';
 import { readHostResources } from '../host/HostResources.js';
+import { isGatewayAddress } from '../Config.js';
 import { HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT,
          HEALTH_DISK_LOW_PERCENT_DEFAULT, LOG_EVENT, ORIGIN,
          formatDurationWords } from '../../../shared/Shared.js';
 
-// Every shell-out here is bounded. `ping` self-limits, but `ip` and anything
+// Every probe here is bounded. `ping` self-limits, but `ip` and anything
 // added later do not, and a probe that never returns holds a check pass open —
 // which, with Periodic re-arming only after a pass returns, would stop health
 // monitoring altogether rather than merely delaying it.
 const _EXEC_TIMEOUT_MS = 15_000;
-const _exec     = promisify(exec);
-const execAsync = (cmd, options = {}) => _exec(cmd, { timeout: _EXEC_TIMEOUT_MS, ...options });
+// ★ execFile, never exec: no shell. The ping target is a setting a person
+// types (health.gateway), and through a shell `1.1.1.1; <anything>` ran as the
+// service account on every poll.
+const _execFile = promisify(execFile);
+const execAsync = (file, args, options = {}) => _execFile(file, args, { timeout: _EXEC_TIMEOUT_MS, ...options });
 
 // NetworkManager device states that _recoverWifi acts on. Everything between
 // them (40–90) is a connection in progress.
@@ -685,6 +689,27 @@ export class HealthMonitor {
     // ========================================================================
 
     /**
+     * What the network check pings: the configured gateway, else the one the
+     * default route names — and only ever an IP address. A configured value
+     * that is not one (config.json edited by hand; Config.write refuses it) is
+     * ignored, said once per value rather than on every poll.
+     *
+     * @param {string|null} route_gateway
+     * @returns {string|null}
+     */
+    _pingTarget(route_gateway) {
+        const configured = this.App.config?.health?.gateway ?? null;
+        if (configured != null && !isGatewayAddress(configured) && configured !== this._Ignored_Gateway) {
+            this._Ignored_Gateway = configured;
+            log(this.App, 'WARN', 'HealthMonitor',
+                `health.gateway "${configured}" is not an IP address — pinging the route's gateway instead`);
+        }
+        if (isGatewayAddress(configured))    return configured;
+        if (isGatewayAddress(route_gateway)) return route_gateway;
+        return null;
+    }
+
+    /**
      * True if the default gateway is reachable; false if there is no route or
      * nothing answers; null if the probe could not be run at all.
      *
@@ -739,7 +764,7 @@ export class HealthMonitor {
         // A configured gateway overrides the discovered one as the ping target,
         // but the route is still read above — that's where the interface, and
         // therefore the medium, comes from.
-        const gateway = this.App.config?.health?.gateway ?? Route.gateway;
+        const gateway = this._pingTarget(Route.gateway);
         if (!gateway) {
             // Says so out loud: a route that vanishes for one cycle during a
             // lease renewal is indistinguishable, in the old log, from a gateway
@@ -748,7 +773,7 @@ export class HealthMonitor {
             return false;
         }
 
-        const Ping = await execAsync(`ping -c 3 -i 0.3 -W 2 ${gateway}`)
+        const Ping = await execAsync('ping', ['-c', '3', '-i', '0.3', '-W', '2', gateway])
             .then(()   => ({ replied: true }))
             .catch(err => ({ replied: false, err }));
 
@@ -868,7 +893,7 @@ export class HealthMonitor {
      */
     async _isGatewayConfirmed(gateway) {
         try {
-            const { stdout } = await execAsync(`ip neigh show ${gateway}`);
+            const { stdout } = await execAsync('ip', ['neigh', 'show', gateway]);
             return /\bREACHABLE\b/.test(stdout);
         } catch {
             return false;   // no entry, or ip unavailable — no opinion, not a veto
@@ -880,7 +905,7 @@ export class HealthMonitor {
     // by guessing at interface names.
     async _readDefaultRoute() {
         try {
-            const { stdout } = await execAsync('ip route show default');
+            const { stdout } = await execAsync('ip', ['route', 'show', 'default']);
             return {
                 gateway: stdout.match(/default via (\S+)/)?.[1] ?? null,
                 iface:   stdout.match(/\bdev (\S+)/)?.[1]       ?? null,

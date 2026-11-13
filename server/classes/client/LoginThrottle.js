@@ -17,6 +17,12 @@
 // by guessing on purpose — the right trade for a box that must not be exposed.
 // ★ An unknown email counts exactly like a known one, or the lockout itself
 // would tell a registered email from an unregistered one.
+// ★ A LOOPBACK ADDRESS IS NOT ONE MACHINE. Behind `tailscale serve` (the
+// README's way to get HTTPS) or any reverse proxy on the box, every client
+// arrives from 127.0.0.1, so the address key was one bucket for the whole
+// tailnet: five wrong passwords from any device locked everyone out. With an
+// email to count, a loopback address is not counted; the setup-code path has
+// no email, so there it stays one bucket — only one person is setting up.
 // ★ Memory only: a restart clears every count.
 //
 // Settings are read at call time from `config.login`, so a save needs no reinit.
@@ -62,7 +68,7 @@ export class LoginThrottle {
     _keys({ email, address }) {
         const keys = [];
         if (email)   keys.push(`email:${email}`);
-        if (address) keys.push(`address:${address}`);
+        if (address && !(email && _isLoopback(address))) keys.push(`address:${address}`);
         return keys;
     }
 
@@ -84,4 +90,10 @@ export class LoginThrottle {
             }
         }
     }
+}
+
+// 127.0.0.0/8, ::1, and the IPv4-mapped form a dual-stack socket reports.
+function _isLoopback(address) {
+    const bare = String(address).replace(/^::ffff:/i, '');
+    return bare === '::1' || /^127\./.test(bare);
 }

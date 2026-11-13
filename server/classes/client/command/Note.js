@@ -362,6 +362,31 @@ export function noteHandlers(app) {
             log(app, 'WARN', 'Note', `Refused a write to card ${c.card_id}: not visible to ${user_id}`);
             return null;
         }
+        // The client's clock decides last-write-wins, so a time in the future
+        // would win every comparison after it — the owner's later edits to the
+        // title or sharing would lose to it indefinitely. No edit is newer than now.
+        const now = Date.now();
+        if (Number(c.updated_at) > now) c = { ...c, updated_at: now };
+
+        // ★ DELETING, SHARING, ARCHIVING AND THE TYPE ARE THE OWNER'S. Someone a
+        // card is shared with edits its text and items; the app offers them
+        // nothing else (cardNote.jsx isOwner), and the server holds the same
+        // line. A push that tries to delete or retype it is skipped like the
+        // invisible card above: the sync's reply carries the stored card back.
+        if (existing && existing.owner_user_id !== user_id) {
+            if ((c.deleted && !existing.deleted) || c.type !== existing.type) {
+                log(app, 'WARN', 'Note', `Refused a delete or type change to card ${c.card_id}: ${user_id} is not its owner`);
+                return null;
+            }
+            c = {
+                ...c,
+                deleted:     existing.deleted ? 1 : 0,
+                shared_with: _deserialize(existing).shared_with,
+                archived:    existing.archived ? 1 : 0,
+                archived_at: existing.archived_at ?? null,
+                archived_by: existing.archived_by ?? null,
+            };
+        }
         const m = await _resolveCard(c, existing, user_id);
 
         await app.Database.run(

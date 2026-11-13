@@ -242,6 +242,14 @@ export function userHandlers(app) {
             if (!target) {
                 throw new CommandError(ERRORS.NOT_FOUND, 'User not found');
             }
+            // ★ Never your own. It clears the password, and on a box with one
+            // account that leaves no password anywhere — which IS the bootstrap
+            // window (isBootstrapWindow), so the next boot mints a setup code and
+            // its holder can create a fresh admin. Change Password covers yourself.
+            if (target.user_id === user.user_id) {
+                throw new CommandError(ERRORS.FORBIDDEN,
+                    'You cannot reset your own password this way — use Change Password');
+            }
             requireOutranks(app, target, user);
             if (!target.email) {
                 throw new CommandError(ERRORS.INVALID_REQUEST,

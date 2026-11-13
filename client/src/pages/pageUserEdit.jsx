@@ -238,8 +238,9 @@ export default function UserEditPage({ open, initialAccount, roleOptions = [], s
 
                     {error && <p className="status-error">{error}</p>}
 
-                    {/* Password reset (existing users with an email) */}
-                    {!isNew && initialAccount?.email && (
+                    {/* Password reset (existing users with an email). Never your
+                        own: the server refuses it — see USER_FORCE_RESET. */}
+                    {!isNew && !isSelf && initialAccount?.email && (
                         <div className="separator-line">
                             <button className="btn btn-secondary font-md"
                                 onClick={() => setResetOpen(true)}>

@@ -42,6 +42,11 @@ import { ERRORS, buildSuccess, buildError, buildProgress, buildEvent }
                                     from '../../../shared/Shared.js';
 import { log, isReported }          from '../../../shared/Utils.js';
 import { isBackedUp }               from './Backpressure.js';
+import net                          from 'net';
+import os                           from 'os';
+
+// Name suffixes no outsider can register — see _isHouseName.
+const _HOUSE_SUFFIXES = ['.local', '.home.arpa', '.lan', '.home', '.internal', '.localdomain', '.ts.net'];
 
 // Ping cadence for the client heartbeat. One missed pong terminates, so a dead
 // socket is reclaimed within two rounds. The client reasons about this number
@@ -139,7 +144,9 @@ export class SocketHub {
      * addressed to — the PWA served from here, or the Vite dev server on the
      * same machine at another port, which is why the PORT is not compared.
      * Comparing against Host rather than a configured name is what keeps a
-     * reverse proxy or a Tailscale name working with no setting.
+     * Tailscale name or a LAN address working with no setting — and the Host
+     * itself must be a house name (_isHouseName), or a rebound DNS name would
+     * pass. A custom public domain is the one case that needs invite.public_url.
      *
      * No Origin at all is not a browser (mcp-bridge, the notes scripts), and
      * those authenticate with a token like anything else.
@@ -153,10 +160,44 @@ export class SocketHub {
             origin_host  = new URL(origin).hostname.toLowerCase();
             request_host = new URL(`http://${req.headers.host}`).hostname.toLowerCase();
         } catch { /* either one unparseable — refused below */ }
-        if (origin_host && origin_host === request_host) return true;
+        if (origin_host && origin_host === request_host) {
+            if (this._isHouseName(request_host)) return true;
+            log(this.app, 'WARN', this.label,
+                `Refused a connection addressed to ${request_host}: not an address or a name this server answers to ` +
+                `(set invite.public_url to it if it is this server's name)`);
+            return false;
+        }
 
         log(this.app, 'WARN', this.label,
             `Refused a connection from origin ${origin} (addressed to ${req?.headers?.host ?? 'no host'})`);
+        return false;
+    }
+
+    /**
+     * Is this a name a browser can only have reached THIS server by?
+     *
+     * ★★ DNS REBINDING. Comparing Origin with Host proves nothing when the
+     * attacker owns both: a page on evil.example re-points its own name at this
+     * box's address, and the browser sends Origin and Host of evil.example.
+     * What the attacker cannot do is own an address literal, a single-label
+     * name, a name in a suffix the public DNS does not delegate (RFC 6762
+     * .local, RFC 8375 .home.arpa, and the .lan/.home/.internal/.localdomain
+     * routers hand out), a Tailscale MagicDNS name, this machine's own
+     * hostname, or the public URL the owner configured — so those are allowed
+     * and nothing else. A custom domain for the box is what invite.public_url
+     * already names.
+     */
+    _isHouseName(host) {
+        const bare = host.replace(/^\[|\]$/g, '');
+        if (net.isIP(bare) !== 0)  return true;
+        if (!bare.includes('.'))   return true;
+        if (_HOUSE_SUFFIXES.some(suffix => bare.endsWith(suffix))) return true;
+        const own = os.hostname().toLowerCase();
+        if (bare === own)          return true;
+        try {
+            const configured = this.app.config?.invite?.public_url?.trim();
+            if (configured && new URL(configured).hostname.toLowerCase() === bare) return true;
+        } catch { /* not a URL — matches nothing */ }
         return false;
     }
 

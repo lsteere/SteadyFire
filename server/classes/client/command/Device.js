@@ -565,8 +565,10 @@ export function deviceHandlers(app) {
         [COMMANDS.EVENTS_GET]: async (params, user) => {
             requireParams(params, ['cids']);
 
-            const limit  = params.limit  ?? 50;
-            const offset = params.offset ?? 0;
+            // Capped like the note archive's pages: anyone with `read` asks, and an
+            // uncapped limit was the whole event_log in one reply. The card pages by 30.
+            const limit  = Math.min(Math.max(parseInt(params.limit ?? 50, 10) || 50, 1), 200);
+            const offset = Math.max(parseInt(params.offset ?? 0, 10) || 0, 0);
             const cids   = params.cids;
 
             if (!Array.isArray(cids) || cids.length === 0) {

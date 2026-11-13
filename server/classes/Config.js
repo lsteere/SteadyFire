@@ -268,6 +268,17 @@ export function siteSettings(config) {
 }
 
 /**
+ * Is this something the network check may ping — an IP address and nothing
+ * else? `health.gateway` is typed by hand, and the probe once reached a shell,
+ * so `1.1.1.1; <anything>` ran as the service account. Asked at save
+ * (Config.write) and again at use (HealthMonitor), since config.json can be
+ * edited by hand.
+ */
+export function isGatewayAddress(value) {
+    return typeof value === 'string' && net.isIP(value) !== 0;
+}
+
+/**
  * Is this a zone the runtime can actually keep time in?
  *
  * Asked by construction rather than against Intl.supportedValuesOf(): the list
@@ -430,6 +441,13 @@ export class Config {
         // zone Node cannot parse boots the scheduler into UTC. Nothing reports
         // that — every Do still fires, just at the wrong hour — so the only
         // place it can be caught is here, before it is persisted.
+        const wanted_gateway = patch?.health?.gateway;
+        if (wanted_gateway != null && !isGatewayAddress(wanted_gateway)) {
+            throw new Error(
+                `"${wanted_gateway}" is not an IP address. `
+                + 'Type the gateway\'s address, or leave it blank to detect it.');
+        }
+
         const wanted_tz = patch?.location?.timezone;
         if (wanted_tz != null && !isValidTimezone(wanted_tz)) {
             throw new Error(

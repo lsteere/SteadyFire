@@ -164,7 +164,16 @@ export class PwaServer extends SocketHub {
             const cacheControl = path.basename(filePath) === 'sw.js'
                 ? 'no-store'
                 : 'no-cache';
-            res.writeHead(200, { 'Content-Type': mimeType, 'Cache-Control': cacheControl });
+            // nosniff: a file is only ever what its extension says.
+            // frame-ancestors: the app is never drawn inside another site's page,
+            // where a HOLD-to-fire tile is exactly what clickjacking aims at.
+            res.writeHead(200, {
+                'Content-Type':            mimeType,
+                'Cache-Control':           cacheControl,
+                'X-Content-Type-Options':  'nosniff',
+                'Content-Security-Policy': "frame-ancestors 'self'",
+                'X-Frame-Options':         'SAMEORIGIN',
+            });
             res.end(data);
         });
     }
