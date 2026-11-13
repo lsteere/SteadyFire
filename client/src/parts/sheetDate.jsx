@@ -6,8 +6,8 @@
 // ============================================================================
 // design/Dates_Design.md §5.2. Header ✕ and ✓ (Done), per Save rules §1.4 — a
 // sheet's button is Done, never the Save icon. Nothing in this sheet is kept
-// until ✓; ✕ or a tap outside with changes asks before discarding them. The
-// Organizer saves as you go, so ✓ keeps the date quietly (rule 7).
+// until ✓; ✕ or a tap outside discards the changes without asking (user,
+// 2026-11-13). The Organizer saves as you go, so ✓ keeps the date quietly.
 //
 // ★ A date stores its END, never a length (D19). "30 minutes" is a quick
 //   choice that fills in the end time; an end earlier than the start rolls to
@@ -18,14 +18,14 @@
 //   your own notice row, not to the date. Sharing stays the owner's.
 // ============================================================================
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useT } from '../context/I18nContext.jsx';
 import {
     dateProblem, endDateForTime, addMinutesToClock, addDays, daysBetween, NOTICE_DAYS,
 } from '../../../shared/DateRules.js';
 import { noticeText, lengthText } from '../utils/dates.js';
+import { shareValuesOf, toggleShareValue, sharedWithOf, shareText } from '../utils/organizer.js';
 import Sheet from './sheet.jsx';
-import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { CancelIcon, CheckIcon } from '../utils/Icons.jsx';
 import AutoTextarea from './inputTextarea.jsx';
 
@@ -55,6 +55,7 @@ function _draftOf(entry, today, defaultNotice) {
         notice_days:    entry?.notice_days ?? defaultNotice,
         repeats_yearly: entry?.repeats_yearly ? 1 : 0,
         body:           entry?.body ?? '',
+        shared_with:    entry?.shared_with ?? null,
     };
 }
 
@@ -62,7 +63,7 @@ function _draftOf(entry, today, defaultNotice) {
 function _fields(D_) {
     if (D_.all_day) {
         return {
-            title: D_.title.trim(), body: D_.body,
+            title: D_.title.trim(), body: D_.body, shared_with: D_.shared_with,
             start_date: D_.start_date, start_time: null, end_time: null,
             end_date: D_.last_day && D_.last_day !== D_.start_date ? D_.last_day : null,
             notice_days: Number(D_.notice_days), repeats_yearly: D_.repeats_yearly,
@@ -70,7 +71,7 @@ function _fields(D_) {
     }
     const end_time = D_.end_time || null;
     return {
-        title: D_.title.trim(), body: D_.body,
+        title: D_.title.trim(), body: D_.body, shared_with: D_.shared_with,
         start_date: D_.start_date, start_time: D_.start_time || null, end_time,
         end_date: endDateForTime(D_.start_date, D_.start_time, end_time),
         notice_days: Number(D_.notice_days), repeats_yearly: D_.repeats_yearly,
@@ -88,40 +89,35 @@ function _fields(D_) {
  * @param {Function} props.onCreate(fields)
  * @param {Function} props.onChange(fields) a change to an existing date
  * @param {Function} [props.onMyNotice(n)]  a recipient's own notice (async)
- * @param {Function} [props.onShare]        owner, existing date: open sharing
+ * @param {object[]} props.shareOptions     the share picker's rows (the page's)
+ * @param {object[]} props.users            for naming who it is shared with
  * @param {Function} props.onClose
  */
 export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotice, today,
-                                    onCreate, onChange, onMyNotice, onShare, onClose }) {
+                                    onCreate, onChange, onMyNotice, shareOptions, users, onClose }) {
     const { t } = useT();
     const [D_, setD]          = useState(() => _draftOf(entry, today, defaultNotice));
     const [endsOpen,  setEndsOpen]  = useState(false);
     const [mine, setMine]     = useState(myNotice ?? null);
     const [noticeOpen, setNoticeOpen] = useState(false);
+    // Sharing is part of the draft like every other field: kept on ✓, undone
+    // by ✕. `shareValues` is the picker's working list while it is open.
+    const [shareValues, setShareValues] = useState(null);
     const [error, setError]   = useState(null);
 
     // A fresh draft each time the sheet opens on a date; `start` is what it
-    // opened with, so the guard can tell a change from none.
-    const start = useRef({ D_: null, mine: null });
+    // opened with, so ✓ can tell a change from none.
+    const [start, setStart] = useState({ D_: null, mine: null });
     useEffect(() => {
         if (!open) return;
         const fresh = _draftOf(entry, today, defaultNotice);
-        start.current = { D_: fresh, mine: myNotice ?? null };
+        setStart({ D_: fresh, mine: myNotice ?? null });
         setD(fresh); setMine(myNotice ?? null); setError(null);
     }, [open, entry?.entry_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Nothing is kept until Save; leaving with changes asks first. The guard is
-    // the sheet's own (a local ref): ✕ and a tap outside both go through it.
-    const guardRef = useRef(null);
-    const isDirty  = open && (JSON.stringify(D_) !== JSON.stringify(start.current.D_) || mine !== start.current.mine);
-    const { dirtyModal, saved } = useDirtyNavGuard({
-        navGuardRef: guardRef, open, active: true, isDirty, onClose,
-        bodyKey: 'dates.discard_body', closeOnSave: true,
-    });
-    function requestClose() {
-        if (guardRef.current && !guardRef.current()) return;   // holding: the discard prompt is up
-        onClose();
-    }
+    // ✕ or a tap outside simply closes: nothing is kept until ✓, and nothing
+    // asks first (user, 2026-11-13).
+    const isDirty = open && (JSON.stringify(D_) !== JSON.stringify(start.D_) || mine !== start.mine);
 
     const set = patch => setD(prev => ({ ...prev, ...patch }));
     const recipient = !!entry && !isOwner;
@@ -151,10 +147,11 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
         try {
             if (!entry) onCreate(fields);
             else {
-                onChange(fields);
+                const { shared_with, ...rest } = fields;
+                onChange(recipient ? rest : fields);
                 if (recipient && mine !== (myNotice ?? null)) await onMyNotice?.(mine);
             }
-            saved();   // no toast: closes and clears the guard
+            onClose();
         } catch (e) {
             setError(e?.message || t('common.save_failed'));
         }
@@ -166,16 +163,18 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
 
     return (
         <>
-        <Sheet open={open} title={entry ? t('dates.edit_title') : t('dates.new_title')} onClose={requestClose}
+        <Sheet open={open} title={entry ? t('dates.edit_title') : t('dates.new_title')} onClose={onClose}
                showCancel={false}
                headerActions={<>
-                   <button className="btn btn-icon" title={t('common.cancel')} onClick={requestClose}><CancelIcon /></button>
+                   <button className="btn btn-icon" title={t('common.cancel')} onClick={onClose}><CancelIcon /></button>
                    <button className="btn btn-icon" title={t('common.done')} onClick={finish}
                            disabled={!!problem || (!!entry && !isDirty)}><CheckIcon /></button>
                </>}>
             <div className="col gap-md pt-sm px-lg pb-md">
                 <input type="text" value={D_.title} placeholder={t('dates.name_placeholder')}
                        autoFocus={!entry} onChange={e => set({ title: e.target.value })} />
+                <AutoTextarea value={D_.body} placeholder={t('dates.details_placeholder')}
+                              onChange={e => set({ body: e.target.value })} />
 
                 <div className="field">
                     <span className="dim font-sm">{t('dates.day')}</span>
@@ -241,13 +240,14 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                     </span>
                 </label>
 
-                <AutoTextarea value={D_.body} placeholder={t('dates.details_placeholder')}
-                              onChange={e => set({ body: e.target.value })} />
-
-                {entry && isOwner && onShare && (
-                    <div className="row pointer" onClick={onShare}>
+                {/* Sharing is the owner's (a new date's creator is its owner). */}
+                {isOwner && (
+                    <div className="row pointer" onClick={() => setShareValues(shareValuesOf(D_.shared_with))}>
                         <span className="dim font-sm">{t('notes.share')}</span>
-                        <span className="dim ml-auto">›</span>
+                        <span className="row gap-sm ml-auto">
+                            <span className="dim font-sm">{shareText(D_.shared_with, users ?? [], t)}</span>
+                            <span className="dim">›</span>
+                        </span>
                     </div>
                 )}
 
@@ -256,6 +256,13 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                 {problem && D_.start_date && <span className="dim font-sm">{t(problem)}</span>}
             </div>
         </Sheet>
+        <Sheet open={shareValues != null} title={t('notes.share_with')}
+               multiSelect
+               options={shareOptions ?? []}
+               values={shareValues ?? []}
+               onSelect={v => setShareValues(prev => toggleShareValue(prev ?? [], v))}
+               onClose={() => { set({ shared_with: sharedWithOf(shareValues ?? []) }); setShareValues(null); }}
+               onCancel={() => setShareValues(null)} />
         <Sheet open={endsOpen} title={t('dates.ends')}
                options={[
                    { value: _NO_END, label: t('dates.ends_none') },
@@ -269,7 +276,6 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                value={noticeShown}
                onSelect={n => { if (recipient) setMine(n); else set({ notice_days: n }); setNoticeOpen(false); }}
                onClose={() => setNoticeOpen(false)} />
-        {dirtyModal}
         </>
     );
 }

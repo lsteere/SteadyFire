@@ -277,6 +277,39 @@ export function makeItem(text = '') {
     return { item_id: buildCid(ENTITY.ITEM), text, done: 0, high_priority: 0 };
 }
 
+// ── Sharing ─────────────────────────────────────────────────────────────────
+// shared_with is null | 'all' | user_id[]. The share picker works on a list of
+// values ('all' or user ids); these turn one into the other, and say who an
+// entry is shared with. One rule for the note cards' share sheet and the date
+// sheet.
+
+export function shareValuesOf(shared_with) {
+    if (shared_with === 'all')       return ['all'];
+    if (Array.isArray(shared_with))  return [...shared_with];
+    return [];
+}
+
+// 'Everyone' and particular people exclude each other.
+export function toggleShareValue(values, value) {
+    if (value === 'all') return values.includes('all') ? [] : ['all'];
+    const base = values.filter(v => v !== 'all');
+    return base.includes(value) ? base.filter(v => v !== value) : [...base, value];
+}
+
+export function sharedWithOf(values) {
+    if (values.includes('all')) return 'all';
+    return values.length ? values : null;
+}
+
+/** Who an entry is shared with, in words: "Everyone", "Alex, Sam", "Not shared". */
+export function shareText(shared_with, users, t) {
+    if (shared_with === 'all') return t('notes.everyone');
+    const names = (Array.isArray(shared_with) ? shared_with : [])
+        .map(id => { const U_ = users.find(u => u.user_id === id); return U_ ? (U_.display_name || U_.email) : null; })
+        .filter(Boolean);
+    return names.length ? names.join(', ') : t('notes.not_shared');
+}
+
 // ── Visibility ──────────────────────────────────────────────────────────────
 // A user sees their own entries plus any entry shared with them ('all' or by id).
 

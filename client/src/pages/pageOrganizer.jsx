@@ -18,7 +18,8 @@ import { useState, useEffect, useMemo } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { filterEntries, NOTE_FILTERS, fetchArchived, ORGANIZER_FILTERS_KEY } from '../utils/organizer.js';
+import { filterEntries, NOTE_FILTERS, fetchArchived, ORGANIZER_FILTERS_KEY,
+         shareValuesOf, toggleShareValue, sharedWithOf } from '../utils/organizer.js';
 import { loadFilters, saveFilters } from '../utils/localPrefs.js';
 import Page          from '../parts/page.jsx';
 import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/sheet.jsx';
@@ -132,6 +133,10 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
         setArchivedLoading(true);
         setArchivedError(false);
         try {
+            // Send pending changes first: an entry archived a moment ago is
+            // still only on this phone until the next sync, and would be
+            // missing from the archive the server returns.
+            await organizer.sync();
             const [cards, itemsRes] = await Promise.all([
                 fetchArchived(send, user_id),
                 send(COMMANDS.ORGANIZER_GET_ARCHIVED_ITEMS, { user_id }),
@@ -230,24 +235,10 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
 
     function openShare(card) {
         setShareCardId(card.entry_id);
-        setShareValues(
-            card.shared_with === 'all' ? ['all']
-            : Array.isArray(card.shared_with) ? [...card.shared_with]
-            : []
-        );
-    }
-    function toggleShareValue(value) {
-        setShareValues(prev => {
-            if (value === 'all') return prev.includes('all') ? [] : ['all'];
-            const base = prev.filter(v => v !== 'all');
-            return base.includes(value) ? base.filter(v => v !== value) : [...base, value];
-        });
+        setShareValues(shareValuesOf(card.shared_with));
     }
     function commitShare() {
-        const shared_with = shareValues.includes('all') ? 'all'
-            : shareValues.length ? shareValues
-            : null;
-        patchEntry(shareCardId, { shared_with });
+        patchEntry(shareCardId, { shared_with: sharedWithOf(shareValues) });
         setShareCardId(null);
     }
 
@@ -428,7 +419,8 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
                 onCreate={fields => organizer.addEntry('date', fields)}
                 onChange={fields => patchEntry(dateSheet.entry.entry_id, fields)}
                 onMyNotice={n => organizer.setDateNotice(dateSheet.entry.entry_id, n)}
-                onShare={() => openShare(dateSheet.entry)}
+                shareOptions={shareOptions}
+                users={users}
                 onClose={() => setDateSheet(null)}
             />
 
@@ -466,7 +458,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
                 multiSelect
                 options={shareOptions}
                 values={shareValues}
-                onSelect={toggleShareValue}
+                onSelect={v => setShareValues(prev => toggleShareValue(prev, v))}
                 onClose={commitShare}
                 onCancel={() => setShareCardId(null)}
             />
