@@ -32,16 +32,16 @@ export const ENTITY = Object.freeze({
     CALC:         'Calc',      // a calculated reading (calc_reading)
     CURVE:        'Curve',
     DEVICE:       'Device',
+    ENTRY:        'Entry',     // an organizer entry: a text note, to-do list or date
     EVENT:        'Event',
     GROUP:        'Group',
     SPECIAL_DATE: 'Hol',       // a special date: a holiday set's, or the user's own
     INTERLOCK:    'Ilock',   // a safety interlock rule (service_interlock)
     INVITE:       'Invite',
-    ITEM:         'Item',      // note item
+    ITEM:         'Item',      // an organizer item: one line of a to-do list
     KIT:          'Kit',
     LOCATION:     'Loc',
     MODE:         'Mode',
-    NOTE:         'Note',
     NOTIF_LOG:    'NotifLog',
     RANGE:        'Range',     // a reusable set of bands over a reading (range_)
     ROUTINE:      'Rout',
@@ -61,7 +61,9 @@ export const ENTITY = Object.freeze({
 //   Trig/Tsrc → watch / watch source, renamed to Wtch / Wsrc
 //   Sch   → the Allow schedule, renamed to SchAllow once "schedule" alone
 //           stopped being enough to say which kind was meant
-export const RETIRED_ENTITY_PREFIXES = Object.freeze(['Auto', 'Trig', 'Tsrc', 'Sch']);
+//   Note  → the organizer entry, renamed to Entry when entries grew beyond
+//           notes (to-do lists, dates; migration 5005)
+export const RETIRED_ENTITY_PREFIXES = Object.freeze(['Auto', 'Trig', 'Tsrc', 'Sch', 'Note']);
 
 /**
  * Values that occupy a target slot without naming a device — resolved to one at

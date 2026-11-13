@@ -7,10 +7,11 @@ import { buildCid, log } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
 
 // ============================================================================
-// NOTE HANDLERS — local-first notes; this is the sync + per-card share backend
+// ORGANIZER HANDLERS — local-first organizer entries (text notes, to-do lists);
+// this is the sync + per-entry share backend
 // ============================================================================
 
-export function noteHandlers(app) {
+export function organizerHandlers(app) {
 
     // shared_with on the wire is null | 'all' | number[]; stored as TEXT.
     function _serializeShare(shared_with) {
@@ -23,10 +24,10 @@ export function noteHandlers(app) {
         let shared_with = null;
         if (row.shared_with === 'all')    shared_with = 'all';
         else if (row.shared_with)         { try { shared_with = JSON.parse(row.shared_with); } catch { shared_with = null; } }
-        // items are sourced from note_item via _attachItems on every read path;
-        // text cards have none. The note.items JSON column has been dropped.
+        // items are sourced from organizer_item via _attachItems on every read path;
+        // text entries have none. The old items JSON column has been dropped.
         return {
-            card_id:       row.card_id,
+            entry_id:       row.entry_id,
             owner_user_id: row.owner_user_id,
             type:          row.type,
             title:         row.title,
@@ -43,19 +44,19 @@ export function noteHandlers(app) {
         };
     }
 
-    function _canSee(card, user_id) {
-        if (card.owner_user_id === user_id)   return true;
-        if (card.shared_with === 'all')       return true;
-        if (Array.isArray(card.shared_with))  return card.shared_with.includes(user_id);
+    function _canSee(entry, user_id) {
+        if (entry.owner_user_id === user_id)   return true;
+        if (entry.shared_with === 'all')       return true;
+        if (Array.isArray(entry.shared_with))  return entry.shared_with.includes(user_id);
         return false;
     }
 
     // ── Phase 2 conflict-preserving 3-way merge ──────────────────────────────
     // base = what the pushing client last synced (ancestor); mine = the incoming
-    // card; theirs = the stored state. Concurrent edits are preserved, not
+    // entry; theirs = the stored state. Concurrent edits are preserved, not
     // clobbered: text bodies become inline author sections, a to-do item edited
     // two ways becomes two rows. Falls back to last-write-wins when there's no
-    // ancestor (a brand-new card or a pre-base client).
+    // ancestor (a brand-new entry or a pre-base client).
 
     const _CONFLICT_HEADER = '⚠ Unresolved edits — keep what you want and delete the rest';
 
@@ -171,7 +172,7 @@ export function noteHandlers(app) {
         // merged or conflict-driving. The text/done merge above keeps the "theirs"
         // copy for an unchanged-text item, which would revert a marker-only toggle
         // (e.g. starring an item), so re-assert mine's markers on any surviving
-        // item the pushing client still has when mine is the newer card.
+        // item the pushing client still has when mine is the newer entry.
         if (mineNewer) {
             const mineMap = new Map(mine.map(it => [it.item_id, it]));
             for (const it of out) {
@@ -182,10 +183,10 @@ export function noteHandlers(app) {
         return { items: out, conflict: out.some(it => it.conflict) ? 1 : 0 };
     }
 
-    // Compute the final stored state of one card from base / mine / theirs.
+    // Compute the final stored state of one entry from base / mine / theirs.
     // Body and items merge per above; other fields are last-write-wins by
     // updated_at.
-    async function _resolveCard(c, existing, user_id) {
+    async function _resolveEntry(c, existing, user_id) {
         const mineNewer = !existing || Number(c.updated_at) >= Number(existing.updated_at);
         const pick = (a, b) => (mineNewer ? a : b);
 
@@ -211,8 +212,8 @@ export function noteHandlers(app) {
             body = r.body; conflict = r.conflict;
         } else if (!c.deleted && c.type === 'todo' && c.base) {
             const theirsItems = await app.Database.all(
-                `SELECT item_id, text, done, high_priority, conflict, edited_by, conflict_group FROM note_item WHERE card_id = ? AND archived = 0 ORDER BY sort`,
-                [c.card_id]);
+                `SELECT item_id, text, done, high_priority, conflict, edited_by, conflict_group FROM organizer_item WHERE entry_id = ? AND archived = 0 ORDER BY sort`,
+                [c.entry_id]);
             const r = _mergeItems(c.base, c.items, theirsItems, user_id, mineNewer);
             items = r.items; conflict = r.conflict;
         }
@@ -233,20 +234,20 @@ export function noteHandlers(app) {
         };
     }
 
-    // Reconcile a card's note_item rows to the merged item set. Upserts each
+    // Reconcile an entry's organizer_item rows to the merged item set. Upserts each
     // (carrying conflict / edited_by) and prunes active rows no longer present —
     // archived rows are never pruned, preserving per-item archive history.
-    async function _writeItems(card_id, items, updated_at, user_id) {
-        const barred = await _barredMoves(card_id, items, user_id);
+    async function _writeItems(entry_id, items, updated_at, user_id) {
+        const barred = await _barredMoves(entry_id, items, user_id);
         items = items.filter(it => !barred.has(it.item_id));
         for (let i = 0; i < items.length; i++) {
             const it = items[i];
             if (!it.item_id) continue;
             await app.Database.run(
-                `INSERT INTO note_item (item_id, card_id, text, done, high_priority, sort, updated_at, conflict, edited_by, conflict_group)
+                `INSERT INTO organizer_item (item_id, entry_id, text, done, high_priority, sort, updated_at, conflict, edited_by, conflict_group)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (item_id) DO UPDATE SET
-                     card_id        = EXCLUDED.card_id,
+                     entry_id        = EXCLUDED.entry_id,
                      text           = EXCLUDED.text,
                      done           = EXCLUDED.done,
                      high_priority  = EXCLUDED.high_priority,
@@ -255,7 +256,7 @@ export function noteHandlers(app) {
                      conflict       = EXCLUDED.conflict,
                      edited_by      = EXCLUDED.edited_by,
                      conflict_group = EXCLUDED.conflict_group`,
-                [it.item_id, card_id, it.text ?? null, it.done ? 1 : 0, it.high_priority ? 1 : 0,
+                [it.item_id, entry_id, it.text ?? null, it.done ? 1 : 0, it.high_priority ? 1 : 0,
                  i, updated_at, it.conflict ? 1 : 0, it.edited_by ?? null, it.conflict_group ?? null]
             );
         }
@@ -263,75 +264,75 @@ export function noteHandlers(app) {
         if (ids.length) {
             const ph = ids.map(() => '?').join(', ');
             await app.Database.run(
-                `DELETE FROM note_item WHERE card_id = ? AND archived = 0 AND item_id NOT IN (${ph})`,
-                [card_id, ...ids]);
+                `DELETE FROM organizer_item WHERE entry_id = ? AND archived = 0 AND item_id NOT IN (${ph})`,
+                [entry_id, ...ids]);
         } else {
-            await app.Database.run(`DELETE FROM note_item WHERE card_id = ? AND archived = 0`, [card_id]);
+            await app.Database.run(`DELETE FROM organizer_item WHERE entry_id = ? AND archived = 0`, [entry_id]);
         }
     }
 
-    // An item id already living on ANOTHER card is a move (pageOrganizer's moveItem
-    // keeps the id), and the upsert above takes it off that card. That is only
-    // the caller's to do where they could have written the source card
+    // An item id already living on ANOTHER entry is a move (pageOrganizer's moveItem
+    // keeps the id), and the upsert above takes it off that entry. That is only
+    // the caller's to do where they could have written the source entry
     // themselves — visible to them — or knowing an id would pull an item out of
-    // anyone's private card. Barred ids are dropped from this write, so the
+    // anyone's private entry. Barred ids are dropped from this write, so the
     // source keeps its item.
-    async function _barredMoves(card_id, items, user_id) {
+    async function _barredMoves(entry_id, items, user_id) {
         const ids = items.map(it => it.item_id).filter(Boolean);
         const barred = new Set();
         if (!ids.length) return barred;
         const ph   = ids.map(() => '?').join(', ');
         const rows = await app.Database.all(
-            `SELECT item_id, card_id FROM note_item WHERE card_id <> ? AND item_id IN (${ph})`,
-            [card_id, ...ids]);
+            `SELECT item_id, entry_id FROM organizer_item WHERE entry_id <> ? AND item_id IN (${ph})`,
+            [entry_id, ...ids]);
         const allowed = new Map();
         for (const r of rows) {
-            if (!allowed.has(r.card_id)) {
-                const src = await app.Database.get(`SELECT * FROM note WHERE card_id = ?`, [r.card_id]);
-                allowed.set(r.card_id, !src || _canSee(_deserialize(src), user_id));
+            if (!allowed.has(r.entry_id)) {
+                const src = await app.Database.get(`SELECT * FROM organizer_entry WHERE entry_id = ?`, [r.entry_id]);
+                allowed.set(r.entry_id, !src || _canSee(_deserialize(src), user_id));
             }
-            if (!allowed.get(r.card_id)) {
-                log(app, 'WARN', 'Note', `Refused moving item ${r.item_id} out of card ${r.card_id} for ${user_id}`);
+            if (!allowed.get(r.entry_id)) {
+                log(app, 'WARN', 'Organizer', `Refused moving item ${r.item_id} out of entry ${r.entry_id} for ${user_id}`);
                 barred.add(r.item_id);
             }
         }
         return barred;
     }
 
-    // Archive specific to-do items (the card's `archive_item_ids`, which ride the
-    // normal sync so archiving works offline). Snapshots the card title for
+    // Archive specific to-do items (the entry's `archive_item_ids`, which ride the
+    // normal sync so archiving works offline). Snapshots the entry title for
     // history. Must run BEFORE _writeItems so the archived rows escape its
     // active-row prune.
-    async function _archiveItems(card_id, item_ids, card_title, user_id) {
+    async function _archiveItems(entry_id, item_ids, entry_title, user_id) {
         for (const id of item_ids) {
             if (!id) continue;
             await app.Database.run(
-                `UPDATE note_item SET archived = 1, archived_at = ?, archived_by = ?, card_title = ?
-                  WHERE item_id = ? AND card_id = ? AND archived = 0`,
-                [Date.now(), user_id, card_title ?? null, id, card_id]);
+                `UPDATE organizer_item SET archived = 1, archived_at = ?, archived_by = ?, entry_title = ?
+                  WHERE item_id = ? AND entry_id = ? AND archived = 0`,
+                [Date.now(), user_id, entry_title ?? null, id, entry_id]);
         }
     }
 
-    // Phase 2 read cutover: source each to-do card's items from note_item rows
+    // Phase 2 read cutover: source each to-do entry's items from organizer_item rows
     // (active, archived = 0) in sort order, replacing the JSON-derived items.
-    // One batched query for all the cards. Mutates the card objects in place.
-    async function _attachItems(cards) {
-        const todoIds = cards.filter(c => c.type === 'todo').map(c => c.card_id);
-        if (todoIds.length === 0) return cards;
+    // One batched query for all the entries. Mutates the entry objects in place.
+    async function _attachItems(entries) {
+        const todoIds = entries.filter(c => c.type === 'todo').map(c => c.entry_id);
+        if (todoIds.length === 0) return entries;
         const ph   = todoIds.map(() => '?').join(', ');
         const rows = await app.Database.all(
-            `SELECT item_id, card_id, text, done, high_priority, sort, conflict, edited_by, conflict_group
-               FROM note_item
-              WHERE archived = 0 AND card_id IN (${ph})
-              ORDER BY card_id, sort`,
+            `SELECT item_id, entry_id, text, done, high_priority, sort, conflict, edited_by, conflict_group
+               FROM organizer_item
+              WHERE archived = 0 AND entry_id IN (${ph})
+              ORDER BY entry_id, sort`,
             todoIds
         );
         // Resolve author names for the conflict rows so each copy can say who it
         // came from.
         const names  = await _namesFor(rows.filter(r => r.conflict).map(r => r.edited_by));
-        const byCard = new Map();
+        const byEntry = new Map();
         for (const r of rows) {
-            const arr  = byCard.get(r.card_id) || [];
+            const arr  = byEntry.get(r.entry_id) || [];
             const item = { item_id: r.item_id, text: r.text ?? '', done: r.done ? 1 : 0,
                            high_priority: r.high_priority ? 1 : 0 };
             if (r.conflict) {
@@ -340,26 +341,26 @@ export function noteHandlers(app) {
                 item.editor_name    = names.get(r.edited_by) || null;
             }
             arr.push(item);
-            byCard.set(r.card_id, arr);
+            byEntry.set(r.entry_id, arr);
         }
-        for (const c of cards) {
-            if (c.type === 'todo') c.items = byCard.get(c.card_id) || [];
+        for (const c of entries) {
+            if (c.type === 'todo') c.items = byEntry.get(c.entry_id) || [];
         }
-        return cards;
+        return entries;
     }
 
-    // Upsert one card: 3-way merge against the stored card (read → resolve →
-    // write), then reconcile its note_item rows. The resolved values already
+    // Upsert one entry: 3-way merge against the stored entry (read → resolve →
+    // write), then reconcile its organizer_item rows. The resolved values already
     // incorporate "theirs", so the upsert is unconditional (no last-write-wins
-    // guard). Shared by NOTE_SYNC and the AI create/add-items tools so there's
+    // guard). Shared by ORGANIZER_SYNC and the AI create/add-items tools so there's
     // one write path.
-    async function _upsertCard(c, user_id) {
-        const existing = await app.Database.get(`SELECT * FROM note WHERE card_id = ?`, [c.card_id]);
-        // A card another person keeps private is not this caller's to write.
-        // Skipped rather than refused, so one stale card (unshared since the
+    async function _upsertEntry(c, user_id) {
+        const existing = await app.Database.get(`SELECT * FROM organizer_entry WHERE entry_id = ?`, [c.entry_id]);
+        // An entry another person keeps private is not this caller's to write.
+        // Skipped rather than refused, so one stale entry (unshared since the
         // client last synced) does not fail the rest of the sync.
         if (existing && !_canSee(_deserialize(existing), user_id)) {
-            log(app, 'WARN', 'Note', `Refused a write to card ${c.card_id}: not visible to ${user_id}`);
+            log(app, 'WARN', 'Organizer', `Refused a write to entry ${c.entry_id}: not visible to ${user_id}`);
             return null;
         }
         // The client's clock decides last-write-wins, so a time in the future
@@ -369,13 +370,13 @@ export function noteHandlers(app) {
         if (Number(c.updated_at) > now) c = { ...c, updated_at: now };
 
         // ★ DELETING, SHARING, ARCHIVING AND THE TYPE ARE THE OWNER'S. Someone a
-        // card is shared with edits its text and items; the app offers them
+        // entry is shared with edits its text and items; the app offers them
         // nothing else (cardNote.jsx isOwner), and the server holds the same
         // line. A push that tries to delete or retype it is skipped like the
-        // invisible card above: the sync's reply carries the stored card back.
+        // invisible entry above: the sync's reply carries the stored entry back.
         if (existing && existing.owner_user_id !== user_id) {
             if ((c.deleted && !existing.deleted) || c.type !== existing.type) {
-                log(app, 'WARN', 'Note', `Refused a delete or type change to card ${c.card_id}: ${user_id} is not its owner`);
+                log(app, 'WARN', 'Organizer', `Refused a delete or type change to entry ${c.entry_id}: ${user_id} is not its owner`);
                 return null;
             }
             c = {
@@ -387,12 +388,12 @@ export function noteHandlers(app) {
                 archived_by: existing.archived_by ?? null,
             };
         }
-        const m = await _resolveCard(c, existing, user_id);
+        const m = await _resolveEntry(c, existing, user_id);
 
         await app.Database.run(
-            `INSERT INTO note (card_id, owner_user_id, type, title, body, shared_with, sort, updated_at, deleted, archived, archived_at, archived_by, edited_by, conflict)
+            `INSERT INTO organizer_entry (entry_id, owner_user_id, type, title, body, shared_with, sort, updated_at, deleted, archived, archived_at, archived_by, edited_by, conflict)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (card_id) DO UPDATE SET
+             ON CONFLICT (entry_id) DO UPDATE SET
                  type        = EXCLUDED.type,
                  title       = EXCLUDED.title,
                  body        = EXCLUDED.body,
@@ -406,80 +407,86 @@ export function noteHandlers(app) {
                  edited_by   = EXCLUDED.edited_by,
                  conflict    = EXCLUDED.conflict`,
             [
-                c.card_id, user_id, m.type, m.title,
+                c.entry_id, user_id, m.type, m.title,
                 m.body, m.shared_with_ser, m.sort,
                 m.updated_at, m.deleted,
                 m.archived, m.archived_at, m.archived_by, m.edited_by, m.conflict,
             ]
         );
 
-        // Write the merged items to note_item (authoritative store after
-        // cutover); a text note or deleted card clears its active rows.
+        // Write the merged items to organizer_item (authoritative store after
+        // cutover); a text note or deleted entry clears its active rows.
         if (m.type === 'todo' && !m.deleted) {
             // Archive any items the client tagged (offline-capable) before the
             // prune, so they're retired to history rather than deleted.
             if (Array.isArray(c.archive_item_ids) && c.archive_item_ids.length) {
-                await _archiveItems(c.card_id, c.archive_item_ids, m.title, user_id);
+                await _archiveItems(c.entry_id, c.archive_item_ids, m.title, user_id);
             }
-            await _writeItems(c.card_id, m.items, m.updated_at, user_id);
+            await _writeItems(c.entry_id, m.items, m.updated_at, user_id);
         } else {
-            await app.Database.run(`DELETE FROM note_item WHERE card_id = ? AND archived = 0`, [c.card_id]);
+            await app.Database.run(`DELETE FROM organizer_item WHERE entry_id = ? AND archived = 0`, [c.entry_id]);
         }
         return m;
     }
 
-    // Read one card back (deserialized + items) for an AI write tool to return,
-    // and broadcast NOTES_CHANGED so connected clients re-sync live.
-    async function _returnCard(card_id, owner_user_id) {
-        app.broadcastEvent(EVENTS.NOTES_CHANGED, { owner_user_id });
-        const row  = await app.Database.get(`SELECT * FROM note WHERE card_id = ?`, [card_id]);
-        const card = _deserialize(row);
-        await _attachItems([card]);
-        return card;
+    // Read one entry back (deserialized + items) for an AI write tool to return,
+    // and broadcast ORGANIZER_CHANGED so connected clients re-sync live.
+    async function _returnEntry(entry_id, owner_user_id) {
+        app.broadcastEvent(EVENTS.ORGANIZER_CHANGED, { owner_user_id });
+        const row  = await app.Database.get(`SELECT * FROM organizer_entry WHERE entry_id = ?`, [entry_id]);
+        const entry = _deserialize(row);
+        await _attachItems([entry]);
+        return entry;
     }
 
     return {
 
-        // One round trip: upsert the client's changed cards (last-write-wins on
-        // updated_at), then return every card visible to the user — including
+        // One round trip: upsert the client's changed entries (last-write-wins on
+        // updated_at), then return every entry visible to the user — including
         // tombstones so deletes propagate to their other devices.
-        [COMMANDS.NOTE_SYNC]: async (params, user) => {
+        //
+        // ★ A client from before the organizer rename (migration 5005) still calls
+        // `note.sync` with `cards`. That command no longer exists, so its sync fails
+        // and throws BEFORE it writes its cache: its unsynced edits wait until the
+        // tab reloads and the new client converts them (utils/organizer.js). It must
+        // never RECEIVE `entries` — it matches by card_id, finds none, and drops them.
+        [COMMANDS.ORGANIZER_SYNC]: async (params, user) => {
             const user_id  = actingUserId(params, user);
             if (!user_id) throw new CommandError(ERRORS.MISSING_PARAMS, 'user_id required');
-            const incoming = Array.isArray(params.cards) ? params.cards : [];
+            const incoming = Array.isArray(params.entries) ? params.entries : [];
 
             for (const c of incoming) {
-                if (!c.card_id || c.updated_at == null) continue;
-                await _upsertCard(c, user_id);   // read → 3-way merge → write (shared path)
+                if (!c.entry_id || c.updated_at == null) continue;
+                await _upsertEntry(c, user_id);   // read → 3-way merge → write (shared path)
             }
 
-            // Active sync window: only non-archived cards (incl. tombstones so
-            // deletes propagate). Archived cards live on the server and are
-            // pulled on demand via NOTE_GET_ARCHIVED — keeps the device holding
+            // Active sync window: only non-archived entries (incl. tombstones so
+            // deletes propagate). Archived entries live on the server and are
+            // pulled on demand via ORGANIZER_GET_ARCHIVED — keeps the device holding
             // just the recent working set.
-            const rows  = await app.Database.all(`SELECT * FROM note WHERE archived = 0`);
-            const cards = rows.map(_deserialize).filter(c => _canSee(c, user_id));
-            await _attachItems(cards);   // items sourced from note_item (cutover)
-            return { cards };
+            const rows  = await app.Database.all(`SELECT * FROM organizer_entry WHERE archived = 0`);
+            const entries = rows.map(_deserialize).filter(c => _canSee(c, user_id));
+            await _attachItems(entries);   // items sourced from organizer_item (cutover)
+            return { entries };
         },
 
-        // AI interface — create a text or to-do card. Routes through the shared
-        // _upsertCard write path; the server mints the ids and timestamps so the
-        // AI never has to. The human client still creates via note.sync.
-        [COMMANDS.NOTE_CREATE]: {
+        // AI interface — create a text or to-do entry. Routes through the shared
+        // _upsertEntry write path; the server mints the ids and timestamps so the
+        // AI never has to. The human client still creates via organizer.sync.
+        [COMMANDS.ORGANIZER_CREATE]: {
             manifest: {
-                description: 'Create a new note card for the user. type "text" makes a text note ' +
+                description: 'Create a new organizer entry for the user. type "text" makes a text note ' +
                     '(use body); type "todo" makes a to-do list (use items, an array of ' +
-                    '{ text, done? }). Returns the created card.',
+                    '{ text, done? }). Returns the created entry.',
                 effect: 'write',
                 params: {
                     user_id: { type: 'string', required: true, description: 'Owner user id' },
-                    type:    { type: 'string', required: true, enum: ['text', 'todo'], description: 'Card kind' },
-                    title:   { type: 'string', description: 'Card title' },
-                    body:    { type: 'string', description: 'Body text (text cards)' },
-                    items:   { type: 'array', description: 'To-do items: array of { text, done? } (todo cards)' },
+                    type:    { type: 'string', required: true, enum: ['text', 'todo'], description: 'Entry kind' },
+                    title:   { type: 'string', description: 'Entry title' },
+                    body:    { type: 'string', description: 'Body text (text entries)' },
+                    items:   { type: 'array', description: 'To-do items: array of { text, done? } (todo entries)' },
                 },
-                returns: { card: 'the created card' },
+                returns: { entry: 'the created entry' },
             },
             handler: async (params, user) => {
                 const user_id = actingUserId(params, user);
@@ -493,8 +500,8 @@ export function noteHandlers(app) {
                         high_priority: it.high_priority ? 1 : 0,
                     }))
                     : [];
-                const card = {
-                    card_id:       buildCid(ENTITY.NOTE),
+                const entry = {
+                    entry_id:       buildCid(ENTITY.ENTRY),
                     owner_user_id: user_id,
                     type:          params.type,
                     title:         params.title ?? null,
@@ -502,35 +509,35 @@ export function noteHandlers(app) {
                     items,
                     updated_at:    now,
                 };
-                await _upsertCard(card, user_id);
-                return { card: await _returnCard(card.card_id, user_id) };
+                await _upsertEntry(entry, user_id);
+                return { entry: await _returnEntry(entry.entry_id, user_id) };
             },
         },
 
-        // AI interface — append to-do items to an existing to-do card the user can
-        // see. Reuses _upsertCard; existing items are read back and the new ones
+        // AI interface — append to-do items to an existing to-do entry the user can
+        // see. Reuses _upsertEntry; existing items are read back and the new ones
         // appended (server-minted ids), so nothing is lost.
-        [COMMANDS.NOTE_ADD_ITEMS]: {
+        [COMMANDS.ORGANIZER_ADD_ITEMS]: {
             manifest: {
-                description: 'Append to-do items to an existing to-do card. items is an array of ' +
-                    '{ text, done? }. Returns the updated card.',
+                description: 'Append to-do items to an existing to-do entry. items is an array of ' +
+                    '{ text, done? }. Returns the updated entry.',
                 effect: 'write',
                 params: {
                     user_id: { type: 'string', required: true, description: 'Owner/visibility user id' },
-                    card_id: { type: 'string', required: true, description: 'Target to-do card id' },
+                    entry_id: { type: 'string', required: true, description: 'Target to-do entry id' },
                     items:   { type: 'array', required: true, description: 'Items to append: array of { text, done? }' },
                 },
-                returns: { card: 'the updated card' },
+                returns: { entry: 'the updated entry' },
             },
             handler: async (params, user) => {
                 const user_id = actingUserId(params, user);
-                const row     = await app.Database.get(`SELECT * FROM note WHERE card_id = ?`, [params.card_id]);
-                if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'card not found');
+                const row     = await app.Database.get(`SELECT * FROM organizer_entry WHERE entry_id = ?`, [params.entry_id]);
+                if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'entry not found');
                 const existing = _deserialize(row);
                 if (!_canSee(existing, user_id)) throw new CommandError(ERRORS.FORBIDDEN, 'not visible to user');
-                if (existing.type !== 'todo')    throw new CommandError(ERRORS.INVALID_REQUEST, 'card is not a to-do');
+                if (existing.type !== 'todo')    throw new CommandError(ERRORS.INVALID_REQUEST, 'entry is not a to-do');
 
-                await _attachItems([existing]);                 // current items (note_item is authoritative)
+                await _attachItems([existing]);                 // current items (organizer_item is authoritative)
                 const added = (Array.isArray(params.items) ? params.items : [])
                     .filter(it => it && it.text != null).map(it => ({
                         item_id:       buildCid(ENTITY.ITEM),
@@ -538,8 +545,8 @@ export function noteHandlers(app) {
                         done:          it.done ? 1 : 0,
                         high_priority: it.high_priority ? 1 : 0,
                     }));
-                const card = {
-                    card_id:       existing.card_id,
+                const entry = {
+                    entry_id:       existing.entry_id,
                     owner_user_id: existing.owner_user_id,
                     type:          'todo',
                     title:         existing.title,
@@ -547,41 +554,41 @@ export function noteHandlers(app) {
                     items:         [...existing.items, ...added],
                     updated_at:    Date.now(),
                 };
-                await _upsertCard(card, user_id);
-                return { card: await _returnCard(card.card_id, existing.owner_user_id) };
+                await _upsertEntry(entry, user_id);
+                return { entry: await _returnEntry(entry.entry_id, existing.owner_user_id) };
             },
         },
 
-        // AI interface — list the user's active (non-archived) cards so the AI can
-        // find a card's id by its title before, e.g., appending items to it. Mirrors
+        // AI interface — list the user's active (non-archived) entries so the AI can
+        // find an entry's id by its title before, e.g., appending items to it. Mirrors
         // the visibility rules of the archived reads.
-        [COMMANDS.NOTE_GET_ACTIVE]: {
+        [COMMANDS.ORGANIZER_GET_ACTIVE]: {
             manifest: {
                 description: 'List the user\'s active (non-archived) notes and to-dos, most recently ' +
-                    'updated first. Use this to find a card\'s id by its title before adding items ' +
+                    'updated first. Use this to find an entry\'s id by its title before adding items ' +
                     'to it. Read-only.',
                 effect: 'read',
                 params: {
                     user_id: { type: 'string', required: true, description: 'Owner/visibility user id' },
                 },
-                returns: { cards: 'array of active cards, each with id, title, type and items' },
+                returns: { entries: 'array of active entries, each with id, title, type and items' },
             },
             handler: async (params, user) => {
                 const user_id = actingUserId(params, user);
                 const rows    = await app.Database.all(
-                    `SELECT * FROM note WHERE archived = 0 AND deleted = 0 ORDER BY updated_at DESC`
+                    `SELECT * FROM organizer_entry WHERE archived = 0 AND deleted = 0 ORDER BY updated_at DESC`
                 );
-                const cards = rows.map(_deserialize).filter(c => _canSee(c, user_id));
-                await _attachItems(cards);   // items from note_item (cutover)
-                return { cards };
+                const entries = rows.map(_deserialize).filter(c => _canSee(c, user_id));
+                await _attachItems(entries);   // items from organizer_item (cutover)
+                return { entries };
             },
         },
 
-        // Paged archive history — cards the user archived (not deleted), most
+        // Paged archive history — entries the user archived (not deleted), most
         // recently archived first. Modeled on the event_log paged-history query.
-        // The active working set comes from NOTE_SYNC; this is the on-demand
+        // The active working set comes from ORGANIZER_SYNC; this is the on-demand
         // server-backed tail behind the Archived view toggle.
-        [COMMANDS.NOTE_GET_ARCHIVED]: {
+        [COMMANDS.ORGANIZER_GET_ARCHIVED]: {
             manifest: {
                 description: 'List archived (not deleted) notes and to-dos for the user, most ' +
                     'recently archived first. Paged via limit/offset. Read-only history.',
@@ -591,94 +598,94 @@ export function noteHandlers(app) {
                     limit:   { type: 'integer', min: 1, max: 200, description: 'Page size (default 50)' },
                     offset:  { type: 'integer', min: 0, description: 'Rows to skip (default 0)' },
                 },
-                returns: { cards: 'array of archived cards, newest-archived first' },
+                returns: { entries: 'array of archived entries, newest-archived first' },
             },
             handler: async (params, user) => {
                 const user_id = actingUserId(params, user);
                 const limit   = Math.min(params.limit ?? 50, 200);
                 const offset  = params.offset ?? 0;
                 const rows    = await app.Database.all(
-                    `SELECT * FROM note
+                    `SELECT * FROM organizer_entry
                       WHERE archived = 1 AND deleted = 0
                       ORDER BY archived_at DESC
                       LIMIT ? OFFSET ?`,
                     [limit, offset]
                 );
-                const cards = rows.map(_deserialize).filter(c => _canSee(c, user_id));
-                await _attachItems(cards);   // items from note_item (cutover)
-                const names = await _namesFor(cards.map(c => c.archived_by));
-                for (const c of cards) c.archived_by_name = names.get(c.archived_by) || null;
-                return { cards };
+                const entries = rows.map(_deserialize).filter(c => _canSee(c, user_id));
+                await _attachItems(entries);   // items from organizer_item (cutover)
+                const names = await _namesFor(entries.map(c => c.archived_by));
+                for (const c of entries) c.archived_by_name = names.get(c.archived_by) || null;
+                return { entries };
             },
         },
 
-        // Restore an archived item — it rejoins its card's active list on the next
+        // Restore an archived item — it rejoins its entry's active list on the next
         // sync (active reads include only archived = 0).
-        [COMMANDS.NOTE_UNARCHIVE_ITEM]: async (params, user) => {
+        [COMMANDS.ORGANIZER_UNARCHIVE_ITEM]: async (params, user) => {
             requireParams(params, ['item_id']);
-            const card = await app.Database.get(
-                `SELECT n.* FROM note_item ni JOIN note n ON n.card_id = ni.card_id WHERE ni.item_id = ?`,
+            const entry = await app.Database.get(
+                `SELECT e.* FROM organizer_item i JOIN organizer_entry e ON e.entry_id = i.entry_id WHERE i.item_id = ?`,
                 [params.item_id]);
-            if (!card || !_canSee(_deserialize(card), actingUserId(params, user))) {
+            if (!entry || !_canSee(_deserialize(entry), actingUserId(params, user))) {
                 throw new CommandError(ERRORS.NOT_FOUND, 'Item not found');
             }
             await app.Database.run(
-                `UPDATE note_item SET archived = 0, archived_at = NULL, archived_by = NULL, card_title = NULL
+                `UPDATE organizer_item SET archived = 0, archived_at = NULL, archived_by = NULL, entry_title = NULL
                   WHERE item_id = ?`,
                 [params.item_id]
             );
             return { ok: true };
         },
 
-        // Delete an archived card from the Archived view. Archived cards are outside
-        // the sync window, so the client cannot tombstone one through note.sync the
-        // way it deletes a live card; this is that same delete, done here. Owner
-        // only, as a live card's delete is. Soft, like every card delete (deleted =
-        // 1), and its active item rows go with it as _upsertCard does for a deleted
-        // card; items archived on their own stay in their history.
-        [COMMANDS.NOTE_DELETE_ARCHIVED]: async (params, user) => {
-            requireParams(params, ['card_id']);
+        // Delete an archived entry from the Archived view. Archived entries are outside
+        // the sync window, so the client cannot tombstone one through organizer.sync the
+        // way it deletes a live entry; this is that same delete, done here. Owner
+        // only, as a live entry's delete is. Soft, like every entry delete (deleted =
+        // 1), and its active item rows go with it as _upsertEntry does for a deleted
+        // entry; items archived on their own stay in their history.
+        [COMMANDS.ORGANIZER_DELETE_ARCHIVED]: async (params, user) => {
+            requireParams(params, ['entry_id']);
             const row = await app.Database.get(
-                `SELECT * FROM note WHERE card_id = ? AND archived = 1 AND deleted = 0`, [params.card_id]);
-            if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'Archived note not found');
+                `SELECT * FROM organizer_entry WHERE entry_id = ? AND archived = 1 AND deleted = 0`, [params.entry_id]);
+            if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'Archived entry not found');
             if (row.owner_user_id !== actingUserId(params, user)) {
-                throw new CommandError(ERRORS.FORBIDDEN, 'Only the owner can delete a note');
+                throw new CommandError(ERRORS.FORBIDDEN, 'Only the owner can delete an entry');
             }
-            await app.Database.run(`UPDATE note SET deleted = 1, updated_at = ? WHERE card_id = ?`,
-                [Date.now(), params.card_id]);
-            await app.Database.run(`DELETE FROM note_item WHERE card_id = ? AND archived = 0`, [params.card_id]);
+            await app.Database.run(`UPDATE organizer_entry SET deleted = 1, updated_at = ? WHERE entry_id = ?`,
+                [Date.now(), params.entry_id]);
+            await app.Database.run(`DELETE FROM organizer_item WHERE entry_id = ? AND archived = 0`, [params.entry_id]);
             return { ok: true };
         },
 
-        // Delete one archived to-do item for good. Anyone who can see its card may,
-        // as anyone who can see a live card may delete its items.
-        [COMMANDS.NOTE_DELETE_ARCHIVED_ITEM]: async (params, user) => {
+        // Delete one archived to-do item for good. Anyone who can see its entry may,
+        // as anyone who can see a live entry may delete its items.
+        [COMMANDS.ORGANIZER_DELETE_ARCHIVED_ITEM]: async (params, user) => {
             requireParams(params, ['item_id']);
-            const card = await app.Database.get(
-                `SELECT n.* FROM note_item ni JOIN note n ON n.card_id = ni.card_id
-                  WHERE ni.item_id = ? AND ni.archived = 1`,
+            const entry = await app.Database.get(
+                `SELECT e.* FROM organizer_item i JOIN organizer_entry e ON e.entry_id = i.entry_id
+                  WHERE i.item_id = ? AND i.archived = 1`,
                 [params.item_id]);
-            if (!card || !_canSee(_deserialize(card), actingUserId(params, user))) {
+            if (!entry || !_canSee(_deserialize(entry), actingUserId(params, user))) {
                 throw new CommandError(ERRORS.NOT_FOUND, 'Item not found');
             }
-            await app.Database.run(`DELETE FROM note_item WHERE item_id = ? AND archived = 1`, [params.item_id]);
+            await app.Database.run(`DELETE FROM organizer_item WHERE item_id = ? AND archived = 1`, [params.item_id]);
             return { ok: true };
         },
 
-        // Paged archived-item history (newest first), scoped to cards the user can
-        // see. Each carries its source card title for context — the live title
-        // from the note table (so renames are reflected), falling back to the
-        // card_title snapshot taken when the item was archived.
-        [COMMANDS.NOTE_GET_ARCHIVED_ITEMS]: async (params, user) => {
+        // Paged archived-item history (newest first), scoped to entries the user can
+        // see. Each carries its source entry title for context — the live title
+        // from the organizer_entry table (so renames are reflected), falling back to the
+        // entry_title snapshot taken when the item was archived.
+        [COMMANDS.ORGANIZER_GET_ARCHIVED_ITEMS]: async (params, user) => {
             const user_id = actingUserId(params, user);
             const limit   = Math.min(params.limit ?? 100, 300);
             const offset  = params.offset ?? 0;
             const rows = await app.Database.all(
-                `SELECT ni.item_id, ni.card_id, ni.text, ni.done, ni.archived_at, ni.archived_by, ni.card_title,
-                        n.title, n.owner_user_id, n.shared_with
-                   FROM note_item ni JOIN note n ON n.card_id = ni.card_id
-                  WHERE ni.archived = 1
-                  ORDER BY ni.archived_at DESC
+                `SELECT i.item_id, i.entry_id, i.text, i.done, i.archived_at, i.archived_by, i.entry_title,
+                        e.title, e.owner_user_id, e.shared_with
+                   FROM organizer_item i JOIN organizer_entry e ON e.entry_id = i.entry_id
+                  WHERE i.archived = 1
+                  ORDER BY i.archived_at DESC
                   LIMIT ? OFFSET ?`,
                 [limit, offset]
             );
@@ -691,10 +698,10 @@ export function noteHandlers(app) {
             const names = await _namesFor(visible.map(r => r.archived_by));
             const items = visible.map(r => ({
                 item_id:          r.item_id,
-                card_id:          r.card_id,
+                entry_id:          r.entry_id,
                 text:             r.text ?? '',
                 done:             r.done ? 1 : 0,
-                card_title:       r.title ?? r.card_title ?? null,
+                entry_title:       r.title ?? r.entry_title ?? null,
                 archived_at:      r.archived_at != null ? Number(r.archived_at) : null,
                 archived_by_name: names.get(r.archived_by) || null,
             }));

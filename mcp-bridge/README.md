@@ -40,7 +40,7 @@ install) via the `sqlite3` CLI. For a PostgreSQL install run the same SQL throug
    token inserted by mistake still works after the next restart, which digests
    it.
 
-4. Find the `user_id` of the human whose notes the AI should manage — its
+4. Find the `user_id` of the human whose organizer the AI should manage — its
    `AUTO_MCP_OWNER`. On a single-user home this is just your admin account:
    ```bash
    sqlite3 -header ./data/auto.db "SELECT user_id, email, display_name FROM user_account WHERE role <> 'ai';"
@@ -86,8 +86,10 @@ expansion, which would set an empty value that wins).
 ## Tools exposed
 
 Whatever `mcp.getTools` returns for the `ai` role — every command with a
-manifest whose capability the role holds. Today that is the notes tools
-(`note_getActive`, `note_getArchived`, `note_create`, `note_addItems`).
+manifest whose capability the role holds. Today that is the organizer tools
+(`organizer_getActive`, `organizer_getArchived`, `organizer_create`,
+`organizer_addItems`). They were `note_*` before migration 5005;
+update any `AUTO_MCP_TOOLS` allowlist that still names the old tools.
 
 Device-control commands are not advertised (no manifest) and the `ai` role is
 denied every elevated command by the central check in `Commands.handle()`.

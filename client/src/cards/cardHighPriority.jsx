@@ -20,7 +20,7 @@ const _NO_DND = { getRowStyle: () => ({}) };
 
 // Reserved key for the derived High Priority card's collapse state. Shares the
 // `collapsed` map with real cards; the reserved string can't collide with a
-// real card_id, so its collapsed state persists like any other card.
+// real entry_id, so its collapsed state persists like any other card.
 export const HP_COLLAPSE_KEY = '__high_priority__';
 
 // ── HighPriorityCard ─────────────────────────────────────────────────────────
@@ -29,12 +29,12 @@ export const HP_COLLAPSE_KEY = '__high_priority__';
 // swipe + drag disabled (null handlers make the swipe hook inert) so the rows
 // behave exactly like their native cards — editable text, star, complete. An
 // item leaves the list the instant it's completed or un-starred (the source
-// list filters done/!high_priority), routed back to its own card by card_id.
+// list filters done/!high_priority), routed back to its own card by entry_id.
 //
 // The heart puts it on Home. It is a SETTING (`home_high_priority`), not a
 // favourite: this card is derived, so there is no record — and no cid — to
 // favourite. Home draws it only while it has items. No onToggleHome, no heart.
-export default function HighPriorityCard({ entries, onItem, onItemStar, onHome, onToggleHome, collapsed, onToggleCollapsed, focusId, clearFocus }) {
+export default function HighPriorityCard({ items, onItem, onItemStar, onHome, onToggleHome, collapsed, onToggleCollapsed, focusId, clearFocus }) {
     const { t } = useT();
     return (
         <div className={`card ${styles.noteCard}`}>
@@ -45,7 +45,7 @@ export default function HighPriorityCard({ entries, onItem, onItemStar, onHome, 
                 <CollapseChevron open={!collapsed} onToggle={onToggleCollapsed} />
                 <span className="font-lg dim row flex-1">
                     {t('notes.high_priority')}
-                    <span className="count-badge">{entries.length}</span>
+                    <span className="count-badge">{items.length}</span>
                 </span>
                 <div className="row-actions">
                     <FavoriteButton on={!!onHome} onToggle={onToggleHome} />
@@ -54,7 +54,7 @@ export default function HighPriorityCard({ entries, onItem, onItemStar, onHome, 
             {!collapsed && (
                 <div className="card-body">
                     <div className="field">
-                        {entries.map(({ card, item }, i) => (
+                        {items.map(({ entry, item }, i) => (
                             <TodoItem
                                 key={item.item_id}
                                 item={item}
@@ -62,11 +62,11 @@ export default function HighPriorityCard({ entries, onItem, onItemStar, onHome, 
                                 dataAttr="hp-item"
                                 dnd={_NO_DND}
                                 canReorder={false}
-                                onToggle={() => onItem(card.card_id, item.item_id, item.done ? { done: 0 } : { done: 1, high_priority: 0 })}
-                                onText={text => onItem(card.card_id, item.item_id, { text })}
+                                onToggle={() => onItem(entry.entry_id, item.item_id, item.done ? { done: 0 } : { done: 1, high_priority: 0 })}
+                                onText={text => onItem(entry.entry_id, item.item_id, { text })}
                                 onRemove={null}
                                 onArchive={null}
-                                onStar={() => onItemStar(card.card_id, item.item_id)}
+                                onStar={() => onItemStar(entry.entry_id, item.item_id)}
                                 focusId={focusId}
                                 clearFocus={clearFocus}
                             />

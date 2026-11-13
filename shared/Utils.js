@@ -466,11 +466,11 @@ const _ENTITY_SOURCES = {
  */
 export const NAMELESS_ENTITIES = Object.freeze({
     [ENTITY.ACTION]:    'a link row, named by the routine it points at',
+    [ENTITY.ENTRY]:     'an organizer entry, reached through its own UI, which already has the title',
     [ENTITY.EVENT]:     'an event-log row — a correlation handle, never prose',
     [ENTITY.INTERLOCK]: 'a rule on a service, named by what it guards and what it reads',
     [ENTITY.INVITE]:    'a single-use token, deliberately opaque',
-    [ENTITY.ITEM]:      'a line inside a note — the item IS its own text',
-    [ENTITY.NOTE]:      'reached through its own UI, which already has the title',
+    [ENTITY.ITEM]:      'a line inside a to-do list — the item IS its own text',
     [ENTITY.NOTIF_LOG]: 'a delivery record — a correlation handle, never prose',
     [ENTITY.SEGMENT]:   'a span inside an Allow schedule, named by that schedule',
     [ENTITY.TIMER]:     'a running countdown, named by the watch that started it',

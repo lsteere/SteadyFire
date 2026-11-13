@@ -5,8 +5,8 @@
 // pageOrganizer.jsx
 // ============================================================================
 // Local-first notes & to-do lists. On-device storage is the source of truth;
-// the server is a sync + per-card share backend (see utils/notes.js). The cards
-// and every change to them come from NotesContext, which Home shares; this page
+// the server is a sync + per-card share backend (see utils/organizer.js). The cards
+// and every change to them come from OrganizerContext, which Home shares; this page
 // owns only its own UI — filters, the archive view, the share and move sheets.
 //
 //   • Add a text note or a to-do checklist
@@ -18,13 +18,13 @@ import { useState, useEffect } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
 import { COMMANDS } from '../../../shared/Shared.js';
-import { filterCards, NOTE_FILTERS, fetchArchived } from '../utils/notes.js';
+import { filterEntries, NOTE_FILTERS, fetchArchived, ORGANIZER_FILTERS_KEY } from '../utils/organizer.js';
 import { loadFilters, saveFilters } from '../utils/localPrefs.js';
 import Page          from '../parts/page.jsx';
 import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/sheet.jsx';
 import FilterButton  from '../parts/buttonFilter.jsx';
 import BarTabs       from '../parts/barTabs.jsx';
-import { useNotes }  from '../context/NotesContext.jsx';
+import { useOrganizer }  from '../context/OrganizerContext.jsx';
 import { useUser }   from '../context/UserContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
@@ -32,9 +32,6 @@ import { ArchivedCard, ArchivedItemCard }    from '../cards/cardArchived.jsx';
 import { AddIcon, SortIcon } from '../utils/Icons.jsx';
 import styles        from './pageOrganizer.module.css';
 import { useT }      from '../context/I18nContext.jsx';
-
-// localStorage key for the header filters (see utils/localPrefs.js).
-const _NOTES_FILTERS_KEY   = 'auto_notes_filters';
 
 // ── sortArchived ────────────────────────────────────────────────────────────────
 // Merge archived whole-cards and archived to-do items into one list, tagged by
@@ -46,7 +43,7 @@ function sortArchived(cards, items, sortBy) {
         ...cards.map(card => ({ kind: 'card', card })),
         ...items.map(item => ({ kind: 'item', item })),
     ];
-    const nameOf = e => (e.kind === 'card' ? e.card.title : e.item.card_title) || '';
+    const nameOf = e => (e.kind === 'card' ? e.card.title : e.item.entry_title) || '';
     const dateOf = e => (e.kind === 'card' ? e.card.archived_at : e.item.archived_at) || 0;
     return entries.sort((a, b) => sortBy === 'name'
         ? nameOf(a).localeCompare(nameOf(b))
@@ -56,15 +53,15 @@ function sortArchived(cards, items, sortBy) {
 // ── OrganizerPage ─────────────────────────────────────────────────────────────
 
 // Sentinel target for the "move item" picker: create a fresh to-do list and drop
-// the item into it (routed in handleMoveSelect, distinct from a real card_id).
+// the item into it (routed in handleMoveSelect, distinct from a real entry_id).
 const MOVE_TO_NEW_LIST = '__new_list__';
 
 export default function OrganizerPage({ open, send, connected, user, onClose, showToast, favorites, onToggleFavorite }) {
     const { t, tError } = useT();
     const user_id = user?.user_id;
-    const notes = useNotes();
+    const organizer = useOrganizer();
     const { cards, visible, highPriority, collapsed, toggleCollapsed,
-            patchCard, patchItem, patchItems, toggleItemField } = notes;
+            patchEntry, patchItem, patchItems, toggleItemField } = organizer;
     const { settings, updateSetting } = useUser();
     const [users, setUsers] = useState([]);
     // Current working set vs. the server-paged archive history (a distinct view,
@@ -80,7 +77,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
     // Local-only UI preference: active header filters (persisted, see localPrefs).
     // A stored value no longer offered (the retired "Flagged for AI only") is
     // dropped, or it would count as an active filter nobody can clear.
-    const [filters, setFilters] = useState(() => loadFilters(_NOTES_FILTERS_KEY)
+    const [filters, setFilters] = useState(() => loadFilters(ORGANIZER_FILTERS_KEY)
         .filter(v => NOTE_FILTERS.some(o => o.value === v)));
 
     // Flash the filter icon on open when persisted filters are already active.
@@ -90,14 +87,14 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
     const [filterSheetOpen, setFilterSheetOpen] = useState(false);
     const [shareCardId,    setShareCardId]    = useState(null);
     const [shareValues,    setShareValues]    = useState([]);
-    // The to-do item awaiting a move: { card_id, item }. Opens the target picker.
+    // The to-do item awaiting a move: { entry_id, item }. Opens the target picker.
     const [moveTarget,     setMoveTarget]     = useState(null);
-    // id (card_id or item_id) of a just-created note/item that should grab focus.
+    // id (entry_id or item_id) of a just-created note/item that should grab focus.
     const [focusId,        setFocusId]        = useState(null);
 
     // Whole-card drag-reorder across the 2D card grid. Reorders the visible list
-    // and renumbers `sort` (the field visibleCards orders by, which syncs).
-    const cardDnd = useDragReorder('note-card', (from, to) => notes.reorderCards(visible, from, to));
+    // and renumbers `sort` (the field visibleEntries orders by, which syncs).
+    const cardDnd = useDragReorder('note-card', (from, to) => organizer.reorderEntries(visible, from, to));
 
     // Archived history lives on the server (pulled on demand for the toggle).
     async function loadArchived() {
@@ -107,7 +104,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
         try {
             const [cards, itemsRes] = await Promise.all([
                 fetchArchived(send, user_id),
-                send(COMMANDS.NOTE_GET_ARCHIVED_ITEMS, { user_id }),
+                send(COMMANDS.ORGANIZER_GET_ARCHIVED_ITEMS, { user_id }),
             ]);
             setArchived(cards);
             setArchivedItems(itemsRes?.items || []);
@@ -119,7 +116,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
     // load the people a card can be shared with.
     useEffect(() => {
         if (!open || !connected) return;
-        notes.sync();
+        organizer.sync();
         send(COMMANDS.USER_GET_ALL).then(r => setUsers(r.users || [])).catch(() => {});
     }, [open, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -128,17 +125,17 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
         if (open && view === 'archived') loadArchived();
     }, [open, view, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    function addCard(type) {
-        setFocusId(notes.addCard(type).card_id);
+    function addEntry(type) {
+        setFocusId(organizer.addEntry(type).entry_id);
     }
 
     // Route a target pick from the move sheet, then dismiss it. A fresh list
     // grabs focus so the user can name it right away.
     function handleMoveSelect(value) {
         if (moveTarget) {
-            const newCard = notes.moveItem(moveTarget.card_id, moveTarget.item.item_id,
+            const newCard = organizer.moveItem(moveTarget.entry_id, moveTarget.item.item_id,
                                            value === MOVE_TO_NEW_LIST ? null : value);
-            if (newCard) setFocusId(newCard.card_id);
+            if (newCard) setFocusId(newCard.entry_id);
         }
         setMoveTarget(null);
     }
@@ -150,7 +147,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
             // Hide-completed and Show-completed are contradictory — selecting one clears the other.
             if (value === 'hideDone')     next = next.filter(v => v !== 'showDoneOnly');
             if (value === 'showDoneOnly') next = next.filter(v => v !== 'hideDone');
-            saveFilters(_NOTES_FILTERS_KEY, next);
+            saveFilters(ORGANIZER_FILTERS_KEY, next);
             return next;
         });
     }
@@ -158,7 +155,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
     // Clear all active header filters (shown as an action row when any are set).
     function clearFilters() {
         setFilters([]);
-        saveFilters(_NOTES_FILTERS_KEY, []);
+        saveFilters(ORGANIZER_FILTERS_KEY, []);
         setFilterSheetOpen(false);
     }
 
@@ -167,15 +164,15 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
     // window (SwipeRow) already gives a recovery chance.
 
     function unarchive(card) {
-        notes.restoreCard(card);
-        setArchived(prev => prev.filter(c => c.card_id !== card.card_id));
+        organizer.restoreEntry(card);
+        setArchived(prev => prev.filter(c => c.entry_id !== card.entry_id));
     }
 
     async function unarchiveItem(item) {
         try {
-            await send(COMMANDS.NOTE_UNARCHIVE_ITEM, { item_id: item.item_id });
+            await send(COMMANDS.ORGANIZER_UNARCHIVE_ITEM, { item_id: item.item_id });
             setArchivedItems(prev => prev.filter(i => i.item_id !== item.item_id));
-            notes.sync();   // pull it back into its active card
+            organizer.sync();   // pull it back into its active card
         } catch { /* ignore */ }
     }
 
@@ -184,15 +181,15 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
     // items sit outside the sync window.
     async function deleteArchivedCard(card) {
         try {
-            await send(COMMANDS.NOTE_DELETE_ARCHIVED, { card_id: card.card_id });
-            setArchived(prev => prev.filter(c => c.card_id !== card.card_id));
+            await send(COMMANDS.ORGANIZER_DELETE_ARCHIVED, { entry_id: card.entry_id });
+            setArchived(prev => prev.filter(c => c.entry_id !== card.entry_id));
         } catch (err) {
             showToast?.(tError(err));
         }
     }
     async function deleteArchivedItem(item) {
         try {
-            await send(COMMANDS.NOTE_DELETE_ARCHIVED_ITEM, { item_id: item.item_id });
+            await send(COMMANDS.ORGANIZER_DELETE_ARCHIVED_ITEM, { item_id: item.item_id });
             setArchivedItems(prev => prev.filter(i => i.item_id !== item.item_id));
         } catch (err) {
             showToast?.(tError(err));
@@ -202,7 +199,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
     // ── Share picker ──────────────────────────────────────────────────────────
 
     function openShare(card) {
-        setShareCardId(card.card_id);
+        setShareCardId(card.entry_id);
         setShareValues(
             card.shared_with === 'all' ? ['all']
             : Array.isArray(card.shared_with) ? [...card.shared_with]
@@ -220,7 +217,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
         const shared_with = shareValues.includes('all') ? 'all'
             : shareValues.length ? shareValues
             : null;
-        patchCard(shareCardId, { shared_with });
+        patchEntry(shareCardId, { shared_with });
         setShareCardId(null);
     }
 
@@ -234,11 +231,11 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
 
     // ── Render ────────────────────────────────────────────────────────────────
 
-    const shown = filterCards(cards, user_id, filters);
+    const shown = filterEntries(cards, user_id, filters);
     // Eligible move targets: every visible to-do list except the item's own card
     // (owned or shared — recipients can already edit shared to-do lists' items).
     const moveTargets = moveTarget
-        ? visible.filter(c => c.type === 'todo' && c.card_id !== moveTarget.card_id)
+        ? visible.filter(c => c.type === 'todo' && c.entry_id !== moveTarget.entry_id)
         : [];
     // Drag-reorder maps rendered indices onto the stored arrays, which only holds
     // when the rendered list mirrors the unfiltered order — so disable it filtered.
@@ -291,7 +288,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
                     ) : (<>
                         {sortArchived(archived, archivedItems, archiveSort).map(entry => (
                             entry.kind === 'card'
-                                ? <ArchivedCard key={`c-${entry.card.card_id}`} card={entry.card}
+                                ? <ArchivedCard key={`c-${entry.card.entry_id}`} card={entry.card}
                                       onUnarchive={() => unarchive(entry.card)}
                                       // Owner only, as a live card's delete is.
                                       onDelete={entry.card.owner_user_id === user_id ? () => deleteArchivedCard(entry.card) : null}
@@ -321,9 +318,9 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
             <main className="card-grid">
                 {highPriority.length > 0 && (
                     <HighPriorityCard
-                        entries={highPriority}
+                        items={highPriority}
                         onItem={patchItem}
-                        onItemStar={(card_id, item_id) => toggleItemField(card_id, item_id, 'high_priority')}
+                        onItemStar={(entry_id, item_id) => toggleItemField(entry_id, item_id, 'high_priority')}
                         onHome={!!settings.home_high_priority}
                         onToggleHome={() => updateSetting('home_high_priority', settings.home_high_priority ? 0 : 1)}
                         collapsed={!!collapsed[HP_COLLAPSE_KEY]}
@@ -341,38 +338,38 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
                     </div>
                 ) : shown.map((card, index) => (
                     <NoteCard
-                        key={card.card_id}
+                        key={card.entry_id}
                         card={card}
                         index={index}
                         cardDnd={cardDnd}
                         canReorderCards={!filtersActive && shown.length > 1}
                         reorderEnabled={!filtersActive}
                         isOwner={card.owner_user_id === user_id}
-                        onTitle={title => patchCard(card.card_id, { title })}
-                        onBody={body => patchCard(card.card_id, { body })}
+                        onTitle={title => patchEntry(card.entry_id, { title })}
+                        onBody={body => patchEntry(card.entry_id, { body })}
                         onAddItem={() => {
                             // A collapsed card hides its body, so the new item would never
                             // mount to receive focus — expand it first, then add + focus.
-                            if (collapsed[card.card_id]) toggleCollapsed(card.card_id);
-                            setFocusId(notes.addItem(card.card_id).item_id);
+                            if (collapsed[card.entry_id]) toggleCollapsed(card.entry_id);
+                            setFocusId(organizer.addItem(card.entry_id).item_id);
                         }}
-                        onMarkAllComplete={() => patchItems(card.card_id, items =>
+                        onMarkAllComplete={() => patchItems(card.entry_id, items =>
                             items.map(it => ({ ...it, done: 1, high_priority: 0 })))}
-                        onItem={(item_id, patch) => patchItem(card.card_id, item_id, patch)}
-                        onRemoveItems={ids => notes.deleteItems(card.card_id, ids)}
-                        onArchiveItems={ids => notes.archiveItems(card.card_id, ids)}
+                        onItem={(item_id, patch) => patchItem(card.entry_id, item_id, patch)}
+                        onRemoveItems={ids => organizer.deleteItems(card.entry_id, ids)}
+                        onArchiveItems={ids => organizer.archiveItems(card.entry_id, ids)}
                         onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}
-                        onReorderItems={(from, to) => notes.reorderItems(card.card_id, from, to)}
-                        onMoveItem={item => setMoveTarget({ card_id: card.card_id, item })}
+                        onReorderItems={(from, to) => organizer.reorderItems(card.entry_id, from, to)}
+                        onMoveItem={item => setMoveTarget({ entry_id: card.entry_id, item })}
                         onShare={() => openShare(card)}
-                        onDelete={() => notes.deleteCard(card.card_id)}
-                        onArchive={() => notes.archiveCardById(card.card_id)}
+                        onDelete={() => organizer.deleteEntry(card.entry_id)}
+                        onArchive={() => organizer.archiveEntryById(card.entry_id)}
                         favorites={favorites}
                         onToggleFavorite={onToggleFavorite}
-                        onItemStar={item_id => toggleItemField(card.card_id, item_id, 'high_priority')}
+                        onItemStar={item_id => toggleItemField(card.entry_id, item_id, 'high_priority')}
                         onBlockedDelete={() => showToast?.(t('notes.card_delete_blocked'))}
-                        collapsed={!!collapsed[card.card_id]}
-                        onToggleCollapsed={() => toggleCollapsed(card.card_id)}
+                        collapsed={!!collapsed[card.entry_id]}
+                        onToggleCollapsed={() => toggleCollapsed(card.entry_id)}
                         focusId={focusId}
                         clearFocus={() => setFocusId(null)}
                     />
@@ -388,7 +385,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
                     { value: 'text', label: t('notes.type_text'), action: true },
                     { value: 'todo', label: t('notes.type_todo'), action: true },
                 ]}
-                onSelect={type => { addCard(type); setTypeSheetOpen(false); }}
+                onSelect={type => { addEntry(type); setTypeSheetOpen(false); }}
                 onClose={() => setTypeSheetOpen(false)}
             />
 
@@ -425,7 +422,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
                 title={t('notes.move_to')}
                 options={[
                     ...newItemOption(MOVE_TO_NEW_LIST, t('noun.list'), true),
-                    ...moveTargets.map(c => ({ value: c.card_id, label: c.title || t('notes.untitled') })),
+                    ...moveTargets.map(c => ({ value: c.entry_id, label: c.title || t('notes.untitled') })),
                 ]}
                 onSelect={handleMoveSelect}
                 onClose={() => setMoveTarget(null)}

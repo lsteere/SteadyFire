@@ -197,11 +197,11 @@ const SWEEP_AFTER = new Set([
     COMMANDS.USER_DELETE,
     // The user's dates are saved as one list, so a Save can remove some.
     COMMANDS.CALENDAR_SET_CUSTOM,
-    // A note deleted from the archive. A live note's delete arrives as a
-    // tombstone inside NOTE_SYNC, which runs on every edit — far too often to
+    // An organizer entry deleted from the archive. A live entry's delete arrives
+    // as a tombstone inside ORGANIZER_SYNC, which runs on every edit — far too often to
     // sweep after — so those wait for Maintenance's pass. Nothing shows the
-    // stale favourite meanwhile: Home draws only notes that are still visible.
-    COMMANDS.NOTE_DELETE_ARCHIVED,
+    // stale favourite meanwhile: Home draws only entries that are still visible.
+    COMMANDS.ORGANIZER_DELETE_ARCHIVED,
 ]);
 
 // ============================================================================
@@ -223,11 +223,11 @@ const AUTHORITIES = Object.freeze({
     schedule_allow: { table: 'schedule_allow', column: 'schedule_allow_cid' },
     // The account's key is named user_id but holds a cid ('User.…').
     user:     { table: 'user_account',   column: 'user_id'           },
-    // A note's key is named card_id but holds a cid ('Note.…'). Deleting a note
-    // is a tombstone (deleted = 1) that stays so the delete can sync, so `where`
-    // says which rows still EXIST. An archived note exists: its favourite waits
-    // for it to come back.
-    note:     { table: 'note',           column: 'card_id', where: 'deleted = 0' },
+    // An entry's key holds its cid ('Entry.…'). Deleting an entry is a tombstone
+    // (deleted = 1) that stays so the delete can sync, so `where` says which rows
+    // still EXIST. An archived entry exists: its favourite waits for it to come
+    // back.
+    organizer_entry: { table: 'organizer_entry', column: 'entry_id', where: 'deleted = 0' },
 });
 
 // Entity cid prefix → authority. Prefixes absent here name records nothing
@@ -244,7 +244,7 @@ const _AUTHORITY_BY_PREFIX = Object.freeze({
     [ENTITY.SPECIAL_DATE]:   'special_date',
     [ENTITY.SCHEDULE_ALLOW]: 'schedule_allow',
     [ENTITY.USER]:           'user',
-    [ENTITY.NOTE]:           'note',
+    [ENTITY.ENTRY]:          'organizer_entry',
 });
 
 /**
@@ -556,7 +556,7 @@ export const CID_REFERENCES = Object.freeze([
     // a removed service survived forever. Retiring device favorites is what
     // makes the omission load-bearing rather than latent.
     { table: 'user_favorites', column: 'cid', keys: ['user_id', 'cid'],
-      policy: 'delete',   accepts: ['endpoint', 'group', 'kit', 'routine', 'note'],
+      policy: 'delete',   accepts: ['endpoint', 'group', 'kit', 'routine', 'organizer_entry'],
       // No decision, one tap to restore, and its absence is visible on Home.
       // ⚠ PK is (user_id, cid), so an incoming favourite would collide.
       on_remap: 'clear',

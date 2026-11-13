@@ -90,7 +90,7 @@ export function ArchivedItemCard({ item, onUnarchive, onDelete }) {
     return (
         <ArchivedSwipe onDelete={onDelete} onUnarchive={onUnarchive}>
             <div className="card-header--sticky row wrap">
-                <span className={`font-lg dim row flex-1 ${styles.noteTitle}`}>{item.card_title || t('notes.untitled')}</span>
+                <span className={`font-lg dim row flex-1 ${styles.noteTitle}`}>{item.entry_title || t('notes.untitled')}</span>
             </div>
             <div className="card-body">
                 <div className="grow">

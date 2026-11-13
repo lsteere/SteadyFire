@@ -7,7 +7,7 @@
 // One notes card — a text note or a to-do checklist — and the row inside it.
 //
 // Entirely prop-driven: every mutation is a callback the page supplies (the
-// changes themselves are NotesContext's). That is what lets Home draw the same
+// changes themselves are OrganizerContext's). That is what lets Home draw the same
 // card as the Organizer page.
 //
 // Home is for USING a list, not managing it: a card-level handler left null
@@ -249,7 +249,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
 
     // To-do item drag-reorder (1D vertical list). The data attribute is scoped to
     // this card so dragging never crosses into another card's list.
-    const itemDataAttr   = `note-item-${card.card_id.replace(/[^a-z0-9]/gi, '')}`;
+    const itemDataAttr   = `note-item-${card.entry_id.replace(/[^a-z0-9]/gi, '')}`;
     const itemDnd        = useDragReorder(itemDataAttr, onReorderItems);
     const canReorderItems = reorderEnabled && (card.items || []).length > 1;
 
@@ -292,7 +292,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
     // A freshly added card grabs focus: a text note focuses its body; a new
     // to-do card (no items yet) opens its title in rename mode so it can be named.
     useEffect(() => {
-        if (focusId !== card.card_id) return;
+        if (focusId !== card.entry_id) return;
         if (card.type === 'text') _beginBodyEdit(bodyRef.current, null, setBodyEditing);
         else startEdit();
         clearFocus();
@@ -366,7 +366,7 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                     {!editing && onTitle && (
                         <button className="btn btn-icon" title={t('notes.rename')} onClick={startEdit}><EditIcon /></button>
                     )}
-                    <FavoriteButton cid={card.card_id} favorites={favorites} onToggle={onToggleFavorite} />
+                    <FavoriteButton cid={card.entry_id} favorites={favorites} onToggle={onToggleFavorite} />
 
                     {isOwner && onShare ? (
                         <button

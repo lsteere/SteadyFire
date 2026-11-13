@@ -20,12 +20,12 @@
 //   • To-do list → a one-line item composer; submit appends and stays open
 //     for rapid entry. New note → a compact title + body composer.
 //
-// Writes through NotesContext (which persists on-device and syncs) — it never
+// Writes through OrganizerContext (which persists on-device and syncs) — it never
 // navigates, so it works from anywhere in the app.
 
 import { useState, useEffect, useRef } from 'react';
 import { useUser }       from '../context/UserContext.js';
-import { useNotes }      from '../context/NotesContext.jsx';
+import { useOrganizer }      from '../context/OrganizerContext.jsx';
 import Sheet from './sheet.jsx';
 import AutoTextarea from './inputTextarea.jsx';
 import { NotesIcon, TodoListIcon, AddIcon } from '../utils/Icons.jsx';
@@ -96,7 +96,7 @@ export default function QuickCaptureFab() {
 
     // Writes go through the one notes store, so a captured item shows on the
     // Organizer page and on a favourited Home card at once.
-    const notes = useNotes();
+    const organizer = useOrganizer();
 
     if (!enabled) return null;
 
@@ -157,12 +157,12 @@ export default function QuickCaptureFab() {
         if (Date.now() - openedAtRef.current < 400) return;
         setSheetOpen(false);
     }
-    const todoLists = notes.visible.filter(c => c.type === 'todo');
+    const todoLists = organizer.visible.filter(c => c.type === 'todo');
 
     function addItem() {
         const text = itemText.trim();
         if (!text) return;
-        notes.addItem(target.card_id, text);
+        organizer.addItem(target.entry_id, text);
         setItemText(''); setAdded(n => n + 1);
     }
 
@@ -170,7 +170,7 @@ export default function QuickCaptureFab() {
         const title = noteTitle.trim();
         const body  = noteBody.trim();
         if (!title && !body) { setSheetOpen(false); return; }
-        notes.addCard('text', { title: title || t('fab.note_fallback'), body });
+        organizer.addEntry('text', { title: title || t('fab.note_fallback'), body });
         setSheetOpen(false);
     }
 
@@ -207,7 +207,7 @@ export default function QuickCaptureFab() {
                     <div className="p-sm pb-md">
                         {todoLists.length > 0 && <div className="drawer-section-title">{t('fab.add_to_todo')}</div>}
                         {todoLists.map(c => (
-                            <div key={c.card_id} className="drawer-item" onClick={() => { setTarget(c); setAdded(0); setStep('compose'); }}>
+                            <div key={c.entry_id} className="drawer-item" onClick={() => { setTarget(c); setAdded(0); setStep('compose'); }}>
                                 <TodoListIcon /> {c.title}
                             </div>
                         ))}

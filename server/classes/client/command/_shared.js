@@ -93,9 +93,9 @@ export function actingPerson(user) {
     return { user_id: user.user_id, name: user.display_name || user.email || user.user_id };
 }
 
-// Whose notes and chat a command acts on. A person acts only as themselves:
-// the user_id they send is ignored, or anyone holding `notes` could read and
-// write another person's private cards. The agent (the 'ai' role) has no notes
+// Whose organizer entries a command acts on. A person acts only as themselves:
+// the user_id they send is ignored, or anyone holding `organizer` could read and
+// write another person's private entries. The agent (the 'ai' role) has no entries
 // of its own and names the person it acts for.
 export function isAgent(user) {
     return user?.role === 'ai';
@@ -250,7 +250,7 @@ export function manifestToMcpTool(command, manifest) {
         if (spec.required) required.push(name);
     }
     return {
-        name:        command.replace(/\./g, '_'),   // 'note.getActive' → 'note_getActive'
+        name:        command.replace(/\./g, '_'),   // 'organizer.getActive' → 'organizer_getActive'
         command,                                     // original, for dispatch
         description: manifest.description ?? '',
         effect:      manifest.effect ?? 'read',

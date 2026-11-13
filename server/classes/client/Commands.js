@@ -46,7 +46,7 @@ import { userHandlers }          from './command/User.js';
 import { authzHandlers }         from './command/Authz.js';
 import { catalogHandlers }       from './command/Catalog.js';
 import { favoriteHandlers }      from './command/Favorite.js';
-import { noteHandlers }          from './command/Note.js';
+import { organizerHandlers }     from './command/Organizer.js';
 import { notificationHandlers }  from './command/Notification.js';
 import { groupHandlers }         from './command/Group.js';
 import { kitHandlers }           from './command/Kit.js';
@@ -96,7 +96,7 @@ export class Commands {
         this.register(authzHandlers(this.app));
         this.register(catalogHandlers(this.app));
         this.register(favoriteHandlers(this.app));
-        this.register(noteHandlers(this.app));
+        this.register(organizerHandlers(this.app));
         this.register(notificationHandlers(this.app));
         this.register(groupHandlers(this.app));
         this.register(kitHandlers(this.app));

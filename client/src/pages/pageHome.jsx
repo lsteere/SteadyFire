@@ -21,7 +21,7 @@ import { ForwardIcon } from '../utils/Icons.jsx';
 import { useSubscribeTimerEvents } from '../context/TimerEventsContext.js';
 import { useSubscribeNotificationEvents } from '../context/NotificationEventsContext.js';
 import { useUser } from '../context/UserContext.js';
-import { useNotes } from '../context/NotesContext.jsx';
+import { useOrganizer } from '../context/OrganizerContext.jsx';
 import NoteCard from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
@@ -287,14 +287,14 @@ export default function HomePage({
     // drawn — its favourite waits (archived) or is swept (deleted).
     // High Priority is a setting, not a favourite (cardHighPriority.jsx), and
     // shows only while it has something in it.
-    const notes = useNotes();
+    const organizer = useOrganizer();
     const favNotes = useMemo(() =>
-        notes.visible
-            .filter(c => favorites?.has(c.card_id))
-            .sort((a, b) => (favOrder.get(a.card_id) ?? 999) - (favOrder.get(b.card_id) ?? 999)),
-        [notes.visible, favorites, favOrder]
+        organizer.visible
+            .filter(c => favorites?.has(c.entry_id))
+            .sort((a, b) => (favOrder.get(a.entry_id) ?? 999) - (favOrder.get(b.entry_id) ?? 999)),
+        [organizer.visible, favorites, favOrder]
     );
-    const showHighPriority = !!settings?.home_high_priority && notes.highPriority.length > 0;
+    const showHighPriority = !!settings?.home_high_priority && organizer.highPriority.length > 0;
     // id of a just-added to-do item that should grab focus.
     const [noteFocusId, setNoteFocusId] = useState(null);
 
@@ -321,7 +321,7 @@ export default function HomePage({
     function saveOrder(newAutos, newDevices, newNotes) {
         if (!user) return;
         const combined = [...newAutos, ...newDevices, ...newNotes];
-        const cidOf    = item => item.routine_cid ?? item.favCid ?? item.card_id;
+        const cidOf    = item => item.routine_cid ?? item.favCid ?? item.entry_id;
         const orders   = combined.map((item, idx) => ({
             cid:  cidOf(item),
             sort: idx,
@@ -1015,47 +1015,47 @@ export default function HomePage({
                     <div className="grid-section-header font-lg">{t('home.fav_notes')}</div>
                     {showHighPriority && (
                         <HighPriorityCard
-                            entries={notes.highPriority}
-                            onItem={notes.patchItem}
-                            onItemStar={(card_id, item_id) => notes.toggleItemField(card_id, item_id, 'high_priority')}
-                            collapsed={!!notes.collapsed[HP_COLLAPSE_KEY]}
-                            onToggleCollapsed={() => notes.toggleCollapsed(HP_COLLAPSE_KEY)}
+                            items={organizer.highPriority}
+                            onItem={organizer.patchItem}
+                            onItemStar={(entry_id, item_id) => organizer.toggleItemField(entry_id, item_id, 'high_priority')}
+                            collapsed={!!organizer.collapsed[HP_COLLAPSE_KEY]}
+                            onToggleCollapsed={() => organizer.toggleCollapsed(HP_COLLAPSE_KEY)}
                             focusId={noteFocusId}
                             clearFocus={() => setNoteFocusId(null)}
                         />
                     )}
                     {orderedFavNotes.map((card, index) => (
                         <NoteCard
-                            key={card.card_id}
+                            key={card.entry_id}
                             card={card}
                             index={index}
                             cardDnd={notesDrag}
                             canReorderCards={orderedFavNotes.length > 1}
                             reorderEnabled
-                            isOwner={card.owner_user_id === notes.user_id}
+                            isOwner={card.owner_user_id === organizer.user_id}
                             onTitle={null}
-                            onBody={body => notes.patchCard(card.card_id, { body })}
+                            onBody={body => organizer.patchEntry(card.entry_id, { body })}
                             onAddItem={() => {
                                 // A collapsed card would never mount the new row to focus it.
-                                if (notes.collapsed[card.card_id]) notes.toggleCollapsed(card.card_id);
-                                setNoteFocusId(notes.addItem(card.card_id).item_id);
+                                if (organizer.collapsed[card.entry_id]) organizer.toggleCollapsed(card.entry_id);
+                                setNoteFocusId(organizer.addItem(card.entry_id).item_id);
                             }}
-                            onMarkAllComplete={() => notes.patchItems(card.card_id, items =>
+                            onMarkAllComplete={() => organizer.patchItems(card.entry_id, items =>
                                 items.map(it => ({ ...it, done: 1, high_priority: 0 })))}
-                            onItem={(item_id, patch) => notes.patchItem(card.card_id, item_id, patch)}
-                            onRemoveItems={ids => notes.deleteItems(card.card_id, ids)}
-                            onArchiveItems={ids => notes.archiveItems(card.card_id, ids)}
+                            onItem={(item_id, patch) => organizer.patchItem(card.entry_id, item_id, patch)}
+                            onRemoveItems={ids => organizer.deleteItems(card.entry_id, ids)}
+                            onArchiveItems={ids => organizer.archiveItems(card.entry_id, ids)}
                             onBlockedArchiveItem={() => showToast?.(t('notes.item_archive_blocked'))}
-                            onReorderItems={(from, to) => notes.reorderItems(card.card_id, from, to)}
+                            onReorderItems={(from, to) => organizer.reorderItems(card.entry_id, from, to)}
                             onMoveItem={null}
                             onShare={null}
                             onDelete={null}
                             onArchive={null}
-                            onItemStar={item_id => notes.toggleItemField(card.card_id, item_id, 'high_priority')}
+                            onItemStar={item_id => organizer.toggleItemField(card.entry_id, item_id, 'high_priority')}
                             favorites={favorites}
                             onToggleFavorite={null}
-                            collapsed={!!notes.collapsed[card.card_id]}
-                            onToggleCollapsed={() => notes.toggleCollapsed(card.card_id)}
+                            collapsed={!!organizer.collapsed[card.entry_id]}
+                            onToggleCollapsed={() => organizer.toggleCollapsed(card.entry_id)}
                             focusId={noteFocusId}
                             clearFocus={() => setNoteFocusId(null)}
                         />

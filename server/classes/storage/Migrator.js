@@ -70,8 +70,8 @@ const ENTITY_ID_COLUMNS = [
     ['kit',            'kit_cid',           ENTITY.KIT],
     ['location',       'location_id',       ENTITY.LOCATION],
     ['mode',           'mode_cid',          ENTITY.MODE],
-    ['note',           'card_id',           ENTITY.NOTE],
-    ['note_item',      'item_id',           ENTITY.ITEM],
+    ['organizer_entry', 'entry_id',        ENTITY.ENTRY],
+    ['organizer_item', 'item_id',          ENTITY.ITEM],
     ['routine',        'routine_cid',       ENTITY.ROUTINE],
     ['service_interlock', 'interlock_cid',  ENTITY.INTERLOCK],
     ['timer',          'timer_cid',         ENTITY.TIMER],
@@ -253,7 +253,7 @@ export class Migrator {
      *
      * The question asked is "does every entity cid carry its declared prefix?",
      * NOT "is every id an entity cid?". Some of these columns legitimately hold
-     * ids in other schemes — the fixed 'User-ai-agent' identity, offline note ids
+     * ids in other schemes — the fixed 'User-ai-agent' identity, offline organizer entry ids
      * minted client-side as 'n-<ts>-<rand>', plain UUID session tokens — and those
      * are outside this contract, not drift. A "Prefix.…" shape with the wrong
      * prefix is the only thing that indicates the rename-without-migration bug,

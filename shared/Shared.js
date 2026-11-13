@@ -331,16 +331,16 @@ export const COMMANDS = {
     NOTIFICATION_ACK:          'notification.inbox.ack',
     NOTIFICATION_ACK_ALL:      'notification.inbox.ackAll',
 
-    // Notes (local-first; server is the sync + share backend)
-    NOTE_SYNC:              'note.sync',
-    NOTE_GET_ACTIVE:        'note.getActive',   // AI-callable: list active cards (find a card by title)
-    NOTE_GET_ARCHIVED:      'note.getArchived',
-    NOTE_UNARCHIVE_ITEM:    'note.unarchiveItem',
-    NOTE_DELETE_ARCHIVED:   'note.deleteArchived',
-    NOTE_DELETE_ARCHIVED_ITEM: 'note.deleteArchivedItem',
-    NOTE_GET_ARCHIVED_ITEMS: 'note.getArchivedItems',
-    NOTE_CREATE:            'note.create',      // AI-callable: create a text/to-do card
-    NOTE_ADD_ITEMS:         'note.addItems',    // AI-callable: append items to a to-do card
+    // Organizer (local-first; server is the sync + share backend)
+    ORGANIZER_SYNC:         'organizer.sync',
+    ORGANIZER_GET_ACTIVE:   'organizer.getActive',   // AI-callable: list active entries (find one by title)
+    ORGANIZER_GET_ARCHIVED: 'organizer.getArchived',
+    ORGANIZER_UNARCHIVE_ITEM: 'organizer.unarchiveItem',
+    ORGANIZER_DELETE_ARCHIVED: 'organizer.deleteArchived',
+    ORGANIZER_DELETE_ARCHIVED_ITEM: 'organizer.deleteArchivedItem',
+    ORGANIZER_GET_ARCHIVED_ITEMS: 'organizer.getArchivedItems',
+    ORGANIZER_CREATE:       'organizer.create',      // AI-callable: create a text note or to-do list
+    ORGANIZER_ADD_ITEMS:    'organizer.addItems',    // AI-callable: append items to a to-do list
 
     // MCP / AI interface
     MCP_GET_TOOLS:          'mcp.getTools',
@@ -592,9 +592,9 @@ export const EVENTS = {
     // User — a user's role was changed by an admin (live permission update)
     USER_ROLE_CHANGED:         'user.roleChanged',
 
-    // Notes — a card/items changed server-side (e.g. AI created one); prompts a
+    // Organizer — an entry or its items changed server-side (e.g. AI created one); prompts a
     // live re-sync on connected clients. Payload: { owner_user_id }.
-    NOTES_CHANGED:             'note.changed',
+    ORGANIZER_CHANGED:         'organizer.changed',
 
     // Timer (adhoc one-shot timers only)
     TIMER_FIRED:            'timer.fired',
@@ -1063,7 +1063,7 @@ export const CAP = {
     DEVICE_CONTROL: 'device.control',
     ROUTINE_RUN:    'routine.run',
     FAVORITE:       'favorite',
-    NOTES:          'notes',
+    ORGANIZER:      'organizer',
     SELF:           'self',
     ROUTINE_AUTHOR: 'routine.author',
     WATCH_AUTHOR:   'watch.author',

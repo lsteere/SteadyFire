@@ -19,7 +19,7 @@
 // Environment:
 //   AUTO_MCP_URL           WebSocket URL of the home server (default ws://localhost:8443)
 //   AUTO_MCP_TOKEN         session token for the ai-agent user (required)
-//   AUTO_MCP_OWNER         user_id whose notes the AI manages; injected as
+//   AUTO_MCP_OWNER         user_id whose organizer the AI manages; injected as
 //                          user_id into tool calls that declare it
 //   AUTO_MCP_TOOLS         optional comma-separated allowlist of tool names
 //   AUTO_MCP_INSECURE_TLS  set to '1' to accept self-signed certs (wss://localhost)
@@ -36,7 +36,7 @@ const TOKEN      = process.env.AUTO_MCP_TOKEN || '';
 const OWNER      = process.env.AUTO_MCP_OWNER || '';
 
 // Optional per-consumer tool allowlist (comma-separated MCP tool names, e.g.
-// "note_getActive,note_create"). The server's manifest advertises every
+// "organizer_getActive,organizer_create"). The server's manifest advertises every
 // role-granted command, and a narrow consumer pays for all those schemas in its
 // context. When set, the bridge advertises ONLY these tools. It narrows what is
 // OFFERED, not what is allowed — the server's role check is the permission.
@@ -55,7 +55,7 @@ if (!TOKEN) {
 
 // Params the bridge supplies itself (and therefore hides from the AI's schema).
 // Each maps to an env-backed value; a tool receives an injected param only if it
-// declares that param in its manifest AND the value is non-empty, so whose notes
+// declares that param in its manifest AND the value is non-empty, so whose organizer
 // a call acts on comes from this process's env, never from what the LLM wrote.
 const INJECTED = new Map([
     ['user_id', OWNER],

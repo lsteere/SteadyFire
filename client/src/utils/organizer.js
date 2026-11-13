@@ -1,0 +1,403 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// organizer.js
+// ============================================================================
+// The Organizer data layer: entry model, local-first persistence, and server
+// sync. The device holds the recent working set; the server is a sync + share
+// backend and the home of the archive (pulled on demand). On-device persistence
+// is IndexedDB (no ~5 MB localStorage cap), fronted by a hydrate-once in-memory
+// cache so the rest of the app keeps a simple synchronous
+// loadEntries()/saveEntries() API. Generic on-device view preferences (collapse
+// state, header filters) use utils/localPrefs.js under the keys exported here.
+//
+// Call hydrateEntries() once before reading/writing (it loads the cache and, on
+// first run, converts what an older client stored). loadEntries() returns the
+// cache; saveEntries() updates it and write-throughs to IndexedDB.
+//
+// An entry is one of:
+//   { type: 'text', body }          — a free-text note
+//   { type: 'todo', items: [...] }  — a to-do list
+//
+// Sync model: last-write-wins per entry, keyed by `updated_at` (epoch ms).
+// Deletes are tombstones (deleted = 1) so a removal propagates instead of
+// reappearing on the next sync. `dirty` is a local-only flag marking entries
+// changed since the last successful push — it never goes to the server.
+
+import { COMMANDS } from '../../../shared/Shared.js';
+import { buildCid } from '../../../shared/Utils.js';
+import { ENTITY } from '../../../shared/cid.js';
+import { loadCollapsed, saveCollapsed, loadList, saveList, loadString, removeKey } from './localPrefs.js';
+
+export function now() {
+    return Date.now();
+}
+
+// On-device preference keys (utils/localPrefs.js). OrganizerContext owns the
+// collapse map (shared by the Organizer page and Home), pageOrganizer the
+// header filters.
+export const ORGANIZER_COLLAPSED_KEY = 'auto_organizer_collapsed';
+export const ORGANIZER_FILTERS_KEY   = 'auto_organizer_filters';
+
+// ── IndexedDB-backed store (hydrate-once cache) ───────────────────────────────
+// The whole entry list is one IndexedDB value under a fixed key. A module-level
+// cache keeps loadEntries()/saveEntries() synchronous for callers;
+// hydrateEntries() fills it once and MUST be awaited before the first
+// read/write so a cold cache can't overwrite stored data.
+
+const _DB_NAME     = 'auto_organizer';
+const _DB_VERSION  = 1;
+const _STORE       = 'kv';
+const _ENTRIES_KEY = 'entries';
+const _LS_KEY      = 'auto_organizer';   // fallback when IndexedDB is unavailable
+
+let _cache    = [];
+let _hydrated = false;
+let _dbPromise = null;
+
+function _idbUsable() {
+    try { return typeof indexedDB !== 'undefined' && indexedDB !== null; }
+    catch { return false; }
+}
+
+function _openNamed(name) {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open(name, _DB_VERSION);
+        req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(_STORE)) db.createObjectStore(_STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror   = () => reject(req.error);
+    });
+}
+
+function _openDb() {
+    if (!_dbPromise) _dbPromise = _openNamed(_DB_NAME);
+    return _dbPromise;
+}
+
+function _get(db, key) {
+    return new Promise((resolve, reject) => {
+        const req = db.transaction(_STORE, 'readonly').objectStore(_STORE).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror   = () => reject(req.error);
+    });
+}
+
+function _idbGet(key) {
+    return _openDb().then(db => _get(db, key));
+}
+
+function _idbSet(key, value) {
+    return _openDb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(_STORE, 'readwrite');
+        tx.objectStore(_STORE).put(value, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror    = () => reject(tx.error);
+    }));
+}
+
+function _lsGet(key) {
+    try {
+        const arr = JSON.parse(localStorage.getItem(key) || 'null');
+        return Array.isArray(arr) ? arr : null;
+    } catch { return null; }
+}
+
+// ── What a client from before the organizer rename stored ─────────────────────
+// Until migration 5005 the store was `auto_notes` (key `cards`, or the
+// localStorage blob of the same name), each record carried `card_id`, and ids
+// were minted `Note.…`. The first load of this client converts it once —
+// unsynced edits included, which is the point: they sync from here under the
+// new names. The old store is deleted only after the new one is written.
+// ⚠ Delete this block once no phone can still hold the old store.
+
+const _OLD_DB_NAME  = 'auto_notes';
+const _OLD_KEY      = 'cards';
+const _OLD_LS_KEY   = 'auto_notes';
+const _OLD_COLLAPSED_KEY = 'auto_notes_collapsed';
+const _OLD_FILTERS_KEY   = 'auto_notes_filters';
+
+function _newId(id) {
+    return typeof id === 'string' && id.startsWith('Note.') ? `Entry.${id.slice(5)}` : id;
+}
+
+function _fromOldShape(record) {
+    const { card_id, ...rest } = record;
+    return { ...rest, entry_id: _newId(rest.entry_id ?? card_id) };
+}
+
+async function _readOldStore() {
+    if (_idbUsable()) {
+        try {
+            const db  = await _openNamed(_OLD_DB_NAME);
+            const old = await _get(db, _OLD_KEY);
+            db.close();
+            if (Array.isArray(old)) return old;
+        } catch { /* fall through to the localStorage blob */ }
+    }
+    return _lsGet(_OLD_LS_KEY);
+}
+
+function _dropOldStore() {
+    try { if (_idbUsable()) indexedDB.deleteDatabase(_OLD_DB_NAME); } catch { /* ignore */ }
+    removeKey(_OLD_LS_KEY);
+}
+
+// The collapse map is keyed by entry id, so its keys are rewritten too. A new
+// key that already exists wins — it was written by this client.
+function _movePrefs() {
+    if (loadString(_OLD_COLLAPSED_KEY, null) != null) {
+        if (loadString(ORGANIZER_COLLAPSED_KEY, null) == null) {
+            const old = loadCollapsed(_OLD_COLLAPSED_KEY);
+            saveCollapsed(ORGANIZER_COLLAPSED_KEY,
+                Object.fromEntries(Object.entries(old).map(([id, v]) => [_newId(id), v])));
+        }
+        removeKey(_OLD_COLLAPSED_KEY);
+    }
+    if (loadString(_OLD_FILTERS_KEY, null) != null) {
+        if (loadString(ORGANIZER_FILTERS_KEY, null) == null) {
+            saveList(ORGANIZER_FILTERS_KEY, loadList(_OLD_FILTERS_KEY));
+        }
+        removeKey(_OLD_FILTERS_KEY);
+    }
+}
+
+// Load the cache once. Idempotent — returns the live cache immediately if
+// already hydrated. Safe to call from every consumer before it touches entries.
+export async function hydrateEntries() {
+    if (_hydrated) return _cache;
+    let stored = null;
+    if (_idbUsable()) {
+        try { stored = await _idbGet(_ENTRIES_KEY); } catch { stored = null; }
+    }
+    if (!Array.isArray(stored)) stored = _lsGet(_LS_KEY);
+
+    // Only a phone with no new store yet looks for the old one. Opening the old
+    // IndexedDB database creates it when it isn't there, so it is dropped after
+    // any look, found or not.
+    let lookedForOld = false;
+    if (!Array.isArray(stored)) {
+        const old = await _readOldStore();
+        lookedForOld = true;
+        if (Array.isArray(old)) stored = old.map(_fromOldShape);
+    }
+    _movePrefs();
+
+    _cache    = Array.isArray(stored) ? stored : [];
+    _hydrated = true;
+    try {
+        await _persist(_cache);
+        if (lookedForOld) _dropOldStore();
+    } catch (err) {
+        console.error('[organizer] failed to persist entries', err);
+    }
+    return _cache;
+}
+
+export function loadEntries() {
+    return _cache;
+}
+
+function _persist(entries) {
+    if (_idbUsable()) return _idbSet(_ENTRIES_KEY, entries);
+    localStorage.setItem(_LS_KEY, JSON.stringify(entries));
+    return Promise.resolve();
+}
+
+export function saveEntries(entries) {
+    _cache = Array.isArray(entries) ? entries : [];
+    // Surface a real persistence failure instead of silently swallowing it.
+    try {
+        _persist(_cache).catch(err => console.error('[organizer] failed to persist entries', err));
+    } catch (err) {
+        console.error('[organizer] failed to persist entries', err);
+    }
+}
+
+// ── Entry factories ──────────────────────────────────────────────────────────
+
+export function makeEntry(type, owner_user_id, sort) {
+    return {
+        entry_id:       buildCid(ENTITY.ENTRY),
+        owner_user_id,
+        type,                                   // 'text' | 'todo'
+        title:         type === 'todo' ? 'To-do' : 'Note',
+        body:          '',
+        items:         [],
+        shared_with:   null,                    // null | 'all' | number[]
+        sort,
+        updated_at:    now(),
+        deleted:       0,
+        archived:      0,                        // user-owned; synced. 1 = in the server archive
+        archived_at:   null,                     // epoch ms archived (paging / history)
+        archived_by:   null,                     // user id who archived it (provenance)
+        base:          null,                     // last server-synced snapshot — the 3-way merge ancestor
+        dirty:         1,                        // local-only; stripped on push
+    };
+}
+
+// Archive / un-archive are non-destructive and independent of delete. Both mark
+// the entry dirty + bump updated_at so the change syncs. An archived entry leaves
+// the active working set on the next sync (see syncEntries) and is pulled back on
+// demand via fetchArchived — it lives on in the server archive forever.
+export function archiveEntry(entry, user_id) {
+    const t = now();
+    return { ...entry, archived: 1, archived_at: t, archived_by: user_id, updated_at: t, dirty: 1 };
+}
+
+export function unarchiveEntry(entry) {
+    return { ...entry, archived: 0, archived_at: null, archived_by: null, updated_at: now(), dirty: 1 };
+}
+
+export function makeItem(text = '') {
+    return { item_id: buildCid(ENTITY.ITEM), text, done: 0, high_priority: 0 };
+}
+
+// ── Visibility ──────────────────────────────────────────────────────────────
+// A user sees their own entries plus any entry shared with them ('all' or by id).
+
+export function canSee(entry, user_id) {
+    if (entry.owner_user_id === user_id)        return true;
+    if (entry.shared_with === 'all')            return true;
+    if (Array.isArray(entry.shared_with))       return entry.shared_with.includes(user_id);
+    return false;
+}
+
+export function visibleEntries(entries, user_id) {
+    return entries
+        .filter(c => !c.deleted && !c.archived && canSee(c, user_id))
+        .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+}
+
+// The High Priority pickup list: every starred, not-yet-done item across the
+// visible to-do lists (independent of any header filter). Each row remembers
+// its source entry so edits route back to it. Takes the VISIBLE list, so the
+// Organizer page and Home draw the same card from the same rule.
+export function highPriorityItems(visible) {
+    return visible
+        .filter(c => c.type === 'todo')
+        .flatMap(c => (c.items || [])
+            .filter(it => it.high_priority && !it.done)
+            .map(item => ({ entry: c, item })));
+}
+
+// ── Filtering ─────────────────────────────────────────────────────────────────
+// Header filter pick-list options. Multi-select; an empty selection shows
+// everything. Item-level filters (hideDone, showDoneOnly) prune the items inside a
+// to-do entry; an entry whose list empties out drops away.
+
+// labelKey is resolved by Sheet via t() at render.
+export const NOTE_FILTERS = [
+    { value: 'hideDone',     labelKey: 'notefilter.hide_done' },
+    { value: 'showDoneOnly', labelKey: 'notefilter.show_done' },
+    { value: 'sharedOnly',   labelKey: 'notefilter.shared' },
+    { header: true, labelKey: 'notefilter.type_header' },
+    { value: 'typeTodo',     labelKey: 'notefilter.type_todo' },
+    { value: 'typeText',     labelKey: 'notefilter.type_text' },
+];
+
+// Apply the active header filters on top of visibleEntries. Returns a new entry list
+// (to-do entries may be returned with a pruned `items` array — originals untouched).
+export function filterEntries(entries, user_id, filters = []) {
+    const f     = new Set(filters);
+    const types = [];
+    if (f.has('typeTodo')) types.push('todo');
+    if (f.has('typeText')) types.push('text');
+    const itemFilterActive = f.has('hideDone') || f.has('showDoneOnly');
+
+    return visibleEntries(entries, user_id).reduce((out, entry) => {
+        if (types.length && !types.includes(entry.type))      return out;
+        if (f.has('sharedOnly') && entry.shared_with == null) return out;
+
+        if (entry.type === 'todo') {
+            const original = entry.items || [];
+            let items = original;
+            if (f.has('hideDone'))     items = items.filter(it => !it.done);
+            if (f.has('showDoneOnly')) items = items.filter(it => it.done);
+            // Drop an entry only when it HAD items that the filters all removed —
+            // an entry whose original list is empty (e.g. a brand-new entry) stays.
+            if (itemFilterActive && original.length > 0 && items.length === 0) return out;
+            out.push({ ...entry, items });
+        } else {
+            out.push(entry);
+        }
+        return out;
+    }, []);
+}
+
+// ── Sync ────────────────────────────────────────────────────────────────────
+// One round trip: push locally-changed entries (incl. tombstones + their `base`
+// ancestor), receive every visible entry, then reconcile and persist. Returns the
+// merged entry list. Throws if the round trip fails (caller stays offline).
+//
+// `base` is the last server-acknowledged snapshot of an entry. It rides each push
+// so the server can do a 3-way merge (base → mine → theirs) instead of blindly
+// overwriting. It's refreshed to the server's version every time the client
+// accepts an authoritative entry, and left untouched while local edits are
+// pending (so it stays the common ancestor).
+
+function _baseOf(entry) {
+    return {
+        body:       entry.body ?? '',
+        items:      (entry.items || []).map(it => ({
+            item_id: it.item_id, text: it.text ?? '', done: it.done ? 1 : 0,
+            high_priority: it.high_priority ? 1 : 0,
+        })),
+        updated_at: entry.updated_at,
+    };
+}
+
+export async function syncEntries(send, user_id) {
+    const local = loadEntries();
+
+    // Strip the local-only `dirty` flag before sending; `base` rides along.
+    const outgoing = local.filter(c => c.dirty).map(({ dirty, ...c }) => c);
+
+    const { entries: remote = [] } = await send(COMMANDS.ORGANIZER_SYNC, { user_id, entries: outgoing });
+
+    const remoteById = new Map(remote.map(c => [c.entry_id, c]));
+    const seen       = new Set();
+    const result     = [];
+
+    for (const l of local) {
+        seen.add(l.entry_id);
+        const r = remoteById.get(l.entry_id);
+        if (!r) {
+            // Archived entries drop out of the active window (ORGANIZER_SYNC returns
+            // only archived = 0), so they aren't echoed. A resolved round trip
+            // means the server stored it — clear dirty so it's pruned below and
+            // leaves the local working set, but stays in the server archive.
+            if (l.archived) { result.push({ ...l, dirty: 0 }); continue; }
+            // Dirty = local work the server hasn't accepted yet — keep it.
+            if (l.dirty) { result.push(l); continue; }
+            // Clean and not echoed: the server once held this entry and no longer
+            // returns it — archived or unshared from another device. Drop it.
+            continue;
+        }
+        if (l.updated_at > r.updated_at) result.push(l);                           // local edited mid-sync
+        else                             result.push({ ...r, dirty: 0, base: _baseOf(r) }); // server authoritative
+    }
+    for (const r of remote) {
+        if (!seen.has(r.entry_id)) result.push({ ...r, dirty: 0, base: _baseOf(r) });
+    }
+
+    // Drop from the working set anything the server has acknowledged that no
+    // longer belongs on the device: tombstones (deleted) and archived entries.
+    // Both still exist server-side; archived is reachable via fetchArchived.
+    const pruned = result.filter(c => !((c.deleted || c.archived) && !c.dirty));
+    saveEntries(pruned);
+    return pruned;
+}
+
+// ── Archive retrieval (server-paged history) ──────────────────────────────────
+// The archived tail lives on the server, not on the device. Pull a page on
+// demand for the Archived view toggle — newest-archived first. Read-only here;
+// un-archiving an entry goes back through the normal sync via unarchiveEntry.
+
+export async function fetchArchived(send, user_id, { limit = 50, offset = 0 } = {}) {
+    const { entries = [] } = await send(COMMANDS.ORGANIZER_GET_ARCHIVED, { user_id, limit, offset });
+    return entries;
+}

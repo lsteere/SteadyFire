@@ -26,8 +26,8 @@ import { NavContext }  from './context/NavContext.js';
 import { UserContext } from './context/UserContext.js';
 import { TimerEventsContext } from './context/TimerEventsContext.js';
 import { ClusterStateContext } from './context/ClusterStateContext.js';
-import { NotesEventsContext } from './context/NotesEventsContext.js';
-import { NotesProvider } from './context/NotesContext.jsx';
+import { OrganizerEventsContext } from './context/OrganizerEventsContext.js';
+import { OrganizerProvider } from './context/OrganizerContext.jsx';
 import { NotificationEventsContext } from './context/NotificationEventsContext.js';
 import { LabelProvider } from './context/LabelContext.jsx';
 import { SeverityProvider } from './context/SeverityContext.jsx';
@@ -452,9 +452,9 @@ export default function App() {
         timerListenersRef.current.add(fn);
         return () => timerListenersRef.current.delete(fn);
     }, []);
-    // Pub/sub channel for NOTES_CHANGED (a card changed server-side).
+    // Pub/sub channel for ORGANIZER_CHANGED (a card changed server-side).
     const notesListenersRef = useRef(new Set());
-    const subscribeNotesEvents = useCallback(fn => {
+    const subscribeOrganizerEvents = useCallback(fn => {
         notesListenersRef.current.add(fn);
         return () => notesListenersRef.current.delete(fn);
     }, []);
@@ -799,9 +799,9 @@ export default function App() {
             timerListenersRef.current.forEach(fn => {
                 try { fn(); } catch { /* listener errors must not abort fan-out */ }
             });
-        } else if (event === EVENTS.NOTES_CHANGED) {
+        } else if (event === EVENTS.ORGANIZER_CHANGED) {
             // A card changed server-side (e.g. the AI created one). Fan to
-            // NotesContext so it re-syncs live.
+            // OrganizerContext so it re-syncs live.
             notesListenersRef.current.forEach(fn => {
                 try { fn(data); } catch { /* listener errors must not abort fan-out */ }
             });
@@ -2038,8 +2038,8 @@ export default function App() {
         <NavContext.Provider value={navValue}>
         <TimerEventsContext.Provider value={subscribeTimerEvents}>
         <ClusterStateContext.Provider value={subscribeClusterState}>
-        <NotesEventsContext.Provider value={subscribeNotesEvents}>
-        <NotesProvider send={send} connected={connected}>
+        <OrganizerEventsContext.Provider value={subscribeOrganizerEvents}>
+        <OrganizerProvider send={send} connected={connected}>
         <NotificationEventsContext.Provider value={subscribeNotificationEvents}>
         <LabelProvider devices={devices} locations={locations} removed={removed}>
         <SeverityProvider>
@@ -2091,8 +2091,8 @@ export default function App() {
         </SeverityProvider>
         </LabelProvider>
         </NotificationEventsContext.Provider>
-        </NotesProvider>
-        </NotesEventsContext.Provider>
+        </OrganizerProvider>
+        </OrganizerEventsContext.Provider>
         </ClusterStateContext.Provider>
         </TimerEventsContext.Provider>
         </NavContext.Provider>
