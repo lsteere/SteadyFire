@@ -506,6 +506,27 @@ const _ENTITY_CID_RE =
     /^([A-Za-z][A-Za-z0-9]*)\.([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i;
 
 /**
+ * A routine's answer to its "?", ready to print beside its name — the server's
+ * half of the client's paramValueLabel rule for a NAMED-RECORD answer.
+ *
+ * A Change Mode question is answered with the mode's cid, so a chain or a
+ * derived name built from the raw answer read "Change mode: ?=Mode.019dd211-…".
+ * A cid answer prints as its record's name; one that names nothing comes back
+ * undefined, so routineDisplayName shows the bare "?" — the raw cid is worse
+ * than saying nothing. Any other answer (a number, a command name) is returned
+ * as it is.
+ *
+ * @param {object} app
+ * @param {*}      value - the stored answer
+ * @returns {Promise<*>}
+ */
+export async function answerName(app, value) {
+    if (typeof value !== 'string' || !_ENTITY_CID_RE.test(value)) return value;
+    const name = await cidName(app, value);
+    return name === value ? undefined : name;
+}
+
+/**
  * Resolve a single composite ID to a human name. Async only because the location
  * segment needs a DB read; every other segment is in-memory. Returns the raw cid
  * when it names nothing in the current indexes.

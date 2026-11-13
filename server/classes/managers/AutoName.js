@@ -36,7 +36,7 @@
 import { BLOCK, STOP_WITH_ERROR, isBlockMarker, repeatSpec } from '../../../shared/RoutineBlocks.js';
 import { COMMANDS, DAYS }               from '../../../shared/Shared.js';
 import { ENTITY, parseId, baseCid } from '../../../shared/cid.js';
-import { log, cidName, endpointIdentity, hardwareName, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX, isEnabled } from '../../../shared/Utils.js';
+import { log, cidName, answerName, endpointIdentity, hardwareName, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX, isEnabled } from '../../../shared/Utils.js';
 import { resolveSourceDisplayValue }    from '../client/command/_shared.js';
 import { cidExists }                    from '../storage/CidReferences.js';
 import { PARAM_MARK, marksTarget, answerOf, routineDisplayName } from '../../../shared/RoutineParam.js';
@@ -656,9 +656,10 @@ export class AutoName {
                 // "Run routine: Cool To (?=73)". Supplying nothing (an ordinary
                 // routine, or the mark passed straight down a chain) leaves the
                 // name as it stands.
-                const value = answerOf(action);
-                const name  = await this._routineName(action.target_routine_cid);
-                return `Run routine: ${routineDisplayName(name, value !== undefined, value)}`;
+                // A mode answer is a cid, named through answerName.
+                const answer = answerOf(action);
+                const name   = await this._routineName(action.target_routine_cid);
+                return `Run routine: ${routineDisplayName(name, answer !== undefined, await answerName(this.App, answer))}`;
             }
             // ⚠ THE NAME IS THE STEP AND DELIBERATELY NOT ITS AUDIENCE. A name
             // wants the step's identity, not its settings — same shape as

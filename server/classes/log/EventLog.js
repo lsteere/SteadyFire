@@ -43,7 +43,7 @@
 // asserted, so it lives here, next to the writes that form it.
 // ============================================================================
 
-import { log, buildCid, stripAutoName } from '../../../shared/Utils.js';
+import { log, buildCid, stripAutoName, answerName } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { ORIGIN, isOrigin, RETIRED_ORIGINS, LOG_EVENT, REPEAT_LINK } from '../../../shared/Shared.js';
 import { routineDisplayName } from '../../../shared/RoutineParam.js';
@@ -213,6 +213,7 @@ export class EventLog {
         }
 
         for (const row of rows) row.cause = this._causeChain(row, ancestors);
+        await this._answerLinks(rows.flatMap(r => r.cause));
         return rows;
     }
 
@@ -280,6 +281,7 @@ export class EventLog {
             row.effect = this._effectChain(seedsOf(row), byParent);
             delete row.folded_event_ids;    // an internal seed, not wire data
         }
+        await this._answerLinks(rows.flatMap(r => r.effect));
         return rows;
     }
 
@@ -332,12 +334,14 @@ export class EventLog {
             // recorded at all (Routine.js): without it every run of one
             // parameterized routine reads "Cool To ?" — five identical lines for
             // five different temperatures.
-            const name = stripAutoName(meta.routine_name) || null;
+            // The name is left bare here and answered by _answerLinks, because
+            // an answer can be a cid that only an async lookup can name.
             return {
                 origin: ORIGIN.ROUTINE,
-                name:   name && routineDisplayName(name, meta.param_value !== undefined, meta.param_value),
+                name:   stripAutoName(meta.routine_name) || null,
                 // Who pressed Run (or switched the mode that ran it).
                 by:     meta.by?.name ?? null,
+                ...(meta.param_value !== undefined ? { answer: meta.param_value } : {}),
             };
         }
         // A Repeat, by its finished row: how many passes, over how long. The
@@ -348,6 +352,22 @@ export class EventLog {
                      passes: meta.passes ?? null, elapsed_ms: meta.elapsed_ms ?? null };
         }
         return null;
+    }
+
+    /**
+     * Answer each parameterized routine link's "?" with what its run was given:
+     * "Cool To ?=72", "Change mode: ?=Sleep". The answer is named through
+     * answerName — a mode answer is a cid, and a cid never reaches the screen.
+     * Memoised per call: a page of rows repeats the same few answers.
+     */
+    async _answerLinks(links) {
+        const named = new Map();
+        for (const link of links) {
+            if (!link || !('answer' in link)) continue;
+            if (!named.has(link.answer)) named.set(link.answer, await answerName(this.app, link.answer));
+            if (link.name) link.name = routineDisplayName(link.name, true, named.get(link.answer));
+            delete link.answer;             // internal, not wire data
+        }
     }
 
     /** The person a row records (metadata.by — see actingPerson), or null. */
