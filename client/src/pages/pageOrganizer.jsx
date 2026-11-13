@@ -14,7 +14,7 @@
 //   • Card header → Share (owner only)
 //   • To-do items: tap the box to check, swipe left to remove
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
 import { COMMANDS } from '../../../shared/Shared.js';
@@ -29,7 +29,13 @@ import { useUser }   from '../context/UserContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import { ArchivedCard, ArchivedItemCard }    from '../cards/cardArchived.jsx';
-import { AddIcon, SortIcon } from '../utils/Icons.jsx';
+import { AddIcon, SortIcon, ArchiveIcon } from '../utils/Icons.jsx';
+import { useFeature }    from '../hooks/useFeature.js';
+import SwipeRow          from '../parts/rowSwipe.jsx';
+import DateRow           from '../parts/rowDate.jsx';
+import DateSheet         from '../parts/sheetDate.jsx';
+import { dateRows, byOccurrence, inProgress } from '../utils/dates.js';
+import { houseToday, formatWallMonth } from '../utils/display.js';
 import styles        from './pageOrganizer.module.css';
 import { useT }      from '../context/I18nContext.jsx';
 
@@ -56,17 +62,18 @@ function sortArchived(cards, items, sortBy) {
 // the item into it (routed in handleMoveSelect, distinct from a real entry_id).
 const MOVE_TO_NEW_LIST = '__new_list__';
 
-export default function OrganizerPage({ open, send, connected, user, onClose, showToast, favorites, onToggleFavorite }) {
+export default function OrganizerPage({ open, send, connected, user, onClose, showToast, favorites, onToggleFavorite,
+                                       initialView, openDate }) {
     const { t, tError } = useT();
     const user_id = user?.user_id;
     const organizer = useOrganizer();
-    const { cards, visible, highPriority, collapsed, toggleCollapsed,
+    const { entries, visible, highPriority, collapsed, toggleCollapsed,
             patchEntry, patchItem, patchItems, toggleItemField } = organizer;
     const { settings, updateSetting } = useUser();
     const [users, setUsers] = useState([]);
     // Current working set vs. the server-paged archive history (a distinct view,
     // not a filter — different data source).
-    const [view, setView] = useState('current');          // 'current' | 'archived'
+    const [view, setView] = useState(initialView === 'dates' ? 'dates' : 'current');   // 'current' | 'dates' | 'archived'
     const [archived,        setArchived]        = useState([]);
     const [archivedItems,   setArchivedItems]   = useState([]);
     const [archivedLoading, setArchivedLoading] = useState(false);
@@ -91,6 +98,29 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
     const [moveTarget,     setMoveTarget]     = useState(null);
     // id (entry_id or item_id) of a just-created note/item that should grab focus.
     const [focusId,        setFocusId]        = useState(null);
+
+    // ── Dates (design/Dates_Design.md §5.2) ──────────────────────────────────
+    // ★ The switch removes ADDING (＋ and Show on my list…); dates already kept
+    //   stay listed and editable, and the tab stays while there are any (D15).
+    const datesOn  = useFeature('dates');
+    const today    = houseToday(settings);
+    const dateList = useMemo(() => dateRows({
+        dates: organizer.dates, dateNotices: organizer.dateNotices, user_id, today,
+    }), [organizer.dates, organizer.dateNotices, user_id, today]);
+    const showDatesTab = datesOn || dateList.length > 0;
+    // The date being added ({ entry: null }) or changed ({ entry }), or null.
+    const [dateSheet,  setDateSheet]  = useState(null);
+
+    // Opened from a Coming Up line: that date's sheet — once. A house date has
+    // none here: which ones show is chosen only in Settings › Preferences.
+    const [openedDate, setOpenedDate] = useState(null);
+    useEffect(() => {
+        if (!open || !openDate || openedDate === openDate) return;
+        const R_ = dateList.find(r => r.subject_cid === openDate);
+        if (!R_) return;
+        setOpenedDate(openDate);
+        if (R_.kind !== 'house') setDateSheet({ entry: R_.entry });
+    }, [open, openDate, dateList]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Whole-card drag-reorder across the 2D card grid. Reorders the visible list
     // and renumbers `sort` (the field visibleEntries orders by, which syncs).
@@ -231,7 +261,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
 
     // ── Render ────────────────────────────────────────────────────────────────
 
-    const shown = filterEntries(cards, user_id, filters);
+    const shown = filterEntries(entries, user_id, filters);
     // Eligible move targets: every visible to-do list except the item's own card
     // (owned or shared — recipients can already edit shared to-do lists' items).
     const moveTargets = moveTarget
@@ -246,13 +276,16 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
             open={open}
             title={t('nav.organizer')}
             onClose={onClose}
-            onAdd={view === 'current' ? () => setTypeSheetOpen(true) : undefined}
+            onAdd={view === 'current' ? () => setTypeSheetOpen(true)
+                 : view === 'dates' && datesOn ? () => setDateSheet({ entry: null })
+                 : undefined}
         >
-            <BarTabs active={view} onChange={setView} tabs={['current', 'archived'].map(k => ({
+            <BarTabs active={view} onChange={setView}
+                     tabs={['current', ...(showDatesTab ? ['dates'] : []), 'archived'].map(k => ({
                 key: k, label: t(`notes.tab_${k}`),
             }))}>
                 <div className="row-actions ml-auto">
-                    {view === 'current' ? (
+                    {view === 'dates' ? null : view === 'current' ? (
                         <FilterButton
                             count={filters.length}
                             flashing={filterFlashing}
@@ -271,7 +304,12 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
                 </div>
             </BarTabs>
 
-            {view === 'archived' ? (
+            {view === 'dates' ? (
+                <DatesList rows={dateList} today={today} user_id={user_id} datesOn={datesOn}
+                    onOpen={R_ => R_.kind === 'house' ? showToast?.(t('dates.house_in_settings')) : setDateSheet({ entry: R_.entry })}
+                    onDelete={R_ => organizer.deleteEntry(R_.entry.entry_id)}
+                    onArchive={R_ => organizer.archiveEntryById(R_.entry.entry_id)} />
+            ) : view === 'archived' ? (
                 <main className="card-grid">
                     {archivedLoading ? (
                         <div className="empty-state"><p>{t('notes.loading_archive')}</p></div>
@@ -377,6 +415,23 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
             </main>
             </>)}
 
+            {/* Add or change one date */}
+            <DateSheet
+                open={dateSheet != null}
+                entry={dateSheet?.entry ?? null}
+                isOwner={!dateSheet?.entry || dateSheet.entry.owner_user_id === user_id}
+                myNotice={dateSheet?.entry
+                    ? organizer.dateNotices.notices.find(N_ => N_.subject_cid === dateSheet.entry.entry_id)?.notice_days
+                    : undefined}
+                defaultNotice={settings?.default_notice_days}
+                today={today}
+                onCreate={fields => organizer.addEntry('date', fields)}
+                onChange={fields => patchEntry(dateSheet.entry.entry_id, fields)}
+                onMyNotice={n => organizer.setDateNotice(dateSheet.entry.entry_id, n)}
+                onShare={() => openShare(dateSheet.entry)}
+                onClose={() => setDateSheet(null)}
+            />
+
             {/* New-note type chooser */}
             <Sheet
                 open={typeSheetOpen}
@@ -428,5 +483,65 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
                 onClose={() => setMoveTarget(null)}
             />
         </Page>
+    );
+}
+
+// ── DatesList ─────────────────────────────────────────────────────────────────
+// The Dates tab: every date this person sees, at its current or next
+// occurrence — under way first, then month by month — and one-time dates that
+// have ended under Past (D11: kept until someone archives them). A date is a
+// line, never a card (D1). Your own dates slide like a card does: left
+// deletes, right archives; a date shared with you, or a house date, does not.
+function DatesList({ rows, today, user_id, datesOn, onOpen, onDelete, onArchive }) {
+    const { t } = useT();
+    const upcoming = rows.filter(R_ => R_.occ).sort(byOccurrence);
+    const now      = upcoming.filter(R_ => inProgress(R_, today));
+    const later    = upcoming.filter(R_ => !inProgress(R_, today));
+    const past     = rows.filter(R_ => !R_.occ && R_.kind !== 'house')
+        .sort((a, b) => (b.entry.end_date ?? b.entry.start_date).localeCompare(a.entry.end_date ?? a.entry.start_date));
+
+    const months = [];
+    for (const R_ of later) {
+        const label = formatWallMonth(R_.occ.start);
+        let M_ = months.find(m => m.label === label);
+        if (!M_) { M_ = { label, rows: [] }; months.push(M_); }
+        M_.rows.push(R_);
+    }
+
+    if (rows.length === 0) {
+        return (
+            <main className="card-grid">
+                <div className="empty-state">
+                    <h2>{t('dates.none')}</h2>
+                    {datesOn && <p>{t('notes.empty_hint_1')}<AddIcon />{t('dates.empty_hint_2')}</p>}
+                    {datesOn && <p>{t('dates.house_in_settings')}</p>}
+                </div>
+            </main>
+        );
+    }
+
+    const line = R_ => {
+        const row = <DateRow row={R_} today={today} onClick={() => onOpen(R_)} />;
+        if (R_.kind !== 'own' || R_.entry.owner_user_id !== user_id) return <div key={R_.key}>{row}</div>;
+        return (
+            <SwipeRow key={R_.key} onDelete={() => onDelete(R_)}
+                      onSwipeRight={() => onArchive(R_)} rightLabel="notes.archiving" rightIcon={<ArchiveIcon />}>
+                {row}
+            </SwipeRow>
+        );
+    };
+    const section = (key, title, list) => list.length > 0 && (
+        <div key={key} className="card">
+            <div className="drawer-section-title font-lg fw-bold dim">{title}</div>
+            {list.map(line)}
+        </div>
+    );
+
+    return (
+        <main className="card-grid">
+            {section('now', t('dates.now'), now)}
+            {months.map(M_ => section(M_.label, M_.label, M_.rows))}
+            {section('past', t('dates.past'), past)}
+        </main>
     );
 }

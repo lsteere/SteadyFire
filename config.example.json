@@ -58,7 +58,12 @@
         "curves":             false,
         "modes":              false,
         "nested_locations":   false,
-        "backup":             false
+        "backup":             false,
+        "dates":              false
+    },
+
+    "organizer": {
+        "default_notice_days": 7
     },
 
     "location": {

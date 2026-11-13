@@ -10,7 +10,7 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import DeviceSummary    from '../cards/cardDevice.jsx';
 import NotificationsCard from '../cards/cardNotifications.jsx';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
-import { formatElapsedSince } from '../utils/display.js';
+import { formatElapsedSince, houseToday } from '../utils/display.js';
 import { groupBySharedParents } from '../utils/behavior.js';
 import { deviceLabel, locationPathFull } from '../utils/labels.js';
 import { nodeCidOf, isContainer } from '../utils/helpers.js';
@@ -24,6 +24,8 @@ import { useUser } from '../context/UserContext.js';
 import { useOrganizer } from '../context/OrganizerContext.jsx';
 import NoteCard from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
+import ComingUpCard, { COMING_UP_COLLAPSE_KEY } from '../cards/cardComingUp.jsx';
+import { dateRows, comingUpRows } from '../utils/dates.js';
 import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
@@ -137,6 +139,7 @@ export default function HomePage({
     onOpenRoutineEdit,
     onNavigateToCid,
     onOpenSubsystem,
+    onOpenDates,
     user,
     discovered,
     onAddDiscovered,
@@ -295,6 +298,13 @@ export default function HomePage({
         [organizer.visible, favorites, favOrder]
     );
     const showHighPriority = !!settings?.home_high_priority && organizer.highPriority.length > 0;
+    // Coming Up (design/Dates_Design.md D5): only while something is in it.
+    // Today is the HOUSE's today (D13), worked out per render so it turns over
+    // at midnight on the next one.
+    const today      = houseToday(settings);
+    const comingUp   = useMemo(() => comingUpRows(dateRows({
+        dates: organizer.dates, dateNotices: organizer.dateNotices, user_id: organizer.user_id, today,
+    }), today), [organizer.dates, organizer.dateNotices, organizer.user_id, today]);
     // id of a just-added to-do item that should grab focus.
     const [noteFocusId, setNoteFocusId] = useState(null);
 
@@ -558,7 +568,7 @@ export default function HomePage({
     const hasNewlyCommissioned = newlyCommissioned.length > 0;
 
     const hasAny = favDevices.length > 0 || favRoutines.length > 0 || favNotes.length > 0 || showHighPriority
-                || hasIssues || hasDiscovered || hasNewlyCommissioned;
+                || comingUp.length > 0 || hasIssues || hasDiscovered || hasNewlyCommissioned;
 
     // A favourited routine that asks for a value is asked here too, and the run
     // reports itself exactly as it does on the Routines page — same hook, same
@@ -737,6 +747,18 @@ export default function HomePage({
                     onCancelReminder={handleReminderCancel}
                     onReleaseHold={handleReleaseHold}
                     onNavigate={node_cid => onControl(node_cid)}
+                />
+            )}
+
+            {/* ── Coming Up ── dates from their notice day through their last day. */}
+            {comingUp.length > 0 && (
+                <ComingUpCard
+                    rows={comingUp}
+                    today={today}
+                    collapsed={!!organizer.collapsed[COMING_UP_COLLAPSE_KEY]}
+                    onToggleCollapsed={() => organizer.toggleCollapsed(COMING_UP_COLLAPSE_KEY)}
+                    onOpenDates={() => onOpenDates?.()}
+                    onOpenDate={R_ => onOpenDates?.(R_.subject_cid)}
                 />
             )}
 

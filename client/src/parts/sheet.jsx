@@ -33,6 +33,8 @@
 //   onSelect(value) — called when an option is tapped; sheet closes automatically
 //   onClose         — called when the sheet is dismissed
 //   onCancel        — optional; called instead of onClose for Cancel/overlay dismissals
+//   headerActions   — optional buttons drawn in the title bar, before Done/Cancel
+//                     (the date sheet's ✕ and Save, which pass showCancel={false})
 //
 // Props (multi-select mode):
 //   multiSelect     — enable multi-select mode
@@ -109,7 +111,7 @@ export function locationOptions(locations, t, { addNew = false } = {}) {
     return opts;
 }
 
-export default function Sheet({ open, title, help, options = [], value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, requireDone = false, scrollToActive = false, children }) {
+export default function Sheet({ open, title, help, options = [], value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, requireDone = false, scrollToActive = false, headerActions = null, children }) {
     const { t } = useT();
     // Resolve an option's display label: labelKey (+ labelVars) wins over a
     // literal label so module-level helpers can defer translation to here.
@@ -244,6 +246,7 @@ export default function Sheet({ open, title, help, options = [], value, values, 
                 <div className="bottom-sheet-title bottom-sheet-title--multi">
                     {help ? <span className="row gap-xs">{title}{help}</span> : <span>{title}</span>}
                     <span className="bottom-sheet-header-actions">
+                        {headerActions}
                         {(multiSelect || requireDone) && <button className="bottom-sheet-done" onClick={onClose}>{t('common.done')}</button>}
                         {showCancel && (
                             <button className="bottom-sheet-cancel" onClick={dismiss}>

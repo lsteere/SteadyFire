@@ -5,6 +5,7 @@ import { CommandError, requireParams, actingUserId } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid, log } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
+import { dateProblem, NOTICE_DAYS } from '../../../../shared/DateRules.js';
 
 // ============================================================================
 // ORGANIZER HANDLERS — local-first organizer entries (text notes, to-do lists);
@@ -18,6 +19,20 @@ export function organizerHandlers(app) {
         if (shared_with === 'all')        return 'all';
         if (Array.isArray(shared_with))   return JSON.stringify(shared_with);
         return null;
+    }
+
+    // A date's own fields (design/Dates_Design.md §3.1), normalised from the wire
+    // or a stored row. Last-write-wins like the title; checked by dateProblem.
+    function _dateFields(src) {
+        const text = v => (typeof v === 'string' && v !== '' ? v : null);
+        return {
+            start_date:     text(src.start_date),
+            start_time:     text(src.start_time),
+            end_date:       text(src.end_date),
+            end_time:       text(src.end_time),
+            notice_days:    src.notice_days != null ? Number(src.notice_days) : null,
+            repeats_yearly: src.repeats_yearly ? 1 : 0,
+        };
     }
 
     function _deserialize(row) {
@@ -41,6 +56,7 @@ export function organizerHandlers(app) {
             archived_at:   row.archived_at != null ? Number(row.archived_at) : null,
             archived_by:   row.archived_by ?? null,
             conflict:      row.conflict ? 1 : 0,                      // server-set: unresolved merged sections
+            ...(row.type === 'date' ? _dateFields(row) : {}),
         };
     }
 
@@ -198,6 +214,7 @@ export function organizerHandlers(app) {
                 updated_at: c.updated_at, deleted: c.deleted ? 1 : 0, archived: c.archived ? 1 : 0,
                 archived_at: c.archived_at ?? null, archived_by: c.archived_by ?? null,
                 edited_by: user_id, conflict: 0,
+                ..._dateFields(c),
             };
         }
 
@@ -205,7 +222,8 @@ export function organizerHandlers(app) {
         let items = Array.isArray(c.items) ? c.items.map(_normItem) : [];
         let conflict = 0;
 
-        if (!c.deleted && c.type === 'text' && c.base) {
+        // A date's details are a body like a text note's, merged the same way.
+        if (!c.deleted && (c.type === 'text' || c.type === 'date') && c.base) {
             const names = await _namesFor([user_id, existing.edited_by]);
             const r = _mergeBody(c.base, c.body, existing.body,
                 existing.updated_at, names.get(user_id) || 'You', names.get(existing.edited_by) || 'Someone');
@@ -231,6 +249,7 @@ export function organizerHandlers(app) {
             archived_at: pick(c.archived_at ?? null, existing.archived_at ?? null),
             archived_by: pick(c.archived_by ?? null, existing.archived_by ?? null),
             edited_by: user_id, conflict,
+            ...(mineNewer ? _dateFields(c) : _dateFields(existing)),
         };
     }
 
@@ -388,11 +407,21 @@ export function organizerHandlers(app) {
                 archived_by: existing.archived_by ?? null,
             };
         }
+        // A date the editor would refuse never syncs in (the editor asks the same
+        // dateProblem). Skipped like the refusals above; the client keeps it.
+        if (c.type === 'date' && !c.deleted) {
+            const why = dateProblem(_dateFields(c));
+            if (why) {
+                log(app, 'WARN', 'Organizer', `Refused date ${c.entry_id} for ${user_id}: ${why}`);
+                return null;
+            }
+        }
         const m = await _resolveEntry(c, existing, user_id);
 
         await app.Database.run(
-            `INSERT INTO organizer_entry (entry_id, owner_user_id, type, title, body, shared_with, sort, updated_at, deleted, archived, archived_at, archived_by, edited_by, conflict)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO organizer_entry (entry_id, owner_user_id, type, title, body, shared_with, sort, updated_at, deleted, archived, archived_at, archived_by, edited_by, conflict,
+                                          start_date, start_time, end_date, end_time, notice_days, repeats_yearly)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (entry_id) DO UPDATE SET
                  type        = EXCLUDED.type,
                  title       = EXCLUDED.title,
@@ -405,12 +434,19 @@ export function organizerHandlers(app) {
                  archived_at = EXCLUDED.archived_at,
                  archived_by = EXCLUDED.archived_by,
                  edited_by   = EXCLUDED.edited_by,
-                 conflict    = EXCLUDED.conflict`,
+                 conflict    = EXCLUDED.conflict,
+                 start_date     = EXCLUDED.start_date,
+                 start_time     = EXCLUDED.start_time,
+                 end_date       = EXCLUDED.end_date,
+                 end_time       = EXCLUDED.end_time,
+                 notice_days    = EXCLUDED.notice_days,
+                 repeats_yearly = EXCLUDED.repeats_yearly`,
             [
                 c.entry_id, user_id, m.type, m.title,
                 m.body, m.shared_with_ser, m.sort,
                 m.updated_at, m.deleted,
                 m.archived, m.archived_at, m.archived_by, m.edited_by, m.conflict,
+                m.start_date, m.start_time, m.end_date, m.end_time, m.notice_days, m.repeats_yearly,
             ]
         );
 
@@ -706,6 +742,73 @@ export function organizerHandlers(app) {
                 archived_by_name: names.get(r.archived_by) || null,
             }));
             return { items };
+        },
+
+        // ── Dates: a person's notices (design/Dates_Design.md §3.2, §6) ──────────
+        // A row names a special date the person CHOSE to see, or a date entry
+        // shared with them whose notice they changed for themselves. The house
+        // dates come back with the fields their rule reads, so the phone can
+        // resolve their day offline (shared/DateRules.js).
+        [COMMANDS.ORGANIZER_GET_DATE_NOTICES]: async (params, user) => {
+            const user_id = actingUserId(params, user);
+            const notices = await app.Database.all(
+                `SELECT subject_cid, notice_days FROM organizer_date_notice WHERE user_id = ?`, [user_id]);
+            const house = notices
+                .filter(N_ => N_.subject_cid.startsWith(`${ENTITY.SPECIAL_DATE}.`))
+                .map(N_ => app.Calendar.ruleOf(N_.subject_cid))
+                .filter(Boolean);
+            return {
+                notices: notices.map(N_ => ({ subject_cid: N_.subject_cid, notice_days: Number(N_.notice_days) })),
+                house,
+            };
+        },
+
+        // Set one notice, or clear it (notice_days: null). A special date may be
+        // any one the house has; a date entry must be one shared WITH the caller —
+        // the owner's notice lives on the entry itself.
+        [COMMANDS.ORGANIZER_SET_DATE_NOTICE]: async (params, user) => {
+            requireParams(params, ['subject_cid']);
+            const user_id     = actingUserId(params, user);
+            const subject_cid = String(params.subject_cid);
+            const clearing    = params.notice_days == null;
+
+            if (subject_cid.startsWith(`${ENTITY.SPECIAL_DATE}.`)) {
+                if (!clearing && !app.Calendar.ruleOf(subject_cid)) {
+                    throw new CommandError(ERRORS.NOT_FOUND, 'That date is no longer on the calendar');
+                }
+            } else if (subject_cid.startsWith(`${ENTITY.ENTRY}.`)) {
+                const row = await app.Database.get(
+                    `SELECT * FROM organizer_entry WHERE entry_id = ? AND type = 'date' AND deleted = 0`, [subject_cid]);
+                if (!row || !_canSee(_deserialize(row), user_id)) {
+                    throw new CommandError(ERRORS.NOT_FOUND, 'Date not found');
+                }
+                if (row.owner_user_id === user_id) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, 'Your own date keeps its notice on the date');
+                }
+            } else {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'Not a date');
+            }
+
+            if (clearing) {
+                await app.Database.run(
+                    `DELETE FROM organizer_date_notice WHERE user_id = ? AND subject_cid = ?`, [user_id, subject_cid]);
+                return { ok: true };
+            }
+            const notice_days = Number(params.notice_days);
+            if (!NOTICE_DAYS.includes(notice_days)) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, 'Not one of the notices offered');
+            }
+            await app.Database.run(
+                `INSERT INTO organizer_date_notice (user_id, subject_cid, notice_days) VALUES (?, ?, ?)
+                 ON CONFLICT (user_id, subject_cid) DO UPDATE SET notice_days = EXCLUDED.notice_days`,
+                [user_id, subject_cid, notice_days]);
+            return { ok: true };
+        },
+
+        // The house dates a person may choose: the user's own special dates and
+        // those of every holiday set switched on.
+        [COMMANDS.ORGANIZER_GET_DATE_OPTIONS]: async () => {
+            return { dates: app.Calendar.offeredRules() };
         },
 
     };

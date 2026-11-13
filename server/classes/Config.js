@@ -21,6 +21,7 @@ import { fileURLToPath } from 'url';
 import { log, setDebug } from '../../shared/Utils.js';
 import { EVENTS, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, FEATURES, featureOn } from '../../shared/Shared.js';
 import { repeatLimits } from '../../shared/RoutineBlocks.js';
+import { defaultNoticeDays } from '../../shared/DateRules.js';
 import { patchRestarts } from '../../shared/ConfigRestart.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -264,6 +265,8 @@ export function siteSettings(config) {
         // Every routine author's editor checks a Repeat against these before
         // saving, and authors need not be admins.
         repeat_limits:        repeatLimits(config?.routines),
+        // A new organizer date's notice (design/Dates_Design.md D18).
+        default_notice_days:  defaultNoticeDays(config?.organizer?.default_notice_days),
     };
 }
 
@@ -716,7 +719,7 @@ export class Config {
         // connected — otherwise it lands on each phone only at its next
         // reconnect. The timezone needs no broadcast here: changing it restarts.
         // `routines` carries the Repeat limits every editor checks against.
-        const siteKeys = ['swipe_cancel_seconds', 'swipe_hold_ms', 'toggle_hold_ms', 'features', 'routines']
+        const siteKeys = ['swipe_cancel_seconds', 'swipe_hold_ms', 'toggle_hold_ms', 'features', 'routines', 'organizer']
             .filter(k => Object.prototype.hasOwnProperty.call(patch, k));
         if (siteKeys.length > 0) {
             this.App.broadcastEvent(EVENTS.SITE_SETTINGS_CHANGED, siteSettings(this.App.config));

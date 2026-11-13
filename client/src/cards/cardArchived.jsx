@@ -19,7 +19,8 @@
 
 import { useT }        from '../context/I18nContext.jsx';
 import { useUser }     from '../context/UserContext.js';
-import { formatDate }  from '../utils/display.js';
+import { formatDate, houseToday } from '../utils/display.js';
+import { whenText }    from '../utils/dates.js';
 import SwipeRow        from '../parts/rowSwipe.jsx';
 import { UnarchiveIcon } from '../utils/Icons.jsx';
 import styles from './cardNote.module.css';
@@ -61,13 +62,19 @@ function ArchivedSwipe({ onDelete, onBlockedDelete, onUnarchive, children }) {
 // archived, a content preview. No editing — the archive is a record; bring a
 // card back to the working set to change it.
 export function ArchivedCard({ card, onUnarchive, onDelete, onBlockedDelete }) {
+    const { settings } = useUser();
+    const { t } = useT();
+    // A date says when it was, then its details (design/Dates_Design.md).
     const preview = card.type === 'todo'
         ? (card.items || []).map(it => `${it.done ? '☑' : '☐'} ${it.text}`).join('\n')
+        : card.type === 'date'
+        ? [whenText({ entry: card, occ: null, start_time: card.start_time, end_time: card.end_time },
+                    houseToday(settings), settings), (card.body || '').trim()].filter(Boolean).join('\n')
         : (card.body || '').trim();   // pre-wrap rendering would show leading/trailing blank lines
     return (
         <ArchivedSwipe onDelete={onDelete} onBlockedDelete={onBlockedDelete} onUnarchive={onUnarchive}>
             <div className="card-header--sticky row wrap">
-                <span className={`font-lg dim row flex-1 ${styles.noteTitle}`}>{card.title}</span>
+                <span className={`font-lg dim row flex-1 ${styles.noteTitle}`}>{card.title || (card.type === 'date' ? t('dates.untitled') : '')}</span>
             </div>
             <div className="card-body">
                 <div className="grow">

@@ -38,60 +38,10 @@
 import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { REMOVED_HOW } from './RemovedNames.js';
+import { dateFor } from '../../../shared/DateRules.js';
 
-// Local-midnight Date for a calendar day (month is 1-12).
-const _date = (year, month, day) => new Date(year, month - 1, day);
-
-// ----------------------------------------------------------------------------
-// Floating-date helpers (pure)
-// ----------------------------------------------------------------------------
-
-// The nth occurrence (n = 1..) of a weekday (0=Sun..6=Sat) in a month.
-function _nthWeekday(year, month, weekday, n) {
-    const first = _date(year, month, 1);
-    const shift = (weekday - first.getDay() + 7) % 7;
-    return _date(year, month, 1 + shift + (n - 1) * 7);
-}
-
-// The last occurrence of a weekday (0=Sun..6=Sat) in a month.
-function _lastWeekday(year, month, weekday) {
-    const last  = new Date(year, month, 0);   // last day of `month`
-    const shift = (last.getDay() - weekday + 7) % 7;
-    return _date(year, month, last.getDate() - shift);
-}
-
-// Easter Sunday — Anonymous Gregorian "computus" algorithm.
-function _easter(year) {
-    const a = year % 19;
-    const b = Math.floor(year / 100), c = year % 100;
-    const d = Math.floor(b / 4),       e = b % 4;
-    const f = Math.floor((b + 8) / 25);
-    const g = Math.floor((b - f + 1) / 3);
-    const h = (19 * a + b - d - g + 15) % 30;
-    const i = Math.floor(c / 4),       k = c % 4;
-    const l = (32 + 2 * e + 2 * i - h - k) % 7;
-    const m = Math.floor((a + 11 * h + 22 * l) / 451);
-    const month = Math.floor((h + l - 7 * m + 114) / 31);   // 3=Mar, 4=Apr
-    const day   = ((h + l - 7 * m + 114) % 31) + 1;
-    return _date(year, month, day);
-}
-
-/**
- * The day a special_date row falls on in `year`, or null when it does not
- * occur that year (a one-off for another year, or a rule this build does not
- * know). The one place a row's `rule` is read.
- */
-function _dateFor(row, year) {
-    switch (row.rule) {
-        case 'fixed':
-            if (row.year != null && row.year !== year) return null;
-            return _date(year, row.month, row.day);
-        case 'nth_weekday':  return _nthWeekday(year, row.month, row.weekday, row.nth);
-        case 'last_weekday': return _lastWeekday(year, row.month, row.weekday);
-        case 'easter':       return _easter(year);
-        default:             return null;
-    }
-}
+// The day a row falls on in a year — and the Feb 29 → Feb 28 rule — is
+// shared/DateRules.js, which the Organizer's dates use too (one rule for both).
 
 // Legacy config.region values → the set codes that reproduce them exactly.
 // Lets an install predating opt-in sets keep its dates without a rewrite.
@@ -181,6 +131,29 @@ export class Calendar {
     }
 
     /**
+     * One special date with the fields its rule reads, or null when the cid
+     * names none. ANY date — a set switched off included — for the same reason
+     * as dateOf: something already pointing at it keeps finding it. The
+     * Organizer resolves its day on the phone (shared/DateRules.js), so it needs
+     * the rule, not a resolved year.
+     *
+     * @param {string} special_date_cid
+     */
+    ruleOf(special_date_cid) {
+        const row = this._byCid.get(special_date_cid);
+        if (!row) return null;
+        const { name, set_code, rule, month, day, weekday, nth, year } = row;
+        const label = this._sets.find(S_ => S_.set_code === set_code)?.label ?? null;
+        return { special_date_cid, name, set_code: set_code ?? null, set_label: label,
+                 rule, month, day, weekday, nth, year };
+    }
+
+    /** Every OFFERED date (an enabled set's, or the user's own), each as ruleOf gives it. */
+    offeredRules() {
+        return this.allDates().filter(D_ => D_.offered).map(D_ => this.ruleOf(D_.special_date_cid));
+    }
+
+    /**
      * Every OFFERED date that falls in a calendar year — enabled sets plus the
      * user's own dates. Each resolves to a local-midnight Date; the Schedule
      * layer applies any time-spec / day offset on top.
@@ -210,7 +183,7 @@ export class Calendar {
             ...this._dates.filter(row => row.set_code == null),
         ];
         for (const row of rows) {
-            const date = _dateFor(row, year);
+            const date = dateFor(row, year);
             if (!date) continue;
             const key = `${row.name}|${date.getMonth()}-${date.getDate()}`;
             if (seen.has(key)) continue;
@@ -258,7 +231,7 @@ export class Calendar {
      */
     dateOf(special_date_cid, year) {
         const row = this._byCid.get(special_date_cid);
-        return row ? _dateFor(row, year) : null;
+        return row ? dateFor(row, year) : null;
     }
 
     // ========================================================================

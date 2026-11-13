@@ -341,6 +341,9 @@ export const COMMANDS = {
     ORGANIZER_GET_ARCHIVED_ITEMS: 'organizer.getArchivedItems',
     ORGANIZER_CREATE:       'organizer.create',      // AI-callable: create a text note or to-do list
     ORGANIZER_ADD_ITEMS:    'organizer.addItems',    // AI-callable: append items to a to-do list
+    ORGANIZER_GET_DATE_NOTICES: 'organizer.getDateNotices', // a person's notices + chosen house dates' rules
+    ORGANIZER_SET_DATE_NOTICE:  'organizer.setDateNotice',  // set or clear one notice
+    ORGANIZER_GET_DATE_OPTIONS: 'organizer.getDateOptions', // the house dates a person may choose
 
     // MCP / AI interface
     MCP_GET_TOOLS:          'mcp.getTools',
@@ -477,6 +480,8 @@ export const FEATURES = [
     'nested_locations',
     'routine_parameters', 'run_routine', 'routine_conditions', 'routine_repeat',
     'watch_each',
+    // Dates on the Organizer and Coming Up on Home (design/Dates_Design.md D15).
+    'dates',
 ];
 
 // ⚠ ABSENT reads as ON: an install that predates the switch already uses these,

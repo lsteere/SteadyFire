@@ -25,12 +25,13 @@
 //   Consumer — const organizer = useOrganizer()
 
 import { createContext, useContext, useState, useEffect, useRef, useMemo } from 'react';
+import { COMMANDS } from '../../../shared/Shared.js';
 import { useUser } from './UserContext.js';
 import { useSubscribeOrganizerEvents } from './OrganizerEventsContext.js';
 import {
-    loadEntries, saveEntries, syncEntries, visibleEntries, highPriorityItems,
+    loadEntries, saveEntries, syncEntries, visibleEntries, visibleDates, highPriorityItems,
     makeEntry, makeItem, now, archiveEntry, unarchiveEntry, hydrateEntries,
-    ORGANIZER_COLLAPSED_KEY,
+    ORGANIZER_COLLAPSED_KEY, loadDateNotices, saveDateNotices,
 } from '../utils/organizer.js';
 import { loadCollapsed, saveCollapsed } from '../utils/localPrefs.js';
 
@@ -46,12 +47,32 @@ export function OrganizerProvider({ send, connected, children }) {
 
     const [entries,   setEntries]   = useState(() => loadEntries());
     const [collapsed, setCollapsed] = useState(() => loadCollapsed(ORGANIZER_COLLAPSED_KEY));
+    // This person's date notices and chosen house dates (design/Dates_Design.md
+    // §3.2). Server-held, cached on the phone for offline Coming Up.
+    const [dateNotices, setDateNotices] = useState(() => loadDateNotices(user_id));
     // A write before hydration would replace the stored set with an empty one.
     const hydratedRef = useRef(false);
     const syncTimer   = useRef(null);
 
     // ── Sync ────────────────────────────────────────────────────────────────
     // Degrades to on-device only when the server is unreachable.
+
+    async function refreshDateNotices() {
+        if (!connected || !user_id) return;
+        try {
+            const r = await send(COMMANDS.ORGANIZER_GET_DATE_NOTICES, {});
+            const V_ = { notices: r?.notices ?? [], house: r?.house ?? [] };
+            saveDateNotices(user_id, V_);
+            setDateNotices(V_);
+        } catch { /* keep the cached copy */ }
+    }
+
+    // Set (or, with null, clear) this person's notice for a special date or a
+    // date shared with them. Needs a connection; throws so the caller can say so.
+    async function setDateNotice(subject_cid, notice_days) {
+        await send(COMMANDS.ORGANIZER_SET_DATE_NOTICE, { subject_cid, notice_days });
+        await refreshDateNotices();
+    }
 
     async function sync() {
         if (!connected || !user_id || !hydratedRef.current) return;
@@ -75,7 +96,9 @@ export function OrganizerProvider({ send, connected, children }) {
             setEntries(loaded);
             // Hydrating may have moved an older client's collapse map to its new key.
             setCollapsed(loadCollapsed(ORGANIZER_COLLAPSED_KEY));
+            setDateNotices(loadDateNotices(user_id));
             sync();
+            refreshDateNotices();
         });
         return () => { cancelled = true; };
     }, [connected, user_id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -243,10 +266,12 @@ export function OrganizerProvider({ send, connected, children }) {
     }
 
     const visible      = useMemo(() => visibleEntries(entries, user_id), [entries, user_id]);
+    const dates        = useMemo(() => visibleDates(entries, user_id), [entries, user_id]);
     const highPriority = useMemo(() => highPriorityItems(visible), [visible]);
 
     const value = {
         entries, visible, highPriority, user_id,
+        dates, dateNotices, setDateNotice, refreshDateNotices,
         sync,
         patchEntry, patchItems, patchItem, toggleItemField,
         addEntry, addItem, reorderEntries, reorderItems, moveItem,

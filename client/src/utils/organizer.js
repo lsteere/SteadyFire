@@ -19,6 +19,8 @@
 // An entry is one of:
 //   { type: 'text', body }          — a free-text note
 //   { type: 'todo', items: [...] }  — a to-do list
+//   { type: 'date', start_date, … } — a date (design/Dates_Design.md). NEVER
+//                                      drawn as a card: see isDate below.
 //
 // Sync model: last-write-wins per entry, keyed by `updated_at` (epoch ms).
 // Deletes are tombstones (deleted = 1) so a removal propagates instead of
@@ -28,7 +30,7 @@
 import { COMMANDS } from '../../../shared/Shared.js';
 import { buildCid } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
-import { loadCollapsed, saveCollapsed, loadList, saveList, loadString, removeKey } from './localPrefs.js';
+import { loadCollapsed, saveCollapsed, loadList, saveList, loadString, saveString, removeKey } from './localPrefs.js';
 
 export function now() {
     return Date.now();
@@ -39,6 +41,21 @@ export function now() {
 // header filters.
 export const ORGANIZER_COLLAPSED_KEY = 'auto_organizer_collapsed';
 export const ORGANIZER_FILTERS_KEY   = 'auto_organizer_filters';
+const _DATE_NOTICES_KEY              = 'auto_organizer_date_notices';
+
+// A person's date notices and chosen house dates (organizer.getDateNotices),
+// kept on the phone so Coming Up still shows them offline. Stamped with whose
+// they are, so the next person to sign in on this phone never sees them.
+export function loadDateNotices(user_id) {
+    try {
+        const V_ = JSON.parse(loadString(_DATE_NOTICES_KEY, 'null'));
+        if (V_ && V_.user_id === user_id) return { notices: V_.notices ?? [], house: V_.house ?? [] };
+    } catch { /* fall through */ }
+    return { notices: [], house: [] };
+}
+export function saveDateNotices(user_id, V_) {
+    saveString(_DATE_NOTICES_KEY, JSON.stringify({ user_id, notices: V_.notices, house: V_.house }));
+}
 
 // ── IndexedDB-backed store (hydrate-once cache) ───────────────────────────────
 // The whole entry list is one IndexedDB value under a fixed key. A module-level
@@ -223,8 +240,12 @@ export function makeEntry(type, owner_user_id, sort) {
     return {
         entry_id:       buildCid(ENTITY.ENTRY),
         owner_user_id,
-        type,                                   // 'text' | 'todo'
-        title:         type === 'todo' ? 'To-do' : 'Note',
+        type,                                   // 'text' | 'todo' | 'date'
+        title:         type === 'todo' ? 'To-do' : type === 'date' ? '' : 'Note',
+        ...(type === 'date' ? {
+            start_date: null, start_time: null, end_date: null, end_time: null,
+            notice_days: null, repeats_yearly: 0,
+        } : {}),
         body:          '',
         items:         [],
         shared_with:   null,                    // null | 'all' | number[]
@@ -266,10 +287,26 @@ export function canSee(entry, user_id) {
     return false;
 }
 
+// ★★ A date is an entry but never a card (D1). This is the ONE rule that keeps
+// it out of everything drawn from the cards — the Organizer grid, Home's note
+// cards, the filters, High Priority, quick capture, the move-item picker all
+// read visibleEntries — and puts it in visibleDates instead.
+export function isDate(entry) {
+    return entry?.type === 'date';
+}
+
+function _live(c, user_id) {
+    return !c.deleted && !c.archived && canSee(c, user_id);
+}
+
 export function visibleEntries(entries, user_id) {
     return entries
-        .filter(c => !c.deleted && !c.archived && canSee(c, user_id))
+        .filter(c => !isDate(c) && _live(c, user_id))
         .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+}
+
+export function visibleDates(entries, user_id) {
+    return entries.filter(c => isDate(c) && _live(c, user_id));
 }
 
 // The High Priority pickup list: every starred, not-yet-done item across the

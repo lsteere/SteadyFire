@@ -181,6 +181,36 @@ export function formatClock(hhmm, settings) {
     return `${h}:${m[2]} ${ap}`;
 }
 
+// Today on the HOUSE clock, as 'YYYY-MM-DD' — never the phone's own day, which
+// is wrong for a phone that is travelling (design/Dates_Design.md D13).
+export function houseToday(settings) {
+    const tz = settings?.timezone ? { timeZone: settings.timezone } : {};
+    return new Date().toLocaleDateString('en-CA', tz);
+}
+
+// A wall-clock day ('YYYY-MM-DD', not an instant — so no timezone): "Thu, Nov 20",
+// with the year added when it is not `today`'s.
+export function formatWallDate(ymdStr, today, { weekday = true } = {}) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymdStr ?? '');
+    if (!m) return ymdStr ?? '';
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    return d.toLocaleDateString(undefined, {
+        ...(weekday ? { weekday: 'short' } : {}),
+        month: 'short', day: 'numeric',
+        ...(today && today.slice(0, 4) !== m[1] ? { year: 'numeric' } : {}),
+        timeZone: 'UTC',
+    });
+}
+
+// The month a wall-clock day falls in: "November 2026" — a heading for a list
+// of dates.
+export function formatWallMonth(ymdStr) {
+    const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(ymdStr ?? '');
+    if (!m) return '';
+    return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1))
+        .toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
 // Format a timestamp as "Today, 8:10 PM", "Yesterday, 8:10 PM", or "Apr 26, 8:10 PM".
 // Respects the user's time_format (12h/24h) and timezone settings.
 export function formatDateTime(timestamp, settings) {

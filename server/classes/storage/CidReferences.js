@@ -555,6 +555,15 @@ export const CID_REFERENCES = Object.freeze([
     // `endpoint` authority, and were therefore never swept, so one pointing at
     // a removed service survived forever. Retiring device favorites is what
     // makes the omission load-bearing rather than latent.
+    // A person's notice for a date (design/Dates_Design.md §3.2): a special date
+    // they chose to see, or a date entry shared with them whose notice they set.
+    // Like a favourite it is one person's bookmark, so it neither drives nor
+    // reads anything, and goes with what it names.
+    { table: 'organizer_date_notice', column: 'subject_cid', keys: ['user_id', 'subject_cid'],
+      policy: 'delete',   accepts: ['special_date', 'organizer_entry'],
+      used_by: false,
+      note: 'date notice for a date that is gone' },
+
     { table: 'user_favorites', column: 'cid', keys: ['user_id', 'cid'],
       policy: 'delete',   accepts: ['endpoint', 'group', 'kit', 'routine', 'organizer_entry'],
       // No decision, one tap to restore, and its absence is visible on Home.

@@ -1478,6 +1478,7 @@ export default function App() {
                         onOpenRoutineEdit={openRoutineEdit}
                         onNavigateToCid={navigateToCid}
                         onOpenSubsystem={openSubsystem}
+                        onOpenDates={(open_date = null) => pushPage({ page: 'organizer', view: 'dates', open_date })}
                         user={user}
                         discovered={discovered}
                         onAddDiscovered={canRun(user, COMMANDS.DISCOVERY_COMMISSION) ? (device) => pushPage({ page: 'commission', target: { discovery_id: device.discovery_id, display_name: device.display_name } }) : undefined}
@@ -1871,7 +1872,7 @@ export default function App() {
 
 
             case 'settings':
-                return <UserSettingsPage open send={send} onClose={popPage} />;
+                return <UserSettingsPage open send={send} connected={connected} onClose={popPage} />;
 
             case 'account':
                 return <AccountPage open send={send} onClose={popPage} />;
@@ -1897,7 +1898,8 @@ export default function App() {
 
             case 'organizer':
                 return <OrganizerPage open send={send} connected={connected} user={user} onClose={popPage} showToast={showToast}
-                                  favorites={favorites} onToggleFavorite={toggleFavorite} />;
+                                  favorites={favorites} onToggleFavorite={toggleFavorite}
+                                  initialView={d.view} openDate={d.open_date} />;
 
             case 'server_config':
                 return (
