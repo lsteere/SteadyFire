@@ -387,6 +387,23 @@ export default function ContainerDetailPage({
                         them right under the picture. */}
                     {isKit && <KitAccessCodes kit={device} devices={devices} send={send} />}
 
+                    {/* A group's behaviors live here — it has no per-service page
+                        to delegate to — the first card, as on a device page
+                        (2026-11-12). A kit is a service everywhere a service is
+                        (design/Ranges_Design.md §5.5), so it has its own: watches
+                        on its members and on its calculated attributes, which no
+                        member's page can list. */}
+                    <BehaviorsSection
+                        device={device}
+                        isGroup={isGroup}
+                        watches={watches}
+                        routines={routines}
+                        groups={groups}
+                        modes={modes}
+                        onOpenGroupBehaviors={onOpenGroupBehaviors}
+                        onOpenServiceBehaviors={onOpenServiceBehaviors}
+                    />
+
                     {/* Member list — add/remove/reorder. Collapsible, open by
                         default; the count rides beside the title while closed.
                         A GROUP's only: a kit's members are its roles, edited on
@@ -506,23 +523,6 @@ export default function ContainerDetailPage({
                     {/* The groups a kit's members are in — a member has no page to
                         show them on now (Kit_Types_Design §11). */}
                     {isKit && <KitMemberGroups kit={device} devices={devices} groups={groups} onOpenGroup={onOpenGroup} />}
-
-                    {/* A group's behaviors live here — it has no per-service page
-                        to delegate to — the last card, as on a device page. A
-                        kit is a service everywhere a service is
-                        (design/Ranges_Design.md §5.5), so it has its own: watches
-                        on its members and on its calculated attributes, which no
-                        member's page can list. */}
-                    <BehaviorsSection
-                        device={device}
-                        isGroup={isGroup}
-                        watches={watches}
-                        routines={routines}
-                        groups={groups}
-                        modes={modes}
-                        onOpenGroupBehaviors={onOpenGroupBehaviors}
-                        onOpenServiceBehaviors={onOpenServiceBehaviors}
-                    />
 
                     {/* Delete — the same footer, probe and confirm as a device
                         page's. No Disable: neither a group nor a kit has an

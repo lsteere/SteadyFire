@@ -1539,6 +1539,28 @@ export default function ServiceDetailPage({
                     (the pointer above stands in for them). */}
                 {!inKit && (<>
 
+                    {/* Behaviors — the FIRST card of the stack, the order a
+                        group's and a kit's page use (user decision, 2026-11-12).
+                        Real devices use the per-service launcher: the
+                        device is a container, the service is the atomic subject, so
+                        each service taps through to its own two lenses (decision
+                        #10/#11). Groups keep the original single Watches section —
+                        their sources are group-shaped, not per-endpoint. A memberless
+                        group has no anchor endpoint, so skip it then. */}
+                    {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_INVOKERS) && (
+                        <BehaviorsSection
+                            device={device}
+                            send={send}
+                            active={active}
+                            watches={watches}
+                            routines={routines}
+                            groups={groups}
+                            modes={modes}
+                            ep_filter={serviceScoped ? activeEp : null}
+                            onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
+                        />
+                    )}
+
                     {/* Active Timers — same card as the home page, filtered to this
                         device: adhoc/override timers, hold-watch countdowns, and
                         manual holds. Navigation is disabled (devices=[]) since we're
@@ -1726,27 +1748,6 @@ export default function ServiceDetailPage({
                             send={send}
                             onGroupsChange={onGroupsChange}
                             onOpenGroup={onOpenGroup}
-                        />
-                    )}
-
-                    {/* Behaviors — the last card, the order a group's and a kit's
-                        page use. Real devices use the per-service launcher: the
-                        device is a container, the service is the atomic subject, so
-                        each service taps through to its own two lenses (decision
-                        #10/#11). Groups keep the original single Watches section —
-                        their sources are group-shaped, not per-endpoint. A memberless
-                        group has no anchor endpoint, so skip it then. */}
-                    {!isGroup && canRun(user, COMMANDS.ROUTINE_GET_INVOKERS) && (
-                        <BehaviorsSection
-                            device={device}
-                            send={send}
-                            active={active}
-                            watches={watches}
-                            routines={routines}
-                            groups={groups}
-                            modes={modes}
-                            ep_filter={serviceScoped ? activeEp : null}
-                            onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
                         />
                     )}
                 </>)}
