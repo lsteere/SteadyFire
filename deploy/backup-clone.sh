@@ -48,6 +48,12 @@
 # box, 24 GB of package and tool caches out of 50), so it would refuse disks
 # that fit. The authoritative size check is _neededBytes below. Without -a, -F
 # overrides nothing else.
+#
+# ★ The adopted disk is hidden from the desktop ($DESKTOP_RULE), and `live`
+# repairs its file systems before copying. Both come from one failure: the
+# desktop mounted the card at every boot, a crash while it was mounted left its
+# FAT marked unclean, and since nothing clears that mark, every later verify
+# failed on a copy that was fine.
 # ============================================================================
 
 set -uo pipefail
@@ -59,6 +65,7 @@ readonly RUN_DIR="/run/$SLUG-backup"
 readonly LOCK_FILE="$RUN_DIR/lock"
 readonly MNT="$RUN_DIR/mnt"
 readonly HEADROOM_MIN=$((4 * 1024 * 1024 * 1024))
+readonly DESKTOP_RULE="/etc/udev/rules.d/90-$SLUG-backup.rules"
 
 # Caches the system rebuilds by itself. Fixed here, not a setting: whether a
 # path is safe to lose is knowledge about the software, not a house choice.
@@ -162,6 +169,44 @@ _releaseAutomounts() {
             [ -n "$m" ] && _isAutomount "$m" || continue
             umount "$m" || die mounted "Could not release $m."
         done < <(lsblk -nro MOUNTPOINTS "$part" 2>/dev/null)
+    done
+}
+
+# Keep the desktop from mounting the adopted disk. Left to it, the card sat
+# mounted from every boot until the next backup released it — exposed to every
+# crash, and to hands. Only this disk: other cards still mount as usual. One
+# disk is adopted at a time, so the rule names only the current one, and it is
+# rewritten only when that changes.
+_hideFromDesktop() {
+    local dev=$1 ptuuid=$2 want part
+    want="ENV{ID_PART_TABLE_UUID}==\"$ptuuid\", ENV{UDISKS_IGNORE}=\"1\""
+    [ -f "$DESKTOP_RULE" ] && grep -qxF -- "$want" "$DESKTOP_RULE" && return 0
+    {
+        echo "# Written by $SLUG-backup: the adopted backup disk is not the desktop's to mount."
+        echo "$want"
+    } > "$DESKTOP_RULE"
+    udevadm control --reload 2>/dev/null
+    for part in $(lsblk -lnpo NAME "$dev"); do
+        udevadm trigger --action=change "$part" 2>/dev/null
+    done
+    udevadm settle 2>/dev/null
+    return 0
+}
+
+# Clear the unclean mark a crash or power cut leaves on a disk that was mounted
+# at the time. Nothing else clears it: Linux keeps a FAT dirty bit it finds at
+# mount, and verify only reads. Left alone, every later backup fails its check.
+# The disk is unmounted here. fsck exits 0 (clean) or 1 (repaired); anything
+# higher is damage it would not fix on its own.
+_repairFilesystems() {
+    local part rc
+    for part in $(lsblk -lnpo NAME "$1" | tail -n +2); do
+        case "$(lsblk -no FSTYPE "$part" 2>/dev/null)" in
+            vfat) fsck.vfat -a "$part"; rc=$? ;;
+            ext4) e2fsck -p "$part";    rc=$? ;;
+            *)    continue ;;
+        esac
+        [ "$rc" -le 1 ] || die repair_failed "$part needs a repair fsck will not make on its own (exit $rc)."
     done
 }
 
@@ -309,6 +354,7 @@ phaseAdopt() {
     [ -n "$ptuuid" ] || die clone_failed "$dev has no partition-table id after the copy."
     [ "$ptuuid" != "$(_field "$(_diskOf /)" PTUUID)" ] \
         || die clone_failed "$dev kept the running system's partition-table id."
+    _hideFromDesktop "$dev" "$ptuuid"
     echo "ADOPTED $ptuuid"
     result ok adopted
 }
@@ -319,8 +365,11 @@ phaseLive() {
     _resolve "${1:-}"; dev=$DEV
     _requireWritable "$dev"
     _requireFits "$dev"
+    # Every run, so a disk adopted before the rule existed gets it too.
+    _hideFromDesktop "$dev" "$(_field "$dev" PTUUID)"
 
     stage copying
+    _repairFilesystems "$dev"
     "$RPI_CLONE" "$(basename "$dev")" -u -F --exclude-from="$(_excludeFile)" \
         || die clone_failed "rpi-clone did not finish the copy to $dev."
     result ok copied
