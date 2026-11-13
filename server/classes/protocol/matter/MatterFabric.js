@@ -37,6 +37,63 @@ const _SEED_WAIT_MS      = 60000;
 const _STORAGE_DRIVER      = 'wal';
 const _STORAGE_BLOB_DRIVER = 'dir';
 
+// The files the library guards each store folder with.
+const _LOCK_FILE = 'matter.lock';
+const _PID_FILE  = 'matter.pid';
+
+/**
+ * A process's arguments, or null when it is gone or cannot be read. Linux only,
+ * like the server; anything unreadable is left to the library.
+ */
+function _commandLine(pid) {
+    try {
+        return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Remove the locks a server left when it did not shut down — a crash, a power
+ * cut, a disk copied while it ran.
+ *
+ * ★ The library calls a lock stale only when the process id it records is
+ * dead. After a reboot that id often belongs to something else (otbr-agent, on
+ * 2026-11-13), so the library calls the store held on every retry and Matter
+ * stays down until someone deletes the files.
+ *
+ * Cleared here only when the recorded process is alive and is not node at all,
+ * so it cannot be a server. A node process may be a second server on this
+ * checkout, and taking its lock would let two processes write one store, so
+ * that one stays the library's call — as do a dead process and our own.
+ */
+function _clearStaleLocks(app, storage_path) {
+    let Entries_;
+    try {
+        Entries_ = fs.readdirSync(storage_path, { withFileTypes: true });
+    } catch {
+        return;
+    }
+    for (const Entry of Entries_) {
+        if (!Entry.isDirectory()) continue;
+        const dir      = path.join(storage_path, Entry.name);
+        const pid_path = path.join(dir, _PID_FILE);
+        let pid;
+        try {
+            pid = parseInt(fs.readFileSync(pid_path, 'utf8'), 10);
+        } catch {
+            continue;
+        }
+        if (!(pid > 0) || pid === process.pid) continue;
+        const Args_ = _commandLine(pid);
+        if (Args_ === null || Args_.some(arg => path.basename(arg).startsWith('node'))) continue;
+        fs.rmSync(path.join(dir, _LOCK_FILE), { force: true });
+        fs.rmSync(pid_path, { force: true });
+        log(app, 'WARN', 'MatterFabric.open',
+            `Cleared the lock on ${Entry.name} left by a server that did not shut down: process ${pid} is now ${Args_[0] ?? 'a kernel task'}`);
+    }
+}
+
 // The library puts no limit on how long a request waits for a device.
 async function _within(Work, timeout_ms, message) {
     let timer;
@@ -370,6 +427,8 @@ export class MatterFabric {
         if (!may_create && !fs.existsSync(path.join(storage_path, store))) {
             throw new Error(`Store ${store} is missing from ${storage_path}, and a new fabric would orphan the paired devices`);
         }
+        // Before the registry services and the node take their locks.
+        _clearStaleLocks(this.app, storage_path);
 
         const { Environment, Logger, ServerNode, ControllerBehavior, DclBehavior, FabricId, VendorId, NodeId,
                 FabricManager, FabricAuthority, ChangeNotificationService,
