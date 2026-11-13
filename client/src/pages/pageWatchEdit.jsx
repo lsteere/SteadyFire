@@ -63,7 +63,7 @@ import { COMMANDS, formatPascalCase, formatDurationHMS } from '../../../shared/S
 import { parseId, splitAttrSuffix, subjectCidOf, subjectsOf, ENTITY } from '../../../shared/cid.js';
 import { watchFireMode, sourceGroupCid, routinesControlEndpoint, findAtomicCommandRoutine,
          quickCommandRows } from '../utils/behavior.js';
-import { qualifyLabel, serviceRows, comparisonWords, eventFieldValueLabel, eventFieldValuesText } from '../utils/labels.js';
+import { qualifyLabel, serviceRows, comparisonWords, eventFieldValueLabel, eventFieldValuesText, brokenRefsText } from '../utils/labels.js';
 import { isRangeOperator, comparisonText } from '../../../shared/Severity.js';
 import { nodeCidOf, newKey, kitOfMember } from '../utils/helpers.js';
 import { brokenCauseCids } from '../../../shared/Broken.js';
@@ -212,7 +212,8 @@ export default function WatchEditPage({
     onOpenRangeEdit,
 }) {
     const { t } = useT();
-    const { fromCid, service: labelService } = useLabel();
+    const labeler = useLabel();
+    const { fromCid, service: labelService } = labeler;
     const severity = useSeverity();
     const watch = initialWatch || {};
     const isNew   = !watch.watch_cid;
@@ -1073,7 +1074,7 @@ export default function WatchEditPage({
         const group_cid = sourceGroupCid(source);
         if (group_cid) {
             const group     = groups.find(g => g.cluster_group_cid === group_cid);
-            return `${t('watchedit.group_prefix')}${group?.name ?? group_cid ?? '?'} → ${value}`;
+            return `${t('watchedit.group_prefix')}${group?.name ?? fromCid(group_cid).qualified} → ${value}`;
         }
         // The source targets a specific SERVICE (endpoint). The centralized
         // resolver maps the cid straight to that service's "<name | type>
@@ -1556,7 +1557,7 @@ export default function WatchEditPage({
                     <button className="sheet-trigger" disabled={subjectFixed} onClick={() => setDeviceSheetOpen(true)}>
                         {sourceType === 'group'
                             ? <ServiceOptionLabel image_key={groupImageByCid.get(pickerGroupCid)} isGroup
-                                label={groups.find(g => g.cluster_group_cid === pickerGroupCid)?.name ?? pickerGroupCid} />
+                                label={groups.find(g => g.cluster_group_cid === pickerGroupCid)?.name ?? fromCid(pickerGroupCid).qualified} />
                             : (pickerEpCid || pickerNodeCid)
                                 ? (() => {
                                     // Selected service: full location path via the shared
@@ -1565,7 +1566,7 @@ export default function WatchEditPage({
                                     // the flat service entry.
                                     const svc = watchServices.find(x => x.endpoint_cid === pickerEpCid);
                                     return <ServiceOptionLabel image_key={svc?.image_key}
-                                        label={pickerEpCid ? fromCid(pickerEpCid).qualified : pickerNodeCid} />;
+                                        label={fromCid(pickerEpCid || pickerNodeCid).qualified} />;
                                 })()
                                 : <span className="sheet-trigger-placeholder">{t('common.select_device_group')}</span>}
                         {!subjectFixed && <span className="sheet-trigger-arrow">▾</span>}
@@ -1940,7 +1941,7 @@ export default function WatchEditPage({
                                             </div>
                                             {srcBroken && (
                                                 <div className="pl-xs">
-                                                    <span className="font-sm text-attention">{t('common.broken_missing', { refs: source.target_cid })}</span>
+                                                    <span className="font-sm text-attention">{brokenRefsText([source.target_cid], labeler, t)}</span>
                                                 </div>
                                             )}
                                             {/* A band When naming no band: none chosen yet,
@@ -2042,7 +2043,7 @@ export default function WatchEditPage({
                                                 open, so it stays inert. */}
                                             <span className={`font-md row-inline gap-sm${mode && onOpenMode ? ' pointer' : ''}`}
                                                 onClick={mode && onOpenMode ? () => onOpenMode(mode) : undefined}>
-                                                <ModeGlyph mode={mode} />{mode?.name ?? cid}
+                                                <ModeGlyph mode={mode} />{mode?.name ?? fromCid(cid).qualified}
                                             </span>
                                         </div>
                                     </SwipeRow>

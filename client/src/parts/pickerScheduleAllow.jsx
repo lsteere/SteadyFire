@@ -43,6 +43,7 @@ import Sheet, { newItemOption } from './sheet.jsx';
 import SwipeRow from './rowSwipe.jsx';
 import { AddIcon, EditIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
+import { useLabel } from '../context/LabelContext.jsx';
 import { enabledFlag, isEnabled } from '../../../shared/Utils.js';
 
 const ADD_SCHEDULE = '__add_schedule__';
@@ -65,6 +66,7 @@ export default function ScheduleAllowPicker({
     onOpenSchedule,
 }) {
     const { t } = useT();
+    const { fromCid } = useLabel();
     label       = label ?? t('schedallowpicker.default_label');
     placeholder = placeholder ?? t('schedallowpicker.any_time');
     const [scheduleAllows, setScheduleAllows] = useState([]);
@@ -184,7 +186,7 @@ export default function ScheduleAllowPicker({
                                     stays inert rather than offering a dead tap. */}
                                 <span className={`font-md${canOpen ? ' pointer' : ''}`}
                                     onClick={canOpen ? () => onOpenSchedule(schedule) : undefined}>
-                                    {schedule?.name ?? cid}
+                                    {schedule?.name ?? fromCid(cid).qualified}
                                 </span>
                             </div>
                         </SwipeRow>

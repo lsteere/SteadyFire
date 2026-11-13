@@ -252,7 +252,7 @@ export default function RoutineList({
         ...pickableRoutines(routines, linkedRoutineCids)
             .map(r => ({
                 value: `r:${r.routine_cid}`,
-                label: routineDisplayName(r.name || r.routine_cid, !!r.is_parameterized),
+                label: routineDisplayName(r.name || t('common.unnamed'), !!r.is_parameterized),
                 icon:  <ActionIcon />,
             })),
         // Hoisted to the top: create a brand-new routine, then return

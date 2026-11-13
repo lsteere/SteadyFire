@@ -20,8 +20,10 @@
 //
 // A cid whose record is GONE is named from `removed` — the server's ledger of
 // what each removed record was called (managers/RemovedNames.js), the twin of
-// the fallback in cidName. Only when the ledger has nothing either does the
-// raw cid come through.
+// the fallback in cidName. When the ledger has nothing either, it reads
+// "Removed" — ★ NEVER the raw cid (user rule, 2026-11-12: a cid must not reach
+// the UI). Every "name, else …" fallback in the client ends here, so a site
+// that cannot find its record writes `?? fromCid(cid).qualified`, never `?? cid`.
 //
 // The resolver closures are rebuilt only when device/location *identity*
 // changes — not on every live state tick — so labels stay cheap.
@@ -33,6 +35,7 @@
 // server's cidName does the same for logs and alerts.
 
 import { createContext, useContext, useMemo } from 'react';
+import { useT } from './I18nContext.jsx';
 import { deviceLabel, serviceLabel, resolveLabel, deviceFromCid } from '../utils/labels.js';
 import { isContainer } from '../utils/helpers.js';
 import { parseId, baseCid, isProtocolCid, recordCidOf, ENTITY } from '../../../shared/cid.js';
@@ -41,6 +44,7 @@ const LabelContext = createContext(null);
 const EMPTY = { label: '', location: '', qualified: '' };
 
 export function LabelProvider({ devices = [], locations = [], removed = {}, children }) {
+    const { t } = useT();
     // Identity signature — changes only when something that affects a label
     // changes (cid, base label, location). Live state ticks don't touch it, so
     // label consumers don't re-render on every device update.
@@ -86,10 +90,10 @@ export function LabelProvider({ devices = [], locations = [], removed = {}, chil
             }
         }
         // A cid nothing live can name: the name its record had when it was
-        // removed, already qualified, else the cid itself.
+        // removed, already qualified, else "Removed" — never the cid itself.
         function unresolved(cid) {
             const Removed_ = removed[recordCidOf(cid)];
-            const text = Removed_?.name ?? cid ?? '';
+            const text = Removed_?.name ?? (cid ? t('common.removed') : '');
             return { label: text, location: '', qualified: text };
         }
 
@@ -178,9 +182,8 @@ export function LabelProvider({ devices = [], locations = [], removed = {}, chil
             // and must be said once.
             //
             // A cid whose record is gone is named from the removed-records
-            // ledger, via fromCid. Only one removed before the ledger existed
-            // falls through as itself — the one handle left for the person who
-            // has to go find what broke.
+            // ledger, via fromCid; one removed before the ledger existed reads
+            // "Removed".
             fromCids(cids) {
                 const labels = (cids || [])
                     .filter(Boolean)
@@ -195,7 +198,7 @@ export function LabelProvider({ devices = [], locations = [], removed = {}, chil
                 return removed[recordCidOf(cid)]?.how ?? null;
             },
         };
-    }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [sig, t]); // eslint-disable-line react-hooks/exhaustive-deps
 
     return <LabelContext.Provider value={value}>{children}</LabelContext.Provider>;
 }

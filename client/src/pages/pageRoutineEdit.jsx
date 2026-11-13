@@ -138,7 +138,7 @@ function conditionSentence(c, { groups, modes, labelFor, devices }, t) {
     const op = comparisonWords(t)(c.comparison_operator ?? 'eq');
     const who = () => {
         const base = (c.target_cid || '').split(':')[0];
-        if (isGroupCid(base)) return (groups || []).find(g => g.cluster_group_cid === base)?.name ?? base;
+        if (isGroupCid(base)) return (groups || []).find(g => g.cluster_group_cid === base)?.name ?? labelFor?.(base)?.qualified ?? '';
         const parsed = labelFor?.(c.target_cid);
         return qualifyLabel(parsed?.label || deviceNameFromCid(c.target_cid, devices), parsed?.location);
     };
@@ -276,7 +276,7 @@ function toWords(str) {
 function actionSummary(action, devices, routines, groups, modes, { labelFor = null, deviceFirst = false, audienceOptions = [], settings = null } = {}, t) {
     function targetLabel() {
         if (action.target_cid?.startsWith('Group.')) {
-            return (groups || []).find(g => g.cluster_group_cid === action.target_cid)?.name ?? action.target_cid;
+            return (groups || []).find(g => g.cluster_group_cid === action.target_cid)?.name ?? labelFor?.(action.target_cid)?.qualified ?? '';
         }
         const parsed   = labelFor?.(action.target_cid);
         const device   = parsed?.label || deviceNameFromCid(action.target_cid, devices);
@@ -350,7 +350,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             const name   = target
                 ? routineDisplayName(target.name, !!target.is_parameterized,
                                      paramValueLabel(action.answer, t, settings, target.param_type, target.param_options))
-                : (action.target_routine_cid ?? '?');
+                : (labelFor?.(action.target_routine_cid)?.qualified ?? '?');
             return t('routineedit.summary_run', { name });
         }
         case 'notify': {
@@ -382,7 +382,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             // links this routine, and naming a mode here would promise one.
             if (marksTarget(action)) return t('routineedit.summary_set_mode', { name: PARAM_MARK });
             const target = (modes || []).find(m => m.mode_cid === action.target_cid);
-            return t('routineedit.summary_set_mode', { name: target?.name ?? action.target_cid ?? '?' });
+            return t('routineedit.summary_set_mode', { name: target?.name ?? labelFor?.(action.target_cid)?.qualified ?? '?' });
         }
         case 'clear_mode':
             return t('routineedit.summary_clear_mode');
@@ -1844,7 +1844,7 @@ export default function RoutineEditPage({
                             if (pickerGroupCid) {
                                 const g = (routineSources || []).find(d => d.cluster_group_cid === pickerGroupCid);
                                 return <ServiceOptionLabel image_key={g?.image_key} isGroup
-                                    label={g?.name ?? (groups || []).find(x => x.cluster_group_cid === pickerGroupCid)?.name ?? pickerGroupCid} />;
+                                    label={g?.name ?? (groups || []).find(x => x.cluster_group_cid === pickerGroupCid)?.name ?? fromCid(pickerGroupCid).qualified} />;
                             }
                             if (pickerEpCid || pickerNodeCid) {
                                 // Selected service: full location path via the shared resolver
@@ -1853,7 +1853,7 @@ export default function RoutineEditPage({
                                 // service entry.
                                 const svc = (routineSources || []).find(x => x.endpoint_cid === pickerEpCid);
                                 return <ServiceOptionLabel image_key={svc?.image_key}
-                                    label={pickerEpCid ? fromCid(pickerEpCid).qualified : pickerNodeCid} />;
+                                    label={fromCid(pickerEpCid || pickerNodeCid).qualified} />;
                             }
                             return <span className="sheet-trigger-placeholder">{t('common.select_device_group')}</span>;
                         })()}

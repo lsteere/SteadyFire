@@ -216,7 +216,7 @@ export default function InterlockSection({ service, devices, send, active, membe
     // same one the refusal will produce at the door.
     function sentence(rule) {
         const action = word(rule.guard_kind, rule.command_name);
-        const target = fromCid(rule.target_cid)?.qualified ?? rule.target_cid;
+        const target = fromCid(rule.target_cid).qualified;
         const cmp    = comparisonWords(t)(rule.comparison_operator);
         const value  = rule.threshold_value != null
             ? `${rule.internal_value}–${rule.threshold_value}`

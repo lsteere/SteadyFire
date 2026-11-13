@@ -179,13 +179,15 @@ export function deviceFromCid(cid, devices) {
  * Base (location-less) device name from any composite CID. For the
  * location-aware form use useLabel().fromCid(cid).qualified.
  *
+ * Empty when no device owns it — never the cid, which must not reach the UI.
+ *
  * @param {string}   cid      - any composite CID
  * @param {object[]} devices  - device list (from DEVICE_GET_ALL)
  * @returns {string}
  */
 export function deviceNameFromCid(cid, devices) {
     const device = deviceFromCid(cid, devices);
-    return device ? deviceLabel(device) : (cid || '?');
+    return device ? deviceLabel(device) : '';
 }
 
 /**
