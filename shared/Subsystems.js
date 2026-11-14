@@ -38,10 +38,11 @@ export const SUBSYSTEMS = Object.freeze([
     { key: 'email',         label: 'Email',     i18n: 'serverconfig.sub_email',        alerting: false, group: 'notify'   },
     { key: 'database',      label: 'Database',  i18n: 'serverconfig.sub_database',     alerting: false, group: 'storage'  },
     // A bootable copy on a removable disk (design/Backup_Design.md §7).
-    // ALERTING because a backup that quietly stopped is found out on the day
-    // it is needed. Its down/recovered notices are the system routines
-    // backup.unreachable / backup.reachable.
-    { key: 'backup',        label: 'Backup',    i18n: 'serverconfig.sub_backup',       alerting: true,  group: 'storage'  },
+    // ★ STATUS-ONLY, though a backup that quietly stopped is found out on the
+    // day it is needed: Backup.js announces every failed SCHEDULED run itself,
+    // through backup.unreachable / backup.reachable. A transition here would
+    // say the first failure two nights late and the rest never.
+    { key: 'backup',        label: 'Backup',    i18n: 'serverconfig.sub_backup',       alerting: false, group: 'storage'  },
     // The protocols LAST (user decision): the rows above are this server's own
     // plumbing, and what it speaks to the devices closes the card.
     { key: 'matter',        label: 'Matter',    i18n: null,                            alerting: true,  group: 'protocol' },

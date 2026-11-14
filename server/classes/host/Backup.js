@@ -32,7 +32,21 @@
 //
 // HEALTH: health() is the `backup` subsystem's probe, asked every health
 // check, so it runs NOTHING — it reads the cached recent runs and tests that the
-// disk's partitions exist under /dev/disk/by-partuuid.
+// disk's partitions exist under /dev/disk/by-partuuid. It is STATUS ONLY: the
+// Monitor and Home read it, but it sends no notice (Subsystems.js).
+//
+// NOTICES: ★★ EVERY SCHEDULED RUN THAT FAILS SAYS SO, from here, with its
+// reason (user decision, 2026-11-14) — the system routine backup.unreachable,
+// "Backups Not Working". A disk that was not attached counts: on backup night
+// it is still no backup. The first good scheduled run after a failure sends
+// backup.reachable, "Backups Working Again". A run started BY HAND sends
+// nothing either way — the person is on the Backup card watching it. A
+// scheduled time that passed while the server was off leaves no run to fail,
+// so start() records it as a failed run of its own (_noteMissed).
+//
+// ⚠ Do not hand these notices back to the health transition: a failure is not
+// a transition, so it would say the first failure late (two in a row, then
+// several checks) and never again until a good run.
 //
 // RESTORED: when the disk this system booted from IS the adopted backup disk,
 // the house is running on its copy (design §9). Then there is no backup at all
@@ -81,6 +95,10 @@ const _COPIED_AT_FILE = `/var/lib/${SLUG}/backup-copied-at`;
 // was simply not plugged in. It reads degraded and lets the overdue clock speak,
 // rather than counting toward "two scheduled runs in a row failed".
 const _NOT_ATTACHED = 'not_attached';
+
+// A scheduled time that passed with no run at all — the server was off, or
+// restarted in the middle of the run.
+const _MISSED = 'missed';
 
 export class Backup {
     constructor(app) {
@@ -143,10 +161,26 @@ export class Backup {
         try {
             this._Recent_      = await this._history();
             this._last_good_at = (this._Recent_.find(Row => Row.ok) ?? await this._lastGood())?.at ?? null;
+            this._noteMissed();
         } catch (err) {
             log(this.App, 'ERROR', 'Backup', 'Could not read past backups', err);
         }
         this.rearm();
+    }
+
+    // The Timer arms only the NEXT time, so one that came while the server was
+    // off is simply gone: no run, no row, nothing to fail. Recorded here as a
+    // failed scheduled run, once — the row's own time is now, so the next boot
+    // measures from it. Nothing recorded yet means no disk has been copied to.
+    _noteMissed() {
+        if (!this.enabled || !this.target || this.restored || !this.App.Database?.can_snapshot) return;
+        const Last_ = this._Recent_[0];
+        if (!Last_) return;
+        const due = this._edgeAfter(new Date(Last_.at));
+        if (!due || due.getTime() > Date.now()) return;
+        log(this.App, 'WARN', 'Backup', `The backup due at ${due.toISOString()} did not run — the server was not running`);
+        this._finish({ ok: false, kind: 'run', stage: null, duration_ms: 0, code: _MISSED,
+                       message: 'The server was not running at the scheduled time.' }, null);
     }
 
     stop() {
@@ -372,7 +406,7 @@ export class Backup {
                 Outcome_ = { ok: false, code: err.code ?? 'error', message: err.message };
             }
             Outcome_ = { ...Outcome_, kind, stage: this._stage, duration_ms: Date.now() - started_ms };
-            this._record(Outcome_, actor);
+            this._finish(Outcome_, actor);
 
             log(this.App, Outcome_.ok ? 'INFO' : 'WARN', 'Backup', Outcome_.ok
                 ? `Backup finished in ${Math.round(Outcome_.duration_ms / 1000)}s`
@@ -471,6 +505,21 @@ export class Backup {
     // ========================================================================
     // RECORD — event_log is the only memory of past runs
     // ========================================================================
+
+    // Record a run, then say so if it was scheduled. Whether the house was last
+    // told backups are failing is read BEFORE the row joins the cache.
+    _finish(Outcome_, actor) {
+        const Prior_ = this._Recent_.find(Row => !Row.by_hand);
+        this._record(Outcome_, actor);
+        if (actor) return;
+
+        const key = !Outcome_.ok ? 'backup.unreachable'
+                  : Prior_ && !Prior_.ok ? 'backup.reachable'
+                  : null;
+        if (!key) return;
+        this.App.Notification?.fireSystem(key, Outcome_.ok ? {} : { message: Outcome_.message ?? '' })
+            .catch(err => log(this.App, 'ERROR', 'Backup', `Could not send the ${key} notice`, err));
+    }
 
     _record(Outcome_, actor) {
         // The cache health() reads, updated now: the row itself is written
