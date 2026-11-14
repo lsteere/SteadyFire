@@ -9,6 +9,7 @@
 
 import { useRef, useLayoutEffect } from 'react';
 import MenuHamburger from './menuHamburger.jsx';
+import { ConnectionPill } from './bannerConnection.jsx';
 import { AddIcon, BackIcon, HomeIcon }  from '../utils/Icons.jsx';
 import { useNav } from '../context/NavContext.js';
 import { useT } from '../context/I18nContext.jsx';
@@ -45,6 +46,7 @@ export default function Header({ title, titleIcon, onClose, actions, onAdd }) {
                     already answers "what am I looking at". */}
                 <h2 className="font-lg row">{titleIcon}{title}</h2>
                 <div className="row-actions">
+                    <ConnectionPill />
                     {actions}
                     {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('common.add')}><AddIcon/></button>}
                     <MenuHamburger />
@@ -63,6 +65,7 @@ export default function Header({ title, titleIcon, onClose, actions, onAdd }) {
                 bar and the hamburger, which every page carries — the header
                 glyph only ever existed on Home. */}
             <div className="row-actions">
+                <ConnectionPill />
                 {onAdd && <button className="btn btn-icon" onClick={onAdd} title={t('devices.add_device')}><AddIcon/></button>}
                 <MenuHamburger />
             </div>

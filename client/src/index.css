@@ -2942,6 +2942,7 @@ button.reading-tag { border: none; font-family: inherit; cursor: pointer; }
     font-size: var(--font-size-md);
     text-align: center;
     border-bottom: 1px solid var(--border);
+    cursor: pointer;   /* a tap puts it away into the header pill (bannerConnection.jsx) */
 }
 .connection-notice--error { color: var(--danger); }
 
@@ -3303,6 +3304,9 @@ textarea:focus { border-color: var(--accent); }
     border-radius: var(--radius-sm);
     padding: var(--space-xs) var(--space-sm);
 }
+/* The same pill as a button — the header's connection pill. A button does not
+   inherit the page font. */
+button.badge-warning { font-family: inherit; cursor: pointer; }
 
 /* Semantic text colors (no pill) — e.g. the transient "restarting…" note,
    inline error/accent hints. Declared late so they override the color a

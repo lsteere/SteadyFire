@@ -4,8 +4,7 @@
 // ============================================================================
 // bannerConnection.jsx
 // ============================================================================
-// Status block shown under the header while the app is establishing (or has
-// lost) its connection to the server. Renders nothing once online.
+// How the app says it has lost (or is still finding) the server.
 //
 //   connecting         → "Connecting to server" + spinner
 //   no-network         → no network connection (can't reach anything)
@@ -13,38 +12,114 @@
 //
 // The status enum is produced by useWebSocket's onStatus callback.
 //
-// Mount this ONCE, at app level — .connection-notice pins itself above the page
-// layer (see index.css), so the single instance shows over whatever page, modal
-// or sheet is on top. Pages must not render their own: three config pages used
-// to, back when the app-level banner was in flow and therefore buried under
-// every pushed page, and a second copy now just double-draws the same message.
+// ★★ SAID ONCE PER OUTAGE, THEN A PILL. The full sentence shows when the
+// outage is first known, for ANNOUNCE_MS or until tapped, and then shrinks to a
+// pill in the header that stays until the socket reopens; tapping the pill
+// shows the sentence again. It used to stay full-size for the whole outage —
+// fixed over the top of the page, with no way to put it away — which on a page
+// that works offline (the Organizer, Home's Coming Up) was an error message
+// covering a page with nothing wrong on it. An outage ends only at 'online', so
+// a reconnect attempt inside one ('connecting' after the app returns to the
+// foreground) does not announce it again.
+//
+// Mount ConnectionNotice ONCE, at app level — .connection-notice pins itself
+// above the page layer (see index.css), so the single instance shows over
+// whatever page, modal or sheet is on top. ConnectionPill lives in the header
+// (parts/header.jsx), which every page draws.
 
-import { useT } from '../context/I18nContext.jsx';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useT }          from '../context/I18nContext.jsx';
+import { useConnection } from '../context/ConnectionContext.js';
+import { UnsyncedIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 
-export default function ConnectionNotice({ status }) {
+const ANNOUNCE_MS = 6000;   // how long the full sentence shows before it becomes the pill
+
+const _isFailure = (status) => status === 'no-network' || status === 'server-unreachable';
+
+/**
+ * The rule for which of the two shows. App calls it once and provides the
+ * result through ConnectionContext.
+ *
+ * @param {string} status  useWebSocket's connection status
+ * @returns {{ status, banner: boolean, pill: boolean, expand: Function, collapse: Function }}
+ */
+export function useConnectionNotice(status) {
+    // Whether this outage's failure has been announced. Reset only at 'online'.
+    const [announced, setAnnounced] = useState(false);
+    const [expanded,  setExpanded]  = useState(false);
+    const _timerRef = useRef(null);
+
+    const collapse = useCallback(() => {
+        clearTimeout(_timerRef.current);
+        _timerRef.current = null;
+        setExpanded(false);
+    }, []);
+
+    const expand = useCallback(() => {
+        clearTimeout(_timerRef.current);
+        setExpanded(true);
+        _timerRef.current = setTimeout(() => {
+            _timerRef.current = null;
+            setExpanded(false);
+        }, ANNOUNCE_MS);
+    }, []);
+
+    useEffect(() => {
+        if (status === 'online') { setAnnounced(false); collapse(); return; }
+        if (_isFailure(status) && !announced) { setAnnounced(true); expand(); }
+    }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    useEffect(() => () => clearTimeout(_timerRef.current), []);
+
+    const down   = !!status && status !== 'online';
+    // Before the first verdict (a cold start, the first drop) "Connecting" is
+    // the whole story and shows in full; inside an announced outage it is one
+    // more retry, and the pill already says so.
+    const banner = down && (expanded || (status === 'connecting' && !announced));
+    return { status, banner, pill: down && !banner, expand, collapse };
+}
+
+function _message(t, status) {
+    if (status === 'connecting') return t('conn.connecting');
+    // 'no-network' is only reported when the device has zero connectivity.
+    // 'server-unreachable' means the device has a network but can't reach the
+    // server — which is indistinguishable from the server being down.
+    return status === 'no-network' ? t('conn.no_network') : t('conn.unreachable');
+}
+
+export default function ConnectionNotice() {
+    const Connection_ = useConnection();
     const { t } = useT();
-    if (!status || status === 'online') return null;
+    if (!Connection_?.banner) return null;
+    const { status, collapse } = Connection_;
 
     if (status === 'connecting') {
         return (
-            <div className="connection-notice">
-                <span>{t('conn.connecting')}</span>
+            <div className="connection-notice" role="status" onClick={collapse}>
+                <span>{_message(t, status)}</span>
                 <div className="connection-spinner" />
             </div>
         );
     }
 
-    // 'no-network' is only reported when the device has zero connectivity.
-    // 'server-unreachable' means the device has a network but can't reach the
-    // (LAN-only) server — which is indistinguishable from the server being
-    // down, so the message names both likely causes.
-    const message = status === 'no-network'
-        ? t('conn.no_network')
-        : t('conn.unreachable');
-
     return (
-        <div className="connection-notice connection-notice--error">
-            <span>{message}</span>
+        <div className="connection-notice connection-notice--error" role="status" onClick={collapse}>
+            <span>{_message(t, status)}</span>
         </div>
+    );
+}
+
+/** The header's half: the outage, kept small. Tap to read the full sentence. */
+export function ConnectionPill() {
+    const Connection_ = useConnection();
+    const { t } = useT();
+    if (!Connection_?.pill) return null;
+    const message = _message(t, Connection_.status);
+    return (
+        <button type="button" className="badge-warning row gap-xs" onClick={Connection_.expand}
+                title={message} aria-label={message}>
+            <UnsyncedIcon size={ICON_SIZE_SM} />
+            <span>{t('conn.offline')}</span>
+        </button>
     );
 }

@@ -46,7 +46,9 @@ const WS_URL = import.meta.env.DEV
 
 const PROBE_TIMEOUT_MS    = 2000;  // ping must respond within this on focus
 const FAST_RECONNECT_MS   = 250;   // first reconnect attempts
-const SLOW_RECONNECT_MS   = 1000;  // backoff after repeated failures
+const SLOW_RECONNECT_MS   = 1000;  // backoff after repeated failures, doubling…
+const MAX_RECONNECT_MS    = 10_000;// …to this, so a server restart is picked up within 10 s
+const NO_NETWORK_RETRY_MS = 30_000;// with no network at all ('online' and foregrounding reconnect at once)
 const HEARTBEAT_MS        = 10_000;// active liveness probe while OPEN + tab visible
 const CONNECT_TIMEOUT_MS  = 4000;  // give up on a stalled connect attempt
 // The default wait for a command's reply, REQUEST_TIMEOUT_MS, is shared with the
@@ -204,9 +206,15 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
                     if (immediateReconnect) {
                         delay = 0;
                     } else {
-                        // Fast reconnect on the first failure; back off if we're
-                        // failing repeatedly (e.g. server is actually down).
-                        delay = consecutiveFails < 3 ? FAST_RECONNECT_MS : SLOW_RECONNECT_MS;
+                        // Fast reconnect on the first failures, then back off
+                        // while they keep failing (the server is actually down).
+                        // With no network an attempt cannot succeed: the
+                        // 'online' event and coming back to the foreground both
+                        // reconnect at once, so this is only a slow safety net
+                        // for a browser whose onLine is wrong.
+                        if (!navigator.onLine)         delay = NO_NETWORK_RETRY_MS;
+                        else if (consecutiveFails < 3) delay = FAST_RECONNECT_MS;
+                        else delay = Math.min(SLOW_RECONNECT_MS * 2 ** (consecutiveFails - 3), MAX_RECONNECT_MS);
                         consecutiveFails++;
                     }
                     immediateReconnect = false;
@@ -272,7 +280,10 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
 
             const id    = String(++msgIdRef.current);
             const entry = {
-                resolve: () => { clearTimeout(probeTimer); probeTimer = null; },
+                // An answered ping proves the socket live, which also takes back
+                // a 'no-network' that onOffline said while it stayed open — only
+                // onopen said 'online' before, and an open socket never reopens.
+                resolve: () => { clearTimeout(probeTimer); probeTimer = null; emitStatus('online'); },
                 reject:  () => { clearTimeout(probeTimer); probeTimer = null; },
                 timer:   setTimeout(() => pendingRef.current.delete(id), REQUEST_TIMEOUT_MS),
             };

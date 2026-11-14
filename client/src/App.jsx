@@ -41,7 +41,8 @@ import SetPasswordPage    from './pages/pageSetPassword.jsx';
 import DisclaimerPage     from './pages/pageDisclaimer.jsx';
 
 import Header                    from './parts/header.jsx';
-import ConnectionNotice          from './parts/bannerConnection.jsx';
+import ConnectionNotice, { useConnectionNotice } from './parts/bannerConnection.jsx';
+import { ConnectionContext }    from './context/ConnectionContext.js';
 import Toast                     from './parts/toast.jsx';
 import QuickCaptureFab           from './parts/quickCaptureFab.jsx';
 import ModalConfirm             from './parts/modalConfirm.jsx';
@@ -291,6 +292,7 @@ export default function App() {
     // ---- Connection state --------------------------------------------------
     const [connected, setConnected] = useState(false);
     const [connStatus, setConnStatus] = useState('connecting');
+    const Connection_ = useConnectionNotice(connStatus);
     const [adapterInfo, setAdapterInfo] = useState(null);
 
     // ---- Domain data -------------------------------------------------------
@@ -2045,7 +2047,8 @@ export default function App() {
         <NotificationEventsContext.Provider value={subscribeNotificationEvents}>
         <LabelProvider devices={devices} locations={locations} removed={removed}>
         <SeverityProvider>
-            <ConnectionNotice status={connStatus} />
+        <ConnectionContext.Provider value={Connection_}>
+            <ConnectionNotice />
 
             <>
                 <NavViewport stack={pageStack} renderPage={renderPage} />
@@ -2090,6 +2093,7 @@ export default function App() {
                     onCancel={() => setRemapOffer(null)}
                 />
             </>
+        </ConnectionContext.Provider>
         </SeverityProvider>
         </LabelProvider>
         </NotificationEventsContext.Provider>
