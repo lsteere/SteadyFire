@@ -41,6 +41,8 @@ import RestoredBanner from '../parts/bannerRestored.jsx';
 import { ResourceAlert } from '../parts/hostResources.jsx';
 import Gate    from '../parts/gate.jsx';
 import { useT } from '../context/I18nContext.jsx';
+import { useConnection } from '../context/ConnectionContext.js';
+import { NeedsServer } from '../parts/bannerConnection.jsx';
 import ActiveTimerCard, { buildReminders } from '../cards/cardActiveTimers.jsx';
 import DiscoverySection from '../cards/cardDiscovery.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
@@ -148,6 +150,7 @@ export default function HomePage({
 }) {
     const { settings } = useUser();
     const { t } = useT();
+    const { stale } = useConnection() ?? {};
     const { forDevice, forRecord, rollup, of: severityOf } = useSeverity();
     const Modes_     = useModesOffer(modesInUse);
     // Three-way, not a flag: Always / Never / Only When Needed. Home only
@@ -776,7 +779,7 @@ export default function HomePage({
                             at it" — but migration 0020 removed the condition
                             situations, so every issue is a system issue and the
                             suffix qualified nothing. */}
-                        {homeSeverity.level > 0 && (
+                        {!stale && homeSeverity.level > 0 && (
                             <span className="row gap-xs ml-auto font-sm severity-text" data-severity={homeSeverity.level}>
                                 <span className="severity-chip" data-severity={homeSeverity.level} />
                                 {t(`severitypolicy.level_${homeSeverity.level}`)}
@@ -784,127 +787,133 @@ export default function HomePage({
                         )}
                     </div>
 
-                    {issueGroups.devices.map(({ device, watchBlocks, looseRoutines }) => {
-                        const sev     = forDevice(device);
-                        // Location and offline duration each get their own line —
-                        // the duration is the reason the card is here, so it reads
-                        // as its own fact rather than a tail on the location.
-                        const where   = locationPathFull(device.location_id, locations) || null;
-                        // A device the protocol no longer lists is not waiting
-                        // to come back — the useful offer is Remove.
-                        const offline = device.unlisted
-                            ? t('home.unlisted', { protocol: device.protocol ?? '' })
-                            : formatOffline(device.offline_since, t);
-                        return (
-                            <div key={device.device_cid} className="card" data-severity={sev.level || undefined}>
-                                <div
-                                    className="drawer-item drawer-item--spread pointer p-0"
-                                    onClick={() => onControl(device.node_cid)}
-                                >
-                                    <div className="col gap-xs">
-                                        <span className="font-md">{deviceLabel(device)}</span>
-                                        {where   && <span className="font-sm dim">{where}</span>}
-                                        {offline && <span className="font-sm dim">{offline}</span>}
-                                    </div>
-                                    {/* Ack dismisses THIS outage from Current Issues;
-                                        the card/page keep showing offline until it
-                                        recovers. stopPropagation so it doesn't also
-                                        open the device. */}
-                                    <div className="row-inline gap-sm shrink-0">
-                                        {device.unlisted && canRun(user, COMMANDS.NODE_REMOVE) && (
+                    {/* Every card here is live state; old, it would claim the
+                        house is in trouble (or is fine) as of now. */}
+                    {stale ? (
+                        <div className="card"><NeedsServer /></div>
+                    ) : (<>
+                        {issueGroups.devices.map(({ device, watchBlocks, looseRoutines }) => {
+                            const sev     = forDevice(device);
+                            // Location and offline duration each get their own line —
+                            // the duration is the reason the card is here, so it reads
+                            // as its own fact rather than a tail on the location.
+                            const where   = locationPathFull(device.location_id, locations) || null;
+                            // A device the protocol no longer lists is not waiting
+                            // to come back — the useful offer is Remove.
+                            const offline = device.unlisted
+                                ? t('home.unlisted', { protocol: device.protocol ?? '' })
+                                : formatOffline(device.offline_since, t);
+                            return (
+                                <div key={device.device_cid} className="card" data-severity={sev.level || undefined}>
+                                    <div
+                                        className="drawer-item drawer-item--spread pointer p-0"
+                                        onClick={() => onControl(device.node_cid)}
+                                    >
+                                        <div className="col gap-xs">
+                                            <span className="font-md">{deviceLabel(device)}</span>
+                                            {where   && <span className="font-sm dim">{where}</span>}
+                                            {offline && <span className="font-sm dim">{offline}</span>}
+                                        </div>
+                                        {/* Ack dismisses THIS outage from Current Issues;
+                                            the card/page keep showing offline until it
+                                            recovers. stopPropagation so it doesn't also
+                                            open the device. */}
+                                        <div className="row-inline gap-sm shrink-0">
+                                            {device.unlisted && canRun(user, COMMANDS.NODE_REMOVE) && (
+                                                <button
+                                                    className="btn btn-secondary font-sm py-xs px-md"
+                                                    onClick={(e) => { e.stopPropagation(); swipeFor(device).onDelete(); }}
+                                                >
+                                                    {t('home.remove')}
+                                                </button>
+                                            )}
                                             <button
                                                 className="btn btn-secondary font-sm py-xs px-md"
-                                                onClick={(e) => { e.stopPropagation(); swipeFor(device).onDelete(); }}
+                                                onClick={(e) => { e.stopPropagation(); ackOffline(device.node_cid); }}
                                             >
-                                                {t('home.remove')}
+                                                {t('home.ack')}
                                             </button>
-                                        )}
-                                        <button
-                                            className="btn btn-secondary font-sm py-xs px-md"
-                                            onClick={(e) => { e.stopPropagation(); ackOffline(device.node_cid); }}
-                                        >
-                                            {t('home.ack')}
-                                        </button>
-                                        <ForwardIcon />
+                                            <ForwardIcon />
+                                        </div>
                                     </div>
+                                    <IssueEffects watchBlocks={watchBlocks} looseRoutines={looseRoutines} onOpen={onNavigateToCid} />
+                                </div>
+                            );
+                        })}
+
+                        {/* One card per protocol that is not running, in place of a
+                            card per device. Two ways out: start it again, or forget
+                            its devices (asked first — useProtocolSwitchOff). */}
+                        {issueGroups.protocols.map(({ down, devices: downDevices, watchBlocks, looseRoutines }) => (
+                            <div key={down.protocol} className="card"
+                                 data-severity={rollup(downDevices.map(d => forDevice(d).level)) || undefined}>
+                                <div className="col gap-xs">
+                                    <span className="font-md">
+                                        {t(down.reason === 'off' ? 'home.protocol_off' : 'home.protocol_not_running',
+                                           { protocol: down.protocol })}
+                                    </span>
+                                    <span className="font-sm dim">{t('home.protocol_devices', { count: downDevices.length })}</span>
+                                </div>
+                                <div className="row gap-sm mt-sm wrap">
+                                    {hasSubsystemRoute(down.section, user) && (
+                                        <button className="btn btn-secondary font-sm py-xs px-md"
+                                                onClick={() => onOpenSubsystem?.(down.section)}>
+                                            {t(down.reason === 'off' ? 'home.protocol_switch_on' : 'home.protocol_settings')}
+                                        </button>
+                                    )}
+                                    {canRun(user, COMMANDS.SYSTEM_PROTOCOL_FORGET) && (
+                                        <button className="btn btn-secondary font-sm py-xs px-md"
+                                                onClick={() => switchOff.begin(down.protocol, {
+                                                    mode: 'forget',
+                                                    onProceed: () => send(COMMANDS.SYSTEM_PROTOCOL_FORGET, { protocol: down.protocol })
+                                                        .then(() => showToast?.(t('home.protocol_forgotten', { protocol: down.protocol })))
+                                                        .catch(err => showToast?.(err?.message ?? t('common.save_failed'))),
+                                                })}>
+                                            {t('home.protocol_forget')}
+                                        </button>
+                                    )}
                                 </div>
                                 <IssueEffects watchBlocks={watchBlocks} looseRoutines={looseRoutines} onOpen={onNavigateToCid} />
                             </div>
-                        );
-                    })}
+                        ))}
 
-                    {/* One card per protocol that is not running, in place of a
-                        card per device. Two ways out: start it again, or forget
-                        its devices (asked first — useProtocolSwitchOff). */}
-                    {issueGroups.protocols.map(({ down, devices: downDevices, watchBlocks, looseRoutines }) => (
-                        <div key={down.protocol} className="card"
-                             data-severity={rollup(downDevices.map(d => forDevice(d).level)) || undefined}>
-                            <div className="col gap-xs">
-                                <span className="font-md">
-                                    {t(down.reason === 'off' ? 'home.protocol_off' : 'home.protocol_not_running',
-                                       { protocol: down.protocol })}
-                                </span>
-                                <span className="font-sm dim">{t('home.protocol_devices', { count: downDevices.length })}</span>
-                            </div>
-                            <div className="row gap-sm mt-sm wrap">
-                                {hasSubsystemRoute(down.section, user) && (
-                                    <button className="btn btn-secondary font-sm py-xs px-md"
-                                            onClick={() => onOpenSubsystem?.(down.section)}>
-                                        {t(down.reason === 'off' ? 'home.protocol_switch_on' : 'home.protocol_settings')}
-                                    </button>
-                                )}
-                                {canRun(user, COMMANDS.SYSTEM_PROTOCOL_FORGET) && (
-                                    <button className="btn btn-secondary font-sm py-xs px-md"
-                                            onClick={() => switchOff.begin(down.protocol, {
-                                                mode: 'forget',
-                                                onProceed: () => send(COMMANDS.SYSTEM_PROTOCOL_FORGET, { protocol: down.protocol })
-                                                    .then(() => showToast?.(t('home.protocol_forgotten', { protocol: down.protocol })))
-                                                    .catch(err => showToast?.(err?.message ?? t('common.save_failed'))),
-                                            })}>
-                                        {t('home.protocol_forget')}
-                                    </button>
-                                )}
-                            </div>
-                            <IssueEffects watchBlocks={watchBlocks} looseRoutines={looseRoutines} onOpen={onNavigateToCid} />
-                        </div>
-                    ))}
-
-                    {networkIssues.map(N => (
-                        <div key={N.protocol} className="card" data-severity={LEVEL.NOTICE}>
-                            <div className="drawer-item drawer-item--spread pointer p-0"
-                                 onClick={() => onOpenSubsystem?.('border_router')}>
-                                <div className="col gap-xs">
-                                    <span className="font-md">{t('home.network_elsewhere', { technology: N.technology ?? N.protocol })}</span>
-                                    <span className="font-sm dim">
-                                        {(devices || []).filter(d => !isContainer(d) && N.elsewhere.includes(d.node_cid)).map(d => deviceLabel(d)).join(', ')}
-                                    </span>
+                        {networkIssues.map(N => (
+                            <div key={N.protocol} className="card" data-severity={LEVEL.NOTICE}>
+                                <div className="drawer-item drawer-item--spread pointer p-0"
+                                     onClick={() => onOpenSubsystem?.('border_router')}>
+                                    <div className="col gap-xs">
+                                        <span className="font-md">{t('home.network_elsewhere', { technology: N.technology ?? N.protocol })}</span>
+                                        <span className="font-sm dim">
+                                            {(devices || []).filter(d => !isContainer(d) && N.elsewhere.includes(d.node_cid)).map(d => deviceLabel(d)).join(', ')}
+                                        </span>
+                                    </div>
+                                    <span className="shrink-0"><ForwardIcon /></span>
                                 </div>
-                                <span className="shrink-0"><ForwardIcon /></span>
                             </div>
-                        </div>
-                    ))}
+                        ))}
 
-                    {/* Rolls up to the worst thing inside it rather than asserting a
-                        level of its own — it used to be hardcoded red no matter
-                        what it held. */}
-                    {(issueGroups.otherRoutines.length > 0 || issueGroups.otherWatches.length > 0
-                      || issueGroups.otherKits.length > 0) && (
-                        <div className="card" data-severity={rollup([
-                            ...issueGroups.otherRoutines.map(r => forRecord(r, devices, routines).level),
-                            ...issueGroups.otherWatches.map(w => forRecord(w, devices, routines).level),
-                            ...issueGroups.otherKits.map(() => LEVEL.NOTICE),
-                        ]) || undefined}>
-                            <span className="font-md">{t('home.other_issues')}</span>
-                            <div className="drawer-divider" />
-                            {issueGroups.otherRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onNavigateToCid} />)}
-                            {issueGroups.otherWatches.map(tr => <IssueRow key={tr.watch_cid} kind={t('home.kind_watch')} name={tr.name} cid={tr.watch_cid} onOpen={onNavigateToCid} />)}
-                            {issueGroups.otherKits.map(k => (
-                                <IssueRow key={k.device_cid} kind={t('home.kind_kit')}
-                                          name={`${k.name} — ${kitProblemText(k.kit_problem, t)}`}
-                                          cid={k.device_cid} onOpen={onNavigateToCid} />
-                            ))}
-                        </div>
-                    )}
+                        {/* Rolls up to the worst thing inside it rather than asserting a
+                            level of its own — it used to be hardcoded red no matter
+                            what it held. */}
+                        {(issueGroups.otherRoutines.length > 0 || issueGroups.otherWatches.length > 0
+                          || issueGroups.otherKits.length > 0) && (
+                            <div className="card" data-severity={rollup([
+                                ...issueGroups.otherRoutines.map(r => forRecord(r, devices, routines).level),
+                                ...issueGroups.otherWatches.map(w => forRecord(w, devices, routines).level),
+                                ...issueGroups.otherKits.map(() => LEVEL.NOTICE),
+                            ]) || undefined}>
+                                <span className="font-md">{t('home.other_issues')}</span>
+                                <div className="drawer-divider" />
+                                {issueGroups.otherRoutines.map(r => <IssueRow key={r.routine_cid} kind={t('home.kind_routine')} name={r.name} cid={r.routine_cid} onOpen={onNavigateToCid} />)}
+                                {issueGroups.otherWatches.map(tr => <IssueRow key={tr.watch_cid} kind={t('home.kind_watch')} name={tr.name} cid={tr.watch_cid} onOpen={onNavigateToCid} />)}
+                                {issueGroups.otherKits.map(k => (
+                                    <IssueRow key={k.device_cid} kind={t('home.kind_kit')}
+                                              name={`${k.name} — ${kitProblemText(k.kit_problem, t)}`}
+                                              cid={k.device_cid} onOpen={onNavigateToCid} />
+                                ))}
+                            </div>
+                        )}
+                    </>)}
                 </>
             )}
 

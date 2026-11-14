@@ -173,6 +173,8 @@
   "conn.no_network": "No network connection — check Wi-Fi or mobile data. Organizer changes are kept on this device and sync when you're back online.",
   "conn.unreachable": "Can't reach the server right now. Organizer changes are kept on this device and sync when it's back.",
   "conn.offline": "Offline",
+  "conn.needs_server": "Shown only while the server can be reached.",
+  "error.CLIENT_UNREACHABLE": "Not sent — the server can't be reached right now.",
   "login.email_placeholder": "you@example.com",
   "login.password_placeholder": "Password",
   "login.show_password": "Show password",

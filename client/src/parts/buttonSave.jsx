@@ -17,12 +17,16 @@
 
 import { useT } from '../context/I18nContext.jsx';
 import { SaveIcon } from '../utils/Icons.jsx';
+import { useConnection } from '../context/ConnectionContext.js';
 
 export default function SaveButton({ onSave, ready, saving = false, title }) {
     const { t } = useT();
+    // Nothing can be kept while the server can't be reached; the draft stays,
+    // and Save comes back with the connection (bannerConnection.jsx).
+    const { stale } = useConnection() ?? {};
     return (
         <button className="btn btn-icon" title={title ?? t('common.save')}
-                onClick={() => onSave()} disabled={saving || !ready}>
+                onClick={() => onSave()} disabled={saving || !ready || !!stale}>
             {saving ? '…' : <SaveIcon />}
         </button>
     );

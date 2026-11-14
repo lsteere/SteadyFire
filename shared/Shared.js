@@ -361,6 +361,16 @@ export const COMMANDS = {
     TELEMETRY_GET_RANGE:    'telemetry.getRange',
 };
 
+// A command that only ASKS — it changes nothing in the house or in any record.
+// Read by name, so a new reader needs no entry here: get…, status, list, …List,
+// ping. The client uses it to tell a person "that was not sent" only for what
+// they asked the house to DO (useWebSocket's onUnreachable), and the editor
+// scanner (test/editorSaves.test.js) uses it for what an editor may send.
+const _READ_COMMAND = /\.(get[A-Za-z]*|status|list|[a-z]+List|ping)$/;
+export function isReadCommand(wire) {
+    return _READ_COMMAND.test(wire ?? '');
+}
+
 // Bump when the disclaimer's substance changes materially — every account
 // with a stale (or null) user_account.disclaimer_version is re-gated on
 // next login.

@@ -22,6 +22,17 @@
 // a reconnect attempt inside one ('connecting' after the app returns to the
 // foreground) does not announce it again.
 //
+// ★★ AND WHAT IS ON SCREEN IS THEN THE LAST KNOWN STATE, SAID BY ITS LOOK.
+// From the moment the outage is announced until the socket reopens, the hook
+// marks the document `data-stale`: index.css dims the live-state surfaces —
+// every service image and control (they all sit in .artwork, ServiceArtwork's
+// wrapper), the card toggle, the tile bar — and the device page's controls.
+// Surfaces that are nothing BUT live (Current Issues, Active Timers, the System
+// Monitor, the Network map) show NeedsServer's sentence instead of old data,
+// and a header Save is disabled. ⚠ It must never borrow a device's OFFLINE
+// look (the cold image, "State Unknown"): a phone out of signal would then
+// paint every device in the house as down at once.
+//
 // Mount ConnectionNotice ONCE, at app level — .connection-notice pins itself
 // above the page layer (see index.css), so the single instance shows over
 // whatever page, modal or sheet is on top. ConnectionPill lives in the header
@@ -41,7 +52,7 @@ const _isFailure = (status) => status === 'no-network' || status === 'server-unr
  * result through ConnectionContext.
  *
  * @param {string} status  useWebSocket's connection status
- * @returns {{ status, banner: boolean, pill: boolean, expand: Function, collapse: Function }}
+ * @returns {{ status, banner: boolean, pill: boolean, stale: boolean, expand: Function, collapse: Function }}
  */
 export function useConnectionNotice(status) {
     // Whether this outage's failure has been announced. Reset only at 'online'.
@@ -72,11 +83,16 @@ export function useConnectionNotice(status) {
     useEffect(() => () => clearTimeout(_timerRef.current), []);
 
     const down   = !!status && status !== 'online';
+    const stale  = down && announced;
+    useEffect(() => {
+        document.documentElement.toggleAttribute('data-stale', stale);
+    }, [stale]);
+
     // Before the first verdict (a cold start, the first drop) "Connecting" is
     // the whole story and shows in full; inside an announced outage it is one
     // more retry, and the pill already says so.
     const banner = down && (expanded || (status === 'connecting' && !announced));
-    return { status, banner, pill: down && !banner, expand, collapse };
+    return { status, banner, pill: down && !banner, stale, expand, collapse };
 }
 
 function _message(t, status) {
@@ -122,4 +138,10 @@ export function ConnectionPill() {
             <span>{t('conn.offline')}</span>
         </button>
     );
+}
+
+/** In place of a live-only list while the server can't be reached: one card row. */
+export function NeedsServer() {
+    const { t } = useT();
+    return <div className="drawer-item dim">{t('conn.needs_server')}</div>;
 }

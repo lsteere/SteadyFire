@@ -39,6 +39,11 @@
     width: 100%;
 }
 
+/* Last known state (index.css, `html[data-stale]`): the controls, chips and
+   timestamp under the image. The image itself is .artwork, dimmed there —
+   dimming it again here would double it. */
+:global(html[data-stale]) .serviceColumn > :not(:global(.artwork)) { opacity: 0.5; }
+
 .eventLog {
     display: flex;
     flex-direction: column;

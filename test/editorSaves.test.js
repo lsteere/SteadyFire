@@ -22,6 +22,7 @@ import assert from 'node:assert/strict';
 import fs     from 'node:fs';
 import path   from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isReadCommand } from '../shared/Shared.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC  = path.join(ROOT, 'client', 'src');
@@ -59,7 +60,6 @@ function localImports(f) {
 const WIRE = Object.fromEntries([...fs.readFileSync(path.join(ROOT, 'shared', 'Shared.js'), 'utf8')
     .matchAll(/^\s+([A-Z_]+):\s+'([^']+)'/gm)].map(m => [m[1], m[2]]));
 
-const READ = /\.(get[A-Za-z]*|status)$/;
 // Rule 6: these happen at once, in an editor too.
 const ACTIONS = [
     /^routine\.(run|stop)$/,                                      // run a routine
@@ -73,7 +73,7 @@ const ACTIONS = [
     /^user\.forceReset$/,                                         // force a password reset
     /^system\.setBtAdapter$/,                                     // apply a Bluetooth adapter
 ];
-const allowed = wire => READ.test(wire) || ACTIONS.some(re => re.test(wire));
+const allowed = wire => isReadCommand(wire) || ACTIONS.some(re => re.test(wire));
 
 // Only a module that SENDS can write. In it, every command named counts — a
 // send hidden in a ternary still names its command — except a permission

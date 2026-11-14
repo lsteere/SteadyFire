@@ -187,6 +187,7 @@ export default function NetworkPage({ open, send, devices = null, onClose, onOpe
             open={open}
             title={t('network.title')}
             onClose={onClose}
+            needsServer
             actions={(
                 <span className="row-inline gap-sm">
                     {result?.mesh_captured_at && (

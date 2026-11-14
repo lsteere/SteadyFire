@@ -17,6 +17,8 @@ import { useUser } from '../context/UserContext.js';
 import { formatElapsedSince } from '../utils/display.js';
 import { parseId } from '../../../shared/cid.js';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
+import { useConnection } from '../context/ConnectionContext.js';
+import { NeedsServer } from '../parts/bannerConnection.jsx';
 
 // ── formatCountdown ─────────────────────────────────────────────────────────
 // fire_at may be an epoch-ms number or an ISO/Date string.
@@ -65,6 +67,7 @@ export function buildReminders(watches, routines) {
 
 export default function ActiveTimerCard({ timers, reminders, manualHolds, devices, groups, onCancel, onCancelReminder, onReleaseHold, onNavigate }) {
     const { t } = useT();
+    const { stale } = useConnection() ?? {};
     const { fromCid } = useLabel();
     const { user } = useUser();
     // Tick once per second to keep countdowns live.
@@ -141,10 +144,13 @@ export default function ActiveTimerCard({ timers, reminders, manualHolds, device
         <>
             <div className="grid-section-header font-lg row">
                 <span>{t('home.active_timers')}</span>
-                <span className="count-badge">{items.length}</span>
+                {!stale && <span className="count-badge">{items.length}</span>}
             </div>
             <div className="card">
-                {items.map(item => (
+                {/* A countdown kept ticking here would claim the server is
+                    still timing it (bannerConnection.jsx). */}
+                {stale && <NeedsServer />}
+                {!stale && items.map(item => (
                     <div
                         key={item.key}
                         className="drawer-item drawer-item--spread"

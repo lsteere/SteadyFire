@@ -117,7 +117,7 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
     }, [send, open]);
 
     return (
-        <Page open={open} title={t('monitor.title')} onClose={onClose}>
+        <Page open={open} title={t('monitor.title')} onClose={onClose} needsServer>
             <main className="card-grid">
 
                 {/* ── System ───────────────────────────────────────────────── */}

@@ -2605,6 +2605,16 @@ button.reading-tag { border: none; font-family: inherit; cursor: pointer; }
     justify-content: center;
 }
 
+/* The LAST KNOWN state, while the server can't be reached (`data-stale`, set
+   by bannerConnection.jsx). Dimmed, never the device-offline look above: that
+   says one device is down, and a phone out of signal is not every device in the
+   house going down at once. .artwork holds every service image and control; the
+   device page dims the rest of its controls in its own module. */
+html[data-stale] .artwork,
+html[data-stale] .card-flow-power,
+html[data-stale] .tile-bar,
+html[data-stale] .subsystem-icons { opacity: 0.5; }
+
 .artwork-band {
     position: absolute;
     top: 50%;

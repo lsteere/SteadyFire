@@ -174,6 +174,8 @@
   "conn.no_network": "Sin conexión de red — comprueba el Wi-Fi o los datos móviles. Los cambios del Organizador se guardan en este dispositivo y se sincronizan cuando vuelvas a tener conexión.",
   "conn.unreachable": "No se puede conectar al servidor ahora mismo. Los cambios del Organizador se guardan en este dispositivo y se sincronizan cuando vuelva.",
   "conn.offline": "Sin conexión",
+  "conn.needs_server": "Solo se muestra mientras se puede conectar al servidor.",
+  "error.CLIENT_UNREACHABLE": "No se envió — no se puede conectar al servidor ahora mismo.",
   "login.email_placeholder": "tú@ejemplo.com",
   "login.password_placeholder": "Contraseña",
   "login.show_password": "Mostrar contraseña",

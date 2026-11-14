@@ -36,8 +36,12 @@
 //   children — page body (its own <main> plus any modals/overlays)
 
 import Header from './header.jsx';
+import { useConnection } from '../context/ConnectionContext.js';
+import { useT } from '../context/I18nContext.jsx';
 
-export default function Page({ open, title, titleIcon, onClose, onAdd, actions, severity, children }) {
+export default function Page({ open, title, titleIcon, onClose, onAdd, actions, severity, needsServer = false, children }) {
+    const { stale } = useConnection() ?? {};
+    const { t } = useT();
     if (!open) return null;
     return (
         <div
@@ -45,7 +49,11 @@ export default function Page({ open, title, titleIcon, onClose, onAdd, actions, 
             data-severity={severity || undefined}
         >
             <Header title={title} titleIcon={titleIcon} onClose={onClose} onAdd={onAdd} actions={actions} />
-            {children}
+            {/* A page that is nothing but live state (needsServer) says so
+                rather than showing it old — see bannerConnection.jsx. */}
+            {needsServer && stale
+                ? <main className="card-grid"><div className="empty-state"><p>{t('conn.needs_server')}</p></div></main>
+                : children}
         </div>
     );
 }

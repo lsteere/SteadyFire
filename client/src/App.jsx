@@ -19,7 +19,7 @@
 
 import { useState, useCallback, useEffect, useRef, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
-import { COMMANDS, EVENTS, canRun, DISCLAIMER_VERSION, COMMISSION_TIMEOUT_MS } from '../../shared/Shared.js';
+import { COMMANDS, EVENTS, canRun, isReadCommand, DISCLAIMER_VERSION, COMMISSION_TIMEOUT_MS } from '../../shared/Shared.js';
 import { LOST_AS, labelled } from './utils/remapLabels.js';
 import { parseId, ENTITY }  from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
@@ -972,6 +972,10 @@ export default function App() {
         // it: the toast is the whole answer, and the message arrives already
         // naming the service and the sensor that refused.
         onRefusal: message => showToast(message),
+        // A command refused because the server can't be reached. Said here,
+        // once, for every control — several swallow their own errors. A read
+        // is left quiet: opening a page offline is not something to report.
+        onUnreachable: command => { if (!isReadCommand(command)) showToast(t('error.CLIENT_UNREACHABLE')); },
     });
 
     // Load the commissionable set on (re)connect and whenever DISCOVERY_CHANGED

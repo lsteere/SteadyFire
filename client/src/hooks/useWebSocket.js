@@ -16,12 +16,22 @@
 //     way past. It is not an error: the request was understood, answered and
 //     resolved, and the caller still gets its data. See the note at the call.
 //   • Server-push events (no id field) are routed to the onEvent callback.
+//   • ★★ ONCE THE SERVER IS KNOWN UNREACHABLE, A SEND IS REFUSED AT ONCE —
+//     never held for later. A send made before that verdict (the sub-second
+//     "Connecting" of a cold start or a blip) still waits for the socket, but
+//     anything waiting when the verdict comes is refused too. Holding them
+//     was the old behaviour, for up to REQUEST_TIMEOUT_MS: an Unlock tapped in
+//     a dead spot went out when the phone reconnected, nearly a minute later
+//     and possibly with nobody at the door — and if it never reconnected, the
+//     controls that swallow their errors said nothing at all. Each refusal is
+//     handed to onUnreachable, so App can say "not sent" in ONE place rather
+//     than in each control (the same reasoning as onRefusal below).
 //   • On visibilitychange→visible, actively probes the socket with a ping;
 //     if it doesn't respond within PROBE_TIMEOUT_MS, force-closes so a zombie
 //     socket reconnects immediately (browsers often keep readyState=OPEN after
 //     the OS has silently killed the underlying TCP connection while backgrounded).
 //
-// Callbacks (onConnected, onDisconnected, onEvent, onRefusal) are stored in a
+// Callbacks (onConnected, onDisconnected, onEvent, onRefusal, onUnreachable) are stored in a
 // ref so the effect never needs to re-run when they change — avoids reconnect
 // churn.
 
@@ -74,16 +84,23 @@ const LONG_HIDE_MS        = 25_000;
 // (server restart, brief blip) never flashes an error.
 const UNREACHABLE_AFTER = 2;
 
-export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, onRefusal } = {}) {
+export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, onRefusal, onUnreachable } = {}) {
     const wsRef      = useRef(null);
     const msgIdRef   = useRef(0);
     const pendingRef = useRef(new Map()); // id -> { resolve, reject, timer }
     const queueRef   = useRef([]);        // sends made before the socket is open
+    const lostRef    = useRef(false);     // the server is known unreachable (a failure verdict, until the next open)
     const tokenRef   = useRef(loadString(TOKEN_KEY, null));
 
     // Keep callbacks current without re-running the connection effect.
-    const cbRef = useRef({ onConnected, onDisconnected, onEvent, onStatus, onRefusal });
-    useEffect(() => { cbRef.current = { onConnected, onDisconnected, onEvent, onStatus, onRefusal }; });
+    const cbRef = useRef({ onConnected, onDisconnected, onEvent, onStatus, onRefusal, onUnreachable });
+    useEffect(() => { cbRef.current = { onConnected, onDisconnected, onEvent, onStatus, onRefusal, onUnreachable }; });
+
+    // Refuse one send because the server is known unreachable.
+    function refuseUnreachable(command, reject) {
+        reject(clientError("Can't reach the server", 'CLIENT_UNREACHABLE'));
+        cbRef.current.onUnreachable?.(command);
+    }
 
     // Dispatch a single request on an open socket. Caller must guarantee OPEN.
     function dispatch(command, params, resolve, reject, timeout_ms) {
@@ -104,6 +121,8 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
         return new Promise((resolve, reject) => {
             if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
                 dispatch(command, params, resolve, reject, timeout_ms);
+            } else if (lostRef.current) {
+                refuseUnreachable(command, reject);
             } else {
                 const entry = { command, params, resolve, reject, timer: null, timeout_ms };
                 entry.timer = setTimeout(() => {
@@ -146,6 +165,17 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
         function emitStatus(s) {
             if (s === lastStatus) return;
             lastStatus = s;
+            if (s === 'online') lostRef.current = false;
+            if (s === 'no-network' || s === 'server-unreachable') {
+                lostRef.current = true;
+                // Nothing waiting goes out late: refuse it now.
+                const queued = queueRef.current;
+                queueRef.current = [];
+                for (const q of queued) {
+                    clearTimeout(q.timer);
+                    refuseUnreachable(q.command, q.reject);
+                }
+            }
             cbRef.current.onStatus?.(s);
         }
 
