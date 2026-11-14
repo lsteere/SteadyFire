@@ -22,9 +22,9 @@
      inkscape:pageopacity="0.0"
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
-     inkscape:zoom="3.0692308"
-     inkscape:cx="107.5188"
-     inkscape:cy="107.5188"
+     inkscape:zoom="3.99"
+     inkscape:cx="99.874687"
+     inkscape:cy="95.238095"
      inkscape:window-width="2560"
      inkscape:window-height="1026"
      inkscape:window-x="0"
@@ -32,82 +32,70 @@
      inkscape:window-maximized="1"
      inkscape:current-layer="svg12" />
   <polygon
-     points="216,124 216,136 238,130 "
+     points="126,106 126,94 198,100"
      fill="#f5a623"
      id="polygon1"
-     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)"
      style="fill:#5dc6b2;fill-opacity:1" />
   <polygon
-     points="207.48,167.8 201.48,178.2 223.53,184 "
+     points="119.52,118.2 125.52,107.8 184.87,149"
      fill="#f5a623"
      id="polygon2"
-     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)"
      style="fill:#5dc6b2;fill-opacity:1" />
   <polygon
-     points="178.2,201.48 167.8,207.48 184,223.53 "
+     points="107.8,125.52 118.2,119.52 149,184.87"
      fill="#f5a623"
      id="polygon3"
-     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)"
      style="fill:#5dc6b2;fill-opacity:1" />
   <polygon
-     points="136,216 124,216 130,238 "
+     points="94,126 106,126 100,198"
      fill="#f5a623"
      id="polygon4"
-     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)"
      style="fill:#5dc6b2;fill-opacity:1" />
   <polygon
-     points="92.2,207.48 81.8,201.48 76,223.53 "
+     points="81.8,119.52 92.2,125.52 51,184.87"
      fill="#f5a623"
      id="polygon5"
-     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)"
      style="fill:#5dc6b2;fill-opacity:1" />
   <polygon
-     points="58.52,178.2 52.52,167.8 36.47,184 "
+     points="74.48,107.8 80.48,118.2 15.13,149"
      fill="#f5a623"
      id="polygon6"
-     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)"
      style="fill:#5dc6b2;fill-opacity:1" />
   <polygon
-     points="44,136 44,124 22,130 "
+     points="74,94 74,106 2,100"
      fill="#f5a623"
      id="polygon7"
-     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)"
      style="fill:#5dc6b2;fill-opacity:1" />
   <polygon
-     points="52.52,92.2 58.52,81.8 36.47,76 "
+     points="80.48,81.8 74.48,92.2 15.13,51"
      fill="#f5a623"
      id="polygon8"
-     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)"
      style="fill:#5dc6b2;fill-opacity:1" />
   <polygon
-     points="81.8,58.52 92.2,52.52 76,36.47 "
+     points="92.2,74.48 81.8,80.48 51,15.13"
      fill="#f5a623"
      id="polygon9"
-     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)"
      style="fill:#5dc6b2;fill-opacity:1" />
   <polygon
-     points="124,44 136,44 130,22 "
+     points="106,74 94,74 100,2"
      fill="#f5a623"
      id="polygon10"
-     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)"
      style="fill:#5dc6b2;fill-opacity:1" />
   <polygon
-     points="167.8,52.52 178.2,58.52 184,36.47 "
+     points="118.2,80.48 107.8,74.48 149,15.13"
      fill="#f5a623"
      id="polygon11"
-     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)"
      style="fill:#5dc6b2;fill-opacity:1" />
   <polygon
-     points="201.48,81.8 207.48,92.2 223.53,76 "
+     points="125.52,92.2 119.52,81.8 184.87,51"
      fill="#f5a623"
      id="polygon12"
-     transform="matrix(0.92592593,0,0,0.92592593,-20.37037,-20.37037)"
      style="fill:#5dc6b2;fill-opacity:1" />
   <circle
      cx="100"
      cy="100"
-     r="72.222221"
-     fill="#f5a623"
+     r="18"
+     fill="#b3f9ce"
      id="circle12"
-     style="fill:#5dc6b2;fill-opacity:0;stroke:#5dc6b2;stroke-width:2.77778;stroke-dasharray:none;stroke-opacity:1" />
+     style="fill:#b3f9ce;fill-opacity:0;stroke:#5dc6b2;stroke-opacity:1;stroke-width:2.9;stroke-dasharray:none" />
 </svg>
