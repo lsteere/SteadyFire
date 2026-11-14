@@ -16,7 +16,7 @@
 //   send — WebSocket send function
 
 import { useState, useEffect } from 'react';
-import { COMMANDS, EVENT_TYPE, LIVE_EVENT_TYPES } from '../../../shared/Shared.js';
+import { COMMANDS, EVENT_TYPE } from '../../../shared/Shared.js';
 import { useUser }             from '../context/UserContext.js';
 import CollapseCard            from '../parts/cardCollapse.jsx';
 import { useT }                from '../context/I18nContext.jsx';
@@ -27,21 +27,14 @@ import { useT }                from '../context/I18nContext.jsx';
 // event_type that this matrix never offered, so those rows were governed by no
 // switch on this screen at all. Only the LABELS are a presentation choice; which
 // keys exist is a data contract, and it is declared once now.
-//
-// `live: false` marks an event type the server doesn't emit yet — the row shows
-// disabled ("coming soon") so the toggle promises nothing it can't deliver. That
-// too is a fact about the server (LIVE_EVENT_TYPES), not a styling decision.
 const _LABELS = {
     [EVENT_TYPE.SYSTEM]:      { labelKey: 'notifprefs.system_label',      descKey: 'notifprefs.system_desc'      },
     [EVENT_TYPE.ROUTINE]:     { labelKey: 'notifprefs.routine_label',     descKey: 'notifprefs.routine_desc'     },
-    [EVENT_TYPE.REMINDER]:    { labelKey: 'notifprefs.reminder_label',    descKey: 'notifprefs.reminder_desc'    },
-    [EVENT_TYPE.MODE_CHANGE]: { labelKey: 'notifprefs.mode_change_label', descKey: 'notifprefs.mode_change_desc' },
 };
 
 const EVENT_TYPES = Object.values(EVENT_TYPE).map(key => ({
     key,
     ..._LABELS[key],
-    live: LIVE_EVENT_TYPES.includes(key),
 }));
 
 const CHANNELS = [
@@ -138,15 +131,10 @@ export default function NotificationPrefsCard({ open, send }) {
                         padding: 'var(--space-md) var(--space-lg)',
                         gap: 'var(--space-sm)',
                         alignItems: 'start',
-                        // Dim event types the server can't notify on yet.
-                        opacity: evt.live ? 1 : 0.5,
                     }}>
                         {/* Row label + description */}
                         <div className="col gap-xs min-w-0 pt-xs">
-                            <span className="font-md">
-                                {t(evt.labelKey)}
-                                {!evt.live && <span className="font-sm dim"> · {t('notifprefs.coming_soon')}</span>}
-                            </span>
+                            <span className="font-md">{t(evt.labelKey)}</span>
                             <span className="font-sm dim">{t(evt.descKey)}</span>
                         </div>
 
@@ -159,13 +147,13 @@ export default function NotificationPrefsCard({ open, send }) {
 
                             return (
                                 <div key={ch.key} className="col items-center gap-sm">
-                                    {/* Active toggle — disabled for not-yet-live event types */}
+                                    {/* Active toggle */}
                                     <label style={{ display: 'flex', alignItems: 'center', gap: 0 }}>
                                         <span className="toggle-switch">
                                             <input
                                                 type="checkbox"
                                                 checked={!!cell.is_active}
-                                                disabled={busy || !evt.live}
+                                                disabled={busy}
                                                 onChange={e => savePref(evt.key, ch.key, { is_active: e.target.checked ? 1 : 0 })}
                                             />
                                             <span className="toggle-slider" />

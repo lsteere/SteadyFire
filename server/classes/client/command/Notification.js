@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { requireParams, requireSelfOrAdmin, annunciatorClusterCid } from './_shared.js';
-import { COMMANDS } from '../../../../shared/Shared.js';
+import { CommandError, requireParams, requireSelfOrAdmin, annunciatorClusterCid } from './_shared.js';
+import { COMMANDS, ERRORS, isEventType } from '../../../../shared/Shared.js';
 import { cidName } from '../../../../shared/Utils.js';
 import { parseId, TARGET } from '../../../../shared/cid.js';
 import { notWorkingChannels } from '../../../../shared/ChannelAvailability.js';
@@ -173,6 +173,10 @@ export function notificationHandlers(app) {
         [COMMANDS.NOTIFICATION_PREF_SET]: async (params, user) => {
             requireParams(params, ['user_id', 'event_type', 'channel_type']);
             requireSelfOrAdmin(params.user_id, user);
+            // A key the matrix does not offer is a row no switch can reach.
+            if (!isEventType(params.event_type)) {
+                throw new CommandError(ERRORS.INVALID_REQUEST, `Unknown notification type: ${params.event_type}`);
+            }
             // ⚠ ON/OFF IS THE WHOLE PREFERENCE (migration 2035). `min_level`
             // used to be written here too, always as SERIOUS, because no client
             // ever sent one — a constant the server stored four times and then

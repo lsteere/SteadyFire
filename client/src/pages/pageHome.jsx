@@ -755,14 +755,17 @@ export default function HomePage({
 
             {/* ── Coming Up ── dates from their notice day through their last day. */}
             {comingUp.length > 0 && (
-                <ComingUpCard
-                    rows={comingUp}
-                    today={today}
-                    collapsed={!!organizer.collapsed[COMING_UP_COLLAPSE_KEY]}
-                    onToggleCollapsed={() => organizer.toggleCollapsed(COMING_UP_COLLAPSE_KEY)}
-                    onOpenDates={() => onOpenDates?.()}
-                    onOpenDate={R_ => onOpenDates?.(R_.subject_cid)}
-                />
+                <>
+                    <div className="grid-section-header font-lg">{t('home.reminders')}</div>
+                    <ComingUpCard
+                        rows={comingUp}
+                        today={today}
+                        collapsed={!!organizer.collapsed[COMING_UP_COLLAPSE_KEY]}
+                        onToggleCollapsed={() => organizer.toggleCollapsed(COMING_UP_COLLAPSE_KEY)}
+                        onOpenDates={() => onOpenDates?.()}
+                        onOpenDate={R_ => onOpenDates?.(R_.subject_cid)}
+                    />
+                </>
             )}
 
             {/* ── Current Issues ──

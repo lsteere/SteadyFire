@@ -873,17 +873,14 @@ export function refusalMessage(result) {
 //
 // So: one registry both sides import, exactly as ORIGIN learned to be.
 //
-// `live` marks the ones the server actually emits today. The other two are real
-// keys with no producer yet; the matrix shows them disabled rather than
-// promising a switch that governs nothing — the same honesty, stated once.
+// Every key here is one the server emits. 'reminder' and 'mode_change' used to
+// sit here with no producer, shown disabled as "coming soon"; both were dropped
+// (migration 5007). A date's reminder is set on the date itself, per person,
+// so a matrix row for it would be a second switch for the same question.
 export const EVENT_TYPE = Object.freeze({
     SYSTEM:      'system',       // the house reporting on itself
     ROUTINE:     'routine',      // a routine told someone something
-    REMINDER:    'reminder',     // not emitted yet
-    MODE_CHANGE: 'mode_change',  // not emitted yet
 });
-
-export const LIVE_EVENT_TYPES = Object.freeze([EVENT_TYPE.SYSTEM, EVENT_TYPE.ROUTINE]);
 
 // ⚠ THE ONE DEFAULT, and it must name something the matrix offers. Every place
 // that fills in a missing event_type reads this: the notice builder, the
@@ -898,7 +895,8 @@ export const DEFAULT_EVENT_TYPE = EVENT_TYPE.ROUTINE;
 //           into a routine and dropped the tables, and 2038 renamed the last
 //           column that said the word. Anything still spelling it is a
 //           survivor, not a rename — the same rule as RETIRED_ORIGINS.
-export const RETIRED_EVENT_TYPES = Object.freeze(['alert']);
+//   reminder, mode_change → matrix rows with no producer, dropped by 5007.
+export const RETIRED_EVENT_TYPES = Object.freeze(['alert', 'reminder', 'mode_change']);
 
 const _EVENT_TYPES = new Set(Object.values(EVENT_TYPE));
 

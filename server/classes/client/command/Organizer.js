@@ -780,10 +780,10 @@ export function organizerHandlers(app) {
                 const row = await app.Database.get(
                     `SELECT * FROM organizer_entry WHERE entry_id = ? AND type = 'date' AND deleted = 0`, [subject_cid]);
                 if (!row || !_canSee(_deserialize(row), user_id)) {
-                    throw new CommandError(ERRORS.NOT_FOUND, 'Date not found');
+                    throw new CommandError(ERRORS.NOT_FOUND, 'Reminder not found');
                 }
                 if (row.owner_user_id === user_id) {
-                    throw new CommandError(ERRORS.INVALID_REQUEST, 'Your own date keeps its notice on the date');
+                    throw new CommandError(ERRORS.INVALID_REQUEST, 'Your own reminder keeps its notice on the reminder');
                 }
             } else {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'Not a date');
