@@ -1524,6 +1524,7 @@
   "dates.show_every_day": "Show every day",
   "dates.show_reminders_only": "Show reminders only",
   "dates.month_none": "No reminders this month",
+  "dates.day_none": "No reminders yet.",
   "dates.problem.no_day": "Choose a day.",
   "dates.problem.no_time": "Choose a time, or turn on All day.",
   "dates.problem.bad_time": "That time isn't valid.",

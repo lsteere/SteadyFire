@@ -1525,6 +1525,7 @@
   "dates.show_every_day": "Mostrar todos los días",
   "dates.show_reminders_only": "Mostrar solo recordatorios",
   "dates.month_none": "No hay recordatorios este mes",
+  "dates.day_none": "Aún no hay recordatorios.",
   "dates.problem.no_day": "Elige un día.",
   "dates.problem.no_time": "Elige una hora o activa Todo el día.",
   "dates.problem.bad_time": "Esa hora no es válida.",

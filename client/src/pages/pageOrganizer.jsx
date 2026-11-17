@@ -579,7 +579,9 @@ function DatesList({ rows, now, user_id, onOpen, onAdd, onDelete, onArchive }) {
                 {formatWallDate(day, today)}
                 {day === today && ` · ${t('dates.today_label')}`}
             </div>
-            {byDay.has(day) && <div className="pl-lg">{byDay.get(day).map(R_ => line(R_, day))}</div>}
+            {byDay.has(day)
+                ? <div className="pl-lg">{byDay.get(day).map(R_ => line(R_, day))}</div>
+                : <div className="pl-lg dim font-sm">{t('dates.day_none')}</div>}
         </div>
     );
 
