@@ -50,9 +50,13 @@
 // stack only ever appends (push) or drops its last entry (pop), so a retained
 // pane keeps its key and its React instance; a new page type at an index, or an
 // editor re-opened with a fresh _editKey, gets a new key and remounts. The
-// leaving pane on a pop is re-rendered with its ORIGINAL key (appended after the
-// stack) so React preserves its instance — it slides out showing real content,
-// not a remounted blank — then it is dropped when the animation ends.
+// leaving pane on a pop is re-rendered with its ORIGINAL key, appended to the
+// SAME array as the stack's panes, so React preserves its instance — it slides
+// out as it was, not remounted — then it is dropped when the animation ends.
+// ★ Same array is the whole trick: React matches keys among siblings of one
+//   array only. Drawn as a separate child after the stack (as it once was), the
+//   leaving page remounted on every pop and re-ran its mount work mid-slide —
+//   the Organizer opened from Coming Up popped its reminder editor back up.
 
 import { useRef, useState, useEffect, useLayoutEffect, Suspense } from 'react';
 import { documentScrollY, scrollDocumentTo } from '../hooks/useBodyScrollLock.js';
@@ -188,40 +192,39 @@ export default function NavViewport({ stack, renderPage }) {
         return cls;
     }
 
+    // The panes, then the one being popped — ONE array, so the popped pane keeps
+    // its React instance (see the header). Always a layer: the pane in flow is
+    // the one being revealed under it. ⚠ A push of the same page at the same
+    // index inside the slide-out would share its key; the stack's pane wins.
+    const panes = stack.map((descriptor, i) => ({
+        descriptor, key: keyOf(descriptor, i), active: i === topIndex,
+    }));
+    // ⚠ On the render that pops, `exiting` is not set yet — the layout effect
+    // above sets it after this commit — so the leaving pane is worked out here
+    // from the stack as it was. Missing from this one render, React would
+    // unmount it, and the effect would bring it back as a fresh mount.
+    const prev    = prevRef.current;
+    const leaving = prev.length > stack.length
+        ? { descriptor: prev[prev.length - 1], key: keyOf(prev[prev.length - 1], prev.length - 1) }
+        : exiting;
+    if (leaving && !panes.some(P_ => P_.key === leaving.key)) {
+        panes.push({ descriptor: leaving.descriptor, key: leaving.key, active: false });
+    }
+
     return (
         <div className="nav-viewport" ref={viewportRef}>
-            {stack.map((descriptor, i) => {
-                const active = i === topIndex;
-                const key = keyOf(descriptor, i);
-                return (
-                    <div
-                        key={key}
-                        data-pane-key={key}
-                        className={paneClass(key, active)}
-                        {...(active ? null : { inert: '' })}
-                    >
-                        <Suspense fallback={<PageFallback />}>
-                            {renderPage(descriptor, active)}
-                        </Suspense>
-                    </div>
-                );
-            })}
-
-            {/* The pane being popped, kept mounted (original key) until it has
-                finished sliding out. Rendered last so it sits on top. Always a
-                layer — the pane in flow is the one being revealed under it. */}
-            {exiting && (
+            {panes.map(({ descriptor, key, active }) => (
                 <div
-                    key={exiting.key}
-                    data-pane-key={exiting.key}
-                    className={paneClass(exiting.key, false)}
-                    inert=""
+                    key={key}
+                    data-pane-key={key}
+                    className={paneClass(key, active)}
+                    {...(active ? null : { inert: '' })}
                 >
                     <Suspense fallback={<PageFallback />}>
-                        {renderPage(exiting.descriptor, false)}
+                        {renderPage(descriptor, active)}
                     </Suspense>
                 </div>
-            )}
+            ))}
         </div>
     );
 }
