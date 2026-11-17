@@ -100,6 +100,7 @@ import { AutoName }          from './classes/managers/AutoName.js';
 import { Notification }      from './classes/notification/Notification.js';
 import { Config, RUNTIME_SECRETS, applyTimezone, isDebugForced } from './classes/Config.js';
 import { Host }              from './classes/host/Host.js';
+import { acquireInstanceLock, releaseInstanceLock } from './classes/host/InstanceLock.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -349,7 +350,7 @@ class AutoServer {
             this.log('INFO', 'Server', `Timezone: ${TIMEZONE}`);
 
             // To prevent multiple instances of AutoServer
-            this._acquireInstanceLock();
+            acquireInstanceLock(this, this._pidFile);
 
             // Initialize database first — everything else may need to log
             await this.initializeDatabase();
@@ -666,74 +667,6 @@ class AutoServer {
     }
 
     // ========================================================================
-    // INSTANCE LOCK - Prevent the server from being run in multiple
-    // terminals at the same time.
-    // ========================================================================
-
-    // The PID file holds "<pid> <boot id>". ★ A pid alone cannot prove a lock
-    // is held: the file survives a power cut, and a Pi boots the same way each
-    // time, so after a reboot the recorded pid often belongs to some other
-    // early-boot process. The check then read "already running", exited with
-    // EX_UNAVAILABLE, which the unit does not retry, and the house stayed
-    // down (prd, 2026-11-16). A lock written in an earlier boot is stale,
-    // whatever its pid now names. A file with no boot id (written before this
-    // rule, or by a machine without /proc) falls back to the pid check.
-    _acquireInstanceLock() {
-        const boot_id = AutoServer._bootId();
-
-        if (fs.existsSync(this._pidFile)) {
-            const [pid_text, file_boot_id] = fs.readFileSync(this._pidFile, 'utf8').trim().split(/\s+/);
-            const existing_pid = parseInt(pid_text, 10);
-            const earlier_boot = Boolean(boot_id && file_boot_id && file_boot_id !== boot_id);
-            let still_running = false;
-
-            if (!earlier_boot) {
-                try {
-                    process.kill(existing_pid, 0);  // signal 0 = existence check only
-                    still_running = true;
-                } catch {
-                    // ESRCH = no such process (stale PID file)
-                }
-            }
-
-            if (still_running) {
-                // Tagged so main() can exit with a code the supervisor won't
-                // retry — see EX_UNAVAILABLE. A bare Error here is what made
-                // this indistinguishable from a crash.
-                const err = new Error(`Server is already running (PID ${existing_pid}). Exiting.`);
-                err.code  = 'ALREADY_RUNNING';
-                throw err;
-            }
-
-            this.log('WARN', 'Server', earlier_boot
-                ? `Removing stale PID file (written before the last reboot, PID ${existing_pid})`
-                : `Removing stale PID file (PID ${existing_pid} is gone)`);
-        }
-
-        fs.writeFileSync(this._pidFile, boot_id ? `${process.pid} ${boot_id}` : String(process.pid), 'utf8');
-        this.log('INFO', 'Server', `Instance lock acquired (PID ${process.pid})`);
-    }
-
-    // The kernel's id for this boot, new on every boot; null where unreadable.
-    static _bootId() {
-        try {
-            return fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() || null;
-        } catch {
-            return null;
-        }
-    }
-
-    _releaseInstanceLock() {
-        try {
-            if (fs.existsSync(this._pidFile)) {
-                fs.unlinkSync(this._pidFile);
-            }
-        } catch (error) {
-            this.log('WARN', 'Server', `Could not remove PID file: ${error.message}`);
-        }
-    }
-
-    // ========================================================================
     // DATABASE
     // ========================================================================
 
@@ -932,7 +865,7 @@ class AutoServer {
         this.SyncService?.stopOfflineRecheck();
         this.SyncService?.stopResync();
 
-        this._releaseInstanceLock();
+        releaseInstanceLock(this, this._pidFile);
 
         // Send any offline/online notice still inside its bundling window. The
         // node's status is already written, so a restarted server sees no

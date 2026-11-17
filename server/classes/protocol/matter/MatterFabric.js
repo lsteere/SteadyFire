@@ -22,6 +22,7 @@ import { log, isDebug } from '../../../../shared/Utils.js';
 import { NAME as BRAND } from '../../../../shared/Brand.js';
 import { clusterValues, fromAppValue, toAppValue } from './MatterValues.js';
 import { advertFields } from './MatterCommissioning.js';
+import { isAnotherServer, describeProcess } from '../../host/InstanceLock.js';
 
 const _ADMIN_NODE_ID     = 112233n;
 const _READ_TIMEOUT_MS   = 30000;
@@ -42,18 +43,6 @@ const _LOCK_FILE = 'matter.lock';
 const _PID_FILE  = 'matter.pid';
 
 /**
- * A process's arguments, or null when it is gone or cannot be read. Linux only,
- * like the server; anything unreadable is left to the library.
- */
-function _commandLine(pid) {
-    try {
-        return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean);
-    } catch {
-        return null;
-    }
-}
-
-/**
  * Remove the locks a server left when it did not shut down — a crash, a power
  * cut, a disk copied while it ran.
  *
@@ -62,10 +51,9 @@ function _commandLine(pid) {
  * 2026-11-13), so the library calls the store held on every retry and Matter
  * stays down until someone deletes the files.
  *
- * Cleared here only when the recorded process is alive and is not node at all,
- * so it cannot be a server. A node process may be a second server on this
- * checkout, and taking its lock would let two processes write one store, so
- * that one stays the library's call — as do a dead process and our own.
+ * Cleared unless the recorded id can be another server: the rule is
+ * InstanceLock's, shared with the server's own lock. Ours is the library's to
+ * manage.
  */
 function _clearStaleLocks(app, storage_path) {
     let Entries_;
@@ -84,13 +72,11 @@ function _clearStaleLocks(app, storage_path) {
         } catch {
             continue;
         }
-        if (!(pid > 0) || pid === process.pid) continue;
-        const Args_ = _commandLine(pid);
-        if (Args_ === null || Args_.some(arg => path.basename(arg).startsWith('node'))) continue;
+        if (pid === process.pid || isAnotherServer(pid)) continue;
         fs.rmSync(path.join(dir, _LOCK_FILE), { force: true });
         fs.rmSync(pid_path, { force: true });
         log(app, 'WARN', 'MatterFabric.open',
-            `Cleared the lock on ${Entry.name} left by a server that did not shut down: process ${pid} is now ${Args_[0] ?? 'a kernel task'}`);
+            `Cleared the lock on ${Entry.name} left by a server that did not shut down: ${describeProcess(pid)}`);
     }
 }
 
