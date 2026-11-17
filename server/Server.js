@@ -670,16 +670,30 @@ class AutoServer {
     // terminals at the same time.
     // ========================================================================
 
+    // The PID file holds "<pid> <boot id>". ★ A pid alone cannot prove a lock
+    // is held: the file survives a power cut, and a Pi boots the same way each
+    // time, so after a reboot the recorded pid often belongs to some other
+    // early-boot process. The check then read "already running", exited with
+    // EX_UNAVAILABLE, which the unit does not retry, and the house stayed
+    // down (prd, 2026-11-16). A lock written in an earlier boot is stale,
+    // whatever its pid now names. A file with no boot id (written before this
+    // rule, or by a machine without /proc) falls back to the pid check.
     _acquireInstanceLock() {
+        const boot_id = AutoServer._bootId();
+
         if (fs.existsSync(this._pidFile)) {
-            const existing_pid = parseInt(fs.readFileSync(this._pidFile, 'utf8').trim(), 10);
+            const [pid_text, file_boot_id] = fs.readFileSync(this._pidFile, 'utf8').trim().split(/\s+/);
+            const existing_pid = parseInt(pid_text, 10);
+            const earlier_boot = Boolean(boot_id && file_boot_id && file_boot_id !== boot_id);
             let still_running = false;
 
-            try {
-                process.kill(existing_pid, 0);  // signal 0 = existence check only
-                still_running = true;
-            } catch {
-                // ESRCH = no such process (stale PID file)
+            if (!earlier_boot) {
+                try {
+                    process.kill(existing_pid, 0);  // signal 0 = existence check only
+                    still_running = true;
+                } catch {
+                    // ESRCH = no such process (stale PID file)
+                }
             }
 
             if (still_running) {
@@ -691,11 +705,22 @@ class AutoServer {
                 throw err;
             }
 
-            this.log('WARN', 'Server', `Removing stale PID file (PID ${existing_pid} is gone)`);
+            this.log('WARN', 'Server', earlier_boot
+                ? `Removing stale PID file (written before the last reboot, PID ${existing_pid})`
+                : `Removing stale PID file (PID ${existing_pid} is gone)`);
         }
 
-        fs.writeFileSync(this._pidFile, String(process.pid), 'utf8');
+        fs.writeFileSync(this._pidFile, boot_id ? `${process.pid} ${boot_id}` : String(process.pid), 'utf8');
         this.log('INFO', 'Server', `Instance lock acquired (PID ${process.pid})`);
+    }
+
+    // The kernel's id for this boot, new on every boot; null where unreadable.
+    static _bootId() {
+        try {
+            return fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() || null;
+        } catch {
+            return null;
+        }
     }
 
     _releaseInstanceLock() {
