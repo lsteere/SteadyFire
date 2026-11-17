@@ -35,8 +35,9 @@ import { useFeature }    from '../hooks/useFeature.js';
 import SwipeRow          from '../parts/rowSwipe.jsx';
 import DateRow           from '../parts/rowDate.jsx';
 import DateSheet         from '../parts/sheetDate.jsx';
-import { dateRows, byOccurrence, inProgress } from '../utils/dates.js';
-import { houseToday, formatWallMonth } from '../utils/display.js';
+import { dateRows, byOccurrence, nextReminderEdge } from '../utils/dates.js';
+import { houseNow, formatWallMonth } from '../utils/display.js';
+import { useWakeAt }     from '../hooks/useWakeAt.js';
 import styles        from './pageOrganizer.module.css';
 import { useT }      from '../context/I18nContext.jsx';
 
@@ -104,10 +105,14 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
     // ★ The switch removes ADDING (＋ and Show on my list…); dates already kept
     //   stay listed and editable, and the tab stays while there are any (D15).
     const datesOn  = useFeature('dates');
-    const today    = houseToday(settings);
+    // Now on the HOUSE clock (D13). The page redraws at the next moment a
+    // reminder's tint or words change, and at midnight.
+    const now      = houseNow(settings);
+    const today    = now.slice(0, 10);
     const dateList = useMemo(() => dateRows({
         dates: organizer.dates, dateNotices: organizer.dateNotices, user_id, today,
     }), [organizer.dates, organizer.dateNotices, user_id, today]);
+    useWakeAt(nextReminderEdge(dateList, now), now);
     const showDatesTab = datesOn || dateList.length > 0;
     // The date being added ({ entry: null }) or changed ({ entry }), or null.
     const [dateSheet,  setDateSheet]  = useState(null);
@@ -296,7 +301,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
             </BarTabs>
 
             {view === 'dates' ? (
-                <DatesList rows={dateList} today={today} user_id={user_id} datesOn={datesOn}
+                <DatesList rows={dateList} now={now} user_id={user_id} datesOn={datesOn}
                     onOpen={R_ => R_.kind === 'house' ? showToast?.(t('dates.house_in_settings')) : setDateSheet({ entry: R_.entry })}
                     onDelete={R_ => organizer.deleteEntry(R_.entry.entry_id)}
                     onArchive={R_ => organizer.archiveEntryById(R_.entry.entry_id)} />
@@ -479,22 +484,21 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
 }
 
 // ── DatesList ─────────────────────────────────────────────────────────────────
-// The Dates tab: every date this person sees, at its current or next
-// occurrence — under way first, then month by month — and one-time dates that
-// have ended under Past (D11: kept until someone archives them). A date is a
-// line, never a card (D1). Your own dates slide like a card does: left
-// deletes, right archives; a date shared with you, or a house date, does not.
-function DatesList({ rows, today, user_id, datesOn, onOpen, onDelete, onArchive }) {
+// The Reminders tab: every date this person sees, month by month in date
+// order, each at its current or next occurrence — or, for a one-time date that
+// has ended, its own days (D11: kept until someone archives it).
+// ★ A reminder NEVER moves off its month card (user, 2026-11-16): how near it
+//   is tints its row instead (rowDate.jsx). There is no Now or Past card, so a
+//   month that is over stays above this one until its reminders are archived.
+// A date is a line, never a card (D1). Your own dates slide like a card does:
+// left deletes, right archives; a date shared with you, or a house date, does
+// not.
+function DatesList({ rows, now, user_id, datesOn, onOpen, onDelete, onArchive }) {
     const { t } = useT();
-    const upcoming = rows.filter(R_ => R_.occ).sort(byOccurrence);
-    const now      = upcoming.filter(R_ => inProgress(R_, today));
-    const later    = upcoming.filter(R_ => !inProgress(R_, today));
-    const past     = rows.filter(R_ => !R_.occ && R_.kind !== 'house')
-        .sort((a, b) => (b.entry.end_date ?? b.entry.start_date).localeCompare(a.entry.end_date ?? a.entry.start_date));
-
+    const listed = rows.filter(R_ => R_.occ || R_.kind !== 'house').sort(byOccurrence);
     const months = [];
-    for (const R_ of later) {
-        const label = formatWallMonth(R_.occ.start);
+    for (const R_ of listed) {
+        const label = formatWallMonth(R_.occ?.start ?? R_.entry.start_date);
         let M_ = months.find(m => m.label === label);
         if (!M_) { M_ = { label, rows: [] }; months.push(M_); }
         M_.rows.push(R_);
@@ -513,7 +517,7 @@ function DatesList({ rows, today, user_id, datesOn, onOpen, onDelete, onArchive 
     }
 
     const line = R_ => {
-        const row = <DateRow row={R_} today={today} onClick={() => onOpen(R_)} />;
+        const row = <DateRow row={R_} now={now} onClick={() => onOpen(R_)} />;
         if (R_.kind !== 'own' || R_.entry.owner_user_id !== user_id) return <div key={R_.key}>{row}</div>;
         return (
             <SwipeRow key={R_.key} onDelete={() => onDelete(R_)}
@@ -531,9 +535,7 @@ function DatesList({ rows, today, user_id, datesOn, onOpen, onDelete, onArchive 
 
     return (
         <main className="card-grid">
-            {section('now', t('dates.now'), now)}
             {months.map(M_ => section(M_.label, M_.label, M_.rows))}
-            {section('past', t('dates.past'), past)}
         </main>
     );
 }

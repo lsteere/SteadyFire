@@ -188,6 +188,15 @@ export function houseToday(settings) {
     return new Date().toLocaleDateString('en-CA', tz);
 }
 
+// Now on the HOUSE clock, as 'YYYY-MM-DD HH:MM' — wall-clock text that sorts
+// as time does, the form a reminder's own day and time are stored in.
+export function houseNow(settings) {
+    const tz = settings?.timezone ? { timeZone: settings.timezone } : {};
+    const d  = new Date();
+    const time = d.toLocaleTimeString('en-GB', { ...tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return `${d.toLocaleDateString('en-CA', tz)} ${time}`;
+}
+
 // A wall-clock day ('YYYY-MM-DD', not an instant — so no timezone): "Thu, Nov 20",
 // with the year added when it is not `today`'s.
 export function formatWallDate(ymdStr, today, { weekday = true } = {}) {

@@ -10,7 +10,7 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import DeviceSummary    from '../cards/cardDevice.jsx';
 import NotificationsCard from '../cards/cardNotifications.jsx';
 import { COMMANDS, canRun } from '../../../shared/Shared.js';
-import { formatElapsedSince, houseToday } from '../utils/display.js';
+import { formatElapsedSince, houseNow } from '../utils/display.js';
 import { groupBySharedParents } from '../utils/behavior.js';
 import { deviceLabel, locationPathFull } from '../utils/labels.js';
 import { nodeCidOf, isContainer } from '../utils/helpers.js';
@@ -25,7 +25,8 @@ import { useOrganizer } from '../context/OrganizerContext.jsx';
 import NoteCard from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import ComingUpCard, { COMING_UP_COLLAPSE_KEY } from '../cards/cardComingUp.jsx';
-import { dateRows, comingUpRows } from '../utils/dates.js';
+import { dateRows, comingUpRows, nextReminderEdge } from '../utils/dates.js';
+import { useWakeAt } from '../hooks/useWakeAt.js';
 import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import { useDeviceSwipe } from '../hooks/useDeviceSwipe.jsx';
@@ -302,12 +303,14 @@ export default function HomePage({
     );
     const showHighPriority = !!settings?.home_high_priority && organizer.highPriority.length > 0;
     // Coming Up (design/Dates_Design.md D5): only while something is in it.
-    // Today is the HOUSE's today (D13), worked out per render so it turns over
-    // at midnight on the next one.
-    const today      = houseToday(settings);
+    // Now is the HOUSE's now (D13); the card redraws at the next moment a line
+    // changes tint or words, and at midnight.
+    const now        = houseNow(settings);
+    const today      = now.slice(0, 10);
     const comingUp   = useMemo(() => comingUpRows(dateRows({
         dates: organizer.dates, dateNotices: organizer.dateNotices, user_id: organizer.user_id, today,
     }), today), [organizer.dates, organizer.dateNotices, organizer.user_id, today]);
+    useWakeAt(nextReminderEdge(comingUp, now), now);
     // id of a just-added to-do item that should grab focus.
     const [noteFocusId, setNoteFocusId] = useState(null);
 
@@ -759,7 +762,7 @@ export default function HomePage({
                     <div className="grid-section-header font-lg">{t('home.reminders')}</div>
                     <ComingUpCard
                         rows={comingUp}
-                        today={today}
+                        now={now}
                         collapsed={!!organizer.collapsed[COMING_UP_COLLAPSE_KEY]}
                         onToggleCollapsed={() => organizer.toggleCollapsed(COMING_UP_COLLAPSE_KEY)}
                         onOpenDates={() => onOpenDates?.()}

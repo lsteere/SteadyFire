@@ -10,21 +10,26 @@
 //
 // A date shared with you carries the share glyph. A house date (a special date
 // or holiday you chose to see) says so in WORDS — "Holiday", "Special date" —
-// not with the house glyph, which means the Home page everywhere else. Words,
-// not colour, carry "today" and "tomorrow" too.
+// not with the house glyph, which means the Home page everywhere else.
+//
+// How near it is tints the row (utils/dates.js reminderPhase: yellow the day
+// before, red from an hour before until an hour after, gray once it is over),
+// and the words on the right say the same thing — the tint is never the only
+// cue.
 // ============================================================================
 
 import { useT }      from '../context/I18nContext.jsx';
 import { useUser }   from '../context/UserContext.js';
 import { ShareIcon } from '../utils/Icons.jsx';
-import { whenText, awayText } from '../utils/dates.js';
+import { whenText, awayText, reminderPhase } from '../utils/dates.js';
 
-export default function DateRow({ row, today, onClick }) {
+export default function DateRow({ row, now, onClick }) {
     const { t } = useT();
     const { settings } = useUser();
-    const away = awayText(row, today, t);
+    const today = now.slice(0, 10);
+    const away  = awayText(row, now, t, settings);
     return (
-        <div className="list-row" onClick={onClick}>
+        <div className="list-row" data-phase={reminderPhase(row, now) ?? undefined} onClick={onClick}>
             <span className="col flex-1 min-w-0">
                 <span className="row gap-sm">
                     {row.kind === 'shared' && <ShareIcon title={t('dates.shared_with_you')} />}

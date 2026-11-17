@@ -57,6 +57,7 @@
     --palette-gray-850:     rgba(34, 34, 34, 1);
     --palette-gray-900:     rgba(30, 30, 30, 1);
     --palette-gray-950:     rgba(18, 18, 18, 1);
+    --palette-gray-a40:     rgba(136, 136, 136, 0.4);  /* translucent gray — reminder row tint */
 
     /* Green */
     --palette-green-bright: rgba(76, 175, 80, 1);
@@ -81,6 +82,7 @@
        near: lightness about 67 and 22, between the reds above. */
     --palette-red-soft:     rgba(240, 138, 138, 1);
     --palette-red-deep:     rgba(109, 20, 20, 1);
+    --palette-red-a35:      rgba(244, 60, 60, 0.35);   /* translucent red — reminder row tint */
 
     /* Blue */
     --palette-blue-bright:  rgba(0, 140, 255, 1);
@@ -121,6 +123,7 @@
     --palette-amber-bg:     rgba(255, 183, 77, 0.13);
     --palette-amber-border: rgba(255, 183, 77, 0.60);
     --palette-amber-wash:   rgba(255, 183, 77, 0.07);  /* faint tint — broken routine/watch rows */
+    --palette-yellow-a45:   rgba(255, 214, 0, 0.45);   /* translucent yellow — reminder row tint */
 
     /* Amber — warning-sticker ramp (distinct hue: dark text on a pale fill).
        Reads as an informational badge on both dark and light surfaces. */
@@ -335,6 +338,14 @@
     --attention-bg:     var(--palette-amber-bg);
     --attention-border: var(--palette-amber-border);
     --attention-wash:   var(--palette-amber-wash);   /* faint row tint */
+
+    /* ── Reminder rows — how near a reminder is (utils/dates.js reminderPhase).
+       Translucent, so each reads on a dark card and a light one alike and
+       needs no entry in App.jsx's light-theme list. Never the only cue: the
+       row's words say the same thing. ── */
+    --reminder-soon-bg:  var(--palette-yellow-a45);   /* the day before      */
+    --reminder-due-bg:   var(--palette-red-a35);      /* an hour either side */
+    --reminder-ended-bg: var(--palette-gray-a40);     /* over                */
 
     /* ── Thermostat setpoints (heat/cool — a red/blue pair, never red/green) ── */
     --setpoint-heat:    var(--palette-red-bright);
@@ -3027,6 +3038,17 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
 }
 .list-row:last-child { border-bottom: none; }
 .list-row:hover      { background: var(--surface2); }
+/* A reminder's row, tinted by how near it is (rowDate.jsx). After the hover
+   on purpose: equal specificity, and a tap leaves :hover on a phone, so the
+   tint must win. The tint reaches a little past the text without moving the
+   text out of line with untinted rows. */
+.list-row[data-phase] {
+    padding-inline: var(--space-sm);
+    margin-inline:  calc(-1 * var(--space-sm));
+}
+.list-row[data-phase="soon"]  { background: var(--reminder-soon-bg); }
+.list-row[data-phase="due"]   { background: var(--reminder-due-bg); }
+.list-row[data-phase="ended"] { background: var(--reminder-ended-bg); }
 
 /* ── Plain section — strips card styling from drawer-section ── */
 .plain-section { border: none; background: transparent; padding: 0; }
