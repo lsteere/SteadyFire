@@ -3,8 +3,8 @@
 
 import { useEffect } from 'react';
 
-// Body scroll lock for OVERLAYS — bottom sheets, modals, dropdown panels and an
-// in-progress drag: things that float over a page and must not let the page
+// Body scroll lock for OVERLAYS — bottom sheets, modals and an in-progress drag
+// (NOT the hamburger dropdown — see menuDropDown.jsx): things that float over a page and must not let the page
 // travel underneath them. Ref-counted at module scope so overlays that can open
 // on top of each other (a sheet raised from a modal) compose correctly: the body
 // is locked while ANY of them holds a lock, and released — restoring the window

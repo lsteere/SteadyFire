@@ -6,11 +6,14 @@
 // ============================================================================
 
 import { useRef, useEffect } from 'react';
-import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 
+// ⚠ No body scroll lock here, deliberately. The panel hangs off a sticky header
+// and any touch outside it closes it, so the page moving underneath cannot move
+// the menu. Locking the body pins the document at scrollY 0, and Firefox Android
+// answers that by bringing back its hidden address bar OVER the header — the top
+// of the menu was cut off whenever the page was scrolled.
 export default function MenuDropDown({ label, watch, isOpen, onToggle, onClose, align = 'left', active = false, style, children }) {
     const wrapRef = useRef(null);
-    useBodyScrollLock(isOpen);
 
     useEffect(() => {
         if (!isOpen) return;
