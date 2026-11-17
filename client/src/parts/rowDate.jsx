@@ -5,7 +5,7 @@
 // rowDate.jsx
 // ============================================================================
 // One date as a line (design/Dates_Design.md D1: a date is never a card):
-// its name, when it happens, and how far off it is. Coming Up on Home and the
+// when it happens above its name (user, 2026-11-16), and how far off it is. Coming Up on Home and the
 // Dates tab both draw it, from the rows utils/dates.js builds.
 //
 // On Coming Up a line says its whole date; on the Reminders tab it is listed
@@ -38,13 +38,13 @@ export default function DateRow({ row, now, day, overlaps, onClick }) {
     return (
         <div className="list-row" data-phase={reminderPhase(row, now) ?? undefined} onClick={onClick}>
             <span className="col flex-1 min-w-0">
-                <span className="row gap-sm">
-                    {row.kind === 'shared' && <ShareIcon title={t('dates.shared_with_you')} />}
-                    <span>{row.name || t('dates.untitled')}</span>
-                </span>
                 <span className="dim font-sm">
                     {day ? dayText(row, day, t, settings) : whenText(row, today, settings)}
                     {row.kind === 'house' && ` · ${t(row.rule?.set_code ? 'dates.kind_holiday' : 'dates.kind_special')}`}
+                </span>
+                <span className="row gap-sm">
+                    {row.kind === 'shared' && <ShareIcon title={t('dates.shared_with_you')} />}
+                    <span>{row.name || t('dates.untitled')}</span>
                 </span>
                 {overlaps?.length > 0 && (
                     <span className="font-sm">
