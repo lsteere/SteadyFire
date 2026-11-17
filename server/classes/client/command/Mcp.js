@@ -25,7 +25,7 @@ export function mcpHandlers(app) {
                 const cmds  = app.Commands;
                 const caps  = user?.caps ?? app.Authz.capsForRole(user?.role);
                 const tools = [];
-                for (const [command, manifest] of Object.entries(cmds.manifests)) {
+                for (const [command, manifest] of cmds.manifests) {
                     if (!manifest) continue;
                     if (command === COMMANDS.MCP_GET_TOOLS) continue; // meta, not an AI tool
                     // Only advertise tools the caller can actually invoke.

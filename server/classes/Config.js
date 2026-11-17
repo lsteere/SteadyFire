@@ -23,6 +23,7 @@ import { EVENTS, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, TOGGLE_HOL
 import { repeatLimits } from '../../shared/RoutineBlocks.js';
 import { defaultNoticeDays } from '../../shared/DateRules.js';
 import { patchRestarts } from '../../shared/ConfigRestart.js';
+import { isOutputDevice } from '../../shared/Audio.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -53,23 +54,33 @@ const _RESTART_SHUTDOWN_LIMIT_MS = 15000;
  *
  * .env stays authoritative: Server.js OVERWRITES these from the environment on
  * every boot, so a copy in config.json is never read — only leaked.
+ *
+ * ★ `sent_to` names the settings in the same section that decide WHERE the
+ * secret goes, and `retype` is what a person is told when they change one —
+ * see secretsRedirected().
  */
 export const RUNTIME_SECRETS = [
     // Optional forever: Notification disables the email channel and logs a
     // warning, so a fresh install boots with no secrets at all.
     { section: 'email',  key: 'password',   env_key: 'EMAIL_PASSWORD',
-      requiredWhen: () => false },
+      requiredWhen: () => false,
+      sent_to: ['host'],
+      retype:  'The email password is sent to the mail server, so type the password again to change the server.' },
 
     // SQLite is a local file with no credentials; Postgres cannot start without
     // one. ⚠ The Database card is hidden during the alpha and cannot edit
     // `type`, so this is latent rather than reachable — but it is the same
     // brick, and a hidden card is one edit away from a visible one.
     { section: 'db',     key: 'password',   env_key: 'DB_PASSWORD',
-      requiredWhen: Section => !String(Section?.type ?? 'postgres').toLowerCase().startsWith('sqlite') },
+      requiredWhen: Section => !String(Section?.type ?? 'postgres').toLowerCase().startsWith('sqlite'),
+      sent_to: ['host'],
+      retype:  'The database password is sent to the database host, so type the password again to change the host.' },
 
     // The YoLink adapter cannot authenticate without it.
     { section: 'yolink', key: 'uac_secret', env_key: 'YOLINK_UAC_SECRET',
-      requiredWhen: Section => Section?.enabled === true },
+      requiredWhen: Section => Section?.enabled === true,
+      sent_to: ['api_url', 'token_url', 'mqtt_url'],
+      retype:  'The YoLink secret is sent to these addresses, so type the secret again to change one.' },
 
     // What a newly paired device is handed so it can join the house's networks.
     // Optional: a house may have only one of them, and pairing says so if it
@@ -155,6 +166,38 @@ export function secretsInPatch(patch) {
     return RUNTIME_SECRETS
         .map(Secret => ({ ...Secret, value: patch?.[Secret.section]?.[Secret.key] }))
         .filter(Secret => typeof Secret.value === 'string' && Secret.value.trim() !== '');
+}
+
+/**
+ * Stored secrets a patch would send somewhere new without being typed again.
+ *
+ * ★★ A SECRET NOBODY CAN READ CAN STILL BE SENT. CONFIG_GET blanks every one of
+ * these, so not even an admin sees the mail password — but the mail SERVER was
+ * an ordinary setting, and the stored password went to whatever it named. Point
+ * `email.host` at a machine of your own, press Test, and it arrives. So the
+ * address a secret is sent to changes only together with the secret: whoever
+ * moves it must already know it.
+ *
+ * ★ Blank and absent are one value (the page sends `''` for an address left at
+ * its default), and a section with no secret stored has nothing to send.
+ *
+ * @param {object} patch
+ * @param {object} config   the live config, before the patch
+ * @param {object} [env]    where stored secrets are read from
+ * @returns {object[]} the RUNTIME_SECRETS rows refused
+ */
+export function secretsRedirected(patch, config, env = process.env) {
+    const same  = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();
+    const typed = new Set(secretsInPatch(patch).map(Secret => Secret.env_key));
+
+    return RUNTIME_SECRETS.filter(Secret => {
+        if (!Secret.sent_to || !env[Secret.env_key] || typed.has(Secret.env_key)) return false;
+        const Wanted_ = patch?.[Secret.section];
+        if (Wanted_ === null || typeof Wanted_ !== 'object') return false;
+        return Secret.sent_to.some(key =>
+            Object.prototype.hasOwnProperty.call(Wanted_, key)
+            && !same(Wanted_[key], config?.[Secret.section]?.[key]));
+    });
 }
 
 // The listening port, which is the OTHER way a save can make the app
@@ -439,6 +482,9 @@ export class Config {
             throw new Error(_PORT_MESSAGE[bad_port.reason](bad_port.key, patch[bad_port.key]));
         }
 
+        const redirected = secretsRedirected(patch, this.App.config)[0];
+        if (redirected) throw new Error(redirected.retype);
+
         // ★ Same doctrine as the two guards above, and for the same reason: a
         // timezone change restarts the server (see needsRestart below), and a
         // zone Node cannot parse boots the scheduler into UTC. Nothing reports
@@ -449,6 +495,17 @@ export class Config {
             throw new Error(
                 `"${wanted_gateway}" is not an IP address. `
                 + 'Type the gateway\'s address, or leave it blank to detect it.');
+        }
+
+        // A speaker's device name goes to `aplay`, which will write a file or
+        // run a command for a name that is not an address — see isOutputDevice.
+        const Outputs_   = Array.isArray(patch?.audio_devices) ? patch.audio_devices : [];
+        const bad_output = Outputs_.find(Device_ =>
+            Device_?.alsa_device != null && !isOutputDevice(Device_.alsa_device));
+        if (bad_output) {
+            throw new Error(
+                `"${bad_output.alsa_device}" is not a sound output. `
+                + 'Add speakers with Scan for Devices.');
         }
 
         const wanted_tz = patch?.location?.timezone;

@@ -281,7 +281,7 @@ export function userHandlers(app) {
             // that does nothing.
             requireParams(params, ['email']);
 
-            const email = params.email.trim().toLowerCase();
+            const email = String(params.email).trim().toLowerCase();
 
             // Refused before any lookup, so a locked-out unknown email and a
             // locked-out real one answer alike — see LoginThrottle.

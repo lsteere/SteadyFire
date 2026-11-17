@@ -327,6 +327,33 @@ export function cardOfDevice(alsa_device) {
     return m ? m[1] : null;
 }
 
+// The PCMs that take a card and a device and nothing else.
+const _CARD_PCMS = '(?:plug)?hw|default|sysdefault|front|hdmi|iec958|dmix|usbstream|surround\\d\\d';
+const _OUTPUT_DEVICE = new RegExp(`^(?:[A-Za-z0-9_.-]+|(?:${_CARD_PCMS}):[A-Za-z0-9_=,-]+)$`);
+
+/**
+ * Is this the ADDRESS of a sound output — a card and device (`hw:0,0`,
+ * `plughw:CARD=Device,DEV=0`, `sysdefault:CARD=Headphones`), or a bare PCM name
+ * the operator defined in asound.conf?
+ *
+ * ★★ `aplay -D` TAKES MORE THAN ADDRESSES. ALSA's own `file` and `tee` PCMs
+ * write the sound to a file named in the string, and a file name beginning
+ * with `|` is run as a shell command — so `file:'|anything',raw` ran as the
+ * service account, from the speaker-test button's own parameter. A character
+ * check cannot close that (`file:/any/path,raw` needs no quote and no pipe),
+ * so what is allowed is stated by SHAPE: arguments only on the PCMs that
+ * address a card, and a bare name carries no arguments at all.
+ *
+ * Asked at save (Config.write) and again at use (AudioPlayer), since
+ * config.json can be edited by hand and a test names its device itself.
+ *
+ * @param {*} alsa_device
+ * @returns {boolean}
+ */
+export function isOutputDevice(alsa_device) {
+    return typeof alsa_device === 'string' && _OUTPUT_DEVICE.test(alsa_device);
+}
+
 /**
  * Which of a card's mixer controls set how loud its OUTPUT is, parsed out of
  * `amixer -c N scontents`.

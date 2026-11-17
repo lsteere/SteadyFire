@@ -59,11 +59,18 @@ import { mcpHandlers }           from './command/Mcp.js';
 export class Commands {
     constructor(app) {
         this.app          = app;
-        this.handlers     = {};
+        // ★ MAPS, NOT OBJECTS, AND THE KEY IS A STRING. A plain object turns
+        // whatever it is asked for into a string, so the array ["authz.update"]
+        // found the handler for "authz.update" — while Authz's own Map did not
+        // recognise the array and answered with the fallback capability. An
+        // admin ran developer-only commands that way. A Map finds nothing for
+        // a name that is not exactly the one registered (handle() refuses a
+        // non-string first), and has no inherited names such as "constructor".
+        this.handlers     = new Map();
         // command → manifest POJO, populated by register() for handlers
         // declared as { manifest, handler }. Commands registered as a bare
         // function have no entry here (validation is skipped for them).
-        this.manifests    = {};
+        this.manifests    = new Map();
     }
 
     /**
@@ -112,10 +119,10 @@ export class Commands {
     register(handlerMap) {
         for (const [command, entry] of Object.entries(handlerMap)) {
             if (typeof entry === 'function') {
-                this.handlers[command] = entry;
+                this.handlers.set(command, entry);
             } else {
-                this.handlers[command]  = entry.handler;
-                this.manifests[command] = entry.manifest ?? null;
+                this.handlers.set(command, entry.handler);
+                this.manifests.set(command, entry.manifest ?? null);
             }
         }
     }
@@ -136,11 +143,11 @@ export class Commands {
      * drift is a misconfiguration to fix, not a reason to refuse to boot.
      */
     auditPolicy() {
-        const registered = Object.keys(this.handlers);
+        const registered = [...this.handlers.keys()];
         const listed     = new Set(this.app.Authz.policyCommands());
 
         const unlisted = registered.filter(c => !listed.has(c) && !PUBLIC_COMMANDS.has(c));
-        const stale    = [...listed].filter(c => !this.handlers[c]);
+        const stale    = [...listed].filter(c => !this.handlers.has(c));
 
         if (unlisted.length) {
             log(this.app, 'WARN', 'Commands',
@@ -180,7 +187,13 @@ export class Commands {
      * @returns {Promise<object>}
      */
     async handle(command, params, token, onProgress, connection) {
-        const handler = this.handlers[command];
+        // The name is looked up three times below — handler, capability,
+        // manifest — and all three must be asked about the same thing.
+        if (typeof command !== 'string') {
+            throw new CommandError(ERRORS.INVALID_REQUEST, 'A command is named by a string');
+        }
+
+        const handler = this.handlers.get(command);
 
         if (!handler) {
             throw new CommandError(ERRORS.UNKNOWN_COMMAND, `Unknown command: ${command}`);
@@ -220,7 +233,7 @@ export class Commands {
 
         // Manifest-driven typed validation (single source of truth). Commands
         // without a manifest are unaffected; they keep their own inline checks.
-        const manifest = this.manifests[command];
+        const manifest = this.manifests.get(command);
         if (manifest?.params) {
             validateParams(manifest.params, params);
         }

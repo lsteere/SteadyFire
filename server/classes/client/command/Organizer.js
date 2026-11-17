@@ -714,8 +714,10 @@ export function organizerHandlers(app) {
         // entry_title snapshot taken when the item was archived.
         [COMMANDS.ORGANIZER_GET_ARCHIVED_ITEMS]: async (params, user) => {
             const user_id = actingUserId(params, user);
-            const limit   = Math.min(params.limit ?? 100, 300);
-            const offset  = params.offset ?? 0;
+            // Whole numbers in range, whatever was sent: SQLite reads a negative
+            // LIMIT as "no limit", which was the whole history in one reply.
+            const limit   = Math.min(Math.max(parseInt(params.limit ?? 100, 10) || 100, 1), 300);
+            const offset  = Math.max(parseInt(params.offset ?? 0, 10) || 0, 0);
             const rows = await app.Database.all(
                 `SELECT i.item_id, i.entry_id, i.text, i.done, i.archived_at, i.archived_by, i.entry_title,
                         e.title, e.owner_user_id, e.shared_with

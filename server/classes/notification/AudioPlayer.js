@@ -38,7 +38,7 @@ import path            from 'path';
 import { log }         from '../../../shared/Utils.js';
 import { LEVEL }       from '../../../shared/Severity.js';
 import { playPlan, loopCount, preempts, parseAplayOutputs, leadInSpec, leadInSample,
-         cardOfDevice, outputLevelControls } from '../../../shared/Audio.js';
+         cardOfDevice, outputLevelControls, isOutputDevice } from '../../../shared/Audio.js';
 import { unitProperty } from '../host/Systemd.js';
 
 const execAsync     = promisify(exec);
@@ -468,6 +468,12 @@ export class AudioPlayer {
      * the whole duration.
      */
     async _spawnAplay(Wav_, alsa_device, start_silence_ms = 0, plays = 1) {
+        // ★ THE ONE PLACE A DEVICE NAME REACHES A PROCESS, so the one place it
+        // is checked: a name that is not an output's address can make aplay
+        // write a file or run a command. See isOutputDevice.
+        if (alsa_device && !isOutputDevice(alsa_device)) {
+            throw new Error(`"${alsa_device}" is not a sound output`);
+        }
         await this._fullHardwareLevel(alsa_device);
 
         // Gain is the CALLER's job — it applies it once to the clip and then

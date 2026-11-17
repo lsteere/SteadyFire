@@ -40,7 +40,7 @@
 
 import { ERRORS, buildSuccess, buildError, buildProgress, buildEvent }
                                     from '../../../shared/Shared.js';
-import { log, isReported }          from '../../../shared/Utils.js';
+import { log, isReported, isDebug } from '../../../shared/Utils.js';
 import { isBackedUp }               from './Backpressure.js';
 import net                          from 'net';
 import os                           from 'os';
@@ -66,6 +66,29 @@ const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 // WARN so a mistyped password or setup code never reads as a server fault.
 const _REFUSALS = new Set([ERRORS.FORBIDDEN, ERRORS.LOGIN_THROTTLED, ERRORS.SETUP_CODE_INVALID]);
 
+// The same, from a socket that has not signed in: a stranger's malformed
+// request is the stranger's fault. From a signed-in client these stay ERROR —
+// that is this app's own client asking for something that is not there.
+const _STRANGER_REFUSALS = new Set([ERRORS.UNKNOWN_COMMAND, ERRORS.INVALID_REQUEST, ERRORS.MISSING_PARAMS]);
+
+// ★ WHAT A SOCKET MAY COST BEFORE IT HAS SIGNED IN. Connecting needs no
+// password, so without these anyone on the network could hold sockets open
+// without limit and write a system_log row with every connect and every
+// refused command — a table pruned only by age.
+//
+// Sockets: over either number, the OLDEST one that has not signed in is closed
+// rather than the new one refused. The app signs in the moment it connects, so
+// a real client gets in and stays; only a sign-in page left open can be bumped,
+// and it reconnects.
+const MAX_UNSIGNED_PER_ADDRESS = 16;
+const MAX_UNSIGNED_TOTAL       = 256;
+
+// Log lines: one budget for the whole house, not one per address — an address
+// costs nothing to change. A socket that signs in gives back what it spent, so
+// only sockets that never do are counted.
+const UNSIGNED_LOG_LINES     = 120;
+const UNSIGNED_LOG_WINDOW_MS = 60 * 60_000;
+
 export class SocketHub {
     /**
      * @param {object} app
@@ -80,6 +103,8 @@ export class SocketHub {
         this._clients           = new Set();
         this._clientIdCounter   = 0;
         this._heartbeatInterval = null;
+        // Log lines spent this window by sockets that have not signed in.
+        this._Unsigned_         = { since: 0, count: 0 };
     }
 
     // ========================================================================
@@ -162,13 +187,13 @@ export class SocketHub {
         } catch { /* either one unparseable — refused below */ }
         if (origin_host && origin_host === request_host) {
             if (this._isHouseName(request_host)) return true;
-            log(this.app, 'WARN', this.label,
+            this._log(null, 'WARN',
                 `Refused a connection addressed to ${request_host}: not an address or a name this server answers to ` +
                 `(set invite.public_url to it if it is this server's name)`);
             return false;
         }
 
-        log(this.app, 'WARN', this.label,
+        this._log(null, 'WARN',
             `Refused a connection from origin ${origin} (addressed to ${req?.headers?.host ?? 'no host'})`);
         return false;
     }
@@ -213,19 +238,80 @@ export class SocketHub {
         // Who it has proven to be: { user_id, token } once a command carries a
         // valid token, null until then. Broadcasts skip a socket without one.
         ws.session  = null;
+        // Log lines it has cost while not signed in — given back when it does.
+        ws.unsigned_lines = 0;
 
         this._clients.add(ws);
-        log(this.app, 'INFO', this.label, `Connected: ${ws.clientId}`);
+        this._log(ws, 'INFO', `Connected: ${ws.clientId}`);
 
         ws.on('pong',    ()     => { ws.isAlive = true; });
         ws.on('message', (data) => this._onMessage(ws, data));
         ws.on('close',   ()     => {
             this._clients.delete(ws);
-            log(this.app, 'INFO', this.label, `Disconnected: ${ws.clientId}`);
+            this._log(ws, 'INFO', `Disconnected: ${ws.clientId}`);
         });
         ws.on('error', (error) => {
-            log(this.app, 'ERROR', this.label, `Error (${ws.clientId})`, error);
+            this._log(ws, 'ERROR', `Error (${ws.clientId})`, error);
         });
+
+        this._shedUnsigned(ws.address);
+    }
+
+    /**
+     * Close the oldest socket that has not signed in when there are too many
+     * of them — from this address, or in all. See MAX_UNSIGNED_PER_ADDRESS.
+     * At most one per new connection, which is all it takes to hold the line.
+     */
+    _shedUnsigned(address) {
+        // A Set keeps the order things were added in, so the first is the oldest.
+        const unsigned = [...this._clients].filter(ws => !ws.session);
+        const same     = unsigned.filter(ws => ws.address === address);
+        const oldest   = same.length     > MAX_UNSIGNED_PER_ADDRESS ? same[0]
+                       : unsigned.length > MAX_UNSIGNED_TOTAL       ? unsigned[0]
+                       : null;
+        if (!oldest) return;
+
+        this._log(oldest, 'WARN',
+            `Closing ${oldest.clientId}: too many connections that have not signed in`);
+        oldest.terminate();          // emits 'close' → removed from _clients
+    }
+
+    /**
+     * Log a line about a socket — or about a connection refused before it
+     * became one (`ws` null). A signed-in socket logs as anything else does; one
+     * that has not signed in spends the house's budget for strangers, and past
+     * it the line is dropped. See UNSIGNED_LOG_LINES.
+     */
+    _log(ws, level, message, error) {
+        // A DEBUG line with debug off is written nowhere, so it costs nothing.
+        if (ws?.session || (level === 'DEBUG' && !isDebug())) {
+            log(this.app, level, this.label, message, error);
+            return;
+        }
+
+        const now = Date.now();
+        if (now - this._Unsigned_.since > UNSIGNED_LOG_WINDOW_MS) {
+            this._Unsigned_ = { since: now, count: 0 };
+        }
+        this._Unsigned_.count += 1;
+        if (ws) ws.unsigned_lines += 1;
+
+        if (this._Unsigned_.count <= UNSIGNED_LOG_LINES) {
+            log(this.app, level, this.label, message, error);
+        } else if (this._Unsigned_.count === UNSIGNED_LOG_LINES + 1) {
+            log(this.app, 'WARN', this.label,
+                `More than ${UNSIGNED_LOG_LINES} log lines this hour from connections that have not signed in — ` +
+                `the rest of the hour's are not logged`);
+        }
+    }
+
+    /** A socket has shown a valid token (or lost its session: `user` null). */
+    _setSession(ws, user, token) {
+        if (user && !ws.session) {
+            this._Unsigned_.count = Math.max(0, this._Unsigned_.count - ws.unsigned_lines);
+            ws.unsigned_lines = 0;
+        }
+        ws.session = user ? { user_id: user.user_id, token } : null;
     }
 
     /**
@@ -237,7 +323,7 @@ export class SocketHub {
     _heartbeat() {
         for (const ws of this._clients) {
             if (!ws.isAlive) {
-                log(this.app, 'INFO', this.label, `Terminating unresponsive client: ${ws.clientId}`);
+                this._log(ws, 'INFO', `Terminating unresponsive client: ${ws.clientId}`);
                 ws.terminate();          // emits 'close' → removed from _clients
                 continue;
             }
@@ -267,9 +353,14 @@ export class SocketHub {
     }
 
     async _dispatch(ws, message) {
-        const { id, command, params } = message;
+        // ★ JSON THAT PARSES IS NOT YET A REQUEST. `null`, a number or a list
+        // all parse, and so does a command named by a list — which a lookup
+        // would quietly turn into the string inside it (see Commands). Each is
+        // refused here, before anything reads a field off it.
+        const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+        const { id, command, params, token } = isObject(message) ? message : {};
 
-        if (!id || !command) {
+        if (!id || typeof command !== 'string' || !command) {
             this._send(ws, buildError(null, ERRORS.INVALID_REQUEST,
                 'Messages must include id and command'));
             return;
@@ -278,20 +369,18 @@ export class SocketHub {
         // system.ping is a 10s transport liveness probe — suppress it from the
         // debug log or it drowns everything else.
         if (command !== 'system.ping') {
-            log(this.app, 'DEBUG', this.label, `${ws.clientId}: ${command}`);
+            this._log(ws, 'DEBUG', `${ws.clientId}: ${command}`);
         }
 
         try {
             const data = await this.app.Commands.handle(
-                command, params || {},
-                message.token,
+                command, isObject(params) ? params : {},
+                token,
                 (text) => this._send(ws, buildProgress(id, text)),
                 {
                     isOpen:        () => ws.readyState === ws.OPEN,
                     address:       ws.address,
-                    authenticated: (user, token) => {
-                        ws.session = user ? { user_id: user.user_id, token } : null;
-                    },
+                    authenticated: (user, valid_token) => this._setSession(ws, user, valid_token),
                 }
             );
             this._send(ws, buildSuccess(id, data ?? {}));
@@ -300,8 +389,9 @@ export class SocketHub {
             // logged this one — repeating it here reports a single failure
             // twice, in vaguer terms. The client is still told either way.
             if (!isReported(error)) {
-                const level = _REFUSALS.has(error.code) ? 'WARN' : 'ERROR';
-                log(this.app, level, this.label, `Command error (${command})`, error);
+                const refused = _REFUSALS.has(error.code)
+                    || (!ws.session && _STRANGER_REFUSALS.has(error.code));
+                this._log(ws, refused ? 'WARN' : 'ERROR', `Command error (${command})`, error);
             }
             this._send(ws, buildError(id, error.code || ERRORS.INTERNAL_ERROR, error.message));
         }
