@@ -74,6 +74,24 @@ function _startDay(R_) {
     return R_.occ?.start ?? R_.entry?.start_date ?? '';
 }
 
+// Its last day, on the same terms.
+function _endDay(R_) {
+    return R_.occ?.end ?? R_.entry?.end_date ?? _startDay(R_);
+}
+
+/**
+ * Every day a row covers, first to last, as 'YYYY-MM-DD' — the days the
+ * Reminders tab lists it under. Empty when it has no day at all.
+ */
+export function daysOf(R_) {
+    const start = _startDay(R_);
+    if (!start) return [];
+    const end = _endDay(R_);
+    const days = [];
+    for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
+    return days;
+}
+
 // Soonest first; on one day, all-day dates first, then by time.
 export function byOccurrence(a, b) {
     const da = _startDay(a), db = _startDay(b);
@@ -113,7 +131,7 @@ function _shift(day, hhmm, minutes) {
 function _edges(R_) {
     const start = _startDay(R_);
     if (!start) return null;
-    const end = R_.occ?.end ?? R_.entry?.end_date ?? start;
+    const end = _endDay(R_);
     const soonAt = _at(addDays(start, -1), '00:00');
     if (R_.start_time == null) {
         return { soonAt, dueAt: _at(start, '00:00'), startAt: null, endAt: null,
@@ -143,6 +161,78 @@ export function reminderPhase(R_, now) {
     return null;
 }
 
+// ── Overlaps ────────────────────────────────────────────────────────────────
+// Two reminders overlap when both are TIMED and their times cross (user,
+// 2026-11-16). An all-day reminder — a birthday, a holiday — is about the day,
+// not your time, and never overlaps anything; counting it would flag every
+// timed reminder that shares its day, and the flag would stop meaning anything.
+// A timed reminder with no end time is a moment: it overlaps whatever is under
+// way at that moment, and another at the same moment. Back to back (3–4, 4–5)
+// is not an overlap. Once a reminder has ended it overlaps nothing.
+
+// Does moment `x` come before the end of `T_`? A moment's "end" is itself,
+// inclusive, so a moment at 3:00 and a meeting from 3:00 overlap.
+function _beforeEndOf(x, T_) {
+    return T_.endAt > T_.startAt ? x < T_.endAt : x <= T_.startAt;
+}
+
+/**
+ * Every overlapping pair at `now`: [{ a, b, days }], `a` before `b` in list
+ * order (byOccurrence), `days` the days their times cross on ('YYYY-MM-DD',
+ * first to last). Asked of EVERY row, so a list can name an overlap with a
+ * reminder it is not showing.
+ */
+export function overlapPairs(rows, now) {
+    const timed = [];
+    for (const R_ of rows) {
+        if (R_.start_time == null) continue;
+        const E_ = _edges(R_);
+        if (!E_ || now >= E_.endedAt) continue;
+        timed.push({ R_, startAt: E_.startAt, endAt: E_.endAt });
+    }
+    timed.sort((x, y) => byOccurrence(x.R_, y.R_));
+    const pairs = [];
+    for (let i = 0; i < timed.length; i++) {
+        for (let j = i + 1; j < timed.length; j++) {
+            const A_ = timed[i], B_ = timed[j];
+            if (!_beforeEndOf(A_.startAt, B_) || !_beforeEndOf(B_.startAt, A_)) continue;
+            // The crossing runs from the later start to the earlier end; an end
+            // at midnight is the end of the day before, not a minute of the next.
+            const from = A_.startAt > B_.startAt ? A_.startAt : B_.startAt;
+            const ends = [A_, B_].map(T_ => T_.endAt > T_.startAt ? T_.endAt : T_.startAt);
+            const to   = ends[0] < ends[1] ? ends[0] : ends[1];
+            let last   = to.slice(0, 10);
+            if (to > from && to.endsWith(' 00:00')) last = addDays(last, -1);
+            const days = [];
+            for (let d = from.slice(0, 10); d <= last; d = addDays(d, 1)) days.push(d);
+            pairs.push({ a: A_.R_, b: B_.R_, days });
+        }
+    }
+    return pairs;
+}
+
+/**
+ * Which row carries each overlap warning in ONE list (user, 2026-11-16): the
+ * pair's first row that the list shows — the earlier one, the one that
+ * overlaps the next. Only when the list does not show the earlier one yet
+ * (Coming Up: each reminder arrives on its own notice) does the later one carry
+ * it, because it is the only place the warning can be seen.
+ * Returns Map of row key → [{ other, days }].
+ */
+export function overlapNotes(pairs, listed) {
+    const shown = new Set(listed.map(R_ => R_.key));
+    const out = new Map();
+    for (const P_ of pairs) {
+        const [carrier, other] = shown.has(P_.a.key) ? [P_.a, P_.b]
+                               : shown.has(P_.b.key) ? [P_.b, P_.a]
+                               : [null, null];
+        if (!carrier) continue;
+        if (!out.has(carrier.key)) out.set(carrier.key, []);
+        out.get(carrier.key).push({ other, days: P_.days });
+    }
+    return out;
+}
+
 /**
  * The next moment after `now` at which any of `rows` changes tint or words,
  * or null. A page wakes for it rather than ticking every minute.
@@ -170,6 +260,25 @@ export function whenText(R_, today, settings) {
         return _span(E_.start_date, E_.end_date ?? E_.start_date, R_.start_time, R_.end_time, today, settings);
     }
     return _span(R_.occ.start, R_.occ.end, R_.start_time, R_.end_time, today, settings);
+}
+
+/**
+ * When a row happens on ONE of its days, for a line listed under that day's
+ * date (the date is already said above it): "3:00 – 3:30 PM", "All day",
+ * "Day 1 of 3 · from 10:00 PM", "Day 2 of 3", "Day 3 of 3 · until 1:00 AM".
+ */
+export function dayText(R_, day, t, settings) {
+    const start = _startDay(R_), end = _endDay(R_);
+    const t1 = R_.start_time ? formatClock(R_.start_time, settings) : null;
+    const t2 = R_.end_time   ? formatClock(R_.end_time, settings)   : null;
+    if (start === end) {
+        if (!t1) return t('dates.all_day');
+        return t2 ? `${t1} – ${t2}` : t1;
+    }
+    const parts = [t('dates.day_of', { k: daysBetween(start, day) + 1, n: daysBetween(start, end) + 1 })];
+    if (t1 && day === start) parts.push(t('dates.from_time', { time: t1 }));
+    if (t2 && day === end)   parts.push(t('dates.until', { when: t2 }));
+    return parts.join(' · ');
 }
 
 function _span(start, end, start_time, end_time, today, settings) {

@@ -25,7 +25,7 @@ import { useOrganizer } from '../context/OrganizerContext.jsx';
 import NoteCard from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
 import ComingUpCard, { COMING_UP_COLLAPSE_KEY } from '../cards/cardComingUp.jsx';
-import { dateRows, comingUpRows, nextReminderEdge } from '../utils/dates.js';
+import { dateRows, comingUpRows, overlapPairs, overlapNotes, nextReminderEdge } from '../utils/dates.js';
 import { useWakeAt } from '../hooks/useWakeAt.js';
 import { FavoriteIcon, FavoriteFilledIcon, DragIcon, RunIcon, getIconUrl, ICON_SIZE_XS } from '../utils/Icons.jsx';
 import { useDragReorder } from '../hooks/useDragReorder.js';
@@ -307,10 +307,15 @@ export default function HomePage({
     // changes tint or words, and at midnight.
     const now        = houseNow(settings);
     const today      = now.slice(0, 10);
-    const comingUp   = useMemo(() => comingUpRows(dateRows({
+    // Overlaps are asked of EVERY date, so a line here can name one that is not
+    // on Coming Up yet — and the page wakes for every date's edges, since one
+    // that ends off this card clears an overlap on it.
+    const allDates   = useMemo(() => dateRows({
         dates: organizer.dates, dateNotices: organizer.dateNotices, user_id: organizer.user_id, today,
-    }), today), [organizer.dates, organizer.dateNotices, organizer.user_id, today]);
-    useWakeAt(nextReminderEdge(comingUp, now), now);
+    }), [organizer.dates, organizer.dateNotices, organizer.user_id, today]);
+    const comingUp   = useMemo(() => comingUpRows(allDates, today), [allDates, today]);
+    const overlaps   = overlapNotes(overlapPairs(allDates, now), comingUp);
+    useWakeAt(nextReminderEdge(allDates, now), now);
     // id of a just-added to-do item that should grab focus.
     const [noteFocusId, setNoteFocusId] = useState(null);
 
@@ -762,6 +767,7 @@ export default function HomePage({
                     <div className="grid-section-header font-lg">{t('home.reminders')}</div>
                     <ComingUpCard
                         rows={comingUp}
+                        overlaps={overlaps}
                         now={now}
                         collapsed={!!organizer.collapsed[COMING_UP_COLLAPSE_KEY]}
                         onToggleCollapsed={() => organizer.toggleCollapsed(COMING_UP_COLLAPSE_KEY)}

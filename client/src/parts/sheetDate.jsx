@@ -43,10 +43,10 @@ function _minutesBetween(start, end) {
     return d === 0 ? 1440 : d;
 }
 
-function _draftOf(entry, today, defaultNotice) {
+function _draftOf(entry, day, defaultNotice) {
     return {
         title:          entry?.title ?? '',
-        start_date:     entry?.start_date ?? today,
+        start_date:     entry?.start_date ?? day,
         all_day:        entry ? entry.start_time == null : true,
         start_time:     entry?.start_time ?? '',
         end_time:       entry?.end_time ?? '',
@@ -86,6 +86,7 @@ function _fields(D_) {
  * @param {number}   [props.myNotice]       a recipient's own notice, when set
  * @param {number}   props.defaultNotice    a new date's notice (config, D18)
  * @param {string}   props.today            'YYYY-MM-DD', house clock
+ * @param {string}   [props.startDate]      a new date's day, when a day was tapped; else today
  * @param {Function} props.onCreate(fields)
  * @param {Function} props.onChange(fields) a change to an existing date
  * @param {Function} [props.onMyNotice(n)]  a recipient's own notice (async)
@@ -93,10 +94,10 @@ function _fields(D_) {
  * @param {object[]} props.users            for naming who it is shared with
  * @param {Function} props.onClose
  */
-export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotice, today,
+export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotice, today, startDate,
                                     onCreate, onChange, onMyNotice, shareOptions, users, onClose }) {
     const { t } = useT();
-    const [D_, setD]          = useState(() => _draftOf(entry, today, defaultNotice));
+    const [D_, setD]          = useState(() => _draftOf(entry, startDate || today, defaultNotice));
     const [endsOpen,  setEndsOpen]  = useState(false);
     const [mine, setMine]     = useState(myNotice ?? null);
     const [noticeOpen, setNoticeOpen] = useState(false);
@@ -110,7 +111,7 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
     const [start, setStart] = useState({ D_: null, mine: null });
     useEffect(() => {
         if (!open) return;
-        const fresh = _draftOf(entry, today, defaultNotice);
+        const fresh = _draftOf(entry, startDate || today, defaultNotice);
         setStart({ D_: fresh, mine: myNotice ?? null });
         setD(fresh); setMine(myNotice ?? null); setError(null);
     }, [open, entry?.entry_id]); // eslint-disable-line react-hooks/exhaustive-deps
