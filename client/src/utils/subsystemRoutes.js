@@ -16,10 +16,12 @@
 //
 // Adding a destination for a subsystem is adding a row here, and nothing else.
 //
-// A row is what `pushPage` takes, because that is what the caller does with it:
+// A row is almost what `pushPage` takes (subsystemRoute makes it one):
 //   page  — the page key App.jsx pushes
 //   focus — the section within it to scroll to and expand, where the page has
-//           sections. Deep-link tokens, read by useFocusTarget.
+//           sections. Deep-link tokens, read by useFocusTarget. An instruction
+//           for arriving, so it travels as the descriptor's `once` and is not
+//           replayed by a reload (useNavStack.js).
 //   run   — a command the user must also be able to run, for a section that
 //           hides itself on a page the user CAN open (Backup on the Monitor,
 //           which is open to `read`). Stripped before the row reaches pushPage.
@@ -72,8 +74,8 @@ export const _NO_ROUTE = ['network', 'database'];
 export function subsystemRoute(key) {
     const Route_ = SUBSYSTEM_ROUTE[key];
     if (!Route_) return null;
-    const { run, ...descriptor } = Route_;
-    return descriptor;
+    const { run, focus, ...descriptor } = Route_;
+    return focus ? { ...descriptor, once: { focus } } : descriptor;
 }
 
 /**

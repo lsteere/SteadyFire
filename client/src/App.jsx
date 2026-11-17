@@ -1163,7 +1163,7 @@ export default function App() {
             // with a cid it cannot turn into a curve (initialCurve without rows
             // reads as a NEW curve). It also leaves the library on the back
             // stack, which is where Back should land.
-            pushPage({ page: 'schedules', open_cid: cid });
+            pushPage({ page: 'schedules', once: { open_cid: cid } });
             return;
         }
         // Otherwise a protocol device/service cid: land on that service (or the
@@ -1198,7 +1198,7 @@ export default function App() {
     // as onClick, where React hands the callback a synthetic EVENT — which is
     // very truthy and would ride into pushPage as a focus token.
     const openServerConfig          = (focus = null) =>
-        pushPage({ page: 'server_config', ...(typeof focus === 'string' ? { focus } : {}) });
+        pushPage({ page: 'server_config', ...(typeof focus === 'string' ? { once: { focus } } : {}) });
     const openSystemMonitor         = () => pushPage({ page: 'system_monitor' });
     const openUserAdmin             = () => pushPage({ page: 'user_admin' });
     // Open the user editor page. `account` is the user to edit (user_id null for
@@ -1484,7 +1484,7 @@ export default function App() {
                         onOpenRoutineEdit={openRoutineEdit}
                         onNavigateToCid={navigateToCid}
                         onOpenSubsystem={openSubsystem}
-                        onOpenDates={(open_date = null) => pushPage({ page: 'organizer', view: 'dates', open_date })}
+                        onOpenDates={(open_date = null) => pushPage({ page: 'organizer', view: 'dates', ...(open_date ? { once: { open_date } } : {}) })}
                         user={user}
                         discovered={discovered}
                         onAddDiscovered={canRun(user, COMMANDS.DISCOVERY_COMMISSION) ? (device) => pushPage({ page: 'commission', target: { discovery_id: device.discovery_id, display_name: device.display_name } }) : undefined}
@@ -1512,7 +1512,7 @@ export default function App() {
                         // A just-made group opens with its member picker up:
                         // members are an empty group's first job.
                         onOpenContainer={(device_cid, { pickMembers = false } = {}) => pushPage({
-                            page: 'container', node_cid: null, ep_filter: null, device_cid, pick_members: pickMembers,
+                            page: 'container', node_cid: null, ep_filter: null, device_cid, ...(pickMembers ? { once: { pick_members: true } } : {}),
                         })}
                         showToast={showToast}
                         discovered={discovered}
@@ -1540,7 +1540,7 @@ export default function App() {
                         open
                         active={active}
                         device_cid={d.device_cid ?? null}
-                        pickMembers={d.pick_members ?? false}
+                        pickMembers={d.once?.pick_members ?? false}
                         send={send}
                         devices={devices}
                         locations={locations}
@@ -1812,7 +1812,7 @@ export default function App() {
                         onOpenScheduleEdit={openScheduleEdit}
                         onOpenWatchEdit={openWatchEdit}
                         onOpenCurveEdit={openCurveEdit}
-                        openCid={d.open_cid ?? null}
+                        openCid={d.once?.open_cid ?? null}
                     />
                 );
 
@@ -1905,7 +1905,7 @@ export default function App() {
             case 'organizer':
                 return <OrganizerPage open send={send} connected={connected} user={user} onClose={popPage} showToast={showToast}
                                   favorites={favorites} onToggleFavorite={toggleFavorite}
-                                  initialView={d.view} openDate={d.open_date} />;
+                                  initialView={d.view} openDate={d.once?.open_date} />;
 
             case 'server_config':
                 return (
@@ -1917,7 +1917,7 @@ export default function App() {
                         onOpenSeverityColors={() => pushPage({ page: 'severity_colors' })}
                         onOpenDeviceCatalog={() => pushPage({ page: 'device_catalog' })}
                         onOpenSubsystem={openSubsystem}
-                        focus={d.focus ?? null}
+                        focus={d.once?.focus ?? null}
                         navGuardRef={navGuardRef}
                         active={active}
                         showToast={showToast}
@@ -1943,7 +1943,7 @@ export default function App() {
                         onClose={popPage}
                         onOpenSubsystem={openSubsystem}
                         onOpenCid={navigateToCid}
-                        focus={d.focus ?? null}
+                        focus={d.once?.focus ?? null}
                         active={active}
                     />
                 );
@@ -1990,7 +1990,7 @@ export default function App() {
                         onClose={popPage}
                         onNavigateToCid={navigateToCid}
                         adapterInfo={adapterInfo}
-                        focus={d.focus ?? null}
+                        focus={d.once?.focus ?? null}
                         navGuardRef={navGuardRef}
                         active={active}
                         showToast={showToast}

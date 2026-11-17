@@ -26,7 +26,8 @@
 // Returns:
 //   pageStack         — the current stack (array of descriptors)
 //   currentPage       — the top descriptor (the visible page)
-//   pushPage(desc)    — push a new page (+ a history entry)
+//   pushPage(desc)    — push a new page (+ a history entry). `desc.once` holds
+//                       what to do on arriving, and is not saved for a reload
 //   popPage()         — go back one page (via history.back → popstate)
 //   goHome()          — collapse the whole stack back to the root in one step
 //   restoreSavedStack() — re-apply the stack saved before a reload (rebuilds history entries)
@@ -51,9 +52,16 @@ function _readSavedStack() {
     return null;
 }
 
+// ★ A descriptor's `once` is what to do on ARRIVING — open this reminder, open
+// this curve's editor, raise the member picker, scroll to this card — not where
+// the user is. It is never saved for a reload: a page remounted by a refresh has
+// forgotten that it already did it, and did it again (the reminder sheet popped
+// up on every refresh of the Reminders tab). Everything else in a descriptor is
+// the place, and a reload restores it.
 function _saveStack(stack) {
     try {
-        if (stack.length > 1) sessionStorage.setItem(STACK_KEY, JSON.stringify(stack));
+        const places = stack.map(({ once, ...place }) => place);
+        if (stack.length > 1) sessionStorage.setItem(STACK_KEY, JSON.stringify(places));
         else                  sessionStorage.removeItem(STACK_KEY);
     } catch { /* ignore */ }
 }

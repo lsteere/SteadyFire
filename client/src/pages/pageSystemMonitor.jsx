@@ -96,7 +96,7 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
     const focusTokenFor = (section) => (focusKey?.startsWith(`${section}#`) ? focusKey : null);
     const handleOpenSubsystem = (key) => {
         const Route_ = subsystemRoute(key);
-        if (Route_?.page === 'system_monitor') setFocusKey(`${Route_.focus}#${++focusSeq.current}`);
+        if (Route_?.page === 'system_monitor') setFocusKey(`${Route_.once?.focus}#${++focusSeq.current}`);
         else onOpenSubsystem?.(key);
     };
 
