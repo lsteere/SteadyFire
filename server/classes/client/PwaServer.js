@@ -164,17 +164,66 @@ export class PwaServer extends SocketHub {
             const cacheControl = path.basename(filePath) === 'sw.js'
                 ? 'no-store'
                 : 'no-cache';
-            // nosniff: a file is only ever what its extension says.
-            // frame-ancestors: the app is never drawn inside another site's page,
-            // where a HOLD-to-fire tile is exactly what clickjacking aims at.
             res.writeHead(200, {
-                'Content-Type':            mimeType,
-                'Cache-Control':           cacheControl,
-                'X-Content-Type-Options':  'nosniff',
-                'Content-Security-Policy': "frame-ancestors 'self'",
-                'X-Frame-Options':         'SAMEORIGIN',
+                'Content-Type':  mimeType,
+                'Cache-Control': cacheControl,
+                ..._securityHeaders(req, this.secure),
             });
             res.end(data);
         });
     }
+}
+
+// A Host header this server can name in a policy: a DNS name or IPv4 address
+// with an optional port. An IPv6 literal cannot be written in a CSP source, so
+// it gets none, and 'self' alone answers for it.
+const _POLICY_HOST = /^[a-z0-9.-]+(:\d{1,5})?$/i;
+
+/**
+ * The headers every file is served with. The sign-in page is meant to face
+ * the internet once remote access is on (design/Remote_Access_Design.md, D21),
+ * so the policy is written for a stranger, not for the Wi-Fi.
+ *
+ *   script-src 'self'  — the real protection: no inline or foreign script runs,
+ *                        so injected markup cannot become code. The built page
+ *                        has one external module script and nothing inline.
+ *   style-src          — 'unsafe-inline' stays: index.html's body carries a style
+ *                        attribute, and icons are injected as SVG markup — none
+ *                        carries one today, but one that did would lose it
+ *                        silently. Google Fonts is the only foreign source
+ *                        (index.css @import), with its files on gstatic.
+ *   connect-src        — the socket is named explicitly: not every browser reads
+ *                        'self' as covering ws:/wss:, and a refused socket is the
+ *                        whole app gone.
+ *   frame-ancestors    — never drawn inside another site's page, where a
+ *                        HOLD-to-fire tile is exactly what clickjacking aims at.
+ *                        X-Frame-Options says the same to older browsers.
+ *   nosniff            — a file is only ever what its extension says.
+ *   no-referrer        — the house's address never leaves in a Referer header.
+ *   HSTS               — HTTPS only (a header sent over plain HTTP is ignored);
+ *                        no includeSubDomains/preload, which would bind every
+ *                        name under the domain (spec §13).
+ */
+function _securityHeaders(req, secure) {
+    const host   = req.headers.host ?? '';
+    const socket = _POLICY_HOST.test(host) ? ` ws://${host} wss://${host}` : '';
+    const policy = [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com",
+        "img-src 'self' data: blob:",
+        `connect-src 'self'${socket}`,
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'self'",
+    ].join('; ');
+    return {
+        'Content-Security-Policy': policy,
+        'X-Content-Type-Options':  'nosniff',
+        'X-Frame-Options':         'SAMEORIGIN',
+        'Referrer-Policy':         'no-referrer',
+        ...(secure ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
+    };
 }

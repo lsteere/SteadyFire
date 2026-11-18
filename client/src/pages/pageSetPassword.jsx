@@ -12,6 +12,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { useT } from '../context/I18nContext.jsx';
 import PasswordInput from '../parts/inputPassword.jsx';
 import { NAME as BRAND } from '../../../shared/Brand.js';
+import { MIN_PASSWORD_LENGTH } from '../../../shared/Password.js';
 
 export default function SetPasswordPage({ userId, setupCode, inviteToken, send, onComplete }) {
     const { t, tError } = useT();
@@ -22,8 +23,8 @@ export default function SetPasswordPage({ userId, setupCode, inviteToken, send, 
 
     async function handleSubmit(e) {
         e.preventDefault();
-        if (password.length < 8) {
-            setError(t('setpw.too_short'));
+        if (password.length < MIN_PASSWORD_LENGTH) {
+            setError(t('setpw.too_short', { min: MIN_PASSWORD_LENGTH }));
             return;
         }
         if (password !== confirm) {

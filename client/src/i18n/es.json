@@ -194,7 +194,7 @@
   "setpw.submit": "Establecer contraseña",
   "setpw.submitting": "Estableciendo contraseña…",
   "setpw.back_to_signin": "Volver a iniciar sesión",
-  "setpw.too_short": "La contraseña debe tener al menos 8 caracteres.",
+  "setpw.too_short": "La contraseña debe tener al menos {min} caracteres.",
   "setpw.mismatch": "Las contraseñas no coinciden.",
   "setpw.failed": "No se pudo establecer la contraseña. Inténtalo de nuevo.",
   "disclaimer.title": "Antes de continuar",

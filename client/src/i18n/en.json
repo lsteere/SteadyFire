@@ -193,7 +193,7 @@
   "setpw.submit": "Set Password",
   "setpw.submitting": "Setting password…",
   "setpw.back_to_signin": "Back to sign in",
-  "setpw.too_short": "Password must be at least 8 characters.",
+  "setpw.too_short": "Password must be at least {min} characters.",
   "setpw.mismatch": "Passwords do not match.",
   "setpw.failed": "Could not set password. Please try again.",
   "disclaimer.title": "Before you continue",

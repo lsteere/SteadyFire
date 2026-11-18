@@ -27,6 +27,7 @@ import { useUser }        from '../context/UserContext.js';
 import { useT }           from '../context/I18nContext.jsx';
 import { formatDateTime } from '../utils/display.js';
 import { COMMANDS } from '../../../shared/Shared.js';
+import { MIN_PASSWORD_LENGTH } from '../../../shared/Password.js';
 import Page          from '../parts/page.jsx';
 import CollapseCard  from '../parts/cardCollapse.jsx';
 import PasswordInput from '../parts/inputPassword.jsx';
@@ -65,7 +66,7 @@ export default function AccountPage({ open, send, onClose }) {
     async function submitPassword(e) {
         e.preventDefault();
         setPwDone(false);
-        if (next.length < 8)   { setPwError(t('setpw.too_short')); return; }
+        if (next.length < MIN_PASSWORD_LENGTH) { setPwError(t('setpw.too_short', { min: MIN_PASSWORD_LENGTH })); return; }
         if (next !== confirm)  { setPwError(t('setpw.mismatch'));  return; }
         setPwError('');
         setSaving(true);

@@ -16,6 +16,7 @@ import { LEVEL, levelOfResponse, comparisonText } from '../../../../shared/Sever
 import { markedAction, answerColumns } from '../../../../shared/RoutineParam.js';
 import { enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
 import { SLUG } from '../../../../shared/Brand.js';
+import { MIN_PASSWORD_LENGTH } from '../../../../shared/Password.js';
 import { CID_REFERENCES } from '../../storage/CidReferences.js';
 import { loadSteps } from '../../routine/Steps.js';
 import { offeredToWatches } from '../../storage/Dictionaries.js';
@@ -104,10 +105,6 @@ export function isAgent(user) {
 export function actingUserId(params, user) {
     return isAgent(user) ? params?.user_id : user?.user_id;
 }
-
-// Minimum length for any password the user sets. Single source of truth so the
-// invite/bootstrap claim path and the self-service change path share one policy.
-export const MIN_PASSWORD_LENGTH = 8;
 
 // Enforce the password policy on a NEW password (set or change). Both credential
 // entry points call this so the strength requirement can never drift between
