@@ -374,12 +374,23 @@ export class ThreadBorderRouter {
                         });
                     }
                 });
+                // ★★ THE CATCH BELOW DOES NOT COVER THIS CALLBACK — it runs after
+                // the try has returned, so a throw here is uncaught and takes the
+                // server down. addMembership throws ENODEV when the host has no
+                // IPv4 address (Wi-Fi down), and HealthMonitor browses every 30 s
+                // on a server without its own border router: pi3 crash-looped 723
+                // times in one outage (2026-11-16).
                 Socket.bind(_MDNS_PORT, () => {
-                    Socket.addMembership(_MDNS_GROUP);
-                    const query = _dnsQuery(_MESHCOP, _DNS_PTR);
-                    send(query);
-                    setTimeout(() => send(query), _RESEND_MS);
-                    setTimeout(finish, _BROWSE_MS);
+                    try {
+                        Socket.addMembership(_MDNS_GROUP);
+                        const query = _dnsQuery(_MESHCOP, _DNS_PTR);
+                        send(query);
+                        setTimeout(() => send(query), _RESEND_MS);
+                        setTimeout(finish, _BROWSE_MS);
+                    } catch (err) {
+                        log(this.App, 'DEBUG', 'THREAD', `Border router browse failed: ${err.message}`);
+                        finish();
+                    }
                 });
             } catch (err) {
                 log(this.App, 'DEBUG', 'THREAD', `Border router browse failed: ${err.message}`);

@@ -194,6 +194,9 @@ if [ "$NO_MATTER" -eq 0 ]; then
     ensure_lan_ipv6
 fi
 
+# Wi-Fi comes back after NetworkManager gives up on it (_lib.sh).
+ensure_wifi_reconnect "$RELEASE_DIR"
+
 # The journal survives a reboot, so a fault can be read after one (_lib.sh).
 ensure_persistent_journal
 

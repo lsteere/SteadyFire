@@ -337,6 +337,82 @@ ensure_lan_ipv6() {
 }
 
 # ----------------------------------------------------------------------------
+# ensure_wifi_reconnect <release-dir> — bring Wi-Fi back after NetworkManager
+# gives up on it
+#
+# One failed WPA handshake makes NetworkManager ask for a new password; with
+# nobody to answer on a headless machine it blocks the connection from ever
+# autoconnecting again, and the server is off the network until a reboot
+# (pi3, 2026-11-16: 20 hours). The why is in deploy/wifi-reconnect.sh.
+#
+#   /usr/local/sbin/$SLUG-wifi-reconnect             the script, root-owned
+#   /etc/systemd/system/$SLUG-wifi-reconnect.service  runs it once
+#   /etc/systemd/system/$SLUG-wifi-reconnect.timer    every two minutes
+#
+# ★ ROOT-OWNED, NEVER RUN FROM THE RELEASE: the release directory belongs to the
+# service account, and a root unit executing it would make that account root.
+# Same rule as the backup tools.
+# ⚠ Not under --no-systemd: it belongs to whatever install owns this MACHINE.
+# ----------------------------------------------------------------------------
+ensure_wifi_reconnect() {
+    local release_dir="$1"
+    [ "${NO_SYSTEMD:-0}" -eq 0 ] || return 0
+    [ "$(id -u)" -eq 0 ] || { say "Not root — leaving Wi-Fi reconnection to NetworkManager."; return 0; }
+    command -v nmcli >/dev/null 2>&1 || return 0
+
+    local src="$release_dir/deploy/wifi-reconnect.sh"
+    [ -f "$src" ] || { say "WARNING: $src is missing from this release — Wi-Fi will not be brought back after NetworkManager gives up."; return 0; }
+
+    local bin="/usr/local/sbin/$SLUG-wifi-reconnect"
+    local unit="/etc/systemd/system/$SLUG-wifi-reconnect"
+    local tmp changed=0
+    tmp=$(mktemp)
+
+    sed "s|@SLUG@|$SLUG|g" "$src" > "$tmp"
+    if ! { [ -f "$bin" ] && cmp -s "$tmp" "$bin"; }; then
+        install -m 0755 -o root -g root "$tmp" "$bin"; changed=1
+    fi
+
+    printf '%s\n' \
+        "# Installed by $BRAND. Do not edit by hand — reinstalling overwrites it." \
+        "[Unit]" \
+        "Description=$BRAND: bring Wi-Fi back after NetworkManager gives up" \
+        "After=NetworkManager.service" \
+        "" \
+        "[Service]" \
+        "Type=oneshot" \
+        "ExecStart=$bin" > "$tmp"
+    if ! { [ -f "$unit.service" ] && cmp -s "$tmp" "$unit.service"; }; then
+        install -m 0644 -o root -g root "$tmp" "$unit.service"; changed=1
+    fi
+
+    printf '%s\n' \
+        "# Installed by $BRAND. Do not edit by hand — reinstalling overwrites it." \
+        "[Unit]" \
+        "Description=$BRAND: check Wi-Fi every two minutes" \
+        "" \
+        "[Timer]" \
+        "OnBootSec=2min" \
+        "OnUnitActiveSec=2min" \
+        "AccuracySec=30s" \
+        "" \
+        "[Install]" \
+        "WantedBy=timers.target" > "$tmp"
+    if ! { [ -f "$unit.timer" ] && cmp -s "$tmp" "$unit.timer"; }; then
+        install -m 0644 -o root -g root "$tmp" "$unit.timer"; changed=1
+    fi
+    rm -f "$tmp"
+
+    [ "$changed" -eq 1 ] && systemctl daemon-reload
+    if ! systemctl enable --now "$SLUG-wifi-reconnect.timer" >/dev/null 2>&1; then
+        say "WARNING: could not start $SLUG-wifi-reconnect.timer — Wi-Fi will not be brought back after NetworkManager gives up."
+        return 0
+    fi
+    [ "$changed" -eq 1 ] && say "Installed $SLUG-wifi-reconnect.timer (Wi-Fi comes back after NetworkManager gives up on it)."
+    return 0
+}
+
+# ----------------------------------------------------------------------------
 # ensure_persistent_journal — keep the system journal across a reboot
 #
 # Raspberry Pi OS ships /usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf
@@ -450,6 +526,7 @@ converge_host() {
 
         ensure_thread_routes
         ensure_lan_ipv6
+        ensure_wifi_reconnect "$release_dir"
         ensure_persistent_journal
         remove_matterjs_server
     fi

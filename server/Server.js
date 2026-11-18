@@ -927,21 +927,59 @@ process.on('SIGTERM', async () => {
     process.exit(0);
 });
 
+const _CRASH_LINE = 'Uncaught exception — the server is exiting';
+
+/**
+ * Is this crash the same one the server died of just before — a crash loop?
+ *
+ * ★★ THE REPEAT GATE CANNOT SEE THIS, because it lives in memory and every
+ * crash starts a fresh process. systemd restarts us, the same fault fires
+ * again, and an outage that kept the network down for 20 hours announced
+ * itself 723 times (pi3, 2026-11-16). system_log is the record that survives
+ * the restart, so the question is asked of it: was the previous crash line the
+ * same exception, within the house's repeat window of this one?
+ *
+ * ★ BETWEEN CONSECUTIVE CRASHES, not since the first announcement: a loop
+ * stays quiet for as long as it keeps looping, and the first crash after a
+ * quiet window is news again. A crash that takes longer than the window to
+ * recur is announced each time — it cannot be told from one that recurs.
+ *
+ * Fails open (announces) on anything it cannot read.
+ */
+async function _isCrashLoop(App, error) {
+    if (!App?.Database?.schema_ready) return false;
+    const window_ms = (App.config?.notification_defaults?.repeat_suppress_seconds ?? 300) * 1000;
+    if (window_ms <= 0) return false;
+    // [0] is this crash, just written; [1] the one before it.
+    const Rows = await App.Database.all(
+        'SELECT timestamp, data FROM system_log WHERE function = ? AND message = ? ORDER BY timestamp DESC LIMIT 2',
+        ['Server', _CRASH_LINE]);
+    if (Rows.length < 2) return false;
+    if (Date.parse(Rows[0].timestamp) - Date.parse(Rows[1].timestamp) > window_ms) return false;
+    let previous;
+    try { previous = JSON.parse(Rows[1].data)?.message; } catch { return false; }
+    return previous !== undefined && previous === (error?.message ?? String(error));
+}
+
 process.on('uncaughtException', async (error) => {
     // Into system_log, stack and all, and WAITED for: shutdown closes the
     // database next, and the journal on a Raspberry Pi may not outlive a reboot.
     // log() prints it too. Before the schema is ready it reaches the console only.
-    try { await log(server, 'ERROR', 'Server', 'Uncaught exception — the server is exiting', error); }
+    try { await log(server, 'ERROR', 'Server', _CRASH_LINE, error); }
     catch { console.error('FATAL: Uncaught exception:', error); }
     // The one fault nothing else can cover: the house is about to lose its
     // server and no retry, debounce or health probe will bring it back. Raised
     // BEFORE shutdown so the notification stack is still alive to send it, and
     // best-effort so a failure here can't stop the exit.
     try {
-        await server?.Notification?.fireFault({
-            category: 'Server',
-            message:  `Fatal: ${error?.message ?? error}`,
-        });
+        if (await _isCrashLoop(server, error)) {
+            await log(server, 'WARN', 'Server', 'Same crash as the last one, inside the repeat window — not announced again');
+        } else {
+            await server?.Notification?.fireFault({
+                category: 'Server',
+                message:  `Fatal: ${error?.message ?? error}`,
+            });
+        }
     } catch (e) { console.error('ERROR: Fault alert failed:', e); }
     try { await server.shutdown(); } catch (e) { console.error('ERROR: Shutdown error:', e); }
     process.exit(1);
