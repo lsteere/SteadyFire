@@ -9,9 +9,48 @@ import { NAME as BRAND } from '../shared/Brand.js';
 // can, and the <title> is the first branded thing a user sees (tab, bookmark,
 // PWA install name). Substituting a token at build time keeps it on the same
 // single source as the rest of the UI instead of drifting on the next rename.
+//
+// The web app manifest is generated here for the same reason: its `name` is
+// what the phone writes under the home-screen icon, so it must follow NAME.
+// THEME_COLOR feeds both the manifest and index.html's theme-color meta, so
+// the browser bar and the installed app's title bar cannot disagree.
+const THEME_COLOR      = '#1e1e1e';    // --surface (palette gray-900)
+const BACKGROUND_COLOR = '#121212';    // --bg (palette gray-950): the launch splash
+
+const MANIFEST_FILE = 'manifest.webmanifest';
+const manifest = JSON.stringify({
+    id:               '/',
+    name:             BRAND,
+    short_name:       BRAND,
+    start_url:        '/',
+    scope:            '/',
+    display:          'standalone',
+    theme_color:      THEME_COLOR,
+    background_color: BACKGROUND_COLOR,
+    // Made from public/icons/flame.svg by client/tools/makeIcons.js.
+    icons: [
+        { src: '/icons/icon-192.png',          sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/icons/icon-512.png',          sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ],
+}, null, 2);
+
 const brandHtml = {
     name: 'brand-html',
-    transformIndexHtml: (html) => html.replaceAll('%BRAND%', BRAND),
+    transformIndexHtml: (html) => html
+        .replaceAll('%BRAND%', BRAND)
+        .replaceAll('%THEME_COLOR%', THEME_COLOR),
+    // Build: write the manifest into dist/ beside index.html.
+    generateBundle() {
+        this.emitFile({ type: 'asset', fileName: MANIFEST_FILE, source: manifest });
+    },
+    // Dev server: answer the same path from memory.
+    configureServer(server) {
+        server.middlewares.use(`/${MANIFEST_FILE}`, (req, res) => {
+            res.setHeader('Content-Type', 'application/manifest+json');
+            res.end(manifest);
+        });
+    },
 };
 
 export default defineConfig({

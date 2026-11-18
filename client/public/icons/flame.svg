@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Larry Steere -->
+<!-- PLACEHOLDER app icon (2026-11-17): a steady flame. THE ONLY DRAWING OF THE
+     ICON: the home header and the favicon use it as is, and every icon PNG is
+     made from it by client/tools/makeIcons.js. After editing, run that script. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300" width="200" height="300">
+  <defs>
+    <linearGradient id="flame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffc766"/>
+      <stop offset="1" stop-color="#ff8f00"/>
+    </linearGradient>
+  </defs>
+  <path d="M100 0 C104 60 200 110 200 200 C200 258 155 300 100 300 C45 300 0 258 0 200 C0 110 96 60 100 0 Z"
+        fill="url(#flame)"/>
+  <path d="M100 135 C102 175 140 200 140 240 C140 272 122 292 100 292 C78 292 60 272 60 240 C60 200 98 175 100 135 Z"
+        fill="#fff1c9"/>
+</svg>

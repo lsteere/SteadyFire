@@ -58,7 +58,9 @@ export default function Header({ title, titleIcon, onClose, actions, onAdd }) {
     return (
         <header ref={barRef}>
             <div className="header-center">
-                <h1 className="font-xl">{BRAND}</h1>
+                {/* The app icon's flame beside the name. Decorative (alt=""):
+                    the name beside it already says what it is. */}
+                <h1 className="font-xl row"><img src="/icons/flame.svg" alt="" />{BRAND}</h1>
             </div>
             {/* Notes is NOT here. It is a top-level destination like the other
                 five (navDestinations.js), so it is reached from the bottom nav
