@@ -10,6 +10,8 @@
 // same reading is spelled identically wherever it appears.
 // ============================================================================
 
+import { parseYmd } from '../../../shared/DateRules.js';
+
 // A byte count as a person reads one: GB from 1 GB up, MB below. Binary units
 // under the decimal names, as `df -h` and `free -h` print them, so the System
 // card agrees with a shell.
@@ -181,6 +183,15 @@ export function formatClock(hhmm, settings) {
     return `${h}:${m[2]} ${ap}`;
 }
 
+// formatClock where a few characters is all there is (a calendar day): "3p",
+// "3:30p", or "15:00" on a 24-hour clock.
+export function formatClockShort(hhmm, settings) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm ?? '');
+    if (!m || settings?.time_format === '24h') return formatClock(hhmm, settings);
+    const h = Number(m[1]);
+    return `${((h + 11) % 12) + 1}${m[2] === '00' ? '' : `:${m[2]}`}${h < 12 ? 'a' : 'p'}`;
+}
+
 // Today on the HOUSE clock, as 'YYYY-MM-DD' — never the phone's own day, which
 // is wrong for a phone that is travelling (design/Dates_Design.md D13).
 export function houseToday(settings) {
@@ -197,16 +208,23 @@ export function houseNow(settings) {
     return `${d.toLocaleDateString('en-CA', tz)} ${time}`;
 }
 
-// A wall-clock day ('YYYY-MM-DD', not an instant — so no timezone): "Thu, Nov 20",
-// with the year added when it is not `today`'s.
+// A wall-clock day ('YYYY-MM-DD', not an instant — so no timezone) as the UTC
+// midnight that formats as that day, or null when it is not a real day. The
+// three formatters below read a day through this alone.
+function _wallDay(ymdStr) {
+    const P_ = parseYmd(ymdStr);
+    return P_ ? new Date(Date.UTC(P_.year, P_.month - 1, P_.day)) : null;
+}
+
+// A wall-clock day: "Thu, Nov 20", with the year added when it is not
+// `today`'s.
 export function formatWallDate(ymdStr, today, { weekday = true } = {}) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymdStr ?? '');
-    if (!m) return ymdStr ?? '';
-    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    const d = _wallDay(ymdStr);
+    if (!d) return ymdStr ?? '';
     return d.toLocaleDateString(undefined, {
         ...(weekday ? { weekday: 'short' } : {}),
         month: 'short', day: 'numeric',
-        ...(today && today.slice(0, 4) !== m[1] ? { year: 'numeric' } : {}),
+        ...(today && today.slice(0, 4) !== ymdStr.slice(0, 4) ? { year: 'numeric' } : {}),
         timeZone: 'UTC',
     });
 }
@@ -214,10 +232,13 @@ export function formatWallDate(ymdStr, today, { weekday = true } = {}) {
 // The month a wall-clock day falls in: "November 2026" — a heading for a list
 // of dates.
 export function formatWallMonth(ymdStr) {
-    const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(ymdStr ?? '');
-    if (!m) return '';
-    return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1))
-        .toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    return _wallDay(ymdStr)?.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' }) ?? '';
+}
+
+// The weekday a wall-clock day falls on, short: "Sun" — a calendar's column
+// heading.
+export function formatWallWeekday(ymdStr) {
+    return _wallDay(ymdStr)?.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' }) ?? '';
 }
 
 // Format a timestamp as "Today, 8:10 PM", "Yesterday, 8:10 PM", or "Apr 26, 8:10 PM".

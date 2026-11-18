@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Larry Steere */
+
+/* Reminder rows, one grid column, a row each, with a little space between
+   (listDateRows.jsx). */
+.dateRows {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-xs);
+}
+.dateRows > * { grid-column: 1; }
+
+/* The overlap warning laid over the two things it is about, centred across
+   them: two rows here, or two bars in a calendar day (pageOrganizer.jsx). A
+   pill of the card's background so it reads over what it covers (a
+   transparent one was tried and did not read, user 2026-11-17); above a
+   sliding row, and lets taps through. */
+.overlapMark {
+    position: relative;
+    z-index: 1;
+    place-self: center;
+    display: flex;
+    align-items: center;
+    padding: var(--space-xs);
+    border-radius: var(--radius-pill);
+    background: var(--card-bg);
+    pointer-events: none;
+}

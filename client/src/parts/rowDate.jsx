@@ -15,14 +15,16 @@
 // or holiday you chose to see) says so in WORDS — "Holiday", "Special date" —
 // not with the house glyph, which means the Home page everywhere else.
 //
-// How near it is tints the row (utils/dates.js reminderPhase: yellow the day
-// before, red from an hour before until an hour after, gray once it is over),
-// and the words on the right say the same thing — the tint is never the only
-// cue.
+// How near it is borders the row (utils/dates.js reminderPhase, drawn by
+// index.css: yellow the day before, red from an hour before until an hour
+// after, gray once it is over), and the words on the right say the same thing
+// — the colour is never the only cue.
 //
 // A reminder whose time crosses another's says so with the warning glyph AND
 // the other's name. Which of the two carries it, and on which day, is the
-// caller's (utils/dates.js overlapNotes); this only draws `overlaps`.
+// caller's (utils/dates.js overlapNotes); this only draws `overlaps`. The words
+// are OverlapNote, which listDateRows.jsx draws on its own, centred over the
+// two rows, whenever both are listed — one glyph and one wording either way.
 // ============================================================================
 
 import { useT }      from '../context/I18nContext.jsx';
@@ -46,14 +48,21 @@ export default function DateRow({ row, now, day, overlaps, onClick }) {
                     {row.kind === 'shared' && <ShareIcon title={t('dates.shared_with_you')} />}
                     <span>{row.name || t('dates.untitled')}</span>
                 </span>
-                {overlaps?.length > 0 && (
-                    <span className="font-sm">
-                        <IssueIcon size={ICON_SIZE_SM} className="severity-mark" />
-                        {t('dates.overlaps', { names: overlaps.map(O_ => O_.name || t('dates.untitled')).join(', ') })}
-                    </span>
-                )}
+                {overlaps?.length > 0 && <OverlapNote others={overlaps} />}
             </span>
             {away && <span className="dim font-sm">{away}</span>}
         </div>
+    );
+}
+
+// "⚠ Overlaps Dentist" — the reminders whose times cross this one. Amber,
+// glyph and words alike (user, 2026-11-17): the glyph takes the words' colour.
+export function OverlapNote({ others }) {
+    const { t } = useT();
+    return (
+        <span className="font-sm text-warning">
+            <IssueIcon size={ICON_SIZE_SM} tone="inherit" className="severity-mark" />
+            {t('dates.overlaps', { names: others.map(O_ => O_.name || t('dates.untitled')).join(', ') })}
+        </span>
     );
 }

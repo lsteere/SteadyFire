@@ -17,6 +17,7 @@
 import { useT }            from '../context/I18nContext.jsx';
 import { CollapseChevron } from '../parts/cardCollapse.jsx';
 import DateRow             from '../parts/rowDate.jsx';
+import DateRowList         from '../parts/listDateRows.jsx';
 import { ForwardIcon }     from '../utils/Icons.jsx';
 import styles              from './cardNote.module.css';
 
@@ -44,9 +45,8 @@ export default function ComingUpCard({ rows, overlaps, now, collapsed, onToggleC
             </div>
             {!collapsed && (
                 <div className="card-body">
-                    {rows.map(R_ => (
-                        <DateRow key={R_.key} row={R_} now={now} overlaps={overlaps?.get(R_.key)?.map(N_ => N_.other)} onClick={() => onOpenDate(R_)} />
-                    ))}
+                    <DateRowList rows={rows} notes={overlaps}
+                                 renderRow={(R_, inRow) => <DateRow row={R_} now={now} overlaps={inRow} onClick={() => onOpenDate(R_)} />} />
                 </div>
             )}
         </div>

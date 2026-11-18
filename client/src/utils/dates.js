@@ -15,9 +15,9 @@
 // ============================================================================
 
 import {
-    entryOccurrence, houseOccurrence, isComingUp, daysBetween, addDays, addMinutesToClock,
+    entryOccurrence, houseOccurrence, isComingUp, daysBetween, addDays, addMinutesToClock, weekdayOf,
 } from '../../../shared/DateRules.js';
-import { formatClock, formatWallDate } from './display.js';
+import { formatClock, formatClockShort, formatWallDate } from './display.js';
 
 /**
  * Every date this person sees, as rows.
@@ -279,6 +279,85 @@ export function dayText(R_, day, t, settings) {
     if (t1 && day === start) parts.push(t('dates.from_time', { time: t1 }));
     if (t2 && day === end)   parts.push(t('dates.until', { when: t2 }));
     return parts.join(' · ');
+}
+
+/**
+ * A month as calendar weeks from Sunday (user, 2026-11-17): each week is its
+ * seven days ('YYYY-MM-DD', or null outside the month) and the reminders laid
+ * across it as bars, one bar per reminder per week — a reminder of several
+ * days is ONE unbroken bar across them, starting again on the next week's row.
+ * Bars are packed onto lines (`lane`, from 0): the earliest first, a longer
+ * one before a shorter on the same day, then in list order, each on the first
+ * line it does not cross. `contStart`/`contEnd` say the bar carries on beyond
+ * this week (or month) on that side. `rows` is the listed rows, in list order.
+ * `marks` place the overlap warning over the two bars whose times cross, in
+ * the column of each day they cross (`pairs` from overlapPairs): column `c`,
+ * lines `from` to `to`.
+ */
+export function calendarWeeks(rows, month, pairs = []) {
+    const first = `${month}-01`;
+    const lead  = weekdayOf(first);
+    const slot  = day => lead + daysBetween(first, day);
+    const weeks = [];
+    for (let d = first, i = lead; d.startsWith(month); d = addDays(d, 1), i++) {
+        const w = Math.floor(i / 7);
+        if (!weeks[w]) weeks[w] = { days: Array(7).fill(null), bars: [], lanes: 0 };
+        weeks[w].days[i % 7] = d;
+    }
+    rows.forEach((R_, order) => {
+        const all = daysOf(R_);
+        const runs = new Map();
+        for (const d of all) {
+            if (!d.startsWith(month)) continue;
+            const w = Math.floor(slot(d) / 7);
+            const run = runs.get(w);
+            if (run) run.last = d; else runs.set(w, { first: d, last: d });
+        }
+        for (const [w, run] of runs) {
+            weeks[w].bars.push({
+                R_, order, first: run.first,
+                c1: slot(run.first) % 7, c2: slot(run.last) % 7,
+                contStart: run.first !== all[0], contEnd: run.last !== all[all.length - 1],
+            });
+        }
+    });
+    for (const W_ of weeks) {
+        W_.bars.sort((a, b) => a.c1 - b.c1 || (b.c2 - b.c1) - (a.c2 - a.c1) || a.order - b.order);
+        const taken = [];   // per line, the last column used
+        for (const B_ of W_.bars) {
+            let lane = taken.findIndex(c => c < B_.c1);
+            if (lane < 0) lane = taken.length;
+            taken[lane] = B_.c2;
+            B_.lane = lane;
+        }
+        W_.lanes = taken.length;
+        W_.marks = [];
+        for (const P_ of pairs) {
+            const A_ = W_.bars.find(B_ => B_.R_.key === P_.a.key);
+            const B_ = W_.bars.find(B_ => B_.R_.key === P_.b.key);
+            if (!A_ || !B_) continue;
+            for (const day of P_.days) {
+                const c = W_.days.indexOf(day);
+                if (c < 0) continue;
+                W_.marks.push({ key: `${P_.a.key}|${P_.b.key}|${day}`, c,
+                                from: Math.min(A_.lane, B_.lane), to: Math.max(A_.lane, B_.lane) });
+            }
+        }
+    }
+    return weeks;
+}
+
+/**
+ * A reminder's time in one calendar day, short: { start: '3p', end: '3:30p' }.
+ * The start only on its first day, the end only when it ends that same day;
+ * null for an all-day reminder, a house date, or a later day of a long one.
+ */
+export function cellTimes(R_, day, settings) {
+    if (!R_.start_time || day !== _startDay(R_)) return null;
+    return {
+        start: formatClockShort(R_.start_time, settings),
+        end:   R_.end_time && _endDay(R_) === day ? formatClockShort(R_.end_time, settings) : null,
+    };
 }
 
 function _span(start, end, start_time, end_time, today, settings) {

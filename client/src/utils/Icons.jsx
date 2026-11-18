@@ -190,8 +190,11 @@ const _FILE_MAP = {
     ChartSpline:         'chart-spline',
     Clapperboard:        'clapperboard',
     CalendarClock:       'calendar-clock',
-    // A date on the Organizer (Coming Up, the Dates tab) — one day, not "time".
-    Calendar:            'calendar',
+    // The Reminders tab's three views: days with reminders, the month as a
+    // grid, every day as a list.
+    Bell:                'bell',
+    CalendarDays:        'calendar-days',
+    List:                'list',
     Curve:               'spline',
     Wand:                'wand',
     Handshake:           'handshake',
@@ -420,9 +423,12 @@ export const SortIcon             = (props) => <Glyph d={_d('ArrowDownNarrowWide
 export const ArchiveIcon          = (props) => <Glyph d={_d('Archive')} {...props} />;
 export const UnarchiveIcon        = (props) => <Glyph d={_d('ArchiveRestore')} {...props} />;
 export const HomeIcon             = (props) => <Glyph d={_d('Home')} {...props} />;
-// A date on the Organizer. Not ScheduleIcon: that calendar-clock is the whole
-// of time (the Schedules page); a date is one day a person wants to remember.
-export const CalendarIcon         = (props) => <Glyph d={_d('Calendar')} {...props} />;
+// The Reminders tab's three views: days with reminders, the month as a grid,
+// every day as a list. Not ScheduleIcon: that calendar-clock is the whole of
+// time (the Schedules page); a reminder is a day a person wants to remember.
+export const ReminderIcon         = (props) => <Glyph d={_d('Bell')} {...props} />;
+export const CalendarGridIcon     = (props) => <Glyph d={_d('CalendarDays')} {...props} />;
+export const EveryDayIcon         = (props) => <Glyph d={_d('List')} {...props} />;
 export const ModeIcon             = (props) => <Glyph d={_d('shieldCheck')} {...props} />;
 
 // FavoriteButton — single source of truth for the favorite toggle button.
