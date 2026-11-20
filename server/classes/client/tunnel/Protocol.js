@@ -315,6 +315,21 @@ function _ipv6Address(bytes) {
 }
 
 /**
+ * The key a per-visitor limit counts by (D18): IPv4 as itself, IPv6 as its
+ * /64. One IPv6 host owns 2⁶⁴ addresses, so counting per address would limit
+ * nothing. ⚠ Only for addresses from the INTERNET (the relay's visitors, the
+ * tunnel's on the Pi): every device on a home LAN shares the house's one /64,
+ * and grouping there would count one person's typos against every phone.
+ */
+export function visitorKey(address) {
+    const plain = _unmapIPv4(String(address).replace(/%.*$/, ''));   // drop a zone id
+    if (!net.isIPv6(plain)) return plain;
+    const bytes = _ipv6Bytes(plain);
+    bytes.fill(0, 8);
+    return `${_ipv6Text(bytes)}/64`;
+}
+
+/**
  * The PROXY v2 header for one visitor. `source` is the visitor, `destination`
  * the relay's listening address; both `{ address, port }` as Node reports them.
  * IPv4 visitors on a dual-stack listener arrive as `::ffff:a.b.c.d` and are
