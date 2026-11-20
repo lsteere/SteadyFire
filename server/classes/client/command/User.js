@@ -285,7 +285,7 @@ export function userHandlers(app) {
 
             // Refused before any lookup, so a locked-out unknown email and a
             // locked-out real one answer alike — see LoginThrottle.
-            const throttle_keys = { email, address: connection?.address };
+            const throttle_keys = { email, address: connection?.address, via_tunnel: connection?.via_tunnel === true };
             const locked_minutes = Throttle.lockedMinutes(throttle_keys);
             if (locked_minutes > 0) {
                 throw new CommandError(ERRORS.LOGIN_THROTTLED,

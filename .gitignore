@@ -1,6 +1,8 @@
 **/node_modules/
 matter_data/
 matter_data.bak*/
+# Remote access keys and certificate (tunnel/RemoteAccess.js) — private keys.
+remote_access/
 certs/
 connectedhomeip/
 config.json

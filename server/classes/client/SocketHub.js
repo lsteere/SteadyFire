@@ -42,6 +42,7 @@ import { ERRORS, buildSuccess, buildError, buildProgress, buildEvent }
                                     from '../../../shared/Shared.js';
 import { log, isReported, isDebug } from '../../../shared/Utils.js';
 import { isBackedUp }               from './Backpressure.js';
+import { visitorKey }               from './tunnel/Protocol.js';
 import net                          from 'net';
 import os                           from 'os';
 
@@ -100,6 +101,7 @@ export class SocketHub {
 
         this._Wss               = null;
         this._Http              = null;   // null when the ws server binds its own port
+        this._Others            = [];     // further socket servers on the same hub (remote access)
         this._clients           = new Set();
         this._clientIdCounter   = 0;
         this._heartbeatInterval = null;
@@ -132,6 +134,17 @@ export class SocketHub {
         this._heartbeatInterval.unref?.();
     }
 
+    /**
+     * One more socket server feeding the SAME hub: one client list, one
+     * heartbeat, one audience for broadcasts. Remote access's tunnel server is
+     * the one (PwaServer.tunnelServer) — a second hub would be a second copy of
+     * every rule here, and the copy is where they drift.
+     */
+    _serveAlso(Wss) {
+        Wss.on('connection', (ws, req) => this._accept(ws, req));
+        this._Others.push(Wss);
+    }
+
     /** Close every client, then the socket server, then the listener under it. */
     async stop() {
         if (this._heartbeatInterval) {
@@ -147,6 +160,9 @@ export class SocketHub {
         if (this._Wss) {
             await new Promise(resolve => this._Wss.close(resolve));
             this._Wss = null;
+        }
+        for (const Wss of this._Others.splice(0)) {
+            await new Promise(resolve => Wss.close(resolve));
         }
         if (this._Http) {
             await new Promise(resolve => this._Http.close(resolve));
@@ -223,6 +239,10 @@ export class SocketHub {
             const configured = this.app.config?.invite?.public_url?.trim();
             if (configured && new URL(configured).hostname.toLowerCase() === bare) return true;
         } catch { /* not a URL — matches nothing */ }
+        // The house's remote name while it is registered (RemoteAccess.hostname:
+        // the one source, null when off). Not a rebinding exposure: a page
+        // elsewhere cannot present this house's certificate.
+        if (bare === this.app.Remote?.hostname?.()) return true;
         return false;
     }
 
@@ -233,8 +253,15 @@ export class SocketHub {
     _accept(ws, req) {
         ws.clientId = `${this.label}-${++this._clientIdCounter}-${Date.now()}`;
         ws.isAlive  = true;
-        // Where the socket came from — the login throttle's per-machine key.
-        ws.address  = req?.socket?.remoteAddress ?? null;
+        // Where the socket came from — the key the login throttle and
+        // _shedUnsigned both count by (D18). Through the tunnel it is the
+        // visitor's real address from the PROXY header, with IPv6 grouped by
+        // /64: one internet host owns 2^64 addresses. NEVER on the LAN, where
+        // every device shares the house's one /64.
+        ws.via_tunnel = req?.socket?.via_tunnel === true;
+        ws.address    = ws.via_tunnel
+            ? (req.socket.proxied_address ? visitorKey(req.socket.proxied_address) : null)
+            : (req?.socket?.remoteAddress ?? null);
         // Who it has proven to be: { user_id, token } once a command carries a
         // valid token, null until then. Broadcasts skip a socket without one.
         ws.session  = null;
@@ -380,6 +407,7 @@ export class SocketHub {
                 {
                     isOpen:        () => ws.readyState === ws.OPEN,
                     address:       ws.address,
+                    via_tunnel:    ws.via_tunnel,
                     authenticated: (user, valid_token) => this._setSession(ws, user, valid_token),
                 }
             );

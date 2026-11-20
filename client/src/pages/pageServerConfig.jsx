@@ -24,6 +24,7 @@ import SaveButton              from '../parts/buttonSave.jsx';
 import Sheet             from '../parts/sheet.jsx';
 import SwipeRow           from '../parts/rowSwipe.jsx';
 import CollapseCard            from '../parts/cardCollapse.jsx';
+import RemoteAccessCard        from '../cards/cardRemoteAccess.jsx';
 import SpecialDatesSection     from '../parts/sectionSpecialDates.jsx';
 import ModalConfirm            from '../parts/modalConfirm.jsx';
 import Gate                    from '../parts/gate.jsx';
@@ -1138,6 +1139,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                         </div>
                     ))}
                 </CollapseCard>
+
+                {/* ── Remote Access (its own card; acts at once, no Save) ──── */}
+                <RemoteAccessCard open={open} send={send} focus={focusTokenFor('remote_access')} />
 
                 {/* ── Bluetooth (host BLE radio) ──────────────────────────── */}
                 <CollapseCard

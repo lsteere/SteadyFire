@@ -51,6 +51,9 @@ export const SUBSYSTEM_ROUTE = {
     // Not configured is the normal state on a fresh install, so this icon is
     // most often tapped by somebody who wants to set SMTP up for the first time.
     email:         { page: 'server_config', focus: 'email' },
+    // Every remote-access reason — refused, a missing DNS record, a certificate
+    // not renewing, a rename to accept — is shown and acted on on its card.
+    remote_access: { page: 'server_config', focus: 'remote_access' },
     // Every backup reason (overdue, failing, disk missing) is explained, and
     // repaired, on the Backup card — which hides itself from `read` users on a
     // page they can otherwise open, hence `run`.

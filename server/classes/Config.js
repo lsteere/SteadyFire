@@ -89,6 +89,14 @@ export const RUNTIME_SECRETS = [
       requiredWhen: () => false },
     { section: 'matter', key: 'thread_dataset', env_key: 'MATTER_THREAD_DATASET',
       requiredWhen: () => false },
+
+    // The house's credential at the remote-access relay, issued when a
+    // one-time code is redeemed and never typed by anyone (RemoteAccess.js).
+    // Sent to the relay, so moving to another relay means registering again.
+    { section: 'remote_access', key: 'credential', env_key: 'REMOTE_ACCESS_CREDENTIAL',
+      requiredWhen: () => false,
+      sent_to: ['relay_url'],
+      retype:  'This server is registered with its relay. Remove remote access first, then connect to the other relay with a new code.' },
 ];
 
 // ⚠ DERIVED, never hand-listed. This was a separate literal array that did not

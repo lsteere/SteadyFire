@@ -469,6 +469,14 @@ export class HealthMonitor {
             }
             case 'bluetooth':
                 return await this._isBluetoothReady();
+            case 'remote_access': {
+                // App.Remote reads its own state; nothing is dialled here.
+                // Off or switched off is not_configured; degraded rides on gaps
+                // (no CAA record, a certificate not renewing, a rename waiting).
+                const { reachable, gaps } = this.App.Remote?.health() ?? { reachable: null, gaps: [] };
+                this._Gaps.remote_access = gaps;
+                return reachable;
+            }
             case 'email':
                 return this._isEmailReady();
             case 'network':

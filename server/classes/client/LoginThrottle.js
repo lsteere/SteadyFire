@@ -14,7 +14,15 @@
 // ★ Both keys, because each covers what the other cannot: the address stops one
 // machine trying many emails, the email stops many machines trying one account.
 // The price of the email key is that someone can lock the owner out for a while
-// by guessing on purpose — the right trade for a box that must not be exposed.
+// by guessing on purpose.
+// ★★ SO THE EMAIL KEY IS SPLIT BY ORIGIN (design/Remote_Access_Design.md D18).
+// With remote access the sign-in page faces the internet, where a stranger could
+// keep a family locked out indefinitely — at home too, if the key were shared.
+// Failures through the tunnel count under `email:<x>:remote`, LAN failures under
+// `email:<x>`, and each origin checks only its own: a stranger can block remote
+// sign-in for an email, never the LAN. The address key needs no split, because
+// a tunnel address (the visitor's real one, IPv6 as its /64 — SocketHub) is
+// never a LAN address.
 // ★ An unknown email counts exactly like a known one, or the lockout itself
 // would tell a registered email from an unregistered one.
 // ★ A LOOPBACK ADDRESS IS NOT ONE MACHINE. Behind `tailscale serve` (the
@@ -64,10 +72,10 @@ export class LoginThrottle {
         for (const key of this._keys(keys)) this._failures.delete(key);
     }
 
-    // { email, address } -> the map keys; a caller with no socket has no address.
-    _keys({ email, address }) {
+    // { email, address, via_tunnel } -> the map keys; a caller with no socket has no address.
+    _keys({ email, address, via_tunnel = false }) {
         const keys = [];
-        if (email)   keys.push(`email:${email}`);
+        if (email)   keys.push(via_tunnel ? `email:${email}:remote` : `email:${email}`);
         if (address && !(email && _isLoopback(address))) keys.push(`address:${address}`);
         return keys;
     }

@@ -82,6 +82,16 @@ export const COMMANDS = {
     SYSTEM_BACKUP_FORGET:     'system.backupForget',
     SYSTEM_BACKUP_NOW:        'system.backupNow',
 
+    // Remote access (design/Remote_Access_Design.md §4.5). STATUS is a read;
+    // every other one is an ACTION (Save rules, rule 6) and acts at once.
+    SYSTEM_REMOTE_STATUS:      'system.remote.status',
+    SYSTEM_REMOTE_REDEEM:      'system.remote.redeem',
+    SYSTEM_REMOTE_CONNECT:     'system.remote.connect',
+    SYSTEM_REMOTE_DISCONNECT:  'system.remote.disconnect',
+    SYSTEM_REMOTE_ROTATE:      'system.remote.rotate',
+    SYSTEM_REMOTE_ACCEPT_NAME: 'system.remote.acceptName',
+    SYSTEM_REMOTE_REMOVE:      'system.remote.remove',
+
     // Matter (commissioning only — everything else is protocol-agnostic)
     MATTER_SET_WIFI:        'matter.setWifi',
     MATTER_COMMISSION:      'matter.commission',

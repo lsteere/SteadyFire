@@ -65,6 +65,7 @@ import { CurveFollower }  from './classes/routine/CurveFollower.js';
 import { EventLog }          from './classes/log/EventLog.js';
 import { TelemetryLog }      from './classes/log/TelemetryLog.js';
 import { PwaServer }        from './classes/client/PwaServer.js';
+import { RemoteAccess }     from './classes/client/tunnel/RemoteAccess.js';
 import { Commands }          from './classes/client/Commands.js';
 import { Session }           from './classes/client/Session.js';
 import { SetupCode }         from './classes/client/SetupCode.js';
@@ -334,6 +335,7 @@ class AutoServer {
         // Client classes;
         this.Commands        = null;   // Commands instance
         this.Pwa             = null;   // PwaServer instance
+        this.Remote          = null;   // RemoteAccess: this house through the relay
     }
 
     // ========================================================================
@@ -612,6 +614,17 @@ class AutoServer {
             });
             await this.Pwa.start();
 
+            // Remote access through the relay (design/Remote_Access_Design.md).
+            // After the PwaServer, whose handler and socket hub it shares; a
+            // registered house reconnects here. Never fatal: the LAN address
+            // is the fallback precisely when the relay cannot be reached.
+            this.Remote = new RemoteAccess(this);
+            try {
+                await this.Remote.start();
+            } catch (err) {
+                this.log('ERROR', 'RemoteAccess', `Could not start remote access: ${err.message}`);
+            }
+
             // Re-ping nodes marked offline so a device that comes back on its
             // own is restored without a restart — the only other restore path
             // is a full adapter sync, which runs on connect only.
@@ -810,8 +823,8 @@ class AutoServer {
      * Best-effort base URL for building the links that go into invite,
      * password-reset, and device-deep-link emails.
      *
-     * This platform is local-network only, so the "public" URL is simply this
-     * machine's LAN address at the PWA port. We detect it at runtime rather
+     * Without remote access the "public" URL is simply this machine's LAN
+     * address at the PWA port. We detect it at runtime rather
      * than asking the user to type (and maintain) it: that needs zero input and
      * stays correct even when DHCP reassigns the address. An explicit
      * config.invite.public_url (e.g. a real domain) still wins if one is set.
@@ -823,6 +836,10 @@ class AutoServer {
     getPublicUrl() {
         const override = (this.config.invite?.public_url ?? '').trim();
         if (override) return override.replace(/\/+$/, '');
+
+        // While remote access is registered, links open from anywhere (§4.3 item 8).
+        const remote = this.Remote?.publicUrl();
+        if (remote) return remote;
 
         const ip = this._detectLanIp();
         const scheme = this.Pwa?.secure ? 'https' : 'http';
@@ -852,6 +869,7 @@ class AutoServer {
         this.log('INFO', 'Server', 'Shutting down...');
 
         this.Health?.stop();
+        await this.Remote?.stop();
         this.Maintenance?.stop();
         this.TelemetryPoller?.stop();
         this.TelemetryLog?.stop();

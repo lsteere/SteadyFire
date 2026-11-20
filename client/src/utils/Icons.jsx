@@ -232,6 +232,7 @@ const _FILE_MAP = {
     Network:             'network',
     Mail:                'mail',
     RotateCcw:           'rotate-ccw',
+    Globe:               'globe',
     // volume-2 (speaker + two arcs), not the bare `volume` cone: this icon's
     // job on the Monitor is "can the box make a noise", and a cone with no
     // sound coming off it reads as MUTED — the same glyph family carries
@@ -372,6 +373,8 @@ export const DatabaseIcon         = (props) => <Glyph d={_d('Database')} {...pro
 export const NetworkIcon          = (props) => <Glyph d={_d('Network')} {...props} />;
 export const MailIcon             = (props) => <Glyph d={_d('Mail')} {...props} />;
 export const BackupIcon           = (props) => <Glyph d={_d('RotateCcw')} {...props} />;
+// The house reached from anywhere — the Monitor's remote_access subsystem.
+export const GlobeIcon            = (props) => <Glyph d={_d('Globe')} {...props} />;
 // SOUND COMING OUT OF A SPEAKER — the Monitor's local_audio subsystem, which is
 // the host's own outputs. Deliberately a speaker and not a bell: the bell glyphs
 // on either side of it here are the Alert entity (bell-electric) and the thing

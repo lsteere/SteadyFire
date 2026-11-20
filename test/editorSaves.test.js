@@ -72,6 +72,7 @@ const ACTIONS = [
     /^(network\.select|network\.switchBorderRouter|node\.moveNetwork)$/, // choose a network, move a device or the border router onto it
     /^user\.forceReset$/,                                         // force a password reset
     /^system\.setBtAdapter$/,                                     // apply a Bluetooth adapter
+    /^system\.remote\.(redeem|connect|disconnect|rotate|acceptName|remove)$/, // remote access
 ];
 const allowed = wire => isReadCommand(wire) || ACTIONS.some(re => re.test(wire));
 

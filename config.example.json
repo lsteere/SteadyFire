@@ -78,6 +78,11 @@
         "reset_expiry_hours": 24
     },
 
+    "remote_access": {
+        "relay_url": "relay.steadyfire.net",
+        "acme_directory": "https://acme-v02.api.letsencrypt.org/directory"
+    },
+
     "login": {
         "max_failures": 5,
         "window_minutes": 15,

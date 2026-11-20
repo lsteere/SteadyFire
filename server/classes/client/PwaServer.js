@@ -117,6 +117,25 @@ export class PwaServer extends SocketHub {
             : `HTTP/WS listening on port ${this.port}`);
     }
 
+    /**
+     * The server remote visitors reach (design/Remote_Access_Design.md §4.3
+     * item 1): the SAME files, headers and WebSocket hub as the port above, so
+     * a phone away from home gets exactly the app it gets at home.
+     *
+     * It binds no port. RemoteAccess ends each visitor's TLS with the house's
+     * certificate and emits the decrypted socket here, which is why this is a
+     * plain http.Server — and why the socket a request arrives on carries the
+     * tunnel's marks (`via_tunnel`, `proxied_address`) for SocketHub to read.
+     * Every response is HTTPS to the visitor, so it gets HSTS.
+     */
+    tunnelServer() {
+        if (this._Tunnel) return this._Tunnel;
+        const Server_ = http.createServer((req, res) => this._serveStatic(req, res, true));
+        this._serveAlso(new WebSocketServer({ server: Server_, ...this._socketOptions() }));
+        this._Tunnel = Server_;
+        return Server_;
+    }
+
     // ========================================================================
     // STATIC FILE SERVING
     // ========================================================================
@@ -137,7 +156,7 @@ export class PwaServer extends SocketHub {
     // one is where the next gap goes unnoticed. A future HTTP endpoint belongs
     // behind Commands.handle with a token, and must cap what it will read.
 
-    _serveStatic(req, res) {
+    _serveStatic(req, res, secure = this.secure) {
         const pathname = req.url.split('?')[0];
         const safePath = path.normalize(pathname).replace(/^(\.\.[\/\\])+/, '');
         let   filePath = path.join(this.pwaDir, safePath === '/' ? 'index.html' : safePath);
@@ -167,7 +186,7 @@ export class PwaServer extends SocketHub {
             res.writeHead(200, {
                 'Content-Type':  mimeType,
                 'Cache-Control': cacheControl,
-                ..._securityHeaders(req, this.secure),
+                ..._securityHeaders(req, secure),
             });
             res.end(data);
         });
