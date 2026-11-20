@@ -547,6 +547,9 @@ export class RemoteAccess {
             wait = this._backoff_ms / 2 + Math.random() * this._backoff_ms / 2;
         }
         wait = Math.max(wait, this._not_before - Date.now());
+        // Every attempt that fails says why and how long until the next: a
+        // silent backoff is how a reconnect that took a minute hid its cause.
+        log(this.App, 'INFO', _LABEL, `${reason} Trying again in ${Math.round(wait / 1000)} s.`);
         this._after(wait, () => this._connect());
     }
 
