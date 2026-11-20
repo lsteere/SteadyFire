@@ -222,11 +222,15 @@ export default function BackupCard({ open, send, focus }) {
                     {/* Last good and next run are the card's headline, so they
                         ride its header (summaryOpen) rather than this body. */}
                     <div className="drawer-item drawer-item--stack">
+                        {/* A missed run is named by when it was DUE: its row is stamped
+                            when the miss was noticed, at startup (Backup._noteMissed). */}
                         {Last_ && !Last_.ok && (
                             <span className="font-md text-danger">
-                                {t('serverconfig.backup_last_failed', {
-                                    when: formatDateTime(Last_.at, settings), message: Last_.message ?? '',
-                                })}
+                                {Last_.due_at
+                                    ? t('serverconfig.backup_last_missed', { when: formatDateTime(Last_.due_at, settings) })
+                                    : t('serverconfig.backup_last_failed', {
+                                        when: formatDateTime(Last_.at, settings), message: Last_.message ?? '',
+                                    })}
                             </span>
                         )}
                         <span className="font-md dim">{t('serverconfig.backup_not_boot_tested')}</span>
@@ -271,7 +275,13 @@ export default function BackupCard({ open, send, focus }) {
                     {status.history?.length > 0 && (
                         <div className="drawer-item drawer-item--stack">
                             <span className="font-sm">{t('serverconfig.backup_history')}</span>
-                            {status.history.map(Row => (
+                            {status.history.map(Row => Row.due_at ? (
+                                <span key={Row.at} className="font-md">
+                                    {formatDateTime(Row.due_at, settings)}
+                                    {' — '}
+                                    {t('serverconfig.backup_row_missed')}
+                                </span>
+                            ) : (
                                 <span key={Row.at} className="font-md">
                                     {formatDateTime(Row.at, settings)}
                                     {' — '}

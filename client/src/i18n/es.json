@@ -1907,6 +1907,8 @@
   "serverconfig.backup_last_good": "Última copia correcta: {when}",
   "serverconfig.backup_never": "Todavía no hay ninguna copia correcta.",
   "serverconfig.backup_last_failed": "El último intento falló ({when}): {message}",
+  "serverconfig.backup_last_missed": "Copia no realizada ({when}): el servidor estaba apagado.",
+  "serverconfig.backup_row_missed": "No se hizo — el servidor estaba apagado",
   "serverconfig.backup_not_boot_tested": "Cada copia se comprueba (sistemas de archivos limpios, preparada para arrancar por sí misma), pero solo arrancar desde ella demuestra que funciona. Pruébela una vez: apague, quite el disco principal y encienda.",
   "serverconfig.backup_schedule": "Horario",
   "serverconfig.backup_next": "Próxima copia: {when}",

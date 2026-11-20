@@ -70,6 +70,18 @@ import { SLUG }            from '../../../shared/Brand.js';
 import { fileURLToPath }   from 'url';
 import { CONFIG_PATH }     from '../Config.js';
 
+/**
+ * A moment as a sentence the server writes says it: "3:00 AM on Thursday,
+ * Nov 19", in the house's clock (the process zone, config.location.timezone).
+ * ⚠ 12-hour always: a notice is written once for everyone, so it cannot follow
+ * each person's own time_format the way the card does (user decision, 2026-11-20).
+ */
+function _spokenTime(date) {
+    const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const day  = date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+    return `${time} on ${day}`;
+}
+
 // How many past runs the Backup card lists, and health() reads.
 const _HISTORY_LIMIT = 10;
 
@@ -172,6 +184,13 @@ export class Backup {
     // off is simply gone: no run, no row, nothing to fail. Recorded here as a
     // failed scheduled run, once — the row's own time is now, so the next boot
     // measures from it. Nothing recorded yet means no disk has been copied to.
+    //
+    // ★ THE ROW'S TIME IS WHEN THE MISS WAS NOTICED, NOT WHEN THE BACKUP WAS DUE.
+    // Shown as "failed at" alone, a 3:00 AM backup missed while the machine was
+    // off read as a run that failed at whatever hour it was switched back on, at
+    // a time nothing was scheduled (2026-11-20). So the due time travels with
+    // the row (`due_at`, which the card formats in each person's own clock), and
+    // the notice's sentence names it in the house's clock.
     _noteMissed() {
         if (!this.enabled || !this.target || this.restored || !this.App.Database?.can_snapshot) return;
         const Last_ = this._Recent_[0];
@@ -180,7 +199,8 @@ export class Backup {
         if (!due || due.getTime() > Date.now()) return;
         log(this.App, 'WARN', 'Backup', `The backup due at ${due.toISOString()} did not run — the server was not running`);
         this._finish({ ok: false, kind: 'run', stage: null, duration_ms: 0, code: _MISSED,
-                       message: 'The server was not running at the scheduled time.' }, null);
+                       due_at: due.toISOString(),
+                       message: `The backup due at ${_spokenTime(due)} did not run because the server was off.` }, null);
     }
 
     stop() {
@@ -522,6 +542,20 @@ export class Backup {
     }
 
     _record(Outcome_, actor) {
+        // ONE metadata object for the row and for the cache: the cache used to
+        // carry a smaller copy, so a failure's message was missing from the card
+        // until the next restart read the row back.
+        const Meta_ = {
+            kind:        Outcome_.kind,
+            stage:       Outcome_.ok ? null : Outcome_.stage,
+            code:        Outcome_.ok ? null : Outcome_.code,
+            message:     Outcome_.ok ? null : Outcome_.message,
+            due_at:      Outcome_.due_at ?? null,   // a missed run: when it was due (_noteMissed)
+            duration_ms: Outcome_.duration_ms,
+            checks:      Outcome_.checks ?? [],
+            target:      this.target?.label ?? null,
+        };
+
         // The cache health() reads, updated now: the row itself is written
         // later (EventLog.record defers), and the next health check must not
         // see the run as not having happened.
@@ -529,8 +563,7 @@ export class Backup {
             timestamp:    new Date().toISOString(),
             new_value:    Outcome_.ok ? 'ok' : 'failed',
             initiated_by: actor ? ORIGIN.UI : ORIGIN.TIMER,
-            metadata:     JSON.stringify({ kind: Outcome_.kind, code: Outcome_.ok ? null : Outcome_.code,
-                                           checks: Outcome_.checks ?? [] }),
+            metadata:     JSON.stringify(Meta_),
         });
         this._Recent_ = [Row, ...this._Recent_].slice(0, _HISTORY_LIMIT);
         if (Row.ok) this._last_good_at = Row.at;
@@ -541,15 +574,7 @@ export class Backup {
             target_cid:   null,
             new_value:    Outcome_.ok ? 'ok' : 'failed',
             initiated_by: actor ? ORIGIN.UI : ORIGIN.TIMER,
-            metadata: {
-                kind:        Outcome_.kind,
-                stage:       Outcome_.ok ? null : Outcome_.stage,
-                code:        Outcome_.ok ? null : Outcome_.code,
-                message:     Outcome_.ok ? null : Outcome_.message,
-                duration_ms: Outcome_.duration_ms,
-                checks:      Outcome_.checks ?? [],
-                target:      this.target?.label ?? null,
-            },
+            metadata:     Meta_,
         });
     }
 

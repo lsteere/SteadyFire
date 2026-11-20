@@ -1906,6 +1906,8 @@
   "serverconfig.backup_last_good": "Last good backup: {when}",
   "serverconfig.backup_never": "No good backup yet.",
   "serverconfig.backup_last_failed": "Last attempt failed ({when}): {message}",
+  "serverconfig.backup_last_missed": "Missed backup ({when}): the server was off.",
+  "serverconfig.backup_row_missed": "Did not run — the server was off",
   "serverconfig.backup_not_boot_tested": "Each backup is checked (clean file systems, set up to boot from itself), but only booting from it proves it works. Test it once: shut down, remove the main disk, power on.",
   "serverconfig.backup_schedule": "Schedule",
   "serverconfig.backup_next": "Next backup: {when}",
