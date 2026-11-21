@@ -1,14 +1,14 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
 // TUNNEL PROTOCOL — what the Pi and the relay say to each other
 // ============================================================================
-// Shared by both ends: the Pi imports it from server/, the relay from its repo
-// checkout (design/Remote_Access_Design.md §3, D11). Everything here is PURE —
-// bytes and strings in, results out, no sockets, no timers, no config — so one
+// Shared by both ends: the Pi imports it from server/, the relay from its own
+// repository, which pins this one (design/Remote_Access_Design.md §3, D11).
+// Everything here is PURE — bytes and strings in, results out, no sockets, no timers, no config — so one
 // copy of each rule serves both sides, and the socket code that owns timeouts
-// and `socket.unshift` lives with the socket (RemoteAccess.js, relay/Relay.js).
+// and `socket.unshift` lives with the socket (RemoteAccess.js, and the relay's own).
 //
 // Three pieces:
 //   1. MESSAGES — JSON, one per line, over TLS. `parseMessage` / `encodeMessage`.
@@ -207,9 +207,9 @@ export function isHouseName(name) {
 
 /**
  * The domain a relay may put house names under: the relay's host minus its
- * first label (`relay.steadyfire.net` → `steadyfire.net`). A self-hosted relay
- * at `relay.example.org` therefore needs no other setting and still cannot hand
- * out a name outside `example.org`. Null for a host with fewer than three labels,
+ * first label (`relay.steadyfire.net` → `steadyfire.net`). A relay at
+ * another host, such as `relay.example.org`, therefore needs no other setting
+ * and still cannot hand out a name outside `example.org`. Null for a host with fewer than three labels,
  * whose "parent" would be a public suffix.
  */
 export function relayDomain(relay_host) {
