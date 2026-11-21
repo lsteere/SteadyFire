@@ -27,7 +27,7 @@ Use private reporting instead (see SECURITY.md).
 **Where you used the app** (if the problem was in the app)
 - Phone or computer, and browser (e.g. Pixel 8, Chrome):
 - The installed app, or a browser tab:
-- The home address (e.g. `http://192.168.1.20:8443`) or the remote address (`https://….home.steadyfire.net`):
+- Home address or remote address? (Just which one, please don't post the address itself):
 
 **The device involved** (if any)
 - Make and model:
