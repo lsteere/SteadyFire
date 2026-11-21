@@ -63,6 +63,7 @@ const _DEFAULT_RELAY    = 'relay.steadyfire.net';
 const _CHALLENGE_PREFIX = '/.well-known/acme-challenge/';
 const _BACKOFF_MAX_MS   = 60_000;   // §4.2
 const _STABLE_MS        = 60_000;   // a connection that held this long resets the backoff
+const _POOL_REFUSED_MS  = 5_000;    // a pooled connection cut sooner than this was refused
 const _REPLY_TIMEOUT_MS = 15_000;
 const _DAY_MS           = 86400_000;
 const _CERT_RETRY_MS    = 3600_000; // failed validations are rate-limited: never sooner
@@ -83,6 +84,9 @@ export class RemoteAccess {
         this._session   = null;
         this._limits    = { pool_size: 3, heartbeat_seconds: 25, missed_heartbeats: 2 };
         this._idle      = new Set();    // pooled data connections not yet assigned
+        this._dialing   = 0;            // data connections being dialled now
+        this._pool_fails   = 0;         // refused data connections in a row (_refillLater)
+        this._refill_timer = null;
         this._connected_at = 0;
         this._last_heard   = 0;
         this._backoff_ms   = 0;
@@ -475,6 +479,7 @@ export class RemoteAccess {
             await this.App.Config.write({ remote_access: { house_name: welcome.house_name, domain: welcome.domain } }, { keep_running: true });
         }
 
+        this._pool_fails = 0;
         for (let i = this._idle.size; i < this._limits.pool_size; i++) this._dialData();
         this._watchHeartbeat();
         log(this.App, 'INFO', _LABEL, `Connected to ${relay} as ${full}`);
@@ -615,16 +620,22 @@ export class RemoteAccess {
 
     async _dialData() {
         const session = this._session;
-        if (!session || this._idle.size >= this._limits.pool_size * 2) return;
+        if (!session || this._idle.size + this._dialing >= this._limits.pool_size * 2) return;
 
         let socket;
+        this._dialing++;
         try {
             socket = await this._dial();
         } catch {
-            return;   // the control connection's own failure handling covers an unreachable relay
+            this._pool_fails++;
+            this._refillLater();
+            return;
+        } finally {
+            this._dialing--;
         }
         if (this._session !== session) return socket.destroy();
 
+        const attached_at = Date.now();
         this._idle.add(socket);
         socket.write(encodeMessage(MESSAGE.ATTACH, { session }));
 
@@ -640,7 +651,8 @@ export class RemoteAccess {
                 assigned = parsed.message;
                 buffer = split.rest;
                 this._idle.delete(socket);
-                this._dialData();   // a replacement, at once (D22)
+                this._pool_fails = 0;   // the relay took it: the pool is healthy
+                this._dialData();       // a replacement, at once (D22)
             }
             const proxy = decodeProxyV2(buffer);
             if (proxy.status === 'need_more') return;
@@ -652,9 +664,32 @@ export class RemoteAccess {
         };
         socket.on('data', onData);
         socket.on('close', () => {
-            const was_idle = this._idle.delete(socket);
+            if (!this._idle.delete(socket) || this._session !== session) return;
             // The relay recycles idle connections (§2.5); keep the pool full.
-            if (was_idle && this._session === session) this._after(1000, () => this._dialData());
+            // One cut almost at once was refused, not recycled.
+            this._pool_fails = Date.now() - attached_at < _POOL_REFUSED_MS ? this._pool_fails + 1 : 0;
+            this._refillLater();
+        });
+    }
+
+    /**
+     * Top the pool back up after a dial failed or a pooled connection closed —
+     * ONE pending refill however many closed, waiting longer each time in a row
+     * the relay refused.
+     *
+     * ★★ Both old paths were wrong, in opposite directions. A dial that threw
+     * was simply dropped, so the pool leaked down to nothing and every visitor
+     * waited out the relay's `need` timeout. A pooled connection the relay cut
+     * was redialled after a flat second, once per lost connection: against a
+     * relay limiting connects per address, and counting the refused ones, that
+     * held the house over the limit for good (2026-11-21, "not reliable on cell").
+     * A `need` still dials at once — a visitor is waiting.
+     */
+    _refillLater() {
+        if (!this._session || this._timers.has(this._refill_timer)) return;
+        const wait = Math.min(1000 * 2 ** this._pool_fails, _BACKOFF_MAX_MS);
+        this._refill_timer = this._after(wait, () => {
+            for (let i = this._idle.size + this._dialing; i < this._limits.pool_size; i++) this._dialData();
         });
     }
 

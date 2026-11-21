@@ -54,13 +54,18 @@ const WS_URL = import.meta.env.DEV
     ? `ws://${location.hostname}:${CONFIG.wsPort}`
     : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
 
-const PROBE_TIMEOUT_MS    = 2000;  // ping must respond within this on focus
+// ★ The two give-up times are sized for a phone on mobile data through the
+// relay, not for the LAN: there a ping answers in ~60 ms but a radio waking up
+// stalls one for a second or two, and a connect may wait on the house dialling
+// the relay. At 2 s / 4 s a healthy socket was hung up on and reloaded every
+// few seconds (2026-11-21). On the LAN a refused connect closes at once anyway.
+const PROBE_TIMEOUT_MS    = 5000;  // ping must respond within this
 const FAST_RECONNECT_MS   = 250;   // first reconnect attempts
 const SLOW_RECONNECT_MS   = 1000;  // backoff after repeated failures, doubling…
 const MAX_RECONNECT_MS    = 10_000;// …to this, so a server restart is picked up within 10 s
 const NO_NETWORK_RETRY_MS = 30_000;// with no network at all ('online' and foregrounding reconnect at once)
 const HEARTBEAT_MS        = 10_000;// active liveness probe while OPEN + tab visible
-const CONNECT_TIMEOUT_MS  = 4000;  // give up on a stalled connect attempt
+const CONNECT_TIMEOUT_MS  = 8000;  // give up on a stalled connect attempt
 // The default wait for a command's reply, REQUEST_TIMEOUT_MS, is shared with the
 // server — see shared/Shared.js.
 
@@ -354,7 +359,7 @@ export function useWebSocket({ onConnected, onDisconnected, onEvent, onStatus, o
             const state = wsRef.current?.readyState;
 
             // Long hide → server heartbeat has already terminated the socket.
-            // Don't waste 2 s probing a known-dead connection; force-reconnect
+            // Don't waste a probe on a known-dead connection; force-reconnect
             // immediately. consecutiveFails reset so we start at FAST delay.
             if (hiddenFor > LONG_HIDE_MS) {
                 clearTimeout(reconnectTimer);
