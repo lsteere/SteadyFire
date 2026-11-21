@@ -89,7 +89,7 @@ export function userHandlers(app) {
             // SYSTEM_CONFIG_GET — see siteSettings(). Changing it still is.
             return {
                 user:     app.User.parse(user),
-                site:     siteSettings(app.config),
+                site:     siteSettings(app),
             };
         },
 
@@ -361,7 +361,7 @@ export function userHandlers(app) {
             return {
                 user:     app.User.parse(user),
                 token,
-                site:     siteSettings(app.config),            // see USER_AUTH
+                site:     siteSettings(app),            // see USER_AUTH
             };
         },
 
@@ -469,6 +469,49 @@ export function userHandlers(app) {
         [COMMANDS.USER_LOGOUT]: async (_params, _user, token) => {
             await app.Session.invalidateToken(token);
             return {};
+        },
+
+        // ── Handoff (design/Remote_Access_Design.md §4.4) ──────────────────
+        // Signed in at home → the house's remote address, already signed in.
+        // The token rides in the URL FRAGMENT, which no request ever carries,
+        // so the relay and every server log never see it.
+        [COMMANDS.SESSION_HANDOFF]: async (_params, user) => {
+            if (!app.Remote?.isServing()) {
+                throw new CommandError(ERRORS.INVALID_OPERATION,
+                    'Remote access is not working right now. Open Server Config → Remote Access to see why.');
+            }
+            const token = app.Session.createHandoffToken(user.user_id);
+            return { url: `${app.Remote.servingUrl()}/#handoff=${encodeURIComponent(token)}` };
+        },
+
+        // ★ Counted on the ADDRESS only (D18): it carries no email, and a
+        // stranger's guesses must never lock a family out of the handoff.
+        [COMMANDS.SESSION_REDEEM_HANDOFF]: async (params, _user, _token, _onProgress, connection) => {
+            requireParams(params, ['token']);
+            const throttle_keys = { address: connection?.address, via_tunnel: connection?.via_tunnel === true };
+            const locked_minutes = Throttle.lockedMinutes(throttle_keys);
+            if (locked_minutes > 0) {
+                throw new CommandError(ERRORS.LOGIN_THROTTLED,
+                    `Too many failed sign-in attempts. Try again in ${locked_minutes} minute(s).`);
+            }
+
+            const user_id = app.Session.redeemHandoffToken(String(params.token));
+            const user = user_id == null ? null : await app.Database.get(
+                `SELECT * FROM user_account WHERE user_id = ?`, [user_id]
+            );
+            if (!user) {
+                Throttle.recordFailure(throttle_keys);
+                throw new CommandError(ERRORS.FORBIDDEN,
+                    'That link has expired or was already used. Sign in with your password.');
+            }
+            Throttle.clear(throttle_keys);
+
+            const token = await app.Session.createToken(user.user_id);
+            return {
+                user:     app.User.parse(user),
+                token,
+                site:     siteSettings(app),            // see USER_AUTH
+            };
         },
 
         // Self-service: records that the caller has accepted the liability/

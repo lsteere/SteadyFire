@@ -135,6 +135,20 @@ export class RemoteAccess {
         return name ? `https://${name}` : null;
     }
 
+    /**
+     * The address a phone can open: registered, switched on, holding a
+     * certificate; else null. Every signed-in client is told it
+     * (siteSettings → `remote_url`), which is what shows the handoff banner.
+     */
+    servingUrl() {
+        return this._settings.enabled !== false && this._cert_pem ? this.publicUrl() : null;
+    }
+
+    /** servingUrl() while the relay is connected: a handoff would land now. */
+    isServing() {
+        return this._state === REMOTE_STATE.CONNECTED && this.servingUrl() !== null;
+    }
+
     /** The CAA record the house needs (D17), or null before the account exists. */
     caaRecord() {
         const account = this._settings.acme_account;

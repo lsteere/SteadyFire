@@ -303,7 +303,8 @@ export function currentTimezone() {
  * its one `settings` object. One builder, so the two login paths and the live
  * broadcast cannot ship different shapes.
  */
-export function siteSettings(config) {
+export function siteSettings(app) {
+    const config = app.config;
     const secs = Number(config?.swipe_cancel_seconds);
     const hold = Number(config?.toggle_hold_ms);
     const arm  = Number(config?.swipe_hold_ms);
@@ -318,6 +319,9 @@ export function siteSettings(config) {
         repeat_limits:        repeatLimits(config?.routines),
         // A new organizer date's notice (design/Dates_Design.md D18).
         default_notice_days:  defaultNoticeDays(config?.organizer?.default_notice_days),
+        // The house's remote address, for the handoff banner every user sees
+        // (design/Remote_Access_Design.md §4.4); null while it cannot be opened.
+        remote_url:           app.Remote?.servingUrl() ?? null,
     };
 }
 
@@ -787,7 +791,7 @@ export class Config {
         const siteKeys = ['swipe_cancel_seconds', 'swipe_hold_ms', 'toggle_hold_ms', 'features', 'routines', 'organizer']
             .filter(k => Object.prototype.hasOwnProperty.call(patch, k));
         if (siteKeys.length > 0) {
-            this.App.broadcastEvent(EVENTS.SITE_SETTINGS_CHANGED, siteSettings(this.App.config));
+            this.App.broadcastEvent(EVENTS.SITE_SETTINGS_CHANGED, siteSettings(this.App));
             reloaded.push(...siteKeys);
         }
 

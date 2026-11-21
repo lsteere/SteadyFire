@@ -269,7 +269,7 @@ export class SocketHub {
         ws.unsigned_lines = 0;
 
         this._clients.add(ws);
-        this._log(ws, 'INFO', `Connected: ${ws.clientId}`);
+        this._log(ws, 'INFO', `Connected: ${ws.clientId}${ws.via_tunnel ? ' via tunnel' : ''}`);
 
         ws.on('pong',    ()     => { ws.isAlive = true; });
         ws.on('message', (data) => this._onMessage(ws, data));

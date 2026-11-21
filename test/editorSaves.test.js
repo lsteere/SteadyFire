@@ -73,6 +73,7 @@ const ACTIONS = [
     /^user\.forceReset$/,                                         // force a password reset
     /^system\.setBtAdapter$/,                                     // apply a Bluetooth adapter
     /^system\.remote\.(redeem|connect|disconnect|rotate|acceptName|remove)$/, // remote access
+    /^session\.handoff$/,                                         // open the remote address signed in
 ];
 const allowed = wire => isReadCommand(wire) || ACTIONS.some(re => re.test(wire));
 

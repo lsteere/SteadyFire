@@ -39,6 +39,7 @@ import { useSystemStatus } from '../hooks/useSystemStatus.js';
 import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibility.js';
 import FirmwareCard from '../cards/cardFirmware.jsx';
 import RestoredBanner from '../parts/bannerRestored.jsx';
+import RemoteBanner from '../parts/bannerRemote.jsx';
 import { ResourceAlert } from '../parts/hostResources.jsx';
 import Gate    from '../parts/gate.jsx';
 import { useT } from '../context/I18nContext.jsx';
@@ -672,6 +673,10 @@ export default function HomePage({
     // should be read.
     const restoredBanner = <RestoredBanner notice={systemStatus?.backup_restored ?? null} send={send} />;
 
+    // The remote address, offered once per user (design/Remote_Access_Design.md
+    // §4.4). An offer, not an alarm, so it sits below everything that warns.
+    const remoteBanner = <RemoteBanner send={send} />;
+
     // This machine short of memory or disk, or too hot. Shown whatever the
     // Monitor-on-Home setting says: the strip never draws these (they are lines
     // on the Monitor's System card, not icons), so this is the only place Home
@@ -724,6 +729,7 @@ export default function HomePage({
                 {restoredBanner}
                 {resourceAlert}
                 {healthStrip}
+                {remoteBanner}
                 <NotificationsCard notifications={notifications} onAck={ackNotification} onAckAll={ackAllNotifications} onOpen={onNavigateToCid} />
                 <div className="empty-state">
                     <h2>{t('home.no_favourites')}</h2>
@@ -741,6 +747,7 @@ export default function HomePage({
             {restoredBanner}
             {resourceAlert}
             {healthStrip}
+            {remoteBanner}
 
             {/* onOpen was missing here while the empty-state copy above had it, so
                 a notification was tappable only on a home page with nothing on it. */}

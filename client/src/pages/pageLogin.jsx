@@ -14,12 +14,14 @@ import PasswordInput from '../parts/inputPassword.jsx';
 import { NAME as BRAND } from '../../../shared/Brand.js';
 import { loadString, saveString } from '../utils/localPrefs.js';
 
-export default function LoginPage({ send, onLogin, onNeedsPasswordSetup }) {
+// notice — why this screen is showing, when it is not simply "signed out"
+//          (a handoff link that had expired); shown until the next attempt.
+export default function LoginPage({ send, notice = '', onLogin, onNeedsPasswordSetup }) {
     const { t, tError, lang, changeLang, LANGUAGES } = useT();
     const [email,        setEmail]        = useState(() => loadString('auto_email'));
     const [password,     setPassword]     = useState('');
     const [setupCode,    setSetupCode]    = useState('');
-    const [error,        setError]        = useState('');
+    const [error,        setError]        = useState(notice);
     const [loading,      setLoading]      = useState(false);
 
     // First-run bootstrap (no account anywhere has a password yet): the very

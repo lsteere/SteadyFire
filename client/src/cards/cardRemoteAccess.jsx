@@ -13,7 +13,7 @@
 //   focus  — deep-link token (the Remote access pip on the System Monitor)
 //
 // ★ NO SAVE HERE (Save rules, rule 6): Connect, Disconnect, Remove, Replace
-// credential and Accept are actions, acted on at once, even on a page whose
+// credential, Accept and Open are actions, acted on at once, even on a page whose
 // header Save holds the other cards' drafts.
 //
 // ★ Status is words and a glyph, never colour alone.
@@ -24,7 +24,7 @@
 // ============================================================================
 
 import { useState, useEffect, useCallback } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
+import { COMMANDS, ERRORS } from '../../../shared/Shared.js';
 import { useUser }  from '../context/UserContext.js';
 import { useT }     from '../context/I18nContext.jsx';
 import CollapseCard from '../parts/cardCollapse.jsx';
@@ -32,6 +32,7 @@ import ModalConfirm from '../parts/modalConfirm.jsx';
 import Gate         from '../parts/gate.jsx';
 import { SectionError } from '../parts/configComponents.jsx';
 import { formatDate } from '../utils/display.js';
+import { openRemote, isRemoteOrigin } from '../utils/remoteHandoff.js';
 
 const _POLL_MS = 5000;
 const _LE_AGREEMENT_URL = 'https://letsencrypt.org/repository/';
@@ -40,8 +41,8 @@ const _LE_AGREEMENT_URL = 'https://letsencrypt.org/repository/';
 const _STATE_GLYPH = { connected: '✓', connecting: '…', backoff: '↻', refused: '✕', stopped: '⏸', off: '–' };
 
 export default function RemoteAccessCard({ open, send, focus }) {
-    const { t }        = useT();
-    const { settings } = useUser();
+    const { t, tError } = useT();
+    const { settings }  = useUser();
 
     const [status,   setStatus]   = useState(null);
     const [code,     setCode]     = useState('');
@@ -78,10 +79,19 @@ export default function RemoteAccessCard({ open, send, focus }) {
         if (await act(COMMANDS.SYSTEM_REMOTE_REDEEM, { code: code.trim() })) setCode('');
     }
 
+    // The handoff: this person, signed in, at the remote address (§4.4).
+    async function handOff() {
+        setError('');
+        try { await openRemote(send); }
+        catch (e) { setError(e?.code === ERRORS.INVALID_OPERATION ? t('remote.handoff_unavailable') : tError(e)); }
+    }
+
     const registered = !!status?.registered;
     const state      = status?.state ?? 'off';
     const address    = status?.hostname ? `https://${status.hostname}` : null;
     const caa        = status?.caa;
+    // A handoff lands only while the relay is connected and a certificate is held.
+    const serving    = state === 'connected' && !!status?.certificate;
     const needs_caa  = registered && caa?.record && (caa.state === 'missing' || caa.state === 'wrong');
 
     const summary = registered ? (
@@ -140,7 +150,15 @@ export default function RemoteAccessCard({ open, send, focus }) {
                     {address && (
                         <div className="drawer-item drawer-item--stack">
                             <span className="dim font-sm">{t('remote.address')}</span>
-                            <a href={address} target="_blank" rel="noopener noreferrer" className="text-wrap">{address}</a>
+                            <span className="text-wrap">{address}</span>
+                            {!isRemoteOrigin(address) && (
+                                <Gate run={COMMANDS.SESSION_HANDOFF}>
+                                    <button className="btn btn-secondary font-md py-xs px-md"
+                                        disabled={busy || !serving} onClick={handOff}>
+                                        {t('remote.open')}
+                                    </button>
+                                </Gate>
+                            )}
                         </div>
                     )}
 

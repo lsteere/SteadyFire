@@ -34,6 +34,9 @@ const _DIGEST_PREFIX = 'sha256:';
 // The tables whose token_id is a bearer secret.
 const _TOKEN_TABLES = ['session_token', 'invite_token'];
 
+// Handoff tokens one account may hold at once; the oldest goes first.
+const _HANDOFF_PER_USER = 5;
+
 // A token is a random string, not a password, so one unsalted hash is enough:
 // nothing short enough to guess is ever fed to it.
 function _digest(token) {
@@ -43,6 +46,7 @@ function _digest(token) {
 export class Session {
     constructor(App) {
         this.App = App;
+        this._handoffs = new Map();   // digest -> { user_id, expires_at }
     }
 
     // ========================================================================
@@ -216,6 +220,41 @@ export class Session {
         await this.App.Database.run(
             `DELETE FROM invite_token WHERE user_id = ?`, [user_id]
         );
+    }
+
+    // ========================================================================
+    // HANDOFF TOKENS (design/Remote_Access_Design.md §4.4)
+    // ========================================================================
+    // A signed-in person at home asks for one, and the app opens the house's
+    // remote address carrying it in the URL fragment, where it is swapped for
+    // an ordinary session. Single-use, short-lived, bound to the one user.
+    // ★ MEMORY ONLY: a restart voids every outstanding one, which costs a tap,
+    // and nothing that signs someone in is ever written to disk.
+
+    createHandoffToken(user_id) {
+        const now = Date.now();
+        this._pruneHandoffs(now);
+        // A bound on what one account can hold: each tap of Open mints one.
+        const mine = [...this._handoffs.entries()].filter(([, h]) => h.user_id === user_id);
+        if (mine.length >= _HANDOFF_PER_USER) this._handoffs.delete(mine[0][0]);
+
+        const token   = buildCid(ENTITY.TOKEN);
+        const seconds = this.App.config.session?.handoff_seconds ?? 60;
+        this._handoffs.set(_digest(token), { user_id, expires_at: now + seconds * 1000 });
+        return token;
+    }
+
+    // The user_id it was issued to, or null when it is unknown, used or expired.
+    // Consumed on the first look, whatever the answer.
+    redeemHandoffToken(token) {
+        const key   = _digest(token);
+        const entry = this._handoffs.get(key);
+        this._handoffs.delete(key);
+        return entry && entry.expires_at > Date.now() ? entry.user_id : null;
+    }
+
+    _pruneHandoffs(now) {
+        for (const [key, h] of this._handoffs) if (h.expires_at <= now) this._handoffs.delete(key);
     }
 
     // ========================================================================

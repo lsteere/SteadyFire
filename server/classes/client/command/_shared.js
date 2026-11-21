@@ -375,6 +375,7 @@ export const PUBLIC_COMMANDS = new Set([
     'user.setPassword',
     'system.ping',              // transport liveness probe — sent without a token by design
     'system.bootstrapStatus',   // lets the login page know whether to ask for a password
+    'session.redeemHandoff',    // the handoff token IS the credential (Remote_Access_Design §4.4)
 ]);
 
 // ============================================================================

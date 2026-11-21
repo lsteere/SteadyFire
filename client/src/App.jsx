@@ -19,7 +19,7 @@
 
 import { useState, useCallback, useEffect, useRef, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
-import { COMMANDS, EVENTS, canRun, isReadCommand, DISCLAIMER_VERSION, COMMISSION_TIMEOUT_MS } from '../../shared/Shared.js';
+import { COMMANDS, EVENTS, ERRORS, canRun, isReadCommand, DISCLAIMER_VERSION, COMMISSION_TIMEOUT_MS } from '../../shared/Shared.js';
 import { LOST_AS, labelled } from './utils/remapLabels.js';
 import { parseId, ENTITY }  from '../../shared/cid.js';
 import { NavContext }  from './context/NavContext.js';
@@ -103,6 +103,7 @@ import { holdMsOf } from './hooks/useHoldToFire.js';
 import { featureOffer, rangesInUse } from './hooks/useFeature.js';
 import { readCache, writeCache, clearCache, readConnectedBefore, markConnectedBefore } from './utils/appCache.js';
 import { loadString, saveString } from './utils/localPrefs.js';
+import { takeHandoffToken } from './utils/remoteHandoff.js';
 import { flushCrashes, onCrashQueued } from './utils/crashReports.js';
 import { pageAllowed } from './utils/pageAccess.js';
 
@@ -112,7 +113,7 @@ import { pageAllowed } from './utils/pageAccess.js';
 const MODE_CHANGE_MAX_MS = 60000;
 
 export default function App() {
-    const { t } = useT();
+    const { t, tError } = useT();
     // ---- Theme -------------------------------------------------------------
     // localStorage is a paint-optimization cache only — prevents flicker on
     // load before server settings arrive. Server settings are authoritative.
@@ -203,6 +204,12 @@ export default function App() {
     const [setupCode,          setSetupCode]           = useState('');
     const [inviteToken,        setInviteToken]         = useState(null);
     const inviteTokenRef = useRef(null);
+    // Arrived by handoff (#handoff=<token>, utils/remoteHandoff.js): read and
+    // removed from the URL on the first render, redeemed once connected.
+    const handoffRef = useRef(undefined);
+    if (handoffRef.current === undefined) handoffRef.current = takeHandoffToken();
+    // Why the login screen is showing, when it is not the usual reason.
+    const [loginNotice, setLoginNotice] = useState('');
 
     // Deep-link target from a notification (?device=<node_cid>) — opens that
     // device's page once the list has loaded. Captured at mount, applied later.
@@ -917,6 +924,23 @@ export default function App() {
         // set-password screen drive the flow.
         if (inviteTokenRef.current) return;
 
+        // A handoff swaps its token for a session. A browser already signed in
+        // here keeps its own sign-in, and the token lapses unused.
+        const handoff = handoffRef.current;
+        handoffRef.current = null;
+        if (handoff && !hasToken()) {
+            send(COMMANDS.SESSION_REDEEM_HANDOFF, { token: handoff })
+                .then(result => {
+                    if (result.user?.email) saveString('auto_email', result.user.email);
+                    handleLogin(result.user, result.token, result.site);
+                })
+                .catch(err => {
+                    setLoginNotice(err?.code === ERRORS.LOGIN_THROTTLED ? tError(err) : t('login.handoff_expired'));
+                    setNeedsLogin(true);
+                });
+            return;
+        }
+
         // No session — show the login screen and send nothing. We must bail
         // before the reconcile below: hasConnectedBefore survives a sign-out
         // reload via sessionStorage, but that must not drive an unauthenticated
@@ -1348,6 +1372,7 @@ export default function App() {
     if (needsLogin) {
         return <LoginPage
             send={send}
+            notice={loginNotice}
             onLogin={handleLogin}
             onNeedsPasswordSetup={(userId, code) => {
                 setNeedsPasswordSetup(true);

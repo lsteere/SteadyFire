@@ -286,6 +286,11 @@ export const COMMANDS = {
     USER_LOGOUT:         'user.logout',
     USER_ACCEPT_DISCLAIMER: 'user.acceptDisclaimer',
 
+    // Handoff (design/Remote_Access_Design.md §4.4): signed in at home, one tap
+    // opens the house's remote address already signed in.
+    SESSION_HANDOFF:        'session.handoff',
+    SESSION_REDEEM_HANDOFF: 'session.redeemHandoff',
+
     // Authorization policy (Security Policy editor — dev tools)
     AUTHZ_GET:              'authz.get',
     AUTHZ_UPDATE:           'authz.update',
