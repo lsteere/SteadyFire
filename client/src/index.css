@@ -29,7 +29,7 @@
    sharing a value today is how they stay able to diverge tomorrow.
    ============================================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&display=swap');
+@import './fonts/barlow.css';
 
 /* ============================================================
    LAYER 1 — RAW PALETTE

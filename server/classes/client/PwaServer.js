@@ -47,6 +47,7 @@ const MIME_TYPES = {
     '.ico':         'image/x-icon',
     '.svg':         'image/svg+xml',
     '.webmanifest': 'application/manifest+json',
+    '.woff2':       'font/woff2',
 };
 
 export class PwaServer extends SocketHub {
@@ -209,8 +210,9 @@ const _POLICY_HOST = /^[a-z0-9.-]+(:\d{1,5})?$/i;
  *   style-src          — 'unsafe-inline' stays: index.html's body carries a style
  *                        attribute, and icons are injected as SVG markup — none
  *                        carries one today, but one that did would lose it
- *                        silently. Google Fonts is the only foreign source
- *                        (index.css @import), with its files on gstatic.
+ *                        silently. No foreign source: the font is bundled
+ *                        (client/src/fonts/), so a phone contacts nothing
+ *                        but the house.
  *   connect-src        — the socket is named explicitly: not every browser reads
  *                        'self' as covering ws:/wss:, and a refused socket is the
  *                        whole app gone.
@@ -229,8 +231,7 @@ function _securityHeaders(req, secure) {
     const policy = [
         "default-src 'self'",
         "script-src 'self'",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src 'self' https://fonts.gstatic.com",
+        "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob:",
         `connect-src 'self'${socket}`,
         "object-src 'none'",

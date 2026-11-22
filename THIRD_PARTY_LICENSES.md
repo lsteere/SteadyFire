@@ -1,7 +1,7 @@
 # Third-Party Licenses & Notices
 
 **Everything in this repository is © 2026 Larry Steere and licensed under the
-GNU Affero General Public License v3.0 or later (see [`LICENSE`](LICENSE)), except the third-party code, artwork, and data listed below.**  Source files
+GNU Affero General Public License v3.0 or later (see [`LICENSE`](LICENSE)), except the third-party code, artwork, fonts, and data listed below.**  Source files
 additionally carry the license per-file as an `SPDX-License-Identifier` header.
 
 Third-party license terms are reproduced in full (or, for the Apache-2.0 license, provided in [`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt)) as
@@ -122,6 +122,21 @@ Licensed under the Apache License, Version 2.0 (the "License");
 you may not use these files except in compliance with the License.
 The full license text is provided in licenses/Apache-2.0.txt and at
 http://www.apache.org/licenses/LICENSE-2.0
+```
+
+---
+
+## Barlow (typeface) — OFL-1.1
+
+The app's typeface, [Barlow](https://github.com/jpt/barlow), is bundled as
+`.woff2` files in [`client/src/fonts/`](client/src/fonts/) (Google Fonts' v13
+latin and latin-ext subsets) and served by this server, never by a font host.
+The full license is [`client/src/fonts/OFL.txt`](client/src/fonts/OFL.txt).
+
+```
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
 ```
 
 ---
