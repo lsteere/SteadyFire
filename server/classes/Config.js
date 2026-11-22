@@ -24,6 +24,7 @@ import { repeatLimits } from '../../shared/RoutineBlocks.js';
 import { defaultNoticeDays } from '../../shared/DateRules.js';
 import { patchRestarts } from '../../shared/ConfigRestart.js';
 import { isOutputDevice } from '../../shared/Audio.js';
+import { isValidHouseName, houseName, HOUSE_NAME_MAX } from '../../shared/Manifest.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -322,6 +323,8 @@ export function siteSettings(app) {
         // The house's remote address, for the handoff banner every user sees
         // (design/Remote_Access_Design.md §4.4); null while it cannot be opened.
         remote_url:           app.Remote?.servingUrl() ?? null,
+        // The house's name, for the app header (shared/Manifest.js has the rule).
+        house_name:           houseName(config?.location?.name),
     };
 }
 
@@ -518,6 +521,13 @@ export class Config {
             throw new Error(
                 `"${bad_output.alsa_device}" is not a sound output. `
                 + 'Add speakers with Scan for Devices.');
+        }
+
+        // The house name goes under every phone's icon (shared/Manifest.js).
+        const wanted_name = patch?.location?.name;
+        if (!isValidHouseName(wanted_name)) {
+            throw new Error(
+                `A house name can be at most ${HOUSE_NAME_MAX} characters, with no line breaks.`);
         }
 
         const wanted_tz = patch?.location?.timezone;
@@ -787,12 +797,13 @@ export class Config {
         // Read by every client, so a save has to reach the ones already
         // connected — otherwise it lands on each phone only at its next
         // reconnect. The timezone needs no broadcast here: changing it restarts.
-        // `routines` carries the Repeat limits every editor checks against.
-        const siteKeys = ['swipe_cancel_seconds', 'swipe_hold_ms', 'toggle_hold_ms', 'features', 'routines', 'organizer']
+        // `routines` carries the Repeat limits every editor checks against;
+        // `location` carries the house name every header shows.
+        const siteKeys = ['swipe_cancel_seconds', 'swipe_hold_ms', 'toggle_hold_ms', 'features', 'routines', 'organizer', 'location']
             .filter(k => Object.prototype.hasOwnProperty.call(patch, k));
         if (siteKeys.length > 0) {
             this.App.broadcastEvent(EVENTS.SITE_SETTINGS_CHANGED, siteSettings(this.App));
-            reloaded.push(...siteKeys);
+            reloaded.push(...siteKeys.filter(k => !reloaded.includes(k)));   // `location` is already named above
         }
 
         // piper_model, session, login,

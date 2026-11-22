@@ -37,6 +37,9 @@ import path                from 'path';
 import { WebSocketServer } from 'ws';
 import { log }             from '../../../shared/Utils.js';
 import { SocketHub }       from './SocketHub.js';
+import { webManifest }     from '../../../shared/Manifest.js';
+
+const _MANIFEST_PATH = '/manifest.webmanifest';
 
 const MIME_TYPES = {
     '.html':        'text/html',
@@ -159,6 +162,19 @@ export class PwaServer extends SocketHub {
 
     _serveStatic(req, res, secure = this.secure) {
         const pathname = req.url.split('?')[0];
+
+        // The manifest names THIS house (shared/Manifest.js), so it is built
+        // from config on every request rather than read from the build.
+        if (pathname === _MANIFEST_PATH) {
+            res.writeHead(200, {
+                'Content-Type':  MIME_TYPES['.webmanifest'],
+                'Cache-Control': 'no-cache',
+                ..._securityHeaders(req, secure),
+            });
+            res.end(JSON.stringify(webManifest(this.app.config?.location?.name)));
+            return;
+        }
+
         const safePath = path.normalize(pathname).replace(/^(\.\.[\/\\])+/, '');
         let   filePath = path.join(this.pwaDir, safePath === '/' ? 'index.html' : safePath);
 

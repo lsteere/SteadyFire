@@ -145,7 +145,7 @@ export default function RemoteAccessCard({ open, send, focus }) {
                     {/* The state is the card's headline, so it rides the header
                         (summaryOpen) rather than this body — the Backup card's rule. */}
                     {status.reason && (
-                        <div className="drawer-item dim font-sm text-wrap">{status.reason}</div>
+                        <div className="drawer-item dim font-sm">{status.reason}</div>
                     )}
 
                     {address && (

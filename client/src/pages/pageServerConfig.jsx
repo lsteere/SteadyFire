@@ -39,6 +39,7 @@ import { useT }                from '../context/I18nContext.jsx';
 import { loadString, saveString } from '../utils/localPrefs.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
 import { NAME as BRAND, SLUG } from '../../../shared/Brand.js';
+import { houseName, isValidHouseName, HOUSE_NAME_MAX } from '../../../shared/Manifest.js';
 
 // The IANA zone list, built once on first use. ~400 entries and constant for
 // the life of the tab, so it is not worth rebuilding per render — and not worth
@@ -236,7 +237,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const [networkDraft, setNetworkDraft] = useState({});
     const [inviteDraft,  setInviteDraft]  = useState({});
     const [publicUrl,    setPublicUrl]    = useState('');     // auto-detected LAN URL, read-only
-    const [locationDraft, setLocationDraft] = useState({ latitude: '', longitude: '', timezone: '' });
+    const [locationDraft, setLocationDraft] = useState({ name: '', latitude: '', longitude: '', timezone: '' });
     // Advanced card: session, user-override, watch mode, health, telemetry,
     // notification tuning — one flat draft, one save.
     const [advancedDraft, setAdvancedDraft] = useState(null);
@@ -422,6 +423,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 setRetentionDraft(retentionFromConfig(c));
                 setFeaturesDraft(featuresFromConfig(c));
                 setLocationDraft({
+                    name:      houseName(c.location?.name) ?? '',
                     latitude:  c.location?.latitude  != null ? String(c.location.latitude)  : '',
                     longitude: c.location?.longitude != null ? String(c.location.longitude) : '',
                     // Always a real zone: SYSTEM_CONFIG_GET fills in the one in
@@ -490,6 +492,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const retentionDirty = configRef !== null && retentionDraft !== null
         && JSON.stringify(retentionDraft) !== JSON.stringify(retentionFromConfig(configRef));
     const locationDirty = configRef !== null && (
+        houseName(locationDraft.name) !== houseName(configRef.location?.name) ||
         (locationDraft.latitude  ?? '') !== (configRef.location?.latitude  != null ? String(configRef.location.latitude)  : '') ||
         (locationDraft.longitude ?? '') !== (configRef.location?.longitude != null ? String(configRef.location.longitude) : '') ||
         (locationDraft.timezone  ?? '') !== (configRef.location?.timezone  ?? '')
@@ -687,7 +690,10 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         if (lat != null && (Number.isNaN(lat) || Number.isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)) {
             throw new Error('Latitude must be -90…90 and longitude -180…180');
         }
-        const location_patch = { latitude: lat, longitude: lon };
+        if (!isValidHouseName(locationDraft.name)) {
+            throw new Error(t('serverconfig.house_name_too_long', { max: HOUSE_NAME_MAX }));
+        }
+        const location_patch = { name: houseName(locationDraft.name), latitude: lat, longitude: lon };
         // Only sent when it actually changed: the server restarts on a new
         // zone, and re-saving the coordinates must not take the house down
         // for a value nobody touched.
@@ -1578,6 +1584,18 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     persistKey="serverconfig.location"
                     focus={focusTokenFor('location')}
                 >
+
+                    <div className="drawer-item drawer-item--stack">
+                        <span className="dim font-sm">{t('serverconfig.house_name')}</span>
+                        <input
+                            type="text"
+                            value={locationDraft.name}
+                            maxLength={HOUSE_NAME_MAX}
+                            placeholder={BRAND}
+                            onChange={e => setLocationDraft(prev => ({ ...prev, name: e.target.value }))}
+                        />
+                        <span className="dim font-sm">{t('serverconfig.house_name_hint')}</span>
+                    </div>
 
                     <div className="drawer-item font-md dim">
                         {t('serverconfig.location_hint')}

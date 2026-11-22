@@ -13,11 +13,16 @@ import { ConnectionPill } from './bannerConnection.jsx';
 import { AddIcon, BackIcon, HomeIcon }  from '../utils/Icons.jsx';
 import { useNav } from '../context/NavContext.js';
 import { useT } from '../context/I18nContext.jsx';
+import { useUser } from '../context/UserContext.js';
 import { NAME as BRAND } from '../../../shared/Brand.js';
 
 export default function Header({ title, titleIcon, onClose, actions, onAdd }) {
     const { onFavorites } = useNav();
     const { t } = useT();
+    // The house's name, when it has one (Home Location card): which server
+    // this is, said where every page starts. See shared/Manifest.js.
+    const { settings } = useUser();
+    const house = settings?.house_name;
 
     // Publish the header's real height as --sticky-card-top so sticky card
     // headers (.card-header--sticky) pin exactly below this bar. Measured, not
@@ -60,7 +65,7 @@ export default function Header({ title, titleIcon, onClose, actions, onAdd }) {
             <div className="header-center">
                 {/* The app icon's flame beside the name. Decorative (alt=""):
                     the name beside it already says what it is. */}
-                <h1 className="font-xl row"><img src="/icons/flame.svg" alt="" />{BRAND}</h1>
+                <h1 className="font-xl row"><img src="/icons/flame.svg" alt="" />{house ? `${BRAND} - ${house}` : BRAND}</h1>
             </div>
             {/* Notes is NOT here. It is a top-level destination like the other
                 five (navDestinations.js), so it is reached from the bottom nav
