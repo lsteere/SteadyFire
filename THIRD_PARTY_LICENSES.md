@@ -75,6 +75,17 @@ in, `deploy/setup-backup.sh` downloads it from upstream at a pinned commit (and
 `deploy/update.sh` refreshes it there), checks it against a pinned checksum, and keep it in `/usr/local/lib/steadyfire/`. SteadyFire
 runs it as a separate program — no linking, no combined work.
 
+## OpenThread Border Router (Thread) — BSD-3-Clause, not distributed
+
+A server's own Thread border router is [OpenThread Border Router](https://github.com/openthread/ot-br-posix)
+(ot-br-posix, with [OpenThread](https://github.com/openthread/openthread) inside it), which is
+**BSD-3-Clause**.
+
+**This project does not redistribute it.** On a machine whose operator opts in,
+`deploy/setup-otbr.sh` fetches its source from upstream at a pinned commit and builds it there,
+with the build tools its own bootstrap installs from the distribution. SteadyFire talks to it
+only over its REST API on loopback, as a separate program — no linking, no combined work.
+
 ## React, React DOM & Scheduler
 
 The UI is built with [React](https://react.dev) (`react`, `react-dom`, and

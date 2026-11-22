@@ -35,11 +35,13 @@ export const COMMANDS = {
     SYSTEM_MESH_TOPOLOGY:     'system.meshTopology',
     // Which radio network this server uses (Thread today): every network
     // seen with its border routers, the chosen one, and the devices not on
-    // it; the credentials of our own, to share; and choosing one.
+    // it; the credentials of our own, to share; and choosing one. Start: a
+    // network of its own on our radio, when it runs none.
     NETWORK_GET_ALL:          'network.getAll',
     NETWORK_GET_CREDENTIALS:  'network.getCredentials',
     NETWORK_SELECT:           'network.select',
     NETWORK_SWITCH_BORDER_ROUTER: 'network.switchBorderRouter',
+    NETWORK_START:            'network.start',
     // A crash in a client, for the server's log: what a bug report reads.
     // Queued on the device and sent once it is signed in (crashReports.js).
     SYSTEM_CLIENT_ERROR:      'system.clientError',

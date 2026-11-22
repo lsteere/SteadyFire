@@ -55,6 +55,7 @@
 //   chooseNetwork(choice)                      make a network this server's
 //   moveNodeNetwork(node_id)                   move one device onto it
 //   switchBorderRouter()                       move our own radio onto it, last
+//   startNetwork(name)                         our own radio, running none: start one
 //
 // Lifecycle interface:
 //   connect() / disconnect() / isConnected() / getFabric()
@@ -648,6 +649,17 @@ export class ProtocolAdapter {
      */
     async switchBorderRouter() {
         throw new Error(`${this.constructor.name}.switchBorderRouter() not implemented`);
+    }
+
+    /**
+     * Start a network of its own on this server's radio, when it runs none.
+     * Refuses on a radio already on a network. Like chooseNetwork's record, it
+     * does not make the new network this server's choice.
+     *
+     * Mandatory-IF-you-declare-it (can_choose_network).
+     */
+    async startNetwork(name) {
+        throw new Error(`${this.constructor.name}.startNetwork() not implemented`);
     }
 
     // ========================================================================

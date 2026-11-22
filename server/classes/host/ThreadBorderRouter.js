@@ -6,8 +6,8 @@
 // ============================================================================
 // Reads the Thread mesh from the local border router (otbr-agent) over its
 // REST API: which devices are on it, who links to whom, and how well each
-// link hears the other. Also which network it runs, and switching it to
-// another (CREDENTIALS, below).
+// link hears the other. Also which network it runs, switching it to another,
+// and starting one on a border router that runs none (CREDENTIALS, below).
 //
 // ★ THREAD, NOT MATTER. Thread is the radio network under Matter-over-Thread,
 // and nothing here knows a Matter node exists. Devices are named by their
@@ -68,6 +68,7 @@
 import dgram   from 'node:dgram';
 import os      from 'node:os';
 import { log } from '../../../shared/Utils.js';
+import { setupCommand } from './_setupCommand.js';
 
 // The OTBR build default. The REST server binds loopback only, so this is the
 // address on every install that runs one; config.matter.otbr_url overrides it.
@@ -213,7 +214,14 @@ function _readOmr(Value) {
     return { prefix: Value.subarray(1).toString('hex'), length: Value[0] };
 }
 
+// The longest network name Thread allows, in bytes (OT_NETWORK_NAME_MAX_SIZE).
+const _NETWORK_NAME_MAX_BYTES = 16;
+
 export class ThreadBorderRouter {
+
+    // How an operator gives this machine a border router of its own: the opt-in
+    // script, which builds OTBR and leaves it running with no network.
+    static SETUP_COMMAND = setupCommand('setup-otbr.sh');
 
     constructor(app, config = {}) {
         this.App  = app;
@@ -630,15 +638,50 @@ export class ThreadBorderRouter {
      * @param {string} target_hex
      */
     async switchTo(target_hex) {
-        const state = want => this._request('/node/state', { method: 'PUT', body: JSON.stringify(want) },
-            { content: 'application/json', accept: 'application/json' });
-        await state('disable');
+        await this._setState('disable');
         try {
             await this._request('/node/dataset/active', { method: 'PUT', body: target_hex },
                 { content: _TEXT, accept: _TEXT });
         } finally {
-            await state('enable');
+            await this._setState('enable');
         }
+    }
+
+    /**
+     * Start a network of this border router's own: a new key, ids and channel,
+     * chosen at random by OpenThread, under `name` (or OpenThread's own
+     * "OpenThread-xxxx" when none is given). Returns what it now runs.
+     *
+     * ★★ ONLY ON A BORDER ROUTER THAT RUNS NO NETWORK. OTBR's dataset write
+     * MERGES into an existing dataset and keeps its network key; it makes a new
+     * random one only when there is none (ot-br-posix
+     * RestWebServer::SetDataset). On a border router already on a network this
+     * would rename that network for every device on it, so it is refused instead.
+     *
+     * @param {string|null} name
+     * @returns {Promise<{network_id: string, network: string|null, channel: number|null}>}
+     */
+    async startNetwork(name = null) {
+        const wanted = typeof name === 'string' ? name.trim() : '';
+        if (Buffer.byteLength(wanted, 'utf8') > _NETWORK_NAME_MAX_BYTES) {
+            throw new Error(`A Thread network name can be at most ${_NETWORK_NAME_MAX_BYTES} characters`);
+        }
+        if (await this.readActiveDataset()) {
+            throw new Error('This border router already runs a Thread network');
+        }
+        await this._request('/node/dataset/active',
+            { method: 'PUT', body: JSON.stringify(wanted ? { networkName: wanted } : {}) },
+            { content: 'application/json', accept: 'application/json' });
+        await this._setState('enable');
+        const Started = ThreadBorderRouter.summarizeDataset(await this.readActiveDataset());
+        if (!Started) throw new Error('The border router did not keep the new network');
+        return Started;
+    }
+
+    // Thread on or off. OTBR takes a dataset only while it is off.
+    async _setState(want) {
+        await this._request('/node/state', { method: 'PUT', body: JSON.stringify(want) },
+            { content: 'application/json', accept: 'application/json' });
     }
 
     /**

@@ -279,6 +279,16 @@ export function systemHandlers(app) {
             return Result;
         },
 
+        // `{ protocol, name? }`. Our radio, running no network, starts one of
+        // its own. Refused on a radio already on a network. Does not choose it.
+        [COMMANDS.NETWORK_START]: async (params, user) => {
+            requireParams(params, ['protocol']);
+            const Result = await networkAdapter(app, params.protocol).startNetwork(params.name ?? null);
+            log(app, 'WARN', 'System',
+                `${params.protocol} border router started ${Result.network ?? Result.network_id} by ${user?.email || user?.user_id || 'unknown'}`);
+            return Result;
+        },
+
         // What this server IS — version, schema, update notice, source link —
         // for the System Monitor's System card. Fetched once on open, NOT on
         // the SYSTEM_STATUS tick: the update notice is a GitHub round trip, and

@@ -67,8 +67,8 @@ import { log }             from '../../../shared/Utils.js';
 import { LOG_EVENT, ORIGIN, featureOn, BACKUP_TIME_SPEC_DEFAULT } from '../../../shared/Shared.js';
 import { parseSpec }       from '../../../shared/TimeSpec.js';
 import { SLUG }            from '../../../shared/Brand.js';
-import { fileURLToPath }   from 'url';
 import { CONFIG_PATH }     from '../Config.js';
+import { setupCommand }    from './_setupCommand.js';
 
 /**
  * A moment as a sentence the server writes says it: "3:00 AM on Thursday,
@@ -93,12 +93,8 @@ const _TIMER_KEY = 'backup.schedule';
 // landing in between. A run in progress is never overdue, however long it takes.
 const _MISSED_GRACE_MS = 15 * 60_000;
 
-// The one-time setup an operator runs to opt in (deploy/setup-backup.sh), as
-// a command for THIS install. Through `current` rather than the versioned
-// release directory the code runs from, so the line still works after an update.
-const _ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
-    .replace(/\/releases\/[^/]+$/, '/current');
-const _SETUP_COMMAND = `sudo bash ${_ROOT}/deploy/setup-backup.sh`;
+// The one-time setup an operator runs to opt in, as a command for THIS install.
+const _SETUP_COMMAND = setupCommand('setup-backup.sh');
 
 // Where settle stamps each copy with the moment it was made (backup-clone.sh).
 const _COPIED_AT_FILE = `/var/lib/${SLUG}/backup-copied-at`;

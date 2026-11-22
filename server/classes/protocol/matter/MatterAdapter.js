@@ -2487,6 +2487,9 @@ export class MatterAdapter extends ProtocolAdapter {
      *                    [{ name, address, here }] }] — selected first, then ours
      *   elsewhere       [{ node_cid, network_id, network }] our devices not on the
      *                   selected network
+     *   can_start_network  our own border router answers and runs no network
+     *   setup_command   how to install a border router here, when none is
+     *                   installed (or it is masked, waiting for a radio); else null
      *
      * Border routers are heard fresh (mDNS, ~2 s), not from the last walk: a
      * router just plugged in is what this list is opened to find.
@@ -2541,6 +2544,8 @@ export class MatterAdapter extends ProtocolAdapter {
             networks:            [...By_Id.values()].sort((a, b) =>
                                      rank(a) - rank(b) || String(a.network).localeCompare(String(b.network))),
             elsewhere,
+            can_start_network:   !Own.error && !Own.Network,
+            setup_command:       await this._otbrServiceUp() === null ? ThreadBorderRouter.SETUP_COMMAND : null,
         };
     }
 
@@ -2610,6 +2615,21 @@ export class MatterAdapter extends ProtocolAdapter {
             log(this.app, 'INFO', 'Matter', `Border router switched from ${Own.Network.network ?? Own.Network.network_id} to ${Target.network ?? Target.network_id}`);
         }
         return { network_id: Target.network_id, network: Target.network };
+    }
+
+    /**
+     * Start a network of our own border router's, when it runs none: what a
+     * radio set up by setup-otbr.sh is waiting for. Refused on a border router
+     * already on a network (ThreadBorderRouter.startNetwork says why). It does
+     * not choose the new network: that is "Join this network", one tap later.
+     *
+     * @param {string|null} name
+     * @returns {Promise<{network_id: string, network: string|null}>}
+     */
+    async startNetwork(name = null) {
+        const Started = await this._BorderRouter.startNetwork(name);
+        log(this.app, 'INFO', 'Matter', `Border router started a new Thread network: ${Started.network ?? Started.network_id} (channel ${Started.channel ?? 'unknown'})`);
+        return { network_id: Started.network_id, network: Started.network };
     }
 
     // Our devices that could not be reached if our border router left its network:

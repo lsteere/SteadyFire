@@ -103,6 +103,7 @@ rm -rf "$STAGE/package.json" "$STAGE/package-lock.json"
 for f in server/Server.js server/package.json \
          shared/Shared.js client/dist/index.html config.example.json \
          deploy/install.sh deploy/update.sh deploy/_lib.sh deploy/SchemaCheck.js deploy/backup-clone.sh deploy/setup-backup.sh deploy/wifi-reconnect.sh \
+         deploy/setup-otbr.sh deploy/systemd/otbr-agent.service.template \
          deploy/systemd/$SLUG-server.service.template; do
     [ -e "$STAGE/$f" ] || fail "Manifest check failed: $f missing from release."
 done

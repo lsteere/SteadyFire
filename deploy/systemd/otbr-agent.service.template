@@ -1,0 +1,27 @@
+# Installed by __BRAND__ setup-otbr.sh. Re-running it rewrites this file.
+#
+# Native and supervised. OTBR's own init script backgrounds the daemon, so
+# systemd never restarts it, and a USB radio that drops leaves Thread dead.
+# The radio comes from /etc/default/otbr-agent, by its /dev/serial/by-id path,
+# so USB re-enumeration cannot strand it.
+[Unit]
+Description=OpenThread Border Router Agent
+After=network-online.target dbus.service
+Wants=network-online.target
+# Keep retrying forever, even if the radio is unplugged for a long time.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/otbr-agent
+# -d 5 (NOTICE), not -v. -v does not add detail: it sends every line to stdout
+# as well as syslog, so each reaches the journal twice. INFO, the default, is
+# 99% of the rest (about 600,000 lines a day on a working border router).
+# Warnings, errors and role changes stay. `ot-ctl log level 4` brings INFO back
+# until the next restart.
+ExecStart=/usr/sbin/otbr-agent -d 5 $OTBR_AGENT_OPTS
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

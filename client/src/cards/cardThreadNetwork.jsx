@@ -17,6 +17,11 @@
 //   Switch             our border router, onto the chosen network, last. The
 //                      server refuses while devices still need it.
 //   Copy credentials   our own network's, for another server to join it.
+//   Start              our own border router, running no network (as
+//                      setup-otbr.sh leaves it), starts one with a new key.
+//                      Not offered on a radio already on a network. Does not
+//                      choose it: Join this network is the next tap.
+//   Setup command      no border router installed here: the line to run.
 //
 // Every control here is an ACTION (Save rules, rule 6): it happens at once,
 // after a confirm, and is never part of the page's draft.
@@ -28,7 +33,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import MoveNetworkButton from '../parts/buttonMoveNetwork.jsx';
-import { SectionError } from '../parts/configComponents.jsx';
+import { SectionError, CommandFixBox } from '../parts/configComponents.jsx';
 import { copyText } from '../utils/clipboard.js';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -43,6 +48,8 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
     const [choice,   setChoice]   = useState(null);    // { params, network, own } awaiting confirm
     const [switching, setSwitching] = useState(null);  // 'asking' | 'busy' for the border router
     const [copied,   setCopied]   = useState(null);    // hex shown when the clipboard refused
+    const [starting, setStarting] = useState(null);    // 'asking' | 'busy' for a new network
+    const [newName,  setNewName]  = useState('');
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -82,6 +89,20 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
             showToast?.(e.message);
         } finally {
             setSwitching(null);
+        }
+    }
+
+    async function startNetwork() {
+        setStarting('busy');
+        try {
+            const Result = await send(COMMANDS.NETWORK_START, { protocol, name: newName.trim() || null });
+            showToast?.(t('thread.started', { network: Result.network ?? Result.network_id }));
+            setNewName('');
+            await load();
+        } catch (e) {
+            showToast?.(e.message);
+        } finally {
+            setStarting(null);
         }
     }
 
@@ -173,9 +194,31 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                 </div>
             ))}
 
-            {state && !state.border_router && (
+            {state && !state.border_router && !state.can_start_network && (
                 <div className="drawer-item font-md dim">
                     {t(Selected ? 'thread.no_border_router' : 'thread.no_border_router_none_chosen')}
+                </div>
+            )}
+
+            {state?.setup_command && (
+                <div className="drawer-item">
+                    <CommandFixBox quiet msg={t('thread.setup_hint')} commands={[state.setup_command]} />
+                </div>
+            )}
+
+            {state?.can_start_network && (
+                <div className="drawer-item drawer-item--stack">
+                    <span className="font-md">{t('thread.start_note')}</span>
+                    <input type="text" value={newName} maxLength={16}
+                           placeholder={t('thread.start_name_placeholder')}
+                           onChange={e => setNewName(e.target.value)} />
+                    <span className="font-sm dim">{t('thread.start_name_hint')}</span>
+                    <div className="col items-start">
+                        <button className="btn btn-secondary font-md py-xs px-md"
+                                disabled={starting === 'busy'} onClick={() => setStarting('asking')}>
+                            {t('thread.start_button')}
+                        </button>
+                    </div>
                 </div>
             )}
 
@@ -242,6 +285,16 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                 danger={false}
                 onConfirm={switchBorderRouter}
                 onCancel={() => setSwitching(null)}
+            />
+
+            <ModalConfirm
+                open={starting === 'asking'}
+                title={t('thread.start_title')}
+                body={t('thread.start_body')}
+                confirmLabel={t('thread.start_button')}
+                danger={false}
+                onConfirm={startNetwork}
+                onCancel={() => setStarting(null)}
             />
         </div>
     );
