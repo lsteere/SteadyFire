@@ -47,9 +47,9 @@ export function addDays(d, n) {
 /**
  * How far ahead an engine will scan for the next occurrence.
  *
- * A full year plus slack, because the rarest thing either substrate can express
- * recurs annually — a holiday-anchored Do, a birthday, an Allow segment on a
- * fixed date. Below 366 an annual occurrence can be missed entirely depending
+ * A full year plus slack, because the rarest thing an engine arms recurs
+ * annually — a Do anchored to a holiday or a birthday. Below 366 an annual
+ * occurrence can be missed entirely depending
  * on where in the year the scan starts, which reads as a schedule that simply
  * never fires. It was 366 in two engines and 370 in a third for no reason
  * either of them recorded.

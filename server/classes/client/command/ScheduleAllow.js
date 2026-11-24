@@ -91,10 +91,5 @@ export function scheduleAllowHandlers(app) {
             return { schedule_allow_cid: params.schedule_allow_cid };
         },
 
-        [COMMANDS.SCHEDULE_ALLOW_STATUS]: async (params, _user) => {
-            requireParams(params, ['schedule_allow_cid']);
-            return await app.ScheduleAllow.status(params.schedule_allow_cid);
-        },
-
     };
 }

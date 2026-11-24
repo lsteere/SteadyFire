@@ -200,7 +200,6 @@ export const COMMANDS = {
     SCHEDULE_ALLOW_DUPLICATE: 'schedule_allow.duplicate',
     SCHEDULE_ALLOW_UPDATE:  'schedule_allow.update',
     SCHEDULE_ALLOW_DELETE:  'schedule_allow.delete',
-    SCHEDULE_ALLOW_STATUS:  'schedule_allow.status',
 
     // Curves (reusable time-lookup definitions — brightness by time of day, etc.)
     // Safety interlocks. `set` is one upsert rather than create+update: a rule
