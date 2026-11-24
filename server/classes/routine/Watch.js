@@ -37,7 +37,7 @@
 // ============================================================================
 
 import { log, buildCid, isEnabled } from '../../../shared/Utils.js';
-import { parseId, baseCid, attrSuffixOf, splitAttrSuffix, withAttrSuffix, eventTargetCid, ENTITY,
+import { parseId, baseCid, attrSuffixOf, withAttrSuffix, eventTargetCid, ENTITY,
          nodeCidOf } from '../../../shared/cid.js';
 import { formatDurationWords, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { matchesCondition, COMPARISON_OPERATORS } from '../../../shared/Severity.js';
@@ -470,17 +470,9 @@ export class Watch {
      * @returns {boolean}
      */
     _sourceMatchesAttribute(source, attribute_cid) {
-        if (!source.target_type || source.target_type === 'cluster') {
-            return source.target_cid === attribute_cid;
-        }
-        if (source.target_type === 'group') {
-            const { cluster_cid: fired_cluster_cid, attribute_id: fired_attribute_id } = parseId(attribute_cid);
-            const { cid: group_cid, attribute_id: attr_id } = splitAttrSuffix(source.target_cid);
-            // target_cid's attr_id is a string; parseId's attribute_id is numeric — compare as strings.
-            return String(attr_id) === String(fired_attribute_id) &&
-                (this.app.Group.getGroup(group_cid)?.members ?? []).includes(fired_cluster_cid);
-        }
-        return false;
+        const type = source.target_type ?? 'cluster';
+        if (type !== 'cluster' && type !== 'group') return false;
+        return this._readingsOf(source).includes(attribute_cid);
     }
 
     /**
@@ -576,9 +568,7 @@ export class Watch {
 
     /** The readings a band or held source covers: its own, or each group member's. */
     _readingsOf(source) {
-        const { cid, attribute_id } = splitAttrSuffix(source.target_cid ?? '');
-        if (attribute_id == null || parseId(cid).type_id !== ENTITY.GROUP) return [source.target_cid];
-        return (this.app.Group.getGroup(cid)?.members ?? []).map(cluster_cid => `${cluster_cid}.${attribute_id}`);
+        return this.app.Group.memberReadings(source.target_cid) ?? [source.target_cid];
     }
 
     /** Does the reading's band, right now, answer this source? Never while it is out of service. */

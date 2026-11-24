@@ -56,7 +56,7 @@
 // ============================================================================
 
 import { log, buildCid } from '../../../shared/Utils.js';
-import { ENTITY, parseId, nodeCidOf, baseCid, splitAttrSuffix, attrSuffixOf } from '../../../shared/cid.js';
+import { ENTITY, parseId, nodeCidOf, baseCid, attrSuffixOf } from '../../../shared/cid.js';
 import { EVENTS, LOG_EVENT, ORIGIN } from '../../../shared/Shared.js';
 import { CALC_KINDS } from '../../../shared/Calc.js';
 import { REMOVED_HOW } from './RemovedNames.js';
@@ -154,10 +154,9 @@ export class Range {
         return parseId(baseCid(value_cid)).type_id === ENTITY.GROUP;
     }
 
-    /** The member readings a group's reading stands for. */
+    /** The member readings a group's reading stands for (App.Group, the one rule). */
     _membersOf(group_value_cid) {
-        const { cid, attribute_id } = splitAttrSuffix(group_value_cid);
-        return (this.App.Group?.getGroup(cid)?.members ?? []).map(cluster_cid => `${cluster_cid}.${attribute_id}`);
+        return this.App.Group?.memberReadings(group_value_cid) ?? [];
     }
 
     /** Rebuild which member readings inherit which group's Ranges. */

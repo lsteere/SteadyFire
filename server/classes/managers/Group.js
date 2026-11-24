@@ -34,6 +34,7 @@
 
 import { MemberContainer } from './MemberContainer.js';
 import { REMOVED_HOW } from './RemovedNames.js';
+import { splitAttrSuffix, isGroupCid, buildId } from '../../../shared/cid.js';
 
 export class Group extends MemberContainer {
     constructor(app) {
@@ -63,6 +64,22 @@ export class Group extends MemberContainer {
 
     getDisplayName(cluster_group_cid) {
         return this.get(cluster_group_cid)?.name || `Group ${cluster_group_cid}`;
+    }
+
+    /**
+     * The member readings a group's reading stands for — "Group.<uuid>:<attr>"
+     * to each member's "<cluster_cid>.<attr>" — or null when the cid is not a
+     * group's reading. ★ THE ONE PLACE THAT SEAM IS OPENED: a watch's group
+     * source, a group's Range and the condition reader each used to write it
+     * out for themselves.
+     *
+     * @param {string} reading_cid
+     * @returns {string[]|null}
+     */
+    memberReadings(reading_cid) {
+        const { cid, attribute_id } = splitAttrSuffix(reading_cid);
+        if (attribute_id == null || !isGroupCid(cid)) return null;
+        return (this.get(cid)?.members ?? []).map(cluster_cid => buildId(cluster_cid, attribute_id));
     }
 
     // ========================================================================

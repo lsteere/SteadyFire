@@ -25,7 +25,7 @@
 import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, formatDurationWords } from '../../../shared/Shared.js';
 import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
 import { log, buildCid, markReported, cidName, enabledFlag, isEnabled } from '../../../shared/Utils.js';
-import { ENTITY, parseId, isKitCid, isGroupCid, nodeCidOf, splitAttrSuffix, buildId, TARGET } from '../../../shared/cid.js';
+import { ENTITY, parseId, isKitCid, isGroupCid, nodeCidOf, buildId, TARGET } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
 import { STEP } from '../../../shared/RoutineBlocks.js';
 import { isTimeable } from '../../../shared/Ranges.js';
@@ -2364,12 +2364,8 @@ export class DeviceService {
         if (target_type !== 'group') {
             return [{ cid: target_cid, ...this.readConditionValue(target_cid) }];
         }
-        const { cid: group_cid, attribute_id } = splitAttrSuffix(target_cid);
-        const members = this.app.Group?.getGroup(group_cid)?.members ?? [];
-        return members.map(cluster_cid => {
-            const cid = buildId(cluster_cid, attribute_id);
-            return { cid, ...this.readConditionValue(cid) };
-        });
+        return (this.app.Group?.memberReadings(target_cid) ?? [])
+            .map(cid => ({ cid, ...this.readConditionValue(cid) }));
     }
 
     /**
