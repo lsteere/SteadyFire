@@ -2,19 +2,25 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// Manifest.js — the web app manifest, and the house name it carries
+// Manifest.js — the web app manifest, and the server name it carries
 // ============================================================================
-// ONE builder for the manifest, read by PwaServer (which serves it, per house)
-// and by the Vite dev server (client/vite.config.js), and ONE rule for the
-// house name, read by the settings card, Config.write's refusal and the
-// builder. A phone writes the manifest's `short_name` under the home-screen
-// icon and does not let anyone rename it, so two servers installed on one
-// phone are told apart by this name or not at all.
+// ONE builder for the manifest, read by PwaServer (which serves it, per
+// server) and by the Vite dev server (client/vite.config.js), and ONE rule for
+// the server name (config.server_name, the Server Name card), read by that
+// card, Config.write's refusal and the builder. A phone writes the manifest's
+// `short_name` under the home-screen icon and does not let anyone rename it,
+// so two servers installed on one phone are told apart by this name or not at
+// all.
+//
+// ★ "Server name", never "house name": remote access already says house_name
+// for the relay's address label (RemoteAccess.js, the kdkca9xuys in an
+// address) — a different thing, which one word for both would invite mixing
+// up (user, 2026-11-23, when the name left the Home Location card).
 //
 // ★ The manifest is fetched WITHOUT a session, by design of the web (the
-// browser asks for it before anyone signs in). The house name is therefore
+// browser asks for it before anyone signs in). The server name is therefore
 // shown to anyone who can open the sign-in page — including, through the
-// relay, anyone who reads a house's address in the Certificate Transparency
+// relay, anyone who reads a server's address in the Certificate Transparency
 // logs. The card says so; a family name here would undo D16's random names.
 // ============================================================================
 
@@ -25,52 +31,52 @@ export const BACKGROUND_COLOR = '#121212';    // --bg (palette gray-950): the la
 
 // Long enough for "Lake House" or "Mom's"; a launcher shows about 12 characters
 // under an icon and cuts the rest.
-export const HOUSE_NAME_MAX = 24;
+export const SERVER_NAME_MAX = 24;
 
 /**
- * The house name as stored and shown: trimmed, or null when there is none.
+ * The server name as stored and shown: trimmed, or null when there is none.
  * Anything that is not a string reads as none.
  *
  * @param {*} value
  * @returns {?string}
  */
-export function houseName(value) {
+export function serverName(value) {
     if (typeof value !== 'string') return null;
     const trimmed = value.trim();
     return trimmed === '' ? null : trimmed;
 }
 
 /**
- * Whether `value` may be saved as the house name: none at all, or a string of
- * at most HOUSE_NAME_MAX characters with no control characters.
+ * Whether `value` may be saved as the server name: none at all, or a string of
+ * at most SERVER_NAME_MAX characters with no control characters.
  *
  * @param {*} value
  * @returns {boolean}
  */
-export function isValidHouseName(value) {
+export function isValidServerName(value) {
     if (value == null) return true;
     if (typeof value !== 'string') return false;
     const name = value.trim();
     // eslint-disable-next-line no-control-regex
-    return [...name].length <= HOUSE_NAME_MAX && !/[\u0000-\u001f\u007f]/.test(name);
+    return [...name].length <= SERVER_NAME_MAX && !/[\u0000-\u001f\u007f]/.test(name);
 }
 
 /**
- * The web app manifest for a house. With no house name it is the brand alone,
- * as every server's was before houses had names.
+ * The web app manifest for a server. With no server name it is the brand
+ * alone, as every server's was before servers had names.
  *
- * ★ The house comes FIRST in `name`: a tab title or an app switcher cuts the
- * end of a long name, and the house is the part that tells two apart.
+ * ★ The server's name comes FIRST in `name`: a tab title or an app switcher
+ * cuts the end of a long name, and that is the part that tells two apart.
  *
- * @param {?string} house_name
+ * @param {?string} server_name
  * @returns {object}
  */
-export function webManifest(house_name) {
-    const house = houseName(house_name);
+export function webManifest(server_name) {
+    const named = serverName(server_name);
     return {
         id:               '/',
-        name:             house ? `${house} · ${BRAND}` : BRAND,
-        short_name:       house ?? BRAND,
+        name:             named ? `${named} · ${BRAND}` : BRAND,
+        short_name:       named ?? BRAND,
         start_url:        '/',
         scope:            '/',
         display:          'standalone',

@@ -4,10 +4,11 @@
 // ============================================================================
 // sectionSpecialDates.jsx
 // ============================================================================
-// The Calendar's named dates, on System Settings' Scheduling card: the holiday
-// sets that drive the computed dates (App.Calendar), plus the user's own dates
-// (birthdays, anniversaries) that appear alongside holidays in the schedule
-// editor's "Special date" picker.
+// The Calendar's named dates, on System Settings' Scheduling & Reminders card:
+// the holiday sets that drive the computed dates (App.Calendar), plus the
+// house's own Special Dates (birthdays, anniversaries) that appear alongside
+// holidays in the schedule editor's "Special date" picker and on everyone's
+// Organizer.
 //
 // ★ It edits a DRAFT and sends nothing. The page's header Save keeps it
 // (design/Save_Rules_Design.md): the sets ride in the one system.config.set
@@ -18,6 +19,7 @@
 // the server.
 
 import { useState } from 'react';
+import { SectionHeading } from './configComponents.jsx';
 import Sheet from './sheet.jsx';
 import SwipeRow    from './rowSwipe.jsx';
 import DateFields  from './inputDates.jsx';
@@ -122,7 +124,10 @@ export default function SpecialDatesSection({ sets, enabled, onEnabledChange, cu
 
     return (
         <>
-            {/* Holiday sets → computed dates */}
+            {/* Holidays: the sets, then the dates they give. Each section is
+                opened by a line and a heading (user, 2026-11-23). */}
+            <div className="drawer-divider" />
+            <SectionHeading>{t('specialdates.holidays_heading')}</SectionHeading>
             <div className="drawer-item drawer-item--stack">
                 <span>{t('specialdates.sets')}</span>
                 <span className="font-sm dim">{t('specialdates.sets_hint')}</span>
@@ -149,6 +154,12 @@ export default function SpecialDatesSection({ sets, enabled, onEnabledChange, cu
                         {holidays.map(h => (
                             <div key={h.special_date_cid} className="font-sm py-xs px-0">
                                 {h.name} <span className="dim">— {new Date(h.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+                                {/* A weekend holiday's weekday off (migration 5013). */}
+                                {h.observed && (
+                                    <span className="dim"> · {t('dates.observed', {
+                                        when: new Date(h.observed).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
+                                    })}</span>
+                                )}
                                 {/* Which set contributed it — only meaningful once
                                     more than one is on. */}
                                 {enabled.length > 1 && (
@@ -160,13 +171,15 @@ export default function SpecialDatesSection({ sets, enabled, onEnabledChange, cu
                 )}
             </>)}
 
-            {/* The user's own dates — Watch→When editor pattern */}
+            {/* The house's own dates — Watch→When editor pattern */}
+            <div className="drawer-divider" />
+            <SectionHeading>
+                {t('specialdates.your_dates')}
+                <button className="btn btn-icon btn-icon--small" title={t('specialdates.add_date_title')}
+                    onClick={openAdd}><AddIcon /></button>
+            </SectionHeading>
             <div className="drawer-item drawer-item--stack">
-                <span className="row gap-sm">
-                    {t('specialdates.your_dates')}
-                    <button className="btn btn-icon btn-icon--small" title={t('specialdates.add_date_title')}
-                        onClick={openAdd}><AddIcon /></button>
-                </span>
+                <span className="font-md dim">{t('specialdates.your_dates_hint')}</span>
 
                 {custom.length === 0 && !form && <p className="detail-empty">{t('specialdates.none')}</p>}
 

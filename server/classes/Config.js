@@ -21,10 +21,10 @@ import { fileURLToPath } from 'url';
 import { log, setDebug } from '../../shared/Utils.js';
 import { EVENTS, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, FEATURES, featureOn } from '../../shared/Shared.js';
 import { repeatLimits } from '../../shared/RoutineBlocks.js';
-import { defaultNoticeDays } from '../../shared/DateRules.js';
+import { defaultNoticeDays, houseNoticeDays } from '../../shared/DateRules.js';
 import { patchRestarts } from '../../shared/ConfigRestart.js';
 import { isOutputDevice } from '../../shared/Audio.js';
-import { isValidHouseName, houseName, HOUSE_NAME_MAX } from '../../shared/Manifest.js';
+import { isValidServerName, serverName, SERVER_NAME_MAX } from '../../shared/Manifest.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -320,11 +320,13 @@ export function siteSettings(app) {
         repeat_limits:        repeatLimits(config?.routines),
         // A new organizer date's notice (design/Dates_Design.md D18).
         default_notice_days:  defaultNoticeDays(config?.organizer?.default_notice_days),
+        // A holiday's or special date's, for anyone who has not chosen one.
+        house_notice_days:    houseNoticeDays(config?.organizer?.house_notice_days),
         // The house's remote address, for the handoff banner every user sees
         // (design/Remote_Access_Design.md §4.4); null while it cannot be opened.
         remote_url:           app.Remote?.servingUrl() ?? null,
-        // The house's name, for the app header (shared/Manifest.js has the rule).
-        house_name:           houseName(config?.location?.name),
+        // The server's name, for the app header (shared/Manifest.js has the rule).
+        server_name:          serverName(config?.server_name),
     };
 }
 
@@ -523,11 +525,11 @@ export class Config {
                 + 'Add speakers with Scan for Devices.');
         }
 
-        // The house name goes under every phone's icon (shared/Manifest.js).
-        const wanted_name = patch?.location?.name;
-        if (!isValidHouseName(wanted_name)) {
+        // The server name goes under every phone's icon (shared/Manifest.js).
+        const wanted_name = patch?.server_name;
+        if (!isValidServerName(wanted_name)) {
             throw new Error(
-                `A house name can be at most ${HOUSE_NAME_MAX} characters, with no line breaks.`);
+                `A server name can be at most ${SERVER_NAME_MAX} characters, with no line breaks.`);
         }
 
         const wanted_tz = patch?.location?.timezone;
@@ -798,12 +800,12 @@ export class Config {
         // connected — otherwise it lands on each phone only at its next
         // reconnect. The timezone needs no broadcast here: changing it restarts.
         // `routines` carries the Repeat limits every editor checks against;
-        // `location` carries the house name every header shows.
-        const siteKeys = ['swipe_cancel_seconds', 'swipe_hold_ms', 'toggle_hold_ms', 'features', 'routines', 'organizer', 'location']
+        // `server_name` is the name every header shows.
+        const siteKeys = ['swipe_cancel_seconds', 'swipe_hold_ms', 'toggle_hold_ms', 'features', 'routines', 'organizer', 'server_name']
             .filter(k => Object.prototype.hasOwnProperty.call(patch, k));
         if (siteKeys.length > 0) {
             this.App.broadcastEvent(EVENTS.SITE_SETTINGS_CHANGED, siteSettings(this.App));
-            reloaded.push(...siteKeys.filter(k => !reloaded.includes(k)));   // `location` is already named above
+            reloaded.push(...siteKeys);
         }
 
         // piper_model, session, login,

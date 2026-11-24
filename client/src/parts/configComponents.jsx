@@ -5,7 +5,8 @@
 // configComponents.jsx
 // ============================================================================
 // The furniture every configuration page draws around its sections: the badge
-// saying a restart is owed and the line naming what one section refused.
+// saying a restart is owed, the line naming what one section refused, and the
+// heading that opens a section inside a card.
 // (A section's own Save row is gone: a settings page has one header Save —
 // SaveButton — design/Save_Rules_Design.md.)
 //
@@ -21,6 +22,17 @@ import { useState } from 'react';
 import { useT } from '../context/I18nContext.jsx';
 import { copyText } from '../utils/clipboard.js';
 import { SUDOERS_FILE } from '../../../shared/Brand.js';
+
+/**
+ * The heading that opens one section inside a settings card, under the card's
+ * own drawer-divider (user, 2026-11-23). In line with the rows under it and in
+ * the text colour, so it reads as their heading — it was dim and indented past
+ * the rows, the look of the card's description, in ten places on System
+ * Settings. Anything beside the words (an add button) goes in `children` too.
+ */
+export function SectionHeading({ children }) {
+    return <div className="drawer-section-title font-sm row gap-sm px-md pt-sm mb-0">{children}</div>;
+}
 
 export function RestartBadge() {
     const { t } = useT();

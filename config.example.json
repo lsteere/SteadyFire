@@ -63,11 +63,13 @@
     },
 
     "organizer": {
-        "default_notice_days": 7
+        "default_notice_days": 7,
+        "house_notice_days":   0
     },
 
+    "server_name": null,
+
     "location": {
-        "name": null,
         "latitude": null,
         "longitude": null,
         "timezone": null

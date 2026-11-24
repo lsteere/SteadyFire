@@ -11,9 +11,9 @@ import { webManifest, THEME_COLOR } from '../shared/Manifest.js';
 // PWA install name). Substituting a token at build time keeps it on the same
 // single source as the rest of the UI instead of drifting on the next rename.
 //
-// The web app manifest is NOT built here: it carries the house's name, which
+// The web app manifest is NOT built here: it carries the server's name, which
 // only the running server knows, so PwaServer builds it per request from
-// shared/Manifest.js. The Vite dev server, which has no house, answers the
+// shared/Manifest.js. The Vite dev server, which has no name, answers the
 // same path with the brand alone. THEME_COLOR feeds both the manifest and
 // index.html's theme-color meta, so the browser bar and the installed app's
 // title bar cannot disagree.

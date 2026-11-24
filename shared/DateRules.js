@@ -69,16 +69,8 @@ function _easter(year) {
     return _date(year, month, day);
 }
 
-/**
- * The day a special_date row falls on in `year` (a local-midnight Date), or
- * null when it does not occur that year (a one-off for another year, or a rule
- * this build does not know). The one place a row's `rule` is read.
- *
- * @param {{rule:string, month?:number, day?:number, weekday?:number, nth?:number, year?:number|null}} row
- * @param {number} year
- * @returns {Date|null}
- */
-export function dateFor(row, year) {
+// The day the rule itself finds, before rule_offset_days.
+function _ruleDay(row, year) {
     switch (row.rule) {
         case 'fixed':
             if (row.year != null && row.year !== year) return null;
@@ -88,6 +80,66 @@ export function dateFor(row, year) {
         case 'easter':       return _easter(year);
         default:             return null;
     }
+}
+
+// A local-midnight Date `n` days on (local dates, so a clock change is no matter).
+const _plus = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+/**
+ * The day a special_date row falls on in `year` (a local-midnight Date), or
+ * null when it does not occur that year (a one-off for another year, or a rule
+ * this build does not know). The one place a row's `rule` is read. The rule
+ * finds a day and `rule_offset_days` moves it: Good Friday is Easter − 2,
+ * Victoria Day the last Monday of May − 7 (migration 5013).
+ *
+ * @param {{rule:string, month?:number, day?:number, weekday?:number, nth?:number, year?:number|null, rule_offset_days?:number}} row
+ * @param {number} year
+ * @returns {Date|null}
+ */
+export function dateFor(row, year) {
+    const day = _ruleDay(row, year);
+    return day && row.rule_offset_days ? _plus(day, Number(row.rule_offset_days)) : day;
+}
+
+/**
+ * The weekday OFF for each of one set's holidays that lands on a weekend in
+ * `year`, as Map(special_date_cid → local-midnight Date) — the holiday keeps
+ * its own day; this is another one (migration 5013). `observed` says how:
+ *   'nearest' — Saturday → Friday, Sunday → Monday (US). New Year's Day on a
+ *               Saturday is observed on December 31 of the year BEFORE.
+ *   'next'    — the next weekday that is not already one of the set's days
+ *               (UK, Canada): Christmas on a Saturday is Monday the 27th, and
+ *               Boxing Day on the Sunday then Tuesday the 28th.
+ * Asked of the WHOLE set, because 'next' has to step past the set's other
+ * days — so the set's own rows, never a list deduped across sets.
+ *
+ * @param {object[]} rows - every special_date row of ONE set
+ * @param {number}   year
+ * @returns {Map<string, Date>}
+ */
+export function observedDays(rows, year) {
+    const days = rows.map(R_ => ({ R_, d: dateFor(R_, year) }))
+        .filter(X_ => X_.d)
+        .sort((a, b) => a.d - b.d);
+    const key   = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    const taken = new Set(days.map(X_ => key(X_.d)));
+    const weekend = d => d.getDay() === 0 || d.getDay() === 6;
+    const out = new Map();
+    for (const { R_, d } of days) {
+        if (!R_.observed || !weekend(d)) continue;
+        let o;
+        if (R_.observed === 'nearest') {
+            o = _plus(d, d.getDay() === 6 ? -1 : 1);
+        } else if (R_.observed === 'next') {
+            o = _plus(d, d.getDay() === 6 ? 2 : 1);
+            while (weekend(o) || taken.has(key(o))) o = _plus(o, 1);
+        } else {
+            continue;
+        }
+        taken.add(key(o));
+        out.set(R_.special_date_cid, o);
+    }
+    return out;
 }
 
 // ── Wall-clock days ('YYYY-MM-DD') ──────────────────────────────────────────
@@ -146,9 +198,16 @@ export function isClock(hhmm) {
 export const NOTICE_DAYS   = Object.freeze([0, 1, 2, 3, 7, 14, 30, 45, 60]);
 export const MAX_SPAN_DAYS = 365;
 
-// A holiday or special date nobody chose a notice for is on Coming Up on its
-// day (user, 2026-11-23): every one the house offers is shown unless hidden.
-export const HOUSE_NOTICE_DAYS = 0;
+// A holiday or special date nobody chose a notice for is on Coming Up this
+// many days ahead: config.organizer.house_notice_days, set on the Scheduling &
+// Reminders card, "On the day" when unset or not one of NOTICE_DAYS (user,
+// 2026-11-23). It applies LIVE — anyone without a choice for a date follows
+// it — where a new reminder's default is copied onto the reminder.
+export const DEFAULT_HOUSE_NOTICE_DAYS = 0;
+export function houseNoticeDays(value) {
+    const n = Number(value);
+    return value != null && NOTICE_DAYS.includes(n) ? n : DEFAULT_HOUSE_NOTICE_DAYS;
+}
 
 // A new date's notice when config.organizer.default_notice_days is unset or not
 // one of NOTICE_DAYS (D18).

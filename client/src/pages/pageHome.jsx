@@ -313,7 +313,8 @@ export default function HomePage({
     // that ends off this card clears an overlap on it.
     const allDates   = useMemo(() => dateRows({
         dates: organizer.dates, dateNotices: organizer.dateNotices, user_id: organizer.user_id, today,
-    }), [organizer.dates, organizer.dateNotices, organizer.user_id, today]);
+        houseNotice: settings?.house_notice_days,
+    }), [organizer.dates, organizer.dateNotices, organizer.user_id, today, settings?.house_notice_days]);
     const comingUp   = useMemo(() => comingUpRows(allDates, today), [allDates, today]);
     const overlaps   = overlapNotes(overlapPairs(allDates, now), comingUp);
     useWakeAt(nextReminderEdge(allDates, now), now);

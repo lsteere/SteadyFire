@@ -5,7 +5,7 @@ import { CommandError, requireParams, actingUserId } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid, log } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
-import { dateProblem, NOTICE_DAYS, HOUSE_NOTICE_DAYS } from '../../../../shared/DateRules.js';
+import { dateProblem, NOTICE_DAYS, DEFAULT_HOUSE_NOTICE_DAYS } from '../../../../shared/DateRules.js';
 
 // ============================================================================
 // ORGANIZER HANDLERS — local-first organizer entries (text notes, to-do lists);
@@ -19,7 +19,7 @@ import { dateProblem, NOTICE_DAYS, HOUSE_NOTICE_DAYS } from '../../../../shared/
 function _houseDates(app) {
     const seen = new Set();
     return app.Calendar.offeredRules().filter(R_ => {
-        const key = [R_.name, R_.rule, R_.month, R_.day, R_.weekday, R_.nth, R_.year].join('|');
+        const key = [R_.name, R_.rule, R_.month, R_.day, R_.weekday, R_.nth, R_.year, R_.rule_offset_days].join('|');
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
@@ -851,7 +851,8 @@ export function organizerHandlers(app) {
                 await app.Database.run(
                     `INSERT INTO organizer_date_notice (user_id, subject_cid, notice_days, hidden) VALUES (?, ?, ?, 1)
                      ON CONFLICT (user_id, subject_cid) DO UPDATE SET hidden = 1`,
-                    [user_id, subject_cid, HOUSE_NOTICE_DAYS]);
+                    // A hidden date has no notice in force; this only fills the column.
+                    [user_id, subject_cid, DEFAULT_HOUSE_NOTICE_DAYS]);
                 return { ok: true };
             }
             const notice_days = Number(params.notice_days);

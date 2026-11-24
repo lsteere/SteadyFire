@@ -16,7 +16,7 @@
 
 import {
     entryOccurrence, houseOccurrence, isComingUp, daysBetween, addDays, addMinutesToClock, weekdayOf,
-    HOUSE_NOTICE_DAYS, NOTICE_DAYS,
+    NOTICE_DAYS, houseNoticeDays,
 } from '../../../shared/DateRules.js';
 import { formatClock, formatClockShort, formatWallDate } from './display.js';
 
@@ -28,10 +28,12 @@ import { formatClock, formatClockShort, formatWallDate } from './display.js';
  * @param {{notices:object[], house:object[]}} args.dateNotices
  * @param {string}   args.user_id
  * @param {string}   args.today    'YYYY-MM-DD' on the house clock
+ * @param {number}   args.houseNotice  a house date's notice for anyone who has
+ *                   not chosen one (settings.house_notice_days)
  * @returns {object[]} rows: { key, kind: 'own'|'shared'|'house', subject_cid,
- *          name, entry?, rule?, occ, notice, hidden, start_time, end_time }
+ *          name, entry?, rule?, occ, observed?, notice, hidden, start_time, end_time }
  */
-export function dateRows({ dates, dateNotices, user_id, today }) {
+export function dateRows({ dates, dateNotices, user_id, today, houseNotice }) {
     const mine = new Map((dateNotices?.notices ?? []).map(N_ => [N_.subject_cid, N_]));
     const rows = [];
     for (const entry of dates ?? []) {
@@ -54,16 +56,20 @@ export function dateRows({ dates, dateNotices, user_id, today }) {
     // this person chose otherwise (user, 2026-11-23). A hidden one is off
     // Coming Up and the Reminders and Calendar views, and stays in List view,
     // where it can be shown again.
+    // A holiday on a weekend may have a weekday off as well (`observed`, the
+    // server's answer, since it needs the whole set — Calendar.ruleOf).
     for (const rule of dateNotices?.house ?? []) {
-        const N_ = mine.get(rule.special_date_cid);
+        const N_  = mine.get(rule.special_date_cid);
+        const occ = houseOccurrence(rule, today);
         rows.push({
             key:         rule.special_date_cid,
             kind:        'house',
             subject_cid: rule.special_date_cid,
             name:        rule.name,
             rule,
-            occ:         houseOccurrence(rule, today),
-            notice:      N_?.notice_days ?? HOUSE_NOTICE_DAYS,
+            occ,
+            observed:    (occ && rule.observed_on?.[occ.start.slice(0, 4)]) || null,
+            notice:      N_?.notice_days ?? houseNoticeDays(houseNotice),
             hidden:      !!N_?.hidden,
             start_time:  null,
             end_time:    null,

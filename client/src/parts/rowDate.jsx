@@ -18,7 +18,9 @@
 //
 // A date shared with you carries the share glyph. A house date (a special date
 // or holiday) says so in WORDS — "Holiday", "Special date" — not with the house
-// glyph, which means the Home page everywhere else.
+// glyph, which means the Home page everywhere else. A holiday that lands on a
+// weekend may give another day off; that is said under its time frame —
+// "observed Fri, Jul 3" — on the one row, never a second row (migration 5013).
 //
 // The third line is the Reminders tab's (`onNotice`): whether and how early the
 // date is on Coming Up, opened by tapping it, apart from the row's own tap.
@@ -44,6 +46,7 @@ import { useT }      from '../context/I18nContext.jsx';
 import { useUser }   from '../context/UserContext.js';
 import { ShareIcon, IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { whenParts, awayText, reminderPhase, rowNoticeText } from '../utils/dates.js';
+import { formatWallDate } from '../utils/display.js';
 
 export default function DateRow({ row, now, day, overlaps, onNotice, onClick }) {
     const { t } = useT();
@@ -70,7 +73,10 @@ export default function DateRow({ row, now, day, overlaps, onNotice, onClick }) 
                 <span className="row items-start gap-sm">
                     {row.kind === 'shared' && <ShareIcon title={t('dates.shared_with_you')} />}
                     <span className="flex-1 min-w-0">{row.name || t('dates.untitled')}</span>
-                    <span className="shrink-0 text-right dim font-sm">{frame}</span>
+                    <span className="col gap-xs shrink-0 text-right dim font-sm">
+                        <span>{frame}</span>
+                        {row.observed && <span>{t('dates.observed', { when: formatWallDate(row.observed, today) })}</span>}
+                    </span>
                 </span>
                 {(choice || state) && (
                     <span className="row items-start dim font-sm">

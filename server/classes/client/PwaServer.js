@@ -163,7 +163,7 @@ export class PwaServer extends SocketHub {
     _serveStatic(req, res, secure = this.secure) {
         const pathname = req.url.split('?')[0];
 
-        // The manifest names THIS house (shared/Manifest.js), so it is built
+        // The manifest names THIS server (shared/Manifest.js), so it is built
         // from config on every request rather than read from the build.
         if (pathname === _MANIFEST_PATH) {
             res.writeHead(200, {
@@ -171,7 +171,7 @@ export class PwaServer extends SocketHub {
                 'Cache-Control': 'no-cache',
                 ..._securityHeaders(req, secure),
             });
-            res.end(JSON.stringify(webManifest(this.app.config?.location?.name)));
+            res.end(JSON.stringify(webManifest(this.app.config?.server_name)));
             return;
         }
 

@@ -10,7 +10,7 @@ import { applyIconSizeVars } from './utils/Icons.jsx';
 import { applyStoredOverrides as applySeverityColors } from './utils/severityColors.js';
 import { installChunkRecovery } from './utils/chunkRecovery.js';
 import { installCrashListeners } from './utils/crashReports.js';
-import { applyHouseTitle } from './utils/houseTitle.js';
+import { applyServerTitle } from './utils/serverTitle.js';
 
 // A chunk request that 404s because this tab outlived a rebuild is recoverable
 // by reloading — see chunkRecovery.js. Installed first so it covers a preload
@@ -31,8 +31,8 @@ applyIconSizeVars();
 // ramp) and applies app-wide 
 applySeverityColors();
 
-// The tab names the house, as the phone's icon label does. See houseTitle.js.
-applyHouseTitle();
+// The tab names the server, as the phone's icon label does. See serverTitle.js.
+applyServerTitle();
 
 // I18nProvider wraps everything (including the login screen, which renders
 // before App's other providers) so useT() is available app-wide.

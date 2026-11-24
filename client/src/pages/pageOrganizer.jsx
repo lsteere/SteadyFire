@@ -94,7 +94,8 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
     const today    = now.slice(0, 10);
     const dateList = useMemo(() => dateRows({
         dates: organizer.dates, dateNotices: organizer.dateNotices, user_id, today,
-    }), [organizer.dates, organizer.dateNotices, user_id, today]);
+        houseNotice: settings?.house_notice_days,
+    }), [organizer.dates, organizer.dateNotices, user_id, today, settings?.house_notice_days]);
     useWakeAt(nextReminderEdge(dateList, now), now);
     const showDatesTab = canAdd || dateList.length > 0;
     // The date being added ({ entry: null }, with `day` when a date line was

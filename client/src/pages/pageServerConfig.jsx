@@ -19,7 +19,7 @@ import { repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
 import Page                    from '../parts/page.jsx';
-import { RestartBadge, SectionError, CommandFixBox, sudoersSetupCmd } from '../parts/configComponents.jsx';
+import { RestartBadge, SectionError, CommandFixBox, sudoersSetupCmd, SectionHeading } from '../parts/configComponents.jsx';
 import SaveButton              from '../parts/buttonSave.jsx';
 import Sheet             from '../parts/sheet.jsx';
 import SwipeRow           from '../parts/rowSwipe.jsx';
@@ -39,7 +39,9 @@ import { useT }                from '../context/I18nContext.jsx';
 import { loadString, saveString } from '../utils/localPrefs.js';
 import { toDisplayTemp, fromDisplayTemp, tempUnitLabel } from '../utils/display.js';
 import { NAME as BRAND, SLUG } from '../../../shared/Brand.js';
-import { houseName, isValidHouseName, HOUSE_NAME_MAX } from '../../../shared/Manifest.js';
+import { serverName, isValidServerName, SERVER_NAME_MAX } from '../../../shared/Manifest.js';
+import { defaultNoticeDays, houseNoticeDays } from '../../../shared/DateRules.js';
+import { noticeText, noticeOptions } from '../utils/dates.js';
 
 // The IANA zone list, built once on first use. ~400 entries and constant for
 // the life of the tab, so it is not worth rebuilding per render — and not worth
@@ -87,6 +89,15 @@ function FieldInfo({ labelKey, descKey, labelVars = undefined, className = 'dim 
             </HelpButton>
         </span>
     );
+}
+
+// Show on Coming Up's two defaults, as the card edits them — each read by the
+// one rule the server and every Organizer read it by.
+function noticesFromConfig(c) {
+    return {
+        default_notice_days: defaultNoticeDays(c?.organizer?.default_notice_days),
+        house_notice_days:   houseNoticeDays(c?.organizer?.house_notice_days),
+    };
 }
 
 // Every feature switch as a boolean — absent reads ON (see FEATURES).
@@ -236,8 +247,14 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const [volume,          setVolume]          = useState(80);
     const [networkDraft, setNetworkDraft] = useState({});
     const [inviteDraft,  setInviteDraft]  = useState({});
+    // Show on Coming Up's two defaults (config.organizer), and which one's
+    // picker is open: 'default_notice_days' | 'house_notice_days' | null.
+    const [noticeDraft,  setNoticeDraft]  = useState({});
+    const [noticePick,   setNoticePick]   = useState(null);
     const [publicUrl,    setPublicUrl]    = useState('');     // auto-detected LAN URL, read-only
-    const [locationDraft, setLocationDraft] = useState({ name: '', latitude: '', longitude: '', timezone: '' });
+    const [locationDraft, setLocationDraft] = useState({ latitude: '', longitude: '', timezone: '' });
+    // The Server Name card's one field (config.server_name), as typed.
+    const [nameDraft, setNameDraft] = useState('');
     // Advanced card: session, user-override, watch mode, health, telemetry,
     // notification tuning — one flat draft, one save.
     const [advancedDraft, setAdvancedDraft] = useState(null);
@@ -417,13 +434,14 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     invite_expiry_days: String(c.invite?.invite_expiry_days ?? 7),
                     reset_expiry_hours: String(c.invite?.reset_expiry_hours ?? 24),
                 });
+                setNoticeDraft(noticesFromConfig(c));
                 setPublicUrl(result.public_url_effective ?? '');
                 setAdvancedDraft(advancedFromConfig(c, settings));
                 setUiDraft(uiFromConfig(c));
                 setRetentionDraft(retentionFromConfig(c));
                 setFeaturesDraft(featuresFromConfig(c));
+                setNameDraft(serverName(c.server_name) ?? '');
                 setLocationDraft({
-                    name:      houseName(c.location?.name) ?? '',
                     latitude:  c.location?.latitude  != null ? String(c.location.latitude)  : '',
                     longitude: c.location?.longitude != null ? String(c.location.longitude) : '',
                     // Always a real zone: SYSTEM_CONFIG_GET fills in the one in
@@ -470,6 +488,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         pwaPort: configRef.pwaPort ?? 8443,
     });
 
+    const noticesDirty = configRef !== null
+        && JSON.stringify(noticeDraft) !== JSON.stringify(noticesFromConfig(configRef));
     const inviteDirty = configRef !== null && (
         parseInt(inviteDraft.invite_expiry_days, 10) !== (configRef.invite?.invite_expiry_days ?? 7) ||
         parseInt(inviteDraft.reset_expiry_hours, 10) !== (configRef.invite?.reset_expiry_hours ?? 24)
@@ -491,8 +511,8 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
 
     const retentionDirty = configRef !== null && retentionDraft !== null
         && JSON.stringify(retentionDraft) !== JSON.stringify(retentionFromConfig(configRef));
+    const nameDirty = configRef !== null && serverName(nameDraft) !== serverName(configRef.server_name);
     const locationDirty = configRef !== null && (
-        houseName(locationDraft.name) !== houseName(configRef.location?.name) ||
         (locationDraft.latitude  ?? '') !== (configRef.location?.latitude  != null ? String(configRef.location.latitude)  : '') ||
         (locationDraft.longitude ?? '') !== (configRef.location?.longitude != null ? String(configRef.location.longitude) : '') ||
         (locationDraft.timezone  ?? '') !== (configRef.location?.timezone  ?? '')
@@ -517,11 +537,13 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
             invite_expiry_days: parseInt(inviteDraft.invite_expiry_days, 10),
             reset_expiry_hours: parseInt(inviteDraft.reset_expiry_hours, 10),
         } }) },
+        server_name: { dirty: nameDirty, patch: namePatch },
         location: { dirty: locationDirty,  patch: locationPatch },
         advanced: { dirty: advancedDirty,  patch: advancedPatch },
         ui: { dirty: uiDirty,        patch: uiPatch },
         features: { dirty: featuresDirty,  patch: () => ({ features: featuresDraft }) },
         holidays: { dirty: setsDirty,      patch: () => ({ holiday_sets: setsDraft }) },
+        notices: { dirty: noticesDirty,   patch: () => ({ organizer: noticeDraft }) },
         retention: { dirty: retentionDirty, patch: retentionPatch },
     };
     // The user's dates are rows, not config, so they are not a patch part.
@@ -683,6 +705,14 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         };
     }
 
+    // The server's name: trimmed, and none at all when blank (the brand alone).
+    function namePatch() {
+        if (!isValidServerName(nameDraft)) {
+            throw new Error(t('serverconfig.server_name_too_long', { max: SERVER_NAME_MAX }));
+        }
+        return { server_name: serverName(nameDraft) };
+    }
+
     function locationPatch() {
         const lat = locationDraft.latitude  === '' ? null : parseFloat(locationDraft.latitude);
         const lon = locationDraft.longitude === '' ? null : parseFloat(locationDraft.longitude);
@@ -690,10 +720,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         if (lat != null && (Number.isNaN(lat) || Number.isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)) {
             throw new Error('Latitude must be -90…90 and longitude -180…180');
         }
-        if (!isValidHouseName(locationDraft.name)) {
-            throw new Error(t('serverconfig.house_name_too_long', { max: HOUSE_NAME_MAX }));
-        }
-        const location_patch = { name: houseName(locationDraft.name), latitude: lat, longitude: lon };
+        const location_patch = { latitude: lat, longitude: lon };
         // Only sent when it actually changed: the server restarts on a new
         // zone, and re-saving the coordinates must not take the house down
         // for a value nobody touched.
@@ -1028,6 +1055,26 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 {!loading && !loadError && (
                 <>
 
+                {/* ── Server Name ──────────────────────────────────────────── */}
+                {/* First, because it is what tells this server from another on
+                    the same phone: the name under the home-screen icon, in the
+                    tab title and in the Home header (shared/Manifest.js). Its
+                    own card since 2026-11-23 — it was a row on Home Location,
+                    which it has nothing to do with. */}
+                <CollapseCard title={t('serverconfig.server_name')} persistKey="serverconfig.server_name">
+                    <div className="drawer-item drawer-item--stack">
+                        <input
+                            type="text"
+                            value={nameDraft}
+                            maxLength={SERVER_NAME_MAX}
+                            placeholder={BRAND}
+                            aria-label={t('serverconfig.server_name')}
+                            onChange={e => setNameDraft(e.target.value)}
+                        />
+                        <span className="dim font-sm">{t('serverconfig.server_name_hint')}</span>
+                    </div>
+                </CollapseCard>
+
                 {/* ── User Interface ──────────────────────────────────────── */}
                 {uiDraft && (
                 <CollapseCard title={t('serverconfig.ui')} persistKey="serverconfig.ui">
@@ -1058,7 +1105,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                         shows and still runs. Its own draft and save section. */}
                     {featuresDraft && (<>
                         <div className="drawer-divider" />
-                        <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.features')}</div>
+                        <SectionHeading>{t('serverconfig.features')}</SectionHeading>
                         <div className="drawer-item font-md dim">
                             {t('serverconfig.features_hint')}
                         </div>
@@ -1585,18 +1632,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     focus={focusTokenFor('location')}
                 >
 
-                    <div className="drawer-item drawer-item--stack">
-                        <span className="dim font-sm">{t('serverconfig.house_name')}</span>
-                        <input
-                            type="text"
-                            value={locationDraft.name}
-                            maxLength={HOUSE_NAME_MAX}
-                            placeholder={BRAND}
-                            onChange={e => setLocationDraft(prev => ({ ...prev, name: e.target.value }))}
-                        />
-                        <span className="dim font-sm">{t('serverconfig.house_name_hint')}</span>
-                    </div>
-
                     <div className="drawer-item font-md dim">
                         {t('serverconfig.location_hint')}
                     </div>
@@ -1755,6 +1790,28 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                             setsDirty={setsDirty}
                         />
                     )}
+
+                    {/* Show on Coming Up's defaults (design/Dates_Design.md §17).
+                        A new reminder COPIES its default when it is made; a
+                        holiday or special date follows its default LIVE for
+                        anyone who has not chosen — so the two hints differ. */}
+                    <div className="drawer-divider" />
+                    <SectionHeading>{t('serverconfig.coming_up_defaults')}</SectionHeading>
+                    {[
+                        { key: 'default_notice_days', label: 'serverconfig.notice_reminders', hint: 'serverconfig.notice_reminders_hint' },
+                        { key: 'house_notice_days',   label: 'serverconfig.notice_house',     hint: 'serverconfig.notice_house_hint' },
+                    ].map(Row_ => (
+                        <div key={Row_.key} className="drawer-item drawer-item--spread pointer" onClick={() => setNoticePick(Row_.key)}>
+                            <span className="col gap-xs">
+                                <span>{t(Row_.label)}</span>
+                                <span className="font-sm dim">{t(Row_.hint)}</span>
+                            </span>
+                            <span className="row gap-sm">
+                                <span className="dim font-sm">{noticeText(noticeDraft[Row_.key], t)}</span>
+                                <span className="dim">›</span>
+                            </span>
+                        </div>
+                    ))}
                 </CollapseCard>
 
                 {/* ── Invites & Links ──────────────────────────────────────── */}
@@ -1828,9 +1885,23 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                         {t('serverconfig.advanced_hint')}
                     </div>
 
+                    {/* Logging */}
+                    <div className="drawer-divider" />
+                    <SectionHeading>{t('serverconfig.adv_logging')}</SectionHeading>
+                    <ToggleRow labelKey="serverconfig.adv_debug_logging" descKey="serverconfig.help_debug_logging"
+                        checked={envFlags.debug_forced_by_env || !!advancedDraft.debug_logging}
+                        disabled={envFlags.debug_forced_by_env}
+                        onChange={e => setAdvancedDraft(p => ({ ...p, debug_logging: e.target.checked }))} />
+                    {/* ⚠ A switch that cannot be thrown has to say who is holding
+                        it. The env var wins at boot, so without this the toggle
+                        reads as stuck. */}
+                    {envFlags.debug_forced_by_env && (
+                        <div className="drawer-item font-md dim">{t('serverconfig.debug_forced_hint')}</div>
+                    )}
+
                     {/* General */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_general')}</div>
+                    <SectionHeading>{t('serverconfig.adv_general')}</SectionHeading>
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.token_expiry" descKey="serverconfig.help_token_expiry" />
                         <input type="number" min={1} value={advancedDraft.session_token_expiry_days}
@@ -1854,7 +1925,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
 
                     {/* Health monitor */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_health')}</div>
+                    <SectionHeading>{t('serverconfig.adv_health')}</SectionHeading>
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.adv_health_poll" descKey="serverconfig.help_health_poll" />
                         <input type="number" min={1} value={advancedDraft.health_poll_seconds}
@@ -1889,7 +1960,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
 
                     {/* Telemetry */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_telemetry')}</div>
+                    <SectionHeading>{t('serverconfig.adv_telemetry')}</SectionHeading>
                     <ToggleRow labelKey="serverconfig.adv_telemetry_enabled" descKey="serverconfig.help_telemetry_enabled"
                         checked={!!advancedDraft.telemetry_enabled}
                         onChange={e => setAdvancedDraft(p => ({ ...p, telemetry_enabled: e.target.checked }))} />
@@ -1899,23 +1970,9 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                             onChange={e => setAdvancedDraft(p => ({ ...p, telemetry_poll_seconds: e.target.value }))} />
                     </div>
 
-                    {/* Logging */}
-                    <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_logging')}</div>
-                    <ToggleRow labelKey="serverconfig.adv_debug_logging" descKey="serverconfig.help_debug_logging"
-                        checked={envFlags.debug_forced_by_env || !!advancedDraft.debug_logging}
-                        disabled={envFlags.debug_forced_by_env}
-                        onChange={e => setAdvancedDraft(p => ({ ...p, debug_logging: e.target.checked }))} />
-                    {/* ⚠ A switch that cannot be thrown has to say who is holding
-                        it. The env var wins at boot, so without this the toggle
-                        reads as stuck. */}
-                    {envFlags.debug_forced_by_env && (
-                        <div className="drawer-item font-md dim">{t('serverconfig.debug_forced_hint')}</div>
-                    )}
-
                     {/* Notifications */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_notifications')}</div>
+                    <SectionHeading>{t('serverconfig.adv_notifications')}</SectionHeading>
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.adv_notif_suppress" descKey="serverconfig.help_notif_suppress" />
                         <input type="number" min={0} value={advancedDraft.notif_repeat_suppress_seconds}
@@ -1924,7 +1981,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
 
                     {/* Routines */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_routines')}</div>
+                    <SectionHeading>{t('serverconfig.adv_routines')}</SectionHeading>
                     <div className="drawer-item drawer-item--stack">
                         <FieldInfo labelKey="serverconfig.adv_stuck_minutes" descKey="serverconfig.help_stuck_minutes" />
                         <input type="number" min={1} value={advancedDraft.routines_stuck_minutes}
@@ -1943,7 +2000,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
 
                     {/* Offline devices */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_offline_recheck')}</div>
+                    <SectionHeading>{t('serverconfig.adv_offline_recheck')}</SectionHeading>
                     <ToggleRow labelKey="serverconfig.adv_offline_recheck_enabled" descKey="serverconfig.help_offline_recheck_enabled"
                         checked={!!advancedDraft.offline_recheck_enabled}
                         onChange={e => setAdvancedDraft(p => ({ ...p, offline_recheck_enabled: e.target.checked }))} />
@@ -1957,7 +2014,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
 
                     {/* Device discovery */}
                     <div className="drawer-divider" />
-                    <div className="drawer-section-title font-sm dim py-xs px-lg">{t('serverconfig.adv_discovery')}</div>
+                    <SectionHeading>{t('serverconfig.adv_discovery')}</SectionHeading>
                     <ToggleRow labelKey="serverconfig.adv_discovery_enabled" descKey="serverconfig.help_discovery_enabled"
                         checked={!!advancedDraft.discovery_enabled}
                         onChange={e => setAdvancedDraft(p => ({ ...p, discovery_enabled: e.target.checked }))} />
@@ -2014,6 +2071,15 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 )}
 
             </main>
+
+            <Sheet
+                open={noticePick != null}
+                title={t(noticePick === 'house_notice_days' ? 'serverconfig.notice_house' : 'serverconfig.notice_reminders')}
+                options={noticeOptions(t)}
+                value={noticePick ? noticeDraft[noticePick] : null}
+                onSelect={v => setNoticeDraft(prev => ({ ...prev, [noticePick]: v }))}
+                onClose={() => setNoticePick(null)}
+            />
 
             <Sheet
                 open={tzPickerOpen}

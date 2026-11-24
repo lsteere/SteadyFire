@@ -38,10 +38,17 @@
 import { log, buildCid } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
 import { REMOVED_HOW } from './RemovedNames.js';
-import { dateFor } from '../../../shared/DateRules.js';
+import { dateFor, observedDays, ymdOf } from '../../../shared/DateRules.js';
 
 // The day a row falls on in a year — and the Feb 29 → Feb 28 rule — is
 // shared/DateRules.js, which the Organizer's dates use too (one rule for both).
+//
+// ★ OBSERVED DAYS (migration 5013). A fixed-date holiday on a weekend may give
+// ANOTHER day off — US Saturday → Friday, UK and Canada the next free weekday.
+// The holiday keeps its own day: a schedule anchored to Christmas stays on the
+// 25th (dateOf). "Skip / only holidays" counts both days, since the day off is
+// what those rules are for (isHoliday). Worked out per set, from the set's own
+// rows (observedDays), because 'next' steps past the set's other days.
 
 // Legacy config.region values → the set codes that reproduce them exactly.
 // Lets an install predating opt-in sets keep its dates without a rewrite.
@@ -56,6 +63,7 @@ export class Calendar {
         this._dates    = [];          // every special_date row
         this._byCid    = new Map();   // special_date_cid → row
         this._yearCache = new Map();  // year → offered occurrences
+        this._observedCache = new Map();  // year → Map(cid → observed Date)
     }
 
     // ========================================================================
@@ -78,11 +86,13 @@ export class Calendar {
             `SELECT set_code, label FROM holiday_set ORDER BY sort, set_code`
         );
         this._dates = await this.App.Database.all(
-            `SELECT special_date_cid, name, set_code, rule, month, day, weekday, nth, year
+            `SELECT special_date_cid, name, set_code, rule, month, day, weekday, nth, year,
+                    rule_offset_days, observed
                FROM special_date ORDER BY set_code, sort, month, day`
         );
         this._byCid = new Map(this._dates.map(row => [row.special_date_cid, row]));
         this._yearCache.clear();
+        this._observedCache.clear();
     }
 
     // ========================================================================
@@ -142,10 +152,45 @@ export class Calendar {
     ruleOf(special_date_cid) {
         const row = this._byCid.get(special_date_cid);
         if (!row) return null;
-        const { name, set_code, rule, month, day, weekday, nth, year } = row;
+        const { name, set_code, rule, month, day, weekday, nth, year, rule_offset_days } = row;
         const label = this._sets.find(S_ => S_.set_code === set_code)?.label ?? null;
+        // Its observed day this year and next, worked out here because 'next'
+        // needs the whole set, which the phone does not have.
+        const thisYear = new Date().getFullYear();
+        const observed_on = {};
+        for (const Y_ of [thisYear, thisYear + 1]) {
+            const o = this.observedOf(special_date_cid, Y_);
+            if (o) observed_on[Y_] = ymdOf(o);
+        }
         return { special_date_cid, name, set_code: set_code ?? null, set_label: label,
-                 rule, month, day, weekday, nth, year };
+                 rule, month, day, weekday, nth, year, rule_offset_days: rule_offset_days ?? 0,
+                 ...(Object.keys(observed_on).length ? { observed_on } : {}) };
+    }
+
+    /**
+     * The weekday off for a holiday that lands on a weekend in `year`, or null
+     * when it does not move (see the file header). The year is the HOLIDAY's:
+     * New Year's Day 2022's observed day is December 31, 2021.
+     *
+     * @param {string} special_date_cid
+     * @param {number} year
+     * @returns {Date|null}
+     */
+    observedOf(special_date_cid, year) {
+        let byCid = this._observedCache.get(year);
+        if (!byCid) {
+            byCid = new Map();
+            const bySet = new Map();
+            for (const row of this._dates) {
+                if (row.set_code == null || !row.observed) continue;
+                if (!bySet.has(row.set_code)) bySet.set(row.set_code, this._dates.filter(R_ => R_.set_code === row.set_code));
+            }
+            for (const rows of bySet.values()) {
+                for (const [cid, day] of observedDays(rows, year)) byCid.set(cid, day);
+            }
+            this._observedCache.set(year, byCid);
+        }
+        return byCid.get(special_date_cid) ?? null;
     }
 
     /** Every OFFERED date (an enabled set's, or the user's own), each as ruleOf gives it. */
@@ -162,7 +207,7 @@ export class Calendar {
      * traditions), so identical name+day pairs collapse to the first one seen.
      *
      * @param {number} year
-     * @returns {{special_date_cid:string, name:string, date:Date, source:'set'|'custom', set_code?:string}[]}
+     * @returns {{special_date_cid:string, name:string, date:Date, observed?:Date, source:'set'|'custom', set_code?:string}[]}
      */
     listDates(year) {
         let cached = this._yearCache.get(year);
@@ -188,10 +233,12 @@ export class Calendar {
             const key = `${row.name}|${date.getMonth()}-${date.getDate()}`;
             if (seen.has(key)) continue;
             seen.add(key);
+            const observed = this.observedOf(row.special_date_cid, year);
             cached.push({
                 special_date_cid: row.special_date_cid,
                 name:             row.name,
                 date,
+                ...(observed ? { observed } : {}),
                 source:           row.set_code == null ? 'custom' : 'set',
                 ...(row.set_code ? { set_code: row.set_code } : {}),
             });
@@ -207,16 +254,19 @@ export class Calendar {
     /**
      * The name of the holiday falling on a given calendar day, or null. First
      * match wins when several share a day (holiday sets before custom). Offered
-     * dates only — this is what "skip / only holidays" asks.
+     * dates only — this is what "skip / only holidays" asks. A holiday's
+     * OBSERVED day counts too (the day off), including next year's New Year's
+     * Day observed on December 31.
      *
      * @param {Date} date
      * @returns {string|null}
      */
     isHoliday(date) {
-        const month = date.getMonth();
-        const day   = date.getDate();
-        const hit = this.listDates(date.getFullYear())
-            .find(h => h.date.getMonth() === month && h.date.getDate() === day);
+        const year  = date.getFullYear();
+        const same  = d => d && d.getFullYear() === year && d.getMonth() === date.getMonth() && d.getDate() === date.getDate();
+        const hit = this.listDates(year).find(h => same(h.date))
+                 ?? this.listDates(year).find(h => same(h.observed))
+                 ?? this.listDates(year + 1).find(h => same(h.observed));
         return hit ? hit.name : null;
     }
 
