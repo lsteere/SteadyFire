@@ -527,6 +527,8 @@ export class Watch {
      * @returns {boolean}
      */
     _isSatisfiedNow(source) {
+        // An event is a moment, not a value: nothing about it is true "now".
+        if (source.target_type === 'event') return false;
         if (this._isHeld(source)) {
             return this._readingsOf(source).some(member_cid => this._heldNow(source, member_cid));
         }
@@ -1143,10 +1145,14 @@ export class Watch {
     //   from target_type rather than adding a value that only means "not the
     //   others".
     //
-    //   No AND across sources. _evaluateSources resolves an AND-sibling by
-    //   reading its CURRENT value, and an event has no current value to read.
-    //   The combining an event needs is between the FIELDS of one payload, and
-    //   that is what watch_source_field holds.
+    //   ALL means "this happened WHILE the rest is true". The arrival is the
+    //   one source that rose, and every other When is asked live through
+    //   _pickFiring — the rule every other way in uses — so "keypad unlock"
+    //   ALL "door is Closed" fires on an unlock with the door closed, and on
+    //   nothing else. An event has no current value, so it never answers as a
+    //   sibling: the door closing is not an unlock, and Whens on two
+    //   different events under ALL never fire. The combining WITHIN one event is
+    //   between the FIELDS of its payload, which watch_source_field holds.
     //
     // Everything after the match — modifiers, event log, context, run-list — is
     // the same path an attribute change takes.
@@ -1167,12 +1173,21 @@ export class Watch {
      */
     async evaluateClusterEvent(cluster_cid, cluster_event_id, fields = [], event_name = null, cluster_event_log_id = null) {
         const target_cid = eventTargetCid(cluster_cid, cluster_event_id);
-        const candidates = await this._findCandidateEventWatches(target_cid);
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT watch_cid FROM watch_source
+              WHERE target_type = 'event' AND target_cid = ? AND enabled = 1`,
+            [target_cid]
+        );
+        const candidates = await this._loadWatchSources(rows.map(r => r.watch_cid));
 
         if (candidates.length === 0) return false;
 
         log(this.app, 'DEBUG', 'Watch',
             `Found ${candidates.length} candidate watch(s) for event ${target_cid}`);
+
+        const isThisEvent = s => s.target_type === 'event' && s.target_cid === target_cid;
+        const conditionsOf = await this.eventConditions(
+            candidates.flatMap(c => c.sources).filter(isThisEvent).map(s => s.source_cid));
 
         // Serial and awaited, unlike the attribute path's configurable
         // parallel/serial dispatch. onClusterEvent is already dispatched
@@ -1181,18 +1196,27 @@ export class Watch {
         // wants the mode actually SET before this returns.
         // ★ ONE WATCH, ONE RUN — unless it is an EACH watch. Two event Whens on
         // one ANY watch can both match a payload (Button1 in one, "any button"
-        // in another), and each used to fire the watch's single Run again.
-        // Under EACH they are separate pairs, so every match fires its own.
+        // in another); _pickFiring fires the first, the way it does for two
+        // attribute Whens one change made true. Under EACH every match fires.
         let fired = false;
-        const firedWatches = new Set();
-        for (const { watch, source, conditions } of candidates) {
-            if (watch.source_logic !== 'each' && firedWatches.has(watch.watch_cid)) continue;
+        for (const { watch, sources } of candidates) {
             try {
-                if (await this._fireEventSource(watch, source, conditions, cluster_cid,
-                                                fields, event_name, cluster_event_log_id)) {
-                    fired = true;
-                    firedWatches.add(watch.watch_cid);
+                const changeSources = sources.filter(s => s.fire_mode === 'change');
+                const matching = changeSources.filter(s =>
+                    isThisEvent(s) && this._eventFieldsMatch(conditionsOf.get(s.source_cid) ?? [], fields));
+                const firing = this._pickFiring(watch, changeSources, matching);
+                if (firing.length === 0) {
+                    log(this.app, 'DEBUG', 'Watch',
+                        `Watch "${watch.name}" event field conditions or ALL siblings not met — skipping`);
+                    continue;
                 }
+                if (!await this._modifiersPass(watch, 'Watch', 'skipping')) continue;
+
+                for (const source of firing) {
+                    await this._fireEventSource(watch, source, conditionsOf.get(source.source_cid) ?? [],
+                                                cluster_cid, fields, event_name, cluster_event_log_id);
+                }
+                fired = true;
             } catch (err) {
                 log(this.app, 'ERROR', 'Watch',
                     `Event watch evaluation failed: ${err?.message ?? err}`);
@@ -1202,49 +1226,27 @@ export class Watch {
     }
 
     /**
-     * Enabled, non-dangling watches with an event source aimed at this event,
-     * each with its own field conditions.
+     * Each event source's field conditions — watch_source_field rows, in
+     * field order — keyed by source_cid. A source with none is absent.
      *
-     * @param {string} target_cid - "<cluster_cid>:<cluster_event_id>"
-     * @returns {Promise<Array<{watch: object, source: object, conditions: object[]}>>}
+     * @param {string[]} source_cids
+     * @returns {Promise<Map<string, object[]>>}
      */
-    async _findCandidateEventWatches(target_cid) {
-        const rows = await this.app.Database.all(
-            `SELECT t.watch_cid, t.name, t.source_logic,
-                    ts.source_cid AS src_source_cid
-               FROM watch t
-               JOIN watch_source ts ON ts.watch_cid = t.watch_cid
-              WHERE ts.target_type = 'event'
-                AND ts.target_cid  = ?
-                AND t.enabled      = 1
-                AND t.is_dangling  = 0
-                AND ts.enabled     = 1
-              ORDER BY t.watch_cid, ts.evaluation_order`,
-            [target_cid]
-        );
-
-        if (rows.length === 0) return [];
-
-        const placeholders = rows.map(() => '?').join(', ');
+    async eventConditions(source_cids) {
+        const bySource = new Map();
+        if (source_cids.length === 0) return bySource;
         const conditionRows = await this.app.Database.all(
             `SELECT source_cid, field_id, comparison_operator, internal_value, threshold_value
                FROM watch_source_field
-              WHERE source_cid IN (${placeholders})
+              WHERE source_cid IN (${source_cids.map(() => '?').join(', ')})
               ORDER BY field_id`,
-            rows.map(r => r.src_source_cid)
+            source_cids
         );
-
-        const bySource = new Map();
         for (const c of conditionRows) {
             if (!bySource.has(c.source_cid)) bySource.set(c.source_cid, []);
             bySource.get(c.source_cid).push(c);
         }
-
-        return rows.map(row => ({
-            watch:      { watch_cid: row.watch_cid, name: row.name, source_logic: row.source_logic ?? 'or' },
-            source:     { source_cid: row.src_source_cid, target_cid, target_type: 'event' },
-            conditions: bySource.get(row.src_source_cid) ?? [],
-        }));
+        return bySource;
     }
 
     /**
@@ -1297,20 +1299,10 @@ export class Watch {
     }
 
     /**
-     * Match one event source against the payload and, if it matches and the
-     * watch's modifiers pass, run its actions.
-     *
-     * @returns {Promise<boolean>} true if the watch fired
+     * Write the audit row and run an event source's Run — matched, and the
+     * watch's modifiers passed, by evaluateClusterEvent.
      */
     async _fireEventSource(watch, source, conditions, cluster_cid, fields, event_name, cluster_event_log_id) {
-        if (!this._eventFieldsMatch(conditions, fields)) {
-            log(this.app, 'DEBUG', 'Watch',
-                `Watch "${watch.name}" event field conditions not met — skipping`);
-            return false;
-        }
-
-        if (!await this._modifiersPass(watch, 'Watch', 'skipping')) return false;
-
         // The event's own summary, so the audit row says WHAT fired rather than
         // just naming the event: "LockOperation (Unlock, Biometric)".
         const matched = this._eventSummary(conditions, fields);
@@ -1336,7 +1328,6 @@ export class Watch {
 
         await this._fireActions(watch, source.source_cid, context, count =>
             `Watch "${watch.name}" fired ${count} action(s) on ${event_name}${matched ? ` (${matched})` : ''}`);
-        return true;
     }
 
     /**
