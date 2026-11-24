@@ -131,6 +131,46 @@ export class Timer {
     }
 
     /**
+     * The timer table changed underneath the map — a re-pair rewrote a timer's
+     * target onto the unit's new cid, or the cid sweep deleted one whose target
+     * was removed (CidReferences.refreshMemory). Each armed timer takes its
+     * row's target again, and one whose row is no longer active leaves the map:
+     * left alone, a re-paired light's timer fired at the old cid and failed,
+     * and a removed device's timer reported a failure for a device that is gone.
+     *
+     * ★ IT NEVER ADDS A TIMER, only refreshes or drops what is armed, because
+     * every active row is put in the map by the path that writes it (_insert,
+     * load). A row that is active but absent is a fire finishing: _fireTimer
+     * takes the entry out before it marks the row fired, and re-adding it then
+     * would fire the timer twice. An entry mid-fire is its handler's, and is
+     * left alone too.
+     */
+    async reload() {
+        const rows = await this.app.Database.all(
+            `SELECT * FROM timer WHERE status = 'active' AND timer_type IN ('adhoc', 'override')`,
+            []
+        );
+        const Active_ = new Map(rows.map(row => [row.timer_cid, row]));
+
+        for (const [timer_cid, timer] of Object.entries(this.TIMER_MAP)) {
+            if (timer._firing) continue;
+            const row = Active_.get(timer_cid);
+            if (!row) {
+                delete this.TIMER_MAP[timer_cid];
+                log(this.app, 'INFO', 'Timer', `Timer ${timer_cid} on ${timer.target_cid} dropped — its row is gone`);
+                this.app.broadcastEvent(EVENTS.TIMER_CANCELLED,
+                    { timer_cid, target_cid: timer.target_cid, reason: 'removed' });
+                continue;
+            }
+            if (row.target_cid !== timer.target_cid || row.target_type !== timer.target_type) {
+                this.TIMER_MAP[timer_cid] = { ...row };
+                log(this.app, 'INFO', 'Timer', `Timer ${timer_cid} moved ${timer.target_cid} → ${row.target_cid}`);
+                this.app.broadcastEvent(EVENTS.TIMER_UPDATED, { timer: this.projectForClient(row) });
+            }
+        }
+    }
+
+    /**
      * Restore a single ad-hoc timer.
      * If fire_at is already in the past, fire immediately on the next tick.
      *

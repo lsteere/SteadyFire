@@ -1418,6 +1418,8 @@ const _MEMORY_MIRRORS = [
           await App.DeviceService?.loadServiceSettings();
           App.CurveFollower?.reloadAll();
       } },
+    { name: 'timers',      tables: ['timer'],
+      reload: App => App.Timer?.reload() },
 ];
 
 const _DEVICE_FACING = ['device', 'device_service', 'cluster_group_member', 'kit_member', 'user_favorites',

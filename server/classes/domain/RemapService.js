@@ -562,10 +562,10 @@ export class RemapService {
         await this._rebuild(new_node_cid);
         // Every table the rewrite touched may be mirrored in memory — group and
         // kit membership, calculated readings, Ranges, placements, interlocks,
-        // each service's settings — and each mirror still names the OLD cid
-        // until it is read again: a group command aimed at nothing, a re-paired
-        // lock with no interlock in force, a light no longer following its
-        // curve. Which mirror reads which table is CidReferences' one list,
+        // each service's settings, armed timers — and each mirror still names
+        // the OLD cid until it is read again: a group command aimed at nothing,
+        // a re-paired lock with no interlock in force, a light no longer
+        // following its curve, a timer firing at the old cid. Which mirror reads which table is CidReferences' one list,
         // shared with the sweep.
         const touched = [...moved.keys(), ...cleared.keys()].map(key => key.split('.')[0]);
         await refreshMemory(this.App, touched);
