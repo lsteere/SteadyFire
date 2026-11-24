@@ -467,6 +467,21 @@ export async function syncEntries(send, user_id) {
 // demand for the Archived view toggle — newest-archived first. Read-only here;
 // un-archiving an entry goes back through the normal sync via unarchiveEntry.
 
+/**
+ * The share picker's rows: Everyone, then each other person in the house. One
+ * builder for every sheet that shares an entry (the Organizer page, the
+ * quick-capture button's reminder).
+ */
+export function shareOptionsFor(users, user_id, t) {
+    return [
+        { value: 'all', label: t('notes.everyone') },
+        { header: true, label: t('notes.users') },
+        ...(users ?? [])
+            .filter(u => u.user_id !== user_id)
+            .map(u => ({ value: u.user_id, label: u.display_name || u.email })),
+    ];
+}
+
 export async function fetchArchived(send, user_id, { limit = 50, offset = 0 } = {}) {
     const { entries = [] } = await send(COMMANDS.ORGANIZER_GET_ARCHIVED, { user_id, limit, offset });
     return entries;

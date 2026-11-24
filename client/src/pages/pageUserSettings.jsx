@@ -34,11 +34,13 @@ import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibi
 import CollapseCard    from '../parts/cardCollapse.jsx';
 import NotificationPrefsCard    from '../cards/cardNotificationPrefs.jsx';
 import { useT }        from '../context/I18nContext.jsx';
+import { useOrganizer } from '../context/OrganizerContext.jsx';
 
 export default function UserSettingsPage({ open, send, connected, onClose }) {
 
     const { user, settings, updateSetting } = useUser();
     const { t } = useT();
+    const organizer = useOrganizer();
 
     const [datePickerOpen,    setDatePickerOpen]    = useState(false);
     const [monitorPickerOpen, setMonitorPickerOpen] = useState(false);
@@ -112,6 +114,9 @@ export default function UserSettingsPage({ open, send, connected, onClose }) {
                         </span>
                     </div>
 
+                    {/* The quick-note button adds notes, so it goes with the
+                        Organizer switch (OrganizerContext `create`). */}
+                    {organizer.create && <>
                     <div className="drawer-divider" />
 
                     <label className="drawer-item drawer-item--spread">
@@ -125,6 +130,7 @@ export default function UserSettingsPage({ open, send, connected, onClose }) {
                             <span className="toggle-slider" />
                         </span>
                     </label>
+                    </>}
 
                     <div className="drawer-divider" />
 

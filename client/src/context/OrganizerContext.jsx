@@ -27,6 +27,7 @@
 import { createContext, useContext, useState, useEffect, useRef, useMemo } from 'react';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { useUser } from './UserContext.js';
+import { useFeature } from '../hooks/useFeature.js';
 import { useSubscribeOrganizerEvents } from './OrganizerEventsContext.js';
 import {
     loadEntries, saveEntries, syncEntries, visibleEntries, visibleDates, highPriorityItems,
@@ -50,6 +51,14 @@ export function OrganizerProvider({ send, connected, children }) {
     // This person's date notices and every house date (design/Dates_Design.md
     // §3.2). Server-held, cached on the phone for offline Coming Up.
     const [dateNotices, setDateNotices] = useState(() => loadDateNotices(user_id));
+    // The people an entry can be shared with — read by the Organizer page and
+    // the quick-capture button alike, so neither keeps its own copy. Fetched
+    // whenever the connection or the person changes; empty while offline.
+    const [users, setUsers] = useState([]);
+    useEffect(() => {
+        if (!connected || !user_id) return;
+        send(COMMANDS.USER_GET_ALL).then(r => setUsers(r?.users || [])).catch(() => {});
+    }, [connected, user_id]); // eslint-disable-line react-hooks/exhaustive-deps
     // A write before hydration would replace the stored set with an empty one.
     const hydratedRef = useRef(false);
     const syncTimer   = useRef(null);
@@ -275,9 +284,21 @@ export function OrganizerProvider({ send, connected, children }) {
     const dates        = useMemo(() => visibleDates(entries, user_id), [entries, user_id]);
     const highPriority = useMemo(() => highPriorityItems(visible), [visible]);
 
+    // ★ The Organizer switch (features.organizer, user 2026-11-23) — notes and
+    // reminders alike, by the rule every switch follows: off removes the way
+    // to ADD, never the way to REACH. `create`: may anything new be added.
+    // `shown`: is the Organizer offered at all — while on, or while this
+    // person has something in it. Holidays and special dates are the HOUSE's,
+    // not this person's, so off they are left out altogether: otherwise any
+    // holiday set switched on would keep the Organizer and Coming Up showing,
+    // and the switch would do nothing.
+    const create = useFeature('organizer');
+    const shown  = create || visible.length > 0 || dates.length > 0;
+    const notices = useMemo(() => create ? dateNotices : { ...dateNotices, house: [] }, [create, dateNotices]);
+
     const value = {
-        entries, visible, highPriority, user_id,
-        dates, dateNotices, setDateNotice, refreshDateNotices,
+        entries, visible, highPriority, user_id, create, shown, users,
+        dates, dateNotices: notices, setDateNotice, refreshDateNotices,
         sync,
         patchEntry, patchItems, patchItem, toggleItemField,
         addEntry, addItem, reorderEntries, reorderItems, moveItem,

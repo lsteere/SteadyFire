@@ -491,6 +491,11 @@ export const NETWORK_MOVE_TIMEOUT_MS = 7 * 60_000;
 // that would then be empty (a tab with nothing in it and no New) is hidden.
 // The order is the Features card's order.
 export const FEATURES = [
+    // The Organizer — notes and reminders, and Coming Up on Home
+    // (design/Dates_Design.md §15). First on the card, and ON on a fresh
+    // install, the one switch that is (user, 2026-11-23): notes were always
+    // there before it had a switch.
+    'organizer',
     // ★ Modes exist before anyone builds one (a fresh install is seeded with
     // three), so off hides them until something USES one — Mode.inUse.
     'modes',
@@ -506,13 +511,11 @@ export const FEATURES = [
     'nested_locations',
     'routine_parameters', 'run_routine', 'routine_conditions', 'routine_repeat',
     'watch_each',
-    // Dates on the Organizer and Coming Up on Home (design/Dates_Design.md D15).
-    'dates',
 ];
 
 // ⚠ ABSENT reads as ON: an install that predates the switch already uses these,
 // and must not wake up with them hidden. A fresh install's config.example.json
-// writes them all false.
+// writes them all false but `organizer`.
 export function featureOn(features, key) {
     return features?.[key] !== false;
 }

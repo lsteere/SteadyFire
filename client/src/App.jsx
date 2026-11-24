@@ -17,7 +17,7 @@
 // React, and keeping them here meant the rules were only readable by opening
 // the component that happened to use them.
 
-import { useState, useCallback, useEffect, useRef, lazy } from 'react';
+import { useState, useCallback, useEffect, useRef, useContext, lazy } from 'react';
 import { useWebSocket }    from './hooks/useWebSocket.js';
 import { COMMANDS, EVENTS, ERRORS, canRun, isReadCommand, DISCLAIMER_VERSION, COMMISSION_TIMEOUT_MS } from '../../shared/Shared.js';
 import { LOST_AS, labelled } from './utils/remapLabels.js';
@@ -27,7 +27,7 @@ import { UserContext } from './context/UserContext.js';
 import { TimerEventsContext } from './context/TimerEventsContext.js';
 import { ClusterStateContext } from './context/ClusterStateContext.js';
 import { OrganizerEventsContext } from './context/OrganizerEventsContext.js';
-import { OrganizerProvider } from './context/OrganizerContext.jsx';
+import { OrganizerProvider, useOrganizer } from './context/OrganizerContext.jsx';
 import { NotificationEventsContext } from './context/NotificationEventsContext.js';
 import { LabelProvider } from './context/LabelContext.jsx';
 import { SeverityProvider } from './context/SeverityContext.jsx';
@@ -95,6 +95,7 @@ const UserAdminPage        = lazyPage(() => import('./pages/pageUserAdmin.jsx'))
 const UserEditPage         = lazyPage(() => import('./pages/pageUserEdit.jsx'));
 const ModeEditPage         = lazyPage(() => import('./pages/pageModeEdit.jsx'));
 const OrganizerPage        = lazyPage(() => import('./pages/pageOrganizer.jsx'));
+const OrganizerArchivedPage = lazyPage(() => import('./pages/pageOrganizerArchived.jsx'));
 
 import { applyClusterStateToDevices, applyCalcValueToDevices, applyBandToDevices, applyPlacementsToDevices } from './utils/clusterState.js';
 import { nodeCidOf, firstServiceEpFilter, containerHoldsDevice } from './utils/helpers.js';
@@ -111,6 +112,17 @@ import { pageAllowed } from './utils/pageAccess.js';
 // server retires the state on both success and failure, so this only catches a
 // routine that never returns at all — without it the bar would blink forever.
 const MODE_CHANGE_MAX_MS = 60000;
+
+// The Organizer is out of the menu and the nav bar while its switch is off and
+// this person has nothing in it (OrganizerContext `shown`). It is asked here,
+// inside the provider, because App itself sits above the Organizer's state;
+// every surface reading NavContext.hiddenPages gets the one answer.
+function OrganizerNavScope({ children }) {
+    const nav = useContext(NavContext);
+    const { shown } = useOrganizer();
+    const value = shown ? nav : { ...nav, hiddenPages: [...(nav.hiddenPages ?? []), 'organizer'] };
+    return <NavContext.Provider value={value}>{children}</NavContext.Provider>;
+}
 
 export default function App() {
     const { t, tError } = useT();
@@ -1928,9 +1940,14 @@ export default function App() {
                 );
 
             case 'organizer':
-                return <OrganizerPage open send={send} connected={connected} user={user} onClose={popPage} showToast={showToast}
+                return <OrganizerPage open connected={connected} user={user} onClose={popPage} showToast={showToast}
                                   favorites={favorites} onToggleFavorite={toggleFavorite}
-                                  initialView={d.view} openDate={d.once?.open_date} />;
+                                  initialView={d.view} openDate={d.once?.open_date}
+                                  onOpenArchived={kind => pushPage({ page: 'organizer_archived', kind })} />;
+
+            case 'organizer_archived':
+                return <OrganizerArchivedPage open send={send} connected={connected} user={user} kind={d.kind}
+                                              onClose={popPage} showToast={showToast} />;
 
             case 'server_config':
                 return (
@@ -2073,6 +2090,7 @@ export default function App() {
         <ClusterStateContext.Provider value={subscribeClusterState}>
         <OrganizerEventsContext.Provider value={subscribeOrganizerEvents}>
         <OrganizerProvider send={send} connected={connected}>
+        <OrganizerNavScope>
         <NotificationEventsContext.Provider value={subscribeNotificationEvents}>
         <LabelProvider devices={devices} locations={locations} removed={removed}>
         <SeverityProvider>
@@ -2126,6 +2144,7 @@ export default function App() {
         </SeverityProvider>
         </LabelProvider>
         </NotificationEventsContext.Provider>
+        </OrganizerNavScope>
         </OrganizerProvider>
         </OrganizerEventsContext.Provider>
         </ClusterStateContext.Provider>

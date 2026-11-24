@@ -45,6 +45,7 @@
     "reboot_settle_seconds": 60,
 
     "features": {
+        "organizer":          true,
         "run_routine":        false,
         "routine_conditions": false,
         "routine_repeat":     false,
@@ -58,8 +59,7 @@
         "curves":             false,
         "modes":              false,
         "nested_locations":   false,
-        "backup":             false,
-        "dates":              false
+        "backup":             false
     },
 
     "organizer": {

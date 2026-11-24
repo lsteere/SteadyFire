@@ -16,9 +16,13 @@
 //     --z-fab, it silently ate every click in its own box. Holding the edge in
 //     `right: 12px` means a resize moves nothing horizontally at all, and the
 //     side changes only when a person drags it.
-//   • Tap → bottom sheet: pick an existing to-do list, or "New note".
+//   • Tap → bottom sheet: pick an existing to-do list, "New note", or
+//     "New reminder".
 //   • To-do list → a one-line item composer; submit appends and stays open
 //     for rapid entry. New note → a compact title + body composer.
+//   • New reminder → the SAME reminder sheet the Organizer's ＋ opens
+//     (sheetDate.jsx), starting today — one editor, so one set of rules about
+//     days and times (user, 2026-11-23). Its share list is the context's.
 //
 // Writes through OrganizerContext (which persists on-device and syncs) — it never
 // navigates, so it works from anywhere in the app.
@@ -28,7 +32,10 @@ import { useUser }       from '../context/UserContext.js';
 import { useOrganizer }      from '../context/OrganizerContext.jsx';
 import Sheet from './sheet.jsx';
 import AutoTextarea from './inputTextarea.jsx';
-import { NotesIcon, TodoListIcon, AddIcon } from '../utils/Icons.jsx';
+import DateSheet from './sheetDate.jsx';
+import { shareOptionsFor } from '../utils/organizer.js';
+import { houseToday } from '../utils/display.js';
+import { NotesIcon, TodoListIcon, AddIcon, ReminderIcon } from '../utils/Icons.jsx';
 import styles from './quickCaptureFab.module.css';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -59,7 +66,9 @@ function _loadPos() {
 export default function QuickCaptureFab() {
     const { user, settings } = useUser();
     const { t } = useT();
-    const enabled = settings?.show_quick_note_fab === 1 && !!user;
+    // It adds notes, so the Organizer switch removes it (OrganizerContext `create`).
+    const { create } = useOrganizer();
+    const enabled = settings?.show_quick_note_fab === 1 && !!user && create;
 
     const [pos,      setPos]      = useState(() => _loadPos());   // { edge, y }
     // Live x, for the length of a drag only — never persisted, because an x is
@@ -81,6 +90,7 @@ export default function QuickCaptureFab() {
     const [noteTitle, setNoteTitle] = useState('');
     const [noteBody,  setNoteBody]  = useState('');
     const [added,     setAdded]     = useState(0);
+    const [reminderOpen, setReminderOpen] = useState(false);
 
     // Default the position (bottom-right) once we know the viewport, and keep it
     // on-screen across viewport changes.
@@ -215,6 +225,9 @@ export default function QuickCaptureFab() {
                         <div className="drawer-item" onClick={() => { setTarget('new-note'); setStep('compose'); }}>
                             <NotesIcon /> {t('fab.new_note')}
                         </div>
+                        <div className="drawer-item" onClick={() => { setSheetOpen(false); setReminderOpen(true); }}>
+                            <ReminderIcon /> {t('fab.new_reminder')}
+                        </div>
                     </div>
                 ) : target === 'new-note' ? (
                     <div className={styles.composer}>
@@ -257,6 +270,20 @@ export default function QuickCaptureFab() {
                     </div>
                 )}
             </Sheet>
+
+            {/* A new reminder, in the Organizer's own sheet. Kept on the phone
+                and synced like any entry, so it works offline too. */}
+            <DateSheet
+                open={reminderOpen}
+                entry={null}
+                isOwner
+                defaultNotice={settings?.default_notice_days}
+                today={houseToday(settings)}
+                onCreate={fields => organizer.addEntry('date', fields)}
+                shareOptions={shareOptionsFor(organizer.users, user?.user_id, t)}
+                users={organizer.users}
+                onClose={() => setReminderOpen(false)}
+            />
         </>
     );
 }

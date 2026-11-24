@@ -7,8 +7,14 @@
 // Local-first notes & to-do lists. On-device storage is the source of truth;
 // the server is a sync + per-card share backend (see utils/organizer.js). The cards
 // and every change to them come from OrganizerContext, which Home shares; this page
-// owns only its own UI — filters, the archive view, the share and move sheets.
-// Three tabs: Notes, Reminders (DatesList, below) and Archived.
+// owns only its own UI — filters, the share and move sheets. Two tabs, Notes
+// and Reminders (DatesList, below), each with one toolbar line under the tabs:
+// "Archived ›" on the left (pageOrganizerArchived.jsx, for that tab's kind),
+// the tab's own controls on the right — the filter, or the three views.
+//
+// ★ The Organizer switch (features.organizer, user 2026-11-23) covers notes and
+//   reminders alike. Off, nothing can be ADDED; what this person already has
+//   stays listed and editable (OrganizerContext `create` / `shown`).
 //
 //   • Add a text note or a to-do checklist
 //   • Long-press a card title to rename it
@@ -18,9 +24,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useDragReorder }   from '../hooks/useDragReorder.js';
 import { useFilterFlash }     from '../hooks/useFilterFlash.js';
-import { COMMANDS } from '../../../shared/Shared.js';
-import { filterEntries, NOTE_FILTERS, fetchArchived, ORGANIZER_FILTERS_KEY,
-         shareValuesOf, toggleShareValue, sharedWithOf } from '../utils/organizer.js';
+import { filterEntries, NOTE_FILTERS, ORGANIZER_FILTERS_KEY,
+         shareValuesOf, toggleShareValue, sharedWithOf, shareOptionsFor } from '../utils/organizer.js';
 import { loadFilters, saveFilters, loadString, saveString } from '../utils/localPrefs.js';
 import Page          from '../parts/page.jsx';
 import Sheet, { CLEAR_FILTERS_VALUE, clearFiltersOption, newItemOption } from '../parts/sheet.jsx';
@@ -30,10 +35,8 @@ import { useOrganizer }  from '../context/OrganizerContext.jsx';
 import { useUser }   from '../context/UserContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
-import { ArchivedCard, ArchivedItemCard }    from '../cards/cardArchived.jsx';
-import { AddIcon, SortIcon, ArchiveIcon, IssueIcon, ReminderIcon, CalendarGridIcon, EveryDayIcon,
+import { AddIcon, ArchiveIcon, IssueIcon, ReminderIcon, CalendarGridIcon, EveryDayIcon,
          ICON_SIZE_SM } from '../utils/Icons.jsx';
-import { useFeature }    from '../hooks/useFeature.js';
 import SwipeRow          from '../parts/rowSwipe.jsx';
 import DateRow           from '../parts/rowDate.jsx';
 import DateRowList, { OverlapMark } from '../parts/listDateRows.jsx';
@@ -45,23 +48,6 @@ import { houseNow, formatWallMonth, formatWallDate, formatWallWeekday } from '..
 import { useWakeAt }     from '../hooks/useWakeAt.js';
 import styles        from './pageOrganizer.module.css';
 import { useT }      from '../context/I18nContext.jsx';
-
-// ── sortArchived ────────────────────────────────────────────────────────────────
-// Merge archived whole-cards and archived to-do items into one list, tagged by
-// kind, and order it by the chosen key: 'date' → most-recently-archived first
-// (the default); 'name' → by card title (item cards use their source card's
-// title). Cards and items interleave so the sort applies across both.
-function sortArchived(cards, items, sortBy) {
-    const entries = [
-        ...cards.map(card => ({ kind: 'card', card })),
-        ...items.map(item => ({ kind: 'item', item })),
-    ];
-    const nameOf = e => (e.kind === 'card' ? e.card.title : e.item.entry_title) || '';
-    const dateOf = e => (e.kind === 'card' ? e.card.archived_at : e.item.archived_at) || 0;
-    return entries.sort((a, b) => sortBy === 'name'
-        ? nameOf(a).localeCompare(nameOf(b))
-        : dateOf(b) - dateOf(a));
-}
 
 // ── OrganizerPage ─────────────────────────────────────────────────────────────
 
@@ -77,25 +63,18 @@ const DATES_VIEWS = [
 // the item into it (routed in handleMoveSelect, distinct from a real entry_id).
 const MOVE_TO_NEW_LIST = '__new_list__';
 
-export default function OrganizerPage({ open, send, connected, user, onClose, showToast, favorites, onToggleFavorite,
-                                       initialView, openDate }) {
+export default function OrganizerPage({ open, connected, user, onClose, showToast, favorites, onToggleFavorite,
+                                       initialView, openDate, onOpenArchived }) {
     const { t, tError } = useT();
     const user_id = user?.user_id;
     const organizer = useOrganizer();
     const { entries, visible, highPriority, collapsed, toggleCollapsed,
             patchEntry, patchItem, patchItems, toggleItemField } = organizer;
     const { settings, updateSetting } = useUser();
-    const [users, setUsers] = useState([]);
-    // Current working set vs. the server-paged archive history (a distinct view,
-    // not a filter — different data source).
-    const [view, setView] = useState(initialView === 'dates' ? 'dates' : 'current');   // 'current' | 'dates' | 'archived'
-    const [archived,        setArchived]        = useState([]);
-    const [archivedItems,   setArchivedItems]   = useState([]);
-    const [archivedLoading, setArchivedLoading] = useState(false);
-    const [archivedError,   setArchivedError]   = useState(false);
-    // Archived view sort: 'date' (newest archived first, the default) | 'name'.
-    const [archiveSort,     setArchiveSort]     = useState('date');
-    const [archiveSortOpen, setArchiveSortOpen] = useState(false);
+    const users = organizer.users;
+    const [view, setView] = useState(initialView === 'dates' ? 'dates' : 'current');   // 'current' | 'dates'
+    // May anything be added? (the Organizer switch — OrganizerContext)
+    const canAdd = organizer.create;
     // Local-only UI preference: active header filters (persisted, see localPrefs).
     // A stored value no longer offered (the retired "Flagged for AI only") is
     // dropped, or it would count as an active filter nobody can clear.
@@ -115,9 +94,10 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
     const [focusId,        setFocusId]        = useState(null);
 
     // ── Dates (design/Dates_Design.md §5.2) ──────────────────────────────────
-    // ★ The switch removes ADDING (＋ and Show on my list…); dates already kept
-    //   stay listed and editable, and the tab stays while there are any (D15).
-    const datesOn  = useFeature('dates');
+    // ★ The Organizer switch removes ADDING; reminders already kept stay listed
+    //   and editable, and the tab stays while there are any (D15). Holidays and
+    //   special dates are the house's, not this person's: with the switch off
+    //   the context leaves them out, so they never keep the tab on their own.
     // Now on the HOUSE clock (D13). The page redraws at the next moment a
     // reminder's tint or words change, and at midnight.
     const now      = houseNow(settings);
@@ -126,7 +106,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
         dates: organizer.dates, dateNotices: organizer.dateNotices, user_id, today,
     }), [organizer.dates, organizer.dateNotices, user_id, today]);
     useWakeAt(nextReminderEdge(dateList, now), now);
-    const showDatesTab = datesOn || dateList.length > 0;
+    const showDatesTab = canAdd || dateList.length > 0;
     // The date being added ({ entry: null }, with `day` when a date line was
     // tapped) or changed ({ entry }), or null.
     const [dateSheet,  setDateSheet]  = useState(null);
@@ -184,38 +164,11 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
     // and renumbers `sort` (the field visibleEntries orders by, which syncs).
     const cardDnd = useDragReorder('note-card', (from, to) => organizer.reorderEntries(visible, from, to));
 
-    // Archived history lives on the server (pulled on demand for the toggle).
-    async function loadArchived() {
-        if (!connected || !user_id) { setArchivedError(true); return; }
-        setArchivedLoading(true);
-        setArchivedError(false);
-        try {
-            // Send pending changes first: an entry archived a moment ago is
-            // still only on this phone until the next sync, and would be
-            // missing from the archive the server returns.
-            await organizer.sync();
-            const [cards, itemsRes] = await Promise.all([
-                fetchArchived(send, user_id),
-                send(COMMANDS.ORGANIZER_GET_ARCHIVED_ITEMS, { user_id }),
-            ]);
-            setArchived(cards);
-            setArchivedItems(itemsRes?.items || []);
-        } catch  { setArchivedError(true); }
-        finally  { setArchivedLoading(false); }
-    }
-
-    // Sync fresh on open / reconnect (the provider also syncs on its own) and
-    // load the people a card can be shared with.
+    // Sync fresh on open / reconnect (the provider also syncs on its own).
     useEffect(() => {
         if (!open || !connected) return;
         organizer.sync();
-        send(COMMANDS.USER_GET_ALL).then(r => setUsers(r.users || [])).catch(() => {});
     }, [open, connected]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    // Pull the archive whenever the Archived view is shown (fresh each switch).
-    useEffect(() => {
-        if (open && view === 'archived') loadArchived();
-    }, [open, view, connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
     function addEntry(type) {
         setFocusId(organizer.addEntry(type).entry_id);
@@ -251,43 +204,6 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
         setFilterSheetOpen(false);
     }
 
-    // ── Archive view ──────────────────────────────────────────────────────────
-    // Deletes and archives commit directly (no confirm): the slide's cancel
-    // window (SwipeRow) already gives a recovery chance.
-
-    function unarchive(card) {
-        organizer.restoreEntry(card);
-        setArchived(prev => prev.filter(c => c.entry_id !== card.entry_id));
-    }
-
-    async function unarchiveItem(item) {
-        try {
-            await send(COMMANDS.ORGANIZER_UNARCHIVE_ITEM, { item_id: item.item_id });
-            setArchivedItems(prev => prev.filter(i => i.item_id !== item.item_id));
-            organizer.sync();   // pull it back into its active card
-        } catch { /* ignore */ }
-    }
-
-    // Delete from the archive, for good — after the slide's cancel window, like
-    // every other delete on this page. The server does it: archived cards and
-    // items sit outside the sync window.
-    async function deleteArchivedCard(card) {
-        try {
-            await send(COMMANDS.ORGANIZER_DELETE_ARCHIVED, { entry_id: card.entry_id });
-            setArchived(prev => prev.filter(c => c.entry_id !== card.entry_id));
-        } catch (err) {
-            showToast?.(tError(err));
-        }
-    }
-    async function deleteArchivedItem(item) {
-        try {
-            await send(COMMANDS.ORGANIZER_DELETE_ARCHIVED_ITEM, { item_id: item.item_id });
-            setArchivedItems(prev => prev.filter(i => i.item_id !== item.item_id));
-        } catch (err) {
-            showToast?.(tError(err));
-        }
-    }
-
     // ── Share picker ──────────────────────────────────────────────────────────
 
     function openShare(card) {
@@ -299,13 +215,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
         setShareCardId(null);
     }
 
-    const shareOptions = [
-        { value: 'all', label: t('notes.everyone') },
-        { header: true, label: t('notes.users') },
-        ...users
-            .filter(u => u.user_id !== user_id)
-            .map(u => ({ value: u.user_id, label: u.display_name || u.email })),
-    ];
+    const shareOptions = shareOptionsFor(users, user_id, t);
 
     // ── Render ────────────────────────────────────────────────────────────────
 
@@ -324,88 +234,39 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
             open={open}
             title={t('nav.organizer')}
             onClose={onClose}
-            onAdd={view === 'current' ? () => setTypeSheetOpen(true)
-                 : view === 'dates' && datesOn ? () => setDateSheet({ entry: null })
-                 : undefined}
+            onAdd={!canAdd ? undefined
+                 : view === 'current' ? () => setTypeSheetOpen(true)
+                 : () => setDateSheet({ entry: null })}
         >
             <BarTabs active={view} onChange={setView}
-                     tabs={['current', ...(showDatesTab ? ['dates'] : []), 'archived'].map(k => ({
+                     tabs={['current', ...(showDatesTab ? ['dates'] : [])].map(k => ({
                 key: k, label: t(`notes.tab_${k}`),
-            }))}>
-                <div className="row-actions ml-auto">
-                    {view === 'current' && (
-                        <FilterButton
-                            count={filters.length}
-                            flashing={filterFlashing}
-                            title={t('notes.filter')}
-                            onClick={() => setFilterSheetOpen(true)}
-                        />
-                    )}
-                </div>
-            </BarTabs>
+            }))} />
 
             {view === 'dates' ? (
                 <DatesList rows={dateList} now={now} user_id={user_id} mode={datesView} onMode={chooseDatesView}
                     onOpen={openDateRow} onNotice={openNotice}
-                    onAdd={datesOn ? day => setDateSheet({ entry: null, day }) : null}
+                    onArchived={() => onOpenArchived?.('dates')}
+                    onAdd={canAdd ? day => setDateSheet({ entry: null, day }) : null}
                     onDelete={R_ => organizer.deleteEntry(R_.entry.entry_id)}
                     onArchive={R_ => organizer.archiveEntryById(R_.entry.entry_id)} />
-            ) : view === 'archived' ? (
-                <main className="card-grid">
-                    {archivedLoading ? (
-                        <div className="empty-state"><p>{t('notes.loading_archive')}</p></div>
-                    ) : archivedError ? (
-                        <div className="empty-state">
-                            <h2>{t('notes.archive_unavailable')}</h2>
-                            <p>{t('notes.archive_unavailable_hint')}</p>
-                        </div>
-                    ) : (archived.length === 0 && archivedItems.length === 0) ? (
-                        <div className="empty-state">
-                            <h2>{t('notes.nothing_archived')}</h2>
-                            <p>{t('notes.nothing_archived_hint')}</p>
-                        </div>
-                    ) : (<>
-                        <div className="grid-toolbar">
-                            <div className="row-actions ml-auto">
-                                <button
-                                    className="drawer-toggle"
-                                    onClick={() => setArchiveSortOpen(true)}
-                                    title={t('notes.sort')}
-                                >
-                                    <SortIcon />{` = ${t(`notes.sort_${archiveSort === 'name' ? 'card_name' : 'archive_date'}`)}`}
-                                </button>
-                            </div>
-                        </div>
-                        {sortArchived(archived, archivedItems, archiveSort).map(entry => (
-                            entry.kind === 'card'
-                                ? <ArchivedCard key={`c-${entry.card.entry_id}`} card={entry.card}
-                                      onUnarchive={() => unarchive(entry.card)}
-                                      // Owner only, as a live card's delete is.
-                                      onDelete={entry.card.owner_user_id === user_id ? () => deleteArchivedCard(entry.card) : null}
-                                      onBlockedDelete={() => showToast?.(t('notes.archive_delete_owner_only'))} />
-                                : <ArchivedItemCard key={`i-${entry.item.item_id}`} item={entry.item}
-                                      onUnarchive={() => unarchiveItem(entry.item)}
-                                      onDelete={() => deleteArchivedItem(entry.item)} />
-                        ))}
-                        <Sheet
-                            open={archiveSortOpen}
-                            title={t('notes.sort_by')}
-                            options={[
-                                { value: 'name', label: t('notes.sort_card_name') },
-                                { value: 'date', label: t('notes.sort_archive_date') },
-                            ]}
-                            value={archiveSort}
-                            onSelect={opt => { setArchiveSort(opt); setArchiveSortOpen(false); }}
-                            onClose={() => setArchiveSortOpen(false)}
-                        />
-                    </>)}
-                </main>
             ) : (<>
             {filtersActive && (
                 <div className={styles.filterNotice}>{t('notes.sort_disabled')}</div>
             )}
 
             <main className="card-grid">
+                <div className="grid-toolbar">
+                    <ArchivedLink onClick={() => onOpenArchived?.('notes')} />
+                    <div className="row-actions ml-auto">
+                        <FilterButton
+                            count={filters.length}
+                            flashing={filterFlashing}
+                            title={t('notes.filter')}
+                            onClick={() => setFilterSheetOpen(true)}
+                        />
+                    </div>
+                </div>
                 {highPriority.length > 0 && (
                     <HighPriorityCard
                         items={highPriority}
@@ -422,9 +283,10 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
                 {shown.length === 0 ? (
                     <div className="empty-state">
                         <h2>{visible.length === 0 ? t('notes.no_notes') : t('notes.no_matches')}</h2>
-                        <p>{visible.length === 0
+                        {/* No "tap ＋" hint while nothing can be added. */}
+                        {(visible.length > 0 || canAdd) && <p>{visible.length === 0
                             ? <>{t('notes.empty_hint_1')}<AddIcon />{t('notes.empty_hint_2')}</>
-                            : t('notes.no_match_filters')}</p>
+                            : t('notes.no_match_filters')}</p>}
                     </div>
                 ) : shown.map((card, index) => (
                     <NoteCard
@@ -594,16 +456,47 @@ function _addMonths(month, n) {
     return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`;
 }
 
-function DatesList({ rows, now, user_id, mode, onMode, onOpen, onNotice, onAdd, onDelete, onArchive }) {
+// "Archived ›" — the left end of each tab's toolbar line, opening that tab's
+// kind on its own page (pageOrganizerArchived.jsx).
+function ArchivedLink({ onClick }) {
+    const { t } = useT();
+    return (
+        <button type="button" className="drawer-toggle" onClick={onClick}>
+            <ArchiveIcon />{t('notes.archived_link')} ›
+        </button>
+    );
+}
+
+function DatesList({ rows, now, user_id, mode, onMode, onOpen, onNotice, onArchived, onAdd, onDelete, onArchive }) {
     const { t } = useT();
     const { settings } = useUser();
     // The day picked on each calendar card ({ [month]: day }), for this visit.
     const [picked, setPicked] = useState({});
     const today = now.slice(0, 10);
 
+    // The toolbar line: the archive on the left, the three views on the right.
+    const toolbar = (
+        <div className="grid-toolbar">
+            <ArchivedLink onClick={onArchived} />
+            <div className="row-actions ml-auto">
+                {DATES_VIEWS.map(({ key, Icon }) => (
+                    <button key={key} type="button"
+                            className={`btn btn-icon${mode === key ? ' btn-primary' : ''}`}
+                            aria-pressed={mode === key}
+                            title={t(`dates.view_${key}`)}
+                            aria-label={t(`dates.view_${key}`)}
+                            onClick={() => onMode(key)}>
+                        <Icon />
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+
     if (rows.length === 0) {
         return (
             <main className="card-grid">
+                {toolbar}
                 <div className="empty-state">
                     <h2>{t('dates.none')}</h2>
                     {onAdd && <p>{t('notes.empty_hint_1')}<AddIcon />{t('dates.empty_hint_2')}</p>}
@@ -754,20 +647,7 @@ function DatesList({ rows, now, user_id, mode, onMode, onOpen, onNotice, onAdd, 
 
     return (
         <main className="card-grid">
-            <div className="grid-toolbar">
-                <div className="row-actions ml-auto">
-                    {DATES_VIEWS.map(({ key, Icon }) => (
-                        <button key={key} type="button"
-                                className={`btn btn-icon${mode === key ? ' btn-primary' : ''}`}
-                                aria-pressed={mode === key}
-                                title={t(`dates.view_${key}`)}
-                                aria-label={t(`dates.view_${key}`)}
-                                onClick={() => onMode(key)}>
-                            <Icon />
-                        </button>
-                    ))}
-                </div>
-            </div>
+            {toolbar}
             {months.map(monthCard)}
         </main>
     );
