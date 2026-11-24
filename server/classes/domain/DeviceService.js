@@ -2701,7 +2701,8 @@ export class DeviceService {
      *
      * @param {string} endpoint_cid
      * @param {string} initiated_by  - 'physical' | 'ui' | 'routine' | 'watch' | 'mode' | 'device'
-     * @returns {number|null} raw level 0–254, or null for "no curve override"
+     * @returns {number|null} level as a PERCENT 0–100 (scaled to the device by
+     *          _levelCurveValue), or null for "no curve override"
      */
     getConfiguredLevelForActivation(endpoint_cid, initiated_by) {
         const level = this.getConfiguredLevel(endpoint_cid);

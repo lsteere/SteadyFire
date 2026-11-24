@@ -14,12 +14,12 @@
 //
 // It lives in shared/ because THREE places reason about it and they must not
 // disagree: the server resolves it (managers/Sun.js), the client edits it
-// (_timeSpec.js / _timeSpec.jsx), and the broken-record rule asks whether a
+// (parts/timeSpec.js / timeSpec.jsx), and the broken-record rule asks whether a
 // record can fire at all (Broken.js). The shape was already described in prose
 // in two of those files before this one existed.
 //
 // Only the rules that BOTH sides need are here. Display and ordering stay in
-// client/src/parts/_timeSpec.js, which is where the words and the widget live.
+// client/src/parts/timeSpec.js, which is where the words and the widget live.
 //
 // ⚠ BOTH SIDES DO FORMAT A SPEC FOR A HUMAN, and this file used to say only the
 // client did. The server writes derived descriptions (AutoName's Allow and

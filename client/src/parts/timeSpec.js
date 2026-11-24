@@ -28,7 +28,7 @@ export { normalizeSpec, needsSun, parseSpec } from '../../../shared/TimeSpec.js'
 export const DAY_LABELS = ['weekday.su', 'weekday.mo', 'weekday.tu', 'weekday.we', 'weekday.th', 'weekday.fr', 'weekday.sa'];
 
 // How a day-of-week rule treats holidays. Shared by both scheduler substrates —
-// "Allow" spans (pageScheduleAllowEdit) and "Do" grids (_scheduleDoGrid) — so the
+// "Allow" spans (pageScheduleAllowEdit) and "Do" grids (scheduleDoGrid) — so the
 // wording and the stored values stay identical on both sides of the wire.
 // Mirrors Calendar.passesHolidayRule on the server.
 export const HOLIDAY_RULES = [

@@ -23,7 +23,8 @@
 //
 //   3. Generic one-shot countdowns
 //        Absolute-time countdowns with no DB row and no broadcasts — the caller
-//        owns all semantics. Used by the schedule engine and the curve follower.
+//        owns all semantics. Used by the Do engine, the curve follower, held
+//        Whens and the backup schedule.
 //
 // ★★ ALL THREE ARE DRIVEN BY ONE TICK. Every armed thing is a map row carrying
 // an absolute fire_at; once a second the engine asks which of them are due and
@@ -98,7 +99,7 @@ export class Timer {
 
         // Generic one-shot countdowns (no broadcasts, no DB): key → entry
         //   entry = { key, fire_at, _onFire }
-        // Used by Schedule for the next schedule-watch occurrence.
+        // Used by the Do engine, the curve follower, held Whens and the backup.
         this.COUNTDOWN_MAP = {};
 
         // The single interval that fires all three maps. Started on first use
@@ -561,7 +562,7 @@ export class Timer {
     }
 
     // ========================================================================
-    // PUBLIC API — GENERIC ONE-SHOT COUNTDOWNS (driven by Schedule)
+    // PUBLIC API — GENERIC ONE-SHOT COUNTDOWNS
     // ========================================================================
     // Pure scheduling, like reminders, but with no event broadcasts or DB rows —
     // the caller owns all semantics. Replaces any existing countdown for the

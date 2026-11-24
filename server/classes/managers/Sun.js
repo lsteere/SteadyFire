@@ -6,8 +6,10 @@
 // ============================================================================
 // Local sunrise/sunset calculation — the NOAA "Almanac for Computers"
 // algorithm, accurate to ±2 minutes — plus the shared time-spec resolver used
-// by the Schedule predicate's segment windows (managers/Schedule.js). Pure
-// math: no network calls, no third-party packages.
+// by an Allow's segment windows (managers/ScheduleAllow.js), a Do moment and the
+// backup schedule (routine/ScheduleDoEngine.js nextMomentEdge) and a curve's
+// rows (managers/CurveMath.js). Pure math: no network calls, no third-party
+// packages.
 //
 // Home coordinates come from config.location.{latitude,longitude}, set on the
 // System Settings page. Until they are set, sun-relative specs resolve to null

@@ -25,7 +25,7 @@
 // scheduleDoRow.js, so it can be tested without a DOM. Import the rule from
 // there, never restate it here.
 //
-// Reuses TimeSpecField + DayChips + HOLIDAY_RULES (_timeSpec) and RoutineList
+// Reuses TimeSpecField + DayChips + HOLIDAY_RULES (timeSpec) and RoutineList
 // (one per row, scoped by a unique dragKey).
 // ============================================================================
 

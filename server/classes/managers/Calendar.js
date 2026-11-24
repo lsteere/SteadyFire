@@ -288,8 +288,8 @@ export class Calendar {
     // DAY PREDICATES
     // ========================================================================
     // Both scheduler substrates ask the same two questions of a calendar day,
-    // so both ask them HERE. "Allow" (managers/Schedule) gates spans and "Do"
-    // (routine/Schedule) gates fire edges — if these predicates lived in each,
+    // so both ask them HERE. "Allow" (managers/ScheduleAllow) gates spans and
+    // "Do" (routine/ScheduleDoEngine) gates fire edges — if these lived in each,
     // the two could silently disagree about what a holiday means.
 
     /**

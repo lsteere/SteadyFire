@@ -63,7 +63,7 @@ export const LOOKAHEAD_DAYS = 370;
  * Deliberately not a display formatter: it never asks whether the reader wants
  * 12- or 24-hour, because nobody is reading it as a preference — it is a
  * machine-side stamp, and the user-facing formatting lives in the client
- * (client/src/parts/_timeSpec.js). Two engines each had this five-line body.
+ * (client/src/parts/timeSpec.js). Two engines each had this five-line body.
  */
 export function clockLabel(date) {
     const hh = String(date.getHours()).padStart(2, '0');

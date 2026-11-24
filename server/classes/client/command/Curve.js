@@ -7,8 +7,8 @@ import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 // ============================================================================
 // CURVE HANDLERS — the reusable time-lookup library
 // ============================================================================
-// A curve is time's third role: a lookup over the day that SUPPLIES a value to
-// an action argument (brightness by time of day, and any other numeric arg).
+// A curve is time's third role: a lookup over the day that SUPPLIES a value —
+// a service follows one as its brightness by time of day (level_curve_cid).
 // It neither fires nor gates, which is why it is not a schedule of either kind.
 
 export function curveHandlers(app) {

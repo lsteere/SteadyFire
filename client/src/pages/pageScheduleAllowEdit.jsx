@@ -22,7 +22,7 @@
 // week so the built result is legible.
 //
 // Editor state <-> server segments conversion lives in stateToSegments /
-// segmentsToState. Time-spec + day-chip building blocks come from _timeSpec.
+// segmentsToState. Time-spec + day-chip building blocks come from parts/timeSpec.
 // ============================================================================
 
 import { useState, useRef, useEffect } from 'react';

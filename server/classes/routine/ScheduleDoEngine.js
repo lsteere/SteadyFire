@@ -18,10 +18,10 @@
 // drive one. The "On a schedule" watch fork offers only moments.
 //
 // Division of labour:
-//   App.Sun        — resolves an inline TimeSpec (fixed / sunrise / sunset ± offset) to a Date
-//   ScheduleEngine — arming lifecycle, per schedule SOURCE
-//   Timer          — pure countdown scheduling (startCountdown/cancelCountdown)
-//   Watch        — sole evaluator: modifiers gate which fires actually run
+//   App.Sun          — resolves an inline TimeSpec (fixed / sunrise / sunset ± offset) to a Date
+//   ScheduleDoEngine — arming lifecycle, per schedule SOURCE
+//   Timer            — pure countdown scheduling (startCountdown/cancelCountdown)
+//   Watch            — sole evaluator: modifiers gate which fires actually run
 //
 // Nothing about the next fire is persisted — it is always recomputed, so a
 // restart simply re-derives. Fires missed while the server was down are skipped
