@@ -168,14 +168,10 @@ export class Watch {
                 metadata:        user_initiated_at ? { user_initiated_at } : {},
             });
 
-            // The firing source's group_cid (if any) is recorded in context for
-            // downstream alert template resolution.
-            const source_group_cid = this._sourceGroupCid(firingSource);
-
-            const context = {
-                ...await this._buildContext(watch, attribute_cid, new_value, user_initiated, user_initiated_at, source_group_cid),
-                parent_event_id: watch_event_id,
-            };
+            const context = await this._buildContext(watch, watch_event_id, {
+                cid: attribute_cid, value: new_value, source_group_cid: this._sourceGroupCid(firingSource),
+                user_initiated, user_initiated_at,
+            });
 
             await this._fireActions(watch, firingSource.source_cid, context,
                 count => `Watch "${watch.name}" fired ${count} action(s)`, detachActions);
@@ -188,69 +184,77 @@ export class Watch {
     // ========================================================================
 
     /**
-     * Build the execution context that flows through the full routine chain.
-     *
-     * This is the authoritative context builder for all watch-driven execution.
-     * Routine.buildDefaultContext() is only used for manual invocation.
+     * Build the execution context that flows through the full routine chain —
+     * the one builder for every way a watch fires. Routine.buildDefaultContext()
+     * is the hand-run's.
      *
      * Context shape:
-     *   routine_cid              — populated by Routine as it executes each one
-     *   run_by             — watch_cid that fired (e.g. "watch.5")
+     *   routine_cid          — populated by Routine as it executes each one
+     *   origin               — origin actor, recorded as initiated_by
+     *   run_by               — watch_cid that fired
      *   source_cluster_cid   — the cluster whose attribute change matched
      *   source_attribute_id  — the specific attribute that changed
-     *   source_value         — the value that matched the watch
+     *   source_value         — the value that matched the watch, printed
      *   subjects             — [{ device_name, service_name, location }] of what fired
      *   source_group_cid     — group_cid if fired via a group source, else null
      *   source_group_name    — display name of the group, else null
-     *   depth                    — recursion counter, starts at 0
-     *   started_at               — ISO timestamp for log correlation
+     *   depth                — recursion counter, starts at 0
+     *   started_at           — ISO timestamp for log correlation
+     *   parent_event_id      — the watch's own audit row
      *
-     * @param {object} watch               - watches row
-     * @param {string} attribute_cid         - Attribute-level composite ID
-     * @param {*}      new_value             - Resolved value that matched
-     * @param {number} user_initiated
-     * @param {string} user_initiated_at
-     * @param {string} source_group_cid  - group_cid if this fired via a group source
+     * @param {object} watch
+     * @param {string} parent_event_id  the `watch` row _recordWatchFire wrote
+     * @param {object} [opts]
+     * @param {string} [opts.cid]       what fired: an attribute, a calculated
+     *        reading, or a cluster for an event. None for a Do moment, which
+     *        has no device behind it and acts through groups, not '@watch'.
+     * @param {*}      [opts.value]     the value that matched
+     * @param {string} [opts.source_group_cid]  the group, when fired through one
+     * @param {string} [opts.origin]    ORIGIN.WATCH, or SCHEDULE_DO for a Do
      * @returns {Promise<object>}
      */
-    async _buildContext(watch, attribute_cid, new_value, user_initiated = 0, user_initiated_at = null, source_group_cid = null) {
-        // attribute_cid: protocol.fabricId.nodeId.endpointId.clusterId.attributeId
-        const { cluster_cid, endpoint_cid, attribute_id } = parseId(attribute_cid);
+    async _buildContext(watch, parent_event_id, { cid = null, value = null, source_group_cid = null,
+                                                  user_initiated = 0, user_initiated_at = null,
+                                                  origin = ORIGIN.WATCH } = {}) {
+        const { cluster_cid, endpoint_cid, attribute_id } = cid ? parseId(cid) : {};
 
         // The names every alert, email, spoken line and push notification
         // quotes — {device_name}, {service_name}, {location} — read ONCE here
         // as one subject (see fillTemplate). A calculated reading has no
         // endpoint: nameParts names it through whatever hosts it.
-        const name_cid = endpoint_cid ?? attribute_cid;
         let Subject_ = null;
-        try {
-            Subject_ = await this.app.Device.nameParts(name_cid);
-        } catch { /* names render blank; the run still goes ahead */ }
-
-        // Resolve group name from in-memory index (no DB query needed).
-        const source_group_name = source_group_cid
-            ? (this.app.Group.getGroup(source_group_cid)?.name ?? null)
-            : null;
+        if (cid) {
+            try {
+                Subject_ = await this.app.Device.nameParts(endpoint_cid ?? cid);
+            } catch { /* names render blank; the run still goes ahead */ }
+        }
 
         return {
-            routine_cid:             null,             // set by Routine as each one runs
-            origin:                  ORIGIN.WATCH,   // origin actor → recorded as initiated_by
-            run_by:            watch.watch_cid,
+            routine_cid:         null,             // set by Routine as each one runs
+            origin,
+            run_by:              watch.watch_cid,
             source_cluster_cid:  cluster_cid ?? null,
             // A cluster EVENT is addressed at the cluster, so there is no
             // attribute in the cid — null says that, where String(undefined)
             // would have put the word "undefined" into every alert template.
             source_attribute_id: attribute_id == null ? null : String(attribute_id),
             // Printed, not raw: this reaches a person only as text.
-            source_value:        this.app.ValueResolver?.displayAt(attribute_cid, new_value) ?? new_value,
+            source_value:        cid ? (this.app.ValueResolver?.displayAt(cid, value) ?? value) : null,
             subjects:            Subject_ ? [Subject_] : [],
             source_group_cid,
-            source_group_name,
-            depth:                   0,
-            started_at:              new Date().toISOString(),
+            source_group_name:   source_group_cid ? (this.app.Group.getGroup(source_group_cid)?.name ?? null) : null,
+            depth:               0,
+            started_at:          new Date().toISOString(),
             user_initiated,
             user_initiated_at,
+            parent_event_id,
         };
+    }
+
+    /** {duration_seconds} and {duration} (in words) for a stay that began at `since` (ms). */
+    _durationTokens(since) {
+        const duration_seconds = since != null ? Math.max(0, Math.round((Date.now() - since) / 1000)) : null;
+        return { duration_seconds, duration: duration_seconds != null ? formatDurationWords(duration_seconds) : null };
     }
 
     /**
@@ -651,7 +655,6 @@ export class Watch {
     async _fireBandSource(watch, source, value_cid, { parent_event_id = null, band_previous = null, reminder = 0 } = {}) {
         const Band_  = this.app.Range?.bandNow(value_cid) ?? null;
         const since  = this.app.Range?.bandSince(value_cid) ?? null;
-        const duration_seconds = since != null ? Math.max(0, Math.round((Date.now() - since) / 1000)) : null;
 
         const watch_event_id = this._recordWatchFire(watch, {
             parent_event_id,
@@ -663,13 +666,13 @@ export class Watch {
         });
 
         const context = {
-            ...await this._buildContext(watch, value_cid, Band_?.name ?? null, 0, null, this._sourceGroupCid(source)),
-            parent_event_id: watch_event_id,
+            ...await this._buildContext(watch, watch_event_id, {
+                cid: value_cid, value: Band_?.name ?? null, source_group_cid: this._sourceGroupCid(source),
+            }),
             band:            Band_?.name ?? null,
             band_previous,
             value:           this._readingText(value_cid),
-            duration_seconds,
-            duration:        duration_seconds != null ? formatDurationWords(duration_seconds) : null,
+            ...this._durationTokens(since),
         };
 
         await this._fireActions(watch, source.source_cid, context, count =>
@@ -962,7 +965,6 @@ export class Watch {
     async _fireHeldSource(watch, source, member_cid, { reminder = 0, late = false } = {}) {
         const state = String(source.internal_value);
         const since = this.app.StateClock?.since(member_cid, state) ?? null;
-        const duration_seconds = since != null ? Math.max(0, Math.round((Date.now() - since) / 1000)) : null;
         const began = reminder ? null : await this.app.Database.get(
             `SELECT event_id FROM event_log
               WHERE event_type = ? AND target_cid = ? AND new_value = ?
@@ -979,11 +981,11 @@ export class Watch {
         });
 
         const context = {
-            ...await this._buildContext(watch, member_cid, state, 0, null, this._sourceGroupCid(source)),
-            parent_event_id: watch_event_id,
+            ...await this._buildContext(watch, watch_event_id, {
+                cid: member_cid, value: state, source_group_cid: this._sourceGroupCid(source),
+            }),
             value:           this.app.ValueResolver?.displayAt(member_cid, state) ?? state,
-            duration_seconds,
-            duration:        duration_seconds != null ? formatDurationWords(duration_seconds) : null,
+            ...this._durationTokens(since),
         };
 
         await this._fireActions(watch, source.source_cid, context, count =>
@@ -1102,25 +1104,8 @@ export class Watch {
             metadata:     { schedule: fired_label },
         });
 
-        // No firing device/attribute exists for a Do source, so the context
-        // is built inline rather than via _buildContext (which needs one). A
-        // Do schedule acts on its target set via groups, not '@watch'.
-        const context = {
-            routine_cid:             null,
-            origin:                  ORIGIN.SCHEDULE_DO,
-            run_by:            watch.watch_cid,
-            source_cluster_cid:  null,
-            source_attribute_id: null,
-            source_value:        null,
-            subjects:            [],
-            source_group_cid:    null,
-            source_group_name:   null,
-            depth:                   0,
-            started_at:              new Date().toISOString(),
-            user_initiated:          0,
-            user_initiated_at:       null,
-            parent_event_id:         watch_event_id,
-        };
+        // No device behind a Do moment: the context names nothing that fired.
+        const context = await this._buildContext(watch, watch_event_id, { origin: ORIGIN.SCHEDULE_DO });
 
         await this._fireActions(watch, source.source_cid, context, count =>
             `Schedule source on "${watch.name}" fired ${count} action(s)${fired_label ? ` (${fired_label})` : ''}`);
@@ -1315,10 +1300,7 @@ export class Watch {
         // A cluster event has a real device behind it, so the full context
         // builder applies — {device_name} and {location} name the lock, exactly
         // as they would for an attribute change.
-        const context = {
-            ...await this._buildContext(watch, cluster_cid, event_name, 0, null, null),
-            parent_event_id: watch_event_id,
-        };
+        const context = await this._buildContext(watch, watch_event_id, { cid: cluster_cid, value: event_name });
 
         await this._fireActions(watch, source.source_cid, context, count =>
             `Watch "${watch.name}" fired ${count} action(s) on ${event_name}${matched ? ` (${matched})` : ''}`);
