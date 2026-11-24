@@ -272,49 +272,44 @@ export class Watch {
     // ========================================================================
 
     /**
-     * Find all enabled, non-broken fires that have at least one source
-     * whose target_cid matches the changed attribute. Returns ALL sources
-     * for each matched watch so _evaluateSources can apply AND/OR logic
-     * against current in-memory state.
-     *
-     * Column aliases on watch_source prevent name collisions with watch columns.
+     * The watches with a source on the changed attribute — itself, or a group
+     * it is a member of — each with ALL its sources, so _evaluateSources can
+     * apply the ANY/ALL/EACH rule against current state. Not a band source:
+     * its reading changing is the Range's to judge.
      *
      * @param {string} attribute_cid
      * @returns {Promise<Array<{watch: object, sources: object[]}>>}
      */
     async _findCandidateWatches(attribute_cid) {
-        const candidateWatchCids = new Set();
+        const targets = this._targetsOf(attribute_cid);
+        return this._watchesWithSource(
+            `COALESCE(target_type, '') <> 'band' AND target_cid IN (${targets.map(() => '?').join(', ')})`,
+            targets);
+    }
 
-        // 1. Direct cluster source match (existing path)
-        // Not a band source: its reading changing is the Range's to judge.
-        const directRows = await this.app.Database.all(
-            `SELECT watch_cid FROM watch_source
-             WHERE target_cid = ? AND enabled = 1 AND COALESCE(target_type, '') <> 'band'`,
-            [attribute_cid]
-        );
-        for (const row of directRows) candidateWatchCids.add(row.watch_cid);
-
-        // 2. Group source match — find groups containing the fired cluster
-        const { cluster_cid: fired_cluster_cid, attribute_id: fired_attribute_id } = parseId(attribute_cid);
-
-        const containingGroups = this.app.Group.getGroupsContaining(fired_cluster_cid);
-
-        if (containingGroups.length > 0) {
-            const groupTargetCids = containingGroups.map(g =>
-                `${g.cluster_group_cid}:${fired_attribute_id}`
-            );
-            const placeholders = groupTargetCids.map(() => '?').join(', ');
-            const groupRows = await this.app.Database.all(
-                `SELECT DISTINCT watch_cid FROM watch_source
-                 WHERE target_type = 'group'
-                   AND target_cid IN (${placeholders})
-                   AND enabled = 1`,
-                groupTargetCids
-            );
-            for (const row of groupRows) candidateWatchCids.add(row.watch_cid);
+    /**
+     * The target_cids a source on this reading can carry: the reading itself,
+     * and "Group.<uuid>:<attr>" for every group its cluster is in.
+     */
+    _targetsOf(value_cid) {
+        const targets = [value_cid];
+        const { cluster_cid, attribute_id } = parseId(value_cid);
+        if (cluster_cid && attribute_id != null) {
+            for (const g of this.app.Group.getGroupsContaining(cluster_cid)) {
+                targets.push(withAttrSuffix(g.cluster_group_cid, attribute_id));
+            }
         }
+        return targets;
+    }
 
-        return await this._loadWatchSources([...candidateWatchCids]);
+    /**
+     * The enabled, non-broken watches with an enabled source matching `where`
+     * (a condition on watch_source), each with all its sources.
+     */
+    async _watchesWithSource(where, args = []) {
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT watch_cid FROM watch_source WHERE enabled = 1 AND ${where}`, args);
+        return this._loadWatchSources(rows.map(r => r.watch_cid));
     }
 
     /**
@@ -591,20 +586,10 @@ export class Watch {
      * group it is a member of — in this Range, each with all its sources.
      */
     async _findBandWatches(value_cid, range_cid) {
-        const targets = [value_cid];
-        const { cluster_cid, attribute_id } = parseId(value_cid);
-        if (cluster_cid && attribute_id != null) {
-            for (const g of this.app.Group.getGroupsContaining(cluster_cid)) {
-                targets.push(withAttrSuffix(g.cluster_group_cid, attribute_id));
-            }
-        }
-        const placeholders = targets.map(() => '?').join(', ');
-        const rows = await this.app.Database.all(
-            `SELECT DISTINCT watch_cid FROM watch_source
-              WHERE target_type = 'band' AND enabled = 1 AND range_cid = ?
-                AND target_cid IN (${placeholders})`,
+        const targets = this._targetsOf(value_cid);
+        return this._watchesWithSource(
+            `target_type = 'band' AND range_cid = ? AND target_cid IN (${targets.map(() => '?').join(', ')})`,
             [range_cid, ...targets]);
-        return this._loadWatchSources(rows.map(r => r.watch_cid));
     }
 
     /**
@@ -898,16 +883,10 @@ export class Watch {
      */
     async onTimedValue(attribute_cid) {
         if (!this.app.StateClock?.times(attribute_cid)) return;
-        const targets = [attribute_cid];
-        const { cluster_cid, attribute_id } = parseId(attribute_cid);
-        for (const g of this.app.Group.getGroupsContaining(cluster_cid)) {
-            targets.push(withAttrSuffix(g.cluster_group_cid, attribute_id));
-        }
-        const rows = await this.app.Database.all(
-            `SELECT DISTINCT watch_cid FROM watch_source
-              WHERE held_seconds > 0 AND enabled = 1
-                AND target_cid IN (${targets.map(() => '?').join(', ')})`, targets);
-        for (const { watch, sources } of await this._loadWatchSources(rows.map(r => r.watch_cid))) {
+        const targets = this._targetsOf(attribute_cid);
+        const candidates = await this._watchesWithSource(
+            `held_seconds > 0 AND target_cid IN (${targets.map(() => '?').join(', ')})`, targets);
+        for (const { watch, sources } of candidates) {
             for (const source of sources) {
                 if (this._isHeld(source) && this._readingsOf(source).includes(attribute_cid)) {
                     await this._armHeld(watch, source, attribute_cid);
@@ -1071,9 +1050,7 @@ export class Watch {
      * @param {string|null} [node_cid]
      */
     async refreshHeld(node_cid = null) {
-        const rows = await this.app.Database.all(
-            `SELECT DISTINCT watch_cid FROM watch_source WHERE held_seconds > 0 AND enabled = 1`);
-        for (const { watch, sources } of await this._loadWatchSources(rows.map(r => r.watch_cid))) {
+        for (const { watch, sources } of await this._watchesWithSource('held_seconds > 0')) {
             for (const source of sources) {
                 if (!this._isHeld(source)) continue;
                 for (const member_cid of this._readingsOf(source)) {
@@ -1195,12 +1172,7 @@ export class Watch {
      */
     async evaluateClusterEvent(cluster_cid, cluster_event_id, fields = [], event_name = null, cluster_event_log_id = null) {
         const target_cid = eventTargetCid(cluster_cid, cluster_event_id);
-        const rows = await this.app.Database.all(
-            `SELECT DISTINCT watch_cid FROM watch_source
-              WHERE target_type = 'event' AND target_cid = ? AND enabled = 1`,
-            [target_cid]
-        );
-        const candidates = await this._loadWatchSources(rows.map(r => r.watch_cid));
+        const candidates = await this._watchesWithSource(`target_type = 'event' AND target_cid = ?`, [target_cid]);
 
         if (candidates.length === 0) return false;
 
