@@ -559,6 +559,13 @@ export class RemapService {
 
         this._evict(old_node_cid);                      // that cid names nothing now
         await this._rebuild(new_node_cid);
+        // Group and kit membership were rewritten in the table, but both are
+        // read into memory at startup: left alone, every group and kit the unit
+        // is in still lists its OLD cid until a restart — a group watch deaf to
+        // it, a group command aimed at nothing. Before the Range reload below,
+        // which works out what each member inherits from the groups in memory.
+        await this.App.Group?.loadGroups();
+        await this.App.Kit?.loadKits();
         // A calculated reading's inputs were rewritten in the table; its index
         // of which cid feeds which reading is in memory. The incoming unit made
         // its own readings when it was paired, and the old unit's now sit on
