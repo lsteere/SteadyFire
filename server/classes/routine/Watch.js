@@ -397,7 +397,8 @@ export class Watch {
      *                 (condition became true this change). One Run, so one fire.
      *
      * ALL  ('and')  — as ANY, but only when every other change source is
-     *                 currently satisfied in memory.
+     *                 satisfied now — including one this same change touched
+     *                 without making it rise.
      *
      * EACH ('each') — EVERY matching source with a rising edge: each When is
      *                 its own pair with its own Run.
@@ -413,14 +414,20 @@ export class Watch {
         const changedSources = sources.filter(s => this._sourceMatchesAttribute(s, attribute_cid));
         // A held source never fires on the edge itself: its countdown does.
         const rising = changedSources.filter(s => !this._isHeld(s) && this._isRisingEdge(s, old_value, new_value));
-        return this._pickFiring(watch, sources, changedSources, rising);
+        return this._pickFiring(watch, sources, rising);
     }
 
     /**
-     * The source_logic rule, given which sources a change touched and which of
-     * them rose. One rule for an attribute change and a band change.
+     * The source_logic rule, given which of a watch's sources just rose. One
+     * rule for an attribute change, a band change and a held time.
+     *
+     * ★ UNDER ALL, EVERY SOURCE BUT THE ONES THAT ROSE IS ASKED — not every
+     * source the change left alone. A source the same change touched without
+     * making it rise ("Door X is Closed", when Door X opening made its group's
+     * "is Open" rise) is false now, and skipping it fired the watch anyway.
+     * State is committed before any of this runs, so asking it live is right.
      */
-    _pickFiring(watch, sources, changedSources, rising) {
+    _pickFiring(watch, sources, rising) {
         const logic = watch.source_logic ?? 'or';
         if (rising.length === 0) return [];
 
@@ -429,8 +436,7 @@ export class Watch {
         if (logic === 'or') return [rising[0]];
 
         if (logic === 'and') {
-            const otherSources = sources.filter(s => !changedSources.includes(s));
-            const allMet = otherSources.every(s => this._isSatisfiedNow(s));
+            const allMet = sources.filter(s => !rising.includes(s)).every(s => this._isSatisfiedNow(s));
             return allMet ? [rising[0]] : [];
         }
 
@@ -503,8 +509,8 @@ export class Watch {
     }
 
     /**
-     * Is this source's condition true RIGHT NOW? Used by AND logic to check the
-     * sources that did not just change.
+     * Is this source's condition true RIGHT NOW? Used by ALL logic to check
+     * every source but the ones that just rose.
      *
      * ★★ UNKNOWN IS NOT SATISFIED. This read the raw index, so an AND sibling
      * whose sensor had gone offline kept passing on the last value it reported
@@ -615,7 +621,7 @@ export class Watch {
                 const changed = deviceSources.filter(s =>
                     s.target_type === 'band' && this._readingsOf(s).includes(value_cid));
                 const rising  = changed.filter(s => !bandAnswers(s, was, Range_) && bandAnswers(s, now, Range_));
-                const firing  = this._pickFiring(watch, deviceSources, changed, rising);
+                const firing  = this._pickFiring(watch, deviceSources, rising);
                 if (firing.length === 0) continue;
                 if (!await this._modifiersPass(watch, 'Watch', 'skipping')) continue;
 
@@ -914,7 +920,7 @@ export class Watch {
             if (!source || !this._isHeld(source) || !this._heldNow(source, member_cid)) return;
             const { watch, sources } = Loaded_;
             const deviceSources = sources.filter(s => s.fire_mode === 'change');
-            if (this._pickFiring(watch, deviceSources, [source], [source]).length === 0) return;
+            if (this._pickFiring(watch, deviceSources, [source]).length === 0) return;
             if (!await this._modifiersPass(watch, 'Watch', 'skipping')) return;
             // Armed before the routines run, as on a band (see onBandChange).
             this._armReminder(watch, source, member_cid, 0, null);
