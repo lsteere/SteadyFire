@@ -14,11 +14,13 @@
 // before now), so the only instants where anything changes are the row times.
 // This engine arms a generic Timer countdown to the next row edge of each
 // followed curve, applies on fire, then re-arms for the following edge — the same
-// arming lifecycle as the schedule-source engine (routine/Schedule.js), reusing
-// App.Timer and App.Sun rather than polling.
+// arming lifecycle as the Do engine (routine/ScheduleDoEngine.js), reusing
+// App.Timer rather than polling.
 //
 // Division of labour:
-//   App.Sun         — resolves a row's TimeSpec (fixed / sunrise / sunset ± offset)
+//   ScheduleDoEngine.nextMomentEdge — when a row's TimeSpec (fixed / sunrise /
+//                     sunset ± offset) next comes round: the one rule for that,
+//                     shared with every Do moment and the backup schedule
 //   CurveFollower   — arming lifecycle, per CURVE
 //   Timer           — pure countdown scheduling (startCountdown/cancelCountdown)
 //   DeviceService   — owns the follow POLICY (applyLevelCurveFollow): what to send,
@@ -33,7 +35,8 @@
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
-import { startOfDay, addDays, clockLabel, LOOKAHEAD_DAYS } from '../../../shared/Day.js';
+import { clockLabel } from '../../../shared/Day.js';
+import { normalizeSpec } from '../../../shared/TimeSpec.js';
 
 export class CurveFollower {
     constructor(app) {
@@ -133,8 +136,12 @@ export class CurveFollower {
 
     /**
      * The next row-time edge of a curve, across all its rows, strictly after now.
-     * Curve rows carry no weekday gate (unlike schedule sources), so every row
-     * recurs daily.
+     * Curve rows carry no weekday gate (unlike Do moments), so every row recurs
+     * daily — and when one next comes round is the question a Do moment asks.
+     *
+     * ★ ASKED OF nextMomentEdge, NOT SCANNED HERE. This file had its own copy
+     * of the day-by-day scan, identical today — and the copies of that scan
+     * are what Day.js was written to stop, after they drifted once already.
      *
      * @param {string} curve_cid
      * @returns {Date|null}
@@ -146,21 +153,9 @@ export class CurveFollower {
         const now = new Date();
         let earliest = null;
         for (const row of curve.rows) {
-            const at = this._nextRowTime(row.from, now);
+            const at = this.app.ScheduleDoEngine?.nextMomentEdge(normalizeSpec(row.from), now)?.at ?? null;
             if (at && (!earliest || at < earliest)) earliest = at;
         }
         return earliest;
-    }
-
-    /** Next occurrence of a single row's TimeSpec after `after`. */
-    _nextRowTime(spec, after) {
-        if (spec == null) return null;
-        const base = startOfDay(after);
-        for (let d = 0; d <= LOOKAHEAD_DAYS; d++) {
-            const day = addDays(base, d);
-            const at  = this.app.Sun.resolveSpecToDate(spec, day);
-            if (at && at > after) return at;
-        }
-        return null;
     }
 }

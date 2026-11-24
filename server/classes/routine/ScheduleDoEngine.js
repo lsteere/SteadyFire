@@ -217,8 +217,9 @@ export class ScheduleDoEngine {
      * ask, so a holiday means the same thing in both substrates.
      *
      * ★ PUBLIC because it is THE rule for "when does this moment next come
-     * round", and App.Backup's schedule asks the same question. A second copy
-     * would be free to disagree about holidays or sun anchors.
+     * round", and App.Backup's schedule and App.CurveFollower's row edges ask
+     * the same question. A second copy would be free to disagree about
+     * holidays or sun anchors.
      *
      * @param {object} spec   parsed time_spec
      * @param {Date}   after
