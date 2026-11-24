@@ -713,8 +713,9 @@ export const LOG_EVENT = Object.freeze({
     BACKUP:           'backup',
     // The server got a stuck WiFi adapter back on its network (HealthMonitor
     // ._recoverWifi). Written once it is seen connected again, not when it
-    // was asked. new_value 'connected'; metadata = { device, stuck_seconds,
-    // tries }. No target_cid: it is the house's, not a device's. Nothing reads
+    // was asked. new_value 'connected'; metadata = { device, fault
+    // ('disconnected' | 'deaf'), stuck_seconds, tries }. No target_cid: it is
+    // the house's, not a device's. Nothing reads
     // it yet — written now so the planned event log viewer has the history.
     WIFI_RECONNECT:   'wifi_reconnect',
     // A reading moved between bands of its Range. target_cid is the reading

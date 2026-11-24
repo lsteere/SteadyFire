@@ -6,8 +6,9 @@
 // ============================================================================
 // Power control for the machine this server runs on (reboot and shutdown),
 // the root half of a bootable backup (deploy/backup-clone.sh), asking
-// NetworkManager to reconnect a WiFi adapter it has given up on, and switching
-// the Bluetooth radio back on when rfkill has it off.
+// NetworkManager to reconnect a WiFi adapter it has given up on, restarting one
+// that has gone deaf while still connected, and switching the Bluetooth radio
+// back on when rfkill has it off.
 //
 // Mounted on App.Host. No initialize() — methods are called on demand.
 //
@@ -40,6 +41,12 @@ import { SLUG }   from '../../../shared/Brand.js';
 const _SYSTEMCTL = '/usr/bin/systemctl';
 const _NMCLI     = '/usr/bin/nmcli';
 const _RFKILL    = '/usr/sbin/rfkill';
+const _IP        = '/usr/sbin/ip';
+
+// Between taking a WiFi adapter down and bringing it back up — long enough for
+// wpa_supplicant and NetworkManager to see it go, so they start the connection
+// over from scratch when it returns.
+const _WIFI_RESTART_PAUSE_MS = 2000;
 
 // A network interface name as the kernel allows it (IFNAMSIZ is 16 with the
 // NUL). Checked before a name read from nmcli is put on a command line.
@@ -83,10 +90,16 @@ const _BACKUP_TIMEOUT_MS = {
 // The rfkill entry unblocks every Bluetooth radio rather than one by number:
 // the numbers move (see Bluetooth.findAdapter), and a rule naming one would be
 // granting the wrong radio after the next reboot.
+// The two `ip link` entries carry the same interface-name wildcard. They are
+// not a widening: the server already holds CAP_NET_ADMIN for Bluetooth (its
+// unit grants it), which is all `ip link` needs. They go through sudo anyway
+// so that every command that changes the host is in this one list.
 export const PRIVILEGED_COMMANDS = [
     `${_SYSTEMCTL} reboot`,
     `${_SYSTEMCTL} poweroff`,
     `${_NMCLI} --wait 0 device connect *`,
+    `${_IP} link set * down`,
+    `${_IP} link set * up`,
     `${_RFKILL} unblock bluetooth`,
 ];
 
@@ -289,6 +302,25 @@ export class Host {
     async reconnectWifi(device) {
         if (!_IFACE.test(device)) throw new Error(`Not an interface name: ${device}`);
         await this.runPrivileged(`${_NMCLI} --wait 0 device connect ${device}`);
+    }
+
+    /**
+     * Take a WiFi adapter down and bring it back up — the reset for one that
+     * NetworkManager still calls connected but that has stopped passing
+     * traffic. Closing the interface makes the driver stop and restart the WiFi
+     * chip, the same path a radio off/on takes, and NetworkManager rejoins the
+     * saved network by itself once the interface is back.
+     *
+     * ★ NOT A RADIO TOGGLE, though that is what was seen to work. NetworkManager
+     * remembers "radio off" across a reboot, so a server that died between off
+     * and on would leave a headless machine off WiFi for good. A link left down
+     * is forgotten at reboot.
+     */
+    async restartWifi(device) {
+        if (!_IFACE.test(device)) throw new Error(`Not an interface name: ${device}`);
+        await this.runPrivileged(`${_IP} link set ${device} down`);
+        await new Promise(resolve => setTimeout(resolve, _WIFI_RESTART_PAUSE_MS));
+        await this.runPrivileged(`${_IP} link set ${device} up`);
     }
 
     /**

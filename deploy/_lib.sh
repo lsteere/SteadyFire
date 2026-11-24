@@ -49,7 +49,9 @@ render_unit() {
 # full argument list, so this grants precisely: reboot, power off. It cannot start an arbitrary unit, edit a unit, or run systemctl
 # with any other verb. The one wildcard is the WiFi adapter's name, which
 # differs between machines: `nmcli device connect` joins a saved network with
-# the secret NetworkManager already holds, and cannot read or change either. `sudo -n -l <cmd>` against these exact strings is how
+# the secret NetworkManager already holds, and cannot read or change either;
+# `ip link set <adapter> down|up` restarts one that went deaf while connected,
+# which the server's own CAP_NET_ADMIN already allows. `sudo -n -l <cmd>` against these exact strings is how
 # Host.js checks permission before promising the user anything.
 #
 # Written 0440 root:root via a temp file + visudo -c: a sudoers file that fails
@@ -76,9 +78,10 @@ install_sudoers() {
 #   Host.reboot()               — Server Config -> Reboot
 #   Host.shutdown()             — Server Config -> Shut Down
 #   Host.reconnectWifi()        — health check: WiFi NetworkManager gave up on
+#   Host.restartWifi()          — health check: WiFi connected but passing nothing
 #   Host.unblockBluetooth()     — Server Config -> Bluetooth -> Turn on
 # (Bootable backups have their OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/nmcli --wait 0 device connect *, /usr/sbin/rfkill unblock bluetooth
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/nmcli --wait 0 device connect *, /usr/sbin/ip link set * down, /usr/sbin/ip link set * up, /usr/sbin/rfkill unblock bluetooth
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -90,7 +93,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (reboot, poweroff, reconnect WiFi, unblock Bluetooth)."
+    say "Installed $dest (reboot, poweroff, reconnect and restart WiFi, unblock Bluetooth)."
 }
 
 # ----------------------------------------------------------------------------
