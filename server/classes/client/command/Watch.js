@@ -431,21 +431,50 @@ export function watchHandlers(app) {
         }
     }
 
-    // ★ EACH is one device's values, each with its own Run — never several
-    // devices. Checked on what the transaction STORED, so a create, a sources
-    // replace and a logic-only switch are all one test; throwing rolls it back.
-    async function refuseEachAcrossDevices(tx, watch_cid) {
+    // ★ WHAT EACH KIND OF WATCH MAY HOLD. Checked on what the transaction
+    // STORED, so a create, a sources replace and a logic-only switch are all
+    // one test; throwing rolls it back.
+    //   EACH     — one device's values, each with its own Run, never several
+    //              devices.
+    //   ANY, ALL — ONE Run, stored as identical copies on every When (3009).
+    //              The engine runs the copy on whichever When rose, so copies
+    //              that differ would make what runs depend on which When it
+    //              was. The editor never writes them (it locks the tabs out of
+    //              EACH while the pairs differ); this holds for every caller.
+    async function refuseLogicBreaks(tx, watch_cid) {
         const watch = await tx.get(`SELECT source_logic FROM watch WHERE watch_cid = ?`, [watch_cid]);
-        if (watch?.source_logic !== 'each') return;
-        const rows = await tx.all(`SELECT target_cid FROM watch_source WHERE watch_cid = ?`, [watch_cid]);
-        // A kit is one subject; a calculated attribute is its host's (cid.js).
-        const Lookup_ = {
-            kitOf:    endpoint_cid => app.Kit?.kitOf(endpoint_cid)?.kit_cid ?? null,
-            calcHost: calc_cid     => app.Calc?.CALCS?.[calc_cid]?.host_cid ?? null,
-        };
-        if (subjectsOf(rows, Lookup_).size > 1) {
+        if (!watch) return;
+        const rows = await tx.all(
+            `SELECT source_cid, target_cid, fire_mode FROM watch_source WHERE watch_cid = ?`, [watch_cid]);
+
+        if (watch.source_logic === 'each') {
+            // A kit is one subject; a calculated attribute is its host's (cid.js).
+            const Lookup_ = {
+                kitOf:    endpoint_cid => app.Kit?.kitOf(endpoint_cid)?.kit_cid ?? null,
+                calcHost: calc_cid     => app.Calc?.CALCS?.[calc_cid]?.host_cid ?? null,
+            };
+            if (subjectsOf(rows, Lookup_).size > 1) {
+                throw new CommandError(ERRORS.INVALID_REQUEST,
+                    'An Each watch watches one device — these Whens use several.');
+            }
+            return;
+        }
+
+        // A Do schedule's rows each run their own (08:00 at 72, 11:30 at 73):
+        // one Run is a condition watch's rule.
+        const whens = rows.filter(r => r.fire_mode !== 'schedule_do').map(r => r.source_cid);
+        if (whens.length < 2) return;
+        const links = await tx.all(
+            `SELECT owner_cid, action_cid, enabled, answer, answer_type FROM action
+              WHERE owner_cid IN (${whens.map(() => '?').join(', ')})
+              ORDER BY execution_order`, whens);
+        const runOf = new Map(whens.map(cid => [cid, []]));
+        for (const a of links) {
+            runOf.get(a.owner_cid).push([a.action_cid, enabledFlag(a.enabled), a.answer ?? null, a.answer_type ?? null]);
+        }
+        if (new Set([...runOf.values()].map(run => JSON.stringify(run))).size > 1) {
             throw new CommandError(ERRORS.INVALID_REQUEST,
-                'An Each watch watches one device — these Whens use several.');
+                'An Any or All watch runs one thing — these Whens run different things.');
         }
     }
 
@@ -818,7 +847,7 @@ export function watchHandlers(app) {
 
                     await writeWatchMods(tx, watch_cid, 'mode',           params.mode_cids,           now);
                     await writeWatchMods(tx, watch_cid, 'schedule_allow', params.schedule_allow_cids, now);
-                    await refuseEachAcrossDevices(tx, watch_cid);
+                    await refuseLogicBreaks(tx, watch_cid);
                 });
             } catch (err) {
                 if (err.code === '23505') {
@@ -972,7 +1001,7 @@ export function watchHandlers(app) {
                     await insertSources(tx, watch_cid, replaceable, new Date().toISOString(), positions);
                 }
 
-                await refuseEachAcrossDevices(tx, watch_cid);
+                await refuseLogicBreaks(tx, watch_cid);
             });
 
             // Clear any armed reminders — sources/enabled may have changed. They
