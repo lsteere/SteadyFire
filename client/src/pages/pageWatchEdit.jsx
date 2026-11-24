@@ -86,6 +86,7 @@ import { actionsFromLinked, linkedFromAction, linkedSig } from '../parts/routine
 import SwipeRow       from '../parts/rowSwipe.jsx';
 import NumericCondition    from '../parts/numericCondition.jsx';
 import { sortedBands, MAX_WAIT_HOURS } from '../../../shared/Ranges.js';
+import { STEP } from '../../../shared/RoutineBlocks.js';
 import DurationPicker from '../parts/pickerDuration.jsx';
 import { houseReadings, readingCid, readingDescriptor, readingLabel, eventLabel, watchAttrLabel } from '../utils/attributes.js';
 import ScheduleAllowPicker      from '../parts/pickerScheduleAllow.jsx';
@@ -353,7 +354,7 @@ export default function WatchEditPage({
     async function ensureQuickRoutine(qa) {
         const existing = findAtomicCommandRoutine(routines, qa.cluster_cid, qa.command);
         if (existing) return { routine_cid: existing.routine_cid, name: existing.name };
-        const action = { action_type: 'command', target_cid: qa.cluster_cid, command: qa.command };
+        const action = { action_type: STEP.COMMAND, target_cid: qa.cluster_cid, command: qa.command };
         // No name sent: a machine-made atomic routine is exactly the case the
         // server should word, so it comes back "*"-marked and stays in step with
         // the service it commands. `qa.name` is only the local fallback.

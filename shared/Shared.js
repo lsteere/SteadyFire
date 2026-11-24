@@ -1007,7 +1007,7 @@ export const TEMPLATE_TOKENS = [
     //
     // ⚠ STORED TEMPLATES CONTAINING {message} STILL RESOLVE, and must. The
     // system routines fireSystem drives pass their own `message` in the context
-    // (Server.js hands System Fault its fault text), and _renderText resolves
+    // (Server.js hands System Fault its fault text), and Notification.renderText resolves
     // any key the context holds. This list is the AUTHORING vocabulary, not the
     // resolver's — which is also why {category} was never in it either.
     //

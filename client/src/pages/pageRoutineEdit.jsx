@@ -32,7 +32,7 @@ import { isSystemRoutine, pickableRoutines, watchKindLabelKey, KIND_LABEL_KEY,
 import { commandLabel, paramValueLabel, argApplies, isArgShown, argName, argToDisplay, argUnit, COMPOSED_ARG_INPUT_TYPES } from '../utils/args.js';
 import { deviceNameFromCid, qualifyLabel, serviceRows, subsystemName, comparisonWords, brokenRefsText } from '../utils/labels.js';
 import { comparisonText } from '../../../shared/Severity.js';
-import { newKey, canRunInParallel, kitOfMember } from '../utils/helpers.js';
+import { newKey, noisemakerIn, kitOfMember } from '../utils/helpers.js';
 import { AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { useDragReorder } from '../hooks/useDragReorder.js';
 import styles from './pageRoutineEdit.module.css';
@@ -44,8 +44,8 @@ import MessageInput   from '../parts/inputMessage.jsx';
 import Sheet from '../parts/sheet.jsx';
 import ConditionSheets from '../parts/sheetConditions.jsx';
 import { TokenScopeContext } from '../context/TokenScopeContext.js';
-import { BLOCK, STOP_WITH_ERROR, stopMessage, opensBlock, blockStructure, invalidBlocksReason, TEST_KIND,
-         repeatSpec, invalidRepeatReason, repeatLimits } from '../../../shared/RoutineBlocks.js';
+import { BLOCK, STEP, STOP_WITH_ERROR, stopMessage, opensBlock, blockStructure, invalidBlocksReason, TEST_KIND,
+         repeatSpec, invalidRepeatReason, repeatLimits, mayRunInParallel } from '../../../shared/RoutineBlocks.js';
 import { SUBSYSTEMS, SUBSYSTEM_STATES } from '../../../shared/Subsystems.js';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import DisabledBanner  from '../parts/bannerDisabled.jsx';
@@ -77,15 +77,15 @@ const { COMMAND_GET_ARG_SCHEMA, ROUTINE_GET_ENDPOINT_ACTIONS, ROUTINE_GET_GROUP_
 
 // Translation keys for stored action types (resolved with t() at each use).
 const ACTION_TYPE_LABEL_KEYS = {
-    command:           'routineedit.type_control',
-    write_attribute:   'routineedit.type_control',  // same label — kind is the internal fork
-    delay:             'routineedit.type_delay',
-    run_routine:       'routineedit.type_run_routine',
-    notify:            'routineedit.type_notify',
+    [STEP.COMMAND]:           'routineedit.type_control',
+    [STEP.WRITE_ATTRIBUTE]:   'routineedit.type_control',  // same label — kind is the internal fork
+    [STEP.DELAY]:             'routineedit.type_delay',
+    [STEP.RUN_ROUTINE]:       'routineedit.type_run_routine',
+    [STEP.NOTIFY]:            'routineedit.type_notify',
     // set_mode / clear_mode share one "Change Mode" picker entry (value
     // 'set_mode'); the "Clear active mode" sentinel row forks to clear_mode at save.
-    set_mode:          'routineedit.type_set_mode',
-    clear_mode:        'routineedit.type_set_mode',
+    [STEP.SET_MODE]:          'routineedit.type_set_mode',
+    [STEP.CLEAR_MODE]:        'routineedit.type_set_mode',
     // The block markers (migration 3007). Else and End are never PICKED — an
     // If brings its End with it, and its form offers the Else.
     [BLOCK.IF]:        'routineedit.type_if',
@@ -99,7 +99,7 @@ const ACTION_TYPE_LABEL_KEYS = {
 
 // Types shown in the action type picker. "Send a Message" was retired — App
 const ACTION_TYPE_OPTIONS = [
-    'command', 'delay', 'run_routine', 'notify', 'set_mode', BLOCK.IF, BLOCK.REPEAT, STOP_WITH_ERROR,
+    STEP.COMMAND, STEP.DELAY, STEP.RUN_ROUTINE, STEP.NOTIFY, STEP.SET_MODE, BLOCK.IF, BLOCK.REPEAT, STOP_WITH_ERROR,
 ];
 
 // The System Settings › User Interface › Features switch that offers each advanced type. Stop with
@@ -107,8 +107,8 @@ const ACTION_TYPE_OPTIONS = [
 // when a routine has one. Change Mode answers to useModesOffer's `shown`, not
 // to the bare switch.
 const FEATURE_OF_TYPE = {
-    run_routine:       'run_routine',
-    set_mode:          'modes',
+    [STEP.RUN_ROUTINE]: 'run_routine',
+    [STEP.SET_MODE]:    'modes',
     [STOP_WITH_ERROR]: 'run_routine',
     [BLOCK.IF]:        'routine_conditions',
     [BLOCK.REPEAT]:    'routine_repeat',
@@ -229,7 +229,7 @@ function stepFields(a) {
         // A Run Routine step's answer to the routine it calls (3072).
         answer:               a.answer,
         // A Tell Someone step's settings (3073); absent on every other step.
-        ...(a.action_type === 'notify' ? {
+        ...(a.action_type === STEP.NOTIFY ? {
             channels:        a.channels ?? [],
             audience:        a.audience ?? [],
         } : {}),
@@ -248,7 +248,7 @@ function stepFields(a) {
 // What a stored command or write step was set to, in the shape the restore
 // paths match against: a write's attribute and value, a command's arguments.
 function storedSettings(a) {
-    return a.action_type === 'write_attribute'
+    return a.action_type === STEP.WRITE_ATTRIBUTE
         ? { attribute_id: a.attribute_id ?? undefined, value: a.args?.value }
         : (a.args ?? {});
 }
@@ -291,7 +291,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
     }
 
     switch (action.action_type) {
-        case 'write_attribute': {
+        case STEP.WRITE_ATTRIBUTE: {
             // ⚠ THE STORED NUMBER IS NOT THE ONE TO PRINT. A setpoint is kept in
             // the system's units, so a value entered as 71 °F is stored as
             // 21.666… and String() would put the whole float on the row.
@@ -305,7 +305,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
                                : String(value);
             return compose(t('routineedit.summary_set', { attr: attrName }), dispVal);
         }
-        case 'command': {
+        case STEP.COMMAND: {
             // A marked command IS the "?" — the row reads "Front Door — ?", and
             // the caller's choice fills it in wherever the routine is named.
             const cmd     = marksCommand(action) ? PARAM_MARK
@@ -339,11 +339,11 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             }).join(', ');
             return compose(cmd, paramStr);
         }
-        case 'delay': {
+        case STEP.DELAY: {
             const s = (action.delay_ms ?? 0) / 1000;
             return t('routineedit.summary_wait', { count: s });
         }
-        case 'run_routine': {
+        case STEP.RUN_ROUTINE: {
             // This row's answer is the called routine's "?", so the row names
             // what it will actually run: "Run Cool To (?=73)".
             const target = routines?.find(r => r.routine_cid === action.target_routine_cid);
@@ -353,7 +353,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
                 : (labelFor?.(action.target_routine_cid)?.qualified ?? '?');
             return t('routineedit.summary_run', { name });
         }
-        case 'notify': {
+        case STEP.NOTIFY: {
             // The MESSAGE is deliberately absent from this line. It is the
             // step's own now, but a summary that prints the whole sentence stops
             // being a summary — the row already sits above the form that shows
@@ -376,7 +376,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
                     : t('routineedit.audience_everyone'));
             return t('routineedit.summary_notify', { channel, audience });
         }
-        case 'set_mode': {
+        case STEP.SET_MODE: {
             // Asking, so the row names the QUESTION — "Change mode: ?" — the same
             // way a marked command's row does. The answer belongs to whoever
             // links this routine, and naming a mode here would promise one.
@@ -384,7 +384,7 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
             const target = (modes || []).find(m => m.mode_cid === action.target_cid);
             return t('routineedit.summary_set_mode', { name: target?.name ?? labelFor?.(action.target_cid)?.qualified ?? '?' });
         }
-        case 'clear_mode':
+        case STEP.CLEAR_MODE:
             return t('routineedit.summary_clear_mode');
         case BLOCK.IF: {
             const tests = (action.conditions || [])
@@ -822,7 +822,7 @@ export default function RoutineEditPage({
             // command. Route through onPickerNodeChange so a group cid and a
             // service endpoint_cid both resolve the same correct way.
             if (isNew && presetTarget) {
-                setActionForm({ mode: 'add', index: null, draft: { ...blankDraft(), action_type: 'command' }, dirty: false });
+                setActionForm({ mode: 'add', index: null, draft: { ...blankDraft(), action_type: STEP.COMMAND }, dirty: false });
                 await onPickerNodeChange(presetTarget);
                 if (cancelled) return;
                 setActionForm(prev => ({ ...prev, dirty: false }));
@@ -970,7 +970,7 @@ export default function RoutineEditPage({
             target_routine_cid:    a.target_routine_cid || '',
             // A run_routine row's answer to the routine it calls (its own column
             // since 3072, a plain value on the wire).
-            run_answer:            a.action_type === 'run_routine' ? a.answer : undefined,
+            run_answer:            a.action_type === STEP.RUN_ROUTINE ? a.answer : undefined,
             on_error:              a.on_error || 'continue',
             is_parallel:           a.is_parallel ? 1 : 0,
         };
@@ -990,7 +990,7 @@ export default function RoutineEditPage({
         setActionForm({ mode: 'edit', index, draft, dirty: false });
         setActionsList([]); setArgSchema(null); setArgValues({});
 
-        if (a.action_type === 'notify') {
+        if (a.action_type === STEP.NOTIFY) {
             // A Tell Someone step's arguments are its Play's; the channels,
             // sentence and audience are the step's own columns and rows.
             const p = a.args ?? {};
@@ -1011,18 +1011,18 @@ export default function RoutineEditPage({
 
         // set_mode and clear_mode share one "Change Mode" draft type: normalize
         // the stored type to 'set_mode' and carry the clear-ness in mode_cid.
-        if (a.action_type === 'set_mode') {
-            draft.action_type = 'set_mode';
+        if (a.action_type === STEP.SET_MODE) {
+            draft.action_type = STEP.SET_MODE;
             draft.ask_mode    = isMark(a.target_cid);
             // The mark is not a mode, so it must not land in the picker's value
             // — a draft holding "?" would offer it back as a selected mode.
             draft.mode_cid    = isMark(a.target_cid) ? '' : (a.target_cid ?? '');
-        } else if (a.action_type === 'clear_mode') {
-            draft.action_type = 'set_mode';
+        } else if (a.action_type === STEP.CLEAR_MODE) {
+            draft.action_type = STEP.SET_MODE;
             draft.mode_cid    = CLEAR_MODE;
         }
 
-        if (a.target_cid && (a.action_type === 'command' || a.action_type === 'write_attribute')) {
+        if (a.target_cid && (a.action_type === STEP.COMMAND || a.action_type === STEP.WRITE_ATTRIBUTE)) {
             if (a.target_cid.startsWith('Group.')) {
                 // Group target — server returns the intersected action list
                 setPickerGroupCid(a.target_cid);
@@ -1501,7 +1501,7 @@ export default function RoutineEditPage({
             // from the draft. A target changed after the toggle was set (a lamp
             // swapped for a speaker) would otherwise keep a flag the executor
             // will refuse, and the row would claim something untrue forever.
-            is_parallel:           draft.is_parallel && canRunInParallel(draft, devices) ? 1 : 0,
+            is_parallel:           draft.is_parallel && mayRunInParallel(draft, noisemakerIn(devices)) ? 1 : 0,
             target_cid:            null,
             command:               null,
             args:                  {},
@@ -1519,10 +1519,10 @@ export default function RoutineEditPage({
             // forks them. Reaching this switch under either name must save the
             // same row — otherwise editing a stored write_attribute drops its
             // target on the way out.
-            case 'write_attribute':
-            case 'command':
+            case STEP.WRITE_ATTRIBUTE:
+            case STEP.COMMAND:
                 if (draft.kind === 'attribute') {
-                    action.action_type = 'write_attribute';
+                    action.action_type = STEP.WRITE_ATTRIBUTE;
                     action.target_cid  = draft.target_cid || null;
                     action.command     = draft.command || null;   // attribute name stored for summary
                     if (draft.attribute_id !== '' && draft.attr_value !== '') {
@@ -1541,7 +1541,12 @@ export default function RoutineEditPage({
                     // The mark goes in the command's own slot: this row sends
                     // whichever of the cluster's askable commands the caller picks.
                     action.command     = draft.ask_command ? PARAM_MARK : (draft.command || null);
-                    if (argSchema?.args?.length > 0) {
+                    // ★ AN ASKED COMMAND TAKES NO ARGUMENTS. Its answer is a bare
+                    // command name, and the schema still loaded is the command
+                    // picked BEFORE the mark — storing its values would send them
+                    // with whatever the caller answers, and a marked one would be
+                    // a second "?" the server refuses (RoutineParam.markedSlots).
+                    if (!draft.ask_command && argSchema?.args?.length > 0) {
                         const paramsObj = {};
                         for (const arg of argSchema.args) {
                             // Same predicate the editor renders by: an argument
@@ -1564,14 +1569,14 @@ export default function RoutineEditPage({
                     }
                 }
                 break;
-            case 'delay':
+            case STEP.DELAY:
                 action.delay_ms = Math.round(Number(draft.delay_secs || 0) * 1000);
                 break;
-            case 'run_routine':
+            case STEP.RUN_ROUTINE:
                 action.target_routine_cid = draft.target_routine_cid || null;
                 action.answer             = draft.run_answer;
                 break;
-            case 'notify': {
+            case STEP.NOTIFY: {
                 // Only the fields that are actually applied get stored. An
                 // annunciator left behind from an earlier choice would otherwise
                 // ride along on an app-only row and read as a rule that is not
@@ -1617,7 +1622,7 @@ export default function RoutineEditPage({
                 action.on_error    = 'continue';
                 action.is_parallel = 0;
                 break;
-            case 'set_mode':
+            case STEP.SET_MODE:
                 // "Clear active mode" sentinel forks to the clear_mode action type
                 // (no target); any real mode is the action's target_cid, the same
                 // column every other action names its subject in — and the only
@@ -1631,7 +1636,7 @@ export default function RoutineEditPage({
                 if (draft.ask_mode) {
                     action.target_cid = PARAM_MARK;
                 } else if (draft.mode_cid === CLEAR_MODE) {
-                    action.action_type = 'clear_mode';
+                    action.action_type = STEP.CLEAR_MODE;
                 } else {
                     action.target_cid = draft.mode_cid;
                 }
@@ -1716,7 +1721,7 @@ export default function RoutineEditPage({
                 value={argValues[arg.name]}
                 onChange={v => setArgValue(arg.name, v)}
                 askedElsewhere={askedName !== null && askedName !== arg.name}
-                clash={markClash({ action_type: 'command', target_cid: actionForm?.draft.target_cid,
+                clash={markClash({ action_type: STEP.COMMAND, target_cid: actionForm?.draft.target_cid,
                                    command: actionForm?.draft.command, args: { [arg.name]: PARAM_MARK } })}
             />
         ));
@@ -1779,7 +1784,7 @@ export default function RoutineEditPage({
                     value={draft[arg.name]}
                     onChange={v => updateDraft(arg.name, v)}
                     askedElsewhere={askedField(draft) !== null && askedField(draft) !== arg.name}
-                    clash={markClash({ action_type: 'notify', args: { [arg.name]: PARAM_MARK } })}
+                    clash={markClash({ action_type: STEP.NOTIFY, args: { [arg.name]: PARAM_MARK } })}
                 />
             ));
     }
@@ -1878,7 +1883,7 @@ export default function RoutineEditPage({
                         label={t('routineedit.action_singular')}
                         offered={!!askCluster}
                         asking={!!draft.ask_command}
-                        clash={askCluster && markClash({ action_type: 'command', target_cid: askCluster, command: PARAM_MARK })}
+                        clash={askCluster && markClash({ action_type: STEP.COMMAND, target_cid: askCluster, command: PARAM_MARK })}
                         onToggle={next => onAskCommandToggle(next, askCluster)}
                     >
                         <button className="sheet-trigger" onClick={() => setActionSheetOpen(true)}>
@@ -1908,7 +1913,7 @@ export default function RoutineEditPage({
                     <AskMark
                         label={t('common.value')}
                         asking={isMark(draft.attr_value)}
-                        clash={markClash({ action_type: 'write_attribute', target_cid: draft.target_cid,
+                        clash={markClash({ action_type: STEP.WRITE_ATTRIBUTE, target_cid: draft.target_cid,
                                            command: draft.command, attribute_id: draft.attribute_id,
                                            args: { value: PARAM_MARK } })}
                         onToggle={next => updateDraft('attr_value', next ? PARAM_MARK : '')}
@@ -1941,7 +1946,7 @@ export default function RoutineEditPage({
                     </AskMark>
                 )}
 
-                {draft.kind === 'command' && draft.command && renderArgInputs()}
+                {draft.kind === 'command' && draft.command && !draft.ask_command && renderArgInputs()}
             </div>
         );
     }
@@ -2076,11 +2081,11 @@ export default function RoutineEditPage({
                         <div className="dim font-sm">{t('routineedit.stop_with_error_hint')}</div>
                     </div>
                 );
-            case 'command':
-            case 'write_attribute':
+            case STEP.COMMAND:
+            case STEP.WRITE_ATTRIBUTE:
                 return renderActionPicker();
 
-            case 'delay':
+            case STEP.DELAY:
                 return (
                     <div className="field">
                         <label className="dim">{t('routineedit.duration_seconds')}</label>
@@ -2088,7 +2093,7 @@ export default function RoutineEditPage({
                     </div>
                 );
 
-            case 'run_routine': {
+            case STEP.RUN_ROUTINE: {
                 const selectedRoutine = runnableRoutines.find(r => r.routine_cid === draft.target_routine_cid);
                 return (
                     <>
@@ -2119,7 +2124,7 @@ export default function RoutineEditPage({
                 );
             }
 
-            case 'notify': {
+            case STEP.NOTIFY: {
                 // ★★ ONE STEP SAYS IT — ON A SCREEN, IN AN INBOX, OR OUT LOUD.
                 // Speaking used to be a SEPARATE `command` step aimed at a
                 // speaker, and on the live database it always sat immediately
@@ -2219,7 +2224,7 @@ export default function RoutineEditPage({
                                 label={t('routineedit.message')}
                                 asking={isMark(draft.message)}
                                 disabled={!isMark(draft.message) && askedField(draft) !== null}
-                                clash={markClash({ action_type: 'notify', message: PARAM_MARK })}
+                                clash={markClash({ action_type: STEP.NOTIFY, message: PARAM_MARK })}
                                 onToggle={next => updateDraft('message', next ? PARAM_MARK : '')}
                             >
                                 {isMark(draft.message)
@@ -2271,7 +2276,7 @@ export default function RoutineEditPage({
                 );
             }
 
-            case 'set_mode': {
+            case STEP.SET_MODE: {
                 const selectedMode = modes.find(m => m.mode_cid === draft.mode_cid);
                 const label = draft.mode_cid === CLEAR_MODE ? t('routineedit.clear_mode') : selectedMode?.name;
                 // The mark is offered only where there is a genuine choice to be
@@ -2283,7 +2288,7 @@ export default function RoutineEditPage({
                             label={t('routineedit.mode')}
                             offered={modes.length > 1}
                             asking={!!draft.ask_mode}
-                            clash={markClash({ action_type: 'set_mode', target_cid: PARAM_MARK })}
+                            clash={markClash({ action_type: STEP.SET_MODE, target_cid: PARAM_MARK })}
                             onToggle={next => updateDraft('ask_mode', next)}
                         >
                             <button className="sheet-trigger" onClick={() => setModeSheetOpen(true)}>
@@ -2327,13 +2332,14 @@ export default function RoutineEditPage({
         }
 
         let canSave = !!draft.action_type && isDirty;
-        if (draft.action_type === 'command' || draft.action_type === 'write_attribute') {
+        if (draft.action_type === STEP.COMMAND || draft.action_type === STEP.WRITE_ATTRIBUTE) {
             if (draft.kind === 'attribute') {
                 canSave = !!(draft.target_cid && draft.attribute_id !== '' && draft.attr_value !== '');
             } else {
                 canSave = !!(draft.target_cid && (draft.command || draft.ask_command));
-                if (canSave && argSchemaLoading) canSave = false;
-                if (canSave && argSchema?.args?.length > 0) {
+                // Asking for the command: no arguments to wait for or demand.
+                if (canSave && argSchemaLoading && !draft.ask_command) canSave = false;
+                if (canSave && !draft.ask_command && argSchema?.args?.length > 0) {
                     for (const arg of argSchema.args) {
                         // ★ ONLY AN ARGUMENT ON SCREEN MAY HOLD SAVE DOWN. A
                         // mandatory one the form does not render cannot be
@@ -2354,8 +2360,8 @@ export default function RoutineEditPage({
                 }
             }
         }
-        if (draft.action_type === 'run_routine') canSave = !!draft.target_routine_cid;
-        if (draft.action_type === 'notify') {
+        if (draft.action_type === STEP.RUN_ROUTINE) canSave = !!draft.target_routine_cid;
+        if (draft.action_type === STEP.NOTIFY) {
             // ★ ONE PREDICATE, BOTH ENDS. The executor refuses the same shapes
             // with the same rule, so a step the editor lets you save is a step
             // the house can actually perform — and a row written by a stale tab
@@ -2367,7 +2373,7 @@ export default function RoutineEditPage({
                 message:         draft.message,
             }) === null;
         }
-        if (draft.action_type === 'set_mode') canSave = draft.ask_mode || !!draft.mode_cid;
+        if (draft.action_type === STEP.SET_MODE) canSave = draft.ask_mode || !!draft.mode_cid;
         // An If with nothing to test would have to answer something — and every
         // answer it could give would be a guess.
         if (draft.action_type === BLOCK.IF) canSave = isDirty && (draft.conditions || []).length > 0;
@@ -2420,11 +2426,11 @@ export default function RoutineEditPage({
                 {draft.action_type && renderActionFields()}
 
                 {/* "Don't wait" — offered only where the executor will honour it
-                    (canRunInParallel: never a delay, never a noisemaker). The
+                    (mayRunInParallel: never a delay, never a noisemaker). The
                     label describes the effect on the NEXT line, because that is
                     what the flag actually controls, and it stays true whether
                     one line is marked or five. */}
-                {draft.action_type && canRunInParallel(draft, devices) && (
+                {draft.action_type && mayRunInParallel(draft, noisemakerIn(devices)) && (
                     <>
                         <label className="row between pointer">
                             <span className="dim">{t('routineedit.dont_wait')}</span>
@@ -2448,7 +2454,7 @@ export default function RoutineEditPage({
                     nothing left to stop — the executor records it as a failure
                     instead. Offering a setting that quietly means something else
                     is how a debugging session gets spent a year from now. */}
-                {draft.action_type && draft.action_type !== 'delay' && draft.action_type !== STOP_WITH_ERROR
+                {draft.action_type && draft.action_type !== STEP.DELAY && draft.action_type !== STOP_WITH_ERROR
                     && draft.action_type !== BLOCK.REPEAT && !draft.is_parallel && (
                     <div className="field">
                         <label className="dim">{t(draft.action_type === BLOCK.IF ? 'routineedit.if_unknown' : 'routineedit.if_fails')}</label>

@@ -14,6 +14,7 @@ import { ERRORS, CAP, LOG_EVENT, formatPascalCase, formatDurationWords } from '.
 import { isProtocolCid, nodeCidOf, parseId, baseCid, splitAttrSuffix, buildId, eventTargetCid, ENTITY, TARGET, isGroupCid, isKitCid } from '../../../../shared/cid.js';
 import { LEVEL, levelOfResponse, comparisonText } from '../../../../shared/Severity.js';
 import { markedAction, answerColumns } from '../../../../shared/RoutineParam.js';
+import { STEP } from '../../../../shared/RoutineBlocks.js';
 import { enabledFlag, isEnabled, endpointIdentity } from '../../../../shared/Utils.js';
 import { SLUG } from '../../../../shared/Brand.js';
 import { MIN_PASSWORD_LENGTH } from '../../../../shared/Password.js';
@@ -838,9 +839,9 @@ export async function invokersOfRoutine(app, routine_cid) {
         `SELECT DISTINCT r.routine_cid, r.name
          FROM routine r
          JOIN routine_action ra ON ra.routine_cid = r.routine_cid
-         WHERE ra.action_type = 'run_routine'
+         WHERE ra.action_type = ?
            AND ra.target_routine_cid = ?`,
-        [routine_cid]
+        [STEP.RUN_ROUTINE, routine_cid]
     );
 
     return { watches, modes, routines };
@@ -1309,14 +1310,14 @@ export async function _buildRoutineParam(app, routine_cid, seen = new Set()) {
         return await _buildRoutineParam(app, action.target_routine_cid, seen);
     }
 
-    if (action.action_type === 'write_attribute') return await _describeAttrParam(app, action);
+    if (action.action_type === STEP.WRITE_ATTRIBUTE) return await _describeAttrParam(app, action);
     // ⚠ NOT EVERY MARKED ROW IS A CLUSTER COMMAND, and assuming so is how the
     // askable sentence came to describe nothing: a Tell Someone step carries
     // no target_cid and no command, so the command path resolved an empty
     // protocol, returned null, and the prompt rendered a loading line that
     // vanished into an empty box. A row whose own action type knows what its
     // fields are must be asked FIRST.
-    if (action.action_type === 'notify') return await _describeNotifyParam(app, action, key);
+    if (action.action_type === STEP.NOTIFY) return await _describeNotifyParam(app, action, key);
     return await _describeCommandParam(app, action, key);
 }
 
@@ -1382,7 +1383,7 @@ export function notifyGap(app, actions) {
     const Base_ = app.Notification?.channelFacts?.() ?? {};
 
     for (const action of actions ?? []) {
-        if (action.action_type !== 'notify') continue;
+        if (action.action_type !== STEP.NOTIFY) continue;
         if (!isEnabled(action.enabled)) continue;
 
         const Facts_  = {

@@ -45,7 +45,7 @@
 import { log, buildCid, cidName, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY, baseCid } from '../../../shared/cid.js';
 import { newRunReport, addProblem, failureFields, throwIfStepFailed,
-         settleGroupResults } from './RunReport.js';
+         fanOutToGroup } from './RunReport.js';
 import { EVENTS, formatDurationHMS } from '../../../shared/Shared.js';
 
 /**
@@ -791,43 +791,32 @@ export class Timer {
     }
 
     /**
-     * Fan-out a command to all members of a group in parallel, settled by the
-     * same rule the routine engine uses (RunReport.settleGroupResults) — which
-     * is what makes a member an interlock refused count as a failure here too,
-     * and names each failed member and why.
+     * Fan-out a command to all members of a group in parallel — the routine
+     * engine's own fan-out (RunReport.fanOutToGroup), which is what makes a
+     * member an interlock refused count as a failure here too, and names each
+     * failed member and why.
      *
      * @param {string} group_cid
      * @param {string} command
      * @param {object} report
      */
     async _sendCommandToGroup(group_cid, command, report) {
-        const group = this.app.Group.getGroup(group_cid);
-
-        if (!group) {
-            throw new Error(`Group not found: ${group_cid}`);
-        }
-
-        if (group.members.length === 0) {
-            log(this.app, 'WARN', 'Timer',
-                `Group "${group.name}" has no members — skipping command "${command}"`);
-            addProblem(report, {
+        const what = `Command "${command}"`;
+        await fanOutToGroup(this.app, group_cid, async cluster_cid => {
+            const result = await this.app.DeviceService.processClusterCommand(
+                cluster_cid, command, null, 'timer', { report });
+            throwIfStepFailed(result, what, cluster_cid);
+            return result;
+        }, {
+            skipped: `command "${command}"`,
+            settled: what,
+            source:  'Timer',
+            onEmpty: group => addProblem(report, {
                 text:  `The timer for group "${group.name}" did nothing — the group has no members`,
                 key:   group_cid,
                 cause: `empty:${group_cid}`,
-            });
-            return;
-        }
-
-        const what = `Command "${command}"`;
-        const results = await Promise.allSettled(
-            group.members.map(async cluster_cid => {
-                const result = await this.app.DeviceService.processClusterCommand(
-                    cluster_cid, command, null, 'timer', { report });
-                throwIfStepFailed(result, what, cluster_cid);
-                return result;
-            })
-        );
-        await settleGroupResults(this.app, results, group, what, 'Timer');
+            }),
+        });
     }
 
     // ========================================================================

@@ -57,6 +57,7 @@
 
 import { log, isAutoName } from '../../../shared/Utils.js';
 import { parseId, isProtocolCid, nodeCidOf } from '../../../shared/cid.js';
+import { BLOCK } from '../../../shared/RoutineBlocks.js';
 import {
     CID_REFERENCES,
     sweepCidReferences,
@@ -720,9 +721,9 @@ export class RemapService {
         // only once every test it holds resolves again.
         const Ifs_ = await db.all(
             `SELECT routine_cid, execution_order FROM routine_action
-              WHERE is_dangling = 1 AND action_type = 'if'
+              WHERE is_dangling = 1 AND action_type = ?
                 AND (dangling_cid = ? OR dangling_cid LIKE ?)`,
-            [node_cid, `${node_cid}.%`]);
+            [BLOCK.IF, node_cid, `${node_cid}.%`]);
         for (const If_ of Ifs_) {
             const targets = await db.all(
                 `SELECT target_cid FROM routine_condition

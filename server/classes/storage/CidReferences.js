@@ -587,10 +587,11 @@ export const CID_REFERENCES = Object.freeze([
 
     // ---- user-authored logic: FLAGGED, never deleted ----------------------
     // A watch or routine the user wrote outlives the device it named, so it can
-    // be re-pointed instead of silently vanishing. Routine.flagActionsDanglingByNode
-    // and Watch.flagDanglingByNode set is_dangling at the moment of removal; these
-    // entries are what catches a row that missed that moment (or was written
-    // afterwards) — an action aimed at nothing must never quietly try to run.
+    // be re-pointed instead of silently vanishing. A routine step is flagged by
+    // these entries alone, in the sweep every removal runs (node removal, and
+    // ROUTINE_DELETE through SWEEP_AFTER); Watch.flagDanglingByNode still sets a
+    // watch's flag at the moment of removal. Either way an action aimed at
+    // nothing must never quietly try to run.
     //
     // ⚠ THE 'mode' ARM WAS DEAD FOR THIS ENTRY'S WHOLE LIFE. A Change Mode step
     // kept its mode in `params` as {"mode_cid":…} and left target_cid NULL, so

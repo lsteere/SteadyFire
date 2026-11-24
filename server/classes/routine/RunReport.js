@@ -153,8 +153,46 @@ export function isExpectedOfflineSkip(app, error) {
 }
 
 /**
+ * Send one step to every member of a group, in parallel, and settle as one —
+ * the routine engine's command and write steps, and the timer's. Only the
+ * per-member body and the wording differ between them.
+ *
+ * ⚠ IN PARALLEL, AND THAT IS THE POINT. A group of annunciators has to sound
+ * TOGETHER; sending one after another staggers a siren across the house. The
+ * step ends with the last member, the rule a single target follows.
+ *
+ * ⚠ THE TWO WORDINGS ARE NOT ONE STRING. `settled` builds the Error a failed
+ * group throws, which reaches a person through the step's "If this fails";
+ * `skipped` is a log line. Passed separately so tidying one cannot reword the
+ * other.
+ *
+ * @param {object}   app
+ * @param {string}   group_cid
+ * @param {Function} perMember - cluster_cid → Promise, rejecting on failure
+ * @param {object}   labels
+ * @param {string}   labels.skipped  - log wording for an empty group
+ * @param {string}   labels.settled  - error wording (settleGroupResults)
+ * @param {Function} labels.onEmpty  - group → void, says so in the caller's report
+ * @param {string}   [labels.source] - log source
+ * @returns {Promise<false|undefined>} false when the group has no members
+ */
+export async function fanOutToGroup(app, group_cid, perMember, { skipped, settled, onEmpty, source = 'Routine' }) {
+    const group = app.Group.getGroup(group_cid);
+    if (!group) throw new Error(`Group not found: ${group_cid}`);
+
+    if (group.members.length === 0) {
+        log(app, 'WARN', source, `Group "${group.name}" has no members — skipping ${skipped}`);
+        onEmpty(group);
+        return false;
+    }
+
+    const results = await Promise.allSettled(group.members.map(perMember));
+    await settleGroupResults(app, results, group, settled, source);
+}
+
+/**
  * Tally a group fan-out's settled results — the routine engine's command and
- * write paths, and the timer's.
+ * write paths, and the timer's (fanOutToGroup).
  *
  * Members offline at an importance that gives it no severity are expected
  * skips, not failures. Any other rejection fails the group, and the error NAMES

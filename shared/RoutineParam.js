@@ -87,6 +87,7 @@
 
 import { formatPascalCase } from './Shared.js';
 import { parseId } from './cid.js';
+import { STEP } from './RoutineBlocks.js';
 
 /**
  * The mark. A value exactly equal to this is the one the caller fills.
@@ -216,23 +217,52 @@ export function markedAction(actions) {
 }
 
 /**
- * Which slot ONE action's mark sits in, or null when that row asks nothing.
+ * EVERY mark ONE action carries, in precedence order — a marked argument once
+ * per argument. The precedence itself, in the only place it is written.
  *
- * The precedence itself, in the only place it is written. markedAction finds
- * the row that DEFINES a routine's question; this answers the different
- * question the engine asks — does THIS row need filling in — because the mark
- * may sit on several lines and every one of them is bound.
+ * ★ A STEP MAY CARRY ONLY ONE. A step's answer fills one slot, so a second
+ * mark on the same row would reach the device as a literal "?" — a command
+ * named "?" beside its marked argument, or a Volume of "?" under a marked
+ * sentence. The save refuses such a step and bindMark will not bind one; the
+ * editor never offers it. Several marked STEPS are fine: each takes the one
+ * answer (mixedQuestion keeps them asking the same thing).
+ *
+ * @param {object} action - a routine_action row
+ * @returns {Array<{slot: 'command'|'target'|'answer'|'message'|'args', key?: string}>}
+ */
+export function markedSlots(action) {
+    const slots = [];
+    if (marksCommand(action)) slots.push({ slot: 'command' });
+    if (marksTarget(action))  slots.push({ slot: 'target'  });
+    if (marksAnswer(action))  slots.push({ slot: 'answer'  });
+    if (marksMessage(action)) slots.push({ slot: 'message' });
+    for (const key of _marksIn(_parse(action?.args))) slots.push({ slot: 'args', key });
+    return slots;
+}
+
+/**
+ * Which slot ONE action's mark sits in, or null when that row asks nothing —
+ * the first of markedSlots. markedAction finds the row that DEFINES a
+ * routine's question; this answers the different question the engine asks —
+ * does THIS row need filling in — because the mark may sit on several lines
+ * and every one of them is bound.
  *
  * @param {object} action - a routine_action row
  * @returns {{slot: 'command'|'target'|'answer'|'message'|'args', key?: string}|null}
  */
 export function markedSlot(action) {
-    if (marksCommand(action)) return { slot: 'command' };
-    if (marksTarget(action))  return { slot: 'target'  };
-    if (marksAnswer(action))  return { slot: 'answer'  };
-    if (marksMessage(action)) return { slot: 'message' };
-    const keys = _marksIn(_parse(action?.args));
-    return keys.length > 0 ? { slot: 'args', key: keys[0] } : null;
+    return markedSlots(action)[0] ?? null;
+}
+
+/**
+ * The first step that carries more than one mark, as its index, or -1 — what
+ * the save refuses (see markedSlots).
+ *
+ * @param {Array<object>} actions - in execution order
+ * @returns {number}
+ */
+export function doubleMarkedStep(actions) {
+    return (actions || []).findIndex(action => markedSlots(action).length > 1);
 }
 
 /**
@@ -275,12 +305,12 @@ export function questionOf(action, called = new Map()) {
             return { key: `routine:${routine_cid}`, label: 'the value another routine asks for', kind: 'routine' };
         }
     }
-    if (action.action_type === 'write_attribute') {
+    if (action.action_type === STEP.WRITE_ATTRIBUTE) {
         // `command` carries the attribute's name on a write row.
         const attribute = action.command ?? String(action.attribute_id);
         return { key: `attribute:${attribute}`, label: formatPascalCase(attribute), kind: 'attribute' };
     }
-    if (action.action_type === 'notify') return { key: `play:${marked.key}`, label: marked.key, kind: 'play' };
+    if (action.action_type === STEP.NOTIFY) return { key: `play:${marked.key}`, label: marked.key, kind: 'play' };
     return { key: `arg:${cluster}:${marked.key}`, label: marked.key, kind: 'arg' };
 }
 
@@ -330,7 +360,7 @@ export function mixedQuestion(actions, called = new Map()) {
  * @returns {boolean}
  */
 export function marksCommand(action) {
-    return action?.action_type === 'command' && isMark(action.command);
+    return action?.action_type === STEP.COMMAND && isMark(action.command);
 }
 
 /**
@@ -360,7 +390,7 @@ export function bindCommand(action, value) {
  * @returns {boolean}
  */
 export function marksTarget(action) {
-    return action?.action_type === 'set_mode' && isMark(action.target_cid);
+    return action?.action_type === STEP.SET_MODE && isMark(action.target_cid);
 }
 
 /**
@@ -388,7 +418,7 @@ export function bindTarget(action, value) {
  * @returns {boolean}
  */
 export function marksAnswer(action) {
-    return action?.action_type === 'run_routine' && action.answer_type === 'mark';
+    return action?.action_type === STEP.RUN_ROUTINE && action.answer_type === 'mark';
 }
 
 /**
@@ -401,7 +431,7 @@ export function marksAnswer(action) {
  * @returns {object}
  */
 export function withAnswerType(step) {
-    if (step?.action_type !== 'run_routine' || step.answer_type !== undefined) return step;
+    if (step?.action_type !== STEP.RUN_ROUTINE || step.answer_type !== undefined) return step;
     return { ...step, answer_type: isMark(step.answer) ? 'mark' : null };
 }
 
@@ -412,7 +442,7 @@ export function withAnswerType(step) {
  * @returns {boolean}
  */
 export function marksMessage(action) {
-    return action?.action_type === 'notify' && isMark(action.message);
+    return action?.action_type === STEP.NOTIFY && isMark(action.message);
 }
 
 /**
@@ -453,19 +483,24 @@ export function bindArgs(args, value) {
  * Three answers, deliberately distinguishable, because the caller must treat
  * them differently:
  *   null                 no mark — run the row exactly as stored
- *   { unbound: true }    marked, and the caller supplied nothing — SKIP it.
- *                        Never run it: that would send the literal "?" to a
- *                        device as a setpoint or a command name, or ask Mode to
- *                        activate a mode whose cid is "?".
+ *   { unbound: true }    SKIP it: marked, and the caller supplied nothing — or
+ *                        marked twice (`why` says so), which the save refuses
+ *                        and only an older row can be. Never run it: that would
+ *                        send the literal "?" to a device as a setpoint or a
+ *                        command name, or ask Mode to activate a mode whose cid
+ *                        is "?".
  *   { patch }            spread over the row to get the one to execute
  *
  * @param {object} action - a routine_action row
  * @param {*}      value  - the caller's value
- * @returns {{patch: object}|{unbound: true}|null}
+ * @returns {{patch: object}|{unbound: true, why?: string}|null}
  */
 export function bindMark(action, value) {
-    const marked = markedSlot(action);
-    if (!marked) return null;
+    const slots = markedSlots(action);
+    if (slots.length === 0) return null;
+    // One answer fills one slot; a second mark would go out as a literal "?".
+    if (slots.length > 1) return { unbound: true, why: 'it has "?" in more than one place' };
+    const marked = slots[0];
 
     if (marked.slot === 'args') {
         const bound = bindArgs(action.args, value);

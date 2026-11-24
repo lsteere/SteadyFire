@@ -4,11 +4,12 @@
 // ============================================================================
 // RoutineBlocks.js
 // ============================================================================
-// If / Else / End and Repeat / End Repeat in a routine's step list — the
-// structure, how an If's tests add up, and what a Repeat may ask for. Shared
-// because three places must agree about all of it: the engine that runs a
-// routine, the save that refuses a malformed one, and Broken.js, which reports
-// one on its card.
+// The kinds of step a routine holds (STEP, BLOCK, STOP_WITH_ERROR), and If /
+// Else / End and Repeat / End Repeat in its step list — the structure, how an
+// If's tests add up, what a Repeat may ask for, and which steps may run beside
+// the next. Shared because three places must agree about all of it: the engine
+// that runs a routine, the save that refuses a malformed one, and Broken.js,
+// which reports one on its card.
 //
 // ★ THE BLOCKS ARE MARKER ROWS IN THE ONE FLAT LIST, not nested storage. A
 // step's position is its execution_order, and an If is matched to the Else and
@@ -39,6 +40,21 @@ import { COMPARISON_OPERATORS, isRangeOperator } from './Severity.js';
 import { SUBSYSTEM_STATES, isSubsystemKey } from './Subsystems.js';
 import { ENTITY, isGroupCid, isProtocolCid } from './cid.js';
 import { isEnabled } from './Utils.js';
+import { usesSpeaker } from './Notify.js';
+
+// The kinds of step that DO something. With BLOCK and STOP_WITH_ERROR below,
+// these are every value routine_action.action_type may hold — the save refuses
+// anything else (invalidBlocksReason), so the engine never meets a step it
+// would have to skip without a word.
+export const STEP = Object.freeze({
+    COMMAND:         'command',
+    WRITE_ATTRIBUTE: 'write_attribute',
+    DELAY:           'delay',
+    RUN_ROUTINE:     'run_routine',
+    SET_MODE:        'set_mode',
+    CLEAR_MODE:      'clear_mode',
+    NOTIFY:          'notify',
+});
 
 export const BLOCK = Object.freeze({
     IF:         'if',
@@ -132,6 +148,41 @@ export const STOP_WITH_ERROR = 'stop_with_error';
  */
 export function steersFlow(action) {
     return isBlockMarker(action) || action?.action_type === STOP_WITH_ERROR;
+}
+
+const _STEP_TYPES = new Set([...Object.values(STEP), ...Object.values(BLOCK), STOP_WITH_ERROR]);
+
+/** Is this an action_type the engine knows how to run? */
+export function isStepType(type) {
+    return _STEP_TYPES.has(type);
+}
+
+/**
+ * May this step run beside the next one ("Don't wait")? THE rule — the editor
+ * asks it to offer the switch, the engine asks it before honouring a stored
+ * flag, so a stale client or a direct write cannot reorder steps behind the
+ * editor's back.
+ *
+ * Never a Wait: its whole meaning is "the next step starts later". Never a step
+ * that decides what runs next. Never a NOISEMAKER: one output has one queue, so
+ * plays are serialised whatever the flag says — marking it would buy no
+ * concurrency, only an ambiguous order. A Tell Someone step that sounds is aimed
+ * at one without saying so through target_cid (its speaker is annunciator_cid),
+ * so it is asked of the channels instead.
+ *
+ * @param {object}   action       - a step
+ * @param {Function} isNoisemaker - target_cid → true when it is, or a group
+ *        holding, something that sounds. The two sides look that up differently
+ *        (the server's index, the client's device list); the rule is this one.
+ * @returns {boolean}
+ */
+export function mayRunInParallel(action, isNoisemaker) {
+    if (!action?.action_type) return false;
+    if (action.action_type === STEP.DELAY) return false;
+    if (steersFlow(action)) return false;
+    if (action.action_type === STEP.NOTIFY) return !usesSpeaker(action.channels);
+    if (!action.target_cid) return true;
+    return !isNoisemaker(action.target_cid);
 }
 
 /** A Stop with error step's message template, or '' when it has none. */
@@ -318,8 +369,8 @@ export function invalidConditionReason(condition) {
 }
 
 // The sentence for each blockStructure problem — one wording for the save's
-// refusal and the editor's warning.
-const _BLOCK_PROBLEM_WORDS = Object.freeze({
+// refusal, the editor's warning and the engine's report of a list it will not run.
+export const BLOCK_PROBLEM_WORDS = Object.freeze({
     unclosed_if:      'An If has no End',
     nested_block:     'An If or Repeat cannot sit inside another If or Repeat',
     stray_else:       'An Else is not inside an If',
@@ -357,6 +408,9 @@ export function invalidRepeatReason(action, limits) {
  */
 export function invalidBlocksReason(actions, limits) {
     for (const action of actions || []) {
+        if (!isStepType(action?.action_type)) {
+            return `A step of a kind this server does not know ("${action?.action_type}") cannot be saved`;
+        }
         if (action?.action_type === BLOCK.REPEAT) {
             const why = invalidRepeatReason(action, limits);
             if (why) return why;
@@ -369,7 +423,7 @@ export function invalidBlocksReason(actions, limits) {
             continue;
         }
         if (action?.action_type !== BLOCK.IF) continue;
-        if (!Array.isArray(action.conditions)) return _BLOCK_PROBLEM_WORDS.empty_if;
+        if (!Array.isArray(action.conditions)) return BLOCK_PROBLEM_WORDS.empty_if;
         if (action.condition_match != null && !['all', 'any'].includes(action.condition_match)) {
             return 'An If must check all of its tests or any of them';
         }
@@ -379,5 +433,5 @@ export function invalidBlocksReason(actions, limits) {
         }
     }
     const { problem } = blockStructure(actions);
-    return problem ? _BLOCK_PROBLEM_WORDS[problem] : null;
+    return problem ? BLOCK_PROBLEM_WORDS[problem] : null;
 }

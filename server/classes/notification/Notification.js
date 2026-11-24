@@ -1056,6 +1056,20 @@ export class Notification {
         throw new Error(`Test not implemented for channel type: ${channel_type}`);
     }
 
+    /**
+     * Resolve a template, then scrub any cids to their "service - location - …"
+     * names via the same central resolver logs use — the single chokepoint for
+     * user-facing text across every channel (email, in-app, audio).
+     *
+     * Public because the routine engine renders through it too: a Tell Someone
+     * step's sentence, a Stop with error's message and every string argument
+     * of a command step. One renderer, so a token cannot read one way in an
+     * announcement and another in the Play that speaks it.
+     */
+    async renderText(template, context) {
+        return scrubCids(this.App, this._resolveTts(template, context));
+    }
+
     // ========================================================================
     // PRIVATE DISPATCH
     // ========================================================================
@@ -1404,8 +1418,8 @@ export class Notification {
 
         const cfg     = this.App.config.email;
         const from    = cfg.from || cfg.user;
-        const subject = await this._renderText(action.subject_template || Notice_.name, context);
-        let   body    = await this._renderText(Notice_.message_template  || Notice_.name, context);
+        const subject = await this.renderText(action.subject_template || Notice_.name, context);
+        let   body    = await this.renderText(Notice_.message_template  || Notice_.name, context);
 
         // Every notice carries the time it fired, alongside the message.
         body += `\n\nTime: ${new Date().toLocaleString()}`;
@@ -1546,15 +1560,6 @@ export class Notification {
     /** Fill a template from context — see fillTemplate. */
     _resolveTts(template, context) {
         return fillTemplate(template, context);
-    }
-
-    /**
-     * Resolve a template, then scrub any cids to their "service - location - …"
-     * names via the same central resolver logs use — the single chokepoint for
-     * user-facing alert text across every channel (email, in-app, audio).
-     */
-    async _renderText(template, context) {
-        return scrubCids(this.App, this._resolveTts(template, context));
     }
 
     /**
@@ -1752,9 +1757,9 @@ export class Notification {
      * per-user, this line and `getInbox` change together.
      */
     async _sendAppNotification(action, Notice_, context) {
-        const message = await this._renderText(Notice_.message_template || Notice_.name || '', context);
+        const message = await this.renderText(Notice_.message_template || Notice_.name || '', context);
         await this.postAppNotification({
-            title:      await this._renderText(Notice_.name || '', context),
+            title:      await this.renderText(Notice_.name || '', context),
             message,
             level:      Notice_.level,
             event_type: context.event_type ?? DEFAULT_EVENT_TYPE,

@@ -191,7 +191,7 @@ export class Watch {
      * Build the execution context that flows through the full routine chain.
      *
      * This is the authoritative context builder for all watch-driven execution.
-     * Routine._buildDefaultContext() is only used for manual invocation.
+     * Routine.buildDefaultContext() is only used for manual invocation.
      *
      * Context shape:
      *   routine_cid              — populated by Routine as it executes each one

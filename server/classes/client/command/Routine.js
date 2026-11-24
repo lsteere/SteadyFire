@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { CommandError, OUT_OF_DATE, requireParams, answerFields, invokersOfRoutine, _resolveEndpointAttrRows, clusterSupport, _groupAttrValueOptions, _gateValueOptions, unavailableCids, buildUnavailableContext, replaceMods, _buildRoutineParam, askableChoice, notifyGap, actingPerson, kitMemberName } from './_shared.js';
-import { hasParam, markedAction, answerOf, marksAnswer, questionOf, mixedQuestion, routineQuestion, withAnswerType } from '../../../../shared/RoutineParam.js';
+import { hasParam, markedAction, answerOf, marksAnswer, questionOf, mixedQuestion, routineQuestion, withAnswerType, doubleMarkedStep } from '../../../../shared/RoutineParam.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { parseId, buildId, ENTITY, isGroupCid as isGroupCidOf, baseCid, splitAttrSuffix } from '../../../../shared/cid.js';
 import { buildCid, AUTO_NAME_PREFIX, enabledFlag, isEnabled } from '../../../../shared/Utils.js';
@@ -10,7 +10,7 @@ import { normalizeAudience } from '../../../../shared/Notify.js';
 import { cidExists } from '../../storage/CidReferences.js';
 import { loadSteps, deleteSteps, insertNotifyRows, insertArgRows } from '../../routine/Steps.js';
 import { newRunReport, replyLost } from '../../routine/RunReport.js';
-import { BLOCK, STOP_WITH_ERROR, isBlockMarker, opensBlock, steersFlow, invalidBlocksReason, repeatLimits, repeatsOverLimit } from '../../../../shared/RoutineBlocks.js';
+import { BLOCK, STEP, STOP_WITH_ERROR, isBlockMarker, opensBlock, steersFlow, invalidBlocksReason, repeatLimits, repeatsOverLimit } from '../../../../shared/RoutineBlocks.js';
 import { AutoName } from '../../managers/AutoName.js';
 import path from 'path';
 import { REMOVED_HOW } from '../../managers/RemovedNames.js';
@@ -41,8 +41,8 @@ async function _runByModeSwitch(app, routine_cid) {
         if (moded) return true;
         const callers = await app.Database.all(
             `SELECT DISTINCT routine_cid FROM routine_action
-             WHERE action_type = 'run_routine' AND target_routine_cid IN (${marks})`,
-            frontier
+             WHERE action_type = ? AND target_routine_cid IN (${marks})`,
+            [STEP.RUN_ROUTINE, ...frontier]
         );
         frontier = callers.map(row => row.routine_cid).filter(cid => !seen.has(cid));
         for (const cid of frontier) seen.add(cid);
@@ -136,7 +136,7 @@ async function _danglingFields(app, action) {
     }
     // A Run Routine step's answer can name a mode too (the registry flags it
     // the same way). cidExists answers true for a number or a word.
-    const answer = action.action_type === 'run_routine' && typeof action.answer === 'string'
+    const answer = action.action_type === STEP.RUN_ROUTINE && typeof action.answer === 'string'
         ? action.answer : null;
     for (const target of [action.target_cid ?? action.target_routine_cid ?? null, answer]) {
         if (target && !await cidExists(app, target)) return { is_dangling: 1, dangling_cid: target };
@@ -174,8 +174,8 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
     if (a.params != null) throw new CommandError(ERRORS.INVALID_REQUEST, OUT_OF_DATE);
     const marker = isBlockMarker(a);
     const type   = a.action_type;
-    const answer = type === 'run_routine' ? answerFields(a) : { answer: null, answer_type: null };
-    const notify = type === 'notify';
+    const answer = type === STEP.RUN_ROUTINE ? answerFields(a) : { answer: null, answer_type: null };
+    const notify = type === STEP.NOTIFY;
     await tx.run(
         `INSERT INTO routine_action
              (routine_cid, execution_order, action_type, target_cid,
@@ -204,7 +204,7 @@ async function _insertAction(tx, routine_cid, order, a, dangling) {
          // The sentence a Tell Someone step says (3073) or a Stop with error
          // stops with (3074).
          notify || type === STOP_WITH_ERROR ? (a.message ?? null) : null,
-         type === 'write_attribute' ? (a.attribute_id ?? null) : null,
+         type === STEP.WRITE_ATTRIBUTE ? (a.attribute_id ?? null) : null,
          type === BLOCK.REPEAT ? (a.repeat_times   ?? null) : null,
          type === BLOCK.REPEAT ? (a.repeat_seconds ?? null) : null]
     );
@@ -260,6 +260,10 @@ function _requireValidBlocks(app, actions) {
  * one question, so the engine would write the one answer to every marked step —
  * a cooling setpoint's answer into the heating setpoint. See mixedQuestion.
  *
+ * And refuse a STEP carrying more than one mark: its answer fills one slot, so
+ * the other "?" would reach the device as itself (RoutineParam.markedSlots).
+ * The editor never offers it; this is the same rule for any other writer.
+ *
  * On an update, the routines that pass their own "?" down to this one are
  * checked too: they ask whatever this one asks, so changing it can leave one
  * of them asking two things.
@@ -270,6 +274,13 @@ function _requireValidBlocks(app, actions) {
 async function _requireOneQuestion(app, actions, routine_cid = null) {
     if (actions === undefined) return;
     const steps = actions.map(withAnswerType);
+
+    const double = doubleMarkedStep(steps);
+    if (double >= 0) {
+        throw new CommandError(ERRORS.INVALID_REQUEST,
+            `Step ${double + 1} has "?" in more than one place. A step can leave only ` +
+            `one of its values to whoever runs the routine.`);
+    }
 
     const called = await _calledQuestions(app, steps);
     const mixed  = mixedQuestion(steps, called);
@@ -312,9 +323,9 @@ async function _requireCallersAgree(app, changed, routine_cid, seen = new Set([r
         `SELECT DISTINCT r.routine_cid, r.name
          FROM routine r
          JOIN routine_action ra ON ra.routine_cid = r.routine_cid
-         WHERE ra.action_type = 'run_routine' AND ra.answer_type = 'mark'
+         WHERE ra.action_type = ? AND ra.answer_type = 'mark'
            AND ra.target_routine_cid = ?`,
-        [routine_cid]
+        [STEP.RUN_ROUTINE, routine_cid]
     );
     for (const caller of callers) {
         if (seen.has(caller.routine_cid)) continue;
@@ -429,7 +440,7 @@ async function _paramFields(app, actions, ctx = {}, seen = new Set()) {
  * the sixteen-digit float the conversion actually leaves behind.
  */
 function _attrType(app, action) {
-    if (action?.action_type !== 'write_attribute') return null;
+    if (action?.action_type !== STEP.WRITE_ATTRIBUTE) return null;
 
     const { protocol, cluster_id } = parseId(action.target_cid ?? '');
     const attribute_id = action.attribute_id ?? null;
@@ -460,7 +471,7 @@ const _SCALED_ARG_TYPES = new Set(['level', 'color_temp']);
 function _paramTypes(app, actions) {
     const Dict = app.Dictionaries;
     for (const action of actions || []) {
-        if (action?.action_type !== 'command' || !action.command) continue;
+        if (action?.action_type !== STEP.COMMAND || !action.command) continue;
         const { protocol, cluster_id } = parseId(action.target_cid ?? '');
         if (cluster_id == null) continue;
         const Cmd_ = Object.values(Dict?.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {})
@@ -849,153 +860,69 @@ export function routineHandlers(app) {
             return { actions: actions.sort((a, b) => (a.action_name ?? '').localeCompare(b.action_name ?? '')) };
         },
 
-        // Returns the intersection of actionable commands and writable attributes
-        // across all members of a group. Only actions supported by every member
-        // are returned, so the routine can safely target the whole group.
+        // The actions EVERY member of a group supports, so a routine can safely
+        // target the whole group. Each member's rows are serviceActions' own —
+        // the endpoint picker's rows, built by the same code — so a group's
+        // rows cannot drift from an endpoint's (they had: no `has_args`, which
+        // made a Play on an annunciator group read as one-tap).
         //
-        // Response shape matches ROUTINE_GET_ENDPOINT_ACTIONS so the client
-        // can use the same rendering path — with TWO EXCEPTIONS a reader has to
-        // know about, because both are absent rather than false:
+        // ★ INTERSECTED BY KIND AND NAME. A command and a writable attribute
+        // can share a name, and one is not the other.
         //
-        // ⚠ NO `has_args`, so a reader testing it falsy concludes every command
-        // here is one-tap. `Play` on the annunciator group needs a sound, a
-        // volume and a repeat. Anything offering these as one-tap rows must add
-        // the field first (the endpoint handler's arg query, keyed WITH the
-        // protocol — a group spans protocols, so cluster+command alone would let
-        // one protocol's arg rows answer for another's same-numbered command).
+        // ★ THE ROWS ARE THE FIRST MEMBER'S, gated against that member: two
+        // members whose value lists differ is a narrower question than this
+        // handler answers.
         //
-        // ⚠ NO `is_askable`: a group is never asked. Not an oversight —
-        // askableChoice answers only a cluster or an operable kit and returns
-        // null for a group, so a "?" on a group target would be undescribable:
-        // is_parameterized true, descriptor null, and a question in the run list
-        // with nothing to answer it.
+        // ⚠ NO `is_askable`: a group is never asked. askableChoice answers only
+        // a cluster or an operable kit and returns null for a group, so a "?" on
+        // a group target would be undescribable — is_parameterized true,
+        // descriptor null, and a question in the run list with nothing to
+        // answer it. Stripped, not left false, because it was never a fact
+        // about the group.
         [COMMANDS.ROUTINE_GET_GROUP_ACTIONS]: async (params, user) => {
             requireParams(params, ['cluster_group_cid']);
 
             // Same exemption as ROUTINE_GET_ENDPOINT_ACTIONS, and a group needs
             // it for the same reason: a group action is stored and restored
             // exactly like an endpoint's. ★ IT SURVIVES THE INTERSECTION BELOW
-            // ON ITS OWN — the kept name is added to EVERY member's set, so a
-            // command every member still accepts stays in, and one that only
-            // some accept drops out. Which is the correct answer either way.
+            // ON ITS OWN — every member is exempted alike, so a kept command
+            // every member still accepts stays in, and one that only some
+            // accept drops out. Which is the correct answer either way.
             const { keep_command = null, keep_attribute_id = null } = params;
+            const Keep_ = { keep_command, keep_attribute_id };
 
             const group = app.Group.getGroup(params.cluster_group_cid);
             if (!group) throw new CommandError(ERRORS.NOT_FOUND, `Group not found: ${params.cluster_group_cid}`);
-            if (group.members.length === 0) return { actions: [] };
 
-            const memberSet    = new Set(group.members);
-            const clusterDict  = app.Dictionaries?.CLUSTER_DICT;
-            const attrDict     = app.Dictionaries?.ATTRIBUTE_DICT;
-            const allClusters  = app.DeviceService.getAllClusters();
+            const ByEndpoint_ = new Map();   // endpoint_cid → its serviceActions rows
+            const First_      = new Map();   // "kind|name" → the first member's row
+            let   shared      = null;        // the keys every member so far supports
 
-            // Collect the unique endpoint_cids across all members so we can
-            // load actions per endpoint, then filter to group members only.
-            const uniqueEpCids = [...new Set(
-                group.members.map(cid => parseId(cid).endpoint_cid)
-            )];
+            for (const member_cid of group.members) {
+                // A member the index does not hold (not yet synced) says
+                // nothing either way, rather than emptying the list.
+                if (!app.DeviceService.getCluster(member_cid)) continue;
 
-            // ── Build per-member action sets ──────────────────────────────────
-            // For each member, collect the set of (action_name) strings it supports.
-            // We intersect these at the end to find universally-supported actions.
-
-            // memberActionNames[cluster_cid] = Set of action_names
-            const memberActionNames = new Map();
-
-            // Also keep the full action objects from the first member we encounter
-            // for each action_name — used to build the final response.
-            const actionByName = new Map();
-
-            for (const ep_cid of uniqueEpCids) {
-                const { protocol } = parseId(ep_cid);
-                const epClusters   = Object.values(allClusters)
-                    .filter(cl => cl.cluster_cid.startsWith(ep_cid + '.') && memberSet.has(cl.cluster_cid));
-
-                for (const cl of epClusters) {
-                    const names = new Set();
-
-                    // Commands
-                    const clusterEntry    = clusterDict?.[protocol]?.[cl.cluster_id];
-                    const cluster_name    = clusterEntry?.name ?? null;
-                    // Per MEMBER, so the intersection below is over what each
-                    // device actually accepts rather than what their shared type
-                    // declares — two bulbs of one type can differ.
-                    const dictCmds        = app.DeviceService.eligibleCommands(cl.cluster_cid);
-                    for (const cmd of dictCmds) {
-                        if (cmd.suppress_routine && cmd.name !== keep_command) continue;
-                        names.add(cmd.name);
-                        if (!actionByName.has(cmd.name)) {
-                            actionByName.set(cmd.name, {
-                                kind:        'command',
-                                cluster_cid: cl.cluster_cid,
-                                cluster_name,
-                                command_id:  cmd.command_id,
-                                action_name: cmd.name,
-                                description: cmd.description ?? null,
-                            });
-                        }
-                    }
-
-                    // Writable attributes — endpoint type from the in-memory index
-                    const Ep = app.DeviceService.getEndpoint(ep_cid);
-                    if (Ep) {
-                        const supportedAttrs = new Set(cl.getAttributeIds().map(id => `${cl.cluster_id}.${id}`));
-                        const rows = _resolveEndpointAttrRows(app, {
-                            endpoint_type_id: Ep.endpoint_type_id, protocol,
-                            cluster_ids: [cl.cluster_id], kind: 'routine', supportedAttrs,
-                            keep_attribute_id,
-                        });
-
-                        for (const attr of _groupAttrValueOptions(rows)) {
-                            const actionName = attr.attribute_name;
-                            names.add(actionName);
-                            if (!actionByName.has(actionName)) {
-                                // ⚠ GATED AGAINST THIS MEMBER, and the value list
-                                // is this member's — the intersection below is
-                                // over action NAMES only, as it always has been.
-                                // Two members whose gates differ is a narrower
-                                // question than this handler has ever answered.
-                                const value_options = _gateValueOptions(app, cl.cluster_cid,
-                                    attr.attribute_id, attr.value_options);
-                                actionByName.set(actionName, {
-                                    kind:           'attribute',
-                                    cluster_cid:    buildId(ep_cid, attr.cluster_id),
-                                    cluster_name:   attr.cluster_name,
-                                    attribute_id:   attr.attribute_id,
-                                    action_name:    actionName,
-                                    value_category: value_options.length > 0 ? 'discrete' : 'numeric',
-                                    value_options,
-                                    type:           attr.attribute_type ?? null,
-                                });
-                            }
-                        }
-                    }
-
-                    memberActionNames.set(cl.cluster_cid, names);
+                const endpoint_cid = parseId(member_cid).endpoint_cid;
+                if (!ByEndpoint_.has(endpoint_cid)) {
+                    ByEndpoint_.set(endpoint_cid, await serviceActions(endpoint_cid, Keep_));
                 }
-            }
-
-            // ── Intersect across all members ──────────────────────────────────
-            // Start with all action names from the first member, then remove any
-            // name not supported by every subsequent member.
-            let intersection = null;
-            for (const names of memberActionNames.values()) {
-                if (intersection === null) {
-                    intersection = new Set(names);
-                } else {
-                    for (const name of intersection) {
-                        if (!names.has(name)) intersection.delete(name);
+                const keys = new Set();
+                for (const row of ByEndpoint_.get(endpoint_cid)) {
+                    if (row.cluster_cid !== member_cid) continue;
+                    const key = `${row.kind}|${row.action_name}`;
+                    keys.add(key);
+                    if (!First_.has(key)) {
+                        const { is_askable: _never, ...rest } = row;
+                        First_.set(key, rest);
                     }
                 }
+                shared = shared === null ? keys : new Set([...shared].filter(key => keys.has(key)));
             }
 
-            if (!intersection || intersection.size === 0) return { actions: [] };
-
-            const actions = [...intersection]
-                .map(name => actionByName.get(name))
-                .filter(Boolean)
+            const actions = [...(shared ?? [])]
+                .map(key => First_.get(key))
                 .sort((a, b) => (a.action_name ?? '').localeCompare(b.action_name ?? ''));
-
             return { actions };
         },
 
@@ -1089,9 +1016,16 @@ export function routineHandlers(app) {
                 // its marker if it was auto. One the caller sent is normalized
                 // to a bare marker when marked or blank, then derived below.
                 const existing = await tx.get(
-                    `SELECT name, description, icon FROM routine WHERE routine_cid = ?`,
+                    `SELECT name, description, icon, enabled FROM routine WHERE routine_cid = ?`,
                     [params.routine_cid]
                 );
+                // ⚠ Gone (deleted in another tab): refuse, inside the transaction.
+                // routine_action has no foreign key, and the registry treats its
+                // routine_cid as owned — steps written below for a routine that
+                // is not there would be orphans nothing ever removes.
+                if (!existing) {
+                    throw new CommandError(ERRORS.NOT_FOUND, `Routine not found: ${params.routine_cid}`);
+                }
                 // ⚠ 5 placeholders, 5 params. node:sqlite binds a MISSING param
                 // as NULL silently, so the count is stated rather than trusted.
                 //
@@ -1111,17 +1045,19 @@ export function routineHandlers(app) {
                     [
                         params.name !== undefined
                             ? AutoName.pending(params.name)
-                            : AutoName.pending(existing?.name),
+                            : AutoName.pending(existing.name),
                         params.description !== undefined
                             ? AutoName.pending(params.description, 'description')
-                            : existing?.description ?? null,
+                            : existing.description ?? null,
                         // An icon the caller left out keeps whatever it has;
                         // one sent as null or '' clears it back to the default
                         // glyph, which is how the picker says "Default".
                         params.icon !== undefined
                             ? (params.icon || null)
-                            : existing?.icon ?? null,
-                        params.enabled !== undefined ? enabledFlag(params.enabled) : 1,
+                            : existing.icon ?? null,
+                        // Left out keeps it, like every field above — it used
+                        // to switch a held routine back on.
+                        enabledFlag(params.enabled !== undefined ? params.enabled : existing.enabled),
                         params.routine_cid
                     ]
                 );
@@ -1182,12 +1118,18 @@ export function routineHandlers(app) {
                 };
             }
 
+            // The name is kept first, while the routine still exists to read it.
             await app.RemovedNames.record([params.routine_cid], REMOVED_HOW.DELETED);
-            await app.Routine.flagActionsDanglingByRoutine(app.Database, params.routine_cid);
-            await deleteSteps(app.Database, params.routine_cid);
-            await app.Database.run(`DELETE FROM routine_mod     WHERE routine_cid = ?`, [params.routine_cid]);
-            await app.Database.run(`DELETE FROM action          WHERE action_cid = ?`, [params.routine_cid]);
-            await app.Database.run(`DELETE FROM routine         WHERE routine_cid = ?`, [params.routine_cid]);
+            // One transaction, so a failure part-way cannot leave a routine
+            // with its steps gone, or steps with no routine. The Run Routine
+            // steps that called it are flagged by the reference sweep that
+            // follows this command (SWEEP_AFTER).
+            await app.Database.transaction(async (tx) => {
+                await deleteSteps(tx, params.routine_cid);
+                await tx.run(`DELETE FROM routine_mod     WHERE routine_cid = ?`, [params.routine_cid]);
+                await tx.run(`DELETE FROM action          WHERE action_cid = ?`, [params.routine_cid]);
+                await tx.run(`DELETE FROM routine         WHERE routine_cid = ?`, [params.routine_cid]);
+            });
 
             return { routine_cid: params.routine_cid };
         },
@@ -1207,7 +1149,7 @@ export function routineHandlers(app) {
             // their wait for it, or the phone that asked (replyLost).
             const started_at = Date.now();
             const context = {
-                ...app.Routine._buildDefaultContext(params.routine_cid),
+                ...app.Routine.buildDefaultContext(params.routine_cid),
                 report: newRunReport({ watched: true }),
                 by:     actingPerson(user),
             };

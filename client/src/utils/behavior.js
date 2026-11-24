@@ -15,7 +15,7 @@
 // ============================================================================
 
 import { baseCid, splitAttrSuffix, parseId, ENTITY, TARGET } from '../../../shared/cid.js';
-import { BLOCK } from '../../../shared/RoutineBlocks.js';
+import { BLOCK, STEP } from '../../../shared/RoutineBlocks.js';
 import { isEnabled } from '../../../shared/Utils.js';
 import { watchKindOf, WATCH_KIND, SCHEDULE_FIRE_MODE } from '../../../shared/WatchKind.js';
 import { PARAM_MARK, runKey } from '../../../shared/RoutineParam.js';
@@ -222,7 +222,7 @@ export function watchRoutineCids(watch) {
 // here exactly the way a watch answers one.
 export function nestedRoutineRuns(routine) {
     return (routine?.actions || [])
-        .filter(a => a.action_type === 'run_routine' && a.target_routine_cid)
+        .filter(a => a.action_type === STEP.RUN_ROUTINE && a.target_routine_cid)
         .map(a => routineRun(a.target_routine_cid, a.answer));
 }
 
@@ -328,7 +328,7 @@ export function findAtomicCommandRoutine(routines, cluster_cid, command) {
         const acts = r.actions || [];
         if (acts.length !== 1) return false;
         const a = acts[0];
-        return a.action_type === 'command'
+        return a.action_type === STEP.COMMAND
             && a.target_cid === cluster_cid
             && a.command === command
             && noArgs(a.args);

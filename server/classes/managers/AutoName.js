@@ -33,7 +33,7 @@
 // - Protocol specifics — every device label goes through cidName()
 // ============================================================================
 
-import { BLOCK, STOP_WITH_ERROR, isBlockMarker, repeatSpec } from '../../../shared/RoutineBlocks.js';
+import { BLOCK, STEP, STOP_WITH_ERROR, isBlockMarker, repeatSpec } from '../../../shared/RoutineBlocks.js';
 import { COMMANDS, DAYS }               from '../../../shared/Shared.js';
 import { ENTITY, parseId, baseCid } from '../../../shared/cid.js';
 import { log, cidName, answerName, endpointIdentity, hardwareName, isAutoName, markAutoName, stripAutoName, AUTO_NAME_PREFIX, isEnabled } from '../../../shared/Utils.js';
@@ -621,7 +621,7 @@ export class AutoName {
         };
 
         switch (action.action_type) {
-            case 'write_attribute': {
+            case STEP.WRITE_ATTRIBUTE: {
                 // A marked value prints as "?" and so does a missing one — the
                 // same glyph this function has always used for a value it can't
                 // read, and the reason the mark needs no special case here. The
@@ -637,7 +637,7 @@ export class AutoName {
                 return await compose(`Set ${_toWords(action.command || 'Attribute')}`,
                                      this._attrValueText(action));
             }
-            case 'command': {
+            case STEP.COMMAND: {
                 const detail = Object.entries(action.args ?? {}).map(([k, v]) => {
                     // A curve argument is a lookup table, not a value to print.
                     const shown = (v && typeof v === 'object' && Array.isArray(v.curve))
@@ -646,11 +646,11 @@ export class AutoName {
                 }).join(', ');
                 return await compose(_toWords(action.command || '?'), detail);
             }
-            case 'delay': {
+            case STEP.DELAY: {
                 const s = (action.delay_ms ?? 0) / 1000;
                 return `Wait ${s} second${s === 1 ? '' : 's'}`;
             }
-            case 'run_routine': {
+            case STEP.RUN_ROUTINE: {
                 // A routine calling a routine is a caller like any other, so this
                 // line answers the "?" the called routine is named after:
                 // "Run routine: Cool To (?=73)". Supplying nothing (an ordinary
@@ -678,7 +678,7 @@ export class AutoName {
             // `notify` was missing entirely before that: a live action type with
             // rows on the box, so a routine auto-named from one was called
             // "notify" — the code word, leaked through `default` onto a screen.
-            case 'notify': {
+            case STEP.NOTIFY: {
                 if (forName) return 'Tell Someone';
                 const how = NOTIFY_CHANNELS
                     .filter(c => (action.channels ?? []).includes(c))
@@ -688,7 +688,7 @@ export class AutoName {
                 // notifyProblem) says nothing rather than "by" and a blank.
                 return how ? `Tell Someone by ${how}` : 'Tell Someone';
             }
-            case 'set_mode':
+            case STEP.SET_MODE:
                 // ⚠ THE MARK IS NOT A CID AND MUST NOT BE RESOLVED. _modeName
                 // would hand "?" to _label, where cidExists answers true for
                 // anything it does not track — so the lookup would throw
@@ -700,7 +700,7 @@ export class AutoName {
                 return `Change mode: ${marksTarget(action)
                     ? PARAM_MARK
                     : await this._modeName(action.target_cid)}`;
-            case 'clear_mode':
+            case STEP.CLEAR_MODE:
                 return 'Clear active mode';
             // The block markers. The tests themselves are not spelled out — a
             // description long enough to carry them is one nobody reads.

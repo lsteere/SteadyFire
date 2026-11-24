@@ -1185,13 +1185,10 @@ export class SyncService {
 
         const db = this.App.Database;
 
-        try {
-            await this.App.Routine.flagActionsDanglingByNode(db, node_cid);
-            log(this.App, 'INFO', 'SyncService.removeNode', `Flagged routine actions for node ${node_cid}`);
-        } catch (error) {
-            log(this.App, 'ERROR', 'SyncService.removeNode', `Failed to flag routine actions: ${node_cid}`, error);
-        }
-
+        // A routine step aimed at this node is flagged by the reference sweep
+        // at the end of this function (CidReferences: routine_action.target_cid,
+        // its If tests and its answers) — the one rule for what a removal
+        // leaves dangling.
         try {
             await this.App.Watch.flagDanglingByNode(db, node_cid);
             log(this.App, 'INFO', 'SyncService.removeNode', `Flagged watches for node ${node_cid}`);

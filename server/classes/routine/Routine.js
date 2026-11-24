@@ -37,8 +37,8 @@
 import { log, buildCid, isEnabled, cidName, scrubCids } from '../../../shared/Utils.js';
 import { ENTITY, isGroupCid, isKitCid, TARGET, baseCid, parseId } from '../../../shared/cid.js';
 import { matchesCondition } from '../../../shared/Severity.js';
-import { BLOCK, STOP_WITH_ERROR, steersFlow, stopMessage, blockStructure, combineAnswers, decidingIndexes,
-         repeatSpec, repeatLimits } from '../../../shared/RoutineBlocks.js';
+import { BLOCK, STEP, STOP_WITH_ERROR, BLOCK_PROBLEM_WORDS, stopMessage, blockStructure, combineAnswers,
+         decidingIndexes, repeatSpec, repeatLimits, mayRunInParallel } from '../../../shared/RoutineBlocks.js';
 import { subsystemLabel } from '../../../shared/Subsystems.js';
 import { ORIGIN, COMMAND_STATUS, EVENT_TYPE, LOG_EVENT, STUCK_MINUTES_DEFAULT, formatDurationWords } from '../../../shared/Shared.js';
 import { bindMark, answerOf, runKey } from '../../../shared/RoutineParam.js';
@@ -46,7 +46,7 @@ import { SPEAKER_CHANNELS, usesSpeaker, soundArg, notifyProblem, playArgsOf } fr
 import { unavailableChannels } from '../../../shared/ChannelAvailability.js';
 import { loadSteps } from './Steps.js';
 import { newRunReport, addProblem, failureFields, throwIfStepFailed, isExpectedOfflineSkip,
-         settleGroupResults } from './RunReport.js';
+         fanOutToGroup } from './RunReport.js';
 
 const MAX_DEPTH = 10;
 
@@ -56,7 +56,7 @@ const _STOPPED = Symbol('stopped');
 
 
 // Steps that wait on another run, which is judged on its own. See reportStuckRuns.
-const _WAITS_ON_ANOTHER_RUN = new Set(['run_routine', 'set_mode', 'clear_mode']);
+const _WAITS_ON_ANOTHER_RUN = new Set([STEP.RUN_ROUTINE, STEP.SET_MODE, STEP.CLEAR_MODE]);
 
 // A subsystem's state in a sentence ("Voice is down").
 const _STATE_WORDS = Object.freeze({
@@ -143,7 +143,7 @@ export class Routine {
      * @returns {Promise<{problems: object[]}>} the RUN REPORT — see RunReport.js
      */
     async executeRoutine(routine_cid, context = null, param_value = undefined) {
-        context = context ?? this._buildDefaultContext(routine_cid);
+        context = context ?? this.buildDefaultContext(routine_cid);
         // The report is created by whoever starts the chain and SHARED down it:
         // every nested context is a spread of this one, so a Run Routine step
         // three levels down writes into the same object the top-level caller
@@ -255,6 +255,12 @@ export class Routine {
             context = {
                 ...context,
                 event_type: routine.system_key ? EVENT_TYPE.SYSTEM : EVENT_TYPE.ROUTINE,
+                // ★ EVERY RUN HAS ITS OWN ROW ID, whoever started it. It is the
+                // parent of everything the run causes — a Run Routine step, a
+                // mode switch, a Repeat's rows — and fireSystem passes none, so
+                // a system routine's effects used to hang from `undefined`
+                // while EventLog quietly minted a different id for its row.
+                event_id: context.event_id ?? buildCid(ENTITY.EVENT),
                 // A routine called from inside an If block does not inherit
                 // its caller's {if_…} — it has no If of its own saying them.
                 ..._IF_TOKENS,
@@ -271,12 +277,9 @@ export class Routine {
             if (block_problem) {
                 log(this.app, 'ERROR', 'Routine',
                     `"${routine.name}" has a block step out of place (${block_problem}) — not running`);
+                // The save's own words for the same problem (BLOCK_PROBLEM_WORDS).
                 this._report(context, { key: routine_cid, cause: 'malformed',
-                    text: block_problem === 'empty_if'
-                        ? `"${routine.name}" has an If step with nothing to check, so it did not run`
-                        : block_problem === 'empty_repeat'
-                            ? `"${routine.name}" has a Repeat with no steps inside it, so it did not run`
-                            : `"${routine.name}" has an If, Else, Repeat or End step out of place, so it did not run` });
+                    text: `"${routine.name}" did not run: ${BLOCK_PROBLEM_WORDS[block_problem]}` });
                 return report;
             }
 
@@ -348,6 +351,9 @@ export class Routine {
             // a block jump passes over rows the loop never visits and a step's
             // number must not depend on which branch ran.
             actions.forEach((action, i) => { action.step = i + 1; });
+            // Where a jump out of an If block sets the index: the row before its
+            // End, so the loop's ++ lands ON the End (see BLOCK.END below).
+            const onEnd = (Jump) => Jump.end_at - 1;
 
             // An index loop, not for…of, because If / Else move it: a false If
             // jumps to its Else or End, and reaching an Else means the Then half
@@ -361,6 +367,12 @@ export class Routine {
                 // Answered before every skip check below: a marker has no target
                 // to be offline, and a HELD If holds its whole block — both
                 // branches — rather than being stepped over like one line.
+                //
+                // ★ EVERY WAY OUT OF AN If BLOCK LANDS ON ITS End, so the End is
+                // the one place the block closes. A jump sets the index to the
+                // row BEFORE the End (onEnd below) and the loop's ++ steps onto
+                // it. Jumping past it left the If's {if_…} tokens on the context
+                // for the steps after the block on three of the five ways out.
                 if (action.action_type === BLOCK.END) {
                     Object.assign(context, _IF_TOKENS);
                     continue;
@@ -399,13 +411,13 @@ export class Routine {
                     continue;
                 }
                 if (action.action_type === BLOCK.ELSE) {
-                    index = jumps.get(index).end_at;
+                    index = onEnd(jumps.get(index));
                     continue;
                 }
                 if (action.action_type === BLOCK.IF) {
                     const Jump = jumps.get(index);
                     if (!isEnabled(action.enabled)) {
-                        index = Jump.end_at;
+                        index = onEnd(Jump);
                         continue;
                     }
                     const decided = await this._orStop(report, this._decideIf(action, context));
@@ -417,7 +429,7 @@ export class Routine {
                     if (answer === false) {
                         // A HELD Else holds its branch: false then runs nothing.
                         const Else_ = Jump.else_at !== undefined ? actions[Jump.else_at] : null;
-                        index = Else_ && isEnabled(Else_.enabled) ? Jump.else_at : Jump.end_at;
+                        index = Else_ && isEnabled(Else_.enabled) ? Jump.else_at : onEnd(Jump);
                         continue;
                     }
                     // Could not tell. The If's own on_error says what that
@@ -430,7 +442,7 @@ export class Routine {
                             { notify: false });
                         break;
                     }
-                    index = Jump.end_at;
+                    index = onEnd(Jump);
                     continue;
                 }
 
@@ -445,7 +457,7 @@ export class Routine {
                 // Answered here rather than dispatched: it ends the loop, which
                 // no handler can do.
                 if (action.action_type === STOP_WITH_ERROR) {
-                    const said = await this.app.Notification._renderText(stopMessage(action), context)
+                    const said = await this.app.Notification.renderText(stopMessage(action), context)
                         || 'no reason given';
                     log(this.app, 'WARN', 'Routine',
                         `"${routine.name}" stopped with error ` +
@@ -453,25 +465,17 @@ export class Routine {
                     aborted_order = this._stopHere(context, action, `stopped the routine — ${said}`);
                     break;
                 }
-                // Two different reasons to skip, kept apart because they need
-                // different words: one is permanent and the user must fix it,
-                // the other clears itself when the device comes back.
+                // A step aimed at something DELETED is skipped here: permanent,
+                // and the user must fix it. One aimed at something OFFLINE is not
+                // — it clears itself when the device comes back, and whether it
+                // stops the routine is the step's own "If this fails", asked in
+                // the catch below like any other failure (see _executeAction).
                 if (action.is_dangling) {
                     log(this.app, 'WARN', 'Routine',
                         `Skipping dangling action [order ${action.execution_order}] ` +
                         `in ${routine_cid} (dangling_cid: ${action.dangling_cid})`);
                     this._reportStep(context, action, 'skipped — what it acts on was deleted',
                         { cause: `deleted:${action.dangling_cid}` });
-                    actionsSkipped++;
-                    continue;
-                }
-                if (this._targetUnavailable(action)) {
-                    log(this.app, 'WARN', 'Routine',
-                        `Skipping action [order ${action.execution_order}] in ${routine_cid} — ` +
-                        `target is offline (${action.target_cid})`);
-                    this._reportStep(context, action,
-                        `skipped — ${await this._nameOf(action.target_cid)} is offline`,
-                        { cids: [action.target_cid], cause: `NODE_OFFLINE:${action.target_cid}` });
                     actionsSkipped++;
                     continue;
                 }
@@ -492,10 +496,10 @@ export class Routine {
                 // command name, or ask Mode to activate "?".
                 const bound = bindMark(action, param_value);
                 if (bound?.unbound) {
+                    const why = bound.why ?? 'no value was given for its "?"';
                     log(this.app, 'WARN', 'Routine',
-                        `Skipping action [order ${action.execution_order}] in ${routine_cid} — ` +
-                        `routine asks for a value and its caller supplied none`);
-                    this._reportStep(context, action, 'skipped — no value was given for its "?"');
+                        `Skipping action [order ${action.execution_order}] in ${routine_cid} — ${why}`);
+                    this._reportStep(context, action, `skipped — ${why}`);
                     actionsSkipped++;
                     continue;
                 }
@@ -540,29 +544,28 @@ export class Routine {
                     // ★ ONE LINE PER STEP, even when it also stops the routine —
                     // "failed" and "stopped here" as two lines made a three-deep
                     // chain of Run Routine steps read six lines for one stop.
-                    let said;
-                    const fields = failureFields(error, this._resolveActionTarget(prepared, context));
-                    if (isExpectedOfflineSkip(this.app, error)) {
-                        // Offline carries no severity at this device's importance,
-                        // so the target being unreachable is normal rather than a
-                        // failure. Expected skip, no alert.
-                        log(this.app, 'WARN', 'Routine',
-                            `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
-                            `skipped in "${routine.name}" — target offline (no severity at its importance)`);
-                        said = `skipped — ${await this._nameOf(action.target_cid)} is offline`;
-                    } else {
-                        // ★ AN OFFLINE FAILURE IS REPORTED HERE TOO, not left to
-                        // fireOffline: that notice says the device went dark, and
-                        // only this one says the routine did nothing about it —
-                        // which stays true after the device comes back.
-                        log(this.app, 'ERROR', 'Routine',
-                            `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
-                            `failed in ${routine_cid}: ${error.message}`);
-                        said = await this._failedSaid(error);
-                    }
+                    const target_cid = this._resolveActionTarget(prepared, context);
+                    const fields     = failureFields(error, target_cid);
+                    const said       = await this._failedSaid(error, target_cid);
+                    // ★★ ONE RULE FOR AN OFFLINE TARGET, whenever it was found —
+                    // before the step (_executeAction) or while it was sent. Offline
+                    // with no severity at the device's importance is normal, so the
+                    // step is SKIPPED and the routine carries on whatever its "If
+                    // this fails" says. Any other offline is a step that did not
+                    // happen, and that setting decides — "stop if this fails" on a
+                    // lock step is there for exactly the lock that did not lock.
+                    const expected   = isExpectedOfflineSkip(this.app, error);
+                    // ★ AN OFFLINE FAILURE IS REPORTED HERE TOO, not left to
+                    // fireOffline: that notice says the device went dark, and only
+                    // this one says the routine did nothing about it — which stays
+                    // true after the device comes back.
+                    log(this.app, expected ? 'WARN' : 'ERROR', 'Routine',
+                        `Action [order ${action.execution_order}, type "${action.action_type}"] ` +
+                        `${expected ? 'skipped — target offline (no severity at its importance)' : 'failed'} ` +
+                        `in "${routine.name}": ${error.message}`);
                     actionsSkipped++;
 
-                    if (action.on_error === 'abort') {
+                    if (action.on_error === 'abort' && !expected) {
                         log(this.app, 'WARN', 'Routine',
                             `on_error=abort — stopping "${routine.name}" ` +
                             `at action [order ${action.execution_order}]`);
@@ -627,6 +630,23 @@ export class Routine {
                 `${allSkipped ? 'No actions succeeded' : 'Completed'} "${routine.name}"${suffix}${stopped}${failed}`);
 
             return report;
+        } catch (error) {
+            // ★★ A FAULT INSIDE THE ENGINE ENDS THIS ROUTINE, NOT THE CALLER'S
+            // WORK. Only a step's own action is caught above; anything else that
+            // throws — reading the mode for an If, loading the steps, an Allow
+            // read — used to reject executeRoutine. That stopped every routine
+            // after this one in a watch's or a mode's list, left the report
+            // unclosed so nobody heard, and in a mode's select pass left the
+            // house switched in the database while the app still showed the
+            // old mode. It is reported as a STOP, so a calling Run Routine
+            // step fails and its own "If this fails" decides what happens next.
+            log(this.app, 'ERROR', 'Routine', `${routine_cid} stopped by an internal error`, error);
+            if (context.outcome) context.outcome.stopped = true;
+            const name = await this._nameOf(routine_cid).catch(() => null);
+            const why  = await scrubCids(this.app, error?.message ?? String(error)).catch(() => 'unknown error');
+            this._report(context, { key: routine_cid,
+                text: `"${name ?? 'A routine'}" stopped — something went wrong inside the server (${why})` });
+            return report;
         } finally {
             // Thrown past the loop — Finished is still written.
             if (Loop_) this._endLoop(Loop_, context, null, 'ended');
@@ -653,9 +673,7 @@ export class Routine {
                 log(this.app, expected ? 'WARN' : 'ERROR', 'Routine',
                     `Action [order ${D_.order}, type "${D_.type}", don't wait] ` +
                     `${expected ? 'skipped' : 'failed'} in ${routine_cid}: ${R_.error.message}`);
-                this._reportStep(context, D_.action, expected
-                    ? `skipped — ${await this._nameOf(D_.action.target_cid)} is offline`
-                    : await this._failedSaid(R_.error),
+                this._reportStep(context, D_.action, await this._failedSaid(R_.error, D_.target_cid),
                     failureFields(R_.error, D_.target_cid));
                 Tally_.skipped++;
                 // ⚠ on_error='abort' on a parallel line is recorded, never
@@ -949,15 +967,20 @@ export class Routine {
 
     /** How long a step declares it will take, beyond which the floor starts. */
     _stepAllowanceMs(action) {
-        if (action.action_type === 'delay') return Number(action.delay_ms) || 0;
-        if (action.action_type === 'command' && action.command === 'Play') {
+        if (action.action_type === STEP.DELAY) return Number(action.delay_ms) || 0;
+        // A Play waits for its whole Duration — on a Control step, and on a
+        // Tell Someone step that sounds, whose arguments ARE its Play's
+        // (_announceOnSpeaker). A twenty-minute siren loop is not stuck.
+        const plays = (action.action_type === STEP.COMMAND && action.command === 'Play')
+                   || (action.action_type === STEP.NOTIFY && usesSpeaker(action.channels));
+        if (plays) {
             // A missing Duration (or an unbound "?") declares nothing; the floor stands.
             const seconds = Number(action.args?.Duration) || 0;
             return seconds > 0 ? seconds * 1000 : 0;
         }
         // A fade the step waits for (see _whenFaded) — a 15-minute sunrise is
         // not a stuck step.
-        if (action.action_type === 'command') {
+        if (action.action_type === STEP.COMMAND) {
             const fade_ms = Number(action.args?.transition_ms) || 0;
             return fade_ms > 0 ? fade_ms : 0;
         }
@@ -1230,10 +1253,23 @@ export class Routine {
     }
 
     /**
-     * How a failed step reads in the report. A state that could not be CONFIRMED
-     * is not said to have failed — the device may well have got there.
+     * How a failed step reads in the report — the one wording for a step run in
+     * line and a "don't wait" one.
+     *
+     * An offline target is named rather than quoted ("Node is offline: …"):
+     * SKIPPED when offline carries no severity at its importance (the routine
+     * carried on), DID NOT RUN otherwise. A group's error names its own failed
+     * members, so it is quoted. A state that could not be CONFIRMED is not said
+     * to have failed — the device may well have got there.
+     *
+     * @param {Error}  error
+     * @param {string} [target_cid] - the step's resolved target
      */
-    async _failedSaid(error) {
+    async _failedSaid(error, target_cid = null) {
+        if (error?.code === 'NODE_OFFLINE' && !error.members) {
+            const name = await this._nameOf(target_cid);
+            return `${isExpectedOfflineSkip(this.app, error) ? 'skipped' : 'did not run'} — ${name} is offline`;
+        }
         const why = await scrubCids(this.app, error.message);
         return error.code === 'UNCONFIRMED' ? why : `failed — ${why}`;
     }
@@ -1299,7 +1335,10 @@ export class Routine {
         // rides the context, so _executeRunRoutine's `{...context}` spread carries
         // it down — press Run on a routine whose third step runs another one and
         // the whole thing happens, rather than half of it stopping with no
-        // explanation.
+        // explanation. A Change Mode / Clear Mode step hands it to the mode's
+        // routines too (Mode.setActiveMode's by_hand): the same chain, one hop
+        // further. A mode TILE does not set it — that asks for the mode, not for
+        // each of its routines, so they keep their gates.
         //
         // ⚠ IT IS ITS OWN FLAG, NOT `user_initiated`. That one already answers a
         // different question — whether the device change that fired a watch was
@@ -1327,9 +1366,7 @@ export class Routine {
      * The Allow schedules this routine is gated on.
      *
      * One row per referenced cid, exactly as watch_mod stores a watch's — the
-     * grouping IS the OR. Unlike watch_mod there is no per-row switch to honour:
-     * a routine's escape hatch from its own Allow is to be run by hand, so the
-     * table carries no `enabled` column to filter on. See migration 2079.
+     * grouping IS the OR. Each row can be held, as on a watch (migration 2086).
      *
      * @param {string} routine_cid
      * @returns {Promise<string[]>}
@@ -1388,52 +1425,39 @@ export class Routine {
     /**
      * Does this action decline to hold up the next one?
      *
-     * ★ THE COLUMN IS A REQUEST, THIS IS THE ANSWER. Both exclusions below are
-     * enforced here rather than only hidden in the editor, because a stale
-     * client, an imported routine or a direct API write would otherwise store a
-     * flag the editor would never have offered — and the failure would be
-     * silent reordering, which is the worst kind to debug.
-     *
-     * A `delay` cannot be parallel: its entire meaning is "the next step starts
-     * later", which is a claim about the following line that a line running
-     * beside it has no standing to make. A parallel delay would sleep in the
-     * background and do nothing at all.
-     *
-     * A NOISEMAKER cannot be parallel: one output has one queue, so plays are
-     * serialised whatever this says. Marking it would not buy concurrency, it
-     * would only make the order ambiguous while looking like a promise. A GROUP
-     * counts if ANY member sounds — a mixed group still ends up behind a
-     * speaker's queue, and expanding it is the caller's job (DeviceService
-     * deliberately answers null for a group cid).
+     * ★ THE COLUMN IS A REQUEST, THIS IS THE ANSWER. The rule is the editor's own
+     * (shared mayRunInParallel), asked again here because a stale client, an
+     * imported routine or a direct API write could otherwise store a flag the
+     * editor would never have offered — and the failure would be silent
+     * reordering, which is the worst kind to debug.
      *
      * @param {object} action - routine_action row
      * @returns {boolean}
      */
     _runsInParallel(action) {
-        if (!action?.is_parallel) return false;
-        if (action.action_type === 'delay') return false;
-        if (steersFlow(action)) return false;
+        return !!action?.is_parallel && mayRunInParallel(action, cid => this._isNoisemaker(cid));
+    }
 
-        // The client half of this is canRunInParallel, and it now has a third
-        // exclusion to mirror: a Tell Someone step whose channels include a
-        // speaker is aimed at a noisemaker without saying so through target_cid.
-        if (action.action_type === 'notify') return !usesSpeaker(action.channels);
-
-        // ⚠ THE SENTINEL IS RESOLVED FIRST, AND IT WAS NOT. '@speaker' is a
-        // literal string here, so isAnnunciatorService never matched it and a
-        // Play aimed at the house's default speaker escaped the noisemaker
-        // exclusion entirely — the one target guaranteed to BE a noisemaker. It
-        // was unreachable only because the editor cannot store that sentinel;
-        // migration 2039's folded rows carry it, so it stopped being theoretical.
-        const target_cid = this._resolveActionTarget(action, {});
-        if (!target_cid) return true;
-
+    /**
+     * Does this target sound — an annunciator, or a group holding one? A GROUP
+     * counts if ANY member sounds: a mixed group still ends up behind a
+     * speaker's queue, and expanding it is the caller's job (DeviceService
+     * deliberately answers null for a group cid).
+     *
+     * ⚠ THE SENTINEL IS RESOLVED FIRST, AND IT WAS NOT ONCE. '@speaker' is a
+     * literal string until resolved, so isAnnunciatorService never matched it
+     * and a Play aimed at the house's default speaker escaped the exclusion —
+     * the one target guaranteed to BE a noisemaker. Migration 2039's folded
+     * rows carry that sentinel. One that resolves to nothing sounds nothing.
+     */
+    _isNoisemaker(cid) {
+        const target_cid = this._resolveActionTarget({ target_cid: cid }, {});
+        if (!target_cid) return false;
         if (isGroupCid(target_cid)) {
-            const group = this.app.Group?.getGroup(target_cid);
-            return !(group?.members ?? []).some(
-                cid => this.app.DeviceService.isAnnunciatorService(cid));
+            return (this.app.Group?.getGroup(target_cid)?.members ?? [])
+                .some(member => this.app.DeviceService.isAnnunciatorService(member));
         }
-        return !this.app.DeviceService.isAnnunciatorService(target_cid);
+        return !!this.app.DeviceService.isAnnunciatorService(target_cid);
     }
 
     /**
@@ -1457,56 +1481,27 @@ export class Routine {
      */
     async runActions(owner_cid, on_event = '', context = {}) {
         const rows = await this.app.Database.all(
-            `SELECT a.action_cid, a.execution_order, a.answer, a.answer_type, r.enabled AS routine_enabled
-             FROM action a
-             LEFT JOIN routine r ON r.routine_cid = a.action_cid
-             WHERE a.owner_cid = ? AND a.on_event = ? AND a.enabled = 1
-             ORDER BY a.execution_order`,
+            `SELECT action_cid, execution_order, answer, answer_type
+             FROM action
+             WHERE owner_cid = ? AND on_event = ? AND enabled = 1
+             ORDER BY execution_order`,
             [owner_cid, on_event]
         );
 
-        // ★ A SKIPPED ROUTINE HERE BELONGS TO NO RUN. Each routine this owner
-        // dispatches owns its own report (executeRoutine), so a watch or a mode
-        // switched with nobody watching hands none in — and a missing or
-        // disabled routine, which never starts, would say its sentence into
-        // nothing. These go in a report of their own, closed below.
-        const skips = context.report ?? newRunReport();
-        const skipsContext = { ...context, report: skips };
-
+        // ★ EVERY ACTION ROW IS A ROUTINE, and every one goes to executeRoutine —
+        // a missing or disabled one included. executeRoutine is where those are
+        // refused and SAID (into the caller's report, or one it opens and closes
+        // itself when handed none), so disabling a shared routine never
+        // silently mutes the watches pointing at it. This used to check both
+        // here first, a second copy of the same two refusals.
         let dispatched = 0;
         for (const row of rows) {
-            // ★ EVERY ACTION ROW IS A ROUTINE NOW. This forked on the cid's
-            // prefix — Alert.… fired an alert, Rout.… ran a routine — and that
-            // fork IS the duplication the whole alerts-into-routines change set
-            // existed to remove: one list, two kinds of thing in it, two code
-            // paths behind them. Migration 2036 rewrote all three Alert.… rows.
-            //
-            // Skip if disabled or missing (routine_enabled is NULL when the
-            // routine row no longer exists). Both look healthy from the owner's
-            // side, so leave a trace — otherwise disabling a shared routine
-            // silently mutes every watch pointing at it.
-            if (!row.routine_enabled) {
-                log(this.app, 'WARN', 'Routine',
-                    `Skipping ${row.action_cid} linked to ${owner_cid} — routine is ` +
-                    `${row.routine_enabled == null ? 'missing' : 'disabled'}`);
-                if (row.routine_enabled == null) {
-                    this._report(skipsContext, { text: 'A routine this run needed no longer exists',
-                                                 key: row.action_cid, cause: 'missing' });
-                } else {
-                    await this._reportRoutine(skipsContext, row.action_cid,
-                        'is disabled, so it did not run', { cause: 'disabled' });
-                }
-                continue;
-            }
             await this.executeRoutine(
                 row.action_cid,
                 { ...context, event_id: buildCid(ENTITY.EVENT) },
                 answerOf(row)
             );
             dispatched++;
-        }
-        if (skips !== context.report) {
-            await this.app.Notification?.closeRunReport(skips, { source_cid: owner_cid, context });
         }
         return dispatched;
     }
@@ -1519,10 +1514,14 @@ export class Routine {
      * Build a minimal context for manual (non-watch) execution.
      * Watch._buildContext() is used for all watch-driven execution.
      *
+     * Public because the Run command builds on it (adding its watched report
+     * and the person), so a hand-run cannot be missing what executeRoutine's
+     * own default would have carried — by_hand above all.
+     *
      * @param {string}  routine_cid
      * @returns {object}
      */
-    _buildDefaultContext(routine_cid) {
+    buildDefaultContext(routine_cid) {
         return {
             routine_cid,
             origin:                  ORIGIN.ROUTINE,
@@ -1556,42 +1555,62 @@ export class Routine {
     /**
      * Dispatch a single action row to its handler based on action_type.
      *
+     * ★ AN UNREACHABLE TARGET FAILS THE STEP WITH THE SAME ERROR A COMMAND
+     * THROWS when its node drops mid-send (DeviceService.offlineError), so the
+     * caller judges both by one rule: skipped when offline is normal for that
+     * device, otherwise a failure its "If this fails" decides. This used to be
+     * a skip ahead of dispatch that always carried on — "lock up, then arm"
+     * armed past a lock already offline, and stopped for one that dropped a
+     * second later. Asked here rather than in the loop so a "don't wait" line
+     * gets the same answer, and of the RESOLVED target, so '@watch' does too.
+     * Also catches what the command path alone cannot see: a service gone on a
+     * node that is still online (DeviceService.isServiceAvailable).
+     *
      * @param {object} action  - routine_action row
      * @param {object} context - Execution context
      */
     async _executeAction(action, context) {
+        const target_cid = this._resolveActionTarget(action, context);
+        if (this._targetUnavailable({ target_cid })) {
+            throw await this.app.DeviceService.offlineError(target_cid);
+        }
+
         switch (action.action_type) {
             // Returned, so a handler that SKIPPED (false) is counted as skipped
             // rather than as run.
-            case 'command':
+            case STEP.COMMAND:
                 return await this._executeCommand(action, context);
 
-            case 'write_attribute':
+            case STEP.WRITE_ATTRIBUTE:
                 return await this._executeWriteAttribute(action, context);
 
-            case 'delay':
+            case STEP.DELAY:
                 await this._executeDelay(action, context);
                 break;
 
-            case 'run_routine':
+            case STEP.RUN_ROUTINE:
                 await this._executeRunRoutine(action, context);
                 break;
 
-            case 'set_mode':
+            case STEP.SET_MODE:
                 await this._executeSetMode(action, context);
                 break;
 
-            case 'clear_mode':
+            case STEP.CLEAR_MODE:
                 await this._executeClearMode(action, context);
                 break;
 
-            case 'notify':
+            case STEP.NOTIFY:
                 await this._executeNotify(action, context);
                 break;
 
+            // The save refuses a kind it does not know (isStepType), so this is
+            // a row from a newer version or written behind the save's back.
             default:
                 log(this.app, 'WARN', 'Routine',
                     `Unknown action type: "${action.action_type}" — skipping`);
+                this._reportStep(context, action,
+                    `skipped — it is a kind of step this server does not know ("${action.action_type}")`);
                 return false;
         }
     }
@@ -1673,9 +1692,9 @@ export class Routine {
      *   - a cluster_group_cid (e.g. "Group.<uuid>")
      *   - the '@watch' sentinel (resolved to the firing device)
      *
-     * Group targets fan-out in parallel via Promise.allSettled().
-     * params JSON contains named arguments per cluster_command_arg_dict.
-     * Example: { "level": 128, "transitionTime": 10 }
+     * Group targets fan out in parallel (RunReport.fanOutToGroup). The step's
+     * `args` are its named arguments per cluster_command_arg_dict, e.g.
+     * { level: 128, transitionTime: 10 }.
      */
     async _executeCommand(action, context) {
         const target_cid = this._resolveActionTarget(action, context);
@@ -1810,8 +1829,8 @@ export class Routine {
     /**
      * Write a value directly to a writable cluster attribute.
      * target_cid may be a cluster_cid, a cluster_group_cid (fan-out), or the
-     * '@watch' sentinel (resolved to the firing device).
-     * params JSON: { "attribute_id": <int>, "value": <any> }
+     * '@watch' sentinel (resolved to the firing device). The attribute is the
+     * step's `attribute_id`, the value its `args.value`.
      */
     async _executeWriteAttribute(action, context) {
         const target_cid = this._resolveActionTarget(action, context);
@@ -1868,25 +1887,9 @@ export class Routine {
     }
 
     /**
-     * Send one step to every member of a group, in parallel, and settle as one.
-     *
-     * ★ THE SCAFFOLD WAS THE DUPLICATION, NOT THE STEP. Both callers resolved
-     * the group, refused a missing one, logged and bailed on an empty one,
-     * ran Promise.allSettled over the members and
-     * handed the results to settleGroupResults — identically. Only the per-member
-     * body and the wording differ, so only those are still written out.
-     *
-     * ⚠ IN PARALLEL, AND THAT IS THE POINT. A group of annunciators has to sound
-     * TOGETHER; sending one after another staggers a siren across the house. The
-     * step ends with the last member, which is the same rule a single target
-     * follows, applied to every member.
-     *
-     * ⚠ THE TWO WORDINGS ARE NOT ONE STRING. `settled` reaches
-     * settleGroupResults, which builds the Error a failed group throws — and
-     * that message travels out through the action's on_error policy to a person.
-     * The other is a log line. They read differently on purpose and are
-     * passed separately rather than derived, so tidying one cannot silently
-     * reword what a user is told.
+     * Send one step to every member of a group, in parallel, and settle as one
+     * — RunReport.fanOutToGroup, the scaffold the timer shares. What is the
+     * engine's own is what an empty group says: a skipped STEP of this routine.
      *
      * @param {object}   action
      * @param {object}   context
@@ -1895,21 +1898,12 @@ export class Routine {
      * @returns {Promise<false|undefined>} false when the group is empty
      */
     async _fanOutToGroup(action, context, labels, perMember) {
-        const group = this.app.Group.getGroup(action.target_cid);
-        if (!group) {
-            throw new Error(`Group not found: ${action.target_cid}`);
-        }
-
-        if (group.members.length === 0) {
-            log(this.app, 'WARN', 'Routine',
-                `Group "${group.name}" has no members — skipping ${labels.skipped}`);
-            this._reportStep(context, action, `skipped — group "${group.name}" has no members`,
-                { cause: `empty:${action.target_cid}` });
-            return false;
-        }
-
-        const results = await Promise.allSettled(group.members.map(perMember));
-        await settleGroupResults(this.app, results, group, labels.settled);
+        return fanOutToGroup(this.app, action.target_cid, perMember, {
+            ...labels,
+            onEmpty: group => this._reportStep(context, action,
+                `skipped — group "${group.name}" has no members`,
+                { cause: `empty:${action.target_cid}` }),
+        });
     }
 
     /**
@@ -2008,8 +2002,10 @@ export class Routine {
             origin:          context.origin ?? ORIGIN.ROUTINE,
             parent_event_id: context.event_id,
             report:          context.report,
-            // A Run by a person reaches the mode's routines too.
+            // A Run by a person reaches the mode's routines too: who pressed it,
+            // and that it was by hand (their Allow gates — see _allowsNow).
             by:              context.by ?? null,
+            by_hand:         !!context.by_hand,
         });
     }
 
@@ -2029,8 +2025,9 @@ export class Routine {
             origin:          context.origin ?? ORIGIN.ROUTINE,
             parent_event_id: context.event_id,
             report:          context.report,
-            // A Run by a person reaches the mode's routines too.
+            // A Run by a person reaches the mode's routines too — see _executeSetMode.
             by:              context.by ?? null,
+            by_hand:         !!context.by_hand,
         });
     }
 
@@ -2054,7 +2051,7 @@ export class Routine {
         const Out_ = {};
         for (const [key, val] of Object.entries(args)) {
             Out_[key] = typeof val === 'string' && val.includes('{')
-                ? await this.app.Notification._renderText(val, context)
+                ? await this.app.Notification.renderText(val, context)
                 : val;
         }
         return Out_;
@@ -2142,7 +2139,7 @@ export class Routine {
         // ⚠ RESOLVED AGAINST THE CONTEXT AS IT ARRIVED, so a template containing
         // {message} still reads what fireSystem passed in (System Fault's fault
         // text). The local copy below is what every channel then sees.
-        const message = await this.app.Notification._renderText(
+        const message = await this.app.Notification.renderText(
             action.message ?? '', context);
 
         const problem = notifyProblem({
@@ -2245,7 +2242,7 @@ export class Routine {
         // announcement that was never made.
         if (Sounding_.length === 0) { await recordSkips(); return; }
 
-        // The same question executeRoutine asks of a normal action's target,
+        // The same question _executeAction asks of a normal action's target,
         // asked of this one channel. A speaker that is off carries no severity
         // at its importance, so it is a SKIP: the announcement still reached
         // every screen it was addressed to, and reporting a failure would spend
@@ -2329,8 +2326,9 @@ export class Routine {
      * something an unrelated node's recovery could clear (see migration 0015).
      *
      * A target that is absent because it was DELETED is a different fault and is
-     * already caught by is_dangling. A nested routine target returns false: it
-     * checks its own actions when it runs.
+     * already caught by is_dangling — flagged by the reference sweep every
+     * removal runs (CidReferences), never by this file. A nested routine target
+     * returns false: it checks its own actions when it runs.
      *
      * @param {object} action - { target_cid? }
      * @returns {boolean}
@@ -2340,47 +2338,5 @@ export class Routine {
         // yields undefined, and negating that would skip every action in the
         // house rather than none of them.
         return this.app.DeviceService?.isTargetAvailable(action.target_cid) === false;
-    }
-
-    // ========================================================================
-    // DANGLING FLAG MANAGEMENT
-    // ========================================================================
-    // Only REMOVAL writes these. A node merely going offline no longer touches
-    // any row: "target unavailable" is derived from live node status at read
-    // time (see migration 0015). That is what keeps a transient outage from
-    // overwriting — and then clearing — a genuine dangling reference.
-
-    /**
-     * Flag every routine_action whose target_cid references a cluster belonging
-     * to a node that has been REMOVED.
-     * Group targets (target_cid starting with "Group.") are not affected —
-     * a group dangles only if the group record itself is deleted.
-     *
-     * @param {object} db       - Database or transaction object
-     * @param {string} node_cid
-     */
-    async flagActionsDanglingByNode(db, node_cid) {
-        await db.run(
-            `UPDATE routine_action
-             SET is_dangling = 1, dangling_cid = target_cid
-             WHERE target_cid LIKE ?`,
-            [`${node_cid}.%`]
-        );
-    }
-
-    /**
-     * Flag every routine_action whose target_routine_cid references the given
-     * routine. Called when a routine is deleted.
-     *
-     * @param {object} db           - Database or transaction object
-     * @param {string} routine_cid  - The deleted routine
-     */
-    async flagActionsDanglingByRoutine(db, routine_cid) {
-        await db.run(
-            `UPDATE routine_action
-             SET is_dangling = 1, dangling_cid = target_routine_cid
-             WHERE target_routine_cid = ?`,
-            [routine_cid]
-        );
     }
 }

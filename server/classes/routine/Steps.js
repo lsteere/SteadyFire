@@ -29,7 +29,7 @@
 // ★ A step has no params (dropped in 3075): nothing about a step is JSON.
 // ============================================================================
 
-import { BLOCK } from '../../../shared/RoutineBlocks.js';
+import { BLOCK, STEP } from '../../../shared/RoutineBlocks.js';
 import { NOTIFY_CHANNELS, AUDIENCE_EVERYONE, AUDIENCE_ROLE_PREFIX, AUDIENCE_USER_PREFIX } from '../../../shared/Notify.js';
 import { storedValue, readValue } from '../../../shared/RoutineParam.js';
 
@@ -149,7 +149,7 @@ export async function attachConditions(db, routine_cid, actions) {
  * @param {string}   [routine_cid]
  */
 export async function attachNotifyRows(db, actions, routine_cid = null) {
-    const Notify_ = (actions || []).filter(a => a.action_type === 'notify');
+    const Notify_ = (actions || []).filter(a => a.action_type === STEP.NOTIFY);
     if (Notify_.length === 0) return actions;
 
     const where = routine_cid ? ' WHERE routine_cid = ?' : '';

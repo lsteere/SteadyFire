@@ -24,7 +24,7 @@
 import { EVENTS, ORIGIN, LOG_EVENT } from '../../../shared/Shared.js';
 import { log, buildCid, enabledFlag, cidName } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
-import { TEST_KIND } from '../../../shared/RoutineBlocks.js';
+import { TEST_KIND, STEP } from '../../../shared/RoutineBlocks.js';
 import { isScheduleSql } from '../../../shared/WatchKind.js';
 import { PARAM_MARK, answerOf } from '../../../shared/RoutineParam.js';
 import { anyReferenceTo, ownersReferencing } from '../storage/CidReferences.js';
@@ -66,10 +66,10 @@ export class Mode {
         try {
             const row = await this.app.Database.get(
                 `SELECT 1 AS used WHERE
-                        EXISTS (SELECT 1 FROM routine_action WHERE action_type IN ('set_mode', 'clear_mode'))
+                        EXISTS (SELECT 1 FROM routine_action WHERE action_type IN (?, ?))
                      OR EXISTS (SELECT 1 FROM routine_condition WHERE test_kind IN (?, ?))
                      OR EXISTS (SELECT 1 FROM action a JOIN mode m ON m.mode_cid = a.owner_cid)`,
-                [TEST_KIND.MODE_FROM, TEST_KIND.MODE_TO]
+                [STEP.SET_MODE, STEP.CLEAR_MODE, TEST_KIND.MODE_FROM, TEST_KIND.MODE_TO]
             );
             return !!row;
         } catch (error) {
@@ -128,7 +128,7 @@ export class Mode {
         }
         const asking = await this.app.Database.all(
             `SELECT DISTINCT routine_cid FROM routine_action
-              WHERE action_type = 'set_mode' AND target_cid = ?`, [PARAM_MARK]);
+              WHERE action_type = ? AND target_cid = ?`, [STEP.SET_MODE, PARAM_MARK]);
         for (const { routine_cid } of asking) {
             if (lists.switches.some(item => item.owner_cid === routine_cid)) continue;
             lists.switches.push({ owner_cid: routine_cid, name: await cidName(this.app, routine_cid), asks: true });
@@ -179,9 +179,13 @@ export class Mode {
      *   the mode's routines write their problems into, so the person who
      *   switched hears what did not happen. The mode still changes: refusing
      *   Away over one unlocked door would leave every other part of Away undone.
+     * @param {boolean} [context.by_hand] - The switch is a step of a routine a
+     *   person pressed Run on, so its routines pass their Allow gates like the
+     *   rest of that chain (Routine._allowsNow). Never set by a mode tile: that
+     *   asks for the mode, not for each of its routines.
      * @returns {object|null} The activated mode
      */
-    async setActiveMode(mode_cid, { depth = 0, origin = ORIGIN.UI, parent_event_id = null, report = null, by = null } = {}) {
+    async setActiveMode(mode_cid, { depth = 0, origin = ORIGIN.UI, parent_event_id = null, report = null, by = null, by_hand = false } = {}) {
         const mode = await this.getModeById(mode_cid);
         if (!mode) throw new Error(`Mode not found: ${mode_cid}`);
 
@@ -200,7 +204,7 @@ export class Mode {
         try {
             // Run deselect routines for the outgoing mode before making any changes.
             const outgoing = await this.getActiveMode();
-            const pass = { depth, report, by, event_id,
+            const pass = { depth, report, by, by_hand, event_id,
                            mode_switch: { from: outgoing?.mode_cid ?? null, to: mode_cid } };
             if (outgoing) {
                 await this._runModeActions(outgoing.mode_cid, 'deselect', pass);
@@ -262,12 +266,12 @@ export class Mode {
      *
      * @param {object} [context] - See setActiveMode.
      */
-    async clearActiveMode({ depth = 0, origin = ORIGIN.UI, parent_event_id = null, report = null, by = null } = {}) {
+    async clearActiveMode({ depth = 0, origin = ORIGIN.UI, parent_event_id = null, report = null, by = null, by_hand = false } = {}) {
         const outgoing = await this.getActiveMode();
         const event_id = buildCid(ENTITY.EVENT);     // see setActiveMode
         if (outgoing) {
             await this._runModeActions(outgoing.mode_cid, 'deselect',
-                { depth, report, by, event_id, mode_switch: { from: outgoing.mode_cid, to: null } });
+                { depth, report, by, by_hand, event_id, mode_switch: { from: outgoing.mode_cid, to: null } });
             // Stopped by hand: the mode is not cleared — see _switchStopped.
             if (report?.stopped) {
                 log(this.app, 'WARN', 'Mode', `Clearing ${outgoing.name} was stopped — mode unchanged`);
@@ -336,7 +340,7 @@ export class Mode {
      * A stopped or failed switch never writes it, and its routines read as
      * they always did: run by a mode, with nothing above.
      */
-    async _runModeActions(mode_cid, on_event, { depth = 0, report = null, mode_switch = null, by = null, event_id = null } = {}) {
+    async _runModeActions(mode_cid, on_event, { depth = 0, report = null, mode_switch = null, by = null, by_hand = false, event_id = null } = {}) {
         // Routines AND alerts linked to this mode/event, dispatched through the
         // single shared path (same one the Watch engine uses). `depth` carries
         // the caller's cascade depth so a routine that changes mode does not reset
@@ -352,7 +356,9 @@ export class Mode {
         await this.app.Routine?.runActions(mode_cid, on_event,
             { origin: ORIGIN.MODE, run_by: 'mode', depth, mode_switch, parent_event_id: event_id,
               ...(report ? { report } : {}),
-              ...(by ? { by } : {}) });
+              ...(by ? { by } : {}),
+              // Only ever true: absent is how every other run says "not by hand".
+              ...(by_hand ? { by_hand } : {}) });
     }
 
     // ========================================================================

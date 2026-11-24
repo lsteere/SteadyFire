@@ -26,7 +26,8 @@ import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT, STATE_VERIFY_HOLD_SECONDS_DE
 import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
 import { log, buildCid, markReported, cidName, enabledFlag, isEnabled } from '../../../shared/Utils.js';
 import { ENTITY, parseId, isKitCid, isGroupCid, nodeCidOf, splitAttrSuffix, buildId, TARGET } from '../../../shared/cid.js';
-import { levelOfResponse, LEVEL } from '../../../shared/Severity.js';
+import { levelOfResponse, LEVEL, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
+import { STEP } from '../../../shared/RoutineBlocks.js';
 import { isTimeable } from '../../../shared/Ranges.js';
 import { CATALOG_NAME } from '../storage/Dictionaries.js';
 
@@ -1140,17 +1141,32 @@ export class DeviceService {
      * @param {string} node_cid
      */
     async _throwNodeOffline(fn_name, what, node_cid) {
-        const row  = await this.app.Database.get(
-            `SELECT importance FROM node WHERE node_cid = ?`, [node_cid]);
-        const importance = row?.importance ?? 'notify';
-        log(this.app, levelOfResponse(importance) < LEVEL.SERIOUS ? 'WARN' : 'ERROR', `DeviceService.${fn_name}`,
+        const err = await this.offlineError(node_cid);
+        log(this.app, levelOfResponse(err.importance) < LEVEL.SERIOUS ? 'WARN' : 'ERROR', `DeviceService.${fn_name}`,
             `${what} rejected — node is offline: ${node_cid}`);
-        const err = new Error(`Node is offline: ${node_cid}`);
-        err.code         = 'NODE_OFFLINE';
-        err.importance = importance;
         // Named the device and the operation above — SocketHub re-throws
         // this to the client without logging a vaguer copy of it.
         throw markReported(err);
+    }
+
+    /**
+     * The error an operation on an unreachable target fails with, tagged
+     * (code, importance). THE one builder: the routine engine's reachability
+     * check before a step throws this same error, so a target already offline
+     * and one that drops while the step is sent are judged by one rule
+     * (RunReport.isExpectedOfflineSkip).
+     *
+     * @param {string} cid - a node cid or anything below it
+     * @returns {Promise<Error>}
+     */
+    async offlineError(cid) {
+        const node_cid = nodeCidOf(cid) ?? cid;
+        const row  = await this.app.Database.get(
+            `SELECT importance FROM node WHERE node_cid = ?`, [node_cid]);
+        const err = new Error(`Node is offline: ${node_cid}`);
+        err.code       = 'NODE_OFFLINE';
+        err.importance = row?.importance ?? DEFAULT_RESPONSE;
+        return err;
     }
 
     /**
@@ -1537,13 +1553,13 @@ export class DeviceService {
                  SELECT ra.target_routine_cid
                  FROM routine_action ra
                  JOIN reach r ON r.routine_cid = ra.routine_cid
-                 WHERE ra.action_type = 'run_routine' AND ra.target_routine_cid IS NOT NULL
+                 WHERE ra.action_type = ? AND ra.target_routine_cid IS NOT NULL
              )
              SELECT 1 FROM routine_action ra
              JOIN reach r ON r.routine_cid = ra.routine_cid
              WHERE ra.target_cid = ?
              LIMIT 1`,
-            [...sourceArgs, TARGET.WATCH]
+            [...sourceArgs, STEP.RUN_ROUTINE, TARGET.WATCH]
         );
         return !!firerRoutine;
     }
