@@ -11,6 +11,8 @@
 //   reminder          Timer → _remind, after a band or held fire
 //   Do moment         ScheduleDoEngine → fireScheduleSource
 //   cluster event     Event.onClusterEvent → evaluateClusterEvent
+//   gate opened       Mode / an Allow opening → _payOwed, for a state When
+//                     that came due while the modifiers were not met (OWED)
 // Each finds the watches with a source on what happened, picks the sources
 // that fire by the watch's ANY / ALL / EACH rule (_pickFiring), asks the
 // modifiers, writes the audit row and runs the firing source's Run (THE FIRE
@@ -50,10 +52,14 @@ import { bandAnswers, bandById } from '../../../shared/Ranges.js';
 /** Timer countdown key for one held source's stay ("<source_cid>|<member>"). */
 const _heldCountdownKey = key => `held:${key}`;
 
+/** Timer countdown key for an owed When's next Allow opening (same key shape). */
+const _owedCountdownKey = key => `owed:${key}`;
+
 export class Watch {
     constructor(app) {
         this.app  = app;
         this.HELD = new Map();   // "<source_cid>|<member attribute_cid>" → one stay being timed
+        this.OWED = new Map();   // same key → a state When that came due with the gate shut
     }
 
     // ========================================================================
@@ -213,6 +219,7 @@ export class Watch {
      */
     async onBandChange(value_cid, { Range_, Old_, New_, event_id }) {
         this.app.Timer?.pruneReminders(value_cid);
+        this._pruneOwed(value_cid);
         if (!event_id || !Range_ || !Old_ || !New_) return false;
         if (this._outOfService(value_cid)) {
             log(this.app, 'DEBUG', 'Watch', `${value_cid} is out of service — its band change fires nothing`);
@@ -232,7 +239,13 @@ export class Watch {
                 const rising  = changed.filter(s => !bandAnswers(s, was, Range_) && bandAnswers(s, now, Range_));
                 const firing  = this._pickFiring(watch, changeSources, rising);
                 if (firing.length === 0) continue;
-                if (!await this._modifiersPass(watch, 'Watch', 'skipping')) continue;
+                if (!await this._modifiersPass(watch, 'Watch', 'owed until they are')) {
+                    for (const source of firing) {
+                        await this._owe(watch, source, value_cid,
+                            { parent_event_id: event_id, band_previous: Old_.name });
+                    }
+                    continue;
+                }
 
                 for (const source of firing) {
                     // ★★ ARMED BEFORE THE ROUTINES RUN, NOT AFTER: the fire
@@ -403,6 +416,7 @@ export class Watch {
         if (this.HELD.get(key)?.since === since) return;
 
         const due = since + Number(source.held_seconds) * 1000;
+        this._dropOwed(key);    // a new stay: what the last one was owed went with it
         this.HELD.set(key, { watch_cid: watch.watch_cid, since });
         if (due > Date.now()) {
             this.app.Timer?.startCountdown(_heldCountdownKey(key), new Date(due),
@@ -433,7 +447,10 @@ export class Watch {
             if (!source || !this._isHeld(source) || !this._heldNow(source, member_cid)) return;
             const { watch, sources } = Loaded_;
             if (!this._restAllows(watch, sources, source)) return;
-            if (!await this._modifiersPass(watch, 'Watch', 'skipping')) return;
+            if (!await this._modifiersPass(watch, 'Watch', 'owed until they are')) {
+                await this._owe(watch, source, member_cid, { since });
+                return;
+            }
             // Armed before the routines run, as on a band (see onBandChange).
             this._armReminder(watch, source, member_cid, 0, null);
             await this._fireHeldSource(watch, source, member_cid, { late });
@@ -494,6 +511,7 @@ export class Watch {
     _dropHeld(key) {
         this.app.Timer?.cancelCountdown(_heldCountdownKey(key));
         this.HELD.delete(key);
+        this._dropOwed(key);
     }
 
     /**
@@ -1543,6 +1561,124 @@ export class Watch {
     }
 
     // ========================================================================
+    // OWED — a state When that came due while the gate was shut
+    // ========================================================================
+    // "Garage open for 30 minutes, only at night": opened at 20:00, it comes
+    // due at 20:30 with the Allow shut. An INSTANT outside the gate is simply
+    // skipped — motion at 8:30 does not turn the porch light on at 9:00 — but
+    // a STATE is still true when the gate opens, and "tell me if it's open at
+    // night" means telling at 21:00. So a held or band When that came due and
+    // was stopped ONLY by the modifiers is owed: it fires once, as its first
+    // fire, when the gate opens while its state still holds, and its reminders
+    // start from there (user decision, 2026-11-24).
+    //
+    // ★ ASKED AGAIN WHEN THE GATE CAN CHANGE, never on a poll: after a mode
+    // switch (Mode), at the next opening of an Allow the watch names (a
+    // countdown, ScheduleAllow.nextOpening), and when an Allow is edited or
+    // the clock's inputs move (App.rearmClockDriven) — gateMayHaveOpened().
+    //
+    // Let go, unfired, when its state ends, its band moves to one it does not
+    // answer, its other Whens under ALL stop holding, or the watch is saved,
+    // switched or deleted (a save never fires a time already passed). Memory
+    // only: after a restart a held one is owed again through refreshHeld; a
+    // band one is not — boot is silent for bands — and resumes its reminders.
+
+    /**
+     * Owe a state When its first fire.
+     *
+     * @param {object} fire  what the fire will need: a held stay's `since`, a
+     *        band's `parent_event_id` and `band_previous`
+     */
+    async _owe(watch, source, member_cid, fire) {
+        const key = `${source.source_cid}|${member_cid}`;
+        this.OWED.set(key, { watch_cid: watch.watch_cid, source, member_cid, fire });
+        log(this.app, 'INFO', 'Watch',
+            `Watch "${watch.name}" came due while its modifiers were not met — owed until they are`,
+            { member_cid });
+        await this._timeOwed(key);
+    }
+
+    /** Arm an owed When's countdown to the next opening of an Allow its watch names, if any. */
+    async _timeOwed(key) {
+        const Owed_ = this.OWED.get(key);
+        if (!Owed_) return;
+        this.app.Timer?.cancelCountdown(_owedCountdownKey(key));
+        const allow_cids = (await this.readMods(Owed_.watch_cid)).get('schedule_allow') ?? [];
+        const at = await this.app.ScheduleAllow?.nextOpening(allow_cids);
+        if (at) this.app.Timer?.startCountdown(_owedCountdownKey(key), at, () => this._payOwed(key));
+    }
+
+    /**
+     * Something a gate reads may have changed — the mode, an Allow, the clock's
+     * inputs: every owed When is asked again, and one still shut out waits for
+     * its next opening.
+     */
+    async gateMayHaveOpened() {
+        for (const key of [...this.OWED.keys()]) await this._payOwed(key);
+    }
+
+    /**
+     * Ask one owed When again: the watch read afresh, its state asked live, the
+     * rest of the watch and then the modifiers. Fires as the first fire would
+     * have — reminders armed first, as on a band — and is owed no more.
+     */
+    async _payOwed(key) {
+        const Owed_ = this.OWED.get(key);
+        if (!Owed_) return;
+        try {
+            const [Loaded_] = await this._loadWatchSources([Owed_.watch_cid]);
+            const source    = Loaded_?.sources.find(s => s.source_cid === Owed_.source.source_cid);
+            const held      = !!source && this._isHeld(source);
+            // A held When is owed for ONE stay: the one timed from this start.
+            const sameStay  = !held || this.HELD.get(key)?.since === Owed_.fire.since;
+            if (!source || !sameStay || !this._answersNow(source, Owed_.member_cid)
+                || !this._restAllows(Loaded_.watch, Loaded_.sources, source)) {
+                this._dropOwed(key);
+                return;
+            }
+            if (!await this._evaluateModifiers(Owed_.watch_cid)) {
+                await this._timeOwed(key);
+                return;
+            }
+
+            this._dropOwed(key);
+            const { watch } = Loaded_;
+            log(this.app, 'INFO', 'Watch',
+                `Watch "${watch.name}" — its modifiers are met now and the When it owed still holds`,
+                { member_cid: Owed_.member_cid });
+            this._armReminder(watch, source, Owed_.member_cid, 0, Owed_.fire.band_previous ?? null);
+            if (held) {
+                await this._fireHeldSource(watch, source, Owed_.member_cid, { late: true });
+            } else {
+                await this._fireBandSource(watch, source, Owed_.member_cid, {
+                    parent_event_id: Owed_.fire.parent_event_id ?? null,
+                    band_previous:   Owed_.fire.band_previous ?? null,
+                });
+            }
+        } catch (err) {
+            log(this.app, 'ERROR', 'Watch', `Owed When ${key} failed`, err);
+        }
+    }
+
+    _dropOwed(key) {
+        if (!this.OWED.delete(key)) return;
+        this.app.Timer?.cancelCountdown(_owedCountdownKey(key));
+    }
+
+    _dropOwedForWatch(watch_cid) {
+        for (const [key, Owed_] of [...this.OWED]) if (Owed_.watch_cid === watch_cid) this._dropOwed(key);
+    }
+
+    /** A reading's band moved: an owed When its band no longer answers is let go. */
+    _pruneOwed(member_cid) {
+        for (const [key, Owed_] of [...this.OWED]) {
+            if (Owed_.member_cid === member_cid && !this._answersNow(Owed_.source, member_cid)) {
+                this._dropOwed(key);
+            }
+        }
+    }
+
+    // ========================================================================
     // WHEN A WATCH CHANGES
     // ========================================================================
 
@@ -1551,11 +1687,13 @@ export class Watch {
      * armed for it is dropped and armed again from what is stored now. Its
      * reminders end — they re-arm on the next band entered or state held,
      * with the fresh config — and its Do moments and held Whens are timed
-     * afresh (a deleted watch arms nothing). The one call every watch command
-     * makes, so a new way to change a watch cannot forget one of the three.
+     * afresh (a deleted watch arms nothing). What it owed is let go, unfired,
+     * as a save never fires a time already passed. The one call every watch
+     * command makes, so a new way to change a watch cannot forget one of them.
      */
     async changed(watch_cid) {
         this.app.Timer?.cancelRemindersForWatch(watch_cid);
+        this._dropOwedForWatch(watch_cid);
         await this.app.ScheduleDoEngine?.rearm(watch_cid);
         await this.rearmHeld(watch_cid);
     }

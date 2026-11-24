@@ -256,7 +256,7 @@ export class Mode {
 
         log(this.app, 'INFO', 'Mode', `Mode changed to: ${mode?.name}`);
 
-        this.app.broadcastEvent(EVENTS.MODE_CHANGED, { mode });
+        this._changed(mode);
 
         return mode;
     }
@@ -301,10 +301,26 @@ export class Mode {
 
         log(this.app, 'INFO', 'Mode', 'Active mode cleared');
 
-        this.app.broadcastEvent(EVENTS.MODE_CHANGED, { mode: null });
+        this._changed(null);
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────
+
+    /**
+     * The active mode changed: every client is told, and so is the watch
+     * engine — a watch gated on a mode may owe a state When that came due while
+     * the house was in another one (Watch.gateMayHaveOpened). The one way a
+     * mode change is announced, so none of the three ways to change it can
+     * forget the watches.
+     *
+     * ★ NOT AWAITED. A Change Mode step waits on setActiveMode, and must not
+     * also wait on whatever the watches it sets off go on to run.
+     */
+    _changed(mode) {
+        this.app.broadcastEvent(EVENTS.MODE_CHANGED, { mode });
+        this.app.Watch?.gateMayHaveOpened().catch(err =>
+            log(this.app, 'ERROR', 'Mode', 'Could not ask the watches owed a mode', err));
+    }
 
     /**
      * A switch whose routines were stopped by hand (Routine.stopRoutine) does
@@ -404,7 +420,7 @@ export class Mode {
         await this.app.Database.run(`DELETE FROM mode WHERE mode_cid = ?`, [mode_cid]);
         log(this.app, 'INFO', 'Mode', `Mode deleted: ${mode.name}`);
         if (mode.is_active) {
-            this.app.broadcastEvent(EVENTS.MODE_CHANGED, { mode: null });
+            this._changed(null);
         }
     }
 

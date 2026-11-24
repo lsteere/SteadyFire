@@ -60,6 +60,9 @@ export function scheduleAllowHandlers(app) {
                 params.description ?? null,
                 params.segments ?? []
             );
+            // A watch owed a When by this schedule may be let in now, and one
+            // still shut out waits for the new times' next opening.
+            await app.Watch?.gateMayHaveOpened();
             return { schedule_allow };
         },
 
@@ -88,6 +91,7 @@ export function scheduleAllowHandlers(app) {
             }
 
             await app.ScheduleAllow.delete(params.schedule_allow_cid);
+            await app.Watch?.gateMayHaveOpened();   // its openings no longer come
             return { schedule_allow_cid: params.schedule_allow_cid };
         },
 

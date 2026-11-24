@@ -800,6 +800,9 @@ class AutoServer {
         await this.ScheduleDoEngine?.reloadAll();
         this.CurveFollower?.reloadAll();
         this.Backup?.rearm();
+        // An owed When waits for an Allow's next opening, which moves too —
+        // and may be now.
+        await this.Watch?.gateMayHaveOpened();
     }
 
     // ========================================================================

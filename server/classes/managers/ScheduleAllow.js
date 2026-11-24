@@ -6,17 +6,18 @@
 // ============================================================================
 // An Allow schedule is a first-class, reusable PREDICATE OVER TIME: "is instant T
 // inside this schedule?" Every consumer (a watch, a routine) just holds a
-// schedule_allow_cid and asks one question:
+// schedule_allow_cid and asks:
 //
-//   isActive(cid, at)     -> bool    one schedule
-//   anyActive(cids, at)   -> bool    the OR every gate uses
+//   isActive(cid, at)       -> bool        one schedule
+//   anyActive(cids, at)     -> bool        the OR every gate uses
+//   nextOpening(cids, after)-> Date|null   when that OR gate next opens
 //
-// ★ NOTHING ASKS WHEN IT NEXT OPENS OR CLOSES. An Allow only gates; nothing
-// fires on its edges (a Do fires on its own moments). nextEdge()/status() and
-// the schedule_allow.status command that served them had no caller and were
-// retired (migration 5015) — nextEdge also gave the wrong edge whenever an
-// overnight window overlapped the next day's. Bring one back only with a
-// consumer, and scan for the edge of the UNION of segments, not of each one.
+// ★ NOTHING FIRES ON ITS EDGES. An Allow only gates (a Do fires on its own
+// moments). nextOpening is asked by a watch holding a state When it OWES —
+// one that came due while the gate was shut (Watch.OWED) — so it can ask again
+// the moment the gate opens. It is the opening of the UNION of segments; the
+// retired nextEdge() (migration 5015) asked each segment for its own edges and
+// got overlapping and abutting windows wrong.
 //
 // A schedule = OR of its segments. Each segment = (which days qualify) x
 // (which window within the day). Per-day frames and multiple frames per day
@@ -45,7 +46,7 @@ import { log, buildCid, enabledFlag, isEnabled } from '../../../shared/Utils.js'
 import { ENTITY } from '../../../shared/cid.js';
 import { AutoName }   from './AutoName.js';
 import { DAYS }           from '../../../shared/Shared.js';
-import { startOfDay, addDays } from '../../../shared/Day.js';
+import { startOfDay, addDays, LOOKAHEAD_DAYS } from '../../../shared/Day.js';
 import { dateFor } from '../../../shared/DateRules.js';
 import { REMOVED_HOW } from './RemovedNames.js';
 
@@ -119,6 +120,53 @@ export class ScheduleAllow {
             if (await this.isActive(cid, at)) return true;
         }
         return false;
+    }
+
+    /**
+     * When the gate these Allow schedules make next OPENS after `after` — the
+     * earliest moment one of them goes from matching nothing to matching — or
+     * null when none opens within the lookahead (or none is named).
+     *
+     * ★ AN OPENING OF THE UNION, NOT OF A SEGMENT. Segments that abut — Monday
+     * 00:00–24:00 then Tuesday's, or 22:00–24:00 then 00:00–06:00 — are one
+     * open span, and the instant one hands over to the next is no opening. A
+     * segment's start counts only when nothing covers the moment just before it.
+     *
+     * @param {string[]} schedule_allow_cids
+     * @param {Date}     [after=now]
+     * @returns {Promise<Date|null>}
+     */
+    async nextOpening(schedule_allow_cids, after = new Date()) {
+        let earliest = null;
+        for (const cid of schedule_allow_cids ?? []) {
+            const at = await this._nextOpeningOf(cid, after);
+            if (at && (!earliest || at < earliest)) earliest = at;
+        }
+        return earliest;
+    }
+
+    async _nextOpeningOf(schedule_allow_cid, after) {
+        const segments = await this._loadSegments(schedule_allow_cid);
+        if (segments.length === 0) return null;
+
+        const base  = startOfDay(after);
+        const Days_ = new Map();
+        const day   = d => {
+            if (!Days_.has(d)) Days_.set(d, this._dayIntervals(segments, addDays(base, d)));
+            return Days_.get(d);
+        };
+        for (let d = -1; d <= LOOKAHEAD_DAYS; d++) {
+            // An occurrence anchored on the day before can run into this one, and
+            // one anchored on the next can start before its midnight (a sun
+            // anchor with a large negative offset), so all three are asked.
+            const near   = [...day(d - 1), ...day(d), ...day(d + 1)];
+            const starts = day(d).map(i => i.from).filter(t => t > after).sort((a, b) => a - b);
+            for (const t of starts) {
+                if (!near.some(i => i.from < t && i.to >= t)) return t;
+            }
+            Days_.delete(d - 1);
+        }
+        return null;
     }
 
     // ========================================================================
