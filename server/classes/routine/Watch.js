@@ -1011,6 +1011,20 @@ export class Watch {
     }
 
     /**
+     * A watch was created, saved, switched on or off, or deleted: everything
+     * armed for it is dropped and armed again from what is stored now. Its
+     * reminders end — they re-arm on the next band entered or state held,
+     * with the fresh config — and its Do moments and held Whens are timed
+     * afresh (a deleted watch arms nothing). The one call every watch command
+     * makes, so a new way to change a watch cannot forget one of the three.
+     */
+    async changed(watch_cid) {
+        this.app.Timer?.cancelRemindersForWatch(watch_cid);
+        await this.app.ScheduleDoEngine?.rearm(watch_cid);
+        await this.rearmHeld(watch_cid);
+    }
+
+    /**
      * Arm a watch's held sources afresh — saved, switched on or off, deleted,
      * or its group's members changed. Nothing fires for a time already passed:
      * the watch did not say so then. A member a group source no longer covers

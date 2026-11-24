@@ -856,10 +856,8 @@ export function watchHandlers(app) {
                 throw err;
             }
 
-            // Arm the first occurrence of any schedule sources (no-op otherwise),
-            // and start timing any When that waits on a state.
-            await app.ScheduleDoEngine?.rearm(watch_cid);
-            await app.Watch.rearmHeld(watch_cid);
+            // Arm its Do moments and start timing any When that waits on a state.
+            await app.Watch.changed(watch_cid);
 
             // Now the sources and their Runs exist, so an auto field can describe
             // them. The derived text comes back so the client shows what was
@@ -1004,15 +1002,9 @@ export function watchHandlers(app) {
                 await refuseLogicBreaks(tx, watch_cid);
             });
 
-            // Clear any armed reminders — sources/enabled may have changed. They
-            // re-arm on the next band entered or state held, with the fresh config.
-            app.Timer?.cancelRemindersForWatch?.(watch_cid);
-
-            // Recompute the armed occurrence — covers enable/disable, edited
-            // fire times, and switches to/from the schedule type — and time
-            // the held states again with the fresh config.
-            await app.ScheduleDoEngine?.rearm(watch_cid);
-            await app.Watch.rearmHeld(watch_cid);
+            // Sources, fire times or enabled may have changed: everything armed
+            // for the watch is armed again from what is stored now.
+            await app.Watch.changed(watch_cid);
 
             // Sources/modes/runs may have been replaced wholesale above, so
             // re-derive from what is now stored rather than from what was sent.
@@ -1073,9 +1065,7 @@ export function watchHandlers(app) {
                 await tx.run(`DELETE FROM watch          WHERE watch_cid = ?`, [watch_cid]);
             });
 
-            app.Timer?.cancelRemindersForWatch?.(watch_cid);
-            app.ScheduleDoEngine?.cancel(watch_cid);
-            await app.Watch.rearmHeld(watch_cid);
+            await app.Watch.changed(watch_cid);
 
             return { watch_cid };
         },
@@ -1095,11 +1085,8 @@ export function watchHandlers(app) {
                 'UPDATE watch SET enabled=? WHERE watch_cid=?', [enabled, watch_cid]
             );
 
-            // A disabled watch must not keep a reminder armed; a schedule
-            // arms/disarms with its enabled state.
-            app.Timer?.cancelRemindersForWatch?.(watch_cid);
-            await app.ScheduleDoEngine?.rearm(watch_cid);
-            await app.Watch.rearmHeld(watch_cid);
+            // A disabled watch keeps nothing armed; an enabled one is armed again.
+            await app.Watch.changed(watch_cid);
 
             return { watch_cid, enabled };
         },
