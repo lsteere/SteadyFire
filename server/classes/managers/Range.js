@@ -216,9 +216,9 @@ export class Range {
         }
         const { type_id } = parseId(value_cid);
         if (type_id === ENTITY.CALC) {
-            const Calc_ = this.App.Calc?.CALCS?.[value_cid];
-            if (!Calc_) return null;
-            return { measures: `calc.${Calc_.kind}`, unit: '°C', type: CALC_KINDS[Calc_.kind]?.type ?? null };
+            const kind = this.App.Calc?.kindOf(value_cid);
+            if (!kind) return null;
+            return { measures: `calc.${kind}`, unit: '°C', type: CALC_KINDS[kind]?.type ?? null };
         }
         const { protocol, cluster_id, attribute_id, cluster_cid } = parseId(value_cid);
         const Attr_ = this.App.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[attribute_id];

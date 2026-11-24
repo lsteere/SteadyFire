@@ -214,15 +214,16 @@ export class Kit extends MemberContainer {
     async syncCalcs(kit_cid) {
         const Calc = this.app.Calc;
         const Kit_ = this.ITEMS[kit_cid];
-        if (!Calc?.CALCS || !Kit_) return;
+        if (!Calc || !Kit_) return;
         const sources = await this._headlineAttrs(Kit_.members);
-        const hosted  = Object.values(Calc.CALCS).filter(C_ => C_.host_cid === kit_cid);
+        const hosted  = Calc.forHost(kit_cid);
         const keep    = new Set();
+        const inputOf = (C_, role) => C_.inputs.find(input => input.role === role)?.source_cid;
 
         for (const { kind, inputs } of calcsFrom(sources)) {
             const Kind_  = CALC_KINDS[kind];
             const same = hosted.find(C_ => C_.kind === kind
-                && Kind_.roles.every(({ role }) => C_.inputs[role] === inputs[role]));
+                && Kind_.roles.every(({ role }) => inputOf(C_, role) === inputs[role]));
             if (same) { keep.add(same.calc_cid); continue; }
             try {
                 const Made_ = await Calc.create({ name: Kind_.name, kind, host_cid: kit_cid, inputs });

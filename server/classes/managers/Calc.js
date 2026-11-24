@@ -174,6 +174,16 @@ export class Calc {
         return this.CALCS[calc_cid]?.host_cid ?? null;
     }
 
+    /** What a calculated reading is called ("Dew point gap"), or null for none. */
+    nameOf(calc_cid) {
+        return this.CALCS[calc_cid]?.name ?? null;
+    }
+
+    /** Which CALC_KINDS key a calculated reading is, or null for none. */
+    kindOf(calc_cid) {
+        return this.CALCS[calc_cid]?.kind ?? null;
+    }
+
     /** Readings a service or a kit hosts — the ones it shows. */
     forHost(host_cid) {
         return Object.values(this.CALCS)

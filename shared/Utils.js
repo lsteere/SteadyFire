@@ -425,7 +425,7 @@ export function hardwareName(Identity_) {
 // and every single one was a kind this map did not list (Device, Wsrc, User).
 // When a new entity prefix is minted, it belongs here in the same commit.
 const _ENTITY_SOURCES = {
-    [ENTITY.CALC]:     (app, cid)       => app?.Calc?.CALCS?.[cid]?.name,
+    [ENTITY.CALC]:     (app, cid)       => app?.Calc?.nameOf?.(cid),
     [ENTITY.CURVE]:    (app, cid)       => app?.Curve?.CURVES?.[cid]?.name,
     [ENTITY.RANGE]:    (app, cid)       => app?.Range?.RANGES?.[cid]?.name,
     [ENTITY.GROUP]:    (app, cid)       => app?.Group?.GROUPS?.[cid]?.name,

@@ -585,7 +585,7 @@ export class Device {
         const { type_id, fabric_cid, node_cid, endpoint_cid, depth } = parseId(bare);
 
         if (type_id === ENTITY.CALC) {
-            const host_cid = this.App.Calc?.getById?.(fabric_cid)?.host_cid;
+            const host_cid = this.App.Calc?.hostOf(fabric_cid);
             return host_cid ? this.nameParts(host_cid) : None_;
         }
         if (type_id === ENTITY.KIT) {

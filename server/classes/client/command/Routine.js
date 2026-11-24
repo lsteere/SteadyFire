@@ -497,8 +497,8 @@ function _stampConditionNames(app, actions) {
         for (const c of action.conditions || []) {
             if (c.test_kind !== 'attribute' || !c.target_cid) continue;
             // A calculated attribute is named for itself ("Dew point gap").
-            const Calc_ = app.Calc?.CALCS?.[c.target_cid];
-            if (Calc_) { c.attribute_name = Calc_.name; continue; }
+            const calc_name = app.Calc?.nameOf(c.target_cid);
+            if (calc_name) { c.attribute_name = calc_name; continue; }
             let cluster_cid, attribute_id;
             if (c.target_type === 'group') {
                 const split = splitAttrSuffix(c.target_cid);
