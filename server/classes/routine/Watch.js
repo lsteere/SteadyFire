@@ -732,18 +732,48 @@ export class Watch {
         if (source.max_repeats != null && next >= source.max_repeats) return;
         if (!this._answersNow(source, value_cid)) return;
         this.app.Timer?.startReminder(watch.watch_cid, source.source_cid, value_cid, minutes * 60,
-            () => this._remind(watch, source, value_cid, next, band_previous),
+            () => this._remind(watch.watch_cid, source.source_cid, value_cid, next, band_previous),
             () => this._answersNow(source, value_cid));
     }
 
-    /** A reminder came due: arm the next first, then run — modifiers at fire time. */
-    async _remind(watch, source, value_cid, fire_count, band_previous) {
-        this._armReminder(watch, source, value_cid, fire_count, band_previous);
-        // A blocked cycle has already re-armed above — the reading is still in
-        // the band just because this occurrence did not run.
-        if (!await this._modifiersPass(watch, 'Reminder on', 'skipping routines this cycle')) return;
-        if (this._isHeld(source)) await this._fireHeldSource(watch, source, value_cid, { reminder: fire_count });
-        else await this._fireBandSource(watch, source, value_cid, { band_previous, reminder: fire_count });
+    /**
+     * A reminder came due. ★ THE WATCH IS READ AGAIN, as on a held time: it
+     * may have been switched off, edited or flagged broken since it was armed.
+     * The source is asked live — one that no longer answers ends its reminders
+     * here, because not every way a condition ends prunes them (switching a
+     * device out of service tells nothing). Otherwise the next is armed FIRST,
+     * then this one runs if the rest of the watch lets it: every other When
+     * under ALL, and the modifiers. A blocked cycle has already re-armed — the
+     * source still answers; this occurrence just did not run.
+     */
+    async _remind(watch_cid, source_cid, value_cid, fire_count, band_previous) {
+        try {
+            const [Loaded_] = await this._loadWatchSources([watch_cid]);
+            const source    = Loaded_?.sources.find(s => s.source_cid === source_cid);
+            if (!source || !this._answersNow(source, value_cid)) return;
+            const { watch, sources } = Loaded_;
+            this._armReminder(watch, source, value_cid, fire_count, band_previous);
+            if (!this._restAllows(watch, sources, source)) {
+                log(this.app, 'DEBUG', 'Watch',
+                    `Reminder on "${watch.name}" — its other Whens are not met, skipping this cycle`);
+                return;
+            }
+            if (!await this._modifiersPass(watch, 'Reminder on', 'skipping routines this cycle')) return;
+            if (this._isHeld(source)) await this._fireHeldSource(watch, source, value_cid, { reminder: fire_count });
+            else await this._fireBandSource(watch, source, value_cid, { band_previous, reminder: fire_count });
+        } catch (err) {
+            log(this.app, 'ERROR', 'Watch', `Reminder for ${source_cid} on ${value_cid} failed`, err);
+        }
+    }
+
+    /**
+     * With `source` as the one that rose, does the rest of the watch let it
+     * fire — every other When, under ALL? For a time coming due (a held state,
+     * a reminder) rather than a change: the source_logic rule, with nothing
+     * else rising.
+     */
+    _restAllows(watch, sources, source) {
+        return this._pickFiring(watch, sources.filter(s => s.fire_mode === 'change'), [source]).length > 0;
     }
 
     /** Does a reminding source still answer — its band, or its state held long enough? */
@@ -755,7 +785,9 @@ export class Watch {
      * The reading was put in its band again after a restart or a return from
      * offline: every source that reminds, and whose band it is still in, gets
      * its next reminder — without firing now. One already armed (a late
-     * crossing that fired) is left alone.
+     * crossing that fired) is left alone, and so is one whose watch would not
+     * fire now: an ALL watch whose other Whens do not hold never fired for
+     * this stay, and its first reminder would have read as if it had.
      */
     async resumeReminders(value_cid) {
         const Band_ = this.app.Range?.bandNow(value_cid);
@@ -766,6 +798,7 @@ export class Watch {
                 if (source.target_type !== 'band' || !source.recurring_interval_minutes) continue;
                 if (!this._readingsOf(source).includes(value_cid)) continue;
                 if (this.app.Timer?.hasReminder(watch.watch_cid, source.source_cid, value_cid)) continue;
+                if (!this._restAllows(watch, sources, source)) continue;
                 this._armReminder(watch, source, value_cid, 0, null);
             }
         }
@@ -941,8 +974,7 @@ export class Watch {
             const source    = Loaded_?.sources.find(s => s.source_cid === source_cid);
             if (!source || !this._isHeld(source) || !this._heldNow(source, member_cid)) return;
             const { watch, sources } = Loaded_;
-            const deviceSources = sources.filter(s => s.fire_mode === 'change');
-            if (this._pickFiring(watch, deviceSources, [source]).length === 0) return;
+            if (!this._restAllows(watch, sources, source)) return;
             if (!await this._modifiersPass(watch, 'Watch', 'skipping')) return;
             // Armed before the routines run, as on a band (see onBandChange).
             this._armReminder(watch, source, member_cid, 0, null);
