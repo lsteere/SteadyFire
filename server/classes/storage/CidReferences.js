@@ -589,8 +589,8 @@ export const CID_REFERENCES = Object.freeze([
     // A watch or routine the user wrote outlives the device it named, so it can
     // be re-pointed instead of silently vanishing. A routine step is flagged by
     // these entries alone, in the sweep every removal runs (node removal, and
-    // ROUTINE_DELETE through SWEEP_AFTER); Watch.flagDanglingByNode still sets a
-    // watch's flag at the moment of removal. Either way an action aimed at
+    // ROUTINE_DELETE through SWEEP_AFTER); a watch by the same sweep, which
+    // re-derives its flag (deriveWatchDangling). Either way an action aimed at
     // nothing must never quietly try to run.
     //
     // ⚠ THE 'mode' ARM WAS DEAD FOR THIS ENTRY'S WHOLE LIFE. A Change Mode step
@@ -681,10 +681,10 @@ export const CID_REFERENCES = Object.freeze([
     // A watch source's broken target is the WATCH's problem, so `keys` names the
     // owning watch and the flag lands there. This used to be "keep", on the note
     // that the owning watch was flagged elsewhere — true only for node removal
-    // (Watch.flagDanglingByNode). Delete a GROUP a watch watches and nothing
-    // flagged anything: the watch stayed enabled-looking and its auto-generated
-    // name rendered the dead group as a raw cid, because there was nothing left
-    // to resolve it to. The routine half of the same deletion WAS caught, by the
+    // (a hand-written flagDanglingByNode, since removed). Delete a GROUP a
+    // watch watches and nothing flagged anything: the watch stayed
+    // enabled-looking and its auto-generated name rendered the dead group as a
+    // raw cid, because there was nothing left to resolve it to. The routine half of the same deletion WAS caught, by the
     // entry above — the asymmetry is what made it read as "only groups break".
     { table: 'watch_source',   column: 'target_cid', keys: ['watch_cid'],
       owner: 'watch_cid',

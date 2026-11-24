@@ -1550,52 +1550,6 @@ export class Watch {
     }
 
     // ========================================================================
-    // DANGLING FLAG MANAGEMENT
-    // ========================================================================
-    // Only REMOVAL writes these — see the matching note on Routine. There is no
-    // clear-by-node counterpart any more: it matched on the cid column alone,
-    // so an unrelated node coming back online could reset a watch that was
-    // dangling for an entirely different reason.
-
-    /**
-     * Flag every watch that references clusters or groups belonging to a node
-     * that has been REMOVED.
-     *
-     * @param {object} db       - Database or transaction object
-     * @param {string} node_cid
-     */
-    async flagDanglingByNode(db, node_cid) {
-        await db.run(
-            `UPDATE watch
-             SET is_dangling = 1, dangling_cid = ts.target_cid
-             FROM watch_source ts
-             WHERE ts.watch_cid = watch.watch_cid
-               AND ts.target_cid LIKE ?
-               AND ts.target_type IN ('cluster', 'band')`,
-            [`${node_cid}.%`]
-        );
-
-        // A group source stores "Group.<uuid>:<attribute_id>", so the join has to
-        // accept the suffixed form as well as the bare cid — matching on equality
-        // alone silently never matched, and removing a node left every group-based
-        // watch pointing at services that no longer existed. Written as a portable
-        // OR + LIKE rather than a substring-index call, which spells differently on
-        // every SQL server.
-        await db.run(
-            `UPDATE watch
-             SET is_dangling = 1, dangling_cid = cgm.cluster_cid
-             FROM watch_source ts
-             INNER JOIN cluster_group_member cgm
-                     ON cgm.cluster_group_cid = ts.target_cid
-                     OR ts.target_cid LIKE cgm.cluster_group_cid || ':%'
-             WHERE ts.watch_cid = watch.watch_cid
-               AND ts.target_type IN ('group', 'band')
-               AND cgm.cluster_cid LIKE ?`,
-            [`${node_cid}.%`]
-        );
-    }
-
-    // ========================================================================
     // ACTION EXECUTION
     // ========================================================================
 
