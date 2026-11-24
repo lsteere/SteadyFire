@@ -59,6 +59,8 @@ const _DAY_BITS = [
 export class ScheduleAllow {
     constructor(App) {
         this.App = App;
+        // segment_ids whose window could not be resolved, warned about once.
+        this._unresolved = new Set();
     }
 
     // ========================================================================
@@ -223,10 +225,20 @@ export class ScheduleAllow {
                 : addDays(day, 1);   // end of day = next midnight
 
             if (!from || !to) {
-                log(this.App, 'WARN', 'Schedule',
-                    `Segment window bound unresolvable (home location unset?) — occurrence skipped`);
+                // ONCE per segment until it resolves again. A gate is asked on
+                // every event of every watch it guards, so a warning per ask was
+                // two lines per motion event for as long as the home location
+                // stayed unset. Sun warns once about the location itself, and the
+                // gated record reports it as broken (needs_home_location).
+                if (!this._unresolved.has(seg.segment_id)) {
+                    this._unresolved.add(seg.segment_id);
+                    log(this.App, 'WARN', 'Schedule',
+                        'An Allow time frame cannot be placed on the clock (home location unset?) — ' +
+                        'it matches nothing until it can', { segment_id: seg.segment_id });
+                }
                 continue;
             }
+            this._unresolved.delete(seg.segment_id);
             if (to <= from) to = addDays(to, 1);   // overnight wrap
 
             out.push({ from, to, segment: seg });
