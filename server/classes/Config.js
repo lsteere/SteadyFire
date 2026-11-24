@@ -701,22 +701,19 @@ export class Config {
         }
 
         if (patch.location) {
-            // Armed sun-relative schedule fire times were computed with the
-            // old coordinates — recompute them all. A timezone change in the
-            // same section is answered by the restart in write() instead; this
-            // pass still runs and is simply superseded by it.
-            await this.App.ScheduleDoEngine?.reloadAll();
-            this.App.CurveFollower?.reloadAll();   // curve rows can use sun anchors too
-            this.App.Backup?.rearm();              // its time can be sun-relative too
+            // Armed sun-relative fire times were computed with the old
+            // coordinates — recompute them all. A timezone change in the same
+            // section is answered by the restart in write() instead; this pass
+            // still runs and is simply superseded by it.
+            await this.App.rearmClockDriven?.();
             reloaded.push('location');
         }
 
         if (Object.prototype.hasOwnProperty.call(patch, 'holiday_sets')) {
             // Enabled holiday sets changed — drop the computed cache so the new
-            // union resolves, then re-arm holiday-relative schedule fires.
+            // union resolves, then re-arm everything that counts a holiday.
             await this.App.Calendar?.reload();
-            await this.App.ScheduleDoEngine?.reloadAll();
-            this.App.Backup?.rearm();
+            await this.App.rearmClockDriven?.();
             reloaded.push('holiday_sets');
         }
 

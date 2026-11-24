@@ -782,6 +782,27 @@ class AutoServer {
     }
 
     // ========================================================================
+    // CLOCK-DRIVEN ENGINES
+    // ========================================================================
+
+    /**
+     * The house's clock inputs changed — the home location (sunrise and
+     * sunset), the holiday sets, or the special dates — so every engine that
+     * worked out a future instant from them works it out again.
+     *
+     * ★ ONE LIST, AND EVERY INPUT RE-ARMS ALL OF IT. Each caller used to name
+     * the engines it thought its input reached, and the lists drifted: saving
+     * a special date re-armed the Do schedules but not the backup, whose "skip
+     * holidays" counts it. Re-arming an engine an input cannot reach costs one
+     * recompute; missing one leaves a schedule armed for the old day.
+     */
+    async rearmClockDriven() {
+        await this.ScheduleDoEngine?.reloadAll();
+        this.CurveFollower?.reloadAll();
+        this.Backup?.rearm();
+    }
+
+    // ========================================================================
     // BROADCASTING
     // ========================================================================
 

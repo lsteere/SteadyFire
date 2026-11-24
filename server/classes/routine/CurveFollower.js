@@ -29,7 +29,7 @@
 //
 // Mounted on App.CurveFollower. Curve.update() re-arms the edited curve; the
 // service-settings command re-arms when a service's curve assignment changes;
-// Config.reloadAll() re-arms all when the home location/region shifts sun edges.
+// App.rearmClockDriven() re-arms all when the home location shifts sun edges.
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';

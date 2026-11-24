@@ -27,9 +27,10 @@
 // restart simply re-derives. Fires missed while the server was down are skipped
 // (only future edges are armed).
 //
-// Mounted on App.ScheduleDoEngine. Commands.js calls rearm(watch_cid) after any
-// save/toggle/delete of a watch; Config calls reloadAll() when the home location
-// or holiday sets change (sun/holiday-relative edges shift). The per-watch ARMED
+// Mounted on App.ScheduleDoEngine. Watch.changed() calls rearm(watch_cid) after
+// any save/toggle/delete of a watch; App.rearmClockDriven() calls reloadAll()
+// when the home location, the holiday sets or the special dates change
+// (sun/holiday-relative edges shift). The per-watch ARMED
 // index lets rearm/cancel work by watch_cid even though arming is per source
 // (a watch's sources are deleted+reinserted with fresh source_cids on update).
 // ============================================================================

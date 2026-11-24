@@ -55,8 +55,9 @@ export function calendarHandlers(app) {
         [COMMANDS.CALENDAR_SET_CUSTOM]: async (params, _user) => {
             requireParams(params, ['custom']);
             const custom = await app.Calendar.setCustom(params.custom);
-            // A Do edge anchored to a date that moved was armed for the old day.
-            await app.ScheduleDoEngine?.reloadAll();
+            // A Do edge anchored to a date that moved was armed for the old day,
+            // and a "skip holidays" time counts the user's dates as holidays.
+            await app.rearmClockDriven();
             return { custom };
         },
 

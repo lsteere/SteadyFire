@@ -27,8 +27,9 @@
 // SCHEDULE: config.backup.time_spec (BACKUP_TIME_SPEC_DEFAULT when absent),
 // armed on the Timer with ScheduleDoEngine.nextMomentEdge — the same rule a Do
 // source uses, so holidays, weekdays and sun anchors mean the same thing here.
-// Re-armed after every edge, on save, and when Config moves the location or the
-// holiday sets. Nothing about the next run is stored; a missed edge is skipped.
+// Re-armed after every edge, on save, and by App.rearmClockDriven when the
+// location, the holiday sets or the special dates change. Nothing about the
+// next run is stored; a missed edge is skipped.
 //
 // HEALTH: health() is the `backup` subsystem's probe, asked every health
 // check, so it runs NOTHING — it reads the cached recent runs and tests that the
