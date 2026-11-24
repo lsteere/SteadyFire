@@ -22,10 +22,13 @@
 //
 // The third line is the Reminders tab's (`onNotice`): whether and how early the
 // date is on Coming Up, opened by tapping it, apart from the row's own tap.
+// An ended reminder has no such line: only a one-time one ever ends (a yearly
+// one moves on to its next year), so it can never be on Coming Up again.
 //
 // How near it is borders the row (utils/dates.js reminderPhase, drawn by
 // index.css: yellow the day before, red from an hour before until an hour
-// after, gray once it is over), and words say the same thing — the colour is
+// after; once it is over the whole row is faded instead, user 2026-11-23), and
+// words say the same thing — the colour is
 // never the only cue. On Coming Up they sit at the right of its date. Under a
 // date line, "tomorrow" / "today" are the line's; what the line cannot say —
 // "starts in 30 minutes", "now", "ended" — sits at the right of the third line.
@@ -50,6 +53,7 @@ export default function DateRow({ row, now, day, overlaps, onNotice, onClick }) 
     const away  = awayText(row, now, t, settings);
     // Under a date line, only what the line cannot say (see above).
     const state = day && (phase === 'due' || phase === 'ended') ? away : '';
+    const choice = onNotice && phase !== 'ended';
     const W_    = whenParts(row, today, settings, t, day);
     const frame = row.kind === 'house'
         ? `${W_.frame} · ${t(row.rule?.set_code ? 'dates.kind_holiday' : 'dates.kind_special')}`
@@ -68,10 +72,10 @@ export default function DateRow({ row, now, day, overlaps, onNotice, onClick }) 
                     <span className="flex-1 min-w-0">{row.name || t('dates.untitled')}</span>
                     <span className="shrink-0 text-right dim font-sm">{frame}</span>
                 </span>
-                {(onNotice || state) && (
+                {(choice || state) && (
                     <span className="row items-start dim font-sm">
                         <span className="flex-1 min-w-0">
-                            {onNotice && (
+                            {choice && (
                                 <span className="pointer" onClick={e => { e.stopPropagation(); onNotice(); }}>
                                     {t('dates.notice_line', { choice: rowNoticeText(row, t) })} ›
                                 </span>

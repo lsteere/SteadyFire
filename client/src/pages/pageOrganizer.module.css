@@ -82,8 +82,9 @@
 }
 /* A reminder's bar is FILLED with its phase tint (index.css --phase-tint) —
    the hue its list row's border wears solid — over the card's own background,
-   so a hovered day does not change it. */
-.dayEntry[data-phase] {
+   so a hovered day does not change it. An ended bar keeps the plain fill and
+   is faded (index.css [data-phase="ended"]). */
+.dayEntry[data-phase]:not([data-phase="ended"]) {
     background: linear-gradient(var(--phase-tint), var(--phase-tint)), var(--card-bg);
 }
 .dayEntry[data-cont-start] { border-start-start-radius: 0; border-end-start-radius: 0; }

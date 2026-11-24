@@ -57,7 +57,6 @@
     --palette-gray-850:     rgba(34, 34, 34, 1);
     --palette-gray-900:     rgba(30, 30, 30, 1);
     --palette-gray-950:     rgba(18, 18, 18, 1);
-    --palette-gray-a40:     rgba(136, 136, 136, 0.4);  /* translucent gray — reminder row tint */
 
     /* Green */
     --palette-green-bright: rgba(76, 175, 80, 1);
@@ -344,13 +343,14 @@
        A list row wears it as a SOLID border, a calendar bar as a translucent
        fill (so the fill reads on a dark card and a light one alike and needs
        no entry in App.jsx's light-theme list); each pair is one hue. Never the
-       only cue: the row's words say the same thing. ── */
+       only cue: the row's words say the same thing. An ENDED one wears no hue
+       at all: row and bar are faded instead (user, 2026-11-23) — "done" is not
+       a third warning level beside the two that ask for attention. ── */
     --reminder-soon-bg:      var(--palette-yellow-a45);   /* the day before      */
     --reminder-due-bg:       var(--palette-red-a35);      /* an hour either side */
-    --reminder-ended-bg:     var(--palette-gray-a40);     /* over                */
     --reminder-soon-border:  var(--palette-yellow);
     --reminder-due-border:   var(--palette-red-bright);
-    --reminder-ended-border: var(--palette-gray-400);
+    --reminder-ended-opacity: 0.4;                        /* over: faded, no hue */
 
     /* ── Thermostat setpoints (heat/cool — a red/blue pair, never red/green) ── */
     --setpoint-heat:    var(--palette-red-bright);
@@ -3053,15 +3053,17 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
 /* Which colour each phase of a reminder wears is said ONCE, here:
    --phase-tint (a calendar bar's translucent fill, pageOrganizer.module.css)
    and --phase-border (a list row's SOLID border, user 2026-11-17), one hue
-   each, so the two surfaces cannot come to disagree. */
+   each, so the two surfaces cannot come to disagree. An ended reminder has
+   no hue: its row and its bar are faded, by this one rule for both. */
 [data-phase="soon"]  { --phase-tint: var(--reminder-soon-bg);  --phase-border: var(--reminder-soon-border); }
 [data-phase="due"]   { --phase-tint: var(--reminder-due-bg);   --phase-border: var(--reminder-due-border); }
-[data-phase="ended"] { --phase-tint: var(--reminder-ended-bg); --phase-border: var(--reminder-ended-border); }
-/* A reminder's row, bordered by how near it is (rowDate.jsx). After .list-row
-   and its :last-child on purpose: equal specificity, so the border replaces
-   the divider on every such row, the last one too. The border sits a little
+[data-phase="ended"] { opacity: var(--reminder-ended-opacity); }
+/* A reminder's row, bordered by how near it is (rowDate.jsx) — soon or due;
+   an ended row keeps the ordinary divider. After .list-row and its
+   :last-child on purpose, and more specific, so the border replaces the
+   divider on every such row, the last one too. The border sits a little
    past the text without moving the text out of line with other rows. */
-.list-row[data-phase] {
+.list-row[data-phase]:not([data-phase="ended"]) {
     border: 2px solid var(--phase-border);
     padding-inline: var(--space-sm);
     margin-inline:  calc(-1 * var(--space-sm));
