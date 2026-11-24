@@ -41,6 +41,7 @@ import { ENTITY } from '../../../shared/cid.js';
 import { AutoName }   from './AutoName.js';
 import { DAYS }           from '../../../shared/Shared.js';
 import { startOfDay, addDays, LOOKAHEAD_DAYS } from '../../../shared/Day.js';
+import { dateFor } from '../../../shared/DateRules.js';
 import { REMOVED_HOW } from './RemovedNames.js';
 
 // getDay() (0=Sun..6=Sat) -> the matching DAYS bit.
@@ -288,10 +289,14 @@ export class ScheduleAllow {
                 if (!(recurrence.days & _DAY_BITS[day.getDay()])) return false;
                 return this.App.Calendar?.passesHolidayRule(day, recurrence.holidays) ?? true;
             }
-            case 'date':
-                if ((day.getMonth() + 1) !== recurrence.month) return false;
-                if (day.getDate() !== recurrence.day)          return false;
-                return recurrence.year == null || recurrence.year === day.getFullYear();
+            case 'date': {
+                // The day a month/day falls on is DateRules' to say, as it is
+                // for a special date and an Organizer date: Feb 29 is Feb 28 in
+                // a common year. Compared here on its own, it never came round.
+                const on = dateFor({ rule: 'fixed', month: recurrence.month, day: recurrence.day,
+                                     year: recurrence.year ?? null }, day.getFullYear());
+                return !!on && on.getMonth() === day.getMonth() && on.getDate() === day.getDate();
+            }
 
             case 'holiday':
                 return this.App.Calendar?.matchesDateAnchor(

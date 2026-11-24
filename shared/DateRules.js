@@ -5,9 +5,10 @@
 // DateRules.js
 // ============================================================================
 // THE rule for which day a date falls on, shared by the server and the client
-// (design/Dates_Design.md §4). Two callers:
+// (design/Dates_Design.md §4). Three callers:
 //
 //   • Calendar.js (server) — a special date's day in a year, for schedules.
+//   • ScheduleAllow.js (server) — an Allow's "Specific date" segment.
 //   • The Organizer (client, and the server's save check) — a person's dates:
 //     when one occurs, whether it is on Coming Up today, whether it is valid.
 //
