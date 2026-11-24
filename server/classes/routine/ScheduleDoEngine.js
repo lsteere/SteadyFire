@@ -25,7 +25,8 @@
 //
 // Nothing about the next fire is persisted — it is always recomputed, so a
 // restart simply re-derives. Fires missed while the server was down are skipped
-// (only future edges are armed).
+// (only future edges are armed), and so is one that comes due long after its
+// time with the server up — a clock corrected under it (Day.js isMissedEdge).
 //
 // Mounted on App.ScheduleDoEngine. Watch.changed() calls rearm(watch_cid) after
 // any save/toggle/delete of a watch; App.rearmClockDriven() calls reloadAll()
@@ -36,9 +37,9 @@
 // ============================================================================
 
 import { log, scrubCids } from '../../../shared/Utils.js';
-import { EVENTS } from '../../../shared/Shared.js';
+import { EVENTS, formatDurationWords } from '../../../shared/Shared.js';
 import { momentSpec } from '../../../shared/TimeSpec.js';
-import { startOfDay, addDays, clockLabel, LOOKAHEAD_DAYS } from '../../../shared/Day.js';
+import { startOfDay, addDays, clockLabel, LOOKAHEAD_DAYS, isMissedEdge } from '../../../shared/Day.js';
 import { newRunReport, addProblem } from './RunReport.js';
 
 export class ScheduleDoEngine {
@@ -172,7 +173,7 @@ export class ScheduleDoEngine {
         const fire_at = this.app.Timer.startCountdown(
             this._key(source.source_cid),
             next.at,
-            () => this._fire(source.source_cid, label)
+            ({ late_ms } = {}) => this._fire(source.source_cid, label, late_ms)
         );
 
         (this.ARMED[watch.watch_cid] ??= new Set()).add(source.source_cid);
@@ -252,8 +253,10 @@ export class ScheduleDoEngine {
      * Countdown callback: reload the source (it may have been disabled/deleted),
      * arm the next edge, then run it through the evaluator — armed first so
      * neither a failed fire nor one that never finishes can silence it.
+     *
+     * @param {number} [late_ms]  how far past its time the countdown fired
      */
-    async _fire(source_cid, label) {
+    async _fire(source_cid, label, late_ms = 0) {
         const row = await this.app.Database.get(
             `SELECT ts.source_cid, ts.target_cid, ts.target_type, ts.time_spec,
                     ts.special_date_cid, ts.special_offset_days,
@@ -282,6 +285,16 @@ export class ScheduleDoEngine {
         // Safe to arm now: the countdown fires at or after its edge, and the
         // next edge is computed strictly after `now`.
         await this._armSource(watch, row);
+
+        // ★ A MISSED TIME IS SKIPPED, with the server up as with it down. Re-armed
+        // above for the next edge, and not run now: a 6:30 wake-up is not wanted
+        // at 7:05 because the clock was behind when it was armed.
+        if (isMissedEdge(late_ms)) {
+            log(this.app, 'WARN', 'ScheduleEngine',
+                `Schedule source on "${row.name}" missed ${label} — it came due ` +
+                `${formatDurationWords(Math.round(late_ms / 60000) * 60)} late (the clock moved?) and was skipped`);
+            return;
+        }
 
         try {
             await this.app.Watch.fireScheduleSource(watch, row, label);

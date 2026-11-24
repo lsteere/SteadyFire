@@ -57,6 +57,32 @@ export function addDays(d, n) {
 export const LOOKAHEAD_DAYS = 370;
 
 /**
+ * How late a clock edge may come due and still be run as the edge it was armed
+ * for. Past this it was MISSED, and a missed time is skipped — the rule every
+ * clock-driven engine already states for a time that passed while the server
+ * was off.
+ *
+ * ★ A TIME CAN BE MISSED WITH THE SERVER RUNNING. A Pi whose RTC has no
+ * battery comes back from a power cut with its clock at the moment it went
+ * down; the server boots, arms each next edge from that stale "now", and when
+ * NTP corrects the clock those edges are hours overdue on the very next tick.
+ * Without this rule a 6:30 wake-up routine ran at 7:05, and a 3:00 backup
+ * stopped Matter at breakfast.
+ *
+ * Five minutes because the tick is at most a second behind: far beyond any
+ * honest lateness, far short of any outage. Only for edges that DO something
+ * at a time — a curve's row edge re-applies the value for NOW, which is right
+ * however late it comes, so the curve follower runs a late edge as normal.
+ *
+ * @param {number} late_ms  how late the fire came (Timer passes it to onFire)
+ * @returns {boolean}
+ */
+export const LATE_EDGE_MS = 5 * 60_000;
+export function isMissedEdge(late_ms) {
+    return Number(late_ms) > LATE_EDGE_MS;
+}
+
+/**
  * A fire instant as a bare wall clock ("21:30"), for log lines and the event
  * log's schedule label.
  *

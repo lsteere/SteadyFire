@@ -573,7 +573,8 @@ export class Timer {
      *
      * @param {string}      key      caller-scoped unique key
      * @param {string|Date} fire_at  absolute fire time
-     * @param {Function}    onFire   async () => void, invoked at fire_at
+     * @param {Function}    onFire   async ({ late_ms }) => void, invoked at fire_at;
+     *                               late_ms is how far past fire_at it ran
      * @returns {string} fire_at as ISO timestamp
      */
     startCountdown(key, fire_at, onFire) {
@@ -613,15 +614,23 @@ export class Timer {
         return this.COUNTDOWN_MAP[key]?.fire_at ?? null;
     }
 
-    /** Fire a countdown: free the slot first so onFire can cleanly re-arm. */
+    /**
+     * Fire a countdown: free the slot first so onFire can cleanly re-arm.
+     *
+     * onFire is told how late it is. The tick is at most a second behind, so
+     * anything more means the clock moved under the entry or the process
+     * stalled — and whether a late fire still counts is the caller's to say
+     * (Day.js isMissedEdge), not this scheduler's.
+     */
     async _fireCountdown(key) {
         const entry = this.COUNTDOWN_MAP[key];
         if (!entry) return;
 
         delete this.COUNTDOWN_MAP[key];
+        const late_ms = Math.max(0, Date.now() - new Date(entry.fire_at).getTime());
 
         try {
-            await entry._onFire?.();
+            await entry._onFire?.({ late_ms });
         } catch (error) {
             log(this.app, 'ERROR', 'Timer',
                 `Countdown ${key} onFire failed: ${error.message}`);

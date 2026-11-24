@@ -43,7 +43,8 @@
 // backup.reachable, "Backups Working Again". A run started BY HAND sends
 // nothing either way — the person is on the Backup card watching it. A
 // scheduled time that passed while the server was off leaves no run to fail,
-// so start() records it as a failed run of its own (_noteMissed).
+// so start() records it as a failed run of its own (_noteMissed). So is a time
+// the server reached long after it came, its clock corrected under it (_scheduled).
 //
 // ⚠ Do not hand these notices back to the health transition: a failure is not
 // a transition, so it would say the first failure late (two in a row, then
@@ -65,7 +66,9 @@ import os                  from 'os';
 import path                from 'path';
 import fs, { promises as fsp } from 'fs';
 import { log }             from '../../../shared/Utils.js';
-import { LOG_EVENT, ORIGIN, featureOn, BACKUP_TIME_SPEC_DEFAULT } from '../../../shared/Shared.js';
+import { LOG_EVENT, ORIGIN, featureOn, BACKUP_TIME_SPEC_DEFAULT,
+         formatDurationWords } from '../../../shared/Shared.js';
+import { isMissedEdge }    from '../../../shared/Day.js';
 import { parseSpec }       from '../../../shared/TimeSpec.js';
 import { SLUG }            from '../../../shared/Brand.js';
 import { CONFIG_PATH }     from '../Config.js';
@@ -189,15 +192,27 @@ export class Backup {
     // the row (`due_at`, which the card formats in each person's own clock), and
     // the notice's sentence names it in the house's clock.
     _noteMissed() {
-        if (!this.enabled || !this.target || this.restored || !this.App.Database?.can_snapshot) return;
         const Last_ = this._Recent_[0];
         if (!Last_) return;
         const due = this._edgeAfter(new Date(Last_.at));
         if (!due || due.getTime() > Date.now()) return;
-        log(this.App, 'WARN', 'Backup', `The backup due at ${due.toISOString()} did not run — the server was not running`);
+        this._recordMissed(due, 'because the server was off');
+    }
+
+    /**
+     * A scheduled time that passed with no run, recorded as a failed scheduled
+     * run — the server was off (_noteMissed), or it reached the time long after
+     * it came (_scheduled, Day.js isMissedEdge).
+     *
+     * @param {Date}   due  when the backup was due
+     * @param {string} why  the end of the sentence: "because …"
+     */
+    _recordMissed(due, why) {
+        if (!this.enabled || !this.target || this.restored || !this.App.Database?.can_snapshot) return;
+        log(this.App, 'WARN', 'Backup', `The backup due at ${due.toISOString()} did not run ${why}`);
         this._finish({ ok: false, kind: 'run', stage: null, duration_ms: 0, code: _MISSED,
                        due_at: due.toISOString(),
-                       message: `The backup due at ${_spokenTime(due)} did not run because the server was off.` }, null);
+                       message: `The backup due at ${_spokenTime(due)} did not run ${why}.` }, null);
     }
 
     stop() {
@@ -223,14 +238,26 @@ export class Backup {
             log(this.App, 'WARN', 'Backup', 'The backup schedule has no upcoming time — not armed');
             return;
         }
-        this._next_at = this.App.Timer.startCountdown(_TIMER_KEY, next.at, () => this._scheduled());
+        this._next_at = this.App.Timer.startCountdown(_TIMER_KEY, next.at, Fire_ => this._scheduled(Fire_));
         log(this.App, 'INFO', 'Backup', `Next backup at ${this._next_at}`);
     }
 
     // Armed first, so neither a failed run nor one that never finishes can
     // silence the schedule.
-    _scheduled() {
+    //
+    // ★ A TIME REACHED LONG AFTER IT CAME IS MISSED, NOT RUN LATE (Day.js
+    // isMissedEdge). Booted with a stale clock, the server armed 3:00 from it
+    // and reached it at breakfast once NTP put the clock right — a run then
+    // stops Matter for minutes in the middle of the day. Said like a run
+    // missed while the server was off.
+    _scheduled({ late_ms = 0 } = {}) {
+        const due_at = this._next_at;   // the time this fire was armed for; rearm replaces it
         this.rearm();
+        if (isMissedEdge(late_ms) && due_at) {
+            this._recordMissed(new Date(due_at),
+                `because the server reached that time ${formatDurationWords(Math.round(late_ms / 60000) * 60)} late`);
+            return;
+        }
         if (this._running) {
             log(this.App, 'WARN', 'Backup', 'Scheduled backup skipped — one is already running');
             return;

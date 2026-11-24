@@ -120,6 +120,10 @@ export class CurveFollower {
      * Countdown callback: apply the curve's now-current value to every service that
      * follows it, then re-arm for the following edge — also on failure, so one bad
      * fire doesn't silence the curve.
+     *
+     * ★ A LATE FIRE STILL APPLIES, unlike a Do moment's (Day.js isMissedEdge): it
+     * sets the curve's value for NOW, which is the right level however late the
+     * edge came — after a clock corrected at boot, it is what puts the light right.
      */
     async _fire(curve_cid) {
         const endpoints = this.app.DeviceService.endpointsForLevelCurve(curve_cid);
