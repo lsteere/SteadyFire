@@ -580,7 +580,16 @@ export class RemapService {
         // A re-pair IS the re-point that clears a dangling flag, and nothing
         // else will clear it. A watch left flagged is a watch the engine never
         // loads — a silent outage, not a label.
-        await this._clearDangling(new_node_cid);
+        const watches = await this.App.Watch?.watchesReaching(new_node_cid) ?? [];
+        await this._clearDangling(new_node_cid, watches);
+
+        // The watch engine's own state — held times, reminders — is keyed by
+        // the cids just rewritten, so a held When on the unit was timing the
+        // old cid and nothing was timing the new one. Each watch reaching it
+        // is armed again from what is stored now, the way a save arms it (and,
+        // like a save, without firing a time already passed). After the flag is
+        // cleared: the engine does not load a dangling watch.
+        for (const watch_cid of watches) await this.App.Watch.changed(watch_cid);
 
         // Last, and expected to find NOTHING. Same unit + same firmware returns an
         // identical layout, so anything reported here means an assumption broke.
@@ -695,10 +704,11 @@ export class RemapService {
      * Clear the dangling flags a removal set, now that the targets are back.
      *
      * deriveWatchDangling owns the definition for watches and is the only thing
-     * allowed to CLEAR one, so it is called rather than reimplemented. Routine
-     * actions carry their own flag and clear when their target resolves again.
+     * allowed to CLEAR one, so it is called rather than reimplemented — for
+     * every watch reaching the unit (Watch.watchesReaching). Routine actions
+     * carry their own flag and clear when their target resolves again.
      */
-    async _clearDangling(node_cid) {
+    async _clearDangling(node_cid, watches) {
         const db = this.App.Database;
 
         // routine_action has no single-column key — it is (routine_cid,
@@ -748,12 +758,8 @@ export class RemapService {
             cleared++;
         }
 
-        const watches = await db.all(
-            `SELECT DISTINCT watch_cid FROM watch_source
-              WHERE target_cid = ? OR target_cid LIKE ?`,
-            [node_cid, `${node_cid}.%`]);
-        for (const Watch of watches) {
-            await deriveWatchDangling(this.App, Watch.watch_cid);
+        for (const watch_cid of watches) {
+            await deriveWatchDangling(this.App, watch_cid);
         }
 
         if (cleared > 0 || watches.length > 0) {

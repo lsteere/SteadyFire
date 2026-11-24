@@ -1564,6 +1564,26 @@ export class Watch {
     // QUERIES OTHER PARTS ASK — names, delete probes, Broken.js, the Range manager
     // ========================================================================
 
+    /**
+     * Every watch with a source on this node — on one of its readings or
+     * events, or on a group one of its clusters is in — whatever its state.
+     * What a re-pair has to re-derive and re-arm (RemapService).
+     *
+     * @param {string} node_cid
+     * @returns {Promise<string[]>}
+     */
+    async watchesReaching(node_cid) {
+        const groups = Object.values(this.app.Group.getAllGroups())
+            .filter(G_ => G_.members.some(cluster_cid => nodeCidOf(cluster_cid) === node_cid))
+            .map(G_ => G_.cluster_group_cid);
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT watch_cid FROM watch_source
+              WHERE target_cid = ? OR target_cid LIKE ?
+                    ${groups.map(() => 'OR target_cid LIKE ?').join(' ')}`,
+            [node_cid, `${node_cid}.%`, ...groups.map(group_cid => `${group_cid}:%`)]);
+        return rows.map(row => row.watch_cid);
+    }
+
     /** Fetch a watch row by cid — used by the centralized cid name resolver. */
     async getById(watch_cid) {
         return await this.app.Database.get(
