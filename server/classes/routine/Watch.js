@@ -1230,19 +1230,20 @@ export class Watch {
     // ========== Individual modifier checks ==================================
 
     /**
-     * Mode modifier: pass if the active mode's cid or name is in the list.
-     * OR logic — any listed mode being active is sufficient.
+     * Mode modifier: pass if the active mode is one of the listed modes.
+     * OR logic — any listed mode being active is sufficient. By cid alone, as
+     * a routine's mode If compares: a name would stop matching on a rename,
+     * and migration 5014 pointed the last rows holding one at their cid.
      *
-     * @param {string[]} modeIdentifiers - Array of mode_cid or mode name strings
+     * @param {string[]} mode_cids
      * @returns {Promise<boolean>}
      */
-    async _checkModeMod(modeIdentifiers) {
+    async _checkModeMod(mode_cids) {
         const activeMode = await this.app.Mode?.getActiveMode();
 
         if (!activeMode) return false;  // Mode modifier present but none is active
 
-        return modeIdentifiers.includes(activeMode.mode_cid) ||
-               modeIdentifiers.includes(activeMode.name);
+        return mode_cids.includes(activeMode.mode_cid);
     }
 
     /**

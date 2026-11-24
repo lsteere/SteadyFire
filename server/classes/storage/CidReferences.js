@@ -1083,8 +1083,9 @@ export async function deriveWatchDangling(App, watch_cid, db = App.Database) {
     if (!current) return false;
 
     // Every modifier row holds one bare cid — that is what the column is named
-    // for. A value naming nothing an authority vouches for (a legacy mode NAME,
-    // say) answers "exists" in cidExists and cannot flag a working watch.
+    // for. A value naming nothing an authority vouches for (the literal `[]`
+    // 0024 left in place for an empty mode list, say) answers "exists" in
+    // cidExists and cannot flag a working watch.
     const referenced = [
         ...sources.flatMap(source => [source.target_cid, source.special_date_cid]),
         ...mods.map(mod => mod.ref_cid),
