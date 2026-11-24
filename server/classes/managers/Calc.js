@@ -164,6 +164,11 @@ export class Calc {
         return this.pojo(calc_cid);
     }
 
+    /** The attribute cids a calculated reading is computed from ([] for none). */
+    inputsOf(calc_cid) {
+        return Object.values(this.CALCS[calc_cid]?.inputs ?? {});
+    }
+
     /** Readings a service or a kit hosts — the ones it shows. */
     forHost(host_cid) {
         return Object.values(this.CALCS)

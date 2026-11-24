@@ -557,6 +557,13 @@ export class Watch {
     // A member whose own Range for the same slot wins over the group's is in a
     // different Range, and is not covered.
     //
+    // ★ OUT OF SERVICE FIRES NOTHING. A band change never passes Event's
+    // out-of-service gate — the Range is told above it, so the band stays
+    // honest on the card — so the band path asks the same question itself: a
+    // reading switched out of service (its service, its device, or for a
+    // calculated reading any input's) neither fires, nor answers an ALL
+    // sibling, nor keeps reminding.
+    //
     // REMINDERS ("remind every N min while it stays", at most max_repeats fires
     // in all) are armed per source and per member reading. A band move the
     // source no longer answers ends them (Timer.pruneReminders) — and so does
@@ -572,10 +579,19 @@ export class Watch {
         return (this.app.Group.getGroup(cid)?.members ?? []).map(cluster_cid => `${cluster_cid}.${attribute_id}`);
     }
 
-    /** Does the reading's band, right now, answer this source? */
+    /** Does the reading's band, right now, answer this source? Never while it is out of service. */
     _bandAnswersNow(source, value_cid) {
+        if (this._outOfService(value_cid)) return false;
         return bandAnswers(source, this.app.Range?.bandNow(value_cid) ?? null,
             this.app.Range?.rangeOf(source.range_cid) ?? null);
+    }
+
+    /** Is the reading switched out of service — its service or device, or any input of a calculated one? */
+    _outOfService(value_cid) {
+        const cids = parseId(value_cid).type_id === ENTITY.CALC
+            ? (this.app.Calc?.inputsOf(value_cid) ?? [])
+            : [value_cid];
+        return cids.some(cid => this.app.DeviceService?.isMuted(cid));
     }
 
     /**
@@ -609,6 +625,10 @@ export class Watch {
     async onBandChange(value_cid, { Range_, Old_, New_, event_id }) {
         this.app.Timer?.pruneReminders(value_cid);
         if (!event_id || !Range_ || !Old_ || !New_) return false;
+        if (this._outOfService(value_cid)) {
+            log(this.app, 'DEBUG', 'Watch', `${value_cid} is out of service — its band change fires nothing`);
+            return false;
+        }
 
         const candidates = await this._findBandWatches(value_cid, Range_.range_cid);
         const was = { range_cid: Range_.range_cid, band_id: Old_.band_id, level: Old_.level };
