@@ -210,6 +210,16 @@ export function watchHandlers(app) {
         }
     }
 
+    // Delete the sources `where` selects (a condition on watch_source) with
+    // what hangs off them — each one's Run (owner_cid = source_cid) and its
+    // event conditions — or those orphan. Shared by UPDATE and DELETE.
+    async function deleteSources(tx, where, args) {
+        const doomed = `SELECT source_cid FROM watch_source WHERE ${where}`;
+        await tx.run(`DELETE FROM action             WHERE owner_cid  IN (${doomed})`, args);
+        await tx.run(`DELETE FROM watch_source_field WHERE source_cid IN (${doomed})`, args);
+        await tx.run(`DELETE FROM watch_source       WHERE ${where}`, args);
+    }
+
     // watch_mod's half of the shared modifier writer. The table and owner column
     // are the only things that differ from routine_mod's; everything else — the
     // wholesale replace, the dual entry shape, the "undefined means not
@@ -960,18 +970,14 @@ export function watchHandlers(app) {
                              (s.target_type !== 'event' || stated.has(s.target_cid))
                     );
 
-                    // Sources are replaced wholesale and get fresh source_cids, so
-                    // their per-source run rows (owner_cid = old source_cid) and
-                    // field conditions must be cleared first or they orphan.
-                    const ph     = doomedIds.map(() => '?').join(', ');
-                    const doomed = `SELECT source_cid FROM watch_source
-                                     WHERE watch_cid = ?
-                                       AND (COALESCE(target_type, '') <> 'event'
-                                            ${doomedIds.length ? `OR source_cid IN (${ph})` : ''})`;
-                    const args   = [watch_cid, ...doomedIds];
-                    await tx.run(`DELETE FROM action             WHERE owner_cid  IN (${doomed})`, args);
-                    await tx.run(`DELETE FROM watch_source_field WHERE source_cid IN (${doomed})`, args);
-                    await tx.run(`DELETE FROM watch_source       WHERE source_cid IN (${doomed})`, args);
+                    // Sources are replaced wholesale and get fresh source_cids:
+                    // every one but the kept event rows goes, with its Run and
+                    // its conditions.
+                    const ph = doomedIds.map(() => '?').join(', ');
+                    await deleteSources(tx,
+                        `watch_cid = ? AND (COALESCE(target_type, '') <> 'event'
+                                            ${doomedIds.length ? `OR source_cid IN (${ph})` : ''})`,
+                        [watch_cid, ...doomedIds]);
 
                     // ★ ONE NUMBERING FOR KEPT AND NEW ROWS: each source's place
                     // in the list as saved. Numbering only the inserted rows
@@ -1048,19 +1054,7 @@ export function watchHandlers(app) {
                 );
                 if (!existing) throw new CommandError(ERRORS.WATCH_NOT_FOUND, `Watch not found: ${watch_cid}`);
 
-                // Each source's run rows (owner_cid = source_cid) and per-source
-                // field conditions before the sources they hang off.
-                await tx.run(
-                    `DELETE FROM action WHERE owner_cid IN
-                        (SELECT source_cid FROM watch_source WHERE watch_cid = ?)`,
-                    [watch_cid]
-                );
-                await tx.run(
-                    `DELETE FROM watch_source_field WHERE source_cid IN
-                        (SELECT source_cid FROM watch_source WHERE watch_cid = ?)`,
-                    [watch_cid]
-                );
-                await tx.run(`DELETE FROM watch_source   WHERE watch_cid = ?`, [watch_cid]);
+                await deleteSources(tx, 'watch_cid = ?', [watch_cid]);
                 await tx.run(`DELETE FROM watch_mod      WHERE watch_cid = ?`, [watch_cid]);
                 await tx.run(`DELETE FROM watch          WHERE watch_cid = ?`, [watch_cid]);
             });
