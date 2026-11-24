@@ -20,6 +20,11 @@
 // date. The Schedule predicate composes this with Sun the same way it does
 // day_of_week — see project Scheduler framework.
 //
+// ★★ BUT ONLY A SET'S DATE IS A HOLIDAY (user, 2026-11-24). "Skip holidays"
+// and "only on holidays" ask about the holiday sets alone (isHoliday): a
+// weekday alarm set to skip holidays still rings on Mom's birthday. The
+// user's own dates are anchors — a schedule can be ON one — never holidays.
+//
 // Sets are deliberately NOT derived from config.location. Where you live
 // predicts which offices are shut; it does not predict what your household
 // observes. A home may keep Diwali and Thanksgiving both, or neither, so the
@@ -221,8 +226,9 @@ export class Calendar {
 
         const seen = new Set();
         cached = [];
-        // Sets in the order they were switched on, then the user's dates — the
-        // order a day's name is chosen in (isHoliday: first match wins).
+        // Sets in the order they were switched on, then the user's dates — so
+        // a user's date that repeats a set's name and day collapses into the
+        // set's, and isHoliday picks a day's name in this order.
         const rows = [
             ...enabled.flatMap(code => this._dates.filter(row => row.set_code === code)),
             ...this._dates.filter(row => row.set_code == null),
@@ -244,8 +250,8 @@ export class Calendar {
             });
         }
 
-        // By date. Stable, so on a shared day a set's date stays ahead of a
-        // user's — the order isHoliday picks a name in.
+        // By date. Stable, so on a shared day the sets keep the order they
+        // were switched on in — the order isHoliday picks a name in.
         cached.sort((a, b) => a.date - b.date);
         this._yearCache.set(year, cached);
         return cached;
@@ -253,10 +259,10 @@ export class Calendar {
 
     /**
      * The name of the holiday falling on a given calendar day, or null. First
-     * match wins when several share a day (holiday sets before custom). Offered
-     * dates only — this is what "skip / only holidays" asks. A holiday's
-     * OBSERVED day counts too (the day off), including next year's New Year's
-     * Day observed on December 31.
+     * match wins when several share a day. An ENABLED SET's dates only — this
+     * is what "skip / only holidays" asks, and the user's own dates are not
+     * holidays (see the file header). A holiday's OBSERVED day counts too (the
+     * day off), including next year's New Year's Day observed on December 31.
      *
      * @param {Date} date
      * @returns {string|null}
@@ -264,9 +270,10 @@ export class Calendar {
     isHoliday(date) {
         const year  = date.getFullYear();
         const same  = d => d && d.getFullYear() === year && d.getMonth() === date.getMonth() && d.getDate() === date.getDate();
-        const hit = this.listDates(year).find(h => same(h.date))
-                 ?? this.listDates(year).find(h => same(h.observed))
-                 ?? this.listDates(year + 1).find(h => same(h.observed));
+        const sets = y => this.listDates(y).filter(h => h.source === 'set');
+        const hit = sets(year).find(h => same(h.date))
+                 ?? sets(year).find(h => same(h.observed))
+                 ?? sets(year + 1).find(h => same(h.observed));
         return hit ? hit.name : null;
     }
 
