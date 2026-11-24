@@ -169,6 +169,11 @@ export class Calc {
         return Object.values(this.CALCS[calc_cid]?.inputs ?? {});
     }
 
+    /** The service or kit that shows a calculated reading, or null. */
+    hostOf(calc_cid) {
+        return this.CALCS[calc_cid]?.host_cid ?? null;
+    }
+
     /** Readings a service or a kit hosts — the ones it shows. */
     forHost(host_cid) {
         return Object.values(this.CALCS)

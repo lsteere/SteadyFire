@@ -265,7 +265,7 @@ export class ProtocolSwitch {
             if (isProtocolCid(cid)) return new Set([this._protocolOf(cid)]);
             const Inner = isGroupCid(cid) || isKitCid(cid) ? REFS.get(cid)
                 : cid.startsWith(`${ENTITY.CALC}.`)
-                    ? new Set(Object.values(this.App.Calc?.CALCS?.[cid]?.inputs ?? {}).map(recordCidOf).filter(Boolean))
+                    ? new Set((this.App.Calc?.inputsOf(cid) ?? []).map(recordCidOf).filter(Boolean))
                     : null;
             if (!Inner || seen.has(cid)) return new Set([_ELSEWHERE]);
             seen.add(cid);

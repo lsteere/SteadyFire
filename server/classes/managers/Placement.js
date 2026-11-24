@@ -137,7 +137,7 @@ export class Placement {
             ? (this.App.Kit?.getKit(host_cid)?.members ?? [])
             : [host_cid];
         if (parseId(item_key).type_id === ENTITY.CALC) {
-            const host = this.App.Calc?.CALCS?.[item_key]?.host_cid;
+            const host = this.App.Calc?.hostOf(item_key);
             return host === host_cid || endpoints.includes(host);
         }
         return endpoints.some(e => item_key.startsWith(`${e}.`));

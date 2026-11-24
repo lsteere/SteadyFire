@@ -446,7 +446,7 @@ export function watchHandlers(app) {
             // A kit is one subject; a calculated attribute is its host's (cid.js).
             const Lookup_ = {
                 kitOf:    endpoint_cid => app.Kit?.kitOf(endpoint_cid)?.kit_cid ?? null,
-                calcHost: calc_cid     => app.Calc?.CALCS?.[calc_cid]?.host_cid ?? null,
+                calcHost: calc_cid     => app.Calc?.hostOf(calc_cid) ?? null,
             };
             if (subjectsOf(rows, Lookup_).size > 1) {
                 throw new CommandError(ERRORS.INVALID_REQUEST,
