@@ -1183,7 +1183,7 @@ export async function sweepCidReferences(App, { tables = null, reason = 'sweep' 
     if (summary.size > 0) {
         const detail = [...summary].map(([table, n]) => `${table} -${n}`).join(', ');
         log(App, 'INFO', 'CidReferences', `Repaired orphaned references (${reason}): ${detail}`);
-        await _refreshMemory(App, summary);
+        await refreshMemory(App, summary.keys());
 
         // A repaired row points somewhere new — or nowhere — and auto-generated
         // names describe exactly that. Rebuilding them here is what stops a watch
@@ -1373,30 +1373,74 @@ async function _applyPolicy(App, Reference, row) {
     return changes;
 }
 
+// ============================================================================
+// MEMORY MIRRORS — which in-memory index is read from which table
+// ============================================================================
+// Several engines read a registry table into memory once, at startup. A sweep
+// that deletes rows and a re-pair that rewrites them onto new cids both change
+// the table underneath, and each such index has to be read again or it goes on
+// answering for the old rows: a group commanding a member that is gone, a
+// re-paired lock with no interlock in force.
+//
+// ★★ THE ONE LIST, for both callers. The sweep and RemapService each kept their
+// own, and they had already drifted — the sweep reloaded interlocks and the
+// re-pair did not, so a re-paired lock was unguarded until a restart; neither
+// reloaded `service_settings`, so a re-paired light stopped following its curve.
+// A new index on a registry table is added HERE, or it is wrong after both.
+//
+// In ORDER: Range works out what each member inherits from the groups in
+// memory, and a kit's calculated attributes from its members and the calc map.
+// Each entry runs on its own, so one failing reload cannot leave the interlocks
+// unloaded behind it.
+const _MEMORY_MIRRORS = [
+    { name: 'groups',      tables: ['cluster_group_member'],
+      reload: App => App.Group?.loadGroups() },
+    { name: 'kits',        tables: ['kit', 'kit_member'],
+      reload: App => App.Kit?.loadKits() },
+    { name: 'calculated',  tables: ['calc_reading', 'calc_input'],
+      reload: App => App.Calc?.reload() },
+    // A group's Range is worn by its members, and a calculated reading's band
+    // follows its inputs: either changing is a Range change too.
+    { name: 'ranges',      tables: ['range_attach', 'range_band', 'cluster_group_member',
+                                    'calc_reading', 'calc_input'],
+      reload: App => App.Range?.reload() },
+    // A kit that lost a member keeps only the calculated attributes it can still make.
+    { name: 'kit calcs',   tables: ['kit', 'kit_member'],
+      reload: App => App.Kit?.syncAllCalcs() },
+    { name: 'placements',  tables: ['reading_placement'],
+      reload: App => App.Placement?.reload() },
+    { name: 'interlocks',  tables: ['service_interlock'],
+      reload: App => App.DeviceService?.loadInterlocks() },
+    // The follower arms only the curves a service follows, so it re-arms from
+    // the assignments just read.
+    { name: 'service settings', tables: ['service_settings'],
+      reload: async App => {
+          await App.DeviceService?.loadServiceSettings();
+          App.CurveFollower?.reloadAll();
+      } },
+];
+
+const _DEVICE_FACING = ['device', 'device_service', 'cluster_group_member', 'kit_member', 'user_favorites',
+                        'reading_placement'];
+
 /**
- * Group and kit membership is read into memory once at startup, so a sweep that
- * removes a member has to refresh those indexes or the engine keeps commanding
- * a member that is no longer in the table — the exact split this fixes.
+ * Read again every in-memory index whose table changed underneath it.
+ *
+ * @param {AutoServer}        App
+ * @param {Iterable<string>}  tables - the tables a sweep repaired or a re-pair rewrote
  */
-async function _refreshMemory(App, summary) {
-    const DEVICE_FACING = ['device', 'device_service', 'cluster_group_member', 'kit_member', 'user_favorites',
-                           'reading_placement'];
-
-    try {
-        if (summary.has('cluster_group_member')) await App.Group?.loadGroups();
-        if (summary.has('kit_member') || summary.has('kit')) await App.Kit?.loadKits();
-        if (summary.has('calc_reading') || summary.has('calc_input')) await App.Calc?.reload();
-        if (summary.has('range_attach') || summary.has('range_band'))  await App.Range?.reload();
-        // A kit that lost a member keeps only the calculated attributes it can still make.
-        if (summary.has('kit_member') || summary.has('kit')) await App.Kit?.syncAllCalcs();
-        if (summary.has('reading_placement')) await App.Placement?.reload();
-        if (summary.has('service_interlock')) await App.DeviceService?.loadInterlocks();
-
-        if (DEVICE_FACING.some(table => summary.has(table))) {
-            App.broadcastEvent?.(EVENTS.DEVICE_LIST_CHANGED, {});
+export async function refreshMemory(App, tables) {
+    const touched = new Set(tables);
+    for (const Mirror of _MEMORY_MIRRORS) {
+        if (!Mirror.tables.some(table => touched.has(table))) continue;
+        try {
+            await Mirror.reload(App);
+        } catch (error) {
+            log(App, 'ERROR', 'CidReferences', `Failed to reload ${Mirror.name} after their rows changed`, error);
         }
-    } catch (error) {
-        log(App, 'ERROR', 'CidReferences', 'Failed to refresh in-memory indexes after sweep', error);
+    }
+    if (_DEVICE_FACING.some(table => touched.has(table))) {
+        App.broadcastEvent?.(EVENTS.DEVICE_LIST_CHANGED, {});
     }
 }
 

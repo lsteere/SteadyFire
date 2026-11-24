@@ -61,6 +61,7 @@ import { BLOCK } from '../../../shared/RoutineBlocks.js';
 import {
     CID_REFERENCES,
     sweepCidReferences,
+    refreshMemory,
     deriveWatchDangling,
     cidExists,
 } from '../storage/CidReferences.js';
@@ -559,21 +560,19 @@ export class RemapService {
 
         this._evict(old_node_cid);                      // that cid names nothing now
         await this._rebuild(new_node_cid);
-        // Group and kit membership were rewritten in the table, but both are
-        // read into memory at startup: left alone, every group and kit the unit
-        // is in still lists its OLD cid until a restart — a group watch deaf to
-        // it, a group command aimed at nothing. Before the Range reload below,
-        // which works out what each member inherits from the groups in memory.
-        await this.App.Group?.loadGroups();
-        await this.App.Kit?.loadKits();
-        // A calculated reading's inputs were rewritten in the table; its index
-        // of which cid feeds which reading is in memory. The incoming unit made
-        // its own readings when it was paired, and the old unit's now sit on
-        // the same cids: syncNode keeps the old one of each pair.
-        await this.App.Calc?.reload();
+        // Every table the rewrite touched may be mirrored in memory — group and
+        // kit membership, calculated readings, Ranges, placements, interlocks,
+        // each service's settings — and each mirror still names the OLD cid
+        // until it is read again: a group command aimed at nothing, a re-paired
+        // lock with no interlock in force, a light no longer following its
+        // curve. Which mirror reads which table is CidReferences' one list,
+        // shared with the sweep.
+        const touched = [...moved.keys(), ...cleared.keys()].map(key => key.split('.')[0]);
+        await refreshMemory(this.App, touched);
+        // The incoming unit made its own calculated readings when it was paired,
+        // and the old unit's now sit on the same cids: syncNode keeps the old one
+        // of each pair, and makes any the unit can host and does not have.
         await this.App.Calc?.syncNode(new_node_cid);
-        await this.App.Range?.reload();
-        await this.App.Placement?.reload();
 
         await this.App.AutoName?.refreshAll();
 

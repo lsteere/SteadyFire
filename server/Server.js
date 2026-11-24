@@ -564,10 +564,7 @@ class AutoServer {
             // Restore persisted user-override toggle holds now that the device
             // index is populated (the on/off cluster of each held service must be
             // resolvable). Runs before any client connects.
-            await this.DeviceService.loadOverrideHolds();
-            await this.DeviceService.loadLevelCurves();
-            await this.DeviceService.loadStateVerification();
-            await this.DeviceService.loadDisabledServices();
+            await this.DeviceService.loadServiceSettings();
 
             // ⚠ BEFORE ANY CLIENT CONNECTS, and before the curve follower can
             // send anything. An interlock that is not loaded yet does not

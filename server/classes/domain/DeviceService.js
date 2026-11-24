@@ -1965,6 +1965,21 @@ export class DeviceService {
     }
 
     /**
+     * Every in-memory index that mirrors `service_settings`, read again: override
+     * holds, level curves, state verification and out-of-service flags. Boot
+     * calls it once the device index is populated, and so does a cid sweep or a
+     * re-pair that changed rows underneath (CidReferences.refreshMemory) — one
+     * list, so a new index on this table is not loaded at boot and forgotten on
+     * a re-pair.
+     */
+    async loadServiceSettings() {
+        await this.loadOverrideHolds();
+        await this.loadLevelCurves();
+        await this.loadStateVerification();
+        await this.loadDisabledServices();
+    }
+
+    /**
      * Restore persisted toggle holds into memory at startup. Must run after device
      * sync so the on/off cluster of each held service can be resolved. Called by
      * Server.js alongside Timer.load().
