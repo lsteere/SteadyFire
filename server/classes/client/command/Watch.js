@@ -1062,7 +1062,7 @@ export function watchHandlers(app) {
             const row = await app.Database.get(
                 'SELECT enabled FROM watch WHERE watch_cid=?', [watch_cid]
             );
-            if (!row) throw new CommandError(ERRORS.NOT_FOUND, 'Watch not found');
+            if (!row) throw new CommandError(ERRORS.WATCH_NOT_FOUND, `Watch not found: ${watch_cid}`);
             const enabled = isEnabled(row.enabled) ? 0 : 1;
 
             await app.Database.run(
