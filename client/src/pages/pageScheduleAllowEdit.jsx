@@ -321,11 +321,13 @@ export default function ScheduleAllowEditPage({ open, initialSchedule = null, se
         });
     }
 
-    // Weekly preview: per weekday, the frames that apply to it.
+    // Weekly preview: per weekday, the frames that apply to it. A HELD group
+    // applies to no day — the server skips it (ScheduleAllow._loadSegments), so
+    // the preview does too, or it shows a week the schedule does not keep.
     const previewRows = DAY_LABELS.map((label, i) => {
         const bit = 1 << i;
         const frames = groups
-            .filter(g => g.days & bit)
+            .filter(g => isEnabled(g.enabled) && (g.days & bit))
             .flatMap(g => g.frames);
         const text = frames.length === 0
             ? '—'
