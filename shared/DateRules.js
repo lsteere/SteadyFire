@@ -146,6 +146,10 @@ export function isClock(hhmm) {
 export const NOTICE_DAYS   = Object.freeze([0, 1, 2, 3, 7, 14, 30, 45, 60]);
 export const MAX_SPAN_DAYS = 365;
 
+// A holiday or special date nobody chose a notice for is on Coming Up on its
+// day (user, 2026-11-23): every one the house offers is shown unless hidden.
+export const HOUSE_NOTICE_DAYS = 0;
+
 // A new date's notice when config.organizer.default_notice_days is unset or not
 // one of NOTICE_DAYS (D18).
 export const DEFAULT_NOTICE_DAYS = 7;

@@ -5,8 +5,8 @@
 // cardComingUp.jsx
 // ============================================================================
 // Coming Up on Home (design/Dates_Design.md D5): every date this person sees —
-// their own, ones shared with them, the house dates they chose — from its
-// notice day through the end of its last day, soonest first. A derived card,
+// their own, ones shared with them, every house date they have not hidden —
+// from its notice day through the end of its last day, soonest first. A derived card,
 // like High Priority: no record, never dragged, never a favourite. The caller
 // draws it only while it has rows (hidden when empty).
 //

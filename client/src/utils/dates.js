@@ -5,8 +5,7 @@
 // dates.js
 // ============================================================================
 // The Organizer's dates as rows to draw (design/Dates_Design.md §4–§5): a
-// person's own dates, dates shared with them, and the house dates they chose,
-// each at its current or next occurrence with the notice that applies to THIS
+// person's own dates, dates shared with them, and every house date, each at its current or next occurrence with the notice that applies to THIS
 // person. Coming Up on Home and the Dates tab draw from the same rows, so the
 // two can never disagree about what is coming up.
 //
@@ -16,6 +15,7 @@
 
 import {
     entryOccurrence, houseOccurrence, isComingUp, daysBetween, addDays, addMinutesToClock, weekdayOf,
+    HOUSE_NOTICE_DAYS,
 } from '../../../shared/DateRules.js';
 import { formatClock, formatClockShort, formatWallDate } from './display.js';
 
@@ -28,10 +28,10 @@ import { formatClock, formatClockShort, formatWallDate } from './display.js';
  * @param {string}   args.user_id
  * @param {string}   args.today    'YYYY-MM-DD' on the house clock
  * @returns {object[]} rows: { key, kind: 'own'|'shared'|'house', subject_cid,
- *          name, entry?, rule?, occ, notice, start_time, end_time }
+ *          name, entry?, rule?, occ, notice, hidden, start_time, end_time }
  */
 export function dateRows({ dates, dateNotices, user_id, today }) {
-    const mine = new Map((dateNotices?.notices ?? []).map(N_ => [N_.subject_cid, N_.notice_days]));
+    const mine = new Map((dateNotices?.notices ?? []).map(N_ => [N_.subject_cid, N_]));
     const rows = [];
     for (const entry of dates ?? []) {
         const own = entry.owner_user_id === user_id;
@@ -43,16 +43,18 @@ export function dateRows({ dates, dateNotices, user_id, today }) {
             entry,
             occ:         entryOccurrence(entry, today),
             // D10: the creator's notice, unless this person set their own.
-            notice:      own ? entry.notice_days : (mine.get(entry.entry_id) ?? entry.notice_days),
+            notice:      own ? entry.notice_days : (mine.get(entry.entry_id)?.notice_days ?? entry.notice_days),
+            hidden:      false,
             start_time:  entry.start_time ?? null,
             end_time:    entry.end_time ?? null,
         });
     }
-    // A house date is on this person's list only while they have a notice for
-    // it (D9) — choosing it is setting one.
+    // Every house date is on everyone's list, on Coming Up on the day unless
+    // this person chose otherwise (user, 2026-11-23). A hidden one is off
+    // Coming Up and the Reminders and Calendar views, and stays in List view,
+    // where it can be shown again.
     for (const rule of dateNotices?.house ?? []) {
-        const notice = mine.get(rule.special_date_cid);
-        if (notice == null) continue;
+        const N_ = mine.get(rule.special_date_cid);
         rows.push({
             key:         rule.special_date_cid,
             kind:        'house',
@@ -60,7 +62,8 @@ export function dateRows({ dates, dateNotices, user_id, today }) {
             name:        rule.name,
             rule,
             occ:         houseOccurrence(rule, today),
-            notice,
+            notice:      N_?.notice_days ?? HOUSE_NOTICE_DAYS,
+            hidden:      !!N_?.hidden,
             start_time:  null,
             end_time:    null,
         });
@@ -100,9 +103,9 @@ export function byOccurrence(a, b) {
     return (a.start_time ?? '').localeCompare(b.start_time ?? '') || a.name.localeCompare(b.name);
 }
 
-/** The rows on Coming Up today (D5, D21), soonest first. */
+/** The rows on Coming Up today (D5, D21), soonest first. A hidden one never is. */
 export function comingUpRows(rows, today) {
-    return rows.filter(R_ => isComingUp(R_.occ, R_.notice, today)).sort(byOccurrence);
+    return rows.filter(R_ => !R_.hidden && isComingUp(R_.occ, R_.notice, today)).sort(byOccurrence);
 }
 
 // ── How near a reminder is ──────────────────────────────────────────────────
@@ -125,6 +128,17 @@ function _at(day, hhmm) { return `${day} ${hhmm}`; }
 function _shift(day, hhmm, minutes) {
     const { time, days } = addMinutesToClock(hhmm, minutes);
     return _at(addDays(day, days), time);
+}
+
+/** Whole minutes from moment `a` to moment `b` ('YYYY-MM-DD HH:MM', wall clock). */
+export function minutesBetween(a, b) {
+    const m = at => {
+        const [d, hm] = at.split(' ');
+        const [y, mo, da] = d.split('-').map(Number);
+        const [h, mi]     = hm.split(':').map(Number);
+        return Date.UTC(y, mo - 1, da, h, mi) / 60000;
+    };
+    return m(b) - m(a);
 }
 
 // The moments a row's tint or words change.
@@ -242,7 +256,11 @@ export function nextReminderEdge(rows, now) {
     for (const R_ of rows) {
         const E_ = _edges(R_);
         if (!E_) continue;
-        for (const at of [E_.soonAt, E_.dueAt, E_.startAt, E_.endAt, E_.endedAt]) {
+        // "starts in 30 minutes" counts down, so in the hour before a start
+        // the next change is the next minute.
+        const counting = E_.startAt && now >= E_.dueAt && now < E_.startAt;
+        const nextMin  = counting ? _shift(now.slice(0, 10), now.slice(11), 1) : null;
+        for (const at of [E_.soonAt, E_.dueAt, E_.startAt, E_.endAt, E_.endedAt, nextMin]) {
             if (at && at > now && (next == null || at < next)) next = at;
         }
     }
@@ -263,22 +281,25 @@ export function whenText(R_, today, settings) {
 }
 
 /**
- * When a row happens on ONE of its days, for a line listed under that day's
- * date (the date is already said above it): "3:00 – 3:30 PM", "All day",
- * "Day 1 of 3 · from 10:00 PM", "Day 2 of 3", "Day 3 of 3 · until 1:00 AM".
+ * When a row happens, split the way its line draws it (user, 2026-11-23): its
+ * date (`date`, the header — "Thu, Nov 27" or "Thu, Nov 27 – Sat, Nov 29") and
+ * its time frame (`frame`, beside the name — "3:00 – 3:30 PM" or "All day").
+ * Listed under one of its days on the Reminders tab (`day`), a span's frame
+ * says which day that is: "Day 1 of 3 · from 10:00 PM", "Day 2 of 3",
+ * "Day 3 of 3 · until 1:00 AM".
  */
-export function dayText(R_, day, t, settings) {
+export function whenParts(R_, today, settings, t, day = null) {
     const start = _startDay(R_), end = _endDay(R_);
     const t1 = R_.start_time ? formatClock(R_.start_time, settings) : null;
     const t2 = R_.end_time   ? formatClock(R_.end_time, settings)   : null;
-    if (start === end) {
-        if (!t1) return t('dates.all_day');
-        return t2 ? `${t1} – ${t2}` : t1;
-    }
-    const parts = [t('dates.day_of', { k: daysBetween(start, day) + 1, n: daysBetween(start, end) + 1 })];
-    if (t1 && day === start) parts.push(t('dates.from_time', { time: t1 }));
-    if (t2 && day === end)   parts.push(t('dates.until', { when: t2 }));
-    return parts.join(' · ');
+    const date = start === end ? formatWallDate(start, today)
+                               : `${formatWallDate(start, today)} – ${formatWallDate(end, today)}`;
+    const both = !t1 ? t('dates.all_day') : t2 ? `${t1} – ${t2}` : t1;
+    if (!day || start === end) return { date, frame: both };
+    const frame = [t('dates.day_of', { k: daysBetween(start, day) + 1, n: daysBetween(start, end) + 1 })];
+    if (t1 && day === start) frame.push(t('dates.from_time', { time: t1 }));
+    if (t2 && day === end)   frame.push(t('dates.until', { when: t2 }));
+    return { date, frame: frame.join(' · ') };
 }
 
 /**
@@ -374,8 +395,20 @@ function _span(start, end, start_time, end_time, today, settings) {
 }
 
 /**
+ * How far off a DAY is, for a date line on the Reminders tab (user,
+ * 2026-11-23): "today", "tomorrow", "in 8 days"; nothing for a day gone by.
+ * The rows under it do not repeat it.
+ */
+export function dayAwayText(day, today, t) {
+    if (day < today)   return '';
+    if (day === today) return t('dates.today');
+    const n = daysBetween(today, day);
+    return n === 1 ? t('dates.tomorrow') : t('dates.in_days', { n });
+}
+
+/**
  * How near a row is, in words — the same thing its tint says: "in 8 days",
- * "tomorrow", "today", "starts at 3:00 PM", "now", "until Thu, Dec 4",
+ * "tomorrow", "today", "starts in 30 minutes", "now", "until Thu, Dec 4",
  * "just ended", "ended".
  */
 export function awayText(R_, now, t, settings) {
@@ -389,7 +422,7 @@ export function awayText(R_, now, t, settings) {
         return n === 1 ? t('dates.tomorrow') : t('dates.in_days', { n });
     }
     if (E_.startAt && now < E_.startAt) {
-        return now >= E_.dueAt ? t('dates.starts_at', { time: formatClock(R_.start_time, settings) })
+        return now >= E_.dueAt ? t('dates.starts_in', { length: lengthText(minutesBetween(now, E_.startAt), t) })
                                : t('dates.today');
     }
     if (E_.endAt && now >= E_.endAt) return t('dates.just_ended');
@@ -404,6 +437,11 @@ export function lengthText(minutes, t) {
     if (h) parts.push(h === 1 ? t('dates.len_hour') : t('dates.len_hours', { n: h }));
     if (m || !h) parts.push(m === 1 ? t('dates.len_minute') : t('dates.len_minutes', { n: m }));
     return parts.join(' ');
+}
+
+/** A row's Coming Up choice in words: "Don't show" (a house date), or its notice. */
+export function rowNoticeText(R_, t) {
+    return R_.hidden ? t('dates.dont_show') : noticeText(R_.notice, t);
 }
 
 /** A notice in words: "On the day", "1 day before", "14 days before". */

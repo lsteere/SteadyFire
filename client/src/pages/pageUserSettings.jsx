@@ -34,21 +34,14 @@ import { MONITOR_ON_HOME, MONITOR_ON_HOME_DEFAULT } from '../parts/monitorVisibi
 import CollapseCard    from '../parts/cardCollapse.jsx';
 import NotificationPrefsCard    from '../cards/cardNotificationPrefs.jsx';
 import { useT }        from '../context/I18nContext.jsx';
-import { useOrganizer } from '../context/OrganizerContext.jsx';
-import { useFeature }  from '../hooks/useFeature.js';
-import HouseDatesSheet from '../parts/sheetHouseDates.jsx';
-import { houseToday }  from '../utils/display.js';
 
 export default function UserSettingsPage({ open, send, connected, onClose }) {
 
     const { user, settings, updateSetting } = useUser();
     const { t } = useT();
-    const organizer = useOrganizer();
-    const datesOn   = useFeature('dates');
 
     const [datePickerOpen,    setDatePickerOpen]    = useState(false);
     const [monitorPickerOpen, setMonitorPickerOpen] = useState(false);
-    const [houseDatesOpen,    setHouseDatesOpen]    = useState(false);
 
     if (!open) return null;
 
@@ -74,13 +67,6 @@ export default function UserSettingsPage({ open, send, connected, onClose }) {
     const monitorValue = s.system_monitor_on_home ?? MONITOR_ON_HOME_DEFAULT;
     const monitorLabel = MONITOR_OPTIONS.find(o => o.value === monitorValue)?.label ?? monitorValue;
 
-    // Which house dates (special dates, holidays) this person sees on the
-    // Organizer and Coming Up — design/Dates_Design.md D9. This row is the ONLY
-    // way in (user, 2026-11-12). The Dates switch removes it only while nothing
-    // is chosen: off removes adding, never reaching what is already there.
-    const houseShown    = (organizer?.dateNotices?.notices ?? [])
-        .filter(N_ => (organizer?.dateNotices?.house ?? []).some(H_ => H_.special_date_cid === N_.subject_cid)).length;
-    const showHouseRow  = datesOn || houseShown > 0;
 
     return (
         <div className="drawer-container--fullscreen">
@@ -205,18 +191,6 @@ export default function UserSettingsPage({ open, send, connected, onClose }) {
                         </span>
                     </div>
 
-                    {showHouseRow && <>
-                        <div className="drawer-divider" />
-                        <div className="drawer-item drawer-item--spread" onClick={() => setHouseDatesOpen(true)}>
-                            <span>{t('settings.house_dates')}</span>
-                            <span className="row gap-sm">
-                                <span className="dim font-sm">
-                                    {houseShown > 0 ? t('settings.house_dates_shown', { n: houseShown }) : t('settings.house_dates_none')}
-                                </span>
-                                <span className="dim">›</span>
-                            </span>
-                        </div>
-                    </>}
 
                     {/* ⚠ TIMEZONE SAT HERE AND IS GONE (migration 2087). It was
                         never the zone anything actually ran in: the schedule
@@ -284,15 +258,6 @@ export default function UserSettingsPage({ open, send, connected, onClose }) {
                 showCancel
             />
 
-            <HouseDatesSheet
-                open={houseDatesOpen}
-                send={send}
-                connected={connected}
-                dateNotices={organizer?.dateNotices}
-                today={houseToday(settings)}
-                onSet={(cid, n) => organizer.setDateNotice(cid, n)}
-                onClose={() => setHouseDatesOpen(false)}
-            />
 
             <Sheet
                 open={monitorPickerOpen}

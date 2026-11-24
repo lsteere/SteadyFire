@@ -4,21 +4,31 @@
 // ============================================================================
 // rowDate.jsx
 // ============================================================================
-// One date as a line (design/Dates_Design.md D1: a date is never a card):
-// when it happens above its name (user, 2026-11-16), and how far off it is. Coming Up on Home and the
-// Dates tab both draw it, from the rows utils/dates.js builds.
+// One date as a line (design/Dates_Design.md D1: a date is never a card), in
+// ONE layout for a reminder, a holiday and a special date (user, 2026-11-23):
 //
-// On Coming Up a line says its whole date; on the Reminders tab it is listed
-// under a date line (`day`), so it says only its time on that day.
+//   Thu, Nov 27                                 in 4 days    ← Coming Up only
+//   Thanksgiving                        All day · Holiday    ← name · time frame
+//   Show on Coming Up: On the day ›                          ← `onNotice` only
+//
+// On the Reminders tab a row is listed under its day's date line (`day`),
+// which says the date and how far off it is, so the row does not repeat
+// either (user, 2026-11-23); a span's time frame says which of its days it is.
+// Coming Up on Home has no date lines, so each row there carries its own.
 //
 // A date shared with you carries the share glyph. A house date (a special date
-// or holiday you chose to see) says so in WORDS — "Holiday", "Special date" —
-// not with the house glyph, which means the Home page everywhere else.
+// or holiday) says so in WORDS — "Holiday", "Special date" — not with the house
+// glyph, which means the Home page everywhere else.
+//
+// The third line is the Reminders tab's (`onNotice`): whether and how early the
+// date is on Coming Up, opened by tapping it, apart from the row's own tap.
 //
 // How near it is borders the row (utils/dates.js reminderPhase, drawn by
 // index.css: yellow the day before, red from an hour before until an hour
-// after, gray once it is over), and the words on the right say the same thing
-// — the colour is never the only cue.
+// after, gray once it is over), and words say the same thing — the colour is
+// never the only cue. On Coming Up they sit at the right of its date. Under a
+// date line, "tomorrow" / "today" are the line's; what the line cannot say —
+// "starts in 30 minutes", "now", "ended" — sits at the right of the third line.
 //
 // A reminder whose time crosses another's says so with the warning glyph AND
 // the other's name. Which of the two carries it, and on which day, is the
@@ -30,27 +40,48 @@
 import { useT }      from '../context/I18nContext.jsx';
 import { useUser }   from '../context/UserContext.js';
 import { ShareIcon, IssueIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
-import { whenText, dayText, awayText, reminderPhase } from '../utils/dates.js';
+import { whenParts, awayText, reminderPhase, rowNoticeText } from '../utils/dates.js';
 
-export default function DateRow({ row, now, day, overlaps, onClick }) {
+export default function DateRow({ row, now, day, overlaps, onNotice, onClick }) {
     const { t } = useT();
     const { settings } = useUser();
     const today = now.slice(0, 10);
+    const phase = reminderPhase(row, now);
     const away  = awayText(row, now, t, settings);
+    // Under a date line, only what the line cannot say (see above).
+    const state = day && (phase === 'due' || phase === 'ended') ? away : '';
+    const W_    = whenParts(row, today, settings, t, day);
+    const frame = row.kind === 'house'
+        ? `${W_.frame} · ${t(row.rule?.set_code ? 'dates.kind_holiday' : 'dates.kind_special')}`
+        : W_.frame;
     return (
-        <div className="list-row" data-phase={reminderPhase(row, now) ?? undefined} onClick={onClick}>
+        <div className="list-row" data-phase={phase ?? undefined} onClick={onClick}>
             <span className="col flex-1 min-w-0">
-                <span className="dim font-sm">
-                    {day ? dayText(row, day, t, settings) : whenText(row, today, settings)}
-                    {row.kind === 'house' && ` · ${t(row.rule?.set_code ? 'dates.kind_holiday' : 'dates.kind_special')}`}
-                </span>
-                <span className="row gap-sm">
+                {!day && (
+                    <span className="row items-start dim font-sm">
+                        <span className="flex-1 min-w-0">{W_.date}</span>
+                        {away && <span className="shrink-0 text-right">{away}</span>}
+                    </span>
+                )}
+                <span className="row items-start gap-sm">
                     {row.kind === 'shared' && <ShareIcon title={t('dates.shared_with_you')} />}
-                    <span>{row.name || t('dates.untitled')}</span>
+                    <span className="flex-1 min-w-0">{row.name || t('dates.untitled')}</span>
+                    <span className="shrink-0 text-right dim font-sm">{frame}</span>
                 </span>
+                {(onNotice || state) && (
+                    <span className="row items-start dim font-sm">
+                        <span className="flex-1 min-w-0">
+                            {onNotice && (
+                                <span className="pointer" onClick={e => { e.stopPropagation(); onNotice(); }}>
+                                    {t('dates.notice_line', { choice: rowNoticeText(row, t) })} ›
+                                </span>
+                            )}
+                        </span>
+                        {state && <span className="shrink-0 text-right">{state}</span>}
+                    </span>
+                )}
                 {overlaps?.length > 0 && <OverlapNote others={overlaps} />}
             </span>
-            {away && <span className="dim font-sm">{away}</span>}
         </div>
     );
 }

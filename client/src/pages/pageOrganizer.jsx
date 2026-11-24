@@ -39,8 +39,8 @@ import DateRow           from '../parts/rowDate.jsx';
 import DateRowList, { OverlapMark } from '../parts/listDateRows.jsx';
 import DateSheet         from '../parts/sheetDate.jsx';
 import { dateRows, byOccurrence, daysOf, overlapPairs, overlapNotes, nextReminderEdge, cellTimes,
-         reminderPhase, calendarWeeks } from '../utils/dates.js';
-import { addDays, weekdayOf } from '../../../shared/DateRules.js';
+         reminderPhase, calendarWeeks, noticeText, dayAwayText } from '../utils/dates.js';
+import { addDays, weekdayOf, NOTICE_DAYS } from '../../../shared/DateRules.js';
 import { houseNow, formatWallMonth, formatWallDate, formatWallWeekday } from '../utils/display.js';
 import { useWakeAt }     from '../hooks/useWakeAt.js';
 import styles        from './pageOrganizer.module.css';
@@ -141,15 +141,43 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
         saveString(DATES_VIEW_KEY, v);
     }
 
-    // Opened from a Coming Up line: that date's sheet — once. A house date has
-    // none here: which ones show is chosen only in Settings › Preferences.
+    // The date whose Coming Up choice is being made, or null — opened from the
+    // "Show on Coming Up" line every row carries (user, 2026-11-23). Your own
+    // reminder's notice is the reminder's, kept as you go like any change to it;
+    // a shared reminder's is yours alone and a house date's is yours too, both
+    // kept on the server, so they follow you to every phone and need a
+    // connection. Only a house date can be hidden.
+    const [noticeRow, setNoticeRow] = useState(null);
+    function openNotice(R_) {
+        if (R_.kind !== 'own' && !connected) { showToast?.(t('dates.notice_offline')); return; }
+        setNoticeRow(R_);
+    }
+    // A house date has no sheet of its own: its row opens its Coming Up choice.
+    function openDateRow(R_) {
+        if (R_.kind === 'house') openNotice(R_);
+        else setDateSheet({ entry: R_.entry });
+    }
+    async function chooseNotice(value) {
+        const R_ = noticeRow;
+        setNoticeRow(null);
+        try {
+            if (R_.kind === 'own') patchEntry(R_.subject_cid, { notice_days: value });
+            else await organizer.setDateNotice(R_.subject_cid,
+                value === _DONT_SHOW ? { hidden: true } : { notice_days: value });
+        } catch (err) {
+            showToast?.(tError(err));
+        }
+    }
+
+    // Opened from a Coming Up line: that date's sheet, or a house date's
+    // Coming Up choice — once.
     const [openedDate, setOpenedDate] = useState(null);
     useEffect(() => {
         if (!open || !openDate || openedDate === openDate) return;
         const R_ = dateList.find(r => r.subject_cid === openDate);
         if (!R_) return;
         setOpenedDate(openDate);
-        if (R_.kind !== 'house') setDateSheet({ entry: R_.entry });
+        openDateRow(R_);
     }, [open, openDate, dateList]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Whole-card drag-reorder across the 2D card grid. Reorders the visible list
@@ -318,7 +346,7 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
 
             {view === 'dates' ? (
                 <DatesList rows={dateList} now={now} user_id={user_id} mode={datesView} onMode={chooseDatesView}
-                    onOpen={R_ => R_.kind === 'house' ? showToast?.(t('dates.house_in_settings')) : setDateSheet({ entry: R_.entry })}
+                    onOpen={openDateRow} onNotice={openNotice}
                     onAdd={datesOn ? day => setDateSheet({ entry: null, day }) : null}
                     onDelete={R_ => organizer.deleteEntry(R_.entry.entry_id)}
                     onArchive={R_ => organizer.archiveEntryById(R_.entry.entry_id)} />
@@ -452,10 +480,23 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
                 today={today}
                 onCreate={fields => organizer.addEntry('date', fields)}
                 onChange={fields => patchEntry(dateSheet.entry.entry_id, fields)}
-                onMyNotice={n => organizer.setDateNotice(dateSheet.entry.entry_id, n)}
+                onMyNotice={n => organizer.setDateNotice(dateSheet.entry.entry_id, { notice_days: n })}
                 shareOptions={shareOptions}
                 users={users}
                 onClose={() => setDateSheet(null)}
+            />
+
+            {/* A date's Coming Up choice */}
+            <Sheet
+                open={noticeRow != null}
+                title={noticeRow?.name || t('dates.untitled')}
+                options={[
+                    ...(noticeRow?.kind === 'house' ? [{ value: _DONT_SHOW, label: t('dates.dont_show') }] : []),
+                    ...NOTICE_DAYS.map(n => ({ value: n, label: noticeText(n, t) })),
+                ]}
+                value={noticeRow ? (noticeRow.hidden ? _DONT_SHOW : noticeRow.notice) : null}
+                onSelect={chooseNotice}
+                onClose={() => setNoticeRow(null)}
             />
 
             {/* New-note type chooser */}
@@ -544,13 +585,16 @@ export default function OrganizerPage({ open, send, connected, user, onClose, sh
 // not.
 const MONTHS_AHEAD = 11;
 
+// The "Don't show" choice in a house date's Coming Up picker.
+const _DONT_SHOW = '__dont_show__';
+
 function _addMonths(month, n) {
     const [y, m] = month.split('-').map(Number);
     const i = y * 12 + (m - 1) + n;
     return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`;
 }
 
-function DatesList({ rows, now, user_id, mode, onMode, onOpen, onAdd, onDelete, onArchive }) {
+function DatesList({ rows, now, user_id, mode, onMode, onOpen, onNotice, onAdd, onDelete, onArchive }) {
     const { t } = useT();
     const { settings } = useUser();
     // The day picked on each calendar card ({ [month]: day }), for this visit.
@@ -563,13 +607,15 @@ function DatesList({ rows, now, user_id, mode, onMode, onOpen, onAdd, onDelete, 
                 <div className="empty-state">
                     <h2>{t('dates.none')}</h2>
                     {onAdd && <p>{t('notes.empty_hint_1')}<AddIcon />{t('dates.empty_hint_2')}</p>}
-                    {onAdd && <p>{t('dates.house_in_settings')}</p>}
                 </div>
             </main>
         );
     }
 
-    const listed = rows.filter(R_ => R_.occ || R_.kind !== 'house').sort(byOccurrence);
+    // A hidden house date is in List view only — the one place it can be shown
+    // again (user, 2026-11-23).
+    const listed = rows.filter(R_ => (R_.occ || R_.kind !== 'house') && (!R_.hidden || mode === 'list'))
+                       .sort(byOccurrence);
     const pairs  = overlapPairs(rows, now);
     const notes  = overlapNotes(pairs, listed);
     const byDay = new Map();
@@ -591,7 +637,8 @@ function DatesList({ rows, now, user_id, mode, onMode, onOpen, onAdd, onDelete, 
 
     // One reminder under one day (DateRowList keys and wraps it).
     const line = (R_, day, overlaps) => {
-        const row = <DateRow row={R_} now={now} day={day} overlaps={overlaps} onClick={() => onOpen(R_)} />;
+        const row = <DateRow row={R_} now={now} day={day} overlaps={overlaps}
+                             onNotice={() => onNotice(R_)} onClick={() => onOpen(R_)} />;
         if (R_.kind !== 'own' || R_.entry.owner_user_id !== user_id) return row;
         return (
             <SwipeRow onDelete={() => onDelete(R_)}
@@ -603,10 +650,10 @@ function DatesList({ rows, now, user_id, mode, onMode, onOpen, onAdd, onDelete, 
 
     const dayBlock = day => (
         <div key={day}>
-            <div className={`row gap-sm py-xs font-sm${day === today ? '' : ' dim'}${onAdd ? ' pointer' : ''}`}
+            <div className={`row items-start gap-sm py-xs font-sm${day === today ? '' : ' dim'}${onAdd ? ' pointer' : ''}`}
                  onClick={onAdd ? () => onAdd(day) : undefined}>
-                {formatWallDate(day, today)}
-                {day === today && ` · ${t('dates.today_label')}`}
+                <span className="flex-1 min-w-0">{formatWallDate(day, today)}</span>
+                {day >= today && <span className="shrink-0 text-right">{dayAwayText(day, today, t)}</span>}
             </div>
             {byDay.has(day)
                 ? <DateRowList rows={byDay.get(day)} notes={notes} day={day} className="pl-lg"

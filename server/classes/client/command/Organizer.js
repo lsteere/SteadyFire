@@ -5,12 +5,26 @@ import { CommandError, requireParams, actingUserId } from './_shared.js';
 import { COMMANDS, ERRORS, EVENTS } from '../../../../shared/Shared.js';
 import { buildCid, log } from '../../../../shared/Utils.js';
 import { ENTITY } from '../../../../shared/cid.js';
-import { dateProblem, NOTICE_DAYS } from '../../../../shared/DateRules.js';
+import { dateProblem, NOTICE_DAYS, HOUSE_NOTICE_DAYS } from '../../../../shared/DateRules.js';
 
 // ============================================================================
 // ORGANIZER HANDLERS — local-first organizer entries (text notes, to-do lists);
 // this is the sync + per-entry share backend
 // ============================================================================
+
+// Every house date a person sees: the house's own special dates and the
+// holidays of every set switched on. Sets overlap (New Year's Day is in more
+// than one), and a date that falls on the same day under the same name is ONE
+// line on the Organizer, the first one the calendar lists.
+function _houseDates(app) {
+    const seen = new Set();
+    return app.Calendar.offeredRules().filter(R_ => {
+        const key = [R_.name, R_.rule, R_.month, R_.day, R_.weekday, R_.nth, R_.year].join('|');
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+}
 
 export function organizerHandlers(app) {
 
@@ -747,32 +761,38 @@ export function organizerHandlers(app) {
         },
 
         // ── Dates: a person's notices (design/Dates_Design.md §3.2, §6) ──────────
-        // A row names a special date the person CHOSE to see, or a date entry
-        // shared with them whose notice they changed for themselves. The house
-        // dates come back with the fields their rule reads, so the phone can
-        // resolve their day offline (shared/DateRules.js).
+        // A row is a choice this person made: how early a house date or a date
+        // shared with them reaches Coming Up, or — a house date only — that it is
+        // hidden. `house` is EVERY date the house offers (the house's own special
+        // dates and the holidays of every set switched on), with the fields its
+        // rule reads so the phone can resolve its day offline
+        // (shared/DateRules.js). A house date with no row is on Coming Up on the
+        // day (user, 2026-11-23).
         [COMMANDS.ORGANIZER_GET_DATE_NOTICES]: async (params, user) => {
             const user_id = actingUserId(params, user);
             const notices = await app.Database.all(
-                `SELECT subject_cid, notice_days FROM organizer_date_notice WHERE user_id = ?`, [user_id]);
-            const house = notices
-                .filter(N_ => N_.subject_cid.startsWith(`${ENTITY.SPECIAL_DATE}.`))
-                .map(N_ => app.Calendar.ruleOf(N_.subject_cid))
-                .filter(Boolean);
+                `SELECT subject_cid, notice_days, hidden FROM organizer_date_notice WHERE user_id = ?`, [user_id]);
             return {
-                notices: notices.map(N_ => ({ subject_cid: N_.subject_cid, notice_days: Number(N_.notice_days) })),
-                house,
+                notices: notices.map(N_ => ({
+                    subject_cid: N_.subject_cid,
+                    notice_days: Number(N_.notice_days),
+                    hidden:      N_.hidden ? 1 : 0,
+                })),
+                house: _houseDates(app),
             };
         },
 
-        // Set one notice, or clear it (notice_days: null). A special date may be
-        // any one the house has; a date entry must be one shared WITH the caller —
-        // the owner's notice lives on the entry itself.
+        // Set one notice, clear it (notice_days: null — back to the default), or
+        // hide a house date (hidden: true, which keeps the notice it had). A
+        // special date may be any one the house offers; a date entry must be one
+        // shared WITH the caller — the owner's notice lives on the entry itself,
+        // and a shared date cannot be hidden.
         [COMMANDS.ORGANIZER_SET_DATE_NOTICE]: async (params, user) => {
             requireParams(params, ['subject_cid']);
             const user_id     = actingUserId(params, user);
             const subject_cid = String(params.subject_cid);
-            const clearing    = params.notice_days == null;
+            const hiding      = params.hidden === true;
+            const clearing    = !hiding && params.notice_days == null;
 
             if (subject_cid.startsWith(`${ENTITY.SPECIAL_DATE}.`)) {
                 if (!clearing && !app.Calendar.ruleOf(subject_cid)) {
@@ -787,6 +807,9 @@ export function organizerHandlers(app) {
                 if (row.owner_user_id === user_id) {
                     throw new CommandError(ERRORS.INVALID_REQUEST, 'Your own reminder keeps its notice on the reminder');
                 }
+                if (hiding) {
+                    throw new CommandError(ERRORS.INVALID_REQUEST, 'Only a holiday or special date can be hidden');
+                }
             } else {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'Not a date');
             }
@@ -796,21 +819,22 @@ export function organizerHandlers(app) {
                     `DELETE FROM organizer_date_notice WHERE user_id = ? AND subject_cid = ?`, [user_id, subject_cid]);
                 return { ok: true };
             }
+            if (hiding) {
+                await app.Database.run(
+                    `INSERT INTO organizer_date_notice (user_id, subject_cid, notice_days, hidden) VALUES (?, ?, ?, 1)
+                     ON CONFLICT (user_id, subject_cid) DO UPDATE SET hidden = 1`,
+                    [user_id, subject_cid, HOUSE_NOTICE_DAYS]);
+                return { ok: true };
+            }
             const notice_days = Number(params.notice_days);
             if (!NOTICE_DAYS.includes(notice_days)) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'Not one of the notices offered');
             }
             await app.Database.run(
-                `INSERT INTO organizer_date_notice (user_id, subject_cid, notice_days) VALUES (?, ?, ?)
-                 ON CONFLICT (user_id, subject_cid) DO UPDATE SET notice_days = EXCLUDED.notice_days`,
+                `INSERT INTO organizer_date_notice (user_id, subject_cid, notice_days, hidden) VALUES (?, ?, ?, 0)
+                 ON CONFLICT (user_id, subject_cid) DO UPDATE SET notice_days = EXCLUDED.notice_days, hidden = 0`,
                 [user_id, subject_cid, notice_days]);
             return { ok: true };
-        },
-
-        // The house dates a person may choose: the user's own special dates and
-        // those of every holiday set switched on.
-        [COMMANDS.ORGANIZER_GET_DATE_OPTIONS]: async () => {
-            return { dates: app.Calendar.offeredRules() };
         },
 
     };

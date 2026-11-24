@@ -43,7 +43,7 @@ export const ORGANIZER_COLLAPSED_KEY = 'auto_organizer_collapsed';
 export const ORGANIZER_FILTERS_KEY   = 'auto_organizer_filters';
 const _DATE_NOTICES_KEY              = 'auto_organizer_date_notices';
 
-// A person's date notices and chosen house dates (organizer.getDateNotices),
+// A person's date notices and every house date (organizer.getDateNotices),
 // kept on the phone so Coming Up still shows them offline. Stamped with whose
 // they are, so the next person to sign in on this phone never sees them.
 export function loadDateNotices(user_id) {

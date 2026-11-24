@@ -47,7 +47,7 @@ export function OrganizerProvider({ send, connected, children }) {
 
     const [entries,   setEntries]   = useState(() => loadEntries());
     const [collapsed, setCollapsed] = useState(() => loadCollapsed(ORGANIZER_COLLAPSED_KEY));
-    // This person's date notices and chosen house dates (design/Dates_Design.md
+    // This person's date notices and every house date (design/Dates_Design.md
     // §3.2). Server-held, cached on the phone for offline Coming Up.
     const [dateNotices, setDateNotices] = useState(() => loadDateNotices(user_id));
     // A write before hydration would replace the stored set with an empty one.
@@ -67,10 +67,12 @@ export function OrganizerProvider({ send, connected, children }) {
         } catch { /* keep the cached copy */ }
     }
 
-    // Set (or, with null, clear) this person's notice for a special date or a
-    // date shared with them. Needs a connection; throws so the caller can say so.
-    async function setDateNotice(subject_cid, notice_days) {
-        await send(COMMANDS.ORGANIZER_SET_DATE_NOTICE, { subject_cid, notice_days });
+    // This person's choice for a special date or a date shared with them:
+    // { notice_days } sets how early (null clears it, back to the default), and
+    // { hidden: true } hides a house date. Needs a connection; throws so the
+    // caller can say so.
+    async function setDateNotice(subject_cid, choice) {
+        await send(COMMANDS.ORGANIZER_SET_DATE_NOTICE, { subject_cid, ...choice });
         await refreshDateNotices();
     }
 

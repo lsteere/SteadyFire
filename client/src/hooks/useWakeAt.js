@@ -16,15 +16,9 @@
 
 import { useEffect, useState } from 'react';
 import { addDays }             from '../../../shared/DateRules.js';
+import { minutesBetween }      from '../utils/dates.js';
 
 const MAX_WAIT_MS = 60 * 60 * 1000;
-
-function _minutes(at) {
-    const [d, t] = at.split(' ');
-    const [y, mo, da] = d.split('-').map(Number);
-    const [h, mi]     = t.split(':').map(Number);
-    return Date.UTC(y, mo - 1, da, h, mi) / 60000;
-}
 
 export function useWakeAt(at, now) {
     const [, setTick] = useState(0);
@@ -34,7 +28,7 @@ export function useWakeAt(at, now) {
         // `now` is whole minutes; take off how far into this minute we already are.
         const clock    = new Date();
         const intoMin  = clock.getSeconds() * 1000 + clock.getMilliseconds();
-        const wait     = (_minutes(target) - _minutes(now)) * 60000 - intoMin + 500;
+        const wait     = minutesBetween(now, target) * 60000 - intoMin + 500;
         const id = setTimeout(() => setTick(n => n + 1), Math.min(Math.max(wait, 1000), MAX_WAIT_MS));
         return () => clearTimeout(id);
     }, [at, now]);
