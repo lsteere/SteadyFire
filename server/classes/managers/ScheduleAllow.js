@@ -150,12 +150,16 @@ export class ScheduleAllow {
         segments.forEach(s => this._validateSegment(s));
 
         const schedule_allow_cid = buildCid(ENTITY.SCHEDULE_ALLOW);
-        await this.App.Database.run(
-            `INSERT INTO schedule_allow (schedule_allow_cid, name, description, created_at) VALUES (?, ?, ?, ?)`,
-            [schedule_allow_cid, name.trim(),
-             AutoName.pending(description, 'description'), new Date().toISOString()]
-        );
-        await this._writeSegments(schedule_allow_cid, segments);
+        // One transaction: a schedule IS its segments, and one left without
+        // them by a failed write matches nothing — every gate on it closed.
+        await this.App.Database.transaction(async (tx) => {
+            await tx.run(
+                `INSERT INTO schedule_allow (schedule_allow_cid, name, description, created_at) VALUES (?, ?, ?, ?)`,
+                [schedule_allow_cid, name.trim(),
+                 AutoName.pending(description, 'description'), new Date().toISOString()]
+            );
+            await this._writeSegments(tx, schedule_allow_cid, segments);
+        });
         // ⚠ AFTER THE SEGMENTS, ALWAYS. The description IS the segments in
         // words, so describing before they are written describes an empty
         // schedule — and an empty description is exactly what a schedule with no
@@ -172,16 +176,22 @@ export class ScheduleAllow {
         if (!name?.trim()) throw new Error('Schedule name cannot be empty');
         segments.forEach(s => this._validateSegment(s));
 
-        await this.App.Database.run(
-            `UPDATE schedule_allow SET name = ?, description = ? WHERE schedule_allow_cid = ?`,
-            [name.trim(), AutoName.pending(description, 'description'), schedule_allow_cid]
-        );
-
-        // Segments are replaced wholesale, like watch_mod.
-        await this.App.Database.run(
-            `DELETE FROM schedule_allow_segment WHERE schedule_allow_cid = ?`, [schedule_allow_cid]
-        );
-        await this._writeSegments(schedule_allow_cid, segments);
+        // Segments are replaced wholesale, like watch_mod — in one transaction
+        // with the row, so a save that fails part-way changes nothing rather
+        // than leaving the schedule with no segments (every gate on it closed).
+        // ⚠ On SQLite that is all it buys: reads share the one connection and
+        // skip the write queue (SQLite.js), so a gate asked in the same tick can
+        // still see the segments mid-replace. PostgreSQL reads see the commit.
+        await this.App.Database.transaction(async (tx) => {
+            await tx.run(
+                `UPDATE schedule_allow SET name = ?, description = ? WHERE schedule_allow_cid = ?`,
+                [name.trim(), AutoName.pending(description, 'description'), schedule_allow_cid]
+            );
+            await tx.run(
+                `DELETE FROM schedule_allow_segment WHERE schedule_allow_cid = ?`, [schedule_allow_cid]
+            );
+            await this._writeSegments(tx, schedule_allow_cid, segments);
+        });
         // See create(): the description is the segments, so it is written last.
         await this.App.AutoName?.refresh?.(ENTITY.SCHEDULE_ALLOW, schedule_allow_cid);
 
@@ -190,13 +200,16 @@ export class ScheduleAllow {
     }
 
     async delete(schedule_allow_cid) {
+        // Named first: RemovedNames cannot run inside a transaction.
         await this.App.RemovedNames.record([schedule_allow_cid], REMOVED_HOW.DELETED);
-        await this.App.Database.run(
-            `DELETE FROM schedule_allow_segment WHERE schedule_allow_cid = ?`, [schedule_allow_cid]
-        );
-        await this.App.Database.run(
-            `DELETE FROM schedule_allow WHERE schedule_allow_cid = ?`, [schedule_allow_cid]
-        );
+        await this.App.Database.transaction(async (tx) => {
+            await tx.run(
+                `DELETE FROM schedule_allow_segment WHERE schedule_allow_cid = ?`, [schedule_allow_cid]
+            );
+            await tx.run(
+                `DELETE FROM schedule_allow WHERE schedule_allow_cid = ?`, [schedule_allow_cid]
+            );
+        });
         log(this.App, 'INFO', 'Schedule', `Schedule deleted: ${schedule_allow_cid}`);
     }
 
@@ -366,9 +379,10 @@ export class ScheduleAllow {
         ];
     }
 
-    async _writeSegments(schedule_allow_cid, segments) {
+    /** @param {object} db - the save's transaction */
+    async _writeSegments(db, schedule_allow_cid, segments) {
         for (const seg of segments) {
-            await this.App.Database.run(
+            await db.run(
                 `INSERT INTO schedule_allow_segment
                    (segment_id, schedule_allow_cid, recurrence_type, days_mask, holiday_rule,
                     month, day, year, special_date_cid, offset_days,
