@@ -21,7 +21,7 @@ import { normalizeSpec, withOffset } from '../../../shared/TimeSpec.js';
 // broken-record rule asks about them, so a second definition here would be a
 // second answer. Re-exported so this file stays the one import for anything
 // reasoning about a moment on the client.
-export { normalizeSpec, needsSun } from '../../../shared/TimeSpec.js';
+export { normalizeSpec, needsSun, parseSpec } from '../../../shared/TimeSpec.js';
 
 // Day chips, bit order matching the shared DAYS bitmask (Sunday = bit 0).
 // i18n keys (bit order matches DAYS; Sunday = bit 0). Resolve with t() at use.

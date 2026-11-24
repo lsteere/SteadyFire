@@ -38,7 +38,7 @@
 // participants that nothing could assert on while it lived beside a component.
 // ============================================================================
 
-import { specMinutes, specValid } from './timeSpec.js';
+import { specMinutes, specValid, parseSpec } from './timeSpec.js';
 import { linkedFromAction, actionsFromLinked, linkedSig } from './routineLink.js';
 import { newKey } from '../utils/helpers.js';
 import { enabledFlag } from '../../../shared/Utils.js';
@@ -95,12 +95,6 @@ export function scheduleDoRowsError(rows) {
 // belongs here too: an editor hands over sources and gets rows back, and never
 // has to know how a row is spelled on the server.
 
-function _parseSpec(time_spec) {
-    if (time_spec == null) return null;
-    if (typeof time_spec === 'object') return time_spec;
-    try { return JSON.parse(time_spec); } catch { return null; }
-}
-
 // The day-gate fields ride on the row, not on the time spec — strip them so a
 // round-trip through the editor can't smuggle a stale copy back into the spec.
 function _specOnly(spec) {
@@ -115,7 +109,9 @@ export function scheduleDoRowsFromSources(sources) {
     const sched = (sources || []).filter(s => s.fire_mode === 'schedule_do')
         .slice().sort((a, b) => (a.evaluation_order ?? 0) - (b.evaluation_order ?? 0));
     return sched.map(s => {
-        const spec = _parseSpec(s.time_spec);
+        // The shared reader, so a legacy bare "HH:MM" reads as its time rather
+        // than failing JSON.parse and showing the row with no time set.
+        const spec = parseSpec(s.time_spec);
         return {
             _key:         rowKey(),
             spec:         _specOnly(spec),
