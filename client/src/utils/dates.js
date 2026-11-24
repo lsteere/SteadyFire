@@ -5,9 +5,10 @@
 // dates.js
 // ============================================================================
 // The Organizer's dates as rows to draw (design/Dates_Design.md §4–§5): a
-// person's own dates, dates shared with them, and every house date, each at its current or next occurrence with the notice that applies to THIS
-// person. Coming Up on Home and the Dates tab draw from the same rows, so the
-// two can never disagree about what is coming up.
+// person's own dates, dates shared with them, and every house date, each at
+// its current or next occurrence with the notice that applies to THIS person.
+// Coming Up on Home and the Reminders tab draw from the same rows, so the two
+// can never disagree about what is coming up.
 //
 // Which day a date falls on is shared/DateRules.js — the server's save check
 // and Calendar read the same rule. This file only gathers and words.
@@ -15,7 +16,7 @@
 
 import {
     entryOccurrence, houseOccurrence, isComingUp, daysBetween, addDays, addMinutesToClock, weekdayOf,
-    HOUSE_NOTICE_DAYS,
+    HOUSE_NOTICE_DAYS, NOTICE_DAYS,
 } from '../../../shared/DateRules.js';
 import { formatClock, formatClockShort, formatWallDate } from './display.js';
 
@@ -417,10 +418,7 @@ export function awayText(R_, now, t, settings) {
     if (now >= E_.endedAt) return t('dates.ended');
     const today = now.slice(0, 10);
     const start = _startDay(R_);
-    if (start > today) {
-        const n = daysBetween(today, start);
-        return n === 1 ? t('dates.tomorrow') : t('dates.in_days', { n });
-    }
+    if (start > today) return dayAwayText(start, today, t);
     if (E_.startAt && now < E_.startAt) {
         return now >= E_.dueAt ? t('dates.starts_in', { length: lengthText(minutesBetween(now, E_.startAt), t) })
                                : t('dates.today');
@@ -437,6 +435,27 @@ export function lengthText(minutes, t) {
     if (h) parts.push(h === 1 ? t('dates.len_hour') : t('dates.len_hours', { n: h }));
     if (m || !h) parts.push(m === 1 ? t('dates.len_minute') : t('dates.len_minutes', { n: m }));
     return parts.join(' ');
+}
+
+// ── Show on Coming Up ───────────────────────────────────────────────────────
+
+// The "Don't show" choice, offered for a house date only (only it can be hidden).
+export const NOTICE_HIDDEN = '__dont_show__';
+
+/**
+ * The Show on Coming Up choices, as a pick list's rows — the one list the
+ * reminder sheet and a row's own picker both offer. `canHide` adds Don't show.
+ */
+export function noticeOptions(t, { canHide = false } = {}) {
+    return [
+        ...(canHide ? [{ value: NOTICE_HIDDEN, label: t('dates.dont_show') }] : []),
+        ...NOTICE_DAYS.map(n => ({ value: n, label: noticeText(n, t) })),
+    ];
+}
+
+/** A row's choice as its pick list's value: Don't show, or its notice. */
+export function rowNoticeValue(R_) {
+    return R_.hidden ? NOTICE_HIDDEN : R_.notice;
 }
 
 /** A row's Coming Up choice in words: "Don't show" (a house date), or its notice. */

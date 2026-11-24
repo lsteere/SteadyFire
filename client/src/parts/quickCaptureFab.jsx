@@ -4,7 +4,7 @@
 // ============================================================================
 // quickCaptureFab.jsx
 // ============================================================================
-// A floating, repositionable quick-capture button (developer-mode only) for
+// A floating, repositionable quick-capture button (Settings › Preferences) for
 // logging bugs / ideas without leaving the current page.
 //
 //   • Drag to move — snaps to the nearest edge on release; position persisted.

@@ -1536,6 +1536,7 @@
   "notes.archive_unavailable_hint": "Connect to the server to view the archive.",
   "notes.nothing_archived": "Nothing archived",
   "notes.nothing_archived_hint": "Slide a card or to-do item right to archive it — it’ll be kept here.",
+  "notes.show_more": "Show more",
   "notes.sort_disabled": "NOTE: Sorting is disabled while filters are active.",
   "notes.sort": "Sort",
   "notes.sort_by": "Sort by",

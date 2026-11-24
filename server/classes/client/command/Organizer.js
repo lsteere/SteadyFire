@@ -49,10 +49,15 @@ export function organizerHandlers(app) {
         };
     }
 
+    // The stored TEXT back to the wire's null | 'all' | id[].
+    function _shareOf(text) {
+        if (text === 'all') return 'all';
+        if (!text)          return null;
+        try { return JSON.parse(text); } catch { return null; }
+    }
+
     function _deserialize(row) {
-        let shared_with = null;
-        if (row.shared_with === 'all')    shared_with = 'all';
-        else if (row.shared_with)         { try { shared_with = JSON.parse(row.shared_with); } catch { shared_with = null; } }
+        const shared_with = _shareOf(row.shared_with);
         // items are sourced from organizer_item via _attachItems on every read path;
         // text entries have none. The old items JSON column has been dropped.
         return {
@@ -80,6 +85,31 @@ export function organizerHandlers(app) {
         if (Array.isArray(entry.shared_with))  return entry.shared_with.includes(user_id);
         return false;
     }
+
+    // _canSee as a WHERE clause over organizer_entry `alias`, for a paged read:
+    // a LIMIT must count only what this person can see, or everyone else's
+    // archiving uses up their page. A shared list is stored as JSON text
+    // (["User.…", …]), so a person is on it exactly when their QUOTED id is in
+    // it. It only narrows the candidates — _canSee still decides each row.
+    function _visibleWhere(alias, user_id) {
+        const quoted = JSON.stringify(String(user_id)).replace(/[\\%_]/g, c => `\\${c}`);
+        return {
+            sql:    `(${alias}.owner_user_id = ? OR ${alias}.shared_with = 'all' OR ${alias}.shared_with LIKE ? ESCAPE '\\')`,
+            params: [user_id, `%${quoted}%`],
+        };
+    }
+
+    // limit/offset as whole numbers in range, whatever was sent: SQLite reads a
+    // negative LIMIT as "no limit", which would be the whole history in one reply.
+    function _page(params, fallback, max) {
+        return {
+            limit:  Math.min(Math.max(parseInt(params.limit ?? fallback, 10) || fallback, 1), max),
+            offset: Math.max(parseInt(params.offset ?? 0, 10) || 0, 0),
+        };
+    }
+
+    // An archive read's kind: 'dates' is reminders, 'notes' everything else.
+    const _KIND_WHERE = { dates: `AND e.type = 'date'`, notes: `AND e.type <> 'date'` };
 
     // ── Phase 2 conflict-preserving 3-way merge ──────────────────────────────
     // base = what the pushing client last synced (ancestor); mine = the incoming
@@ -640,11 +670,12 @@ export function organizerHandlers(app) {
         // server-backed tail behind the Archived view toggle.
         [COMMANDS.ORGANIZER_GET_ARCHIVED]: {
             manifest: {
-                description: 'List archived (not deleted) notes and to-dos for the user, most ' +
-                    'recently archived first. Paged via limit/offset. Read-only history.',
+                description: 'List archived (not deleted) notes, to-dos and reminders the user can ' +
+                    'see, most recently archived first. Paged via limit/offset. Read-only history.',
                 effect: 'read',
                 params: {
                     user_id: { type: 'string', required: true, description: 'Owner/visibility user id' },
+                    kind:    { type: 'string', enum: ['notes', 'dates'], description: 'Only notes and to-dos, or only reminders (default both)' },
                     limit:   { type: 'integer', min: 1, max: 200, description: 'Page size (default 50)' },
                     offset:  { type: 'integer', min: 0, description: 'Rows to skip (default 0)' },
                 },
@@ -652,14 +683,17 @@ export function organizerHandlers(app) {
             },
             handler: async (params, user) => {
                 const user_id = actingUserId(params, user);
-                const limit   = Math.min(params.limit ?? 50, 200);
-                const offset  = params.offset ?? 0;
-                const rows    = await app.Database.all(
-                    `SELECT * FROM organizer_entry
-                      WHERE archived = 1 AND deleted = 0
-                      ORDER BY archived_at DESC
+                const { limit, offset } = _page(params, 50, 200);
+                // The kind and who can see it are asked IN the query, so the
+                // page is this person's newest of that kind — not the house's
+                // newest of every kind, filtered afterwards.
+                const vis  = _visibleWhere('e', user_id);
+                const rows = await app.Database.all(
+                    `SELECT e.* FROM organizer_entry e
+                      WHERE e.archived = 1 AND e.deleted = 0 ${_KIND_WHERE[params.kind] ?? ''} AND ${vis.sql}
+                      ORDER BY e.archived_at DESC
                       LIMIT ? OFFSET ?`,
-                    [limit, offset]
+                    [...vis.params, limit, offset]
                 );
                 const entries = rows.map(_deserialize).filter(c => _canSee(c, user_id));
                 await _attachItems(entries);   // items from organizer_item (cutover)
@@ -728,25 +762,19 @@ export function organizerHandlers(app) {
         // entry_title snapshot taken when the item was archived.
         [COMMANDS.ORGANIZER_GET_ARCHIVED_ITEMS]: async (params, user) => {
             const user_id = actingUserId(params, user);
-            // Whole numbers in range, whatever was sent: SQLite reads a negative
-            // LIMIT as "no limit", which was the whole history in one reply.
-            const limit   = Math.min(Math.max(parseInt(params.limit ?? 100, 10) || 100, 1), 300);
-            const offset  = Math.max(parseInt(params.offset ?? 0, 10) || 0, 0);
+            const { limit, offset } = _page(params, 100, 300);
+            const vis  = _visibleWhere('e', user_id);
             const rows = await app.Database.all(
                 `SELECT i.item_id, i.entry_id, i.text, i.done, i.archived_at, i.archived_by, i.entry_title,
                         e.title, e.owner_user_id, e.shared_with
                    FROM organizer_item i JOIN organizer_entry e ON e.entry_id = i.entry_id
-                  WHERE i.archived = 1
+                  WHERE i.archived = 1 AND ${vis.sql}
                   ORDER BY i.archived_at DESC
                   LIMIT ? OFFSET ?`,
-                [limit, offset]
+                [...vis.params, limit, offset]
             );
-            const visible = rows.filter(r => {
-                if (r.owner_user_id === user_id) return true;
-                if (r.shared_with === 'all')     return true;
-                if (r.shared_with) { try { const a = JSON.parse(r.shared_with); return Array.isArray(a) && a.includes(user_id); } catch { return false; } }
-                return false;
-            });
+            const visible = rows.filter(r =>
+                _canSee({ owner_user_id: r.owner_user_id, shared_with: _shareOf(r.shared_with) }, user_id));
             const names = await _namesFor(visible.map(r => r.archived_by));
             const items = visible.map(r => ({
                 item_id:          r.item_id,

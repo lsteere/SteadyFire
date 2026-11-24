@@ -310,6 +310,21 @@ export function shareText(shared_with, users, t) {
     return names.length ? names.join(', ') : t('notes.not_shared');
 }
 
+/**
+ * The share picker's rows: Everyone, then each other person in the house. One
+ * builder for every sheet that shares an entry (the Organizer page, the
+ * quick-capture button's reminder).
+ */
+export function shareOptionsFor(users, user_id, t) {
+    return [
+        { value: 'all', label: t('notes.everyone') },
+        { header: true, label: t('notes.users') },
+        ...(users ?? [])
+            .filter(u => u.user_id !== user_id)
+            .map(u => ({ value: u.user_id, label: u.display_name || u.email })),
+    ];
+}
+
 // ── Visibility ──────────────────────────────────────────────────────────────
 // A user sees their own entries plus any entry shared with them ('all' or by id).
 
@@ -464,25 +479,12 @@ export async function syncEntries(send, user_id) {
 
 // ── Archive retrieval (server-paged history) ──────────────────────────────────
 // The archived tail lives on the server, not on the device. Pull a page on
-// demand for the Archived view toggle — newest-archived first. Read-only here;
+// demand for the Archived page — newest-archived first. Read-only here;
 // un-archiving an entry goes back through the normal sync via unarchiveEntry.
 
-/**
- * The share picker's rows: Everyone, then each other person in the house. One
- * builder for every sheet that shares an entry (the Organizer page, the
- * quick-capture button's reminder).
- */
-export function shareOptionsFor(users, user_id, t) {
-    return [
-        { value: 'all', label: t('notes.everyone') },
-        { header: true, label: t('notes.users') },
-        ...(users ?? [])
-            .filter(u => u.user_id !== user_id)
-            .map(u => ({ value: u.user_id, label: u.display_name || u.email })),
-    ];
-}
-
-export async function fetchArchived(send, user_id, { limit = 50, offset = 0 } = {}) {
-    const { entries = [] } = await send(COMMANDS.ORGANIZER_GET_ARCHIVED, { user_id, limit, offset });
+// One kind ('notes' | 'dates'), asked of the server so its page is this
+// person's newest of that kind.
+export async function fetchArchived(send, user_id, { kind, limit = 50, offset = 0 } = {}) {
+    const { entries = [] } = await send(COMMANDS.ORGANIZER_GET_ARCHIVED, { user_id, kind, limit, offset });
     return entries;
 }

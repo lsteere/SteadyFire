@@ -1,0 +1,92 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 Larry Steere */
+
+/* The Reminders tab's calendar view: a month as seven columns from Sunday,
+   on a card as wide as the page. Each week is ONE grid: a day's button fills
+   its column under every line (the tap target), and the day number, the
+   reminder bars and the overlap warnings (parts/listDateRows.jsx OverlapMark)
+   are laid over it, letting taps through.
+   Today's number is BOLD AND UNDERLINED and the picked day's NUMBER ROW is
+   filled across the column (not the whole day, user 2026-11-17) — a shape
+   each, never a colour alone.
+   Every reminder is a bar on its own line and a week grows to fit them. A
+   reminder of several days is ONE unbroken bar across them (it spans the
+   column gaps), squared off on a side where it carries on into the next or
+   last week. Each bar is the start time, then the end time while the bar is
+   wide enough, then the name, cut at the bar's end (beside the time when there
+   is room, under it when there is not). */
+.wideCard { column-span: all; }
+/* The grid reaches almost to the card's edge (user, 2026-11-17): it cancels
+   the padding the card publishes as --card-pad, all but --space-xs. The
+   title above and the day listed under it keep the card's padding. */
+.monthGrid {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    margin-inline: calc(var(--space-xs) - var(--card-pad, 0px));
+    margin-bottom: var(--space-sm);
+}
+.week {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: var(--space-xs);
+}
+.weekday {
+    text-align: center;
+    font-size: var(--font-size-xs);
+    color: var(--text-muted);
+}
+.dayCell {
+    min-width: 0;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-md);
+    background: none;
+    cursor: pointer;
+}
+.dayCell:hover { background: var(--surface2); }
+.dayHead {
+    text-align: center;
+    padding-block: var(--space-xs);
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-md);
+    color: var(--text);
+    pointer-events: none;
+}
+.dayHead[data-past]   { color: var(--text-muted); }
+.dayHead[data-picked] { background: var(--accent); color: var(--text-on-accent); }
+.dayHead[data-today]  { font-weight: bold; text-decoration: underline; }
+.dayEntry {
+    container-type: inline-size;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--space-xs);
+    min-width: 0;
+    overflow: hidden;
+    padding-inline: var(--space-xs);
+    border-radius: var(--radius-xs);
+    background: var(--surface2);
+    color: var(--text);
+    font-size: var(--font-size-xs);
+    line-height: 1.2;
+    pointer-events: none;
+}
+/* A reminder's bar is FILLED with its phase tint (index.css --phase-tint) —
+   the hue its list row's border wears solid — over the card's own background,
+   so a hovered day does not change it. An ended bar keeps the plain fill and
+   is faded (index.css [data-phase="ended"]). */
+.dayEntry[data-phase]:not([data-phase="ended"]) {
+    background: linear-gradient(var(--phase-tint), var(--phase-tint)), var(--card-bg);
+}
+.dayEntry[data-cont-start] { border-start-start-radius: 0; border-end-start-radius: 0; }
+.dayEntry[data-cont-end]   { border-start-end-radius: 0;   border-end-end-radius: 0; }
+.entryTime { white-space: nowrap; font-weight: bold; }
+.entryName {
+    flex: 1 0 3em;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+}
+@container (width < 6rem) {
+    .entryEnd { display: none; }
+}

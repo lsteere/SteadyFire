@@ -86,7 +86,7 @@ export function OrganizerProvider({ send, connected, children }) {
     }
 
     // A sync sends every pending change, so it supersedes one already scheduled.
-    // Awaiting it is how a reader of the SERVER (the Archived tab) sees changes
+    // Awaiting it is how a reader of the SERVER (the Archived page) sees changes
     // made a moment ago, before the scheduled sync would have sent them.
     async function sync() {
         clearTimeout(syncTimer.current);

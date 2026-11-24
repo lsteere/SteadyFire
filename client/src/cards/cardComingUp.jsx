@@ -10,7 +10,7 @@
 // like High Priority: no record, never dragged, never a favourite. The caller
 // draws it only while it has rows (hidden when empty).
 //
-// Tapping a line opens that date on the Organizer's Dates tab; the arrow opens
+// Tapping a line opens that date on the Organizer's Reminders tab; the arrow opens
 // the tab itself.
 // ============================================================================
 

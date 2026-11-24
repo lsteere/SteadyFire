@@ -4,7 +4,7 @@
 // ============================================================================
 // cardArchived.jsx
 // ============================================================================
-// The read-only cards on the Archived tab — a whole archived list, and a single
+// The read-only cards on the Archived page — a whole archived list, and a single
 // archived item from a list that is still live. Two shapes of the same idea, so
 // they share the one line that says when it was archived and by whom, and the
 // one slide: left deletes for good, right restores — the live card's archive
@@ -28,7 +28,7 @@ import styles from './cardNote.module.css';
 // ── ArchivedMeta ───────────────────────────────────────────────────────────────
 // The one shared archive provenance line, shown above the archived content:
 // "Archived 6/11/2026, 9:44 PM by user@example.com". The only dim text in the
-// Archived view — content itself stays at full strength.
+// Archived page — content itself stays at full strength.
 function ArchivedMeta({ at, by }) {
     const { settings } = useUser();
     const { t } = useT();
@@ -58,7 +58,7 @@ function ArchivedSwipe({ onDelete, onBlockedDelete, onUnarchive, children }) {
 }
 
 // ── ArchivedCard ───────────────────────────────────────────────────────────────
-// Read-only history card shown in the Archived view: title, when it was
+// Read-only history card shown on the Archived page: title, when it was
 // archived, a content preview. No editing — the archive is a record; bring a
 // card back to the working set to change it.
 export function ArchivedCard({ card, onUnarchive, onDelete, onBlockedDelete }) {
@@ -87,7 +87,7 @@ export function ArchivedCard({ card, onUnarchive, onDelete, onBlockedDelete }) {
 }
 
 // ── ArchivedItemCard ────────────────────────────────────────────────────────────
-// One archived to-do item as its own card in the Archived view — mirrors
+// One archived to-do item as its own card on the Archived page — mirrors
 // ArchivedCard's shell: sticky header = the source card's title (dim), body =
 // the shared ArchivedMeta line + the item text. Only completed items can be
 // archived, so no done/undone styling here.

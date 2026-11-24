@@ -13,9 +13,11 @@
 // A page rather than a view, so the phone's Back returns to the tab it was
 // opened from instead of closing the Organizer.
 //
-// The archive lives on the server (pulled fresh each time the page opens);
-// deletes and restores commit directly, no confirm — the slide's cancel window
-// (SwipeRow) already gives a recovery chance.
+// The archive lives on the server (pulled fresh each time the page opens), a
+// page at a time — this person's newest of this kind; "Show more" fetches the
+// next page of whichever source has more (archived entries 50 at a time,
+// archived to-do items 100). Deletes and restores commit directly, no confirm
+// — the slide's cancel window (SwipeRow) already gives a recovery chance.
 // ============================================================================
 
 import { useState, useEffect } from 'react';
@@ -27,6 +29,18 @@ import { useOrganizer }   from '../context/OrganizerContext.jsx';
 import { ArchivedCard, ArchivedItemCard } from '../cards/cardArchived.jsx';
 import { SortIcon }       from '../utils/Icons.jsx';
 import { useT }           from '../context/I18nContext.jsx';
+
+// Page sizes, the server's defaults.
+const _CARDS_PAGE = 50;
+const _ITEMS_PAGE = 100;
+
+// `more` appended to `have`, without repeats. A page is fetched from where the
+// list now ends, and an entry restored a moment ago is still archived on the
+// server until the next sync, so the next page can repeat one already here.
+function _append(have, more, idOf) {
+    const seen = new Set(have.map(idOf));
+    return [...have, ...more.filter(X_ => !seen.has(idOf(X_)))];
+}
 
 // Merge archived whole-cards and archived to-do items into one list, tagged by
 // kind, and order it by the chosen key: 'date' → most-recently-archived first
@@ -54,6 +68,10 @@ export default function OrganizerArchivedPage({ open, send, connected, user, kin
     const [items,   setItems]   = useState([]);
     const [loading, setLoading] = useState(false);
     const [failed,  setFailed]  = useState(false);
+    // Is there another page of either? A full page says there may be.
+    const [cardsMore, setCardsMore] = useState(false);
+    const [itemsMore, setItemsMore] = useState(false);
+    const [loadingMore, setLoadingMore] = useState(false);
     // 'date' (newest archived first, the default) | 'name'.
     const [sortBy,   setSortBy]   = useState('date');
     const [sortOpen, setSortOpen] = useState(false);
@@ -67,15 +85,46 @@ export default function OrganizerArchivedPage({ open, send, connected, user, kin
             // still only on this phone until the next sync, and would be
             // missing from the archive the server returns.
             await organizer.sync();
-            const [all, itemsRes] = await Promise.all([
-                fetchArchived(send, user_id),
-                dates ? null : send(COMMANDS.ORGANIZER_GET_ARCHIVED_ITEMS, { user_id }),
-            ]);
-            // A reminder is an entry of type 'date'; everything else is a note.
-            setCards(all.filter(c => (c.type === 'date') === dates));
-            setItems(itemsRes?.items || []);
+            const [found, foundItems] = await Promise.all([_cardsFrom(0), _itemsFrom(0)]);
+            setCards(found);
+            setItems(foundItems);
         } catch  { setFailed(true); }
         finally  { setLoading(false); }
+    }
+
+    // One page of each source from `offset`, noting whether a further page may
+    // follow. The server picks the kind, so a page is this person's newest of
+    // it. Archived to-do items are always notes'.
+    async function _cardsFrom(offset) {
+        const page = await fetchArchived(send, user_id, { kind, limit: _CARDS_PAGE, offset });
+        setCardsMore(page.length === _CARDS_PAGE);
+        return page;
+    }
+    async function _itemsFrom(offset) {
+        if (dates) { setItemsMore(false); return []; }
+        const r = await send(COMMANDS.ORGANIZER_GET_ARCHIVED_ITEMS, { user_id, limit: _ITEMS_PAGE, offset });
+        const page = r?.items || [];
+        setItemsMore(page.length === _ITEMS_PAGE);
+        return page;
+    }
+
+    // The next page of whichever source has more, from where its list ends now
+    // (a delete or restore here also left the server's list, so the count
+    // still lines up).
+    async function showMore() {
+        setLoadingMore(true);
+        try {
+            const [moreCards, moreItems] = await Promise.all([
+                cardsMore ? _cardsFrom(cards.length) : [],
+                itemsMore ? _itemsFrom(items.length) : [],
+            ]);
+            setCards(prev => _append(prev, moreCards, C_ => C_.entry_id));
+            setItems(prev => _append(prev, moreItems, I_ => I_.item_id));
+        } catch (err) {
+            showToast?.(tError(err));
+        } finally {
+            setLoadingMore(false);
+        }
     }
 
     useEffect(() => {
@@ -148,6 +197,14 @@ export default function OrganizerArchivedPage({ open, send, connected, user, kin
                                   onUnarchive={() => unarchiveItem(E_.item)}
                                   onDelete={() => deleteItem(E_.item)} />
                     ))}
+                    {(cardsMore || itemsMore) && (
+                        <div className="grid-toolbar">
+                            <button type="button" className="btn btn-secondary mx-auto"
+                                    onClick={showMore} disabled={loadingMore}>
+                                {loadingMore ? t('common.loading') : t('notes.show_more')}
+                            </button>
+                        </div>
+                    )}
                 </>)}
             </main>
             <Sheet

@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Larry Steere
+
+// ============================================================================
+// sectionReminders.jsx
+// ============================================================================
+// The Organizer's Reminders tab (design/Dates_Design.md §5, §12–§16). Its
+// toolbar line has "Archived ›" on the left and the three views on the right;
+// under it, a card for every month from the earlier of your first
+// reminder and this month, through the later of your last reminder and eleven
+// months from now — a year ahead always, further when a reminder is. Each card
+// lists its days as date lines with that day's reminders under them; a reminder
+// of several days is under each of them (rowDate.jsx says "Day 2 of 3").
+// The date line says the date and how far off it is; the rows under it never
+// repeat either (user, 2026-11-23).
+// Each date is at its current or next occurrence — or, for a one-time date that
+// has ended, its own days (D11: kept until someone archives it).
+// ★ A reminder NEVER moves off its month card (user, 2026-11-16): how near it
+//   is borders its row instead (rowDate.jsx). There is no Now or Past card, so
+//   a month that is over stays above this one until its reminders are archived.
+// ★ THREE VIEWS (VIEWS), chosen once for every card on a toolbar under
+//   the tab line and remembered on this device (user, 2026-11-17): only the
+//   days with reminders, every day as a list, or the month as a calendar. The
+//   buttons are plain icon buttons like the Notes tab's filter; the chosen one
+//   is FILLED, as the nav bar marks its page — never a colour change alone.
+// ★ The calendar is a grid from Sunday, as wide as the page. Every reminder is
+//   a bar — start time, end time where there is room, the name cut at the
+//   bar's end — one unbroken bar across the days it spans, and a week grows to
+//   fit its bars (utils/dates.js calendarWeeks). Tapping a day shows that day
+//   under the grid, the way the lists draw it.
+// ★ Tapping a date line adds a reminder on that day, while the Organizer
+//   switch is on (D15: the switch removes adding).
+// ★ An overlap's warning is laid over the pair, centred across their two rows
+//   (parts/listDateRows.jsx) or their two bars, under each day their times
+//   cross (utils/dates.js overlapNotes), and counted on the month's title, so
+//   a collapsed card still says it has one.
+// A date is a line, never a card (D1). Your own dates slide like a card does:
+// left deletes, right archives; a date shared with you, or a house date, does
+// not.
+// ★ A hidden house date is in List view only — the one place it can be shown
+//   again (user, 2026-11-23).
+//
+// The rows, and what a tap does, are the page's (pageOrganizer.jsx): it owns
+// the reminder sheet and the Show on Coming Up picker, which a Coming Up line
+// on Home opens too.
+// ============================================================================
+
+import { useState } from 'react';
+import { useT }     from '../context/I18nContext.jsx';
+import { useUser }  from '../context/UserContext.js';
+import { loadString, saveString } from '../utils/localPrefs.js';
+import SwipeRow     from './rowSwipe.jsx';
+import DateRow      from './rowDate.jsx';
+import DateRowList, { OverlapMark } from './listDateRows.jsx';
+import ArchivedButton from './buttonArchived.jsx';
+import { byOccurrence, daysOf, overlapPairs, overlapNotes, cellTimes, reminderPhase, calendarWeeks,
+         dayAwayText } from '../utils/dates.js';
+import { addDays, weekdayOf } from '../../../shared/DateRules.js';
+import { formatWallMonth, formatWallDate, formatWallWeekday } from '../utils/display.js';
+import { AddIcon, ArchiveIcon, IssueIcon, ReminderIcon, CalendarGridIcon, EveryDayIcon,
+         ICON_SIZE_SM } from '../utils/Icons.jsx';
+import styles from './sectionReminders.module.css';
+
+// The three views, and the device key the chosen one is kept under.
+const VIEW_KEY = 'reminders_view';
+const VIEWS = [
+    { key: 'reminders', Icon: ReminderIcon },
+    { key: 'calendar',  Icon: CalendarGridIcon },
+    { key: 'list',      Icon: EveryDayIcon },
+];
+
+const MONTHS_AHEAD = 11;
+
+function _addMonths(month, n) {
+    const [y, m] = month.split('-').map(Number);
+    const i = y * 12 + (m - 1) + n;
+    return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`;
+}
+
+/**
+ * @param {object[]} props.rows        every date row (utils/dates.js dateRows)
+ * @param {string}   props.now         'YYYY-MM-DD HH:MM', house clock
+ * @param {string}   props.user_id
+ * @param {Function} props.onOpen(R_)    a row tapped: its sheet, or a house date's choice
+ * @param {Function} props.onNotice(R_)  its "Show on Coming Up" line tapped
+ * @param {Function} props.onArchived    "Archived ›"
+ * @param {Function} [props.onAdd(day)]  a date line tapped — absent while nothing can be added
+ * @param {Function} props.onDelete(R_)  your own reminder slid left
+ * @param {Function} props.onArchive(R_) your own reminder slid right
+ */
+export default function RemindersSection({ rows, now, user_id, onOpen, onNotice, onArchived, onAdd, onDelete, onArchive }) {
+    const { t } = useT();
+    const { settings } = useUser();
+    // Which view every month card is drawn in (VIEWS), remembered on this device.
+    const [mode, setMode] = useState(() => {
+        const v = loadString(VIEW_KEY, 'reminders');
+        return VIEWS.some(V_ => V_.key === v) ? v : 'reminders';
+    });
+    function chooseMode(v) {
+        setMode(v);
+        saveString(VIEW_KEY, v);
+    }
+    // The day picked on each calendar card ({ [month]: day }), for this visit.
+    const [picked, setPicked] = useState({});
+    const today = now.slice(0, 10);
+
+    // The toolbar line: the archive on the left, the three views on the right.
+    const toolbar = (
+        <div className="grid-toolbar">
+            <ArchivedButton onClick={onArchived} />
+            <div className="row-actions ml-auto">
+                {VIEWS.map(({ key, Icon }) => (
+                    <button key={key} type="button"
+                            className={`btn btn-icon${mode === key ? ' btn-primary' : ''}`}
+                            aria-pressed={mode === key}
+                            title={t(`dates.view_${key}`)}
+                            aria-label={t(`dates.view_${key}`)}
+                            onClick={() => chooseMode(key)}>
+                        <Icon />
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+
+    if (rows.length === 0) {
+        return (
+            <main className="card-grid">
+                {toolbar}
+                <div className="empty-state">
+                    <h2>{t('dates.none')}</h2>
+                    {onAdd && <p>{t('notes.empty_hint_1')}<AddIcon />{t('dates.empty_hint_2')}</p>}
+                </div>
+            </main>
+        );
+    }
+
+    // A hidden house date is in List view only (see above).
+    const listed = rows.filter(R_ => (R_.occ || R_.kind !== 'house') && (!R_.hidden || mode === 'list'))
+                       .sort(byOccurrence);
+    const pairs  = overlapPairs(rows, now);
+    const notes  = overlapNotes(pairs, listed);
+    const byDay = new Map();
+    for (const R_ of listed) {
+        for (const day of daysOf(R_)) {
+            if (!byDay.has(day)) byDay.set(day, []);
+            byDay.get(day).push(R_);
+        }
+    }
+    const overlapDays = new Set(pairs.flatMap(P_ => P_.days));
+    const listedDays = [...byDay.keys()].sort();
+    const thisMonth  = today.slice(0, 7);
+    const first = listedDays.length && listedDays[0].slice(0, 7) < thisMonth ? listedDays[0].slice(0, 7) : thisMonth;
+    const ahead = _addMonths(thisMonth, MONTHS_AHEAD);
+    const lastListed = listedDays.length ? listedDays[listedDays.length - 1].slice(0, 7) : thisMonth;
+    const last  = lastListed > ahead ? lastListed : ahead;
+    const months = [];
+    for (let m = first; m <= last; m = _addMonths(m, 1)) months.push(m);
+
+    // One reminder under one day (DateRowList keys and wraps it).
+    const line = (R_, day, overlaps) => {
+        const row = <DateRow row={R_} now={now} day={day} overlaps={overlaps}
+                             onNotice={() => onNotice(R_)} onClick={() => onOpen(R_)} />;
+        if (R_.kind !== 'own' || R_.entry.owner_user_id !== user_id) return row;
+        return (
+            <SwipeRow onDelete={() => onDelete(R_)}
+                      onSwipeRight={() => onArchive(R_)} rightLabel="notes.archiving" rightIcon={<ArchiveIcon />}>
+                {row}
+            </SwipeRow>
+        );
+    };
+
+    const dayBlock = day => (
+        <div key={day}>
+            <div className={`row items-start gap-sm py-xs font-sm${day === today ? '' : ' dim'}${onAdd ? ' pointer' : ''}`}
+                 onClick={onAdd ? () => onAdd(day) : undefined}>
+                <span className="flex-1 min-w-0">{formatWallDate(day, today)}</span>
+                {day >= today && <span className="shrink-0 text-right">{dayAwayText(day, today, t)}</span>}
+            </div>
+            {byDay.has(day)
+                ? <DateRowList rows={byDay.get(day)} notes={notes} day={day} className="pl-lg"
+                               renderRow={(R_, overlaps) => line(R_, day, overlaps)} />
+                : <div className="pl-lg dim font-sm">{t('dates.day_none')}</div>}
+        </div>
+    );
+
+    // The month as a grid from Sunday, then the picked day under it: today on
+    // this month's card; on any other, nothing until a day is tapped.
+    const calendar = (month, days) => {
+        const lead  = weekdayOf(days[0]);
+        const sel   = picked[month] ?? (today.startsWith(month) ? today : null);
+        const weeks = calendarWeeks(listed, month, pairs);
+        // A week is one grid: each day's button fills its column under every
+        // line (it is what a tap lands on); the day numbers, the bars and the
+        // overlap warnings are laid over it and let taps through.
+        return (<>
+            <div className={styles.monthGrid}>
+                <div className={styles.week}>
+                    {Array.from({ length: 7 }, (_, i) => (
+                        <div key={i} className={styles.weekday}>{formatWallWeekday(addDays(days[0], i - lead))}</div>
+                    ))}
+                </div>
+                {weeks.map((W_, w) => (
+                    <div key={w} className={styles.week}>
+                        {W_.days.map((day, c) => {
+                            if (!day) return null;
+                            const here = byDay.get(day) ?? [];
+                            const label = [formatWallDate(day, today),
+                                ...(here.length ? [here.map(R_ => R_.name || t('dates.untitled')).join(', ')] : []),
+                                ...(overlapDays.has(day) ? [t('dates.overlap_label')] : [])].join(' · ');
+                            return (
+                                <button key={day} type="button" className={styles.dayCell}
+                                        style={{ gridColumn: c + 1, gridRow: `1 / span ${W_.lanes + 2}` }}
+                                        aria-pressed={day === sel}
+                                        aria-label={label} title={label}
+                                        onClick={() => setPicked(P_ => ({ ...P_, [month]: day }))} />
+                            );
+                        })}
+                        {W_.days.map((day, c) => day && (
+                            <span key={`n${day}`} className={styles.dayHead} aria-hidden="true"
+                                  style={{ gridColumn: c + 1, gridRow: 1 }}
+                                  data-today={day === today || undefined}
+                                  data-past={day < today || undefined}
+                                  data-picked={day === sel || undefined}>
+                                {Number(day.slice(8))}
+                            </span>
+                        ))}
+                        {W_.bars.map(B_ => {
+                            const T_ = cellTimes(B_.R_, B_.first, settings);
+                            return (
+                                <span key={B_.R_.key} className={styles.dayEntry} aria-hidden="true"
+                                      style={{ gridColumn: `${B_.c1 + 1} / ${B_.c2 + 2}`, gridRow: B_.lane + 2 }}
+                                      data-phase={reminderPhase(B_.R_, now) ?? undefined}
+                                      data-cont-start={B_.contStart || undefined}
+                                      data-cont-end={B_.contEnd || undefined}>
+                                    {T_ && <span className={styles.entryTime}>
+                                        {T_.start}{T_.end && <span className={styles.entryEnd}>–{T_.end}</span>}
+                                    </span>}
+                                    <span className={styles.entryName}>{B_.R_.name || t('dates.untitled')}</span>
+                                </span>
+                            );
+                        })}
+                        {W_.marks.map(M_ => (
+                            <OverlapMark key={M_.key}
+                                         style={{ gridColumn: M_.c + 1, gridRow: `${M_.from + 2} / ${M_.to + 3}` }}>
+                                <IssueIcon size={ICON_SIZE_SM} tone="inherit" aria-hidden="true" />
+                            </OverlapMark>
+                        ))}
+                    </div>
+                ))}
+            </div>
+            {sel && dayBlock(sel)}
+        </>);
+    };
+
+    const monthCard = month => {
+        const days = [];
+        for (let d = `${month}-01`; d.startsWith(month); d = addDays(d, 1)) days.push(d);
+        const shown = mode === 'reminders' ? days.filter(d => byDay.has(d)) : days;
+        // Each overlapping pair once, in the month their times cross.
+        const count = pairs.filter(P_ => P_.days.some(d => d.startsWith(month))).length;
+        return (
+            <div key={month} className={`card${mode === 'calendar' ? ` ${styles.wideCard}` : ''}`}>
+                <div className="section-header">
+                    <div className="drawer-section-title font-lg fw-bold dim">
+                        {formatWallMonth(`${month}-01`)}
+                        {count > 0 && ` · ${count === 1 ? t('dates.overlap_one') : t('dates.overlap_many', { n: count })}`}
+                    </div>
+                </div>
+                {mode === 'calendar' ? calendar(month, days)
+                    : shown.length > 0 ? shown.map(dayBlock)
+                    : <div className="dim font-sm">{t('dates.month_none')}</div>}
+            </div>
+        );
+    };
+
+    return (
+        <main className="card-grid">
+            {toolbar}
+            {months.map(monthCard)}
+        </main>
+    );
+}

@@ -28,10 +28,10 @@
 // How near it is borders the row (utils/dates.js reminderPhase, drawn by
 // index.css: yellow the day before, red from an hour before until an hour
 // after; once it is over the whole row is faded instead, user 2026-11-23), and
-// words say the same thing — the colour is
-// never the only cue. On Coming Up they sit at the right of its date. Under a
-// date line, "tomorrow" / "today" are the line's; what the line cannot say —
-// "starts in 30 minutes", "now", "ended" — sits at the right of the third line.
+// words say the same thing — the colour is never the only cue. On Coming Up
+// they sit at the right of its date. Under a date line, "tomorrow" / "today"
+// are the line's; what the line cannot say — "starts in 30 minutes", "now",
+// "ended" — sits at the right of the third line.
 //
 // A reminder whose time crosses another's says so with the warning glyph AND
 // the other's name. Which of the two carries it, and on which day, is the

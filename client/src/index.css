@@ -3051,7 +3051,7 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
 .list-row:last-child { border-bottom: none; }
 .list-row:hover      { background: var(--surface2); }
 /* Which colour each phase of a reminder wears is said ONCE, here:
-   --phase-tint (a calendar bar's translucent fill, pageOrganizer.module.css)
+   --phase-tint (a calendar bar's translucent fill, sectionReminders.module.css)
    and --phase-border (a list row's SOLID border, user 2026-11-17), one hue
    each, so the two surfaces cannot come to disagree. An ended reminder has
    no hue: its row and its bar are faded, by this one rule for both. */

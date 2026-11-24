@@ -21,9 +21,9 @@
 import { useState, useEffect } from 'react';
 import { useT } from '../context/I18nContext.jsx';
 import {
-    dateProblem, endDateForTime, addMinutesToClock, addDays, daysBetween, NOTICE_DAYS,
+    dateProblem, endDateForTime, addMinutesToClock, addDays, daysBetween,
 } from '../../../shared/DateRules.js';
-import { noticeText, lengthText } from '../utils/dates.js';
+import { noticeText, noticeOptions, lengthText } from '../utils/dates.js';
 import { shareValuesOf, toggleShareValue, sharedWithOf, shareText } from '../utils/organizer.js';
 import Sheet from './sheet.jsx';
 import { CancelIcon, CheckIcon } from '../utils/Icons.jsx';
@@ -35,9 +35,10 @@ const _LENGTHS = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720];
 // The pick list's one row that is not a length.
 const _NO_END = '__no_end__';
 
-// Minutes from one wall-clock time to the next later one (an end at or before
-// the start is the next day, as endDateForTime has it).
-function _minutesBetween(start, end) {
+// How long from a start CLOCK time to an end one, in minutes — an end at or
+// before the start is the next day, as endDateForTime has it. (Not
+// utils/dates.js minutesBetween, which measures between two moments.)
+function _clockLength(start, end) {
     const toMin = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
     const d = (toMin(end) - toMin(start) + 1440) % 1440;
     return d === 0 ? 1440 : d;
@@ -90,7 +91,7 @@ function _fields(D_) {
  * @param {Function} props.onCreate(fields)
  * @param {Function} props.onChange(fields) a change to an existing date
  * @param {Function} [props.onMyNotice(n)]  a recipient's own notice (async)
- * @param {object[]} props.shareOptions     the share picker's rows (the page's)
+ * @param {object[]} props.shareOptions     the share picker's rows (shareOptionsFor)
  * @param {object[]} props.users            for naming who it is shared with
  * @param {Function} props.onClose
  */
@@ -128,7 +129,7 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
 
     // The end time is edited directly, like Time; the pick list on the right
     // only fills it in from a length, and says the length whatever set it.
-    const length    = D_.start_time && D_.end_time ? _minutesBetween(D_.start_time, D_.end_time) : null;
+    const length    = D_.start_time && D_.end_time ? _clockLength(D_.start_time, D_.end_time) : null;
     const endsValue = !D_.end_time ? _NO_END : (_LENGTHS.includes(length) ? length : null);
     const endsText  = !D_.start_time ? t('dates.ends_needs_time')
                     : !D_.end_time   ? t('dates.ends_none')
@@ -273,7 +274,7 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                onSelect={pickEnds}
                onClose={() => setEndsOpen(false)} />
         <Sheet open={noticeOpen} title={recipient ? t('dates.my_notice') : t('dates.notice')}
-               options={NOTICE_DAYS.map(n => ({ value: n, label: noticeText(n, t) }))}
+               options={noticeOptions(t)}
                value={noticeShown}
                onSelect={n => { if (recipient) setMine(n); else set({ notice_days: n }); setNoticeOpen(false); }}
                onClose={() => setNoticeOpen(false)} />

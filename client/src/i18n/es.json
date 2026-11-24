@@ -1537,6 +1537,7 @@
   "notes.archive_unavailable_hint": "Conéctate al servidor para ver el archivo.",
   "notes.nothing_archived": "Nada archivado",
   "notes.nothing_archived_hint": "Desliza una tarjeta o elemento de tarea hacia la derecha para archivarlo — se conservará aquí.",
+  "notes.show_more": "Mostrar más",
   "notes.sort_disabled": "NOTA: La ordenación está desactivada mientras hay filtros activos.",
   "notes.sort": "Ordenar",
   "notes.sort_by": "Ordenar por",
