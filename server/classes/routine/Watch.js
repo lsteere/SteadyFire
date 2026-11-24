@@ -4,15 +4,18 @@
 // ============================================================================
 // WATCH ENGINE
 // ============================================================================
-// Owns the full watch evaluation pipeline:
-//   1. Match incoming endpoint events to enabled watches (direct or group)
-//   2. Evaluate all modifiers (mode, schedule)
-//   3. Build rich context for downstream routine execution
-//   4. Hand off to Routine for each watch that passes
-//
-// Called by Event.onEndpointAttributeChange() after state has been updated and
-// broadcast, and by Range._commit when a reading moves between bands. Never
-// called directly by protocol adapters or the command layer.
+// Owns the full watch evaluation pipeline. Six ways in, one path out:
+//   attribute change  Event.onEndpointAttributeChange → evaluateWatch
+//   band change       Range._commit → onBandChange
+//   held time         Event → onTimedValue arms it; its countdown → _heldDue
+//   reminder          Timer → _remind, after a band or held fire
+//   Do moment         ScheduleDoEngine → fireScheduleSource
+//   cluster event     Event.onClusterEvent → evaluateClusterEvent
+// Each finds the watches with a source on what happened, picks the sources
+// that fire by the watch's ANY / ALL / EACH rule (_pickFiring), asks the
+// modifiers, writes the audit row and runs the firing source's Run (THE FIRE
+// TAIL). Never called by protocol adapters; the watch commands only tell it a
+// watch changed (changed()).
 //
 // ★ A NUMBER IS WATCHED BY ITS BANDS (design/Ranges_Design.md §7). A Range
 // says what a condition IS ("Pipes sweating"); a band source (target_type
@@ -53,15 +56,8 @@ export class Watch {
         this.HELD = new Map();   // "<source_cid>|<member attribute_cid>" → one stay being timed
     }
 
-    /** Fetch a watch row by cid — used by the centralized cid name resolver. */
-    async getById(watch_cid) {
-        return await this.app.Database.get(
-            `SELECT watch_cid, name FROM watch WHERE watch_cid = ?`, [watch_cid]
-        );
-    }
-
     // ========================================================================
-    // ENTRY POINT
+    // ATTRIBUTE CHANGES — Event.onEndpointAttributeChange
     // ========================================================================
 
     /**
@@ -82,7 +78,7 @@ export class Watch {
 
         log(this.app, 'DEBUG', 'Watch', `Found ${candidates.length} candidate watch(s) for ${attribute_cid}`);
 
-        // Execution mode is house-wide config (default 'serial'):
+        // Execution mode is house-wide config (default 'parallel'):
         //   serial   — each matching watch runs to completion (routines and all)
         //              before the next starts. Deterministic last-writer ordering
         //              when watches touch the same device; one slow watch delays
@@ -107,7 +103,7 @@ export class Watch {
             // allSettled so one watch's failure can't abort the rest.
             const outcomes = await Promise.allSettled(
                 candidates.map(({ watch, sources }) =>
-                    this._handleEventWatch(watch, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id, true))
+                    this._handleAttributeChange(watch, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id, true))
             );
             for (const o of outcomes) {
                 if (o.status === 'rejected') {
@@ -121,7 +117,7 @@ export class Watch {
         let fired = false;
         for (const { watch, sources } of candidates) {
             try {
-                if (await this._handleEventWatch(watch, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id)) {
+                if (await this._handleAttributeChange(watch, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id)) {
                     fired = true;
                 }
             } catch (err) {
@@ -131,9 +127,11 @@ export class Watch {
         return fired;
     }
 
-    // ── Event watch handler (original evaluateWatch loop body) ────────────
-
-    async _handleEventWatch(watch, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id, detachActions = false) {
+    /**
+     * One watch, one attribute change: which of its change sources rose, the
+     * ANY/ALL/EACH rule, the modifiers, then one fire per firing source.
+     */
+    async _handleAttributeChange(watch, sources, attribute_cid, old_value, new_value, user_initiated, user_initiated_at, attribute_event_id, detachActions = false) {
         // A watch is a set of sources. An incoming attribute change is
         // dispatched to the device sources it touches:
         //
@@ -180,357 +178,6 @@ export class Watch {
     }
 
     // ========================================================================
-    // CONTEXT BUILDER
-    // ========================================================================
-
-    /**
-     * Build the execution context that flows through the full routine chain —
-     * the one builder for every way a watch fires. Routine.buildDefaultContext()
-     * is the hand-run's.
-     *
-     * Context shape:
-     *   routine_cid          — populated by Routine as it executes each one
-     *   origin               — origin actor, recorded as initiated_by
-     *   run_by               — watch_cid that fired
-     *   source_cluster_cid   — the cluster whose attribute change matched
-     *   source_attribute_id  — the specific attribute that changed
-     *   source_value         — the value that matched the watch, printed
-     *   subjects             — [{ device_name, service_name, location }] of what fired
-     *   source_group_cid     — group_cid if fired via a group source, else null
-     *   source_group_name    — display name of the group, else null
-     *   depth                — recursion counter, starts at 0
-     *   started_at           — ISO timestamp for log correlation
-     *   parent_event_id      — the watch's own audit row
-     *
-     * @param {object} watch
-     * @param {string} parent_event_id  the `watch` row _recordWatchFire wrote
-     * @param {object} [opts]
-     * @param {string} [opts.cid]       what fired: an attribute, a calculated
-     *        reading, or a cluster for an event. None for a Do moment, which
-     *        has no device behind it and acts through groups, not '@watch'.
-     * @param {*}      [opts.value]     the value that matched
-     * @param {string} [opts.source_group_cid]  the group, when fired through one
-     * @param {string} [opts.origin]    ORIGIN.WATCH, or SCHEDULE_DO for a Do
-     * @returns {Promise<object>}
-     */
-    async _buildContext(watch, parent_event_id, { cid = null, value = null, source_group_cid = null,
-                                                  user_initiated = 0, user_initiated_at = null,
-                                                  origin = ORIGIN.WATCH } = {}) {
-        const { cluster_cid, endpoint_cid, attribute_id } = cid ? parseId(cid) : {};
-
-        // The names every alert, email, spoken line and push notification
-        // quotes — {device_name}, {service_name}, {location} — read ONCE here
-        // as one subject (see fillTemplate). A calculated reading has no
-        // endpoint: nameParts names it through whatever hosts it.
-        let Subject_ = null;
-        if (cid) {
-            try {
-                Subject_ = await this.app.Device.nameParts(endpoint_cid ?? cid);
-            } catch { /* names render blank; the run still goes ahead */ }
-        }
-
-        return {
-            routine_cid:         null,             // set by Routine as each one runs
-            origin,
-            run_by:              watch.watch_cid,
-            source_cluster_cid:  cluster_cid ?? null,
-            // A cluster EVENT is addressed at the cluster, so there is no
-            // attribute in the cid — null says that, where String(undefined)
-            // would have put the word "undefined" into every alert template.
-            source_attribute_id: attribute_id == null ? null : String(attribute_id),
-            // Printed, not raw: this reaches a person only as text.
-            source_value:        cid ? (this.app.ValueResolver?.displayAt(cid, value) ?? value) : null,
-            subjects:            Subject_ ? [Subject_] : [],
-            source_group_cid,
-            source_group_name:   source_group_cid ? (this.app.Group.getGroup(source_group_cid)?.name ?? null) : null,
-            depth:               0,
-            started_at:          new Date().toISOString(),
-            user_initiated,
-            user_initiated_at,
-            parent_event_id,
-        };
-    }
-
-    /** {duration_seconds} and {duration} (in words) for a stay that began at `since` (ms). */
-    _durationTokens(since) {
-        const duration_seconds = since != null ? Math.max(0, Math.round((Date.now() - since) / 1000)) : null;
-        return { duration_seconds, duration: duration_seconds != null ? formatDurationWords(duration_seconds) : null };
-    }
-
-    /**
-     * The group_cid a source targets, or null for a direct cluster source.
-     * A group source's target_cid is "group_cid:attribute_id" (see baseCid).
-     *
-     * @param {object} source - watch_source row
-     * @returns {string|null}
-     */
-    _sourceGroupCid(source) {
-        if (source.target_type === 'group') return baseCid(source.target_cid);
-        // A band source on a group's reading ("Group.<uuid>:<attr>").
-        if (source.target_type === 'band' && attrSuffixOf(source.target_cid) != null) return baseCid(source.target_cid);
-        return null;
-    }
-
-    // ========================================================================
-    // WATCH MATCHING
-    // ========================================================================
-
-    /**
-     * The watches with a source on the changed attribute — itself, or a group
-     * it is a member of — each with ALL its sources, so _evaluateSources can
-     * apply the ANY/ALL/EACH rule against current state. Not a band source:
-     * its reading changing is the Range's to judge.
-     *
-     * @param {string} attribute_cid
-     * @returns {Promise<Array<{watch: object, sources: object[]}>>}
-     */
-    async _findCandidateWatches(attribute_cid) {
-        const targets = this._targetsOf(attribute_cid);
-        return this._watchesWithSource(
-            `COALESCE(target_type, '') <> 'band' AND target_cid IN (${targets.map(() => '?').join(', ')})`,
-            targets);
-    }
-
-    /**
-     * The target_cids a source on this reading can carry: the reading itself,
-     * and "Group.<uuid>:<attr>" for every group its cluster is in.
-     */
-    _targetsOf(value_cid) {
-        const targets = [value_cid];
-        const { cluster_cid, attribute_id } = parseId(value_cid);
-        if (cluster_cid && attribute_id != null) {
-            for (const g of this.app.Group.getGroupsContaining(cluster_cid)) {
-                targets.push(withAttrSuffix(g.cluster_group_cid, attribute_id));
-            }
-        }
-        return targets;
-    }
-
-    /**
-     * The enabled, non-broken watches with an enabled source matching `where`
-     * (a condition on watch_source), each with all its sources.
-     */
-    async _watchesWithSource(where, args = []) {
-        const rows = await this.app.Database.all(
-            `SELECT DISTINCT watch_cid FROM watch_source WHERE enabled = 1 AND ${where}`, args);
-        return this._loadWatchSources(rows.map(r => r.watch_cid));
-    }
-
-    /**
-     * Enabled, non-broken watches among `cidList`, each with ALL its enabled
-     * sources — the ones that did not just change are what ALL logic asks.
-     *
-     * @param {string[]} cidList
-     * @returns {Promise<Array<{watch: object, sources: object[]}>>}
-     */
-    async _loadWatchSources(cidList) {
-        if (cidList.length === 0) return [];
-        const placeholders = cidList.map(() => '?').join(', ');
-
-        const rows = await this.app.Database.all(
-            `SELECT t.watch_cid, t.name, t.enabled, t.is_dangling, t.source_logic,
-                    ts.source_cid          AS src_source_cid,
-                    ts.target_cid          AS src_target_cid,
-                    ts.target_type         AS src_target_type,
-                    ts.internal_value      AS src_internal_value,
-                    ts.enabled             AS src_enabled,
-                    ts.evaluation_order    AS src_evaluation_order,
-                    ts.comparison_operator AS src_comparison_operator,
-                    ts.threshold_value     AS src_threshold_value,
-                    ts.range_cid           AS src_range_cid,
-                    ts.held_seconds        AS src_held_seconds,
-                    ts.fire_mode                  AS src_fire_mode,
-                    ts.recurring_interval_minutes AS src_recurring_interval_minutes,
-                    ts.max_repeats                AS src_max_repeats
-             FROM watch t
-             JOIN watch_source ts ON ts.watch_cid = t.watch_cid
-             WHERE t.watch_cid IN (${placeholders})
-               AND t.enabled   = 1
-               AND t.is_dangling = 0
-               AND ts.enabled  = 1
-             ORDER BY t.watch_cid, ts.evaluation_order`,
-            cidList
-        );
-
-        // Group rows into { watch, sources[] } pairs
-        const watchMap = new Map();
-        for (const row of rows) {
-            if (!watchMap.has(row.watch_cid)) {
-                watchMap.set(row.watch_cid, {
-                    watch: {
-                        watch_cid:  row.watch_cid,
-                        name:         row.name,
-                        enabled:      row.enabled,
-                        is_dangling:  row.is_dangling,
-                        source_logic: row.source_logic ?? 'or',
-                    },
-                    sources: [],
-                });
-            }
-            watchMap.get(row.watch_cid).sources.push({
-                source_cid:                 row.src_source_cid,
-                target_cid:                 row.src_target_cid,
-                target_type:                row.src_target_type,
-                internal_value:             row.src_internal_value,
-                enabled:                    row.src_enabled,
-                evaluation_order:           row.src_evaluation_order,
-                comparison_operator:        row.src_comparison_operator ?? 'eq',
-                threshold_value:            row.src_threshold_value ?? null,
-                range_cid:                  row.src_range_cid ?? null,
-                held_seconds:               row.src_held_seconds ?? null,
-                fire_mode:                  row.src_fire_mode ?? 'change',
-                recurring_interval_minutes: row.src_recurring_interval_minutes ?? null,
-                max_repeats:                row.src_max_repeats                ?? null,
-            });
-        }
-
-        return [...watchMap.values()];
-    }
-
-    /**
-     * Evaluate a watch's CHANGE sources for the given attribute change, using
-     * the watch's source_logic, and return the sources that fired (each one's
-     * own run-list is what runs) — empty when none did.
-     *
-     * ANY  ('or')   — the first matching change source with a rising edge
-     *                 (condition became true this change). One Run, so one fire.
-     *
-     * ALL  ('and')  — as ANY, but only when every other change source is
-     *                 satisfied now — including one this same change touched
-     *                 without making it rise.
-     *
-     * EACH ('each') — EVERY matching source with a rising edge: each When is
-     *                 its own pair with its own Run.
-     *
-     * @param {object}   watch        - Watch row with source_logic field
-     * @param {object[]} sources        - the watch's CHANGE-mode sources
-     * @param {string}   attribute_cid  - The attribute that just changed
-     * @param {*}        old_value      - Previous attribute value
-     * @param {*}        new_value      - Current attribute value
-     * @returns {object[]} the firing sources
-     */
-    _evaluateSources(watch, sources, attribute_cid, old_value, new_value) {
-        const changedSources = sources.filter(s => this._sourceMatchesAttribute(s, attribute_cid));
-        // A held source never fires on the edge itself: its countdown does.
-        const rising = changedSources.filter(s => !this._isHeld(s) && this._isRisingEdge(s, old_value, new_value));
-        return this._pickFiring(watch, sources, rising);
-    }
-
-    /**
-     * The source_logic rule, given which of a watch's sources just rose. One
-     * rule for an attribute change, a band change and a held time.
-     *
-     * ★ UNDER ALL, EVERY SOURCE BUT THE ONES THAT ROSE IS ASKED — not every
-     * source the change left alone. A source the same change touched without
-     * making it rise ("Door X is Closed", when Door X opening made its group's
-     * "is Open" rise) is false now, and skipping it fired the watch anyway.
-     * State is committed before any of this runs, so asking it live is right.
-     */
-    _pickFiring(watch, sources, rising) {
-        const logic = watch.source_logic ?? 'or';
-        if (rising.length === 0) return [];
-
-        if (logic === 'each') return rising;
-
-        if (logic === 'or') return [rising[0]];
-
-        if (logic === 'and') {
-            const allMet = sources.filter(s => !rising.includes(s)).every(s => this._isSatisfiedNow(s));
-            return allMet ? [rising[0]] : [];
-        }
-
-        log(this.app, 'WARN', 'Watch', `Unknown source_logic "${logic}" on watch "${watch.name}" — treating as or`);
-        return [rising[0]];
-    }
-
-    /**
-     * Returns true only when the condition transitions from false → true.
-     * Never fires on first report (old_value null) to avoid spurious watches
-     * on device reconnect.
-     *
-     * @param {object} source     - watch_source row
-     * @param {*}      old_value  - Previous attribute value
-     * @param {*}      new_value  - Current attribute value
-     * @returns {boolean}
-     */
-    _isRisingEdge(source, old_value, new_value) {
-        if (old_value === null || old_value === undefined) return false;
-        return !this._checkCondition(source, old_value) && this._checkCondition(source, new_value);
-    }
-
-    /**
-     * Whether a changed attribute affects a given source.
-     * A cluster source matches when its target_cid equals the attribute_cid.
-     * A group source ("group_cid:attribute_id") matches when the attribute_id
-     * lines up and the group contains the fired cluster.
-     *
-     * @param {object} source        - watch_source row
-     * @param {string} attribute_cid - The attribute that just changed (depth 6)
-     * @returns {boolean}
-     */
-    _sourceMatchesAttribute(source, attribute_cid) {
-        const type = source.target_type ?? 'cluster';
-        if (type !== 'cluster' && type !== 'group') return false;
-        return this._readingsOf(source).includes(attribute_cid);
-    }
-
-    /**
-     * Check whether a single value satisfies a source's condition.
-     *
-     * Supports operators: eq, gt, gte, lt, lte, between, outside.
-     * For between/outside, internal_value is the lower bound and
-     * threshold_value is the upper bound (both inclusive for between).
-     *
-     * @param {object} source - watch_source row with comparison_operator,
-     *                          internal_value, threshold_value
-     * @param {*}      value  - Value to test
-     * @returns {boolean}
-     */
-    _checkCondition(source, value) {
-        const op = source.comparison_operator ?? 'eq';
-        if (!COMPARISON_OPERATORS.has(op)) {
-            log(this.app, 'WARN', 'Watch',
-                `Unknown comparison_operator "${op}" on source ${source.target_cid} — returning false`);
-            return false;
-        }
-        // The comparison itself lives in shared/Severity.js because condition
-        // rules ask the identical question of the identical column names. Two
-        // copies would be two chances to disagree about what `between` includes.
-        return matchesCondition(source, value);
-    }
-
-    /**
-     * Is this source's condition true RIGHT NOW? Used by ALL logic to check
-     * every source but the ones that just rose.
-     *
-     * ★★ UNKNOWN IS NOT SATISFIED. This read the raw index, so an AND sibling
-     * whose sensor had gone offline kept passing on the last value it reported
-     * — "the door is closed" from a sensor dead for a week. It now goes through
-     * DeviceService.readConditionValues, the same fail-closed reader the safety
-     * interlocks use, so offline, out of service and never reported all fail.
-     *
-     * ★ A GROUP IS SATISFIED WHEN ANY MEMBER IS. It used members[0] as a
-     * representative, so which member decided depended on sort order. "Any"
-     * is what a group source already means on a watch: it fires when any
-     * member changes.
-     *
-     * @param {object} source - watch_source row
-     * @returns {boolean}
-     */
-    _isSatisfiedNow(source) {
-        // An event is a moment, not a value: nothing about it is true "now".
-        if (source.target_type === 'event') return false;
-        if (this._isHeld(source)) {
-            return this._readingsOf(source).some(member_cid => this._heldNow(source, member_cid));
-        }
-        if (source.target_type === 'band') {
-            return this._readingsOf(source).some(value_cid => this._bandAnswersNow(source, value_cid));
-        }
-        return this.app.DeviceService.readConditionValues(source.target_cid, source.target_type)
-            .some(reading => 'value' in reading && this._checkCondition(source, reading.value));
-    }
-
-    // ========================================================================
     // BAND SOURCES (target_type='band')
     // ========================================================================
     // A band source names a reading (target_cid — an attribute, a calculated
@@ -556,45 +203,6 @@ export class Watch {
     // reading switched out of service (its service, its device, or for a
     // calculated reading any input's) neither fires, nor answers an ALL
     // sibling, nor keeps reminding.
-    //
-    // REMINDERS ("remind every N min while it stays", at most max_repeats fires
-    // in all) are armed per source and per member reading. A band move the
-    // source no longer answers ends them (Timer.pruneReminders) — and so does
-    // the reading going offline, which is no band. A restart or a return from
-    // offline resumes them (resumeReminders) without firing: "remind every 5
-    // minutes" must not go quiet because the server restarted with the garage
-    // still open. The count starts over then — what fired before is not known.
-
-    /** The readings a band or held source covers: its own, or each group member's. */
-    _readingsOf(source) {
-        return this.app.Group.memberReadings(source.target_cid) ?? [source.target_cid];
-    }
-
-    /** Does the reading's band, right now, answer this source? Never while it is out of service. */
-    _bandAnswersNow(source, value_cid) {
-        if (this._outOfService(value_cid)) return false;
-        return bandAnswers(source, this.app.Range?.bandNow(value_cid) ?? null,
-            this.app.Range?.rangeOf(source.range_cid) ?? null);
-    }
-
-    /** Is the reading switched out of service — its service or device, or any input of a calculated one? */
-    _outOfService(value_cid) {
-        const cids = parseId(value_cid).type_id === ENTITY.CALC
-            ? (this.app.Calc?.inputsOf(value_cid) ?? [])
-            : [value_cid];
-        return cids.some(cid => this.app.DeviceService?.isMuted(cid));
-    }
-
-    /**
-     * The enabled watches with a band source on this reading — itself, or a
-     * group it is a member of — in this Range, each with all its sources.
-     */
-    async _findBandWatches(value_cid, range_cid) {
-        const targets = this._targetsOf(value_cid);
-        return this._watchesWithSource(
-            `target_type = 'band' AND range_cid = ? AND target_cid IN (${targets.map(() => '?').join(', ')})`,
-            [range_cid, ...targets]);
-    }
 
     /**
      * A reading moved between bands (Range._commit). `event_id` is the band row
@@ -618,11 +226,11 @@ export class Watch {
         let fired = false;
         for (const { watch, sources } of candidates) {
             try {
-                const deviceSources = sources.filter(s => s.fire_mode === 'change');
-                const changed = deviceSources.filter(s =>
+                const changeSources = sources.filter(s => s.fire_mode === 'change');
+                const changed = changeSources.filter(s =>
                     s.target_type === 'band' && this._readingsOf(s).includes(value_cid));
                 const rising  = changed.filter(s => !bandAnswers(s, was, Range_) && bandAnswers(s, now, Range_));
-                const firing  = this._pickFiring(watch, deviceSources, rising);
+                const firing  = this._pickFiring(watch, changeSources, rising);
                 if (firing.length === 0) continue;
                 if (!await this._modifiersPass(watch, 'Watch', 'skipping')) continue;
 
@@ -641,6 +249,32 @@ export class Watch {
             }
         }
         return fired;
+    }
+
+    /**
+     * The enabled watches with a band source on this reading — itself, or a
+     * group it is a member of — in this Range, each with all its sources.
+     */
+    async _findBandWatches(value_cid, range_cid) {
+        const targets = this._targetsOf(value_cid);
+        return this._watchesWithSource(
+            `target_type = 'band' AND range_cid = ? AND target_cid IN (${targets.map(() => '?').join(', ')})`,
+            [range_cid, ...targets]);
+    }
+
+    /** Does the reading's band, right now, answer this source? Never while it is out of service. */
+    _bandAnswersNow(source, value_cid) {
+        if (this._outOfService(value_cid)) return false;
+        return bandAnswers(source, this.app.Range?.bandNow(value_cid) ?? null,
+            this.app.Range?.rangeOf(source.range_cid) ?? null);
+    }
+
+    /** Is the reading switched out of service — its service or device, or any input of a calculated one? */
+    _outOfService(value_cid) {
+        const cids = parseId(value_cid).type_id === ENTITY.CALC
+            ? (this.app.Calc?.inputsOf(value_cid) ?? [])
+            : [value_cid];
+        return cids.some(cid => this.app.DeviceService?.isMuted(cid));
     }
 
     /**
@@ -695,153 +329,6 @@ export class Watch {
         return value == null ? null : (this.app.ValueResolver?.displayAt(value_cid, value) ?? String(value));
     }
 
-    /**
-     * Arm the next reminder: the source reminds, the cap is not reached, and
-     * it still answers — its band, or its state held long enough. max_repeats
-     * is the TOTAL fires allowed while it stays (counting the first); null =
-     * unlimited.
-     *
-     * @param {number} fire_count  the fire this follows — 0 for the first
-     */
-    _armReminder(watch, source, value_cid, fire_count, band_previous) {
-        const minutes = Number(source.recurring_interval_minutes) || 0;
-        if (minutes <= 0) return;
-        const next = fire_count + 1;
-        if (source.max_repeats != null && next >= source.max_repeats) return;
-        if (!this._answersNow(source, value_cid)) return;
-        this.app.Timer?.startReminder(watch.watch_cid, source.source_cid, value_cid, minutes * 60,
-            () => this._remind(watch.watch_cid, source.source_cid, value_cid, next, band_previous),
-            () => this._answersNow(source, value_cid));
-    }
-
-    /**
-     * A reminder came due. ★ THE WATCH IS READ AGAIN, as on a held time: it
-     * may have been switched off, edited or flagged broken since it was armed.
-     * The source is asked live — one that no longer answers ends its reminders
-     * here, because not every way a condition ends prunes them (switching a
-     * device out of service tells nothing). Otherwise the next is armed FIRST,
-     * then this one runs if the rest of the watch lets it: every other When
-     * under ALL, and the modifiers. A blocked cycle has already re-armed — the
-     * source still answers; this occurrence just did not run.
-     */
-    async _remind(watch_cid, source_cid, value_cid, fire_count, band_previous) {
-        try {
-            const [Loaded_] = await this._loadWatchSources([watch_cid]);
-            const source    = Loaded_?.sources.find(s => s.source_cid === source_cid);
-            if (!source || !this._answersNow(source, value_cid)) return;
-            const { watch, sources } = Loaded_;
-            this._armReminder(watch, source, value_cid, fire_count, band_previous);
-            if (!this._restAllows(watch, sources, source)) {
-                log(this.app, 'DEBUG', 'Watch',
-                    `Reminder on "${watch.name}" — its other Whens are not met, skipping this cycle`);
-                return;
-            }
-            if (!await this._modifiersPass(watch, 'Reminder on', 'skipping routines this cycle')) return;
-            if (this._isHeld(source)) await this._fireHeldSource(watch, source, value_cid, { reminder: fire_count });
-            else await this._fireBandSource(watch, source, value_cid, { band_previous, reminder: fire_count });
-        } catch (err) {
-            log(this.app, 'ERROR', 'Watch', `Reminder for ${source_cid} on ${value_cid} failed`, err);
-        }
-    }
-
-    /**
-     * With `source` as the one that rose, does the rest of the watch let it
-     * fire — every other When, under ALL? For a time coming due (a held state,
-     * a reminder) rather than a change: the source_logic rule, with nothing
-     * else rising.
-     */
-    _restAllows(watch, sources, source) {
-        return this._pickFiring(watch, sources.filter(s => s.fire_mode === 'change'), [source]).length > 0;
-    }
-
-    /** Does a reminding source still answer — its band, or its state held long enough? */
-    _answersNow(source, value_cid) {
-        return this._isHeld(source) ? this._heldNow(source, value_cid) : this._bandAnswersNow(source, value_cid);
-    }
-
-    /**
-     * The reading was put in its band again after a restart or a return from
-     * offline: every source that reminds, and whose band it is still in, gets
-     * its next reminder — without firing now. One already armed (a late
-     * crossing that fired) is left alone, and so is one whose watch would not
-     * fire now: an ALL watch whose other Whens do not hold never fired for
-     * this stay, and its first reminder would have read as if it had.
-     */
-    async resumeReminders(value_cid) {
-        const Band_ = this.app.Range?.bandNow(value_cid);
-        if (!Band_) return;
-        const candidates = await this._findBandWatches(value_cid, Band_.range_cid);
-        for (const { watch, sources } of candidates) {
-            for (const source of sources) {
-                if (source.target_type !== 'band' || !source.recurring_interval_minutes) continue;
-                if (!this._readingsOf(source).includes(value_cid)) continue;
-                if (this.app.Timer?.hasReminder(watch.watch_cid, source.source_cid, value_cid)) continue;
-                if (!this._restAllows(watch, sources, source)) continue;
-                this._armReminder(watch, source, value_cid, 0, null);
-            }
-        }
-    }
-
-    /**
-     * Which watches have a band source that names no band the Ranges hold —
-     * none chosen (a hold or numeric source converted by migration 3046), its
-     * Range deleted, or its band taken out of the Range. Such a When can never
-     * fire, and the watch says so (shared/Broken.js `needs_band`).
-     *
-     * @returns {Promise<Set<string>>}
-     */
-    async watchesNeedingBand() {
-        const rows = await this.app.Database.all(
-            `SELECT watch_cid, range_cid, internal_value FROM watch_source
-              WHERE target_type = 'band' AND enabled = 1`);
-        return new Set(rows.filter(row => !this.bandOfSource(row)).map(row => row.watch_cid));
-    }
-
-    /**
-     * The band a band source names — { range_cid, range_name, band_id, name,
-     * level } — or null when the Ranges hold no such band.
-     */
-    bandOfSource(source) {
-        const Range_ = this.app.Range?.rangeOf(source.range_cid);
-        const Band_  = Range_ ? bandById(Range_, Number(source.internal_value)) : null;
-        return Band_ ? { range_cid: Range_.range_cid, range_name: Range_.name, band_id: Band_.band_id,
-                         name: Band_.name, level: Band_.level } : null;
-    }
-
-    /**
-     * The watches that fire on a band of this Range — what deleting it, or
-     * taking a band out of it, leaves needing a band. With `band_ids`, only
-     * those using one of them.
-     *
-     * @returns {Promise<Array<{watch_cid: string, name: string}>>}
-     */
-    /**
-     * Every Range a watch fires on, whatever its state — half of what keeps a
-     * Range in sight with the Ranges switch off (Range.getAll `in_use`).
-     *
-     * @returns {Promise<Set<string>>}
-     */
-    async watchedRanges() {
-        const rows = await this.app.Database.all(
-            `SELECT DISTINCT range_cid FROM watch_source
-              WHERE target_type = 'band' AND range_cid IS NOT NULL`);
-        return new Set(rows.map(row => row.range_cid));
-    }
-
-    async watchesOnRange(range_cid, band_ids = null) {
-        const rows = await this.app.Database.all(
-            `SELECT DISTINCT w.watch_cid, w.name, s.internal_value
-               FROM watch w JOIN watch_source s ON s.watch_cid = w.watch_cid
-              WHERE s.target_type = 'band' AND s.range_cid = ?
-              ORDER BY w.name`, [range_cid]);
-        const seen = new Map();
-        for (const row of rows) {
-            if (band_ids && !band_ids.includes(Number(row.internal_value))) continue;
-            seen.set(row.watch_cid, { watch_cid: row.watch_cid, name: row.name });
-        }
-        return [...seen.values()];
-    }
-
     // ========================================================================
     // HELD SOURCES (held_seconds > 0)
     // ========================================================================
@@ -850,9 +337,8 @@ export class Watch {
     // Design.md §5). It replaces watching an "Open for" duration's bands —
     // which needed a Range built first, and a band per time limit.
     //
-    // ★ TIMED BY App.StateClock, the clock the "Open for" chip reads, so the
-    // two cannot disagree about when the door opened, and a restart does not
-    // forget it: the stay is timed from its last logged change.
+    // ★ TIMED BY App.StateClock, so a restart does not forget when the door
+    // opened: the stay is timed from its last logged change.
     //
     // ★ COUNTED ABOVE THE ECHO GATE. Event calls onTimedValue beside the Range,
     // before the routine-echo and out-of-service gates: a lock a routine
@@ -1011,20 +497,6 @@ export class Watch {
     }
 
     /**
-     * A watch was created, saved, switched on or off, or deleted: everything
-     * armed for it is dropped and armed again from what is stored now. Its
-     * reminders end — they re-arm on the next band entered or state held,
-     * with the fresh config — and its Do moments and held Whens are timed
-     * afresh (a deleted watch arms nothing). The one call every watch command
-     * makes, so a new way to change a watch cannot forget one of the three.
-     */
-    async changed(watch_cid) {
-        this.app.Timer?.cancelRemindersForWatch(watch_cid);
-        await this.app.ScheduleDoEngine?.rearm(watch_cid);
-        await this.rearmHeld(watch_cid);
-    }
-
-    /**
      * Arm a watch's held sources afresh — saved, switched on or off, deleted,
      * or its group's members changed. Nothing fires for a time already passed:
      * the watch did not say so then. A member a group source no longer covers
@@ -1137,9 +609,9 @@ export class Watch {
     //   is the edge — so there is nothing to compare against and no first-report
     //   suppression to apply.
     //
-    //   No fire_mode. `schedule_do` is clock-driven, and "how long has it
-    //   stayed" is a band of a time Range, which an instant cannot have.
-    //   The column is therefore not consulted on this path — the mode is derived
+    //   No fire_mode, and no "for at least". `schedule_do` is clock-driven,
+    //   and held_seconds times a state that lasts, which an instant cannot
+    //   have. The column is therefore not consulted on this path — the mode is derived
     //   from target_type rather than adding a value that only means "not the
     //   others".
     //
@@ -1334,7 +806,287 @@ export class Watch {
     }
 
     // ========================================================================
-    // MODIFIER EVALUATION
+    // FINDING WATCHES — the watches with a source on what happened
+    // ========================================================================
+    // Every way in asks the same two things: which watches have a source on
+    // this, and — for a group — which member readings a source covers.
+
+    /**
+     * The watches with a source on the changed attribute — itself, or a group
+     * it is a member of — each with ALL its sources, so _evaluateSources can
+     * apply the ANY/ALL/EACH rule against current state. Not a band source:
+     * its reading changing is the Range's to judge.
+     *
+     * @param {string} attribute_cid
+     * @returns {Promise<Array<{watch: object, sources: object[]}>>}
+     */
+    async _findCandidateWatches(attribute_cid) {
+        const targets = this._targetsOf(attribute_cid);
+        return this._watchesWithSource(
+            `COALESCE(target_type, '') <> 'band' AND target_cid IN (${targets.map(() => '?').join(', ')})`,
+            targets);
+    }
+
+    /**
+     * The target_cids a source on this reading can carry: the reading itself,
+     * and "Group.<uuid>:<attr>" for every group its cluster is in.
+     */
+    _targetsOf(value_cid) {
+        const targets = [value_cid];
+        const { cluster_cid, attribute_id } = parseId(value_cid);
+        if (cluster_cid && attribute_id != null) {
+            for (const g of this.app.Group.getGroupsContaining(cluster_cid)) {
+                targets.push(withAttrSuffix(g.cluster_group_cid, attribute_id));
+            }
+        }
+        return targets;
+    }
+
+    /**
+     * The enabled, non-broken watches with an enabled source matching `where`
+     * (a condition on watch_source), each with all its sources.
+     */
+    async _watchesWithSource(where, args = []) {
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT watch_cid FROM watch_source WHERE enabled = 1 AND ${where}`, args);
+        return this._loadWatchSources(rows.map(r => r.watch_cid));
+    }
+
+    /**
+     * Enabled, non-broken watches among `cidList`, each with ALL its enabled
+     * sources — the ones that did not just change are what ALL logic asks.
+     *
+     * @param {string[]} cidList
+     * @returns {Promise<Array<{watch: object, sources: object[]}>>}
+     */
+    async _loadWatchSources(cidList) {
+        if (cidList.length === 0) return [];
+        const placeholders = cidList.map(() => '?').join(', ');
+
+        const rows = await this.app.Database.all(
+            `SELECT t.watch_cid, t.name, t.enabled, t.is_dangling, t.source_logic,
+                    ts.source_cid          AS src_source_cid,
+                    ts.target_cid          AS src_target_cid,
+                    ts.target_type         AS src_target_type,
+                    ts.internal_value      AS src_internal_value,
+                    ts.enabled             AS src_enabled,
+                    ts.evaluation_order    AS src_evaluation_order,
+                    ts.comparison_operator AS src_comparison_operator,
+                    ts.threshold_value     AS src_threshold_value,
+                    ts.range_cid           AS src_range_cid,
+                    ts.held_seconds        AS src_held_seconds,
+                    ts.fire_mode                  AS src_fire_mode,
+                    ts.recurring_interval_minutes AS src_recurring_interval_minutes,
+                    ts.max_repeats                AS src_max_repeats
+             FROM watch t
+             JOIN watch_source ts ON ts.watch_cid = t.watch_cid
+             WHERE t.watch_cid IN (${placeholders})
+               AND t.enabled   = 1
+               AND t.is_dangling = 0
+               AND ts.enabled  = 1
+             ORDER BY t.watch_cid, ts.evaluation_order`,
+            cidList
+        );
+
+        // Group rows into { watch, sources[] } pairs
+        const watchMap = new Map();
+        for (const row of rows) {
+            if (!watchMap.has(row.watch_cid)) {
+                watchMap.set(row.watch_cid, {
+                    watch: {
+                        watch_cid:  row.watch_cid,
+                        name:         row.name,
+                        enabled:      row.enabled,
+                        is_dangling:  row.is_dangling,
+                        source_logic: row.source_logic ?? 'or',
+                    },
+                    sources: [],
+                });
+            }
+            watchMap.get(row.watch_cid).sources.push({
+                source_cid:                 row.src_source_cid,
+                target_cid:                 row.src_target_cid,
+                target_type:                row.src_target_type,
+                internal_value:             row.src_internal_value,
+                enabled:                    row.src_enabled,
+                evaluation_order:           row.src_evaluation_order,
+                comparison_operator:        row.src_comparison_operator ?? 'eq',
+                threshold_value:            row.src_threshold_value ?? null,
+                range_cid:                  row.src_range_cid ?? null,
+                held_seconds:               row.src_held_seconds ?? null,
+                fire_mode:                  row.src_fire_mode ?? 'change',
+                recurring_interval_minutes: row.src_recurring_interval_minutes ?? null,
+                max_repeats:                row.src_max_repeats                ?? null,
+            });
+        }
+
+        return [...watchMap.values()];
+    }
+
+    /** The readings a source covers: its own, or each member's of a group (App.Group). */
+    _readingsOf(source) {
+        return this.app.Group.memberReadings(source.target_cid) ?? [source.target_cid];
+    }
+
+    // ========================================================================
+    // THE FIRING RULE — ANY / ALL / EACH, one rule for every way in
+    // ========================================================================
+
+    /**
+     * Evaluate a watch's CHANGE sources for the given attribute change, using
+     * the watch's source_logic, and return the sources that fired (each one's
+     * own run-list is what runs) — empty when none did.
+     *
+     * ANY  ('or')   — the first matching change source with a rising edge
+     *                 (condition became true this change). One Run, so one fire.
+     *
+     * ALL  ('and')  — as ANY, but only when every other change source is
+     *                 satisfied now — including one this same change touched
+     *                 without making it rise.
+     *
+     * EACH ('each') — EVERY matching source with a rising edge: each When is
+     *                 its own pair with its own Run.
+     *
+     * @param {object}   watch        - Watch row with source_logic field
+     * @param {object[]} sources        - the watch's CHANGE-mode sources
+     * @param {string}   attribute_cid  - The attribute that just changed
+     * @param {*}        old_value      - Previous attribute value
+     * @param {*}        new_value      - Current attribute value
+     * @returns {object[]} the firing sources
+     */
+    _evaluateSources(watch, sources, attribute_cid, old_value, new_value) {
+        const changedSources = sources.filter(s => this._sourceMatchesAttribute(s, attribute_cid));
+        // A held source never fires on the edge itself: its countdown does.
+        const rising = changedSources.filter(s => !this._isHeld(s) && this._isRisingEdge(s, old_value, new_value));
+        return this._pickFiring(watch, sources, rising);
+    }
+
+    /**
+     * The source_logic rule, given which of a watch's sources just rose. One
+     * rule for an attribute change, a band change and a held time.
+     *
+     * ★ UNDER ALL, EVERY SOURCE BUT THE ONES THAT ROSE IS ASKED — not every
+     * source the change left alone. A source the same change touched without
+     * making it rise ("Door X is Closed", when Door X opening made its group's
+     * "is Open" rise) is false now, and skipping it fired the watch anyway.
+     * State is committed before any of this runs, so asking it live is right.
+     */
+    _pickFiring(watch, sources, rising) {
+        const logic = watch.source_logic ?? 'or';
+        if (rising.length === 0) return [];
+
+        if (logic === 'each') return rising;
+
+        if (logic === 'or') return [rising[0]];
+
+        if (logic === 'and') {
+            const allMet = sources.filter(s => !rising.includes(s)).every(s => this._isSatisfiedNow(s));
+            return allMet ? [rising[0]] : [];
+        }
+
+        log(this.app, 'WARN', 'Watch', `Unknown source_logic "${logic}" on watch "${watch.name}" — treating as or`);
+        return [rising[0]];
+    }
+
+    /**
+     * With `source` as the one that rose, does the rest of the watch let it
+     * fire — every other When, under ALL? For a time coming due (a held state,
+     * a reminder) rather than a change: the source_logic rule, with nothing
+     * else rising.
+     */
+    _restAllows(watch, sources, source) {
+        return this._pickFiring(watch, sources.filter(s => s.fire_mode === 'change'), [source]).length > 0;
+    }
+
+    /**
+     * Returns true only when the condition transitions from false → true.
+     * Never fires on first report (old_value null) to avoid spurious watches
+     * on device reconnect.
+     *
+     * @param {object} source     - watch_source row
+     * @param {*}      old_value  - Previous attribute value
+     * @param {*}      new_value  - Current attribute value
+     * @returns {boolean}
+     */
+    _isRisingEdge(source, old_value, new_value) {
+        if (old_value === null || old_value === undefined) return false;
+        return !this._checkCondition(source, old_value) && this._checkCondition(source, new_value);
+    }
+
+    /**
+     * Whether a changed attribute affects a given source.
+     * A cluster source matches when its target_cid equals the attribute_cid.
+     * A group source ("group_cid:attribute_id") matches when the attribute_id
+     * lines up and the group contains the fired cluster.
+     *
+     * @param {object} source        - watch_source row
+     * @param {string} attribute_cid - The attribute that just changed (depth 6)
+     * @returns {boolean}
+     */
+    _sourceMatchesAttribute(source, attribute_cid) {
+        const type = source.target_type ?? 'cluster';
+        if (type !== 'cluster' && type !== 'group') return false;
+        return this._readingsOf(source).includes(attribute_cid);
+    }
+
+    /**
+     * Check whether a single value satisfies a source's condition.
+     *
+     * Supports operators: eq, gt, gte, lt, lte, between, outside.
+     * For between/outside, internal_value is the lower bound and
+     * threshold_value is the upper bound (both inclusive for between).
+     *
+     * @param {object} source - watch_source row with comparison_operator,
+     *                          internal_value, threshold_value
+     * @param {*}      value  - Value to test
+     * @returns {boolean}
+     */
+    _checkCondition(source, value) {
+        const op = source.comparison_operator ?? 'eq';
+        if (!COMPARISON_OPERATORS.has(op)) {
+            log(this.app, 'WARN', 'Watch',
+                `Unknown comparison_operator "${op}" on source ${source.target_cid} — returning false`);
+            return false;
+        }
+        // The comparison itself lives in shared/Severity.js because condition
+        // rules ask the identical question of the identical column names. Two
+        // copies would be two chances to disagree about what `between` includes.
+        return matchesCondition(source, value);
+    }
+
+    /**
+     * Is this source's condition true RIGHT NOW? Used by ALL logic to check
+     * every source but the ones that just rose.
+     *
+     * ★★ UNKNOWN IS NOT SATISFIED. This read the raw index, so an AND sibling
+     * whose sensor had gone offline kept passing on the last value it reported
+     * — "the door is closed" from a sensor dead for a week. It now goes through
+     * DeviceService.readConditionValues, the same fail-closed reader the safety
+     * interlocks use, so offline, out of service and never reported all fail.
+     *
+     * ★ A GROUP IS SATISFIED WHEN ANY MEMBER IS. It used members[0] as a
+     * representative, so which member decided depended on sort order. "Any"
+     * is what a group source already means on a watch: it fires when any
+     * member changes.
+     *
+     * @param {object} source - watch_source row
+     * @returns {boolean}
+     */
+    _isSatisfiedNow(source) {
+        // An event is a moment, not a value: nothing about it is true "now".
+        if (source.target_type === 'event') return false;
+        if (this._isHeld(source)) {
+            return this._readingsOf(source).some(member_cid => this._heldNow(source, member_cid));
+        }
+        if (source.target_type === 'band') {
+            return this._readingsOf(source).some(value_cid => this._bandAnswersNow(source, value_cid));
+        }
+        return this.app.DeviceService.readConditionValues(source.target_cid, source.target_type)
+            .some(reading => 'value' in reading && this._checkCondition(source, reading.value));
+    }
+
+    // ========================================================================
+    // MODIFIERS
     // ========================================================================
 
     /**
@@ -1475,54 +1227,6 @@ export class Watch {
         return true;
     }
 
-    /**
-     * Which watches reference `cid` as a modifier of `modifier` type, and would
-     * deleting it silence them outright.
-     *
-     * `sole` is the whole point: a watch that lists four modes keeps firing in
-     * the other three, and telling the user it will be "permanently suppressed"
-     * is simply false. Only the watch whose entire OR-set is this one value
-     * goes quiet. Asking that took a normalized column — over a JSON array the
-     * best available question was LIKE '%cid%', which cannot tell the two
-     * apart, and both delete dialogs claimed the harsher answer for everything.
-     *
-     * `kind` is what the USER calls each record. A watch whose every source is
-     * clock-driven is a Do Schedule — it lives on the Schedule Manager and the
-     * word "watch" never appears on it — so a dialog listing one under "these
-     * watches" is naming something the user has never seen called that. The
-     * rule mirrors watchFireMode() in client/src/utils/helpers.js (all sources
-     * 'schedule_do' ⇒ schedule_do); it is asked in SQL here because the delete
-     * dialog has nothing but this result to render from.
-     *
-     * @param {string} modifier - 'mode' | 'schedule_allow'
-     * @param {string} cid      - the referenced cid about to be deleted
-     * @returns {Promise<Array<{watch_cid, name, sole: boolean, kind: 'watch'|'schedule_do'}>>}
-     */
-    async watchesReferencingMod(modifier, cid) {
-        const rows = await this.app.Database.all(
-            `SELECT w.watch_cid, w.name,
-                    (SELECT COUNT(*) FROM watch_mod m2
-                      WHERE m2.watch_cid = w.watch_cid AND m2.modifier = ?) AS mod_count,
-                    ${isScheduleSql('w')} AS is_schedule
-               FROM watch w
-               JOIN watch_mod m ON m.watch_cid = w.watch_cid
-              WHERE m.modifier = ? AND m.ref_cid = ?
-              ORDER BY w.name`,
-            [modifier, modifier, cid]
-        );
-
-        return rows.map(row => ({
-            watch_cid: row.watch_cid,
-            name:      row.name,
-            sole:      Number(row.mod_count) === 1,
-            // Asked through the shared rule rather than a COUNT comparison
-            // spelled out here. The hand-rolled version was correct, but being
-            // correct in two places is what let a third consumer never learn
-            // the rule at all — see shared/WatchKind.js.
-            kind:      Number(row.is_schedule) === 1 ? 'schedule_do' : 'watch',
-        }));
-    }
-
     // ========== Individual modifier checks ==================================
 
     /**
@@ -1557,26 +1261,104 @@ export class Watch {
     }
 
     // ========================================================================
-    // ACTION EXECUTION
+    // CONTEXT — what a fire hands its routines
     // ========================================================================
 
     /**
-     * Run the routines for the source that fired, in the single order the user
-     * arranged them — the rows it owns (owner_cid = source_cid). Actions are
-     * stored with on_event '' in the unified `action` table; dispatch lives on
-     * Routine.runActions so watches and modes share one execution path.
+     * Build the execution context that flows through the full routine chain —
+     * the one builder for every way a watch fires. Routine.buildDefaultContext()
+     * is the hand-run's.
      *
-     * @param {string} source_cid    the firing source
-     * @param {object} context       execution context passed to each action
-     * @returns {Promise<number>} number of actions run
+     * Context shape:
+     *   routine_cid          — populated by Routine as it executes each one
+     *   origin               — origin actor, recorded as initiated_by
+     *   run_by               — watch_cid that fired
+     *   source_cluster_cid   — the cluster whose attribute change matched
+     *   source_attribute_id  — the specific attribute that changed
+     *   source_value         — the value that matched the watch, printed
+     *   subjects             — [{ device_name, service_name, location }] of what fired
+     *   source_group_cid     — group_cid if fired via a group source, else null
+     *   source_group_name    — display name of the group, else null
+     *   depth                — recursion counter, starts at 0
+     *   started_at           — ISO timestamp for log correlation
+     *   parent_event_id      — the watch's own audit row
+     *
+     * @param {object} watch
+     * @param {string} parent_event_id  the `watch` row _recordWatchFire wrote
+     * @param {object} [opts]
+     * @param {string} [opts.cid]       what fired: an attribute, a calculated
+     *        reading, or a cluster for an event. None for a Do moment, which
+     *        has no device behind it and acts through groups, not '@watch'.
+     * @param {*}      [opts.value]     the value that matched
+     * @param {string} [opts.source_group_cid]  the group, when fired through one
+     * @param {string} [opts.origin]    ORIGIN.WATCH, or SCHEDULE_DO for a Do
+     * @returns {Promise<object>}
      */
+    async _buildContext(watch, parent_event_id, { cid = null, value = null, source_group_cid = null,
+                                                  user_initiated = 0, user_initiated_at = null,
+                                                  origin = ORIGIN.WATCH } = {}) {
+        const { cluster_cid, endpoint_cid, attribute_id } = cid ? parseId(cid) : {};
+
+        // The names every alert, email, spoken line and push notification
+        // quotes — {device_name}, {service_name}, {location} — read ONCE here
+        // as one subject (see fillTemplate). A calculated reading has no
+        // endpoint: nameParts names it through whatever hosts it.
+        let Subject_ = null;
+        if (cid) {
+            try {
+                Subject_ = await this.app.Device.nameParts(endpoint_cid ?? cid);
+            } catch { /* names render blank; the run still goes ahead */ }
+        }
+
+        return {
+            routine_cid:         null,             // set by Routine as each one runs
+            origin,
+            run_by:              watch.watch_cid,
+            source_cluster_cid:  cluster_cid ?? null,
+            // A cluster EVENT is addressed at the cluster, so there is no
+            // attribute in the cid — null says that, where String(undefined)
+            // would have put the word "undefined" into every alert template.
+            source_attribute_id: attribute_id == null ? null : String(attribute_id),
+            // Printed, not raw: this reaches a person only as text.
+            source_value:        cid ? (this.app.ValueResolver?.displayAt(cid, value) ?? value) : null,
+            subjects:            Subject_ ? [Subject_] : [],
+            source_group_cid,
+            source_group_name:   source_group_cid ? (this.app.Group.getGroup(source_group_cid)?.name ?? null) : null,
+            depth:               0,
+            started_at:          new Date().toISOString(),
+            user_initiated,
+            user_initiated_at,
+            parent_event_id,
+        };
+    }
+
+    /** {duration_seconds} and {duration} (in words) for a stay that began at `since` (ms). */
+    _durationTokens(since) {
+        const duration_seconds = since != null ? Math.max(0, Math.round((Date.now() - since) / 1000)) : null;
+        return { duration_seconds, duration: duration_seconds != null ? formatDurationWords(duration_seconds) : null };
+    }
+
+    /**
+     * The group_cid a source targets, or null for a direct cluster source.
+     * A group source's target_cid is "group_cid:attribute_id" (see baseCid).
+     *
+     * @param {object} source - watch_source row
+     * @returns {string|null}
+     */
+    _sourceGroupCid(source) {
+        if (source.target_type === 'group') return baseCid(source.target_cid);
+        // A band source on a group's reading ("Group.<uuid>:<attr>").
+        if (source.target_type === 'band' && attrSuffixOf(source.target_cid) != null) return baseCid(source.target_cid);
+        return null;
+    }
+
     // ========================================================================
     // THE FIRE TAIL — one gate, one audit row, one dispatch
     // ========================================================================
     // Every way a watch can fire ends the same three steps: ask the modifiers,
-    // write the `watch` audit row, run the run-list. There are five ways in —
-    // an attribute change, a band change, a reminder, a Do schedule, a cluster
-    // event — and each one had its own copy of all three.
+    // write the `watch` audit row, run the run-list. There are six ways in —
+    // an attribute change, a band change, a held time, a reminder, a Do
+    // moment, a cluster event — and each one had its own copy of all three.
     //
     // ★★ THE GATE IS THE REASON THIS IS FACTORED OUT. A modifier is only as
     // wide as the dispatch path it sits on: a gate added to three of four
@@ -1652,11 +1434,247 @@ export class Watch {
         log(this.app, 'INFO', 'Watch', describe(count));
     }
 
-    // ★ THE SOURCE THAT FIRED OWNS THE RUN (3009). There is no watch-level list
-    // to fall back to: each When carries its own Run, and a watch whose Whens
-    // must all be true carries its one Run on every source — so whichever
-    // source completed the set runs the same list.
+    /**
+     * Run the firing source's routines, in the single order the user
+     * arranged them — the rows it owns (owner_cid = source_cid). Dispatch
+     * lives on Routine.runActions so watches and modes share one execution
+     * path.
+     *
+     * ★ THE SOURCE THAT FIRED OWNS THE RUN (3009). There is no watch-level
+     * list to fall back to: each When carries its own Run, and a watch whose
+     * Whens must all be true carries its one Run on every source — so
+     * whichever source completed the set runs the same list.
+     *
+     * @returns {Promise<number>} number of actions run
+     */
     async _runActions(source_cid, context) {
         return await this.app.Routine.runActions(source_cid, '', context);
+    }
+
+    // ========================================================================
+    // REMINDERS — "remind every N minutes while it stays"
+    // ========================================================================
+    // A band or held source may remind while it stays — every N minutes, at
+    // most max_repeats fires in all — armed per source and per member reading
+    // once it has fired. A band move the source no longer answers ends them
+    // (Timer.pruneReminders), and so does the reading going offline, which is
+    // no band; a held state ending does the same (_armHeld). A restart or a
+    // return from offline resumes them without firing (resumeReminders for a
+    // band, refreshHeld for a held state): "remind every 5 minutes" must not go
+    // quiet because the server restarted with the garage still open. The count
+    // starts over then — what fired before is not known.
+
+    /**
+     * Arm the next reminder: the source reminds, the cap is not reached, and
+     * it still answers — its band, or its state held long enough. max_repeats
+     * is the TOTAL fires allowed while it stays (counting the first); null =
+     * unlimited.
+     *
+     * @param {number} fire_count  the fire this follows — 0 for the first
+     */
+    _armReminder(watch, source, value_cid, fire_count, band_previous) {
+        const minutes = Number(source.recurring_interval_minutes) || 0;
+        if (minutes <= 0) return;
+        const next = fire_count + 1;
+        if (source.max_repeats != null && next >= source.max_repeats) return;
+        if (!this._answersNow(source, value_cid)) return;
+        this.app.Timer?.startReminder(watch.watch_cid, source.source_cid, value_cid, minutes * 60,
+            () => this._remind(watch.watch_cid, source.source_cid, value_cid, next, band_previous),
+            () => this._answersNow(source, value_cid));
+    }
+
+    /**
+     * A reminder came due. ★ THE WATCH IS READ AGAIN, as on a held time: it
+     * may have been switched off, edited or flagged broken since it was armed.
+     * The source is asked live — one that no longer answers ends its reminders
+     * here, because not every way a condition ends prunes them (switching a
+     * device out of service tells nothing). Otherwise the next is armed FIRST,
+     * then this one runs if the rest of the watch lets it: every other When
+     * under ALL, and the modifiers. A blocked cycle has already re-armed — the
+     * source still answers; this occurrence just did not run.
+     */
+    async _remind(watch_cid, source_cid, value_cid, fire_count, band_previous) {
+        try {
+            const [Loaded_] = await this._loadWatchSources([watch_cid]);
+            const source    = Loaded_?.sources.find(s => s.source_cid === source_cid);
+            if (!source || !this._answersNow(source, value_cid)) return;
+            const { watch, sources } = Loaded_;
+            this._armReminder(watch, source, value_cid, fire_count, band_previous);
+            if (!this._restAllows(watch, sources, source)) {
+                log(this.app, 'DEBUG', 'Watch',
+                    `Reminder on "${watch.name}" — its other Whens are not met, skipping this cycle`);
+                return;
+            }
+            if (!await this._modifiersPass(watch, 'Reminder on', 'skipping routines this cycle')) return;
+            if (this._isHeld(source)) await this._fireHeldSource(watch, source, value_cid, { reminder: fire_count });
+            else await this._fireBandSource(watch, source, value_cid, { band_previous, reminder: fire_count });
+        } catch (err) {
+            log(this.app, 'ERROR', 'Watch', `Reminder for ${source_cid} on ${value_cid} failed`, err);
+        }
+    }
+
+    /** Does a reminding source still answer — its band, or its state held long enough? */
+    _answersNow(source, value_cid) {
+        return this._isHeld(source) ? this._heldNow(source, value_cid) : this._bandAnswersNow(source, value_cid);
+    }
+
+    /**
+     * The reading was put in its band again after a restart or a return from
+     * offline: every source that reminds, and whose band it is still in, gets
+     * its next reminder — without firing now. One already armed (a late
+     * crossing that fired) is left alone, and so is one whose watch would not
+     * fire now: an ALL watch whose other Whens do not hold never fired for
+     * this stay, and its first reminder would have read as if it had.
+     */
+    async resumeReminders(value_cid) {
+        const Band_ = this.app.Range?.bandNow(value_cid);
+        if (!Band_) return;
+        const candidates = await this._findBandWatches(value_cid, Band_.range_cid);
+        for (const { watch, sources } of candidates) {
+            for (const source of sources) {
+                if (source.target_type !== 'band' || !source.recurring_interval_minutes) continue;
+                if (!this._readingsOf(source).includes(value_cid)) continue;
+                if (this.app.Timer?.hasReminder(watch.watch_cid, source.source_cid, value_cid)) continue;
+                if (!this._restAllows(watch, sources, source)) continue;
+                this._armReminder(watch, source, value_cid, 0, null);
+            }
+        }
+    }
+
+    // ========================================================================
+    // WHEN A WATCH CHANGES
+    // ========================================================================
+
+    /**
+     * A watch was created, saved, switched on or off, or deleted: everything
+     * armed for it is dropped and armed again from what is stored now. Its
+     * reminders end — they re-arm on the next band entered or state held,
+     * with the fresh config — and its Do moments and held Whens are timed
+     * afresh (a deleted watch arms nothing). The one call every watch command
+     * makes, so a new way to change a watch cannot forget one of the three.
+     */
+    async changed(watch_cid) {
+        this.app.Timer?.cancelRemindersForWatch(watch_cid);
+        await this.app.ScheduleDoEngine?.rearm(watch_cid);
+        await this.rearmHeld(watch_cid);
+    }
+
+    // ========================================================================
+    // QUERIES OTHER PARTS ASK — names, delete probes, Broken.js, the Range manager
+    // ========================================================================
+
+    /** Fetch a watch row by cid — used by the centralized cid name resolver. */
+    async getById(watch_cid) {
+        return await this.app.Database.get(
+            `SELECT watch_cid, name FROM watch WHERE watch_cid = ?`, [watch_cid]
+        );
+    }
+
+    /**
+     * Which watches reference `cid` as a modifier of `modifier` type, and would
+     * deleting it silence them outright.
+     *
+     * `sole` is the whole point: a watch that lists four modes keeps firing in
+     * the other three, and telling the user it will be "permanently suppressed"
+     * is simply false. Only the watch whose entire OR-set is this one value
+     * goes quiet. Asking that took a normalized column — over a JSON array the
+     * best available question was LIKE '%cid%', which cannot tell the two
+     * apart, and both delete dialogs claimed the harsher answer for everything.
+     *
+     * `kind` is what the USER calls each record. A watch whose every source is
+     * clock-driven is a Do Schedule — it lives on the Schedule Manager and the
+     * word "watch" never appears on it — so a dialog listing one under "these
+     * watches" is naming something the user has never seen called that. The
+     * rule mirrors watchFireMode() in client/src/utils/helpers.js (all sources
+     * 'schedule_do' ⇒ schedule_do); it is asked in SQL here because the delete
+     * dialog has nothing but this result to render from.
+     *
+     * @param {string} modifier - 'mode' | 'schedule_allow'
+     * @param {string} cid      - the referenced cid about to be deleted
+     * @returns {Promise<Array<{watch_cid, name, sole: boolean, kind: 'watch'|'schedule_do'}>>}
+     */
+    async watchesReferencingMod(modifier, cid) {
+        const rows = await this.app.Database.all(
+            `SELECT w.watch_cid, w.name,
+                    (SELECT COUNT(*) FROM watch_mod m2
+                      WHERE m2.watch_cid = w.watch_cid AND m2.modifier = ?) AS mod_count,
+                    ${isScheduleSql('w')} AS is_schedule
+               FROM watch w
+               JOIN watch_mod m ON m.watch_cid = w.watch_cid
+              WHERE m.modifier = ? AND m.ref_cid = ?
+              ORDER BY w.name`,
+            [modifier, modifier, cid]
+        );
+
+        return rows.map(row => ({
+            watch_cid: row.watch_cid,
+            name:      row.name,
+            sole:      Number(row.mod_count) === 1,
+            // Asked through the shared rule rather than a COUNT comparison
+            // spelled out here. The hand-rolled version was correct, but being
+            // correct in two places is what let a third consumer never learn
+            // the rule at all — see shared/WatchKind.js.
+            kind:      Number(row.is_schedule) === 1 ? 'schedule_do' : 'watch',
+        }));
+    }
+
+    /**
+     * Which watches have a band source that names no band the Ranges hold —
+     * none chosen (a hold or numeric source converted by migration 3046), its
+     * Range deleted, or its band taken out of the Range. Such a When can never
+     * fire, and the watch says so (shared/Broken.js `needs_band`).
+     *
+     * @returns {Promise<Set<string>>}
+     */
+    async watchesNeedingBand() {
+        const rows = await this.app.Database.all(
+            `SELECT watch_cid, range_cid, internal_value FROM watch_source
+              WHERE target_type = 'band' AND enabled = 1`);
+        return new Set(rows.filter(row => !this.bandOfSource(row)).map(row => row.watch_cid));
+    }
+
+    /**
+     * The band a band source names — { range_cid, range_name, band_id, name,
+     * level } — or null when the Ranges hold no such band.
+     */
+    bandOfSource(source) {
+        const Range_ = this.app.Range?.rangeOf(source.range_cid);
+        const Band_  = Range_ ? bandById(Range_, Number(source.internal_value)) : null;
+        return Band_ ? { range_cid: Range_.range_cid, range_name: Range_.name, band_id: Band_.band_id,
+                         name: Band_.name, level: Band_.level } : null;
+    }
+
+    /**
+     * Every Range a watch fires on, whatever its state — half of what keeps a
+     * Range in sight with the Ranges switch off (Range.getAll `in_use`).
+     *
+     * @returns {Promise<Set<string>>}
+     */
+    async watchedRanges() {
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT range_cid FROM watch_source
+              WHERE target_type = 'band' AND range_cid IS NOT NULL`);
+        return new Set(rows.map(row => row.range_cid));
+    }
+
+    /**
+     * The watches that fire on a band of this Range — what deleting it, or
+     * taking a band out of it, leaves needing a band. With `band_ids`, only
+     * those using one of them.
+     *
+     * @returns {Promise<Array<{watch_cid: string, name: string}>>}
+     */
+    async watchesOnRange(range_cid, band_ids = null) {
+        const rows = await this.app.Database.all(
+            `SELECT DISTINCT w.watch_cid, w.name, s.internal_value
+               FROM watch w JOIN watch_source s ON s.watch_cid = w.watch_cid
+              WHERE s.target_type = 'band' AND s.range_cid = ?
+              ORDER BY w.name`, [range_cid]);
+        const seen = new Map();
+        for (const row of rows) {
+            if (band_ids && !band_ids.includes(Number(row.internal_value))) continue;
+            seen.set(row.watch_cid, { watch_cid: row.watch_cid, name: row.name });
+        }
+        return [...seen.values()];
     }
 }

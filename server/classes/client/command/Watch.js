@@ -173,10 +173,6 @@ export function watchHandlers(app) {
         for (const s of watch.sources) s.run = runBySource[s.source_cid] ?? [];
     }
 
-    // Replace a watch's time-window / day-of-week modifier rows and schedule
-    // fire times. Shared by CREATE and UPDATE; only acts on params that are
-    // present, except schedule rows which are always cleared for non-schedule
-    // types (a type switch must not leave stale fire times).
     // Insert a source's run-list in list order. on_event is '' for watch
     // sources (the only owner that bulk-writes here today). `actions` is an
     // array of { id, enabled, answer } in user order.
@@ -418,11 +414,6 @@ export function watchHandlers(app) {
         watch.routine_cids = [...new Set(rows.map(r => r.routine_cid))];
     }
 
-    // ★ A WATCH-LEVEL RUN LIST NO LONGER EXISTS (3009) — each source carries
-    // its own. A caller still sending one is a client from before that change
-    // (a PWA the service worker has not refreshed yet); taking its sources and
-    // dropping its list would save the watch with NOTHING to run, silently. So
-    // it is refused, and a reload fixes it.
     // How a watch's Whens relate: ANY ('or') or ALL ('and') of them fire one
     // Run; EACH ('each') makes every When its own pair with its own Run. The
     // engine reads an unknown value as ANY, so one is refused here rather than
@@ -522,6 +513,11 @@ export function watchHandlers(app) {
         return held;
     }
 
+    // ★ A WATCH-LEVEL RUN LIST NO LONGER EXISTS (3009) — each source carries
+    // its own. A caller still sending one is a client from before that change
+    // (a PWA the service worker has not refreshed yet); taking its sources and
+    // dropping its list would save the watch with NOTHING to run, silently. So
+    // it is refused, and a reload fixes it.
     function refuseWatchLevelRun(params) {
         if (params.actions !== undefined || params.routine_cids !== undefined) {
             throw new CommandError(ERRORS.INVALID_REQUEST,
