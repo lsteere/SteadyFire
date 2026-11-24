@@ -80,18 +80,12 @@ export function watchHandlers(app) {
         // stored as (rows sharing a field_id). The editor has to see them to
         // edit them, and WATCH_UPDATE now keeps an event source whose payload
         // arrives WITHOUT them — so a client that cannot read this cannot
-        // silently widen a watch either.
-        const eventCids = sourceRows.filter(s => s.target_type === 'event').map(s => s.source_cid);
+        // silently widen a watch either. They are the rows the engine matches a
+        // payload against (eventConditions).
+        const conditionsOf = await app.Watch.eventConditions(
+            sourceRows.filter(s => s.target_type === 'event').map(s => s.source_cid));
         const fieldsBySource = new Map();
-        if (eventCids.length > 0) {
-            const ph   = eventCids.map(() => '?').join(', ');
-            const rows = await app.Database.all(
-                `SELECT source_cid, field_id, comparison_operator, internal_value, threshold_value
-                   FROM watch_source_field
-                  WHERE source_cid IN (${ph})
-                  ORDER BY field_id`,
-                eventCids
-            );
+        if (conditionsOf.size > 0) {
             // Each condition carries its field as the editor offers it —
             // name, kind, the device's own choices — through the same
             // watchEventField the event list uses, so a stored "2" reads back as
@@ -101,7 +95,7 @@ export function watchHandlers(app) {
                 const { cid, attribute_id: event_id } = splitAttrSuffix(eventCidOf.get(source_cid) ?? '');
                 return watchEventField(app, cid, event_id, field_id);
             };
-            for (const r of rows) {
+            for (const r of [...conditionsOf.values()].flat()) {
                 const byField = fieldsBySource.get(r.source_cid)
                     ?? fieldsBySource.set(r.source_cid, new Map()).get(r.source_cid);
                 let entry = byField.get(r.field_id);
