@@ -12,9 +12,7 @@
 //      its sheets saved at once under a Discard prompt that said otherwise.
 //      A write an editor's parts may send is a READ or one of rule 6's
 //      ACTIONS, which happen at once on every page by design.
-//   2. The Save icon is the header Save's alone — anywhere else it reads as
-//      "saved" on something that is not.
-//   3. An editor has the leave-page guard, or Back drops its draft unasked.
+//   2. An editor has the leave-page guard, or Back drops its draft unasked.
 // ============================================================================
 
 import test   from 'node:test';
@@ -115,11 +113,6 @@ test('no editor reaches a module that saves on its own', () => {
         }
     }
     assert.deepEqual([...new Set(bad)], []);
-});
-
-test('the Save icon is the header Save\'s alone', () => {
-    const users = files.filter(f => f !== SAVE_BUTTON && !f.endsWith('Icons.jsx') && /\bSaveIcon\b/.test(text(f)));
-    assert.deepEqual(users.map(f => path.relative(SRC, f)), []);
 });
 
 test('every editor guards its draft', () => {

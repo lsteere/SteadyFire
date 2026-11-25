@@ -41,7 +41,7 @@ import { TelemetrySection } from '../parts/telemetryChart.jsx';
 import { SignalSheet, BatterySheet, unitCharts, hasSignalHistory, hasBatteryHistory } from '../parts/sheetUnitHistory.jsx';
 import DurationPicker                  from '../parts/pickerDuration.jsx';
 import styles                          from './pageDeviceDetail.module.css';
-import { LocationIcon, TimerIcon, ForwardIcon, KitIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton, ICON_SIZE_SM } from '../utils/Icons.jsx';
+import { LocationIcon, TimerIcon, ForwardIcon, KitIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton, ICON_SIZE_SM, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import CollapseCard                 from '../parts/cardCollapse.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import PageHero                     from '../parts/pageHero.jsx';
@@ -1593,10 +1593,15 @@ export default function ServiceDetailPage({
                     <Sheet
                         open={serviceNameSheetOpen}
                         title={targetService ? serviceLabel(targetService) : t('detail.rename_service')}
-                        // The sheet's own header button reads "Close", so dismissing
-                        // discards — a name field that saved on backdrop-tap would
-                        // commit an edit the user was backing out of. Done commits.
+                        // ✕ and a tap outside discard — a name field that saved on
+                        // backdrop-tap would commit an edit the user was backing
+                        // out of. Save keeps it.
                         onClose={() => setServiceNameSheetOpen(false)}
+                        showCancel={false}
+                        headerActions={<>
+                            <button className="btn btn-icon" title={t('common.cancel')} onClick={() => setServiceNameSheetOpen(false)}><CancelIcon /></button>
+                            <button className="btn btn-icon" title={t('common.save')} onClick={confirmServiceName}><SaveIcon /></button>
+                        </>}
                     >
                         <div className="col gap-md pt-sm px-lg pb-md">
                             <AutoField
@@ -1606,9 +1611,6 @@ export default function ServiceDetailPage({
                                 placeholder={t('common.name_placeholder')}
                                 autoPlaceholder={t('common.name_auto_placeholder')}
                             />
-                            <button className="btn btn-primary" onClick={confirmServiceName}>
-                                {t('common.done')}
-                            </button>
                         </div>
                     </Sheet>
 

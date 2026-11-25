@@ -23,7 +23,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import styles from './cardLocation.module.css';
-import { CancelIcon, CheckIcon, MoveIcon, AddIcon, ChevyRightIcon, BeginningIcon, DeviceIcon, EditIcon } from '../utils/Icons.jsx';
+import { CancelIcon, SaveIcon, MoveIcon, AddIcon, ChevyRightIcon, BeginningIcon, DeviceIcon, EditIcon } from '../utils/Icons.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import SwipeRow from '../parts/rowSwipe.jsx';
 import NameInput from '../parts/inputName.jsx';
@@ -129,7 +129,7 @@ export default function CardLocation({
     const [editingName, setEditingName] = useState(isNew);
     const [nameValue,   setNameValue]   = useState(loc.name || '');
 
-    // A name typed here and not yet kept by ✓ or Enter (design/
+    // A name typed here and not yet kept by Save or Enter (design/
     // Save_Rules_Design.md rule 5) — told to the page, which asks before it is
     // left. One per card; the card's own key names it.
     const unconfirmed = (editingName && nameValue.trim() !== '' && nameValue.trim() !== (loc.name || ''))
@@ -308,7 +308,7 @@ export default function CardLocation({
                     />
                     <div className="row-actions">
                         <button className="btn btn-icon" title={t('common.cancel')} onClick={cancelAdding} disabled={addingSaving}><CancelIcon /></button>
-                        <button className="btn btn-icon" title={t('common.done')} onClick={saveAdding} disabled={addingSaving || !addingName.trim()}><CheckIcon /></button>
+                        <button className="btn btn-icon" title={t('common.save')} onClick={saveAdding} disabled={addingSaving || !addingName.trim()}><SaveIcon /></button>
                     </div>
                 </div>
             );
@@ -370,7 +370,7 @@ export default function CardLocation({
                         {editingName
                             ? <div className="row-actions">
                                 <button className="btn btn-icon" title={t('common.cancel')} onMouseDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); if (isNew) { onDismiss?.(); } else { setNameValue(loc.name || ''); setEditingName(false); } }}><CancelIcon /></button>
-                                <button className="btn btn-icon" title={t('common.done')} onMouseDown={e => e.preventDefault()} onClick={commitName} disabled={!nameValue.trim()}><CheckIcon /></button>
+                                <button className="btn btn-icon" title={t('common.save')} onMouseDown={e => e.preventDefault()} onClick={commitName} disabled={!nameValue.trim()}><SaveIcon /></button>
                               </div>
                             : <RowActions
                                 onRename={() => { setNameValue(loc.name || ''); setEditingName(true); }}
@@ -457,7 +457,7 @@ export default function CardLocation({
                                             {editingId === item.location_id
                                                 ? <div className="row-actions">
                                                     <button className="btn btn-icon" title={t('common.cancel')} onClick={e => { e.stopPropagation(); cancelEdit(); }}><CancelIcon /></button>
-                                                    <button className="btn btn-icon" title={t('common.done')} onClick={saveEdit} disabled={editSaving || !editChildName.trim()}><CheckIcon /></button>
+                                                    <button className="btn btn-icon" title={t('common.save')} onClick={saveEdit} disabled={editSaving || !editChildName.trim()}><SaveIcon /></button>
                                                   </div>
                                                 : <RowActions
                                                     onRename={() => startEdit(item)}
@@ -496,7 +496,7 @@ export default function CardLocation({
                                                             {editingId === child.location_id
                                                                 ? <div className="row-actions">
                                                                     <button className="btn btn-icon" title={t('common.cancel')} onClick={e => { e.stopPropagation(); cancelEdit(); }}><CancelIcon /></button>
-                                                                    <button className="btn btn-icon" title={t('common.done')} onClick={saveEdit} disabled={editSaving || !editChildName.trim()}><CheckIcon /></button>
+                                                                    <button className="btn btn-icon" title={t('common.save')} onClick={saveEdit} disabled={editSaving || !editChildName.trim()}><SaveIcon /></button>
                                                                   </div>
                                                                 : <RowActions
                                                                     onRename={() => startEdit(child)}

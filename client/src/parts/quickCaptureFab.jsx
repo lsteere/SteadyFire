@@ -35,7 +35,7 @@ import AutoTextarea from './inputTextarea.jsx';
 import DateSheet from './sheetDate.jsx';
 import { shareOptionsFor } from '../utils/organizer.js';
 import { houseToday } from '../utils/display.js';
-import { NotesIcon, TodoListIcon, AddIcon, ReminderIcon } from '../utils/Icons.jsx';
+import { NotesIcon, TodoListIcon, AddIcon, ReminderIcon, BackIcon, SaveIcon } from '../utils/Icons.jsx';
 import styles from './quickCaptureFab.module.css';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -245,8 +245,8 @@ export default function QuickCaptureFab() {
                             onChange={e => setNoteBody(e.target.value)}
                         />
                         <div className="form-actions row-actions">
-                            <button className="btn btn-secondary" onClick={() => setStep('choose')}>{t('common.back')}</button>
-                            <button className="btn btn-primary" onClick={saveNote}>{t('common.save')}</button>
+                            <button className="btn btn-icon" title={t('common.back')} onClick={() => setStep('choose')}><BackIcon /></button>
+                            <button className="btn btn-icon" title={t('common.save')} onClick={saveNote}><SaveIcon /></button>
                         </div>
                     </div>
                 ) : (
@@ -264,8 +264,8 @@ export default function QuickCaptureFab() {
                         </div>
                         {added > 0 && <div className="font-sm dim">{t('fab.items_added', { count: added })}</div>}
                         <div className="form-actions row-actions">
-                            <button className="btn btn-secondary" onClick={() => setStep('choose')}>{t('common.back')}</button>
-                            <button className="btn btn-primary" onClick={() => { addItem(); setSheetOpen(false); }}>{t('common.done')}</button>
+                            <button className="btn btn-icon" title={t('common.back')} onClick={() => setStep('choose')}><BackIcon /></button>
+                            <button className="btn btn-icon" title={t('common.save')} onClick={() => { addItem(); setSheetOpen(false); }}><SaveIcon /></button>
                         </div>
                     </div>
                 )}

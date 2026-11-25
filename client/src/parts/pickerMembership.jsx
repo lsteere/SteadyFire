@@ -46,6 +46,7 @@ import CollapseCard from './cardCollapse.jsx';
 import NameInput from './inputName.jsx';
 import SwipeRow from './rowSwipe.jsx';
 import ModalConfirm from './modalConfirm.jsx';
+import { CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 
 // Sentinel for the "＋ New …" action row inside the multi-select sheet. One
 // value for both kinds: the sheet is only ever open for one of them.
@@ -177,8 +178,10 @@ export default function MembershipPicker({
                         onCommit={createAndAdd}
                         onCancel={cancelNaming}
                     />
-                    <button className="btn btn-primary"   disabled={busy || !newName.trim()} onClick={createAndAdd}>{t('common.done')}</button>
-                    <button className="btn btn-secondary" disabled={busy}                    onClick={cancelNaming}>{t('common.cancel')}</button>
+                    <div className="row-actions">
+                        <button className="btn btn-icon" title={t('common.cancel')} disabled={busy}                    onClick={cancelNaming}><CancelIcon /></button>
+                        <button className="btn btn-icon" title={t('common.save')}   disabled={busy || !newName.trim()} onClick={createAndAdd}><SaveIcon /></button>
+                    </div>
                 </div>
             )}
 

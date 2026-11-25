@@ -54,7 +54,7 @@ import { invalidPinReason } from '../../../shared/Credential.js';
 import CollapseCard from '../parts/cardCollapse.jsx';
 import ModalConfirm from '../parts/modalConfirm.jsx';
 import { useT } from '../context/I18nContext.jsx';
-import { AddIcon, EditIcon, DeleteIcon } from '../utils/Icons.jsx';
+import { AddIcon, EditIcon, DeleteIcon, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 
 export default function AccessCodesSection({ cluster_cid, send, className = 'w-full mt-md' }) {
     const { t } = useT();
@@ -242,12 +242,10 @@ export default function AccessCodesSection({ cluster_cid, send, className = 'w-f
                                 placeholder={t('accesscodes.new_pin_placeholder')}
                                 onChange={e => setNewPin(e.target.value)}
                             />
-                            <div className="row mt-sm">
-                                <button className="btn btn-primary" disabled={busy} onClick={() => changePin(code)}>
-                                    {busy ? t('common.loading') : t('common.done')}
-                                </button>
-                                <button className="btn" disabled={busy} onClick={() => { setChanging(null); setNewPin(''); setError(null); }}>
-                                    {t('common.cancel')}
+                            <div className="row-actions form-actions mt-sm">
+                                <button className="btn btn-icon" title={t('common.cancel')} disabled={busy} onClick={() => { setChanging(null); setNewPin(''); setError(null); }}><CancelIcon /></button>
+                                <button className="btn btn-icon" title={t('common.save')} disabled={busy} onClick={() => changePin(code)}>
+                                    {busy ? '…' : <SaveIcon />}
                                 </button>
                             </div>
                         </div>
@@ -274,12 +272,10 @@ export default function AccessCodesSection({ cluster_cid, send, className = 'w-f
                                 placeholder={t('accesscodes.pin_placeholder')}
                                 onChange={e => setPin(e.target.value)}
                             />
-                            <div className="row mt-sm">
-                                <button className="btn btn-primary" disabled={busy} onClick={() => addCode(index)}>
-                                    {busy ? t('common.loading') : t('common.done')}
-                                </button>
-                                <button className="btn" disabled={busy} onClick={() => { setAdding(null); setPin(''); setName(''); setError(null); }}>
-                                    {t('common.cancel')}
+                            <div className="row-actions form-actions mt-sm">
+                                <button className="btn btn-icon" title={t('common.cancel')} disabled={busy} onClick={() => { setAdding(null); setPin(''); setName(''); setError(null); }}><CancelIcon /></button>
+                                <button className="btn btn-icon" title={t('common.save')} disabled={busy} onClick={() => addCode(index)}>
+                                    {busy ? '…' : <SaveIcon />}
                                 </button>
                             </div>
                         </div>

@@ -5,8 +5,9 @@
 // buttonSave.jsx — an editor's header Save
 // ============================================================================
 // design/Save_Rules_Design.md: a page with Save in its header is an EDITOR —
-// nothing on it is kept until Save is pressed — and the Save icon means that
-// and nothing else (rule 5). Every editor's header draws this one button.
+// nothing on it is kept until Save is pressed. Every editor's header draws this
+// one button. The icon is the one every press that keeps something wears
+// (rule 5); what makes a page an editor is rendering THIS button.
 //
 // Props:
 //   onSave   — the editor's save

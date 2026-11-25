@@ -36,6 +36,7 @@ import { calcsFrom } from '../../../shared/Calc.js';
 import Sheet  from './sheet.jsx';
 import { useT }     from '../context/I18nContext.jsx';
 import { useUser }  from '../context/UserContext.js';
+import { CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 
 // What a set of services measures, in the shape the shared rule reads: each
 // telemetry attribute with its type, and the service it is on. Telemetry is
@@ -106,16 +107,22 @@ export function useCalcWalk({ device, send, siblings = [], onCombine = null }) {
         }
     }
 
+    function closeRename() { setRenaming(null); setName(''); setError(null); }
+
     const sheets = (
         <Sheet open={!!renaming} title={t('calc.rename_title')}
-               onClose={() => { setRenaming(null); setName(''); setError(null); }}>
+               onClose={closeRename}
+               showCancel={false}
+               headerActions={<>
+                   <button className="btn btn-icon" title={t('common.cancel')} onClick={closeRename}><CancelIcon /></button>
+                   <button className="btn btn-icon" title={t('common.save')} disabled={busy || !name.trim()} onClick={rename}>
+                       {busy ? '…' : <SaveIcon />}
+                   </button>
+               </>}>
             <div className="col gap-md pt-sm px-lg pb-md">
                 <input type="text" value={name} placeholder={t('common.name_placeholder')}
                        onChange={e => setName(e.target.value)} />
                 {error && <p className="detail-empty">{error}</p>}
-                <button className="btn btn-primary" disabled={busy || !name.trim()} onClick={rename}>
-                    {busy ? t('common.loading') : t('common.done')}
-                </button>
             </div>
         </Sheet>
     );

@@ -286,6 +286,9 @@ export const EditIcon             = (props) => <Glyph d={_d('Pencil')} {...props
 // The record of what happened — a LOG, not a list: it opens the event history,
 // never a picklist of things to choose from.
 export const LogsIcon             = (props) => <Glyph d={_d('Logs')} {...props} />;
+// The floppy disk: pressing it KEEPS something — an editor's header Save, or a
+// typed name or a sheet on a save-as-you-go page. A press that only puts a
+// change into a draft is CheckIcon (design/Save_Rules_Design.md rule 5).
 export const SaveIcon             = (props) => <Glyph d={_d('Save')} {...props} />;
 export const CancelIcon           = (props) => <Glyph d={_d('X')} {...props} />;
 export const DeleteIcon           = (props) => <Glyph d={_d('Trash2')} {...props} />;
@@ -409,9 +412,10 @@ export const CheckboxIcon         = (props) => <Glyph d={_d('Square')} {...props
 export const CheckboxCheckedIcon  = (props) => <Glyph d={_d('SquareCheck')} {...props} />;
 export const CircleIcon           = (props) => <Glyph d={_d('Circle')} {...props} />;
 export const CircleCheckIcon      = (props) => <Glyph d={_d('CircleCheck')} {...props} />;
-// A plain check: confirm a typed value, or Done on a sub-form. Never the Save
-// icon — that one means an editor's header Save and nothing else
-// (design/Save_Rules_Design.md rule 5). CircleCheckIcon is a note's checkbox.
+// A plain check: Done on a sub-form whose change goes into an editor's draft,
+// kept only by the header Save. Nothing is written when it is pressed, which is
+// why it is not SaveIcon (design/Save_Rules_Design.md rule 5). CircleCheckIcon
+// is a note's checkbox.
 export const CheckIcon            = (props) => <Glyph d={_d('Check')} {...props} />;
 export const SyncedIcon           = (props) => <Glyph d={_d('Cloud')} {...props} />;
 export const UnsyncedIcon         = (props) => <Glyph d={_d('CloudOff')} {...props} />;

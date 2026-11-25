@@ -4,10 +4,10 @@
 // ============================================================================
 // sheetDate.jsx — add or change one date
 // ============================================================================
-// design/Dates_Design.md §5.2. Header ✕ and ✓ (Done), per Save rules §1.4 — a
-// sheet's button is Done, never the Save icon. Nothing in this sheet is kept
-// until ✓; ✕ or a tap outside discards the changes without asking (user,
-// 2026-11-13). The Organizer saves as you go, so ✓ keeps the date quietly.
+// design/Dates_Design.md §5.2. Header ✕ and Save: the Organizer saves as you
+// go, so pressing Save keeps the date (Save rules rule 5 — the Save icon is for
+// whatever is kept when pressed). Nothing in this sheet is kept until Save; ✕
+// or a tap outside discards the changes without asking (user, 2026-11-13).
 //
 // ★ A date stores its END, never a length (D19). "30 minutes" is a quick
 //   choice that fills in the end time; an end earlier than the start rolls to
@@ -26,7 +26,7 @@ import {
 import { noticeText, noticeOptions, lengthText } from '../utils/dates.js';
 import { shareValuesOf, toggleShareValue, sharedWithOf, shareText } from '../utils/organizer.js';
 import Sheet from './sheet.jsx';
-import { CancelIcon, CheckIcon } from '../utils/Icons.jsx';
+import { CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import AutoTextarea from './inputTextarea.jsx';
 
 // The lengths offered for a timed date (minutes). A length only fills in the
@@ -102,13 +102,13 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
     const [endsOpen,  setEndsOpen]  = useState(false);
     const [mine, setMine]     = useState(myNotice ?? null);
     const [noticeOpen, setNoticeOpen] = useState(false);
-    // Sharing is part of the draft like every other field: kept on ✓, undone
+    // Sharing is part of the draft like every other field: kept on Save, undone
     // by ✕. `shareValues` is the picker's working list while it is open.
     const [shareValues, setShareValues] = useState(null);
     const [error, setError]   = useState(null);
 
     // A fresh draft each time the sheet opens on a date; `start` is what it
-    // opened with, so ✓ can tell a change from none.
+    // opened with, so Save can tell a change from none.
     const [start, setStart] = useState({ D_: null, mine: null });
     useEffect(() => {
         if (!open) return;
@@ -117,7 +117,7 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
         setD(fresh); setMine(myNotice ?? null); setError(null);
     }, [open, entry?.entry_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // ✕ or a tap outside simply closes: nothing is kept until ✓, and nothing
+    // ✕ or a tap outside simply closes: nothing is kept until Save, and nothing
     // asks first (user, 2026-11-13).
     const isDirty = open && (JSON.stringify(D_) !== JSON.stringify(start.D_) || mine !== start.mine);
 
@@ -169,8 +169,8 @@ export default function DateSheet({ open, entry, isOwner, myNotice, defaultNotic
                showCancel={false}
                headerActions={<>
                    <button className="btn btn-icon" title={t('common.cancel')} onClick={onClose}><CancelIcon /></button>
-                   <button className="btn btn-icon" title={t('common.done')} onClick={finish}
-                           disabled={!!problem || (!!entry && !isDirty)}><CheckIcon /></button>
+                   <button className="btn btn-icon" title={t('common.save')} onClick={finish}
+                           disabled={!!problem || (!!entry && !isDirty)}><SaveIcon /></button>
                </>}>
             <div className="col gap-md pt-sm px-lg pb-md">
                 <input type="text" value={D_.title} placeholder={t('dates.name_placeholder')}
