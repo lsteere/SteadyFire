@@ -816,9 +816,10 @@ header h1 {
     letter-spacing: 0.02em;
 }
 
-/* The app icon's flame beside the name. In em so it follows the title's font
-   size; width follows the flame's own 2:3 shape. */
-header h1 img {
+/* The app icon's flame beside the name — Home's header and the About page,
+   the only two h1s. In em so it follows the title's font size; width follows
+   the flame's own 2:3 shape. */
+h1 img {
     height: 1.25em;
     width: auto;
 }

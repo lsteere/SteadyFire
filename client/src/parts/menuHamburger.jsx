@@ -7,9 +7,9 @@
 // Reusable hamburger button + dropdown, used in the main header and all
 // full-screen overlays.
 //
-// Navigation actions come from NavContext — no props needed. The six
+// Navigation actions come from NavContext — no props needed. The seven
 // top-level destinations in the middle come from navDestinations.js, shared
-// with the bottom nav bar. Notes is one of those six: it used to be a row of
+// with the bottom nav bar. The Organizer is one of them: it used to be a row of
 // its own here AND a glyph in the Home header, and it is now neither.
 
 import { useState } from 'react';
@@ -23,6 +23,7 @@ import { visibleDestinations } from '../utils/navDestinations.js';
 import { pageAllowed } from '../utils/pageAccess.js';
 import {
     AccountIcon,
+    InfoIcon,
     MenuIcon,
     SettingsIcon,
     ServerConfigIcon,
@@ -32,7 +33,7 @@ import {
 
 export default function MenuHamburger() {
     const nav = useNav();
-    const { onSettingsManager, onAccount, onSystemMonitor, onServerConfig, onUserAdmin } = nav;
+    const { onSettingsManager, onAccount, onSystemMonitor, onServerConfig, onUserAdmin, onAbout } = nav;
     const { user } = useUser();
     const { t } = useT();
     const [open, setOpen] = useState(false);
@@ -49,9 +50,9 @@ export default function MenuHamburger() {
                 <AccountIcon />{user?.display_name || user?.email || t('menu.account')}
             </div>
             <div className="drawer-divider" />
-            {/* The six top-level destinations, from the one table the bottom
+            {/* The seven top-level destinations, from the one table the bottom
                 nav bar also renders (navDestinations.js) — same order, same
-                glyph, same gate, because they are the same six places.
+                glyph, same gate, because they are the same seven places.
                 ⚠ The gate is `visibleDestinations`, i.e. pageAccess's answer,
                 not a per-row <Gate>: the menu's own commands and the route
                 guard's PAGE_COMMAND agreed only by hand, so the menu could
@@ -63,7 +64,7 @@ export default function MenuHamburger() {
             ))}
             <div className="drawer-divider" />
             <div className="drawer-item" onClick={() => go(onSettingsManager)}><SettingsIcon />{t('menu.settings')}</div>
-            {/* Gated by pageAccess, like the six above: read-level, so it sits
+            {/* Gated by pageAccess, like the seven above: read-level, so it sits
                 outside the admin block below rather than inside it. */}
             {pageAllowed(user, { page: 'system_monitor' }) && (
                 <div className="drawer-item" onClick={() => go(onSystemMonitor)}>
@@ -85,6 +86,10 @@ export default function MenuHamburger() {
                     </Gate>
                 </>
             )}
+            {/* Last, and for everyone: About carries the AGPL source offer,
+                which no account may be gated out of. */}
+            <div className="drawer-divider" />
+            <div className="drawer-item" onClick={() => go(onAbout)}><InfoIcon />{t('menu.about')}</div>
         </MenuDropDown>
     );
 }

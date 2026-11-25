@@ -7,20 +7,12 @@
 // Full-screen page shown to a logged-in user who hasn't yet accepted the
 // liability/suitability disclaimer at the current DISCLAIMER_VERSION. Stands
 // alone until accepted — no drawer, no back navigation, no dismiss.
-// Keep this copy in sync with /DISCLAIMER.md at the repo root.
+// The sections are sectionDisclaimer.jsx's, shared with Terms of Use.
 
 import { useState } from 'react';
 import { COMMANDS, DISCLAIMER_VERSION } from '../../../shared/Shared.js';
+import DisclaimerSections from '../parts/sectionDisclaimer.jsx';
 import { useT } from '../context/I18nContext.jsx';
-
-const SECTIONS = [
-    'section_warranty',
-    'section_safety',
-    'section_availability',
-    'section_alpha',
-    'section_liability',
-    'section_responsibility',
-];
 
 export default function DisclaimerPage({ send, onComplete, onDecline }) {
     const { t, tError } = useT();
@@ -65,16 +57,7 @@ export default function DisclaimerPage({ send, onComplete, onDecline }) {
                     padding: 'var(--space-xs) var(--space-md)', border: '1px solid var(--border)',
                     borderRadius: 'var(--radius)', background: 'var(--surface)',
                 }}>
-                    {SECTIONS.map(section => (
-                        <div key={section} className="my-md mx-0">
-                            <div className="font-md bright fw-semibold">
-                                {t(`disclaimer.${section}_title`)}
-                            </div>
-                            <div className="font-md dim mt-xs">
-                                {t(`disclaimer.${section}_body`)}
-                            </div>
-                        </div>
-                    ))}
+                    <DisclaimerSections />
                     <div style={{ color: 'var(--text-muted)', fontSize: 'var(--font-size-md)', marginTop: 'var(--space-lg)', fontStyle: 'italic' }}>
                         {t('disclaimer.full_text_note')}
                     </div>

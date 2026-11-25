@@ -83,6 +83,9 @@ const RangesPage           = lazyPage(() => import('./pages/pageRanges.jsx'));
 const RangeEditPage        = lazyPage(() => import('./pages/pageRangeEdit.jsx'));
 const UserSettingsPage     = lazyPage(() => import('./pages/pageUserSettings.jsx'));
 const AccountPage          = lazyPage(() => import('./pages/pageAccount.jsx'));
+const AboutPage            = lazyPage(() => import('./pages/pageAbout.jsx'));
+const TermsPage            = lazyPage(() => import('./pages/pageTerms.jsx'));
+const PrivacyPage          = lazyPage(() => import('./pages/pagePrivacy.jsx'));
 const ServerConfigPage     = lazyPage(() => import('./pages/pageServerConfig.jsx'));
 const SystemMonitorPage    = lazyPage(() => import('./pages/pageSystemMonitor.jsx'));
 const NetworkPage          = lazyPage(() => import('./pages/pageNetwork.jsx'));
@@ -1223,6 +1226,9 @@ export default function App() {
     const openGroupBehaviors        = (group) => pushPage({ page: 'service_behaviors', group });
     const openSettingsManager       = () => pushPage({ page: 'settings' });
     const openAccount               = () => pushPage({ page: 'account' });
+    const openAbout                 = () => pushPage({ page: 'about' });
+    const openTerms                 = (repoUrl) => pushPage({ page: 'terms', repoUrl });
+    const openPrivacy               = () => pushPage({ page: 'privacy' });
     // for a new draft). A fresh _editKey forces the keyed editor to remount.
     const openOrganizer             = () => pushPage({ page: 'organizer' });
     // `focus` deep-links a card on the page (see ServerConfigPage's focus prop).
@@ -1448,6 +1454,7 @@ export default function App() {
         onRoutineManager:    guardedNav(openRoutineManager,    'routine'),
         onSettingsManager:   guardedNav(openSettingsManager,   'settings'),
         onAccount:           guardedNav(openAccount,           'account'),
+        onAbout:             guardedNav(openAbout,             'about'),
         onSystemMonitor:     guardedNav(openSystemMonitor,     'system_monitor'),
         onNetwork:           guardedNav(() => pushPage({ page: 'network' }), 'network'),
         onServerConfig:      guardedNav(openServerConfig,      'server_config'),
@@ -1919,6 +1926,15 @@ export default function App() {
 
             case 'account':
                 return <AccountPage open send={send} onClose={popPage} />;
+
+            case 'about':
+                return <AboutPage open send={send} onOpenTerms={openTerms} onOpenPrivacy={openPrivacy} onClose={popPage} />;
+
+            case 'terms':
+                return <TermsPage open repoUrl={d.repoUrl} onClose={popPage} />;
+
+            case 'privacy':
+                return <PrivacyPage open onClose={popPage} />;
 
             case 'mode_edit':
                 return (

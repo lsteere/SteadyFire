@@ -289,15 +289,16 @@ export function systemHandlers(app) {
             return Result;
         },
 
-        // What this server IS — version, schema, update notice, source link —
-        // for the System Monitor's System card. Fetched once on open, NOT on
+        // What this server IS — version, schema, update notice, source repo —
+        // for the System Monitor's System card and the About page (version and
+        // source link). Fetched once on open, NOT on
         // the SYSTEM_STATUS tick: the update notice is a GitHub round trip, and
         // getLatestRelease caches only a success, so an offline house would
         // pay a 3s timeout every 12s on Home as well.
         //
-        // `read`, like system.status: the page is open to anyone who can see
-        // the Monitor, and the AGPL s13 source link is owed to every remote
-        // user, not only admins.
+        // `read`, like system.status: About is open to every account, because
+        // the AGPL s13 source link is owed to every remote user, not only
+        // admins.
         [COMMANDS.SYSTEM_INFO]: async (_params, _user) => {
             // Release repo is configurable (a fork points it at its own); the
             // check can be disabled entirely via update_check.enabled = false.

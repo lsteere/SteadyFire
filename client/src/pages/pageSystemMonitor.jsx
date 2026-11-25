@@ -5,15 +5,16 @@
 // pageSystemMonitor.jsx
 // ============================================================================
 // The machine itself: what this server is, how it is faring, and its upkeep —
-// the System card (version, schema, memory, disk, temperatures, source link), the Monitor's
+// the System card (version, schema, memory, disk, temperatures), the Monitor's
 // cards, Power and Backup. How the HOUSE behaves is System Settings; this page
 // is the box it runs on. Backup carries its own schedule and disk choice, and
 // they live here anyway: one backup is one card, and splitting its status from
 // its settings would put one thing on two pages.
 //
 // Gated on system.status (`read`), not on admin: Home already shows the same
-// Monitor to those users, and the AGPL s13 source link is owed to every remote
-// user. Power and Backup hide themselves from anyone who cannot run them.
+// Monitor to those users. Power and Backup hide themselves from anyone who
+// cannot run them. The licence and source link are on the About page, which
+// every account can open (the AGPL s13 offer is owed to every remote user).
 // Access control is enforced in App.jsx — no role check needed here.
 //
 // Props:
@@ -149,19 +150,6 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                                 first tick answers. */}
                             <ResourceTable subsystems={systemStatus?.subsystems} />
                             {info.device_counts?.length > 0 && <DeviceCounts rows={info.device_counts} />}
-                            {/* AGPL s13: remote users must be offered the source.
-                                mt-md on top of the stack's gap is one blank line. */}
-                            <span className="font-md dim mt-md">
-                                {t('matter.license_line')}{' '}
-                                <a
-                                    href={`https://github.com/${info.source_repo}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-accent"
-                                >
-                                    {t('matter.source_link')}
-                                </a>
-                            </span>
                         </div>
                     </div>
                 )}
