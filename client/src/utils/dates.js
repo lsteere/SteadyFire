@@ -120,15 +120,19 @@ export function comingUpRows(rows, today) {
 // instead (user, 2026-11-16), and the words beside it say the same thing, so
 // the tint is never the only cue:
 //   'soon'  — from midnight the day before until an hour before it starts
-//   'due'   — from an hour before it starts until an hour after it ends
+//   'due'   — from an hour before it starts until 15 minutes after it ends
 //   'ended' — after that
 // An all-day reminder has no hour to count from: 'soon' all the day before,
 // 'due' through its last day, 'ended' after. A timed one with no end time ends
 // when it starts, or — a span of days — at the end of its last day.
+// ★ The two margins are not one (user, 2026-11-24): an hour's warning before,
+//   15 minutes of "just ended" after — and for a moment with no end time, 15
+//   minutes of "now", since at 3:00 it is happening, not over.
 //
 // Moments are wall-clock text on the house clock, 'YYYY-MM-DD HH:MM', which
 // sorts as time does, so every comparison here is a string comparison.
-const DUE_MARGIN_MINUTES = 60;
+const DUE_BEFORE_MINUTES = 60;
+const DUE_AFTER_MINUTES  = 15;
 
 function _at(day, hhmm) { return `${day} ${hhmm}`; }
 
@@ -165,10 +169,10 @@ function _edges(R_) {
     const [endDay, endTime] = endAt.split(' ');
     return {
         soonAt,
-        dueAt:   _shift(start, R_.start_time, -DUE_MARGIN_MINUTES),
+        dueAt:   _shift(start, R_.start_time, -DUE_BEFORE_MINUTES),
         startAt,
         endAt,
-        endedAt: _shift(endDay, endTime, DUE_MARGIN_MINUTES),
+        endedAt: _shift(endDay, endTime, DUE_AFTER_MINUTES),
     };
 }
 
@@ -416,12 +420,12 @@ export function dayAwayText(day, today, t) {
 /**
  * How near a row is, in words — the same thing its tint says: "in 8 days",
  * "tomorrow", "today", "starts in 30 minutes", "now", "until Thu, Dec 4",
- * "just ended", "ended".
+ * "just ended". Nothing once it has ended: the faded row says that, on the
+ * Reminders tab and Coming Up alike (user, 2026-11-24).
  */
 export function awayText(R_, now, t, settings) {
     const E_ = _edges(R_);
-    if (!E_) return '';
-    if (now >= E_.endedAt) return t('dates.ended');
+    if (!E_ || now >= E_.endedAt) return '';
     const today = now.slice(0, 10);
     const start = _startDay(R_);
     if (start > today) return dayAwayText(start, today, t);
@@ -429,7 +433,8 @@ export function awayText(R_, now, t, settings) {
         return now >= E_.dueAt ? t('dates.starts_in', { length: lengthText(minutesBetween(now, E_.startAt), t) })
                                : t('dates.today');
     }
-    if (E_.endAt && now >= E_.endAt) return t('dates.just_ended');
+    // A moment (no end time) is "now" until it has ended, never "just ended".
+    if (E_.endAt > E_.startAt && now >= E_.endAt) return t('dates.just_ended');
     if (R_.occ && R_.occ.end > today) return t('dates.until', { when: formatWallDate(R_.occ.end, today) });
     return E_.startAt ? t('dates.happening') : t('dates.today');
 }

@@ -98,12 +98,13 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
     }), [organizer.dates, organizer.dateNotices, user_id, today, settings?.house_notice_days]);
     useWakeAt(nextReminderEdge(dateList, now), now);
     const showDatesTab = canAdd || dateList.length > 0;
-    // The date being added ({ entry: null }, with `day` when a date line was
+    // The date being added ({ entry: null }, with `day` when a day's ＋ was
     // tapped) or changed ({ entry }), or null.
     const [dateSheet,  setDateSheet]  = useState(null);
 
     // The date whose Coming Up choice is being made, or null — opened from the
-    // "Show on Coming Up" line every row carries (user, 2026-11-23). Your own
+    // "Show on Coming Up" line every row in List view carries (user, 2026-11-24),
+    // and from a house date's row in that view. Your own
     // reminder's notice is the reminder's, kept as you go like any change to it;
     // a shared reminder's is yours alone and a house date's is yours too, both
     // kept on the server, so they follow you to every phone and need a
@@ -113,7 +114,8 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
         if (R_.kind !== 'own' && !connected) { showToast?.(t('dates.notice_offline')); return; }
         setNoticeRow(R_);
     }
-    // A house date has no sheet of its own: its row opens its Coming Up choice.
+    // A house date has no sheet of its own: its row opens its Coming Up choice
+    // (List view only — the other views pass no tap for it).
     function openDateRow(R_) {
         if (R_.kind === 'house') openNotice(R_);
         else setDateSheet({ entry: R_.entry });
@@ -130,15 +132,16 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
         }
     }
 
-    // Opened from a Coming Up line: that date's sheet, or a house date's
-    // Coming Up choice — once.
+    // Opened from a Coming Up line: that date's sheet — once. A house date has
+    // no sheet, so its line opens the Reminders tab and nothing on it: its
+    // Coming Up choice is the List view's (user, 2026-11-24).
     const [openedDate, setOpenedDate] = useState(null);
     useEffect(() => {
         if (!open || !openDate || openedDate === openDate) return;
         const R_ = dateList.find(r => r.subject_cid === openDate);
         if (!R_) return;
         setOpenedDate(openDate);
-        openDateRow(R_);
+        if (R_.kind !== 'house') setDateSheet({ entry: R_.entry });
     }, [open, openDate, dateList]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Whole-card drag-reorder across the 2D card grid. Reorders the visible list

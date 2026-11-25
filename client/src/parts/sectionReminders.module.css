@@ -6,8 +6,11 @@
    its column under every line (the tap target), and the day number, the
    reminder bars and the overlap warnings (parts/listDateRows.jsx OverlapMark)
    are laid over it, letting taps through.
-   Today's number is BOLD AND UNDERLINED and the picked day's NUMBER ROW is
-   filled across the column (not the whole day, user 2026-11-17) — a shape
+   Today's number is BOLD WITH A DOT UNDER IT (an underline was too easy to
+   miss; the number on a .count-badge pip was tried and the dot kept, user
+   2026-11-24) and the picked day's NUMBER ROW is
+   filled across the column (not the whole day, user 2026-11-17), rounded on
+   top and square below (user 2026-11-24) — a shape
    each, never a colour alone.
    Every reminder is a bar on its own line and a week grows to fit them. A
    reminder of several days is ONE unbroken bar across them (it spans the
@@ -46,16 +49,32 @@
 }
 .dayCell:hover { background: var(--surface2); }
 .dayHead {
+    position: relative;
     text-align: center;
     padding-block: var(--space-xs);
-    border-radius: var(--radius-md);
+    /* Rounded on top like the day's column, square below (user, 2026-11-24):
+       only the picked day's fill shows it. */
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
     font-size: var(--font-size-md);
     color: var(--text);
     pointer-events: none;
 }
 .dayHead[data-past]   { color: var(--text-muted); }
 .dayHead[data-picked] { background: var(--accent); color: var(--text-on-accent); }
-.dayHead[data-today]  { font-weight: bold; text-decoration: underline; }
+.dayHead[data-today]  { font-weight: bold; }
+/* Today's dot, centred in the padding under the number, in the number's own
+   colour — so it shows on the picked day's fill too. */
+.dayHead[data-today]::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: var(--space-xs);
+    height: var(--space-xs);
+    transform: translateX(-50%);
+    border-radius: var(--radius-round);
+    background: currentColor;
+}
 .dayEntry {
     container-type: inline-size;
     display: flex;

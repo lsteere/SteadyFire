@@ -9,7 +9,7 @@
 //
 //   Thu, Nov 27                                 in 4 days    ← Coming Up only
 //   Thanksgiving                        All day · Holiday    ← name · time frame
-//   Show on Coming Up: On the day ›                          ← `onNotice` only
+//   Show on Coming Up: On the day ›                          ← `onNotice` only (List view)
 //
 // On the Reminders tab a row is listed under its day's date line (`day`),
 // which says the date and how far off it is, so the row does not repeat
@@ -22,18 +22,21 @@
 // weekend may give another day off; that is said under its time frame —
 // "observed Fri, Jul 3" — on the one row, never a second row (migration 5013).
 //
-// The third line is the Reminders tab's (`onNotice`): whether and how early the
-// date is on Coming Up, opened by tapping it, apart from the row's own tap.
-// An ended reminder has no such line: only a one-time one ever ends (a yearly
-// one moves on to its next year), so it can never be on Coming Up again.
+// The third line is the Reminders tab's List view's (`onNotice`, user
+// 2026-11-24): whether and how early the date is on Coming Up, opened by
+// tapping it, apart from the row's own tap. An ended reminder has no such line:
+// only a one-time one ever ends (a yearly one moves on to its next year), so it
+// can never be on Coming Up again.
 //
 // How near it is borders the row (utils/dates.js reminderPhase, drawn by
-// index.css: yellow the day before, red from an hour before until an hour
+// index.css: yellow the day before, red from an hour before until 15 minutes
 // after; once it is over the whole row is faded instead, user 2026-11-23), and
 // words say the same thing — the colour is never the only cue. On Coming Up
 // they sit at the right of its date. Under a date line, "tomorrow" / "today"
 // are the line's; what the line cannot say — "starts in 30 minutes", "now",
-// "ended" — sits at the right of the third line.
+// "just ended" — sits at the right of the third line, never "today", which the
+// date line says. An ended reminder says nothing, here or on Coming Up: the
+// fade says it (user, 2026-11-24).
 //
 // A reminder whose time crosses another's says so with the warning glyph AND
 // the other's name. Which of the two carries it, and on which day, is the
@@ -55,14 +58,15 @@ export default function DateRow({ row, now, day, overlaps, onNotice, onClick }) 
     const phase = reminderPhase(row, now);
     const away  = awayText(row, now, t, settings);
     // Under a date line, only what the line cannot say (see above).
-    const state = day && (phase === 'due' || phase === 'ended') ? away : '';
+    const state = day && phase === 'due' && away !== t('dates.today') ? away : '';
     const choice = onNotice && phase !== 'ended';
     const W_    = whenParts(row, today, settings, t, day);
     const frame = row.kind === 'house'
         ? `${W_.frame} · ${t(row.rule?.set_code ? 'dates.kind_holiday' : 'dates.kind_special')}`
         : W_.frame;
     return (
-        <div className="list-row" data-phase={phase ?? undefined} onClick={onClick}>
+        <div className="list-row" data-phase={phase ?? undefined} data-static={!onClick || undefined}
+             onClick={onClick}>
             <span className="col flex-1 min-w-0">
                 {!day && (
                     <span className="row items-start dim font-sm">

@@ -3050,6 +3050,10 @@ html[data-stale] .subsystem-icons { opacity: 0.5; }
 }
 .list-row:last-child { border-bottom: none; }
 .list-row:hover      { background: var(--surface2); }
+/* A reminder row with nothing to open — a holiday or special date outside the
+   List view (sectionReminders.jsx) — does not look tappable. */
+.list-row[data-static]       { cursor: default; }
+.list-row[data-static]:hover { background: none; }
 /* Which colour each phase of a reminder wears is said ONCE, here:
    --phase-tint (a calendar bar's translucent fill, sectionReminders.module.css)
    and --phase-border (a list row's SOLID border, user 2026-11-17), one hue

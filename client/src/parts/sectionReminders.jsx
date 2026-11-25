@@ -28,8 +28,9 @@
 //   bar's end — one unbroken bar across the days it spans, and a week grows to
 //   fit its bars (utils/dates.js calendarWeeks). Tapping a day shows that day
 //   under the grid, the way the lists draw it.
-// ★ Tapping a date line adds a reminder on that day, while the Organizer
-//   switch is on (D15: the switch removes adding).
+// ★ The ＋ beside a day's date adds a reminder on that day, while the
+//   Organizer switch is on (D15: the switch removes adding). The ＋ is the tap
+//   target, not the whole date line (user, 2026-11-24).
 // ★ An overlap's warning is laid over the pair, centred across their two rows
 //   (parts/listDateRows.jsx) or their two bars, under each day their times
 //   cross (utils/dates.js overlapNotes), and counted on the month's title, so
@@ -39,10 +40,17 @@
 // not.
 // ★ A hidden house date is in List view only — the one place it can be shown
 //   again (user, 2026-11-23).
+// ★ A day's date line is dim only once the day is past, in every view
+//   (user, 2026-11-24). The Reminders and Calendar views' rows carry no
+//   "Show on Coming Up" line; the List view is the one that keeps it. No
+//   view's rows say "today" (the date line says it) or "ended" (the faded row
+//   says it).
+//   The choice is still in each reminder's sheet; a house date has no sheet,
+//   so its row opens the choice in the List view and nothing in the other two.
 //
 // The rows, and what a tap does, are the page's (pageOrganizer.jsx): it owns
-// the reminder sheet and the Show on Coming Up picker, which a Coming Up line
-// on Home opens too.
+// the reminder sheet, which a Coming Up line on Home opens too, and the Show on
+// Coming Up picker, which only the List view opens.
 // ============================================================================
 
 import { useState } from 'react';
@@ -81,10 +89,10 @@ function _addMonths(month, n) {
  * @param {object[]} props.rows        every date row (utils/dates.js dateRows)
  * @param {string}   props.now         'YYYY-MM-DD HH:MM', house clock
  * @param {string}   props.user_id
- * @param {Function} props.onOpen(R_)    a row tapped: its sheet, or a house date's choice
- * @param {Function} props.onNotice(R_)  its "Show on Coming Up" line tapped
+ * @param {Function} props.onOpen(R_)    a row tapped: its sheet, or a house date's choice (List view)
+ * @param {Function} props.onNotice(R_)  its "Show on Coming Up" line tapped (List view)
  * @param {Function} props.onArchived    "Archived ›"
- * @param {Function} [props.onAdd(day)]  a date line tapped — absent while nothing can be added
+ * @param {Function} [props.onAdd(day)]  a day's ＋ tapped — absent while nothing can be added
  * @param {Function} props.onDelete(R_)  your own reminder slid left
  * @param {Function} props.onArchive(R_) your own reminder slid right
  */
@@ -157,10 +165,15 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
     const months = [];
     for (let m = first; m <= last; m = _addMonths(m, 1)) months.push(m);
 
-    // One reminder under one day (DateRowList keys and wraps it).
+    // One reminder under one day (DateRowList keys and wraps it). Its Coming Up
+    // line is the List view's, and so is a house date's tap, which opens only
+    // that choice (see above).
+    const inList = mode === 'list';
     const line = (R_, day, overlaps) => {
+        const opens = inList || R_.kind !== 'house';
         const row = <DateRow row={R_} now={now} day={day} overlaps={overlaps}
-                             onNotice={() => onNotice(R_)} onClick={() => onOpen(R_)} />;
+                             onNotice={inList ? () => onNotice(R_) : undefined}
+                             onClick={opens ? () => onOpen(R_) : undefined} />;
         if (R_.kind !== 'own' || R_.entry.owner_user_id !== user_id) return row;
         return (
             <SwipeRow onDelete={() => onDelete(R_)}
@@ -170,11 +183,21 @@ export default function RemindersSection({ rows, now, user_id, onOpen, onNotice,
         );
     };
 
+    // A day's date line, dim only once the day is past, with its ＋ beside the
+    // date (see above).
     const dayBlock = day => (
         <div key={day}>
-            <div className={`row items-start gap-sm py-xs font-sm${day === today ? '' : ' dim'}${onAdd ? ' pointer' : ''}`}
-                 onClick={onAdd ? () => onAdd(day) : undefined}>
-                <span className="flex-1 min-w-0">{formatWallDate(day, today)}</span>
+            <div className={`row items-center gap-sm py-xs font-md${day < today ? ' dim' : ''}`}>
+                <span className="row items-center gap-sm flex-1 min-w-0">
+                    {formatWallDate(day, today)}
+                    {onAdd && (
+                        <button type="button" className="btn btn-icon btn-icon--small"
+                                title={t('fab.new_reminder')} aria-label={t('fab.new_reminder')}
+                                onClick={() => onAdd(day)}>
+                            <AddIcon />
+                        </button>
+                    )}
+                </span>
                 {day >= today && <span className="shrink-0 text-right">{dayAwayText(day, today, t)}</span>}
             </div>
             {byDay.has(day)
