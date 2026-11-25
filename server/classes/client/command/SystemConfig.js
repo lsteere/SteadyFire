@@ -5,7 +5,7 @@
 // SYSTEM CONFIG HANDLERS — admin-only access to config.json and .env
 // ============================================================================
 
-import { CommandError, requireParams } from './_shared.js';
+import { CommandError, requireParams, USER_AGENT } from './_shared.js';
 import { sudoersRule } from '../../host/Host.js';
 import { currentTimezone, isValidTimezone, isDebugForced, RUNTIME_SECRETS } from '../../Config.js';
 import { listAdapters, findAdapter, readBlock, powerOn } from '../../host/Bluetooth.js';
@@ -162,7 +162,7 @@ export function systemConfigHandlers(app) {
             let rows;
             try {
                 const res = await fetch(url, {
-                    headers: { 'User-Agent': 'auto-home-server/1.0 (home automation)' },
+                    headers: { 'User-Agent': USER_AGENT },
                     signal:  AbortSignal.timeout(8000),
                 });
                 if (!res.ok) throw new Error(`Geocoding service returned ${res.status}`);
@@ -228,7 +228,7 @@ export function systemConfigHandlers(app) {
             let body;
             try {
                 const res = await fetch(url, {
-                    headers: { 'User-Agent': 'auto-home-server/1.0 (home automation)' },
+                    headers: { 'User-Agent': USER_AGENT },
                     signal:  AbortSignal.timeout(8000),
                 });
                 if (!res.ok) throw new Error(`Timezone service returned ${res.status}`);

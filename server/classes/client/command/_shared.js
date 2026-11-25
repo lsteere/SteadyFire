@@ -256,6 +256,12 @@ export function manifestToMcpTool(command, manifest) {
     };
 }
 
+// How this server names itself to an outside service — GitHub's update check,
+// OpenStreetMap's place search, Open-Meteo's time zone lookup. One value, so
+// every request says the same product name (Nominatim's usage policy requires
+// an identifying User-Agent, and a generic one can be refused).
+export const USER_AGENT = `${SLUG}-server`;
+
 const _latestReleaseCache = new Map();   // repo -> { tag, expires }
 
 export async function getLatestRelease(repo) {
@@ -267,7 +273,7 @@ export async function getLatestRelease(repo) {
     }
     try {
         const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
-            headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': `${SLUG}-server` },
+            headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': USER_AGENT },
             signal: AbortSignal.timeout(3000),
         });
         if (!res.ok) return cached?.tag ?? null;
