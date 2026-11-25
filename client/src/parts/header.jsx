@@ -10,7 +10,7 @@
 import { useRef, useLayoutEffect } from 'react';
 import MenuHamburger from './menuHamburger.jsx';
 import { ConnectionPill } from './bannerConnection.jsx';
-import { AddIcon, BackIcon, HomeIcon }  from '../utils/Icons.jsx';
+import { AddIcon, BackIcon }  from '../utils/Icons.jsx';
 import { useNav } from '../context/NavContext.js';
 import { useT } from '../context/I18nContext.jsx';
 import { useUser } from '../context/UserContext.js';
@@ -41,8 +41,11 @@ export default function Header({ title, titleIcon, onClose, actions, onAdd }) {
                 {/* Leading and trailing icons are each a cluster, so the header's
                     own gap is left saying one thing only: how far the TITLE sits
                     from the icons on either side of it. */}
+                {/* Home is the app icon's flame — the same drawing the Home
+                    header wears beside the name, so the way back to Home looks
+                    like Home. Decorative (alt=""): the button's title names it. */}
                 <div className="row-actions">
-                    <button className="btn btn-icon" onClick={onFavorites} title={t('common.home')}><HomeIcon /></button>
+                    <button className="btn btn-icon" onClick={onFavorites} title={t('common.home')}><img src="/icons/flame.svg" alt="" /></button>
                     <button className="btn btn-icon" onClick={onClose} title={t('common.back')}><BackIcon /></button>
                 </div>
                 {/* titleIcon says what KIND of record the page is editing, and

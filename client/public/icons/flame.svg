@@ -2,8 +2,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (C) 2026 Larry Steere -->
 <!-- PLACEHOLDER app icon (2026-11-17): a steady flame. THE ONLY DRAWING OF THE
-     ICON: the home header and the favicon use it as is, and every icon PNG is
-     made from it by client/tools/makeIcons.js. After editing, run that script. -->
+     ICON: the home header, every sub-page header's Home button and the favicon
+     use it as is, and every icon PNG is made from it by
+     client/tools/makeIcons.js. After editing, run that script. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300" width="200" height="300">
   <defs>
     <linearGradient id="flame" x1="0" y1="0" x2="0" y2="1">

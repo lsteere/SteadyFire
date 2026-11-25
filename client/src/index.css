@@ -822,6 +822,13 @@ header h1 img {
     height: 1.25em;
     width: auto;
 }
+/* The same flame as a sub-page's Home button: one icon tall, like the Back
+   glyph beside it. */
+.page-header .btn-icon img {
+    display: block;
+    height: var(--icon-size);
+    width: auto;
+}
 
 .header-center {
     flex: 1;

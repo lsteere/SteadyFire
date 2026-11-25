@@ -205,7 +205,6 @@ const _FILE_MAP = {
     MapPin:              'map-pin',
     RectangleHorizontal: 'rectangle-horizontal',
     ListTodo:            'list-todo',
-    Home:                'house',
     User:                'user-round',           // variant: rounded single user
     Users:               'users-round',          // variant: rounded users
     shieldCheck:         'shield-check',
@@ -429,7 +428,6 @@ export const FilterIcon           = (props) => <Glyph d={_d('Funnel')} {...props
 export const SortIcon             = (props) => <Glyph d={_d('ArrowDownNarrowWide')} {...props} />;
 export const ArchiveIcon          = (props) => <Glyph d={_d('Archive')} {...props} />;
 export const UnarchiveIcon        = (props) => <Glyph d={_d('ArchiveRestore')} {...props} />;
-export const HomeIcon             = (props) => <Glyph d={_d('Home')} {...props} />;
 // The Reminders tab's three views: days with reminders, the month as a grid,
 // every day as a list. Not ScheduleIcon: that calendar-clock is the whole of
 // time (the Schedules page); a reminder is a day a person wants to remember.
