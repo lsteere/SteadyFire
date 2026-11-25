@@ -1065,7 +1065,7 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                             type="text"
                             value={nameDraft}
                             maxLength={SERVER_NAME_MAX}
-                            placeholder={BRAND}
+                            placeholder={t('serverconfig.server_name_placeholder')}
                             aria-label={t('serverconfig.server_name')}
                             onChange={e => setNameDraft(e.target.value)}
                         />

@@ -1753,6 +1753,7 @@
   "serverconfig.watch_execution_warning": "en modo paralelo, los observadores que actúan sobre el mismo dispositivo se ejecutan sin orden y pueden competir — el dispositivo puede quedar en un estado final inconsistente.",
   "serverconfig.home_location": "Ubicación del hogar",
   "serverconfig.server_name": "Nombre del servidor",
+  "serverconfig.server_name_placeholder": "Déjalo en blanco si solo tienes un servidor",
   "serverconfig.server_name_hint": "Aparece bajo el icono de la app en el teléfono, en la pestaña del navegador y arriba en Inicio, para distinguir dos servidores. Que sea corto. Cualquiera que pueda abrir la página de inicio de sesión puede leerlo, así que no uses un apellido.",
   "serverconfig.server_name_too_long": "Un nombre de servidor puede tener como máximo {max} caracteres, sin saltos de línea.",
   "serverconfig.timezone": "Zona horaria",

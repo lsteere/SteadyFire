@@ -1752,6 +1752,7 @@
   "serverconfig.watch_execution_warning": "in parallel mode, watches that act on the same device run unordered and can race — the device may be left in an inconsistent final state.",
   "serverconfig.home_location": "Home Location",
   "serverconfig.server_name": "Server Name",
+  "serverconfig.server_name_placeholder": "Leave blank if you only have one server",
   "serverconfig.server_name_hint": "Shown under the app's icon on a phone, in the browser tab and at the top of Home, so two servers can be told apart. Keep it short. Anyone who can open the sign-in page can read it, so don't use a family name.",
   "serverconfig.server_name_too_long": "A server name can be at most {max} characters, with no line breaks.",
   "serverconfig.timezone": "Timezone",
