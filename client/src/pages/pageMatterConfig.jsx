@@ -30,6 +30,7 @@ import { RestartBadge } from '../parts/configComponents.jsx';
 import ThreadNetworkCard       from '../cards/cardThreadNetwork.jsx';
 import SaveButton              from '../parts/buttonSave.jsx';
 import PasswordInput           from '../parts/inputPassword.jsx';
+import WifiNetworkInput        from '../parts/inputWifiNetwork.jsx';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useConfigSave }   from '../hooks/useConfigSave.jsx';
 import { useProtocolSwitchOff } from '../hooks/useProtocolSwitchOff.jsx';
@@ -272,10 +273,10 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                         <div className="col gap-md pt-0 px-lg pb-md">
                             <div className="col gap-sm">
                                 <span className="dim font-sm">{t('matter.ssid_label')}</span>
-                                <input
-                                    type="text"
+                                <WifiNetworkInput
                                     value={wifiDraft.ssid}
-                                    onChange={e => setWifiDraft(prev => ({ ...prev, ssid: e.target.value }))}
+                                    onChange={ssid => setWifiDraft(prev => ({ ...prev, ssid }))}
+                                    send={send}
                                     autoFocus
                                 />
                             </div>

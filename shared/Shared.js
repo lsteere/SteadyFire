@@ -57,6 +57,7 @@ export const COMMANDS = {
     SYSTEM_BT_INFO_GET:       'system.bt.infoGet',
     SYSTEM_SET_BT_ADAPTER:    'system.setBtAdapter',
     SYSTEM_BT_POWER_ON:       'system.bt.powerOn',
+    SYSTEM_WIFI_LIST:         'system.wifi.list',
     SYSTEM_GEOCODE:           'system.geocode',
     SYSTEM_TIMEZONE_AT:       'system.timezoneAt',
     // Switching a protocol off forgets its devices (managers/ProtocolSwitch.js).

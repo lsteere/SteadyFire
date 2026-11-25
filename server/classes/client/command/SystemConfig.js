@@ -293,6 +293,14 @@ export function systemConfigHandlers(app) {
             return { adapters: await listAdapters() ?? [], gaps };
         },
 
+        // The WiFi networks this server hears, for the picklist beside a typed
+        // network name (the Matter card's commissioning credentials today). A
+        // HOST reading, since the radio is the machine's, so it lives here and
+        // not with the protocol that happens to ask. `{ networks, scanned }` —
+        // see Host.listWifiNetworks for why a list that was not freshly scanned
+        // cannot say which band a network is on.
+        [COMMANDS.SYSTEM_WIFI_LIST]: async (_params, user) => app.Host.listWifiNetworks(),
+
         // Bluetooth is a HOST radio setting; BluetoothChoice converges the BLE
         // consumer(s) around it. The choice is the radio's ADDRESS, never its
         // hci number — the numbers move between boots (Bluetooth.findAdapter).

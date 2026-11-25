@@ -285,6 +285,9 @@ export const EditIcon             = (props) => <Glyph d={_d('Pencil')} {...props
 // The record of what happened — a LOG, not a list: it opens the event history,
 // never a picklist of things to choose from.
 export const LogsIcon             = (props) => <Glyph d={_d('Logs')} {...props} />;
+// Opens the WiFi networks this server hears, to choose one by name. A BUTTON,
+// not a reading: signal strength is WifiIcon, which draws from the same glyphs.
+export const WifiListIcon         = (props) => <Glyph d={_d('Wifi')} {...props} />;
 // The floppy disk: pressing it KEEPS something — an editor's header Save, or a
 // typed name or a sheet on a save-as-you-go page. A press that only puts a
 // change into a draft is CheckIcon (design/Save_Rules_Design.md rule 5).

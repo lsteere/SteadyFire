@@ -51,8 +51,11 @@ render_unit() {
 # differs between machines: `nmcli device connect` joins a saved network with
 # the secret NetworkManager already holds, and cannot read or change either;
 # `ip link set <adapter> down|up` restarts one that went deaf while connected,
-# which the server's own CAP_NET_ADMIN already allows. `sudo -n -l <cmd>` against these exact strings is how
-# Host.js checks permission before promising the user anything.
+# which the server's own CAP_NET_ADMIN already allows. `nmcli device wifi list
+# --rescan yes` scans for networks, which polkit refuses a process with no
+# login session; it reads no secret.
+# `sudo -n -l <cmd>` against these exact strings is how Host.js checks
+# permission before promising the user anything.
 #
 # Written 0440 root:root via a temp file + visudo -c: a sudoers file that fails
 # to parse can lock the machine out of sudo entirely, so it is validated before
@@ -79,9 +82,10 @@ install_sudoers() {
 #   Host.shutdown()             — Server Config -> Shut Down
 #   Host.reconnectWifi()        — health check: WiFi NetworkManager gave up on
 #   Host.restartWifi()          — health check: WiFi connected but passing nothing
+#   Host.listWifiNetworks()     — Matter -> Wi-Fi Credentials: scan for networks
 #   Host.unblockBluetooth()     — Server Config -> Bluetooth -> Turn on
 # (Bootable backups have their OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/nmcli --wait 0 device connect *, /usr/sbin/ip link set * down, /usr/sbin/ip link set * up, /usr/sbin/rfkill unblock bluetooth
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/nmcli --wait 0 device connect *, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/ip link set * down, /usr/sbin/ip link set * up, /usr/sbin/rfkill unblock bluetooth
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -93,7 +97,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (reboot, poweroff, reconnect and restart WiFi, unblock Bluetooth)."
+    say "Installed $dest (reboot, poweroff, reconnect, restart and scan WiFi, unblock Bluetooth)."
 }
 
 # ----------------------------------------------------------------------------

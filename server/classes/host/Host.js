@@ -5,10 +5,10 @@
 // HOST
 // ============================================================================
 // Power control for the machine this server runs on (reboot and shutdown),
-// the root half of a bootable backup (deploy/backup-clone.sh), asking
-// NetworkManager to reconnect a WiFi adapter it has given up on, restarting one
-// that has gone deaf while still connected, and switching the Bluetooth radio
-// back on when rfkill has it off.
+// the root half of a bootable backup (deploy/backup-clone.sh), listing the WiFi
+// networks it hears, asking NetworkManager to reconnect a WiFi adapter it has
+// given up on, restarting one that has gone deaf while still connected, and
+// switching the Bluetooth radio back on when rfkill has it off.
 //
 // Mounted on App.Host. No initialize() — methods are called on demand.
 //
@@ -47,6 +47,16 @@ const _IP        = '/usr/sbin/ip';
 // wpa_supplicant and NetworkManager to see it go, so they start the connection
 // over from scratch when it returns.
 const _WIFI_RESTART_PAUSE_MS = 2000;
+
+// A WiFi scan, waited for: `--rescan yes` returns once the scan is done (3 s on
+// the dev Pi), where `device wifi rescan` returns as soon as it is asked. Its
+// own output is discarded and the list read after it by _WIFI_LIST, so the one
+// thing root is granted has no field list in it — a comma in a sudoers command
+// is a separator unless escaped, and an escaped copy here would be a string the
+// rule and the code could disagree about.
+const _WIFI_SCAN            = `${_NMCLI} device wifi list --rescan yes`;
+const _WIFI_SCAN_TIMEOUT_MS = 20000;
+const _WIFI_LIST            = `${_NMCLI} -t -f IN-USE,SSID,SIGNAL,FREQ device wifi list --rescan no`;
 
 // A network interface name as the kernel allows it (IFNAMSIZ is 16 with the
 // NUL). Checked before a name read from nmcli is put on a command line.
@@ -94,10 +104,14 @@ const _BACKUP_TIMEOUT_MS = {
 // not a widening: the server already holds CAP_NET_ADMIN for Bluetooth (its
 // unit grants it), which is all `ip link` needs. They go through sudo anyway
 // so that every command that changes the host is in this one list.
+// The WiFi scan entry (_WIFI_SCAN) takes no wildcard: it scans, and lists what
+// it heard, which carries no secret. Root only because polkit lets nobody but a
+// logged-in person ask for a scan (listWifiNetworks).
 export const PRIVILEGED_COMMANDS = [
     `${_SYSTEMCTL} reboot`,
     `${_SYSTEMCTL} poweroff`,
     `${_NMCLI} --wait 0 device connect *`,
+    _WIFI_SCAN,
     `${_IP} link set * down`,
     `${_IP} link set * up`,
     `${_RFKILL} unblock bluetooth`,
@@ -128,6 +142,20 @@ function _permissionDenied() {
 // after it is.
 function _isSudoRefusal(message) {
     return message.trim().split('\n').every(line => line.startsWith('sudo:'));
+}
+
+// One line of `nmcli -t` output split into its fields. nmcli escapes a ':' or
+// '\' inside a value with a backslash, and a network name may hold either, so
+// a plain split(':') would cut "Cafe:Guest" in two.
+function _splitTerse(line) {
+    const fields = [''];
+    for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (c === '\\' && i + 1 < line.length) fields[fields.length - 1] += line[++i];
+        else if (c === ':')                     fields.push('');
+        else                                    fields[fields.length - 1] += c;
+    }
+    return fields;
 }
 
 export class Host {
@@ -293,6 +321,64 @@ export class Host {
         } catch {
             return null;
         }
+    }
+
+    /**
+     * The WiFi networks this machine hears: one row per network name, the one
+     * in use first, then strongest first.
+     *
+     *   { networks: [{ ssid, signal, on_24ghz, in_use }] | null, scanned }
+     *
+     * `signal` is NetworkManager's 0–100, the best of every access point
+     * broadcasting that name. `on_24ghz` is whether any of them was heard on
+     * 2.4 GHz, the band most low-power devices can join on; a name heard only
+     * on 5 GHz is one they cannot.
+     *
+     * ★ SCANNED AS ROOT, because polkit allows a WiFi scan (NetworkManager's
+     * `wifi.scan`) only to a person logged in at the machine, and this server
+     * is a systemd service with no session. Measured on the dev Pi: refused for
+     * the server's process, allowed for the desktop's. Without a scan the list
+     * is NetworkManager's cache, and while the machine is connected that holds
+     * little more than the network it is on — weaker names drop out within
+     * minutes, and so can one band of a dual-band network.
+     *
+     * ⚠ So `scanned` says which list this is, and `on_24ghz` means anything
+     * only when it is true: a cached list can show the house's own network on
+     * 5 GHz alone because the 2.4 GHz access point aged out. A refused scan
+     * (no sudoers rule yet) still answers, from the cache.
+     *
+     * Hidden networks (no name broadcast) are left out, since there is nothing
+     * to pick. `networks` is null when this machine cannot list networks at
+     * all (no NetworkManager, or not running), which is a different answer
+     * from hearing none.
+     */
+    async listWifiNetworks() {
+        let scanned = true;
+        try {
+            await this.runPrivileged(_WIFI_SCAN, _WIFI_SCAN_TIMEOUT_MS);
+        } catch {
+            scanned = false;
+        }
+
+        let out;
+        try {
+            out = await this._exec(_WIFI_LIST);
+        } catch {
+            return { networks: null, scanned: false };
+        }
+        const BySsid = new Map();
+        for (const line of out.split('\n')) {
+            const [in_use, ssid, signal, freq] = _splitTerse(line);
+            if (!ssid) continue;
+            const mhz      = parseInt(freq, 10);
+            const Network_ = BySsid.get(ssid) ?? { ssid, signal: 0, on_24ghz: false, in_use: false };
+            Network_.signal   = Math.max(Network_.signal, parseInt(signal, 10) || 0);
+            Network_.on_24ghz = Network_.on_24ghz || (mhz >= 2400 && mhz < 2500);
+            Network_.in_use   = Network_.in_use || in_use === '*';
+            BySsid.set(ssid, Network_);
+        }
+        const networks = [...BySsid.values()].sort((a, b) => (b.in_use - a.in_use) || (b.signal - a.signal));
+        return { networks, scanned };
     }
 
     /**
