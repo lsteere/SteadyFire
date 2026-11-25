@@ -99,7 +99,7 @@ import { Authz }             from './classes/client/Authz.js';
 import { Severity }          from './classes/managers/Severity.js';
 import { AutoName }          from './classes/managers/AutoName.js';
 import { Notification }      from './classes/notification/Notification.js';
-import { Config, RUNTIME_SECRETS, applyTimezone, isDebugForced } from './classes/Config.js';
+import { Config, RUNTIME_SECRETS, applyTimezone, isDebugForced, remoteAccessOffered } from './classes/Config.js';
 import { Host }              from './classes/host/Host.js';
 import { acquireInstanceLock, releaseInstanceLock } from './classes/host/InstanceLock.js';
 
@@ -615,11 +615,16 @@ class AutoServer {
             // After the PwaServer, whose handler and socket hub it shares; a
             // registered house reconnects here. Never fatal: the LAN address
             // is the fallback precisely when the relay cannot be reached.
-            this.Remote = new RemoteAccess(this);
-            try {
-                await this.Remote.start();
-            } catch (err) {
-                this.log('ERROR', 'RemoteAccess', `Could not start remote access: ${err.message}`);
+            // ★ Only on the house's own servers — see remoteAccessOffered.
+            // Everywhere else App.Remote stays null, and every reader of it
+            // already treats null as "not running".
+            if (remoteAccessOffered(this.config)) {
+                this.Remote = new RemoteAccess(this);
+                try {
+                    await this.Remote.start();
+                } catch (err) {
+                    this.log('ERROR', 'RemoteAccess', `Could not start remote access: ${err.message}`);
+                }
             }
 
             // Re-ping nodes marked offline so a device that comes back on its

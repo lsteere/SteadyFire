@@ -1192,7 +1192,11 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 </CollapseCard>
 
                 {/* ── Remote Access (its own card; acts at once, no Save) ──── */}
-                <RemoteAccessCard open={open} send={send} focus={focusTokenFor('remote_access')} />
+                {/* Only on the house's own servers — remoteAccessOffered in
+                    server/classes/Config.js, delivered with the user row. */}
+                {settings?.remote_access_offered && (
+                    <RemoteAccessCard open={open} send={send} focus={focusTokenFor('remote_access')} />
+                )}
 
                 {/* ── Bluetooth (host BLE radio) ──────────────────────────── */}
                 <CollapseCard

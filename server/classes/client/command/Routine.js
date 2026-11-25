@@ -14,6 +14,19 @@ import { BLOCK, STEP, STOP_WITH_ERROR, isBlockMarker, opensBlock, steersFlow, in
 import { AutoName } from '../../managers/AutoName.js';
 import path from 'path';
 import { REMOVED_HOW } from '../../managers/RemovedNames.js';
+import { remoteAccessOffered } from '../../Config.js';
+
+/**
+ * Is this one of remote access's system routines on a server that is not
+ * offered remote access? Those four (remote_access.unreachable / .reachable /
+ * .displaced / .certificate) are seeded into every database, can never fire
+ * where App.Remote is never built, and listing them would name a feature that
+ * server does not have — so neither the list nor a direct read shows them.
+ * See remoteAccessOffered.
+ */
+function _hiddenSystemRoutine(app, routine) {
+    return !remoteAccessOffered(app.config) && !!routine?.system_key?.startsWith('remote_access.');
+}
 
 // ============================================================================
 // ROUTINE HANDLERS — routine queries
@@ -762,10 +775,10 @@ export function routineHandlers(app) {
             // auto-named routine at the top. The marker labels, it does not rank.
             // Bound rather than embedded so the character lives in exactly one
             // place (shared/Utils.js) — changing it must not need a sweep of SQL.
-            const routines = await app.Database.all(
+            const routines = (await app.Database.all(
                 `SELECT * FROM routine ORDER BY LTRIM(name, ?)`,
                 [AUTO_NAME_PREFIX]
-            );
+            )).filter(routine => !_hiddenSystemRoutine(app, routine));
 
             const ctx = await routineListContext();
             for (const routine of routines) await enrichRoutine(routine, ctx);
@@ -781,7 +794,7 @@ export function routineHandlers(app) {
                 [params.routine_cid]
             );
 
-            if (!routine) {
+            if (!routine || _hiddenSystemRoutine(app, routine)) {
                 throw new CommandError(ERRORS.NOT_FOUND, `Routine not found: ${params.routine_cid}`);
             }
 

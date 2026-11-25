@@ -5,7 +5,7 @@
 // Subsystems.js
 // ============================================================================
 // The server's subsystems and the states each can report. Owned by
-// HealthMonitor (HealthMonitor.SUBSYSTEMS is this list); shared because a
+// HealthMonitor (it watches offeredSubsystems() of this list); shared because a
 // routine's If can test a subsystem ("is Voice up?"), and both the editor that
 // offers that test and the save that checks it need the same keys.
 // ============================================================================
@@ -70,6 +70,18 @@ export const SUBSYSTEMS = Object.freeze([
 // equal `label` — test/sharedLabels.test.js holds the two copies together.
 
 /** Every state HealthMonitor.getStatus() can report for a subsystem. */
+/**
+ * The subsystems THIS server has: every one but Remote access, which only the
+ * house's own servers are offered (remoteAccessOffered in server/classes/Config.js).
+ * One rule for the Monitor that watches them and the routine editor that offers
+ * an If on one, so neither can name a subsystem the other has dropped.
+ *
+ * @param {boolean} remote_access_offered
+ */
+export function offeredSubsystems(remote_access_offered) {
+    return SUBSYSTEMS.filter(({ key }) => key !== 'remote_access' || remote_access_offered);
+}
+
 export const SUBSYSTEM_STATES = Object.freeze(['up', 'degraded', 'down', 'not_configured']);
 
 /** Is `key` one of this server's subsystems? */

@@ -91,14 +91,14 @@ import { promisify }       from 'util';
 import { promises as fsp } from 'fs';
 import { log }             from '../../../shared/Utils.js';
 import { SITUATIONS }     from '../../../shared/Severity.js';
-import { SUBSYSTEMS }     from '../../../shared/Subsystems.js';
+import { offeredSubsystems } from '../../../shared/Subsystems.js';
 import { bleReadiness, matterReadiness } from '../../../shared/CommissionReadiness.js';
 import { readRadio, listAdapters, findAdapter } from '../host/Bluetooth.js';
 import { hasIpv6Address } from '../host/Network.js';
 import { reconcileBluetoothChoice } from '../host/BluetoothChoice.js';
 import { Periodic }  from '../Periodic.js';
 import { readHostResources } from '../host/HostResources.js';
-import { isGatewayAddress } from '../Config.js';
+import { isGatewayAddress, remoteAccessOffered } from '../Config.js';
 import { HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT,
          HEALTH_DISK_LOW_PERCENT_DEFAULT, LOG_EVENT, ORIGIN,
          formatDurationWords } from '../../../shared/Shared.js';
@@ -151,8 +151,9 @@ export class HealthMonitor {
 
     // The list itself lives in shared/Subsystems.js, because a routine's If can
     // test a subsystem and the editor offering that test is on the other side
-    // of the wire. One list, read by both.
-    static SUBSYSTEMS = SUBSYSTEMS;
+    // of the wire. One list, read by both — as offeredSubsystems(), set in the
+    // constructor, so a server that is not offered remote access neither
+    // watches it, alerts on it, nor reports it.
 
 
     // Each check shells out and probes the network. See Periodic for why a
@@ -170,6 +171,7 @@ export class HealthMonitor {
 
     constructor(app) {
         this.App = app;
+        this._subsystems = offeredSubsystems(remoteAccessOffered(app.config));
 
         const cfg = app.config?.health ?? {};
         // A check shells out (getcap, grep) and probes the network, so the floor
@@ -189,7 +191,7 @@ export class HealthMonitor {
         // whether the subsystem is applicable (configured=false → not_configured).
         // down=false means "believed up"; we only alert on confirmed transitions.
         this._status = {};
-        for (const { key } of HealthMonitor.SUBSYSTEMS) {
+        for (const { key } of this._subsystems) {
             this._status[key] = { failures: 0, down: false, configured: true };
         }
 
@@ -295,7 +297,7 @@ export class HealthMonitor {
                 return null;
             });
 
-        for (const { key, alerting } of HealthMonitor.SUBSYSTEMS) {
+        for (const { key, alerting } of this._subsystems) {
             await this._evaluate(key, await this._probe(key), alerting);
         }
 
@@ -697,7 +699,7 @@ export class HealthMonitor {
     // `detail` is optional per-subsystem identity the UI needs to draw the
     // subsystem honestly — today only network carries it.
     getStatus() {
-        return HealthMonitor.SUBSYSTEMS.map(({ key, group }) => {
+        return this._subsystems.map(({ key, group }) => {
             const s = this._status[key];
             let state;
             let situation = null;

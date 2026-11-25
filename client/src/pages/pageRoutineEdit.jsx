@@ -46,7 +46,7 @@ import ConditionSheets from '../parts/sheetConditions.jsx';
 import { TokenScopeContext } from '../context/TokenScopeContext.js';
 import { BLOCK, STEP, STOP_WITH_ERROR, stopMessage, opensBlock, blockStructure, invalidBlocksReason, TEST_KIND,
          repeatSpec, invalidRepeatReason, repeatLimits, mayRunInParallel } from '../../../shared/RoutineBlocks.js';
-import { SUBSYSTEMS, SUBSYSTEM_STATES } from '../../../shared/Subsystems.js';
+import { offeredSubsystems, SUBSYSTEM_STATES } from '../../../shared/Subsystems.js';
 import EditorFooter, { ImpactList } from '../parts/editorFooter.jsx';
 import DisabledBanner  from '../parts/bannerDisabled.jsx';
 import ReasonLine     from '../parts/reasonLine.jsx';
@@ -3164,7 +3164,7 @@ export default function RoutineEditPage({
             <Sheet
                 open={testSheet === TEST_KIND.SUBSYSTEM}
                 title={t('routineedit.test_subsystem')}
-                options={SUBSYSTEMS.map(({ key }) => ({ value: key, label: subsystemName(key, t) }))}
+                options={offeredSubsystems(settings?.remote_access_offered).map(({ key }) => ({ value: key, label: subsystemName(key, t) }))}
                 value={wasTest.subsystem_key}
                 onSelect={v => {
                     setTestDraft({ test_kind: TEST_KIND.SUBSYSTEM, subsystem_key: v });

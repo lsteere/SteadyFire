@@ -18,7 +18,7 @@
 //   • FIRMWARE and NETWORK — see their own notes below.
 //
 // ⚠ WHICH ROW AN ICON GOES ON IS THE SERVER'S CALL, not a list kept here:
-// `group` on HealthMonitor.SUBSYSTEMS, the same registry whose ORDER is already
+// `group` on shared/Subsystems.js's SUBSYSTEMS, the same registry whose ORDER is already
 // the display order. We render what arrives, unsorted; a row per group in the
 // order groups first arrive. A subsystem arriving without a group lands in an
 // unlabelled row, which keeps an older server rendering instead of dropping

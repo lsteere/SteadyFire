@@ -298,6 +298,31 @@ export function currentTimezone() {
 }
 
 /**
+ * Is remote access through the relay OFFERED on this server at all?
+ *
+ * ★ ONLY THE HOUSE'S OWN SERVERS. `remote_access.offered: true` is typed into
+ * config.json by hand, appears on no settings card, and Config.write refuses it
+ * from any patch — so an admin of somebody else's server has no way to turn it
+ * on from the app (user decision 2026-11-25). Absent or anything but `true`
+ * reads as NOT offered, which is every install but the house's.
+ *
+ * Off, nothing about it exists: App.Remote is never built, so nothing dials the
+ * relay and its commands refuse; the Remote Access card, the Monitor's icon and
+ * the routine editor's "Remote access" test are not shown (offeredSubsystems in
+ * shared/Subsystems.js); and its four system routines are not listed
+ * (remote_access.* system keys, command/Routine.js).
+ *
+ * The flag is about not OFFERING the feature. What actually keeps another
+ * server off the relay is the relay, which refuses any house without a code.
+ *
+ * ⚠ Not `remote_access.enabled`: that is the card's own Connect / Disconnect,
+ * written by RemoteAccess. One flag, one question.
+ */
+export function remoteAccessOffered(config) {
+    return config?.remote_access?.offered === true;
+}
+
+/**
  * The server settings EVERY client reads, not just an admin — which is why they
  * travel with the user row (USER_AUTH / USER_LOGIN) rather than through
  * SYSTEM_CONFIG_GET, which is gated on system.admin. The client merges them into
@@ -325,6 +350,9 @@ export function siteSettings(app) {
         // The house's remote address, for the handoff banner every user sees
         // (design/Remote_Access_Design.md §4.4); null while it cannot be opened.
         remote_url:           app.Remote?.servingUrl() ?? null,
+        // Whether to show remote access at all — the card, the Monitor icon and
+        // the routine editor's test. See remoteAccessOffered.
+        remote_access_offered: remoteAccessOffered(config),
         // The server's name, for the app header (shared/Manifest.js has the rule).
         server_name:          serverName(config?.server_name),
     };
@@ -492,6 +520,11 @@ export class Config {
             throw new Error(
                 `Cannot enable ${section}: ${env_key} is not set. `
                 + 'Enter the secret and save again.');
+        }
+
+        // Set by hand in config.json only — see remoteAccessOffered.
+        if (patch?.remote_access && Object.hasOwn(patch.remote_access, 'offered')) {
+            throw new Error('remote_access.offered can only be set by editing config.json on the server.');
         }
 
         const bad_port = portProblems(patch)[0];
