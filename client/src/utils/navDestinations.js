@@ -4,9 +4,9 @@
 // ============================================================================
 // navDestinations.js — the top-level places both nav surfaces can send you
 // ============================================================================
-// ★ ONE TABLE, BECAUSE TWO SURFACES NOW OFFER THE SAME SIX DESTINATIONS.
+// ★ ONE TABLE, BECAUSE TWO SURFACES NOW OFFER THE SAME SEVEN DESTINATIONS.
 // The hamburger menu used to be the only one, so its rows carried their own
-// icon, label and gate inline. The bottom nav bar shows the same six, and a
+// icon, label and gate inline. The bottom nav bar shows the same seven, and a
 // second hand-written copy of icon+label+gate is the kind of duplication that
 // only shows up as a bug the day somebody edits one of them: a menu row and a
 // bar button for the same page, drawn with different glyphs, or offered to
@@ -29,9 +29,6 @@
 //   labelKey — i18n key. The bar shows icons only, but it still needs this for
 //              the tooltip and the accessible name.
 //   Icon     — the component, not an element: the callers size and place it.
-//   bar      — false keeps a destination OUT of the bottom bar (hamburger
-//              only). The bar holds the places visited daily; the Range library
-//              is set up once and revisited rarely.
 //
 // ⚠ THERE IS NO `command` FIELD, AND ADDING ONE WOULD BE A THIRD COPY. Whether
 // a user may open a page is already answered once, by PAGE_COMMAND in
@@ -63,18 +60,13 @@ export const NAV_DESTINATIONS = [
     { page: 'routine',   navKey: 'onRoutineManager',   labelKey: 'menu.routines',   Icon: ActionIcon   },
     { page: 'watches',   navKey: 'onWatchesManager',   labelKey: 'menu.watches',    Icon: WatchIcon    },
     { page: 'schedules', navKey: 'onSchedulesManager', labelKey: 'menu.schedules',  Icon: ScheduleIcon },
-    { page: 'ranges',    navKey: 'onRangesManager',    labelKey: 'menu.ranges',     Icon: RangeIcon,   bar: false },
+    { page: 'ranges',    navKey: 'onRangesManager',    labelKey: 'menu.ranges',     Icon: RangeIcon    },
     { page: 'organizer', navKey: 'onOrganizer',        labelKey: 'menu.organizer',  Icon: NotesIcon    },
 ];
 
 /** The rows this user may actually open — the same answer the route guard gives. */
 export function visibleDestinations(user, hidden = []) {
     return NAV_DESTINATIONS.filter(d => pageAllowed(user, d) && !hidden.includes(d.page));
-}
-
-/** The rows the bottom bar shows: the visible ones it is not kept out of. */
-export function barDestinations(user, hidden = []) {
-    return visibleDestinations(user, hidden).filter(d => d.bar !== false);
 }
 
 /** Is this page key one of the top-level destinations? */

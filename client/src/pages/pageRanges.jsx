@@ -9,10 +9,8 @@
 // gap": Dry / Damp / Pipes sweating / Condensing — and it is put on a reading
 // from that reading's device page.
 //
-// Reached from the hamburger menu only (navDestinations `bar: false`): Ranges
-// are set up once and revisited rarely, and the bottom bar is for the places
-// visited every day. Not a tab on Schedules either — a Range has nothing to do
-// with time.
+// A top-level destination (navDestinations), in the hamburger and on the
+// bottom bar. Not a tab on Schedules — a Range has nothing to do with time.
 //
 // The list itself is the App's (`ranges`, refreshed on RANGES_CHANGED), so this
 // page and every reading's Range picker read one copy.
