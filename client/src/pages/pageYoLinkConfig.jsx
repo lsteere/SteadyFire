@@ -33,6 +33,7 @@ import { useConfigSave }   from '../hooks/useConfigSave.jsx';
 import { useProtocolSwitchOff } from '../hooks/useProtocolSwitchOff.jsx';
 import { patchRestarts }   from '../../../shared/ConfigRestart.js';
 import { useT }                from '../context/I18nContext.jsx';
+import { CancelIcon }          from '../utils/Icons.jsx';
 
 // ---- Helpers (same pattern as pageMatterConfig) -----------------------------
 
@@ -228,11 +229,10 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
                                     className="flex-1"
                                 />
                                 <button
-                                    className="btn btn-secondary font-md py-xs px-md"
+                                    className="btn btn-icon"
+                                    title={t('common.cancel')}
                                     onClick={() => { setSecretChanging(false); setSecretDraft(''); }}
-                                >
-                                    {t('common.cancel')}
-                                </button>
+                                ><CancelIcon /></button>
                             </div>
                         )}
                     </div>

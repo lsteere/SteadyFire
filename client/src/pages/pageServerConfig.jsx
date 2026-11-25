@@ -30,7 +30,7 @@ import ModalConfirm            from '../parts/modalConfirm.jsx';
 import Gate                    from '../parts/gate.jsx';
 import PasswordInput           from '../parts/inputPassword.jsx';
 import HelpButton, { HelpBody } from '../parts/helpBody.jsx';
-import { DeleteIcon }          from '../utils/Icons.jsx';
+import { DeleteIcon, CancelIcon } from '../utils/Icons.jsx';
 import { appliedAdapter, isAdapterDirty, isAdapterActive } from '../parts/bluetoothAdapter.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { useConfigSave }   from '../hooks/useConfigSave.jsx';
@@ -151,9 +151,7 @@ function PasswordField({ isSet, value, onChange }) {
                 autoFocus
                 className="flex-1"
             />
-            <button className="btn btn-secondary font-md py-xs px-md" onClick={() => onChange(null)}>
-                {t('common.cancel')}
-            </button>
+            <button className="btn btn-icon" title={t('common.cancel')} onClick={() => onChange(null)}><CancelIcon /></button>
         </div>
     );
 }

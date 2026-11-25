@@ -50,6 +50,7 @@ import { useUser } from '../context/UserContext.js';
 import { useTouchScrollContain } from '../hooks/useTouchScrollContain.js';
 import styles from './modalCommission.module.css';
 import { useT } from '../context/I18nContext.jsx';
+import { CancelIcon, CheckIcon } from '../utils/Icons.jsx';
 import { COMMANDS, ERRORS, canRun } from '../../../shared/Shared.js';
 import { isBleGap } from '../../../shared/CommissionReadiness.js';
 
@@ -627,14 +628,13 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                 <div className="modal-buttons">
                     {!commissioned ? (
                         <>
+                            {/* Never disabled: closing does not stop a pairing
+                                — the device still lands on Home. */}
                             <button
-                                className="btn btn-secondary"
+                                className="btn btn-icon"
+                                title={busy || stillPairing ? t('common.close') : t('common.cancel')}
                                 onClick={handleClose}
-                            >
-                                {/* Never disabled: closing does not stop a pairing
-                                    — the device still lands on Home. */}
-                                {busy || stillPairing ? t('common.close') : t('common.cancel')}
-                            </button>
+                            ><CancelIcon /></button>
                             {canCommit && !stillPairing && (
                                 <button
                                     className="btn btn-primary"
@@ -647,11 +647,10 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                         </>
                     ) : (
                         <button
-                            className="btn btn-primary"
+                            className="btn btn-icon"
+                            title={t('common.done')}
                             onClick={handleClose}
-                        >
-                            {t('common.done')}
-                        </button>
+                        ><CheckIcon /></button>
                     )}
                 </div>
             </div>

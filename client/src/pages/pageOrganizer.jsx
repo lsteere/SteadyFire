@@ -377,6 +377,7 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                 open={shareCardId != null}
                 title={t('notes.share_with')}
                 multiSelect
+                doneSaves
                 options={shareOptions}
                 values={shareValues}
                 onSelect={v => setShareValues(prev => toggleShareValue(prev, v))}

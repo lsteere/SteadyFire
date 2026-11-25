@@ -7,10 +7,12 @@
 // A bottom sheet that slides up from the bottom of the screen.
 // Used as a mobile-friendly alternative to <select> dropdowns.
 //
-// By default every sheet shows a top-right Cancel (dismiss without committing);
+// By default every sheet shows a top-right ✕ (dismiss without committing);
 // tapping the overlay does the same. Pass showCancel={false} to hide it (the
 // overlay/Done still dismiss). Multi-select sheets additionally show a Done
-// button that confirms the current selection.
+// button that confirms the current selection: a ✓, or the floppy (titled Save)
+// when the caller passes doneSaves because its onClose writes the selection
+// down (Save rules rule 5 — the icon says whether the press keeps anything).
 //
 // requireDone makes Done the ONLY way out: it shows the button and stops the
 // overlay tap from dismissing. For sheets whose content is already applied to a
@@ -42,6 +44,9 @@
 //   onSelect(value) — called when an option is tapped; sheet stays open
 //   onClose         — called when Done is tapped (commit)
 //   onCancel        — optional; called for Cancel/overlay (discard)
+//   doneSaves       — onClose WRITES the selection (a save-as-you-go page), so
+//                     Done wears the floppy; without it Done is ✓ (a draft, or
+//                     a sheet that applied each tap already)
 //
 // Props (content mode):
 //   children        — free-form content (e.g. help prose via <HelpBody>) rendered
@@ -50,8 +55,8 @@
 //                     requireDone asks for it. The title bar's dismiss button and
 //                     overlay-tap still dismiss (onClose).
 //
-// The dismiss button is labelled from the MODE, not by the caller: a picklist
-// says "Cancel" (leaving without choosing IS the cancel), free-form content says
+// The dismiss ✕ is titled from the MODE, not by the caller: a picklist says
+// "Cancel" (leaving without choosing IS the cancel), free-form content says
 // "Close" (a sheet of prose, a log, or a field with its own Save has nothing to
 // cancel). The timer sheet is why this is not simply always "Cancel" — its body
 // carries a Cancel button that cancels the running timer.
@@ -62,6 +67,7 @@ import { useBodyScrollLock } from '../hooks/useBodyScrollLock.js';
 import { useTouchScrollContain } from '../hooks/useTouchScrollContain.js';
 import { useT } from '../context/I18nContext.jsx';
 import { locationPathFull } from '../utils/labels.js';
+import { CancelIcon, CheckIcon, SaveIcon } from '../utils/Icons.jsx';
 
 // Any picklist with more than this many real (selectable) rows auto-shows the
 // search box, even without the `searchable` prop. Header/action rows don't count.
@@ -111,7 +117,7 @@ export function locationOptions(locations, t, { addNew = false } = {}) {
     return opts;
 }
 
-export default function Sheet({ open, title, help, options = [], value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, requireDone = false, scrollToActive = false, headerActions = null, children }) {
+export default function Sheet({ open, title, help, options = [], value, values, onSelect, onClose, onCancel, multiSelect = false, searchable = false, showCancel = true, requireDone = false, doneSaves = false, scrollToActive = false, headerActions = null, children }) {
     const { t } = useT();
     // Resolve an option's display label: labelKey (+ labelVars) wins over a
     // literal label so module-level helpers can defer translation to here.
@@ -247,10 +253,15 @@ export default function Sheet({ open, title, help, options = [], value, values, 
                     {help ? <span className="row gap-xs">{title}{help}</span> : <span>{title}</span>}
                     <span className="bottom-sheet-header-actions">
                         {headerActions}
-                        {(multiSelect || requireDone) && <button className="bottom-sheet-done" onClick={onClose}>{t('common.done')}</button>}
+                        {/* ✕ before ✓, as every ✕ / ✓ pair in the app reads. */}
                         {showCancel && (
-                            <button className="bottom-sheet-cancel" onClick={dismiss}>
-                                {children ? t('common.close') : t('common.cancel')}
+                            <button className="btn btn-icon" title={children ? t('common.close') : t('common.cancel')} onClick={dismiss}>
+                                <CancelIcon />
+                            </button>
+                        )}
+                        {(multiSelect || requireDone) && (
+                            <button className="btn btn-icon" title={doneSaves ? t('common.save') : t('common.done')} onClick={onClose}>
+                                {doneSaves ? <SaveIcon /> : <CheckIcon />}
                             </button>
                         )}
                     </span>

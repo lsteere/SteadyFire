@@ -36,6 +36,7 @@ import MoveNetworkButton from '../parts/buttonMoveNetwork.jsx';
 import { SectionError, CommandFixBox } from '../parts/configComponents.jsx';
 import { copyText } from '../utils/clipboard.js';
 import { useT } from '../context/I18nContext.jsx';
+import { CancelIcon } from '../utils/Icons.jsx';
 
 export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, className = 'card' }) {
     const { t } = useT();
@@ -179,10 +180,8 @@ export default function ThreadNetworkCard({ send, protocol, showToast, cardRef, 
                                    onChange={e => setPasted(e.target.value)} />
                             <span className="font-sm dim">{t('thread.paste_hint')}</span>
                             <div className="row gap-md">
-                                <button className="btn btn-secondary font-md py-xs px-md"
-                                        onClick={() => { setPasting(null); setPasted(''); }}>
-                                    {t('common.cancel')}
-                                </button>
+                                <button className="btn btn-icon" title={t('common.cancel')}
+                                        onClick={() => { setPasting(null); setPasted(''); }}><CancelIcon /></button>
                                 <button className="btn btn-primary font-md py-xs px-md"
                                         disabled={!pasted.trim()}
                                         onClick={() => setChoice({ params: { credentials: pasted.trim() }, network: N.network ?? N.network_id, own: false })}>

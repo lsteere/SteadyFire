@@ -14,6 +14,7 @@
 
 import { useState } from 'react';
 import Sheet  from './sheet.jsx';
+import { CheckIcon } from '../utils/Icons.jsx';
 import { specSummary, DAY_LABELS } from './timeSpec.js';
 import { useT } from '../context/I18nContext.jsx';
 
@@ -50,7 +51,10 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
                 <span className="sheet-trigger-arrow">▾</span>
             </button>
 
-            <Sheet open={open} title={t('timespec.set_time')} onClose={() => setOpen(false)}>
+            {/* Every change above applies as it is made, so ✓ only closes. */}
+            <Sheet open={open} title={t('timespec.set_time')} onClose={() => setOpen(false)}
+                   showCancel={false}
+                   headerActions={<button className="btn btn-icon" title={t('common.done')} onClick={() => setOpen(false)}><CheckIcon /></button>}>
                 {/* Kind selector */}
                 <div style={{ display: 'flex', gap: 'var(--space-sm)', marginBottom: 'var(--space-md)' }}>
                     {modes.map(m => (
@@ -92,11 +96,6 @@ export function TimeSpecField({ value, onChange, allowNone = false, settings }) 
                         </p>
                     </div>
                 )}
-
-                <button className="btn btn-primary font-md w-full mt-lg"
-                    onClick={() => setOpen(false)}>
-                    {t('common.done')}
-                </button>
             </Sheet>
         </>
     );

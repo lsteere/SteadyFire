@@ -198,6 +198,7 @@ export default function MembershipPicker({
                 open={sheetOpen}
                 title={strings.addTitle}
                 multiSelect
+                doneSaves
                 options={[
                     ...newItemOption(NEW_ITEM, newNoun, !!create),
                     ...options.map(o => ({ value: keyOf(o), label: nameOf(o), icon })),

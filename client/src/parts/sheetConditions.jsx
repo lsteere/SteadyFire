@@ -38,6 +38,7 @@ import { COMMANDS } from '../../../shared/Shared.js';
 import { COMPARISONS, isRangeOperator } from '../../../shared/Severity.js';
 import { isGroupCid, baseCid, parseId } from '../../../shared/cid.js';
 import Sheet from './sheet.jsx';
+import { CheckIcon, SaveIcon } from '../utils/Icons.jsx';
 import { useT }    from '../context/I18nContext.jsx';
 import { comparisonWords } from '../utils/labels.js';
 import { watchAttrLabel } from '../utils/attributes.js';
@@ -57,13 +58,16 @@ const STEP = { NONE: 0, DEVICE: 1, ATTR: 2, VALUE: 3, OPERATOR: 4, NUMBER: 5, ME
  *                                          comparison_operator, internal_value,
  *                                          threshold_value, member_match }) => void
  * @param {Function} props.onCancel
+ * @param {boolean}  [props.doneSaves]   - onDone WRITES the condition (the
+ *                                         interlock card), so the number form's
+ *                                         button is the floppy, not ✓
  * @param {object}   [props.initial]     - the condition being changed, or null
  *                                         when adding one
  * @param {Function} [props.pickedThrough] - endpoint cid → the option it is picked
  *                                         through (a kit member's kit), so the
  *                                         walk reopens on it; identity by default
  */
-export default function ConditionSheets({ open, deviceOptions, send, allowMembers = false, titles, onDone, onCancel, initial = null, pickedThrough = cid => cid }) {
+export default function ConditionSheets({ open, deviceOptions, send, allowMembers = false, titles, onDone, onCancel, doneSaves = false, initial = null, pickedThrough = cid => cid }) {
     const { t } = useT();
     const [step,  setStep]  = useState(STEP.NONE);
     const [attrs, setAttrs] = useState([]);
@@ -180,13 +184,14 @@ export default function ConditionSheets({ open, deviceOptions, send, allowMember
                                value={draft.threshold_value ?? ''}
                                onChange={e => setDraft(d => ({ ...d, threshold_value: e.target.value }))} />
                     )}
-                    <button className="btn btn-secondary font-sm shrink-0 py-xs px-md"
+                    <button className="btn btn-icon shrink-0"
+                            title={doneSaves ? t('common.save') : t('common.done')}
                             disabled={!numberReady}
                             onClick={() => finish({
                                 ...draft,
                                 threshold_value: isRangeOperator(draft.comparison_operator) ? draft.threshold_value : null,
                             })}>
-                        {t('common.done')}
+                        {doneSaves ? <SaveIcon /> : <CheckIcon />}
                     </button>
                 </div>
             </Sheet>

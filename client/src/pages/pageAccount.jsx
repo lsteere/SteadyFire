@@ -25,6 +25,7 @@
 import { useState } from 'react';
 import { useUser }        from '../context/UserContext.js';
 import { useT }           from '../context/I18nContext.jsx';
+import { CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import { formatDateTime } from '../utils/display.js';
 import { COMMANDS } from '../../../shared/Shared.js';
 import { MIN_PASSWORD_LENGTH } from '../../../shared/Password.js';
@@ -161,14 +162,12 @@ export default function AccountPage({ open, send, onClose }) {
                                 disabled={saving}
                             />
                             {pwError && <div className="status-error">{pwError}</div>}
-                            <div className="row">
-                                <button type="submit" className="btn btn-primary flex-1"
+                            <div className="row-actions form-actions">
+                                <button type="button" className="btn btn-icon" title={t('common.cancel')}
+                                    onClick={closePwForm} disabled={saving}><CancelIcon /></button>
+                                <button type="submit" className="btn btn-icon" title={t('account.change_password')}
                                     disabled={saving || !current || !next || !confirm}>
-                                    {saving ? t('common.saving') : t('account.change_password')}
-                                </button>
-                                <button type="button" className="btn btn-secondary flex-1"
-                                    onClick={closePwForm} disabled={saving}>
-                                    {t('common.cancel')}
+                                    {saving ? '…' : <SaveIcon />}
                                 </button>
                             </div>
                         </form>

@@ -322,6 +322,7 @@ export default function InterlockSection({ service, devices, send, active, membe
                     value:  t('interlock.pick_value'),
                 }}
                 initial={editing}
+                doneSaves
                 onDone={condition => save({
                     ...draft,
                     target_cid:          condition.target_cid,

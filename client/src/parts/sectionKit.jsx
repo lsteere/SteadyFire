@@ -208,10 +208,11 @@ export function KitRoleRows({ Type_, types = [], onPickType = null, memberCids, 
  * Pick services to fill `role` of a kit of Type_ (any role when null).
  * Done hands back the picks the type has room for, in order — two
  * temperatures picked together are one too many — and, when one was turned
- * away, why.
+ * away, why. `doneSaves`: the caller writes them at once (the kit's own page),
+ * not into a new kit's draft.
  */
 export function KitMemberSheet({ open, Type_, memberCids, role = null, kit_cid = null, devices, locations = [],
-                                 onDone, onCancel }) {
+                                 doneSaves = false, onDone, onCancel }) {
     const { t } = useT();
     const { service: labelService } = useLabel();
     const [picked, setPicked] = useState([]);
@@ -240,7 +241,7 @@ export function KitMemberSheet({ open, Type_, memberCids, role = null, kit_cid =
 
     return (
         <Sheet open={open} title={t('detail.add_member')} options={options}
-            multiSelect values={picked}
+            multiSelect values={picked} doneSaves={doneSaves}
             onSelect={cid => setPicked(prev => prev.includes(cid) ? prev.filter(c => c !== cid) : [...prev, cid])}
             onClose={done} onCancel={() => { setPicked([]); onCancel(); }} />
     );

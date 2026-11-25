@@ -23,6 +23,7 @@ import { useT } from '../context/I18nContext.jsx';
 import { useKitTypes } from '../hooks/useKitTypes.js';
 import { kitClusters, containerRefusal } from '../utils/kitTypes.js';
 import Sheet from './sheet.jsx';
+import { CancelIcon, SaveIcon } from '../utils/Icons.jsx';
 import { KitRoleRows, KitMemberSheet } from './sectionKit.jsx';
 
 export function NewGroupSheet({ open, send, onClose, onCreated }) {
@@ -44,15 +45,18 @@ export function NewGroupSheet({ open, send, onClose, onCreated }) {
     }
 
     return (
-        <Sheet open={open} title={t('group.new_title')} onClose={close}>
+        <Sheet open={open} title={t('group.new_title')} onClose={close} showCancel={false}
+               headerActions={<>
+                   <button className="btn btn-icon" title={t('common.cancel')} onClick={close}><CancelIcon /></button>
+                   <button className="btn btn-icon" title={t('common.create')} disabled={busy || !name.trim()} onClick={create}>
+                       {busy ? '…' : <SaveIcon />}
+                   </button>
+               </>}>
             <div className="col gap-md pt-sm px-lg pb-md">
                 <input type="text" value={name} placeholder={t('groups.name_placeholder')} autoFocus
                        onChange={e => setName(e.target.value)}
                        onKeyDown={e => { if (e.key === 'Enter' && name.trim() && !busy) create(); }} />
                 {error && <p className="status-error">{error}</p>}
-                <button className="btn btn-primary" disabled={busy || !name.trim()} onClick={create}>
-                    {busy ? t('common.loading') : t('common.create')}
-                </button>
             </div>
         </Sheet>
     );
@@ -91,7 +95,13 @@ export function NewKitSheet({ open, send, devices, locations = [], onClose, onCr
 
     return (
         <>
-        <Sheet open={open} title={t('kit.new_title')} onClose={close}>
+        <Sheet open={open} title={t('kit.new_title')} onClose={close} showCancel={false}
+               headerActions={<>
+                   <button className="btn btn-icon" title={t('common.cancel')} onClick={close}><CancelIcon /></button>
+                   <button className="btn btn-icon" title={t('common.create')} disabled={busy || !whole} onClick={create}>
+                       {busy ? '…' : <SaveIcon />}
+                   </button>
+               </>}>
             <div className="col gap-md pt-sm px-lg pb-md">
                 <input type="text" value={name} placeholder={typeName || t('kit.name_placeholder')}
                        onChange={e => setName(e.target.value)} />
@@ -103,9 +113,6 @@ export function NewKitSheet({ open, send, devices, locations = [], onClose, onCr
                         onRemoveMember={cid => setMembers(prev => prev.filter(c => c !== cid))} />
                 </div>
                 {error && <p className="status-error">{error}</p>}
-                <button className="btn btn-primary" disabled={busy || !whole} onClick={create}>
-                    {busy ? t('common.loading') : t('common.create')}
-                </button>
             </div>
         </Sheet>
         <KitMemberSheet open={pickRole != null} Type_={Type_} memberCids={members} role={pickRole}

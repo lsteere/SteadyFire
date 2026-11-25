@@ -35,6 +35,7 @@ import { useConfigSave }   from '../hooks/useConfigSave.jsx';
 import { useProtocolSwitchOff } from '../hooks/useProtocolSwitchOff.jsx';
 import { patchRestarts }   from '../../../shared/ConfigRestart.js';
 import { useT }                from '../context/I18nContext.jsx';
+import { CancelIcon }          from '../utils/Icons.jsx';
 
 // ---- Main component ---------------------------------------------------------
 
@@ -287,12 +288,11 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
                             </div>
                             <div className="row">
                                 <button
-                                    className="btn btn-secondary font-md py-xs px-md"
+                                    className="btn btn-icon"
+                                    title={t('common.cancel')}
                                     onClick={() => { setWifiEditing(false); setWifiDraft({ ssid: '', password: '' }); }}
                                     disabled={saving}
-                                >
-                                    {t('common.cancel')}
-                                </button>
+                                ><CancelIcon /></button>
                             </div>
                         </div>
                     )}

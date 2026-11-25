@@ -1292,17 +1292,6 @@ header h1 img {
     align-items: center;
     gap: var(--space-lg);
 }
-.bottom-sheet-done,
-.bottom-sheet-cancel {
-    background: none;
-    border: none;
-    font-size: var(--font-size-lg);
-    font-weight: var(--font-weight-semibold);
-    cursor: pointer;
-    padding: 0;
-}
-.bottom-sheet-done   { color: var(--accent); }
-.bottom-sheet-cancel { color: var(--text-muted); }
 /* Hoisted action row (e.g. "＋ New …") — separated from the list below it */
 .bottom-sheet-item--top { border-bottom: 1px solid var(--border); }
 .bottom-sheet-check {

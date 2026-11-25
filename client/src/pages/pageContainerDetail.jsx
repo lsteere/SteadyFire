@@ -568,6 +568,7 @@ export default function ContainerDetailPage({
                     return { value: c.cluster_cid, label, icon };
                 })}
                 multiSelect
+                doneSaves
                 values={pendingMembers}
                 onSelect={togglePendingMember}
                 onClose={commitMembers}
@@ -578,7 +579,7 @@ export default function ContainerDetailPage({
                 <KitMemberSheet open={!!kitPick} Type_={KitType_} role={kitPick?.role ?? null}
                     memberCids={(device.members || []).map(m => m.endpoint_cid)} kit_cid={device.device_cid}
                     devices={devices} locations={locations}
-                    onDone={addKitMembers} onCancel={() => setKitPick(null)} />
+                    doneSaves onDone={addKitMembers} onCancel={() => setKitPick(null)} />
             )}
 
             <ModalConfirm
