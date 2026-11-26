@@ -35,7 +35,7 @@ import fs                    from 'fs';
 import path                  from 'path';
 import nodemailer            from 'nodemailer';
 import { AudioPlayer }       from './AudioPlayer.js';
-import { isSoundFile, soundLabel, soundLoops } from '../../../shared/Audio.js';
+import { isSoundFile, soundLabel, soundLoops, soundCategory } from '../../../shared/Audio.js';
 import { log, buildCid, scrubCids, nameList, cidName, qualifyLabel } from '../../../shared/Utils.js';
 import { ENTITY, baseCid, isGroupCid, nodeCidOf } from '../../../shared/cid.js';
 import { EVENTS, EVENT_TYPE, DEFAULT_EVENT_TYPE, TEMPLATE_TOKENS } from '../../../shared/Shared.js';
@@ -295,28 +295,92 @@ export class Notification {
      * same code leaves it empty. Either way the server still starts, every other
      * channel still delivers, and the failure is one line in the log.
      */
+    //
+    // ★ TWO ROOTS: the library that ships (sounds_dir, inside the release) and
+    // the HOUSE's own (house_sounds_dir, outside it — an update unpacks a new
+    // release folder, so a sound copied into the shipped one was gone at the
+    // next update). Each holds sounds at its top and one level of folders,
+    // and a folder is only a HEADING — see soundCategory.
+    //
+    // ★ A NAME MEANS ONE FILE. The stored name is the bare filename, so the
+    // same name in two places is refused at the scan: the first found (the
+    // shipped library first) plays and the other is named in the log, rather
+    // than which one sounds depending on directory order.
     async _loadSounds() {
-        const dir = this._soundsDir();
+        const Found_ = [];
         try {
-            const names = (await fs.promises.readdir(dir)).filter(isSoundFile).sort();
-            this.SOUNDS.clear();
-            for (const file_name of names) {
-                this.SOUNDS.set(file_name, {
-                    sound_id:    file_name,
-                    name:        soundLabel(file_name),
-                    file_path:   file_name,
-                    is_loopable: soundLoops(file_name) ? 1 : 0,
-                });
-            }
-            log(this.App, 'INFO', 'Notification', `Loaded ${names.length} sound(s) from ${dir}`);
+            Found_.push(...await this._scanSounds(this._soundsDir()));
         } catch (error) {
-            log(this.App, 'ERROR', 'Notification', `Failed to read sounds directory ${dir}`, error);
+            log(this.App, 'ERROR', 'Notification', `Failed to read sounds directory ${this._soundsDir()}`, error);
+            return;
         }
+        // The house folder may simply not exist yet — nothing has been added.
+        try {
+            Found_.push(...await this._scanSounds(this._houseSoundsDir()));
+        } catch (error) {
+            if (error.code !== 'ENOENT') {
+                log(this.App, 'ERROR', 'Notification', `Failed to read house sounds directory ${this._houseSoundsDir()}`, error);
+            }
+        }
+
+        // Heading order, then the heading, then the name — the order every
+        // picker lists them in, so the map's own order is the list's.
+        Found_.sort((a, b) => a.category_rank - b.category_rank
+            || a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+
+        this.SOUNDS.clear();
+        for (const Sound_ of Found_) {
+            const Have_ = this.SOUNDS.get(Sound_.sound_id);
+            if (Have_) {
+                log(this.App, 'WARN', 'Notification',
+                    `Sound "${Sound_.sound_id}" is in ${path.join(Have_.root, Have_.file_path)} and `
+                    + `${path.join(Sound_.root, Sound_.file_path)} — a name can mean only one sound, so the second is not offered`);
+                continue;
+            }
+            this.SOUNDS.set(Sound_.sound_id, Sound_);
+        }
+        log(this.App, 'INFO', 'Notification', `Loaded ${this.SOUNDS.size} sound(s)`);
     }
 
-    /** Where the sounds live. One reader of the config key, so one default. */
+    /** One root's sounds: those at its top, and one level of heading folders. */
+    async _scanSounds(root) {
+        const entry = (file_name, dir_name) => {
+            const Cat_ = soundCategory(dir_name);
+            return {
+                sound_id:       file_name,
+                name:           soundLabel(file_name),
+                root,
+                file_path:      dir_name ? path.join(dir_name, file_name) : file_name,
+                is_loopable:    soundLoops(file_name) ? 1 : 0,
+                category:       Cat_.key,
+                category_label: Cat_.label,
+                category_rank:  Cat_.rank,
+            };
+        };
+        const Out_ = [];
+        for (const Ent_ of await fs.promises.readdir(root, { withFileTypes: true })) {
+            if (Ent_.isFile() && isSoundFile(Ent_.name)) Out_.push(entry(Ent_.name, null));
+            if (Ent_.isDirectory() && !Ent_.name.startsWith('.')) {
+                for (const file_name of await fs.promises.readdir(path.join(root, Ent_.name))) {
+                    if (isSoundFile(file_name)) Out_.push(entry(file_name, Ent_.name));
+                }
+            }
+        }
+        return Out_;
+    }
+
+    /** Where the shipped sounds live. One reader of the config key, so one default. */
     _soundsDir() {
         return this.App.config?.sounds_dir || './sounds';
+    }
+
+    /**
+     * Where the house's own sounds live — outside the release, so an update
+     * keeps them. The installer links ./house_sounds to <prefix>/sounds; a
+     * working checkout has it as a plain (ignored) folder.
+     */
+    _houseSoundsDir() {
+        return this.App.config?.house_sounds_dir || './house_sounds';
     }
 
     /**
@@ -1682,7 +1746,7 @@ export class Notification {
      * hole the lookup closes.
      */
     _soundPath(Sound_) {
-        return path.join(this._soundsDir(), Sound_.file_path);
+        return path.join(Sound_.root, Sound_.file_path);
     }
 
     // ⚠ QUIET HOURS LIVED HERE AND IS GONE (migration 2035). It gated email and

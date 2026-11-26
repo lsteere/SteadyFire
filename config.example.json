@@ -39,6 +39,7 @@
     "piper_voices_dir":  "/opt/steadyfire/voices",
     "piper_url":         "http://127.0.0.1:5000",
     "sounds_dir":        "./sounds",
+    "house_sounds_dir":  "./house_sounds",
     "sound_sample_seconds": 5,
 
     "swipe_cancel_seconds": 3,

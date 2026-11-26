@@ -7,7 +7,10 @@
 // ============================================================================
 // Run: node server/sounds/synth.mjs [name]     (no name regenerates all of them)
 //
-// Three sounds are built here out of one set of oscillators:
+// Every sound in this directory except door_bell.wav is built here. The first
+// three — the ones the renderers below were written for — are described here;
+// the rest (from "The library beyond the first three") are those renderers with
+// their object chosen, and server/sounds/README.md lists them all.
 //
 //   chime.wav       a STRUCK CHIME — one tap on a small high-pitched bar, and
 //                   the two seconds it takes to ring away. It is the sound that
@@ -252,11 +255,11 @@ function sweep(u) {
  *
  * Exponential for the same reason as `sweep()` — even in semitones, not hertz.
  */
-function wail(u) {
-    const climb = u < WAIL_RISE
-        ? u / WAIL_RISE
-        : (1 - u) / (1 - WAIL_RISE);
-    return WAIL_LO * Math.pow(WAIL_HI / WAIL_LO, climb);
+function wail(u, lo = WAIL_LO, hi = WAIL_HI, rise = WAIL_RISE) {
+    const climb = u < rise
+        ? u / rise
+        : (1 - u) / (1 - rise);
+    return lo * Math.pow(hi / lo, climb);
 }
 
 /**
@@ -365,22 +368,39 @@ function alignLoop(Inc_) {
  * morning, and a chime with a rasp on it is a chime nobody leaves switched on.
  */
 function renderChime() {
-    const total   = Math.round(CHIME_S * RATE);
-    const attackN = Math.max(1, Math.round((CHIME_ATTACK_MS / 1000) * RATE));
-    const taperN  = Math.round(CHIME_TAPER_S * RATE);
+    const dry = strike({ f0: CHIME_F0, partials: CHIME_PARTIALS, ring_s: CHIME_RING_S,
+                         damp: CHIME_DAMP, length_s: CHIME_S });
+    return taper(dry, CHIME_TAPER_S);
+}
+
+/**
+ * One struck note — the chime's physics with the object as a parameter: which
+ * modes ring (`partials`, [ratio, gain]), how long the lowest rings, and how
+ * much faster each one above it dies. A bar, a bell and a marimba key are the
+ * same strike with different modes; see CHIME_PARTIALS for why the ratios are
+ * never tidied into harmonics.
+ *
+ * Returns the note from its strike to `length_s`, attacked but not tapered —
+ * a note placed inside a longer sound is tapered with that sound.
+ */
+function strike({ f0, partials, ring_s, damp, length_s,
+                  split_cents = CHIME_SPLIT_CENTS, split_gain = CHIME_SPLIT_GAIN,
+                  attack_ms = CHIME_ATTACK_MS, ceiling = CHIME_CEILING }) {
+    const total   = Math.round(length_s * RATE);
+    const attackN = Math.max(1, Math.round((attack_ms / 1000) * RATE));
     const dry     = new Float64Array(total);
 
     // The two modes of each partial, a hair apart. Their phases are offset so no
-    // two of the eight oscillators start together: aligned starts sum to a spike
-    // that has to be normalized away, taking the level of everything after it.
-    const Split_ = [+CHIME_SPLIT_CENTS / 2, -CHIME_SPLIT_CENTS / 2];
+    // two of the oscillators start together: aligned starts sum to a spike that
+    // has to be normalized away, taking the level of everything after it.
+    const Split_ = [+split_cents / 2, -split_cents / 2];
 
     let norm = 0;
-    for (const [ratio, gain] of CHIME_PARTIALS) {
-        const f = CHIME_F0 * ratio;
-        if (f >= CHIME_CEILING) continue;
+    for (const [ratio, gain] of partials) {
+        const f = f0 * ratio;
+        if (f >= ceiling) continue;
 
-        const tau = CHIME_RING_S / Math.pow(ratio, CHIME_DAMP);
+        const tau = ring_s / Math.pow(ratio, damp);
         norm += gain;
 
         for (let m = 0; m < Split_.length; m++) {
@@ -390,7 +410,7 @@ function renderChime() {
 
             for (let i = 0; i < total; i++) {
                 phase += inc;
-                dry[i] += gain * CHIME_SPLIT_GAIN[m]
+                dry[i] += gain * split_gain[m]
                     * Math.exp(-(i / RATE) / tau) * Math.sin(phase);
             }
         }
@@ -400,8 +420,80 @@ function renderChime() {
     for (let i = 0; i < attackN; i++) {
         dry[i] *= 0.5 - 0.5 * Math.cos(Math.PI * (i / attackN));
     }
+    return dry;
+}
+
+/**
+ * Take the last `taper_s` to true zero along a raised cosine — the chime's
+ * answer to an exponential that never arrives (see CHIME_TAPER_S).
+ */
+function taper(dry, taper_s) {
+    const total  = dry.length;
+    const taperN = Math.round(taper_s * RATE);
     for (let i = 0; i < taperN; i++) {
         dry[total - taperN + i] *= 0.5 + 0.5 * Math.cos(Math.PI * (i / taperN));
+    }
+    return dry;
+}
+
+/**
+ * A steady tone — a beep, a pulse, a note held rather than struck: a few
+ * harmonics over one pitch (gliding exponentially to `f_end` when given),
+ * raised-cosine in and out so neither edge clicks.
+ */
+function tone({ f, f_end = f, length_s, harmonics = [[1, 1]], attack_ms = 6, release_ms = 40 }) {
+    const total    = Math.round(length_s * RATE);
+    const attackN  = Math.max(1, Math.round((attack_ms / 1000) * RATE));
+    const releaseN = Math.max(1, Math.round((release_ms / 1000) * RATE));
+    const dry      = new Float64Array(total);
+    const norm     = harmonics.reduce((a, [, g]) => a + g, 0);
+    let phase = 0;
+    for (let i = 0; i < total; i++) {
+        const fi = f * Math.pow(f_end / f, i / total);
+        phase += (2 * Math.PI * fi) / RATE;
+        let s = 0;
+        for (const [n, g] of harmonics) if (n * fi < CHIME_CEILING) s += g * Math.sin(n * phase);
+        let env = 1;
+        if (i < attackN)          env = 0.5 - 0.5 * Math.cos(Math.PI * (i / attackN));
+        if (i >= total - releaseN) env *= 0.5 - 0.5 * Math.cos(Math.PI * ((total - i) / releaseN));
+        dry[i] = (s / norm) * env;
+    }
+    return dry;
+}
+
+/**
+ * Several notes laid into one sound: `Parts_` is [at_s, dry, gain?] — each
+ * note starts at its time and runs as long as it was rendered, cut at the end
+ * of the sound (which is why a sound made of notes is tapered after).
+ */
+function mix(length_s, Parts_) {
+    const total = Math.round(length_s * RATE);
+    const dry   = new Float64Array(total);
+    for (const [at_s, Note_, gain = 1] of Parts_) {
+        const at = Math.round(at_s * RATE);
+        for (let i = 0; i < Note_.length && at + i < total; i++) dry[at + i] += gain * Note_[i];
+    }
+    return dry;
+}
+
+/**
+ * The klaxon's horn held at ONE pitch — a low horn, a buzzer — enveloped to
+ * silence the same way, then a rest to `length_s`.
+ */
+function hornTone({ f, sound_s, length_s, drive }) {
+    const total  = Math.round(length_s * RATE);
+    const soundN = Math.round(sound_s * RATE);
+    const dry    = new Float64Array(total);
+    const Phase_ = DETUNE_CENTS.map((_, v) => VOICE_PHASE[v] * Math.PI);
+    const gain_sum = VOICE_GAIN.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < soundN; i++) {
+        let s = 0;
+        for (let v = 0; v < DETUNE_CENTS.length; v++) {
+            const fv = f * Math.pow(2, DETUNE_CENTS[v] / 1200);
+            Phase_[v] += (2 * Math.PI * fv) / RATE;
+            s += VOICE_GAIN[v] * horn(Phase_[v], fv);
+        }
+        dry[i] = saturate(s / gain_sum, drive) * envelope(i / soundN);
     }
     return dry;
 }
@@ -445,7 +537,8 @@ function renderKlaxon() {
  * is also why it is the louder of the two files by a wide margin: a one-shot
  * spends much of its length arriving and leaving, and this spends none.
  */
-function renderSiren() {
+function renderSiren({ lo = WAIL_LO, hi = WAIL_HI, cycle_s = WAIL_S, cycles = WAIL_CYCLES,
+                       rise = WAIL_RISE, drive = SIREN_DRIVE } = {}) {
     // ⚠ A WAIL IS A WHOLE NUMBER OF SAMPLES, AND THE FILE IS A WHOLE NUMBER OF
     // WAILS. Taking the total straight from WAIL_S × WAIL_CYCLES × RATE instead
     // leaves the last sample part-way through a wail whenever the period is not
@@ -454,8 +547,8 @@ function renderSiren() {
     // discontinuous. The period divided evenly at 0.55s by luck and does not at
     // most values, so deriving the length in this direction is what keeps the
     // seam a property of the code rather than of the number someone last typed.
-    const cycleN = Math.round(WAIL_S * RATE);
-    const total  = cycleN * WAIL_CYCLES;
+    const cycleN = Math.round(cycle_s * RATE);
+    const total  = cycleN * cycles;
     const dry    = new Float64Array(total);
 
     const gain_sum = VOICE_GAIN.reduce((a, b) => a + b, 0);
@@ -469,7 +562,7 @@ function renderSiren() {
         const Inc_ = new Float64Array(total);
         for (let i = 0; i < total; i++) {
             const u = (i % cycleN) / cycleN;
-            Inc_[i] = (2 * Math.PI * wail(u) * detune) / RATE;
+            Inc_[i] = (2 * Math.PI * wail(u, lo, hi, rise) * detune) / RATE;
         }
         alignLoop(Inc_);
 
@@ -483,7 +576,33 @@ function renderSiren() {
         }
     }
 
-    for (let i = 0; i < total; i++) dry[i] = saturate(dry[i], SIREN_DRIVE);
+    for (let i = 0; i < total; i++) dry[i] = saturate(dry[i], drive);
+    return dry;
+}
+
+/**
+ * A two-tone siren — high, low, high, low — looped the siren's way: the
+ * phase of each voice is aligned to the pass (alignLoop), and the pitch STEPS
+ * rather than glides, which is the sound. A step in pitch with the phase
+ * carried through it is no click.
+ */
+function renderTwoTone({ f_a, f_b, half_s, drive }) {
+    const halfN = Math.round(half_s * RATE);
+    const total = halfN * 2;
+    const dry   = new Float64Array(total);
+    const gain_sum = VOICE_GAIN.reduce((a, b) => a + b, 0);
+    for (let v = 0; v < DETUNE_CENTS.length; v++) {
+        const detune = Math.pow(2, DETUNE_CENTS[v] / 1200);
+        const Inc_ = new Float64Array(total);
+        for (let i = 0; i < total; i++) Inc_[i] = (2 * Math.PI * (i < halfN ? f_a : f_b) * detune) / RATE;
+        alignLoop(Inc_);
+        let phase = VOICE_PHASE[v] * Math.PI;
+        for (let i = 0; i < total; i++) {
+            phase += Inc_[i];
+            dry[i] += (VOICE_GAIN[v] / gain_sum) * horn(phase, (Inc_[i] * RATE) / (2 * Math.PI));
+        }
+    }
+    for (let i = 0; i < total; i++) dry[i] = saturate(dry[i], drive);
     return dry;
 }
 
@@ -506,7 +625,7 @@ function renderSiren() {
  * wants the opposite and gets it: one pass from silence, then a fade that puts
  * the tail to rest inside the file.
  */
-function finish(dry, { wrap, Slap_ms_ = SLAP_MS, slap_mix = SLAP_MIX }) {
+function finish(dry, { wrap, Slap_ms_ = SLAP_MS, slap_mix = SLAP_MIX, channels = CHANNELS }) {
     const total  = dry.length;
     const Chans_ = Slap_ms_.map(ms => {
         const d    = Math.round((ms / 1000) * RATE);
@@ -534,74 +653,258 @@ function finish(dry, { wrap, Slap_ms_ = SLAP_MS, slap_mix = SLAP_MIX }) {
         return out;
     });
 
+    // ONE CHANNEL folds both rooms into it: the speakers this plays through are
+    // mono, and a mono file is half the size in every release.
+    const Out_ = channels === 1
+        ? [Chans_[0].map((s, i) => (s + Chans_[1][i]) / 2)]
+        : Chans_;
+
     let peak = 0;
-    for (const Ch_ of Chans_) for (const s of Ch_) peak = Math.max(peak, Math.abs(s));
+    for (const Ch_ of Out_) for (const s of Ch_) peak = Math.max(peak, Math.abs(s));
     const gain = peak > 0 ? PEAK / peak : 1;
 
-    const pcm = Buffer.alloc(total * CHANNELS * (BITS / 8));
+    const pcm = Buffer.alloc(total * channels * (BITS / 8));
     for (let i = 0; i < total; i++) {
-        for (let ch = 0; ch < CHANNELS; ch++) {
-            const v = Math.max(-1, Math.min(1, Chans_[ch][i] * gain));
-            pcm.writeInt16LE(Math.round(v * 32767), (i * CHANNELS + ch) * 2);
+        for (let ch = 0; ch < channels; ch++) {
+            const v = Math.max(-1, Math.min(1, Out_[ch][i] * gain));
+            pcm.writeInt16LE(Math.round(v * 32767), (i * channels + ch) * 2);
         }
     }
-    return pcm;
+    return { pcm, channels };
 }
 
-function wav(pcm) {
+function wav(pcm, channels) {
     const header    = Buffer.alloc(44);
-    const byte_rate = RATE * CHANNELS * (BITS / 8);
+    const byte_rate = RATE * channels * (BITS / 8);
     header.write('RIFF', 0);
     header.writeUInt32LE(36 + pcm.length, 4);
     header.write('WAVE', 8);
     header.write('fmt ', 12);
     header.writeUInt32LE(16, 16);
     header.writeUInt16LE(1, 20);              // PCM
-    header.writeUInt16LE(CHANNELS, 22);
+    header.writeUInt16LE(channels, 22);
     header.writeUInt32LE(RATE, 24);
     header.writeUInt32LE(byte_rate, 28);
-    header.writeUInt16LE(CHANNELS * (BITS / 8), 32);
+    header.writeUInt16LE(channels * (BITS / 8), 32);
     header.writeUInt16LE(BITS, 34);
     header.write('data', 36);
     header.writeUInt32LE(pcm.length, 40);
     return Buffer.concat([header, pcm]);
 }
 
+// ── The library beyond the first three ─────────────────────────────────────
+// Every sound below is one of the renderers above with its object chosen: which
+// modes a struck thing rings with, or which pitches a tone holds. All of them
+// are MONO (see finish) — the first three stay as they were built.
+
+/** A note name ('C6', 'G#4') as a frequency, A4 = 440. */
+function hz(note) {
+    const m    = /^([A-G])(#|b)?(\d)$/.exec(note);
+    const step = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 }[m[1]]
+               + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+    return 440 * Math.pow(2, (step + (Number(m[3]) - 4) * 12) / 12);
+}
+
+// The objects. A bar is the chime's; a TUBE is the same free-free modes rung
+// longer and lower (a doorbell's tubular chime); a BELL is a shell, with the
+// hum an octave under the strike and the minor third above it that makes it a
+// bell rather than a bar; a MARIMBA key is tuned so its first overtone sits
+// near two octaves up, and dies fast; a WOODBLOCK is all strike and no ring.
+const BAR_      = { partials: CHIME_PARTIALS, ring_s: 0.40, damp: CHIME_DAMP };
+const TUBE_     = { partials: CHIME_PARTIALS, ring_s: 1.10, damp: 1.3 };
+const BELL_     = { partials: [[0.5, 0.35], [1, 1], [1.19, 0.45], [1.5, 0.25], [2, 0.5],
+                               [2.52, 0.15], [2.66, 0.18], [3.01, 0.1]], ring_s: 1.3, damp: 0.9, split_cents: 2.0 };
+const MARIMBA_  = { partials: [[1, 1], [3.93, 0.30], [9.2, 0.08]], ring_s: 0.45, damp: 1.5 };
+const WOOD_     = { partials: [[1, 1], [2.48, 0.45], [4.1, 0.15]], ring_s: 0.04, damp: 0.8, attack_ms: 0.6 };
+
+const note = (Obj_, name, length_s) => strike({ ...Obj_, f0: hz(name), length_s });
+
+// A beep: a sine with a little of its third harmonic, so it reads as a device
+// rather than a test tone. A HUM is rounder still, for what should not startle.
+const BEEP_HARMONICS = [[1, 1], [3, 0.12]];
+const HUM_HARMONICS  = [[1, 1], [2, 0.15], [3, 0.05]];
+const beep = (f, length_s) => tone({ f, length_s, harmonics: BEEP_HARMONICS, attack_ms: 4, release_ms: 15 });
+
+// The room a struck or beeped sound sits in — the chime's, short enough never
+// to be heard as a second strike or a second beep (see CHIME_SLAP_MS).
+const ROOM_  = { Slap_ms_: CHIME_SLAP_MS, slap_mix: CHIME_SLAP_MIX, channels: 1 };
+const oneShot = (dry) => finish(dry, { wrap: false, ...ROOM_ });
+const looped  = (dry) => finish(dry, { wrap: true,  ...ROOM_ });
+
+// ⚠ NEVER A SMOKE OR CO ALARM'S PATTERN. Those are standards — three beeps then
+// a pause, four then a longer one — and a copy is a sound a person could take
+// for the real alarm, or learn to shrug at. Nothing here repeats one pitch in
+// threes or fours: the triple beep rises, and the pulsed warning alternates.
+
 // ⚠ THE `_loop` MARKER IN THE FILENAME IS THE WHOLE DECLARATION. shared/Audio.js
 // reads it and nothing else — there is no table and no id — so a sound built to
 // loop must be named to loop, and a name changed here changes the sound's
 // identity everywhere it is stored. See server/sounds/README.md.
+//
+// The FOLDER is only the heading the sound is listed under, and can change
+// freely: the stored name is the bare filename (shared/Audio.js soundCategory).
+// A loop here that has gaps in it — a reminder, a wake-up — begins and ends in
+// silence, which joins to itself as seamlessly as the siren's waveform does.
 const Sounds_ = {
-    'chime.wav': {
+    // ── The first three (stereo, unchanged) ─────────────────────────────────
+    '10_attention/chime.wav': {
         render:   () => finish(renderChime(), {
             wrap: false, Slap_ms_: CHIME_SLAP_MS, slap_mix: CHIME_SLAP_MIX,
         }),
         describe: () => `one strike on a ${CHIME_F0} Hz bar, ringing ${CHIME_S}s`,
     },
-    'alarm.wav': {
+    '60_emergency/alarm.wav': {
         render:   () => finish(renderKlaxon(), { wrap: false }),
         describe: () => `one ${WHOOP_S}s sweep ${F_LO}→${F_HI} Hz, then a rest`,
     },
-    'siren_loop.wav': {
+    '60_emergency/siren_loop.wav': {
         render:   () => finish(renderSiren(), { wrap: true }),
         describe: () => `${WAIL_CYCLES} seamless wails, ${WAIL_S}s each, `
             + `${WAIL_LO}⇅${WAIL_HI} Hz`,
     },
+
+    // ── Attention — something wants looking at ──────────────────────────────
+    '10_attention/ping.wav': {
+        render:   () => oneShot(taper(strike({ f0: hz('C7'), partials: [[1, 1], [2, 0.06], [3, 0.02]],
+                                               ring_s: 0.35, damp: 1.2, split_cents: 1.5, length_s: 1.4 }), 0.4)),
+        describe: () => 'one pure ping at C7',
+    },
+    '10_attention/two_note_up.wav': {
+        render:   () => oneShot(taper(mix(1.9, [[0, note(BAR_, 'E6', 1.6), 0.85], [0.16, note(BAR_, 'A6', 1.7)]]), 0.45)),
+        describe: () => 'two bar notes rising, E6→A6',
+    },
+    '10_attention/two_note_down.wav': {
+        render:   () => oneShot(taper(mix(1.9, [[0, note(BAR_, 'A6', 1.6), 0.85], [0.16, note(BAR_, 'E6', 1.7)]]), 0.45)),
+        describe: () => 'two bar notes falling, A6→E6',
+    },
+    '10_attention/marimba.wav': {
+        render:   () => oneShot(taper(mix(1.2, [[0, note(MARIMBA_, 'G5', 1.0), 0.9], [0.12, note(MARIMBA_, 'C6', 1.0)]]), 0.3)),
+        describe: () => 'two marimba taps, G5→C6',
+    },
+    '10_attention/soft_bell.wav': {
+        render:   () => oneShot(taper(note(BELL_, 'C5', 3.0), 0.8)),
+        describe: () => 'one bell, C5, ringing 3s',
+    },
+
+    // ── Arrival — somebody is here ──────────────────────────────────────────
+    '20_arrival/ding_dong.wav': {
+        render:   () => oneShot(taper(mix(3.2, [[0, note(TUBE_, 'B5', 2.6)], [0.55, note(TUBE_, 'G5', 2.6)]]), 0.6)),
+        describe: () => 'two tubular chimes, B5→G5',
+    },
+    '20_arrival/three_note_doorbell.wav': {
+        render:   () => oneShot(taper(mix(3.0, [[0, note(TUBE_, 'G5', 2.4)], [0.32, note(TUBE_, 'E5', 2.4)],
+                                                [0.64, note(TUBE_, 'C5', 2.36)]]), 0.6)),
+        describe: () => 'three tubular chimes falling, G5 E5 C5',
+    },
+    // The Westminster quarters (William Crotch, 1793 — long in the public
+    // domain): the two changes a doorbell plays, E C D G and G D E C.
+    '20_arrival/westminster.wav': {
+        render:   () => oneShot(taper(mix(6.2, [
+            [0.00, note(TUBE_, 'E5', 2.4)], [0.42, note(TUBE_, 'C5', 2.4)],
+            [0.84, note(TUBE_, 'D5', 2.4)], [1.26, note(TUBE_, 'G4', 2.4)],
+            [2.10, note(TUBE_, 'G4', 2.4)], [2.52, note(TUBE_, 'D5', 2.4)],
+            [2.94, note(TUBE_, 'E5', 2.4)], [3.36, note(TUBE_, 'C5', 2.84)],
+        ]), 0.7)),
+        describe: () => 'the Westminster quarters on tubular chimes',
+    },
+
+    // ── Confirmation — it worked, or it did not ─────────────────────────────
+    '30_confirmation/done.wav': {
+        render:   () => oneShot(taper(mix(1.0, [[0, note(MARIMBA_, 'C6', 0.84), 0.8], [0.08, note(MARIMBA_, 'E6', 0.84), 0.9],
+                                                [0.16, note(MARIMBA_, 'G6', 0.84)]]), 0.3)),
+        describe: () => 'three marimba notes rising, C6 E6 G6',
+    },
+    '30_confirmation/failed.wav': {
+        render:   () => oneShot(mix(0.8, [
+            [0,    tone({ f: hz('G4'),  length_s: 0.18, harmonics: [[1, 1], [2, 0.3], [3, 0.25], [5, 0.08]], release_ms: 25 })],
+            [0.21, tone({ f: hz('D#4'), length_s: 0.38, harmonics: [[1, 1], [2, 0.3], [3, 0.25], [5, 0.08]], release_ms: 90 })],
+        ])),
+        describe: () => 'two dull tones falling, G4→D#4',
+    },
+    '30_confirmation/beep.wav': {
+        render:   () => oneShot(mix(0.35, [[0, beep(1000, 0.14)]])),
+        describe: () => 'one 1 kHz beep and a rest',
+    },
+    '30_confirmation/double_beep.wav': {
+        render:   () => oneShot(mix(0.55, [[0, beep(1000, 0.12)], [0.2, beep(1000, 0.12)]])),
+        describe: () => 'two 1 kHz beeps and a rest',
+    },
+    '30_confirmation/triple_beep.wav': {
+        render:   () => oneShot(mix(0.5, [[0, beep(hz('C6'), 0.07)], [0.11, beep(hz('E6'), 0.07)], [0.22, beep(hz('G6'), 0.07)]])),
+        describe: () => 'three short beeps rising, C6 E6 G6',
+    },
+
+    // ── Reminder — still waiting on somebody ────────────────────────────────
+    '40_reminder/pulse_loop.wav': {
+        render:   () => looped(mix(1.5, [[0, tone({ f: 660, length_s: 0.22, harmonics: HUM_HARMONICS,
+                                                    attack_ms: 30, release_ms: 120 })]])),
+        describe: () => 'a soft 660 Hz pulse every 1.5s',
+    },
+    '40_reminder/tick_loop.wav': {
+        render:   () => looped(mix(1.0, [[0, note(WOOD_, 'A6', 0.12)], [0.5, note(WOOD_, 'E6', 0.12), 0.85]])),
+        describe: () => 'tick, tock — once a second',
+    },
+
+    // ── Warning — something is wrong, not yet dangerous ─────────────────────
+    '50_warning/low_horn.wav': {
+        render:   () => oneShot(hornTone({ f: hz('G3'), sound_s: 0.9, length_s: 1.2, drive: 2.4 })),
+        describe: () => 'one low horn at G3, 0.9s, then a rest',
+    },
+    '50_warning/buzzer.wav': {
+        render:   () => oneShot(hornTone({ f: 150, sound_s: 0.7, length_s: 0.9, drive: 5.0 })),
+        describe: () => 'one 150 Hz buzz, 0.7s, then a rest',
+    },
+    '50_warning/pulsed_tone.wav': {
+        render:   () => {
+            const H_ = [[1, 1], [3, 0.2], [5, 0.08]];
+            const p  = (f) => tone({ f, length_s: 0.15, harmonics: H_, attack_ms: 4, release_ms: 12 });
+            return oneShot(mix(1.1, [[0, p(1175)], [0.18, p(880)], [0.36, p(1175)], [0.54, p(880)]]));
+        },
+        describe: () => 'four pulses alternating 1175/880 Hz, then a rest',
+    },
+
+    // ── Emergency — get up, get out ─────────────────────────────────────────
+    '60_emergency/yelp_loop.wav': {
+        render:   () => finish(renderSiren({ lo: 800, hi: 1700, cycle_s: 0.16, cycles: 7, rise: 0.8, drive: 4.0 }),
+                               { wrap: true, channels: 1 }),
+        describe: () => 'a fast yelp, 800⇅1700 Hz, seven passes',
+    },
+    '60_emergency/hi_lo_loop.wav': {
+        render:   () => finish(renderTwoTone({ f_a: 960, f_b: 770, half_s: 0.45, drive: 3.2 }),
+                               { wrap: true, channels: 1 }),
+        describe: () => 'a two-tone siren, 960/770 Hz',
+    },
+
+    // ── Wake up — gently, and for as long as it takes ───────────────────────
+    '70_wake/rising_tones_loop.wav': {
+        render:   () => {
+            const t_ = (n) => tone({ f: hz(n), length_s: 0.35, harmonics: HUM_HARMONICS, attack_ms: 40, release_ms: 150 });
+            return looped(mix(3.0, [[0, t_('C5')], [0.4, t_('E5')], [0.8, t_('G5')], [1.2, t_('C6')]]));
+        },
+        describe: () => 'four soft tones rising, C5 E5 G5 C6, every 3s',
+    },
+    '70_wake/soft_bells_loop.wav': {
+        render:   () => looped(taper(mix(4.5, [[0, note(BELL_, 'G5', 2.6), 0.8], [0.7, note(BELL_, 'E5', 2.6), 0.9],
+                                               [1.4, note(BELL_, 'C5', 2.6)]]), 0.6)),
+        describe: () => 'three bells falling, G5 E5 C5, every 4.5s',
+    },
 };
 
 const want = process.argv[2];
-if (want && !Sounds_[want]) {
-    console.error(`unknown sound "${want}" — one of: ${Object.keys(Sounds_).join(', ')}`);
+const match = (key) => key === want || path.basename(key) === want;
+if (want && !Object.keys(Sounds_).some(match)) {
+    console.error(`unknown sound "${want}" — one of: ${Object.keys(Sounds_).map(k => path.basename(k)).join(', ')}`);
     process.exit(1);
 }
 
 for (const [name, Sound_] of Object.entries(Sounds_)) {
-    if (want && name !== want) continue;
+    if (want && !match(name)) continue;
     const out = path.join(import.meta.dirname, name);
-    const pcm = Sound_.render();
-    fs.writeFileSync(out, wav(pcm));
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    const { pcm, channels } = Sound_.render();
+    fs.writeFileSync(out, wav(pcm, channels));
 
-    const seconds = pcm.length / (RATE * CHANNELS * (BITS / 8));
-    console.log(`${out} — ${seconds.toFixed(3)}s, ${RATE} Hz, ${CHANNELS} ch, ${BITS}-bit, `
+    const seconds = pcm.length / (RATE * channels * (BITS / 8));
+    console.log(`${out} — ${seconds.toFixed(3)}s, ${RATE} Hz, ${channels} ch, ${BITS}-bit, `
         + Sound_.describe());
 }

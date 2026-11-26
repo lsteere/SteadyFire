@@ -57,7 +57,8 @@ export function notificationHandlers(app) {
         // deliberately NOT in the play path, which keeps using the cached map.
         [COMMANDS.NOTIFICATION_SOUND_LIST]: async (_params, _user) => {
             await app.Notification._loadSounds();
-            const sounds = [...app.Notification.SOUNDS.values()];
+            // Without `root`: where the server keeps its files is not a client's business.
+            const sounds = [...app.Notification.SOUNDS.values()].map(({ root: _root, ...Sound_ }) => Sound_);
             return { sounds };
         },
 

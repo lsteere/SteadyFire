@@ -661,8 +661,11 @@ export class LocalAdapter extends ProtocolAdapter {
         // ⚠ NO "None" ENTRY. Whether a step makes a sound is the Sound TOGGLE's
         // question; a None here contradicted a ticked toggle, and was what an
         // untouched picker silently turned into. Unticking is the only "no sound".
+        // `group` is the heading the list draws each sound under (its folder —
+        // soundCategory); the map is already in heading order.
         return [...this.app.Notification.SOUNDS.values()]
-            .map(Sound_ => ({ value: Sound_.sound_id, label: Sound_.name }));
+            .map(Sound_ => ({ value: Sound_.sound_id, label: Sound_.name,
+                              group: Sound_.category, group_label: Sound_.category_label }));
     }
 
     /**

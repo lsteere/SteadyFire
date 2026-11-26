@@ -134,6 +134,31 @@ export function soundLabel(file_name) {
     return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/**
+ * The heading a folder of sounds is listed under, from the folder's name.
+ *
+ * ★ THE FOLDER IS THE HEADING AND NOTHING ELSE. A sound's identity stays its
+ * bare filename — what a routine stores — so moving a file to another folder
+ * moves it to another heading and breaks nothing. That is also why a name may
+ * appear only once across every folder (Notification._loadSounds).
+ *
+ * A leading number orders the headings and is not shown: `10_attention` is the
+ * heading "attention", listed before `20_arrival`. A folder with no number
+ * sorts after every numbered one. `key` is what the client translates
+ * (sound.category.<key>); `label` is the folder's own words, for a heading no
+ * translation names — a house folder somebody made.
+ *
+ * @param   {string|null} dir_name  null for a sound at the top of its folder
+ * @returns {{ key: string, rank: number, label: string }}
+ */
+export function soundCategory(dir_name) {
+    if (!dir_name) return { key: 'other', rank: Infinity, label: 'Other' };
+    const m    = /^(\d+)_(.+)$/.exec(dir_name);
+    const key  = (m ? m[2] : dir_name).toLowerCase();
+    const words = key.replace(/[_-]+/g, ' ').trim() || key;
+    return { key, rank: m ? Number(m[1]) : Number.MAX_SAFE_INTEGER, label: words.charAt(0).toUpperCase() + words.slice(1) };
+}
+
 /** Filename minus its extension, lowercased — the form both readers above want. */
 function _soundStem(file_name) {
     const s = String(file_name ?? '').toLowerCase();

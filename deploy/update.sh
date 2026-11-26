@@ -93,6 +93,8 @@ OWNER=$(stat -c %U "$PREFIX")
 
 if [ "$(id -u)" -eq 0 ]; then
     chown -R "$OWNER":"$(id -gn "$OWNER")" "$RELEASE_DIR"
+    # Made by wire_release on the first update that has it — as root, here.
+    chown "$OWNER":"$(id -gn "$OWNER")" "$PREFIX/sounds"
 fi
 
 # Can this release's migrations reach the installed database? Asked BEFORE

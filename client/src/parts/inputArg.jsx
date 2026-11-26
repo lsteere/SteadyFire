@@ -112,6 +112,33 @@ function ArgUnder({ arg, value, onChange, asking = false }) {
     );
 }
 
+/**
+ * A picklist's options with a heading row wherever the GROUP changes — the
+ * sounds a speaker offers, listed under the folder each sits in. The server
+ * sends them already in order; this only draws the breaks. One group (or none)
+ * is no headings at all: a lone heading over the whole list says nothing.
+ *
+ * A heading is translated where a translation names it (option_group.<key>)
+ * and otherwise reads as the server's own words for it — a folder the house
+ * made has no translation.
+ */
+function withGroupHeaders(options, t) {
+    const groups = new Set(options.map(o => o.group ?? null));
+    if (groups.size < 2) return options;
+    const Out_ = [];
+    let last;
+    for (const o of options) {
+        const g = o.group ?? null;
+        if (g !== last) {
+            const key = `option_group.${g}`;
+            Out_.push({ header: true, label: t(key) !== key ? t(key) : (o.group_label ?? g ?? '') });
+            last = g;
+        }
+        Out_.push(o);
+    }
+    return Out_;
+}
+
 /** Does this descriptor render as a picklist? */
 function isPicklist(arg) {
     // 'enum' carries integer values (a cluster command's argument), 'option'
@@ -268,7 +295,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false, on
                     <Sheet
                         open={sheetOpen}
                         title={formatPascalCase(arg.name)}
-                        options={arg.options.map(o => ({
+                        options={withGroupHeaders(arg.options, t).map(o => o.header ? o : ({
                             value: String(o.value), label: optionLabel(o),
                             // Nothing to hear in "None" (the empty sound).
                             trailing: onSample && o.value !== '' && o.value != null

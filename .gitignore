@@ -34,3 +34,6 @@ logs/
 # Release artifacts produced by deploy/make-release.sh (published via gh, never committed)
 # One subdirectory per version: releases/<version>/{tarball,install.sh,CHANGELOG-<version>.md}
 /releases/
+
+# The house's own sounds — outside the shipped library (server/sounds)
+server/house_sounds/

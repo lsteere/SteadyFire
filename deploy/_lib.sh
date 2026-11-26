@@ -826,6 +826,12 @@ wire_release() {
     ln -sfn "$PREFIX/.env"        "$dir/.env"
     ln -sfn "$PREFIX/certs"       "$dir/certs"
     ln -sfn "$PREFIX/logs"        "$dir/logs"
+    # The house's own sounds live outside every release — an update unpacks a
+    # new one, and a sound kept inside the old one stayed behind with it. The
+    # server reads ./house_sounds beside the shipped library
+    # (Notification._houseSoundsDir).
+    mkdir -p "$PREFIX/sounds"
+    ln -sfn "$PREFIX/sounds"      "$dir/server/house_sounds"
     say "Installing server dependencies (this can take a few minutes on a Pi)..."
     (cd "$dir/server" && npm install --omit=dev --no-audit --no-fund --loglevel=error)
 }
