@@ -1147,6 +1147,7 @@
   "routineedit.mode_cascade_note": "If the new mode runs routines that change mode again, the server limits the chain to a depth of 10 to prevent loops.",
   "routineedit.loading_params": "Loading parameters…",
   "routineedit.play_sample": "Play a sample",
+  "routineedit.sound_loops": "Loops — plays for a set time",
   "option_group.attention": "Attention",
   "option_group.arrival": "Arrival",
   "option_group.confirmation": "Confirmation",

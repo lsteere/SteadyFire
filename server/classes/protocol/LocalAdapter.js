@@ -662,10 +662,12 @@ export class LocalAdapter extends ProtocolAdapter {
         // question; a None here contradicted a ticked toggle, and was what an
         // untouched picker silently turned into. Unticking is the only "no sound".
         // `group` is the heading the list draws each sound under (its folder —
-        // soundCategory); the map is already in heading order.
+        // soundCategory); the map is already in heading order. `loops` marks a
+        // sound that plays for a Duration rather than a count.
         return [...this.app.Notification.SOUNDS.values()]
             .map(Sound_ => ({ value: Sound_.sound_id, label: Sound_.name,
-                              group: Sound_.category, group_label: Sound_.category_label }));
+                              group: Sound_.category, group_label: Sound_.category_label,
+                              loops: !!Sound_.is_loopable }));
     }
 
     /**

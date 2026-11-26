@@ -243,6 +243,9 @@ const _FILE_MAP = {
     Save:                'save',
     SliderVertical:      'git-commit-vertical',
     Repeat:              'repeat',
+    // A sound that loops — plays for a set time, not a count. NOT Repeat: a
+    // looping sound is the one a Play does not offer Repeat for.
+    Infinity:            'infinity',
     Info:                'info',
     // Protocol badge lettermarks (our own placeholders, not vendored logos)
     MatterLogo:          'matter-logo',
@@ -274,6 +277,7 @@ function _d(key) {
 export const MenuIcon             = (props) => <Glyph d={_d('EllipsisVertical')} {...props} />;
 export const ForwardIcon          = (props) => <Glyph d={_d('ArrowRight')} {...props} />;
 export const RepeatIcon           = (props) => <Glyph d={_d('Repeat')} {...props} />;
+export const LoopIcon             = (props) => <Glyph d={_d('Infinity')} {...props} />;
 export const BackIcon             = (props) => <Glyph d={_d('ArrowLeft')} {...props} />;
 export const AddIcon              = (props) => <Glyph d={_d('CirclePlus')} {...props} />;
 // NAMED FOR WHAT THEY DO, not for their shape: these step a VALUE up or down —

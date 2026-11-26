@@ -41,7 +41,7 @@ import { formatPascalCase } from '../../../shared/Shared.js';
 import Sheet    from './sheet.jsx';
 import MessageInput   from './inputMessage.jsx';
 import AskMark        from './askMark.jsx';
-import { RunIcon }    from '../utils/Icons.jsx';
+import { RunIcon, LoopIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
 import { useT }       from '../context/I18nContext.jsx';
 import { useUser }    from '../context/UserContext.js';
 import { commandLabel, argLabel, argName, isSliderArg, argBounds, argStep, argToDisplay, argFromDisplay, isHiddenArg } from '../utils/args.js';
@@ -109,6 +109,22 @@ function ArgUnder({ arg, value, onChange, asking = false }) {
             )}
             {arg.hint && <span className="font-sm dim">{arg.hint}</span>}
         </>
+    );
+}
+
+/**
+ * The mark beside an option that LOOPS — a sound that plays for a set time
+ * rather than a count, which is why choosing one swaps Repeat for Duration.
+ * A glyph, never a colour; its words are the tooltip and the accessible name.
+ */
+function LoopMark({ t }) {
+    const words = t('routineedit.sound_loops');
+    // On a wrapper: the glyph's markup is set as inner HTML, so it can hold
+    // no <title> of its own.
+    return (
+        <span className="row-inline" role="img" aria-label={words} title={words}>
+            <LoopIcon size={ICON_SIZE_SM} tone="muted" aria-hidden="true" />
+        </span>
     );
 }
 
@@ -284,7 +300,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false, on
                 <>
                     <button className="sheet-trigger" onClick={() => setSheetOpen(true)}>
                         {selected
-                            ? <span>{optionLabel(selected)}</span>
+                            ? <span className="row-inline gap-xs">{optionLabel(selected)}{selected.loops && <LoopMark t={t} />}</span>
                             : <span className="sheet-trigger-placeholder">
                                   {Parked_
                                       ? t('routineedit.parked_default', { label: optionLabel(Parked_) })
@@ -297,6 +313,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false, on
                         title={formatPascalCase(arg.name)}
                         options={withGroupHeaders(arg.options, t).map(o => o.header ? o : ({
                             value: String(o.value), label: optionLabel(o),
+                            after: o.loops ? <LoopMark t={t} /> : null,
                             // Nothing to hear in "None" (the empty sound).
                             trailing: onSample && o.value !== '' && o.value != null
                                 ? <button type="button" className="btn btn-icon btn-icon--small"

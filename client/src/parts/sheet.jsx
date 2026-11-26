@@ -23,6 +23,9 @@
 //   { value, label, icon? }   — a selectable row (icon is a ReactNode before the label)
 //   { header: true, label }   — a non-selectable category label
 //   { value, label, action: true } — a tappable action row with no checkmark
+//   any of the above + after — a ReactNode drawn right after the label (a
+//                     looping sound's ∞). Not part of the label, which search
+//                     reads as text.
 //   any of the above + trailing — a ReactNode drawn at the row's right edge
 //                     (the Sound list's sample button). A SIBLING of the row's
 //                     button, never inside it: a button may not hold a button.
@@ -303,6 +306,7 @@ export default function Sheet({ open, title, help, options = [], value, values, 
                                 </span>
                             )}
                             {optLabel(opt)}
+                            {opt.after && <span className="row-inline" style={{ marginLeft: 'var(--space-xs)' }}>{opt.after}</span>}
                         </>;
                         if (!opt.trailing) {
                             return (
