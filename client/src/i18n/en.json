@@ -1146,6 +1146,7 @@
   "routineedit.clear_mode": "Clear active mode",
   "routineedit.mode_cascade_note": "If the new mode runs routines that change mode again, the server limits the chain to a depth of 10 to prevent loops.",
   "routineedit.loading_params": "Loading parameters…",
+  "routineedit.play_sample": "Play a sample",
   "routineedit.no_value": "— No value —",
   "routineedit.on_true": "On / True",
   "routineedit.off_false": "Off / False",

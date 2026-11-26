@@ -61,7 +61,7 @@ import RoutineValueField, { useRoutineRun } from '../parts/routineValue.jsx';
 import RunButton from '../parts/buttonRun.jsx';
 import { PARAM_MARK, isMark, marksCommand, marksTarget, routineDisplayName, questionOf, routineQuestion, withAnswerType } from '../../../shared/RoutineParam.js';
 import { NOTIFY_CHANNELS, usesSpeaker, needsMessage, needsAudience, playArgApplies,
-         notifyProblem, normalizeAudience, soundArg, playArgsOf, AUDIENCE_EVERYONE,
+         notifyProblem, normalizeAudience, soundArg, playArgsOf, isSoundArg, AUDIENCE_EVERYONE,
          AUDIENCE_ROLE_PREFIX, AUDIENCE_USER_PREFIX } from '../../../shared/Notify.js';
 import { useDirtyNavGuard } from '../hooks/useDirtyNavGuard.jsx';
 import { stopRun }   from '../utils/runReport.js';
@@ -1702,6 +1702,20 @@ export default function RoutineEditPage({
 
     // ── Render: arg inputs ────────────────────────────────────────────────────
 
+    // A sound list's sample button: that sound, on the step's own speaker, at
+    // the step's own volume — the server plays it as the step's Play would.
+    // Undefined where nothing can be heard (not a sound list, or a step aimed
+    // at '@watch', which names no speaker until a watch fires).
+    function sampler(target_cid, arg_name, volume) {
+        if (!target_cid || target_cid === TARGET.WATCH || !isSoundArg(arg_name)) return undefined;
+        return value => {
+            const args = { [arg_name]: value };
+            if (volume != null && !isMark(volume)) args.Volume = volume;
+            send(COMMANDS.NOTIFICATION_SOUND_SAMPLE, { target_cid, args })
+                .catch(e => showToast?.(t('common.error', { error: e?.message ?? '' })));
+        };
+    }
+
     function renderArgInputs() {
         if (argSchemaLoading) return <p className="status-loading">{t('routineedit.loading_params')}</p>;
         if (!argSchema) return null;
@@ -1723,6 +1737,8 @@ export default function RoutineEditPage({
                 askedElsewhere={askedName !== null && askedName !== arg.name}
                 clash={markClash({ action_type: STEP.COMMAND, target_cid: actionForm?.draft.target_cid,
                                    command: actionForm?.draft.command, args: { [arg.name]: PARAM_MARK } })}
+                onSample={actionForm?.draft.command === 'Play'
+                    ? sampler(actionForm.draft.target_cid, arg.name, argValues.Volume) : undefined}
             />
         ));
     }
@@ -1785,6 +1801,7 @@ export default function RoutineEditPage({
                     onChange={v => updateDraft(arg.name, v)}
                     askedElsewhere={askedField(draft) !== null && askedField(draft) !== arg.name}
                     clash={markClash({ action_type: STEP.NOTIFY, args: { [arg.name]: PARAM_MARK } })}
+                    onSample={sampler(draft.annunciator_cid, arg.name, draft.Volume)}
                 />
             ));
     }

@@ -23,6 +23,9 @@
 //   { value, label, icon? }   — a selectable row (icon is a ReactNode before the label)
 //   { header: true, label }   — a non-selectable category label
 //   { value, label, action: true } — a tappable action row with no checkmark
+//   any of the above + trailing — a ReactNode drawn at the row's right edge
+//                     (the Sound list's sample button). A SIBLING of the row's
+//                     button, never inside it: a button may not hold a button.
 //
 // Props (single-select mode — default):
 //   open            — whether the sheet is visible
@@ -285,25 +288,39 @@ export default function Sheet({ open, title, help, options = [], value, values, 
                         const isActive = multiSelect
                             ? (values || []).includes(opt.value)
                             : value === opt.value;
+                        const itemClass = `bottom-sheet-item${isActive ? ' active' : ''}${opt.action ? ' bottom-sheet-item--action' : ''}${opt.atTop ? ' bottom-sheet-item--top' : ''}`;
+                        const pick = () => {
+                            onSelect(opt.value);
+                            if (!multiSelect && !opt.action) onClose();
+                        };
+                        const content = <>
+                            {multiSelect && !opt.action && (
+                                <span className="bottom-sheet-check">{isActive ? '✓' : ''}</span>
+                            )}
+                            {opt.icon && (
+                                <span className="bottom-sheet-icon" style={{ display: 'inline-flex', alignItems: 'center', marginRight: 'var(--space-sm)' }}>
+                                    {opt.icon}
+                                </span>
+                            )}
+                            {optLabel(opt)}
+                        </>;
+                        if (!opt.trailing) {
+                            return (
+                                <button key={opt.value ?? '__null__'} className={itemClass} onClick={pick}>
+                                    {content}
+                                </button>
+                            );
+                        }
+                        // The row keeps its look on the wrapper and the whole of
+                        // it still picks — a tap on its padding included — while
+                        // the trailing control stops its own tap from picking.
                         return (
-                            <button
-                                key={opt.value ?? '__null__'}
-                                className={`bottom-sheet-item${isActive ? ' active' : ''}${opt.action ? ' bottom-sheet-item--action' : ''}${opt.atTop ? ' bottom-sheet-item--top' : ''}`}
-                                onClick={() => {
-                                    onSelect(opt.value);
-                                    if (!multiSelect && !opt.action) onClose();
-                                }}
-                            >
-                                {multiSelect && !opt.action && (
-                                    <span className="bottom-sheet-check">{isActive ? '✓' : ''}</span>
-                                )}
-                                {opt.icon && (
-                                    <span className="bottom-sheet-icon" style={{ display: 'inline-flex', alignItems: 'center', marginRight: 'var(--space-sm)' }}>
-                                        {opt.icon}
-                                    </span>
-                                )}
-                                {optLabel(opt)}
-                            </button>
+                            <div key={opt.value ?? '__null__'} className={`${itemClass} row`} onClick={pick}>
+                                <button className="btn-bare grow" style={{ color: 'inherit', font: 'inherit', textAlign: 'left' }}>
+                                    {content}
+                                </button>
+                                <span className="shrink-0" onClick={e => e.stopPropagation()}>{opt.trailing}</span>
+                            </div>
                         );
                     })}
                 </div>

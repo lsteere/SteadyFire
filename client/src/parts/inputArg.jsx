@@ -41,6 +41,7 @@ import { formatPascalCase } from '../../../shared/Shared.js';
 import Sheet    from './sheet.jsx';
 import MessageInput   from './inputMessage.jsx';
 import AskMark        from './askMark.jsx';
+import { RunIcon }    from '../utils/Icons.jsx';
 import { useT }       from '../context/I18nContext.jsx';
 import { useUser }    from '../context/UserContext.js';
 import { commandLabel, argLabel, argName, isSliderArg, argBounds, argStep, argToDisplay, argFromDisplay, isHiddenArg } from '../utils/args.js';
@@ -143,7 +144,7 @@ function isNumberArg(arg) {
  * another one carries it — `askedElsewhere` says so. Another STEP asking
  * something different is `clash`, passed on to AskMark.
  */
-export function AskableArg({ arg, value, onChange, askedElsewhere = false, clash = null }) {
+export function AskableArg({ arg, value, onChange, askedElsewhere = false, clash = null, onSample }) {
     const { t }        = useT();
     const { settings } = useUser();
     if (!arg || isHiddenArg(arg)) return null;
@@ -169,7 +170,7 @@ export function AskableArg({ arg, value, onChange, askedElsewhere = false, clash
         >
             {asking
                 ? <p className="font-sm dim">{t('routineedit.ask_when_used')}</p>
-                : <ArgInput arg={arg} value={value} onChange={onChange} bare />}
+                : <ArgInput arg={arg} value={value} onChange={onChange} onSample={onSample} bare />}
         </AskMark>
     );
 }
@@ -179,8 +180,11 @@ export function AskableArg({ arg, value, onChange, askedElsewhere = false, clash
  * @param bare  — the CONTROL only: its title and its notes are rendered by
  *                whoever wraps it (the "?" mark), which puts the control by
  *                itself in the mark's row and the rest of the field around it
+ * @param onSample — fn(value): a picklist row gets a button that plays that
+ *                option, so it can be heard before it is chosen (the sounds a
+ *                speaker offers). Omitted, the list is a plain list.
  */
-export default function ArgInput({ arg, value, onChange, label, bare = false }) {
+export default function ArgInput({ arg, value, onChange, label, bare = false, onSample }) {
     const { t } = useT();
     const { settings } = useUser();
     const [sheetOpen, setSheetOpen] = useState(false);
@@ -264,7 +268,15 @@ export default function ArgInput({ arg, value, onChange, label, bare = false }) 
                     <Sheet
                         open={sheetOpen}
                         title={formatPascalCase(arg.name)}
-                        options={arg.options.map(o => ({ value: String(o.value), label: optionLabel(o) }))}
+                        options={arg.options.map(o => ({
+                            value: String(o.value), label: optionLabel(o),
+                            // Nothing to hear in "None" (the empty sound).
+                            trailing: onSample && o.value !== '' && o.value != null
+                                ? <button type="button" className="btn btn-icon btn-icon--small"
+                                      title={t('routineedit.play_sample')} aria-label={t('routineedit.play_sample')}
+                                      onClick={() => onSample(o.value)}><RunIcon /></button>
+                                : null,
+                        }))}
                         // null, never '' — the sheet compares with ===, so an
                         // untouched field must not light up an empty-valued row.
                         value={current}

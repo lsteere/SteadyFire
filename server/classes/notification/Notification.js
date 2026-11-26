@@ -170,6 +170,10 @@ export class Notification {
         // health monitor via emailHealthy(). See _initEmailTransporter.
         this._emailHealthy = null;
 
+        // Speakers playing a SAMPLE right now (cluster_cid → the sample's own
+        // token), so the next sample can stop it — see sampleSound.
+        this._SAMPLING = new Map();
+
         // Re-entrancy guard for fireFault — see the ⚠⚠ there. A fault announced
         // through a channel that is itself faulting must not raise another.
         this._announcingFault = false;
@@ -978,6 +982,60 @@ export class Notification {
             log(this.App, 'INFO', 'Notification', `Suppressed repeat of run problem: ${Problem_.text}`);
         }
         return suppressed;
+    }
+
+    // How long a looping sound plays as a sample when config.sound_sample_seconds
+    // does not say.
+    static SAMPLE_SECONDS_DEFAULT = 5;
+
+    /**
+     * Play one sound on the speakers a routine step would use, so a person
+     * choosing it can hear it first — the routine editor's sample button.
+     *
+     * ★ SENT AS THE STEP'S OWN Play, through processClusterCommand, so it sounds
+     * on that speaker at that volume and every protocol answers it the way it
+     * answers a routine: a Pi output plays the named file, a SpeakerHub its
+     * tone. Nothing here knows which.
+     *
+     * Once, and a looping sound for at most config.sound_sample_seconds (a
+     * Duration is ignored by a sound that does not loop — playPlan). Never the
+     * step's words: a sample is the sound alone.
+     *
+     * ★ A NEW SAMPLE STOPS THE LAST ONE, or five taps down the list play five
+     * sounds in a row. Only a SAMPLE is stopped — an alert sounding on the
+     * same speaker is not ours to cut short — and only where the speaker has
+     * an Off (a SpeakerHub has none, so there the new tone simply follows).
+     *
+     * @param {string[]} cluster_cids  the speakers, already resolved
+     * @param {object}   Args_         Play arguments: the sound, and Volume
+     * @param {object}   context       who asked ({ by })
+     */
+    async sampleSound(cluster_cids, Args_, context) {
+        const seconds = Number(this.App.config?.sound_sample_seconds);
+        const Play_ = {
+            ...Args_,
+            Repeat:   0,
+            Duration: Number.isFinite(seconds) && seconds > 0 ? seconds : Notification.SAMPLE_SECONDS_DEFAULT,
+        };
+        delete Play_.Message;
+
+        const DS = this.App.DeviceService;
+        await Promise.all(cluster_cids.map(async cluster_cid => {
+            if (this._SAMPLING.has(cluster_cid)
+                && DS.eligibleCommands(cluster_cid).some(cmd => cmd.name === 'Off')) {
+                await DS.processClusterCommand(cluster_cid, 'Off', null, 'client', context);
+            }
+            const result = await DS.processClusterCommand(cluster_cid, 'Play', Play_, 'client', context);
+
+            // Marked until THIS sample is silent; a later sample re-marks it, so
+            // an earlier one finishing must not clear the later one's mark.
+            const token = Symbol();
+            this._SAMPLING.set(cluster_cid, token);
+            DS.whenSilent(cluster_cid).finally(() => {
+                if (this._SAMPLING.get(cluster_cid) === token) this._SAMPLING.delete(cluster_cid);
+            });
+            return result;
+        }));
     }
 
     /**

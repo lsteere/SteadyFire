@@ -1147,6 +1147,7 @@
   "routineedit.clear_mode": "Borrar modo activo",
   "routineedit.mode_cascade_note": "Si el nuevo modo ejecuta rutinas que vuelven a cambiar de modo, el servidor limita la cadena a una profundidad de 10 para evitar bucles.",
   "routineedit.loading_params": "Cargando parámetros…",
+  "routineedit.play_sample": "Reproducir una muestra",
   "routineedit.no_value": "— Sin valor —",
   "routineedit.on_true": "Encendido / Verdadero",
   "routineedit.off_false": "Apagado / Falso",

@@ -123,6 +123,13 @@ export function soundArg(channels, picked_sound) {
 const _PLAY_ARG_NEVER = ['Message'];
 const _PLAY_ARG_SOUND = ['Sound', 'Urgency'];
 
+/** Is this Play argument the one that chooses WHAT sounds — a Pi speaker's
+ *  Sound file, a SpeakerHub's Urgency tone? The editor's sample button rides on
+ *  exactly these. */
+export function isSoundArg(arg_name) {
+    return _PLAY_ARG_SOUND.includes(arg_name);
+}
+
 export function playArgApplies(channels, arg_name) {
     if (!usesSpeaker(channels))            return false;
     if (_PLAY_ARG_NEVER.includes(arg_name)) return false;

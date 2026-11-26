@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { CommandError, requireParams, requireSelfOrAdmin, annunciatorClusterCid } from './_shared.js';
+import { CommandError, requireParams, requireSelfOrAdmin, annunciatorClusterCid, actingPerson } from './_shared.js';
 import { COMMANDS, ERRORS, isEventType } from '../../../../shared/Shared.js';
 import { cidName } from '../../../../shared/Utils.js';
-import { parseId, TARGET } from '../../../../shared/cid.js';
+import { parseId, TARGET, isGroupCid, isProtocolCid } from '../../../../shared/cid.js';
 import { notWorkingChannels } from '../../../../shared/ChannelAvailability.js';
 import { NOTIFY_CHANNELS } from '../../../../shared/Notify.js';
 
@@ -59,6 +59,25 @@ export function notificationHandlers(app) {
             await app.Notification._loadSounds();
             const sounds = [...app.Notification.SOUNDS.values()];
             return { sounds };
+        },
+
+        // The routine editor's sample button: one sound, on the speakers the
+        // step names — a speaker, a group of them, or the default speaker.
+        // Resolved here, beside the list the editor chose it from; '@watch'
+        // names no speaker until a watch fires, so there is nothing to sample.
+        [COMMANDS.NOTIFICATION_SOUND_SAMPLE]: async (params, user) => {
+            requireParams(params, ['target_cid', 'args']);
+            const { target_cid, args } = params;
+            const cluster_cids =
+                  target_cid === TARGET.SPEAKER ? [annunciatorClusterCid(app, TARGET.SPEAKER)].filter(Boolean)
+                : isGroupCid(target_cid)        ? (app.Group?.getGroup(target_cid)?.members ?? [])
+                : isProtocolCid(target_cid)     ? [target_cid]
+                : [];
+            if (!cluster_cids.length) {
+                throw new CommandError(ERRORS.NOT_FOUND, 'There is no speaker to play a sample on');
+            }
+            await app.Notification.sampleSound(cluster_cids, args ?? {}, { by: actingPerson(user) });
+            return { ok: true };
         },
 
         // Everything an alert could name as the thing that sounds it: every
