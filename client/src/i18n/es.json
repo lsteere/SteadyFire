@@ -719,6 +719,8 @@
   "watches.routines_wont_fire": "Estas rutinas ya no se dispararán automáticamente:",
   "routinelist.nothing_linked": "Nada vinculado.",
   "routinelist.add_sheet_title": "Añadir — {label}",
+  "routinelist.create_header": "Crear una rutina",
+  "routinelist.existing_header": "Rutinas existentes",
   "behaviors.section_title": "Comportamientos",
   "behaviors.edit_title": "Editar comportamientos",
   "behaviors.count_watches": "Observadores",

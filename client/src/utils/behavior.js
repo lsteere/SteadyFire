@@ -404,13 +404,17 @@ export function askableClusters(actions) {
  *   qualified — the service's display name; name and label share one string so
  *               what you pick is what it ends up called (AutoName derives the
  *               same "Device — Command" form, and the same "— ?" for a mark)
+ *   offerMark — the Routine Parameters switch. Off, no "?" row is built and
+ *               nothing is folded: each askable command keeps its own row, as
+ *               every other "?" in the app is withheld (AskMark). A "?"
+ *               routine that already exists still shows as a routine row.
  */
-export function quickCommandRows(actions, routines, qualified) {
+export function quickCommandRows(actions, routines, qualified, offerMark) {
     const row = (cluster_cid, command) => {
         const text = `${qualified} — ${command === PARAM_MARK ? PARAM_MARK : formatPascalCase(command)}`;
         return { cluster_cid, command, name: text, label: text };
     };
-    const Asked_ = new Set(askableClusters(actions));
+    const Asked_ = new Set(offerMark ? askableClusters(actions) : []);
     return [
         // Hoisted: the question comes before whatever fixed answers are left.
         ...[...Asked_].map(cid => row(cid, PARAM_MARK)),

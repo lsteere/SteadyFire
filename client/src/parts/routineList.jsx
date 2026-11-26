@@ -236,29 +236,40 @@ export default function RoutineList({
     // pickableRoutines uses it to keep an existing link offerable.
     const linkedRoutineCids = linked.filter(it => itemKind(it) === 'routine').map(itemId);
 
-    const options = [
-        // One-tap quick actions first (hoisted): "Lamp — ?", "Lock — Unbolt Door".
-        // action:true so a tap fires immediately (find-or-create + link) instead
-        // of toggling into the buffered multi-select.
-        ...quickActions.map((qa, i) => ({
-            value: `${QUICK_PREFIX}${i}`, label: qa.label, icon: <ActionIcon />, action: true, atTop: true,
-        })),
-        // A parameterized routine wears its "?" in the picker too — you can see
-        // it will ask for something before you choose it.
-        //
-        // System routines are not offered (see pickableRoutines) — except any
-        // this list ALREADY holds, so an existing link keeps its checkmark and
-        // can still be unchecked here.
-        ...pickableRoutines(routines, linkedRoutineCids)
-            .map(r => ({
-                value: `r:${r.routine_cid}`,
-                label: routineDisplayName(r.name || t('common.unnamed'), !!r.is_parameterized),
-                icon:  <ActionIcon />,
+    // A parameterized routine wears its "?" in the picker too — you can see
+    // it will ask for something before you choose it.
+    //
+    // System routines are not offered (see pickableRoutines) — except any
+    // this list ALREADY holds, so an existing link keeps its checkmark and
+    // can still be unchecked here.
+    const routineOptions = pickableRoutines(routines, linkedRoutineCids)
+        .map(r => ({
+            value: `r:${r.routine_cid}`,
+            label: routineDisplayName(r.name || t('common.unnamed'), !!r.is_parameterized),
+            icon:  <ActionIcon />,
+        }));
+    // Hoisted to the top: create a brand-new routine, then return
+    // here with it linked (action rows don't close the sheet themselves).
+    const newOption = newItemOption(ADD_ROUTINE, t('noun.routine'), !!onCreateRoutine);
+
+    // ★ A quick row CREATES a routine, and is named what that routine will be
+    // called — so with the routine's own icon it read as one that already
+    // existed. It wears the ＋ instead, and the sheet splits into "Create a
+    // routine" and "Existing routines". Only where quick rows exist: every
+    // other picker keeps its plain list.
+    // action:true so a tap fires immediately (find-or-create + link) instead
+    // of toggling into the buffered multi-select.
+    const options = quickActions.length === 0
+        ? [...routineOptions, ...newOption]
+        : [
+            { header: true, label: t('routinelist.create_header'), atTop: true },
+            ...newOption,
+            ...quickActions.map((qa, i) => ({
+                value: `${QUICK_PREFIX}${i}`, label: qa.label, icon: <AddIcon />, action: true, atTop: true,
             })),
-        // Hoisted to the top: create a brand-new routine, then return
-        // here with it linked (action rows don't close the sheet themselves).
-        ...newItemOption(ADD_ROUTINE, t('noun.routine'), !!onCreateRoutine),
-    ];
+            ...(routineOptions.length ? [{ header: true, label: t('routinelist.existing_header') }] : []),
+            ...routineOptions,
+        ];
 
     return (
         <div className="separator-line">

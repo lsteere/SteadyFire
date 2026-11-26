@@ -718,6 +718,8 @@
   "watches.routines_wont_fire": "These routines will no longer fire automatically:",
   "routinelist.nothing_linked": "Nothing linked.",
   "routinelist.add_sheet_title": "Add — {label}",
+  "routinelist.create_header": "Create a routine",
+  "routinelist.existing_header": "Existing routines",
   "behaviors.section_title": "Behaviors",
   "behaviors.edit_title": "Edit Behaviors",
   "behaviors.count_watches": "Watches",

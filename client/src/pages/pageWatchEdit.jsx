@@ -344,9 +344,10 @@ export default function WatchEditPage({
     // behavior.js with the askable lenses they are built from — see
     // quickCommandRows for why one "?" replaces a cluster's askable commands.
     const targetQualified = controlTarget ? fromCid(controlTarget)?.qualified ?? '' : '';
+    const paramsOffered = useFeature('routine_parameters');
     const quickActions = useMemo(
-        () => (controlTarget ? quickCommandRows(endpointActions, routines, targetQualified) : []),
-        [endpointActions, routines, controlTarget, targetQualified]);
+        () => (controlTarget ? quickCommandRows(endpointActions, routines, targetQualified, paramsOffered) : []),
+        [endpointActions, routines, controlTarget, targetQualified, paramsOffered]);
 
     // Find-or-create the atomic routine behind a quick action, add it to the
     // shared routine list (so it is reusable and shows everywhere), and return it
