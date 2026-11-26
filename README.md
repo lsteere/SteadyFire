@@ -56,7 +56,7 @@ In the app: **System Settings → Protocol Adapters → YoLink** — switch on *
 
 ## Updating
 
-When a new release is available, the System card on the **System Monitor** page shows an "Update available" badge next to the version. To install it, run this on the server:
+When a new release is available, the System card on the **System Maintenance** page shows an "Update available" badge next to the version. To install it, run this on the server:
 
 ```bash
 sudo bash /opt/steadyfire/current/deploy/update.sh
@@ -72,7 +72,7 @@ To go back to the previous release, see [Rolling back an update](TROUBLESHOOTING
 
 ## Operating system updates
 
-SteadyFire can also keep the operating system itself up to date, every package including the Raspberry Pi's kernel and firmware: **System Settings → Operating System Updates**. It is off until you switch it on, on a fresh install too, since it changes the whole machine. With a bootable backup scheduled, the updates are installed as soon as each scheduled backup finishes, so the copy just made is the way back from a bad update; without one, they are installed at a time you choose (3:00 AM unless you change it). Services that need it are restarted, and the system restarts itself when an update needs that. The first run installs `unattended-upgrades` and `needrestart`; neither changes what `apt` does when you run it yourself.
+SteadyFire can also keep the operating system itself up to date, every package including the Raspberry Pi's kernel and firmware. Switch it on in **System Settings → User Interface → Features → Server: Operating System Updates**; its card, with the time, the last run and **Update now**, is on the **System Maintenance** page, below Backup. It is off until you switch it on, on a fresh install too, since it changes the whole machine. With a bootable backup scheduled, the updates are installed as soon as each scheduled backup finishes, so the copy just made is the way back from a bad update; without one, they are installed at a time you choose (3:00 AM unless you change it). Services that need it are restarted, and the system restarts itself when an update needs that. The first run installs `unattended-upgrades` and `needrestart`; neither changes what `apt` does when you run it yourself.
 
 This needs a system that installs its software with `apt`. Elsewhere the card says it is not available.
 

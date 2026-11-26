@@ -68,7 +68,7 @@ export default function MenuHamburger() {
                 outside the admin block below rather than inside it. */}
             {pageAllowed(user, { page: 'system_monitor' }) && (
                 <div className="drawer-item" onClick={() => go(onSystemMonitor)}>
-                    <SystemMonitorIcon />{t('monitor.title')}
+                    <SystemMonitorIcon />{t('maintenance.title')}
                 </div>
             )}
             {(canRun(user, COMMANDS.USER_GET_ALL) || canRun(user, COMMANDS.SYSTEM_CONFIG_GET)) && (

@@ -161,7 +161,7 @@ checksummed copy of [rpi-clone](https://github.com/geerlingguy/rpi-clone) in
 Updates keep them current. To remove backups, delete those three.
 
 **Turning it on:** **System Settings → User Interface → Features → Server:
-Bootable Backups**. A **Backup** card then appears on the **System Monitor**,
+Bootable Backups**. A **Backup** card then appears on the **System Maintenance** page,
 listing the removable disks it can see. A disk that can't be used says why (too
 small, the running disk, mounted somewhere). If the setup command hasn't been
 run, the card shows it instead.

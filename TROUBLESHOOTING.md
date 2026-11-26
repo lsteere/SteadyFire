@@ -275,7 +275,7 @@ Anything changed in the app after the update (new routines, settings, devices) i
 
 ### Reboot or Shut Down says it is not permitted
 
-**Symptom:** **Reboot** or **Shut Down** on the **System Monitor**'s **Power** card shows an
+**Symptom:** **Reboot** or **Shut Down** on the **System Maintenance** page's **Power** card shows an
 error saying the server is not allowed, with a long command underneath.
 
 **Cause:** the server deliberately runs without administrator rights. A small

@@ -757,8 +757,8 @@ export class Config {
             reloaded.push('backup');
         }
 
-        // The operating system's updates: the switch, or their own time.
-        if (patch.os_updates) {
+        // The operating system's updates: the switch (a feature), or their own time.
+        if (patch.os_updates || patch.features) {
             this.App.OsUpdates?.rearm();
             reloaded.push('os_updates');
         }

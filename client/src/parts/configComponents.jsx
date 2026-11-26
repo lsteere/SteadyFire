@@ -38,8 +38,7 @@ export function SectionHeading({ children }) {
 
 // A field label paired with an ⓘ info affordance. Tapping the ⓘ opens the shared
 // help bottom-sheet with a concise, plain-English description of the setting.
-// Used for every element on System Settings' Advanced card, and by the cards
-// System Settings draws from their own files (cardOsUpdates). `className` defaults to the dim
+// Used for every element on System Settings' Advanced card. `className` defaults to the dim
 // small-caps label style; pass "" for a plain toggle-row label.
 export function FieldInfo({ labelKey, descKey, labelVars = undefined, className = 'dim font-sm' }) {
     const { t } = useT();

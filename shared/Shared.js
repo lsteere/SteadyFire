@@ -517,6 +517,11 @@ export const FEATURES = [
     // stops scheduled backups, not just the offer to adopt a disk
     // (design/Backup_Design.md §6, user decision 2026-10-06).
     'backup',
+    // The second ACTIVITY: the operating system's own updates (App.OsUpdates).
+    // Off stops them and hides their card. ★ It reads ABSENT as OFF
+    // (_ABSENT_OFF below): it changes the whole machine, so it never starts
+    // unasked — not on an install that predates it, not on a fresh one.
+    'os_updates',
     'groups', 'kits', 'user_override', 'interlocks',
     // ★ Like modes, every install ships with some (migration 3083), so off
     // hides them until something USES one — Range.getAll `in_use`.
@@ -530,8 +535,13 @@ export const FEATURES = [
 // ⚠ ABSENT reads as ON: an install that predates the switch already uses these,
 // and must not wake up with them hidden. A fresh install's config.example.json
 // writes them all false but `organizer`.
+// ★★ Except a switch over something that changes the WHOLE MACHINE: that is
+// on only once a person has switched it on (user rule, 2026-11-25), so its
+// absence reads OFF. A server that predates os_updates must not start
+// updating its operating system because a release added the switch.
+const _ABSENT_OFF = new Set(['os_updates']);
 export function featureOn(features, key) {
-    return features?.[key] !== false;
+    return _ABSENT_OFF.has(key) ? features?.[key] === true : features?.[key] !== false;
 }
 
 // ========================================================================

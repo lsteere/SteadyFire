@@ -6,14 +6,16 @@
 // ============================================================================
 // Installs the operating system's own updates — every package, the Raspberry
 // Pi's kernel and firmware included — and restarts the machine when one of them
-// needs it. Mounted on App.OsUpdates. Switched on, and its time set, in System
-// Settings → Operating System Updates.
+// needs it. Mounted on App.OsUpdates. Switched on in System Settings → Features
+// (`features.os_updates`, Backup's model); its time, its status and Update now
+// are its card on System Maintenance.
 //
 // ★★ OFF UNTIL A PERSON SWITCHES IT ON — on a fresh install too: it changes
 // the whole machine, and nothing that does that happens unasked (user decision,
-// 2026-11-25). Only config.os_updates.enabled === true turns it on; absent
-// reads off, and config.example.json writes false. Off, nothing on the machine
-// changes: the packages it needs are installed by its first run.
+// 2026-11-25). The one Features switch whose absence reads OFF (featureOn's
+// _ABSENT_OFF); config.example.json writes false. Off, nothing runs — not even
+// Update now, as Back up now is refused with backups off — and nothing on the
+// machine changes: the packages it needs are installed by its first run.
 //
 // WHEN (user decision, 2026-11-25):
 //   ★★ AFTER EACH SCHEDULED BACKUP, while a backup is scheduled. Backup.js calls
@@ -56,7 +58,7 @@
 
 import os                  from 'os';
 import { log }             from '../../../shared/Utils.js';
-import { LOG_EVENT, ORIGIN, OS_UPDATES_TIME_SPEC_DEFAULT } from '../../../shared/Shared.js';
+import { LOG_EVENT, ORIGIN, OS_UPDATES_TIME_SPEC_DEFAULT, featureOn } from '../../../shared/Shared.js';
 import { isMissedEdge }    from '../../../shared/Day.js';
 import { parseSpec }       from '../../../shared/TimeSpec.js';
 
@@ -125,9 +127,9 @@ export class OsUpdates {
     // PUBLIC API
     // ========================================================================
 
-    /** Switched on in System Settings. Absent reads OFF (see the header). */
+    /** Switched on in System Settings → Features. Absent reads OFF (see the header). */
     get enabled() {
-        return this.App.config?.os_updates?.enabled === true;
+        return featureOn(this.App.config?.features, 'os_updates');
     }
 
     /** Has the installer put the tool in place? Only on a machine that uses apt. */
@@ -199,8 +201,9 @@ export class OsUpdates {
         this._begin(TRIGGER.BACKUP, null);
     }
 
-    /** Install updates now. Allowed with automatic updates off: it is asked for. */
+    /** Install updates now. */
     runNow(actor) {
+        if (!this.enabled)   throw this._error('disabled', 'Operating system updates are switched off in System Settings → Features.');
         if (!this.available) throw this._error('unavailable', 'This system cannot install its updates from here.');
         if (this.busy)       throw this._error('busy', 'Updates are already being installed.');
         if (this.App.Backup?.running) throw this._error('backup_running', 'A backup is running. Try again when it finishes.');

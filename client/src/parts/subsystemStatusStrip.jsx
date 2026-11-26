@@ -89,8 +89,6 @@
 //                     not, because the monitor's own page is not a place it can
 //                     hide. The FILTERING IS HERE, not in the caller — see the
 //                     note above the flags.
-//   showTitle       — draw the "System Monitor" section header (default
-//                     true); the System Monitor page passes false.
 //   send            — WebSocket send function
 //   onOpenSubsystem — (key) => void; omit to render the icons inert
 //   subsystems      — rows from the host page's useSystemStatus poll (null
@@ -180,7 +178,7 @@ function SubsystemIcon({ subKey, detail }) {
 export default function SubsystemStatusStrip({
     open, send, onOpenSubsystem, subsystems = null,
     inventory = null, onOpenCid = null, firmware = null,
-    onlyWhenNeeded = false, showTitle = true, afterServiceStatus = null,
+    onlyWhenNeeded = false, afterServiceStatus = null,
 }) {
     const { t } = useT();
     // Where a row goes when its repair is a SERVER SETTING rather than an edit to
@@ -390,13 +388,11 @@ export default function SubsystemStatusStrip({
             {/* The System Monitor's own name, over its cards. It is the word the
                 product uses for the set — the cards below are its parts, not
                 unrelated things that happen to be adjacent — and dropping it on
-                Home left them looking like exactly that. Off on the System
-                Monitor page, whose title already says it. */}
-            {showTitle && (
-                <div className="grid-section-header font-lg">
-                    {t('monitor.title')}
-                </div>
-            )}
+                Home left them looking like exactly that. On System Maintenance
+                too, since 2026-11-25: the page is named for more than this. */}
+            <div className="grid-section-header font-lg">
+                {t('monitor.title')}
+            </div>
 
             {/* ── Subsystem Status ───────────────────────────────────────────
                 Every subsystem, in labelled rows by who it serves — the links

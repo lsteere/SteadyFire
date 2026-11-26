@@ -2,35 +2,33 @@
 // Copyright (C) 2026 Larry Steere
 
 // ============================================================================
-// cardOsUpdates.jsx — System Settings → Operating System Updates
+// cardOsUpdates.jsx — System Maintenance → Operating System Updates
 // ============================================================================
-// One thing on one card, as Backup is on the Monitor: the switch and the time,
-// and how the updates are going. The switch and the time are part of the
-// page's DRAFT (`draft`, kept by its header Save); Update now is an action and
-// happens at once (design/Save_Rules_Design.md rule 6). Everything else is a
-// view of App.OsUpdates (server/classes/host/OsUpdates.js).
+// Backup's model, card for card: the switch is System Settings → Features
+// (`features.os_updates`), and off hides this card; everything else is here —
+// the time, how the updates are going, and Update now. A view of App.OsUpdates
+// (server/classes/host/OsUpdates.js).
+//
+// ★ KEPT AS IT CHANGES (design/Save_Rules_Design.md rule 1): the page has no
+// Save. A clock time with no time picked yet would never come round, so that
+// one waits until a time is chosen — the Backup card's rule.
 //
 // ★ THE TIME IS SHOWN ONLY WHILE NO BACKUP IS SCHEDULED. With one, the updates
-// follow each scheduled backup (user decision, 2026-11-25), and the row says
+// follow each scheduled backup (user decision, 2026-11-25), and the card says
 // when that next is; the time comes back on its own when backups stop.
-//
-// Props:
-//   open, send, focus
-//   draft    — { enabled, spec, mask } | null (null until the config loads)
-//   saved    — config.os_updates as last saved; a Save changes it, and the
-//              status (when the next run is) is read again
-//   onDraft  — called with the fields that changed
 // ============================================================================
 
-import { useState, useEffect, useCallback } from 'react';
-import { COMMANDS } from '../../../shared/Shared.js';
-import { useUser }  from '../context/UserContext.js';
-import { useT }     from '../context/I18nContext.jsx';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { COMMANDS, canRun } from '../../../shared/Shared.js';
+import { useUser }    from '../context/UserContext.js';
+import { useT }       from '../context/I18nContext.jsx';
+import { useFeature } from '../hooks/useFeature.js';
 import CollapseCard   from '../parts/cardCollapse.jsx';
 import ModalConfirm   from '../parts/modalConfirm.jsx';
 import Gate           from '../parts/gate.jsx';
-import { SectionError, SectionHeading, ToggleRow } from '../parts/configComponents.jsx';
+import { SectionError, SectionHeading } from '../parts/configComponents.jsx';
 import { TimeSpecField, DayChips } from '../parts/timeSpec.jsx';
+import { maskToDays, daysToMask } from '../parts/scheduleDoRow.js';
 import { formatDateTime } from '../utils/display.js';
 
 const _POLL_MS = 5000;
@@ -53,13 +51,23 @@ function packageNames(Packages_, t) {
     return more > 0 ? t('serverconfig.os_updates_and_more', { names, count: more }) : names;
 }
 
-export default function OsUpdatesCard({ open, send, focus, draft, saved, onDraft }) {
-    const { t }        = useT();
-    const { settings } = useUser();
+export default function OsUpdatesCard({ open, send, focus }) {
+    const { t }              = useT();
+    const { settings, user } = useUser();
+    const on                 = useFeature('os_updates');
 
     const [status,     setStatus]     = useState(null);
     const [error,      setError]      = useState('');
     const [confirming, setConfirming] = useState(false);
+
+    // The time being edited: the spec without its days, and the days as the
+    // chips' bitmask — no days stored lights all seven, none lit saves as none.
+    const [schedule,   setSchedule]   = useState(null);   // { spec, mask } | null
+    // An edit not yet on the server — waiting for a time, or in flight.
+    const [schedDirty, setSchedDirty] = useState(false);
+    const inFlight = useRef(0);
+    // The time is a config key, so changing it is SYSTEM_CONFIG_SET's capability.
+    const canSchedule = canRun(user, COMMANDS.SYSTEM_CONFIG_SET);
 
     const loadStatus = useCallback(() =>
         send(COMMANDS.SYSTEM_OS_UPDATES_STATUS)
@@ -67,7 +75,7 @@ export default function OsUpdatesCard({ open, send, focus, draft, saved, onDraft
             .catch(e => setError(e.message)),
         [send]);
 
-    useEffect(() => { if (open) loadStatus(); }, [open, loadStatus, saved]);
+    useEffect(() => { if (open && on) loadStatus(); }, [open, on, loadStatus]);
 
     // A run takes minutes; follow it while the page is open.
     useEffect(() => {
@@ -75,6 +83,36 @@ export default function OsUpdatesCard({ open, send, focus, draft, saved, onDraft
         const id = setInterval(loadStatus, _POLL_MS);
         return () => clearInterval(id);
     }, [open, status?.running, loadStatus]);
+
+    // Seed the editor from what the server arms — unless it is mid-edit, so a
+    // poll during a run cannot overwrite what the person is choosing.
+    useEffect(() => {
+        if (!status?.time_spec || schedDirty) return;
+        const { days, ...spec } = status.time_spec;
+        setSchedule({ spec, mask: days ? daysToMask(days) : 0x7F });
+    }, [status?.time_spec, schedDirty]);
+
+    function editSchedule(patch) {
+        const next = { ...schedule, ...patch };
+        setSchedule(next);
+        setSchedDirty(true);
+        if (next.spec.type === 'fixed' && !next.spec.time) return;
+        saveSchedule(next);
+    }
+
+    // Changes made in quick succession each go up; the editor waits for the
+    // last before it takes the server's word again. A refusal puts it back.
+    async function saveSchedule(next) {
+        setError('');
+        inFlight.current++;
+        const time_spec = { ...next.spec, days: maskToDays(next.mask) };
+        try {
+            await send(COMMANDS.SYSTEM_CONFIG_SET, { patch: { os_updates: { time_spec } } });
+        } catch (e) { setError(e.message); }
+        if (--inFlight.current > 0) return;
+        await loadStatus();
+        setSchedDirty(false);
+    }
 
     async function updateNow() {
         setConfirming(false);
@@ -87,6 +125,8 @@ export default function OsUpdatesCard({ open, send, focus, draft, saved, onDraft
             setError(e?.message === 'PERMISSION_DENIED' ? t('serverconfig.os_updates_permission') : e.message);
         }
     }
+
+    if (!on) return null;
 
     const Last_   = status?.last ?? null;
     const running = !!status?.running;
@@ -112,30 +152,24 @@ export default function OsUpdatesCard({ open, send, focus, draft, saved, onDraft
 
             {status?.available && (
                 <>
-                    {/* ── The setting (the page's draft) ───────────────────── */}
-                    {draft && (
-                        <ToggleRow labelKey="serverconfig.os_updates_auto" descKey="serverconfig.help_os_updates_auto"
-                            checked={draft.enabled}
-                            onChange={e => onDraft({ enabled: e.target.checked })} />
-                    )}
-
-                    {draft?.enabled && (status.follows_backup ? (
+                    {/* ── When ──────────────────────────────────────────────── */}
+                    {status.follows_backup ? (
                         <div className="drawer-item drawer-item--stack">
                             <span className="font-md">{t('serverconfig.os_updates_after_backup')}</span>
                             <span className="font-md dim">{t('serverconfig.os_updates_after_backup_hint')}</span>
                         </div>
-                    ) : (
+                    ) : schedule && canSchedule && (
                         <div className="drawer-item drawer-item--stack">
                             <span className="font-sm">{t('serverconfig.os_updates_schedule')}</span>
-                            <TimeSpecField value={draft.spec} settings={settings}
-                                onChange={spec => spec && onDraft({ spec })} />
-                            <DayChips value={draft.mask}
-                                onToggle={bit => onDraft({ mask: draft.mask ^ bit })} />
-                            {draft.mask === 0 && (
+                            <TimeSpecField value={schedule.spec} settings={settings}
+                                onChange={spec => spec && editSchedule({ spec })} />
+                            <DayChips value={schedule.mask}
+                                onToggle={bit => editSchedule({ mask: schedule.mask ^ bit })} />
+                            {!status.next_at && !schedDirty && (
                                 <span className="font-md text-warning">{t('serverconfig.os_updates_unscheduled')}</span>
                             )}
                         </div>
-                    ))}
+                    )}
 
                     {/* ── How it is going ──────────────────────────────────── */}
                     <div className="drawer-divider" />

@@ -14,7 +14,7 @@
 //   focus      — deep-link section to scroll to on open (e.g. 'bluetooth')
 
 import { useState, useRef, useEffect } from 'react';
-import { COMMANDS, canRun, userCan, CAP, OS_UPDATES_TIME_SPEC_DEFAULT, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT, HEALTH_DISK_LOW_PERCENT_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, OFFLINE_RECHECK_SECONDS_DEFAULT, OFFLINE_RECHECK_MIN_SECONDS, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
+import { COMMANDS, canRun, userCan, CAP, SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT, HEALTH_TEMP_LIMIT_C_DEFAULT, HEALTH_MEMORY_LOW_PERCENT_DEFAULT, HEALTH_DISK_LOW_PERCENT_DEFAULT, TOGGLE_HOLD_MS_DEFAULT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, OFFLINE_RECHECK_SECONDS_DEFAULT, OFFLINE_RECHECK_MIN_SECONDS, STUCK_MINUTES_DEFAULT, FEATURES, featureOn, RETENTION_DAYS_DEFAULT, retentionDays } from '../../../shared/Shared.js';
 import { repeatLimits } from '../../../shared/RoutineBlocks.js';
 import { DEFAULT_START_SILENCE_MS } from '../../../shared/Audio.js';
 import { useUser }             from '../context/UserContext.js';
@@ -25,9 +25,6 @@ import Sheet             from '../parts/sheet.jsx';
 import SwipeRow           from '../parts/rowSwipe.jsx';
 import CollapseCard            from '../parts/cardCollapse.jsx';
 import RemoteAccessCard        from '../cards/cardRemoteAccess.jsx';
-import OsUpdatesCard           from '../cards/cardOsUpdates.jsx';
-import { parseSpec }           from '../../../shared/TimeSpec.js';
-import { maskToDays, daysToMask } from '../parts/scheduleDoRow.js';
 import SpecialDatesSection     from '../parts/sectionSpecialDates.jsx';
 import ModalConfirm            from '../parts/modalConfirm.jsx';
 import Gate                    from '../parts/gate.jsx';
@@ -170,14 +167,6 @@ function advancedFromConfig(c, settings) {
     };
 }
 
-// The Operating System Updates card's draft (config.os_updates): the switch,
-// and the time used while no backup is scheduled — its spec without its days,
-// and the days as the chips' bitmask, the Backup card's shape. Absent reads OFF.
-function osUpdatesFromConfig(c) {
-    const { days, ...spec } = parseSpec(c?.os_updates?.time_spec) ?? OS_UPDATES_TIME_SPEC_DEFAULT;
-    return { enabled: c?.os_updates?.enabled === true, spec, mask: days ? daysToMask(days) : 0x7F };
-}
-
 // The Data Retention card's draft: days per log table (config.retention_days)
 // plus the sweep that applies them (config.maintenance). Strings for the number
 // inputs, as above.
@@ -235,7 +224,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const [uiDraft,       setUiDraft]       = useState(null);
     const [retentionDraft, setRetentionDraft] = useState(null);
     const [featuresDraft, setFeaturesDraft] = useState(null);
-    const [osUpdatesDraft, setOsUpdatesDraft] = useState(null);
     // Scheduling card: the Calendar as last saved ({ sets, enabled, custom,
     // holidays }) and its two drafts. The header Save keeps both — the sets in
     // the config patch, the dates as one list (calendar.setCustom).
@@ -415,7 +403,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                 setUiDraft(uiFromConfig(c));
                 setRetentionDraft(retentionFromConfig(c));
                 setFeaturesDraft(featuresFromConfig(c));
-                setOsUpdatesDraft(osUpdatesFromConfig(c));
                 setNameDraft(serverName(c.server_name) ?? '');
                 setLocationDraft({
                     latitude:  c.location?.latitude  != null ? String(c.location.latitude)  : '',
@@ -480,9 +467,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
     const featuresDirty = configRef !== null && featuresDraft !== null
         && JSON.stringify(featuresDraft) !== JSON.stringify(featuresFromConfig(configRef));
 
-    const osUpdatesDirty = configRef !== null && osUpdatesDraft !== null
-        && JSON.stringify(osUpdatesDraft) !== JSON.stringify(osUpdatesFromConfig(configRef));
-
     const sortedSets  = codes => JSON.stringify([...codes].sort());
     const dateFields  = rows => JSON.stringify(rows.map(r => [r.special_date_cid ?? null, r.name, r.month, r.day, r.year ?? null]));
     const setsDirty   = calendarRef !== null && sortedSets(setsDraft) !== sortedSets(calendarRef.enabled);
@@ -496,14 +480,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         (locationDraft.longitude ?? '') !== (configRef.location?.longitude != null ? String(configRef.location.longitude) : '') ||
         (locationDraft.timezone  ?? '') !== (configRef.location?.timezone  ?? '')
     );
-
-    // A clock time not yet picked would never come round: refused, like a
-    // half-typed location, before anything is sent.
-    function osUpdatesPatch() {
-        const { enabled, spec, mask } = osUpdatesDraft;
-        if (spec.type === 'fixed' && !spec.time) throw new Error(t('serverconfig.os_updates_pick_time'));
-        return { os_updates: { enabled, time_spec: { ...spec, days: maskToDays(mask) } } };
-    }
 
     // ---- The page's one Save -------------------------------------------------
     // ★ One header Save for every card (design/Save_Rules_Design.md §4.2). Each
@@ -529,7 +505,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
         advanced: { dirty: advancedDirty,  patch: advancedPatch },
         ui: { dirty: uiDirty,        patch: uiPatch },
         features: { dirty: featuresDirty,  patch: () => ({ features: featuresDraft }) },
-        os_updates: { dirty: osUpdatesDirty, patch: osUpdatesPatch },
         holidays: { dirty: setsDirty,      patch: () => ({ holiday_sets: setsDraft }) },
         notices: { dirty: noticesDirty,   patch: () => ({ organizer: noticeDraft }) },
         retention: { dirty: retentionDirty, patch: retentionPatch },
@@ -1868,13 +1843,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                         onChange={e => setRetentionDraft(p => ({ ...p, run_on_start: e.target.checked }))} />
                 </CollapseCard>
                 )}
-
-                {/* ── Operating System Updates (its own file) ─────────────── */}
-                {/* The switch and the time are this page's draft; Update now
-                    acts at once. */}
-                <OsUpdatesCard open={open} send={send} focus={focusTokenFor('os_updates')}
-                    draft={osUpdatesDraft} saved={configRef?.os_updates}
-                    onDraft={Patch_ => setOsUpdatesDraft(prev => ({ ...prev, ...Patch_ }))} />
 
                 {/* ── Advanced ─────────────────────────────────────────────── */}
                 {advancedDraft && (

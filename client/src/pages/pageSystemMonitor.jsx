@@ -4,12 +4,15 @@
 // ============================================================================
 // pageSystemMonitor.jsx
 // ============================================================================
-// The machine itself: what this server is, how it is faring, and its upkeep —
-// the System card (version, schema, memory, disk, temperatures), the Monitor's
-// cards, Power and Backup. How the HOUSE behaves is System Settings; this page
-// is the box it runs on. Backup carries its own schedule and disk choice, and
-// they live here anyway: one backup is one card, and splitting its status from
-// its settings would put one thing on two pages.
+// SYSTEM MAINTENANCE (its name since 2026-11-25; the file and route keep the
+// old one, System Monitor, which is now the name of the status icons it shows,
+// on Home too). The machine itself: what this server is, how it is faring, and
+// its upkeep — the System card (version, schema, memory, disk, temperatures),
+// the Monitor's cards, Backup, Operating System Updates and Power. How the
+// HOUSE behaves is System Settings; this page is the box it runs on. Backup and
+// OS Updates carry their own schedules and live here anyway: each is one card,
+// and splitting its status from its settings would put one thing on two pages.
+// Only their on/off switches are System Settings → Features.
 //
 // Gated on system.status (`read`), not on admin: Home already shows the same
 // Monitor to those users. Power and Backup hide themselves from anyone who
@@ -32,6 +35,7 @@ import Page                    from '../parts/page.jsx';
 import SubsystemStatusStrip    from '../parts/subsystemStatusStrip.jsx';
 import PowerCard               from '../cards/cardPower.jsx';
 import BackupCard              from '../cards/cardBackup.jsx';
+import OsUpdatesCard           from '../cards/cardOsUpdates.jsx';
 import { subsystemRoute }      from '../utils/subsystemRoutes.js';
 import { useSystemStatus }     from '../hooks/useSystemStatus.js';
 import { ResourceTable }       from '../parts/hostResources.jsx';
@@ -118,7 +122,7 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
     }, [send, open]);
 
     return (
-        <Page open={open} title={t('monitor.title')} onClose={onClose} needsServer>
+        <Page open={open} title={t('maintenance.title')} onClose={onClose} needsServer>
             <main className="card-grid">
 
                 {/* ── System ───────────────────────────────────────────────── */}
@@ -165,11 +169,12 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                     firmware={systemStatus?.firmware || null}
                     onOpenSubsystem={handleOpenSubsystem}
                     onOpenCid={onOpenCid}
-                    showTitle={false}
-                    afterServiceStatus={
-                        /* ── Backup ── bootable copy to a removable disk ── */
+                    afterServiceStatus={<>
+                        {/* ── Backup ── bootable copy to a removable disk ── */}
                         <BackupCard open={open} send={send} focus={focusTokenFor('backup')} />
-                    }
+                        {/* ── Operating System Updates ── after each scheduled backup ── */}
+                        <OsUpdatesCard open={open} send={send} focus={focusTokenFor('os_updates')} />
+                    </>}
                 />
 
                 {/* ── Power ── restart, reboot, shut down ─────────────────── */}

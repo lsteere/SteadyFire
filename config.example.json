@@ -59,7 +59,8 @@
         "curves":             false,
         "modes":              false,
         "nested_locations":   false,
-        "backup":             false
+        "backup":             false,
+        "os_updates":         false
     },
 
     "organizer": {
@@ -67,9 +68,6 @@
         "house_notice_days":   0
     },
 
-    "os_updates": {
-        "enabled": false
-    },
 
     "server_name": null,
 
