@@ -5,8 +5,9 @@
 // configComponents.jsx
 // ============================================================================
 // The furniture every configuration page draws around its sections: the badge
-// saying a restart is owed, the line naming what one section refused, and the
-// heading that opens a section inside a card.
+// saying a restart is owed, the line naming what one section refused, the
+// heading that opens a section inside a card, and a setting's label with its ⓘ
+// (FieldInfo), alone or beside a switch (ToggleRow).
 // (A section's own Save row is gone: a settings page has one header Save —
 // SaveButton — design/Save_Rules_Design.md.)
 //
@@ -18,10 +19,11 @@
 // different states.
 // ============================================================================
 
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { useT } from '../context/I18nContext.jsx';
 import { copyText } from '../utils/clipboard.js';
 import { SUDOERS_FILE } from '../../../shared/Brand.js';
+import HelpButton, { HelpBody } from './helpBody.jsx';
 
 /**
  * The heading that opens one section inside a settings card, under the card's
@@ -32,6 +34,41 @@ import { SUDOERS_FILE } from '../../../shared/Brand.js';
  */
 export function SectionHeading({ children }) {
     return <div className="drawer-section-title font-sm row gap-sm px-md pt-sm mb-0">{children}</div>;
+}
+
+// A field label paired with an ⓘ info affordance. Tapping the ⓘ opens the shared
+// help bottom-sheet with a concise, plain-English description of the setting.
+// Used for every element on System Settings' Advanced card, and by the cards
+// System Settings draws from their own files (cardOsUpdates). `className` defaults to the dim
+// small-caps label style; pass "" for a plain toggle-row label.
+export function FieldInfo({ labelKey, descKey, labelVars = undefined, className = 'dim font-sm' }) {
+    const { t } = useT();
+    return (
+        <span className={className} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
+            {t(labelKey, labelVars)}
+            <HelpButton title={t(labelKey, labelVars)}>
+                <HelpBody lead={t(descKey)} />
+            </HelpButton>
+        </span>
+    );
+}
+
+// A label + switch row. The association is EXPLICIT (htmlFor/id) and has to
+// stay that way: a <label> forwards a click to its FIRST labelable descendant,
+// and FieldInfo's ⓘ is a <button> — labelable, and earlier in the row than the
+// checkbox. Implicit wrapping made every tap on the switch open the help sheet
+// instead of toggling it.
+export function ToggleRow({ labelKey, descKey, checked, onChange, disabled = false }) {
+    const id = useId();
+    return (
+        <label className="drawer-item drawer-item--spread" htmlFor={id}>
+            <FieldInfo labelKey={labelKey} descKey={descKey} className="" />
+            <span className="toggle-switch">
+                <input id={id} type="checkbox" checked={checked} onChange={onChange} disabled={disabled} />
+                <span className="toggle-slider" />
+            </span>
+        </label>
+    );
 }
 
 export function RestartBadge() {

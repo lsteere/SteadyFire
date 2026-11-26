@@ -70,11 +70,19 @@ A server that has missed several updates may need to pass through an intermediat
 
 To go back to the previous release, see [Rolling back an update](TROUBLESHOOTING.md#rolling-back-an-update).
 
+## Operating system updates
+
+SteadyFire can also keep the operating system itself up to date, every package including the Raspberry Pi's kernel and firmware: **System Settings → Operating System Updates**. It is off until you switch it on, on a fresh install too, since it changes the whole machine. With a bootable backup scheduled, the updates are installed as soon as each scheduled backup finishes, so the copy just made is the way back from a bad update; without one, they are installed at a time you choose (3:00 AM unless you change it). Services that need it are restarted, and the system restarts itself when an update needs that. The first run installs `unattended-upgrades` and `needrestart`; neither changes what `apt` does when you run it yourself.
+
+This needs a system that installs its software with `apt`. Elsewhere the card says it is not available.
+
 ## Uninstall
 
 ```bash
 sudo systemctl disable --now steadyfire-server
 sudo rm /etc/systemd/system/steadyfire-server.service /etc/sudoers.d/steadyfire
+sudo rm -f /etc/systemd/system/steadyfire-os-update.service /usr/local/sbin/steadyfire-os-update
+sudo rm -rf /var/lib/steadyfire
 sudo systemctl daemon-reload
 sudo rm -rf /opt/steadyfire        # removes the database too — back it up first if you care
 ```

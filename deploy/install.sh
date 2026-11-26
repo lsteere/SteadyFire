@@ -197,6 +197,10 @@ fi
 # Wi-Fi comes back after NetworkManager gives up on it (_lib.sh).
 ensure_wifi_reconnect "$RELEASE_DIR"
 
+# Automatic operating system updates: the tool and its unit. Switched on and
+# off in System Settings (off until someone switches it on); see ensure_os_updates.
+ensure_os_updates "$RELEASE_DIR"
+
 # The journal survives a reboot, so a fault can be read after one (_lib.sh).
 ensure_persistent_journal
 

@@ -31,6 +31,10 @@
 // location, the holiday sets or the special dates change. Nothing about the
 // next run is stored; a missed edge is skipped.
 //
+// OS UPDATES: the operating system's updates follow each scheduled run
+// (_thenUpdate, OsUpdates.js), and the two never overlap — a backup waits for
+// an update in progress, or refuses when started by hand.
+//
 // HEALTH: health() is the `backup` subsystem's probe, asked every health
 // check, so it runs NOTHING — it reads the cached recent runs and tests that the
 // disk's partitions exist under /dev/disk/by-partuuid. It is STATUS ONLY: the
@@ -250,6 +254,11 @@ export class Backup {
     // and reached it at breakfast once NTP put the clock right — a run then
     // stops Matter for minutes in the middle of the day. Said like a run
     // missed while the server was off.
+    //
+    // ★ NEVER DURING AN OPERATING-SYSTEM UPDATE (OsUpdates.js): a copy taken
+    // mid-upgrade is inconsistent. It waits for the update to end. Should the
+    // update then restart the machine, this run is lost, and start() records it
+    // as missed after the restart.
     _scheduled({ late_ms = 0 } = {}) {
         const due_at = this._next_at;   // the time this fire was armed for; rearm replaces it
         this.rearm();
@@ -258,8 +267,26 @@ export class Backup {
                 `because the server reached that time ${formatDurationWords(Math.round(late_ms / 60000) * 60)} late`);
             return;
         }
+        const Updates = this.App.OsUpdates;
+        if (Updates?.busy) {
+            log(this.App, 'INFO', 'Backup', 'Scheduled backup waiting for the operating system updates in progress');
+            Updates.whenIdle().then(() => {
+                if (Updates.busy) {
+                    log(this.App, 'WARN', 'Backup', 'Scheduled backup skipped — the machine is restarting to finish updates');
+                    return;
+                }
+                this._runScheduled();
+            });
+            return;
+        }
+        this._runScheduled();
+    }
+
+    _runScheduled() {
         if (this._running) {
             log(this.App, 'WARN', 'Backup', 'Scheduled backup skipped — one is already running');
+            // The run in progress stands in for this one, so the updates follow it.
+            this._thenUpdate();
             return;
         }
         try {
@@ -268,7 +295,17 @@ export class Backup {
             log(this.App, 'INFO', 'Backup', `Scheduled backup skipped — ${err.message}`);
             return;
         }
-        if (this.target) this._start('run', null);
+        if (!this.target) return;
+        this._start('run', null);
+        this._thenUpdate();
+    }
+
+    // ★★ The operating system's updates follow each SCHEDULED backup, whatever
+    // its outcome (user decision, 2026-11-25; OsUpdates.js). After the run's
+    // own finally, so the update sees no backup running. A missed run, and one
+    // started by hand, never get here.
+    _thenUpdate() {
+        this._running?.then(() => this.App.OsUpdates?.afterBackup());
     }
 
     // ========================================================================
@@ -357,6 +394,27 @@ export class Backup {
     /** The adopted disk: { ptuuid, label, size }, or null. */
     get target() {
         return this.App.config?.backup?.target ?? null;
+    }
+
+    /** Is a backup running? OsUpdates.js asks, so an update never overlaps one. */
+    get running() {
+        return !!this._running;
+    }
+
+    /** Resolves when no backup is running. */
+    whenIdle() {
+        return this._running ? this._running.then(() => {}, () => {}) : Promise.resolve();
+    }
+
+    /**
+     * When the next scheduled backup will start, or null when none will — off,
+     * no disk, running from the backup disk, a database it cannot copy, or no
+     * day picked. While it is a time, the operating system's updates follow
+     * each scheduled backup rather than keeping a time of their own.
+     */
+    nextScheduledAt() {
+        if (!this.enabled || !this.target || this.restored || !this.App.Database?.can_snapshot) return null;
+        return this._edgeAfter(new Date());
     }
 
     /**
@@ -635,6 +693,9 @@ export class Backup {
 
     _requireStartable() {
         this._requireIdle();
+        if (this.App.OsUpdates?.busy) {
+            throw this._error('os_updating', 'The system is installing updates. Try again when they finish.');
+        }
         if (!this.enabled) throw this._error('disabled', 'Backups are switched off in System Settings → Features.');
         if (!this.App.Database?.can_snapshot) {
             throw this._error('unsupported', 'This database cannot be included in a bootable backup.');

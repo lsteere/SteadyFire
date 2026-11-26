@@ -48,6 +48,11 @@ export const SUBSYSTEMS = Object.freeze([
     // through backup.unreachable / backup.reachable. A transition here would
     // say the first failure two nights late and the rest never.
     { key: 'backup',        label: 'Backup',    i18n: 'serverconfig.sub_backup',       alerting: false, group: 'storage'  },
+    // The operating system's own updates (host/OsUpdates.js). ★ STATUS-ONLY
+    // for Backup's reason: OsUpdates.js announces every failed scheduled run
+    // itself, through os_updates.unreachable / os_updates.reachable. 'upkeep'
+    // is the machine kept current — not the record (storage), not a link.
+    { key: 'os_updates',    label: 'OS Updates', i18n: 'serverconfig.sub_os_updates',  alerting: false, group: 'upkeep'   },
     // The protocols LAST (user decision): the rows above are this server's own
     // plumbing, and what it speaks to the devices closes the card.
     { key: 'matter',        label: 'Matter',    i18n: null,                            alerting: true,  group: 'protocol' },

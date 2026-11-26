@@ -67,6 +67,10 @@
         "house_notice_days":   0
     },
 
+    "os_updates": {
+        "enabled": false
+    },
+
     "server_name": null,
 
     "location": {

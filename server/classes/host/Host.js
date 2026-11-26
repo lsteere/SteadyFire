@@ -5,7 +5,8 @@
 // HOST
 // ============================================================================
 // Power control for the machine this server runs on (reboot and shutdown),
-// the root half of a bootable backup (deploy/backup-clone.sh), listing the WiFi
+// the root half of a bootable backup (deploy/backup-clone.sh), starting an
+// operating-system update run (deploy/os-update.sh), listing the WiFi
 // networks it hears, asking NetworkManager to reconnect a WiFi adapter it has
 // given up on, restarting one that has gone deaf while still connected, and
 // switching the Bluetooth radio back on when rfkill has it off.
@@ -33,6 +34,7 @@ import fs              from 'fs';
 import { log }    from '../../../shared/Utils.js';
 import { EVENTS } from '../../../shared/Shared.js';
 import { SLUG }   from '../../../shared/Brand.js';
+import { unitProperty } from './Systemd.js';
 
 // Absolute paths, and the sudoers rule names these exact strings. A bare
 // `systemctl` would resolve through PATH, which is the difference between a
@@ -80,6 +82,17 @@ const _BACKUP_TIMEOUT_MS = {
     verify: 15 * 60_000,
 };
 
+// The operating system's updates (deploy/os-update.sh), installed root-owned
+// with its unit by deploy/_lib.sh ensure_os_updates on a machine with apt. The
+// server is granted only STARTING that unit — never apt, whose maintainer
+// scripts would make that grant root — and reads the result the script writes.
+// ★ A UNIT, NEVER A CHILD: needrestart may restart this server in the middle of
+// a run, and a child of the server would die with it, dpkg and all.
+const _OS_UPDATE        = `/usr/local/sbin/${SLUG}-os-update`;
+const _OS_UPDATE_UNIT   = `${SLUG}-os-update.service`;
+const _OS_UPDATE_START  = `${_SYSTEMCTL} --no-block start ${_OS_UPDATE_UNIT}`;
+const _OS_UPDATE_STATUS = `/var/lib/${SLUG}/os-update.json`;
+
 /**
  * Every privileged command THIS class runs. Exported because the repair
  * instruction the UI shows when sudo says no has to be built from the same list
@@ -107,9 +120,11 @@ const _BACKUP_TIMEOUT_MS = {
 // The WiFi scan entry (_WIFI_SCAN) takes no wildcard: it scans, and lists what
 // it heard, which carries no secret. Root only because polkit lets nobody but a
 // logged-in person ask for a scan (listWifiNetworks).
+// The OS update entry starts one named unit and nothing else (startOsUpdate).
 export const PRIVILEGED_COMMANDS = [
     `${_SYSTEMCTL} reboot`,
     `${_SYSTEMCTL} poweroff`,
+    _OS_UPDATE_START,
     `${_NMCLI} --wait 0 device connect *`,
     _WIFI_SCAN,
     `${_IP} link set * down`,
@@ -277,6 +292,42 @@ export class Host {
     /** Has the operator run setup-backup.sh? The tool's presence is the opt-in. */
     backupInstalled() {
         return fs.existsSync(_BACKUP);
+    }
+
+    /**
+     * Can this machine install its operating system's updates? True once the
+     * installer has put the tool and its unit in place, which it does on any
+     * machine that uses apt.
+     */
+    osUpdateInstalled() {
+        return fs.existsSync(_OS_UPDATE) && fs.existsSync(`/etc/systemd/system/${_OS_UPDATE_UNIT}`);
+    }
+
+    /**
+     * Start an update run. Answers as soon as systemd has queued it; the run
+     * itself takes minutes and is followed through osUpdateUnitState() and
+     * readOsUpdateResult().
+     */
+    async startOsUpdate() {
+        return this.runPrivileged(_OS_UPDATE_START);
+    }
+
+    /** systemd's ActiveState for the update unit ('activating' while it runs), or null. */
+    async osUpdateUnitState() {
+        return (await unitProperty(_OS_UPDATE_UNIT, 'ActiveState'))?.trim() || null;
+    }
+
+    /**
+     * What the update script last wrote, or null when it never has or it cannot
+     * be read. A file in progress has no finished_at. Unprivileged — the script
+     * writes it world-readable.
+     */
+    async readOsUpdateResult() {
+        try {
+            return JSON.parse(await fs.promises.readFile(_OS_UPDATE_STATUS, 'utf8'));
+        } catch {
+            return null;
+        }
     }
 
     /**

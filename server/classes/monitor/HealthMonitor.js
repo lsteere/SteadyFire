@@ -63,6 +63,9 @@
 //   backup         — the bootable copy on an adopted disk (App.Backup.health).
 //                    not_configured until a disk is adopted. Degraded and down
 //                    are judged from past runs, not probed: see Backup.health.
+//   os_updates     — the operating system's own updates (App.OsUpdates.health).
+//                    not_configured while switched off or on a machine without
+//                    apt. Judged from past runs, like backup.
 //   memory / disk / temperature
 //                  — this machine's own figures (HostResources.js), read once
 //                    per check and judged against config.health limits. Each
@@ -556,6 +559,11 @@ export class HealthMonitor {
                 // Matter without credentials.
                 const { reachable, gaps } = this.App.Backup?.health() ?? { reachable: null, gaps: [] };
                 this._Gaps.backup = gaps;
+                return reachable;
+            }
+            case 'os_updates': {
+                const { reachable, gaps } = this.App.OsUpdates?.health() ?? { reachable: null, gaps: [] };
+                this._Gaps.os_updates = gaps;
                 return reachable;
             }
             default:

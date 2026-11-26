@@ -23,6 +23,7 @@ import { sweepAfterCommand } from '../storage/CidReferences.js';
 import { systemHandlers }        from './command/System.js';
 import { systemConfigHandlers }  from './command/SystemConfig.js';
 import { backupHandlers }        from './command/Backup.js';
+import { osUpdatesHandlers }     from './command/OsUpdates.js';
 import { remoteHandlers }        from './command/Remote.js';
 import { matterHandlers }        from './command/MatterHandlers.js';
 import { discoveryHandlers }     from './command/Discovery.js';
@@ -81,6 +82,7 @@ export class Commands {
         this.register(systemHandlers(this.app));
         this.register(systemConfigHandlers(this.app));
         this.register(backupHandlers(this.app));
+        this.register(osUpdatesHandlers(this.app));
         this.register(remoteHandlers(this.app));
         this.register(matterHandlers(this.app));
         this.register(discoveryHandlers(this.app));

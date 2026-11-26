@@ -130,7 +130,7 @@ import { pageAllowed } from '../utils/pageAccess.js';
 import { useSeverity } from '../context/SeverityContext.jsx';
 import {
     ProtoBadge, ThreadBadge, WifiIcon, PauseIcon,
-    BluetoothIcon, DatabaseIcon, NetworkIcon, MailIcon, VolumeIcon, SpeechIcon, BackupIcon, GlobeIcon,
+    BluetoothIcon, DatabaseIcon, NetworkIcon, MailIcon, VolumeIcon, SpeechIcon, BackupIcon, OsUpdatesIcon, GlobeIcon,
     ICON_SIZE, ICON_SIZE_SM, ICON_SIZE_XS,
 } from '../utils/Icons.jsx';
 import SectionHeader from './sectionHeader.jsx';
@@ -171,6 +171,7 @@ function SubsystemIcon({ subKey, detail }) {
         case 'tts':           return <SpeechIcon     size={ICON_PX} />;
         case 'email':         return <MailIcon     size={ICON_PX} />;
         case 'backup':        return <BackupIcon    size={ICON_PX} />;
+        case 'os_updates':    return <OsUpdatesIcon size={ICON_PX} />;
         case 'remote_access': return <GlobeIcon     size={ICON_PX} />;
         default:              return null;
     }

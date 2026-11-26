@@ -85,6 +85,13 @@ export const COMMANDS = {
     SYSTEM_BACKUP_FORGET:     'system.backupForget',
     SYSTEM_BACKUP_NOW:        'system.backupNow',
 
+    // The operating system's own updates (App.OsUpdates). The switch and the
+    // time are config keys, saved by SYSTEM_CONFIG_SET with the rest of System
+    // Settings; STATUS is a read, NOW starts a run and answers at once — it
+    // takes minutes and may end in a reboot, and progress is read through STATUS.
+    SYSTEM_OS_UPDATES_STATUS: 'system.osUpdates.status',
+    SYSTEM_OS_UPDATES_NOW:    'system.osUpdates.now',
+
     // Remote access (design/Remote_Access_Design.md §4.5). STATUS is a read;
     // every other one is an ACTION (Save rules, rule 6) and acts at once.
     SYSTEM_REMOTE_STATUS:      'system.remote.status',
@@ -418,6 +425,13 @@ export const STUCK_MINUTES_DEFAULT = 10;
 // server arms.
 export const BACKUP_TIME_SPEC_DEFAULT = Object.freeze({ type: 'fixed', time: '03:00' });
 
+// When the operating system's updates are installed, when config.os_updates
+// .time_spec says nothing — and only while no backup is scheduled: with one,
+// the updates follow each scheduled backup instead (App.OsUpdates). Same shape
+// as BACKUP_TIME_SPEC_DEFAULT. Shared so System Settings shows the fallback the
+// server arms.
+export const OS_UPDATES_TIME_SPEC_DEFAULT = Object.freeze({ type: 'fixed', time: '03:00' });
+
 // How many days each log table keeps, when config.retention_days says nothing
 // (System Settings > Data Retention). Keyed by table — the Maintenance sweep owns
 // which column dates each one. Shared so the card shows the fallback the sweep
@@ -712,6 +726,14 @@ export const LOG_EVENT = Object.freeze({
     // checks. No target_cid: it is the house's, not a device's. Read back by
     // App.Backup for the last good backup and the Backup card's history.
     BACKUP:           'backup',
+    // Two rows per operating-system update run (App.OsUpdates): new_value
+    // 'started' when the server asks for one — metadata { trigger, requested_at }
+    // — and 'ok' | 'failed' when it ends, metadata { trigger, requested_at,
+    // started_at, finished_at, code, message, packages, reboot_required }.
+    // The started row is what a server restarted in the middle
+    // of a run (needrestart restarts it) reads to pick the run back up. No
+    // target_cid: it is the house's, not a device's.
+    OS_UPDATE:        'os_update',
     // The server got a stuck WiFi adapter back on its network (HealthMonitor
     // ._recoverWifi). Written once it is seen connected again, not when it
     // was asked. new_value 'connected'; metadata = { device, fault

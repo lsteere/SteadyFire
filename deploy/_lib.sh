@@ -46,7 +46,7 @@ render_unit() {
 # ★ ONE FILE, listing every command this server may run as root.
 #
 # Deliberately NOT a blanket rule. Each entry names an absolute path and its
-# full argument list, so this grants precisely: reboot, power off. It cannot start an arbitrary unit, edit a unit, or run systemctl
+# full argument list, so this grants precisely: reboot, power off, starting the OS update unit. It cannot start any other unit, edit a unit, or run systemctl
 # with any other verb. The one wildcard is the WiFi adapter's name, which
 # differs between machines: `nmcli device connect` joins a saved network with
 # the secret NetworkManager already holds, and cannot read or change either;
@@ -84,8 +84,9 @@ install_sudoers() {
 #   Host.restartWifi()          — health check: WiFi connected but passing nothing
 #   Host.listWifiNetworks()     — Matter -> Wi-Fi Credentials: scan for networks
 #   Host.unblockBluetooth()     — Server Config -> Bluetooth -> Turn on
+#   Host.startOsUpdate()        — System Settings -> Operating System Updates
 # (Bootable backups have their OWN file, written by setup-backup.sh.)
-$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/nmcli --wait 0 device connect *, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/ip link set * down, /usr/sbin/ip link set * up, /usr/sbin/rfkill unblock bluetooth
+$user ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl --no-block start $SLUG-os-update.service, /usr/bin/nmcli --wait 0 device connect *, /usr/bin/nmcli device wifi list --rescan yes, /usr/sbin/ip link set * down, /usr/sbin/ip link set * up, /usr/sbin/rfkill unblock bluetooth
 EOF
 
     if ! visudo -cqf "$tmp" 2>/dev/null; then
@@ -97,7 +98,7 @@ EOF
 
     install -m 0440 -o root -g root "$tmp" "$dest"
     rm -f "$tmp"
-    say "Installed $dest (reboot, poweroff, reconnect, restart and scan WiFi, unblock Bluetooth)."
+    say "Installed $dest (reboot, poweroff, start OS updates, reconnect, restart and scan WiFi, unblock Bluetooth)."
 }
 
 # ----------------------------------------------------------------------------
@@ -420,6 +421,72 @@ ensure_wifi_reconnect() {
 }
 
 # ----------------------------------------------------------------------------
+# ensure_os_updates <release-dir> — the operating system's automatic updates
+#
+#   /usr/local/sbin/$SLUG-os-update          the run (deploy/os-update.sh)
+#   /etc/systemd/system/$SLUG-os-update.service  the oneshot that runs it
+#
+# The server starts the unit — the one thing the main sudoers rule grants it
+# here — at the time System Settings says, or after each scheduled backup
+# (server/classes/host/OsUpdates.js). Not enabled and no timer: the server is
+# the one clock. Installed on every machine with apt; the SWITCH is the app's,
+# and with it off nothing runs. The packages it needs (unattended-upgrades,
+# needrestart) are installed by its own first run, not here, so a machine whose
+# owner never switches updates on is left exactly as it was.
+#
+# ★ RefuseManualStop=yes is what needrestart reads as "never restart this", so
+# the run cannot be killed by the restarts it asks for. It is also stopped only
+# by a shutdown or its own time limit, never mid-dpkg by hand.
+# ★ Root-owned under /usr/local/sbin, never run from the release directory —
+# the backup tools' rule (see install_backup_tools).
+# ⚠ Not under --no-systemd: it belongs to whatever install owns this MACHINE.
+# ----------------------------------------------------------------------------
+ensure_os_updates() {
+    local release_dir="$1"
+    [ "${NO_SYSTEMD:-0}" -eq 0 ] || return 0
+    [ "$(id -u)" -eq 0 ] || { say "Not root — automatic operating system updates not installed."; return 0; }
+    command -v apt-get >/dev/null 2>&1 || { say "No apt on this system — automatic operating system updates are not available."; return 0; }
+    command -v systemctl >/dev/null 2>&1 || return 0
+
+    local src="$release_dir/deploy/os-update.sh"
+    [ -f "$src" ] || { say "WARNING: $src is missing from this release — automatic operating system updates are not available."; return 0; }
+
+    local bin="/usr/local/sbin/$SLUG-os-update"
+    local unit="/etc/systemd/system/$SLUG-os-update.service"
+    local tmp changed=0
+    tmp=$(mktemp)
+
+    sed "s|@SLUG@|$SLUG|g" "$src" > "$tmp"
+    if ! { [ -f "$bin" ] && cmp -s "$tmp" "$bin"; }; then
+        install -m 0755 -o root -g root "$tmp" "$bin"; changed=1
+    fi
+
+    printf '%s\n' \
+        "# Installed by $BRAND. Do not edit by hand — reinstalling overwrites it." \
+        "# Started by the $BRAND server (System Settings -> Operating System Updates)." \
+        "[Unit]" \
+        "Description=$BRAND: install the operating system's updates" \
+        "After=network-online.target" \
+        "Wants=network-online.target" \
+        "RefuseManualStop=yes" \
+        "" \
+        "[Service]" \
+        "Type=oneshot" \
+        "ExecStart=$bin" \
+        "TimeoutStartSec=3h" \
+        "Nice=10" > "$tmp"
+    if ! { [ -f "$unit" ] && cmp -s "$tmp" "$unit"; }; then
+        install -m 0644 -o root -g root "$tmp" "$unit"; changed=1
+    fi
+    rm -f "$tmp"
+
+    [ "$changed" -eq 1 ] || return 0
+    systemctl daemon-reload
+    say "Installed $SLUG-os-update (automatic operating system updates — switched on and off in System Settings)."
+    return 0
+}
+
+# ----------------------------------------------------------------------------
 # ensure_persistent_journal — keep the system journal across a reboot
 #
 # Raspberry Pi OS ships /usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf
@@ -503,8 +570,8 @@ remove_matterjs_server() {
 
 # ----------------------------------------------------------------------------
 # converge_host <release-dir> — bring this machine into line with that release:
-# its units (the server's carries its Bluetooth capability), sudoers rule and
-# backup tools. Every step is idempotent, so running it twice changes nothing.
+# its units (the server's carries its Bluetooth capability), sudoers rule,
+# backup tools and OS update tool. Every step is idempotent, so running it twice changes nothing.
 #
 # ★★ ONE LIST, TWO CALLERS, because the updater that installs a release is the
 # INSTALLED one — any older release. Its own copy of these steps runs, and a
@@ -534,6 +601,7 @@ converge_host() {
         ensure_thread_routes
         ensure_lan_ipv6
         ensure_wifi_reconnect "$release_dir"
+        ensure_os_updates "$release_dir"
         ensure_persistent_journal
         remove_matterjs_server
     fi
