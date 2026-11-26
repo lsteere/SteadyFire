@@ -704,21 +704,39 @@ export class Config {
      *
      * Runs at startup, before anything can fire. A no-op once clean, which is
      * why it can stay here cheaply instead of needing its own version stamp.
+     *
+     * ★ `discovery.enabled` became the Feature `features.discovery` (2026-11-25).
+     * Absent reads ON, so only an old `false` needs carrying — dropping it
+     * instead would quietly start scanning in a house that had turned it off.
      */
     async upgradeLegacyKeys() {
         const cfg     = this.App.config;
         const retired = ['offline_policy', 'severity_routing']
             .filter(key => Object.prototype.hasOwnProperty.call(cfg, key));
-        if (retired.length === 0) return;
+        const discovery_moved = this._isPlainObject(cfg.discovery)
+            && Object.prototype.hasOwnProperty.call(cfg.discovery, 'enabled');
+        if (retired.length === 0 && !discovery_moved) return;
 
         // write() serializes this.App.config wholesale, so deleting the keys from
         // the live object before the write is what removes them from disk.
         for (const key of retired) delete cfg[key];
+        if (discovery_moved) {
+            if (cfg.discovery.enabled === false) {
+                cfg.features = { ...(cfg.features ?? {}), discovery: false };
+            }
+            delete cfg.discovery.enabled;
+        }
         await this.write({});
 
-        log(this.App, 'INFO', 'Config',
-            `Removed retired config.json key(s): ${retired.join(', ')} — `
-            + 'delivery is now stated by a routine\'s actions');
+        if (retired.length > 0) {
+            log(this.App, 'INFO', 'Config',
+                `Removed retired config.json key(s): ${retired.join(', ')} — `
+                + 'delivery is now stated by a routine\'s actions');
+        }
+        if (discovery_moved) {
+            log(this.App, 'INFO', 'Config',
+                'Moved discovery.enabled to features.discovery');
+        }
     }
 
     // ========================================================================
@@ -774,7 +792,8 @@ export class Config {
             reloaded.push('telemetry');
         }
 
-        if (patch.discovery) {
+        // The scan interval, or the Features switch that turns scanning off.
+        if (patch.discovery || patch.features) {
             this.App.Discovery?.reload();
             reloaded.push('discovery');
         }

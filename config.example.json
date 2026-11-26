@@ -60,7 +60,8 @@
         "modes":              false,
         "nested_locations":   false,
         "backup":             false,
-        "os_updates":         false
+        "os_updates":         false,
+        "discovery":          true
     },
 
     "organizer": {
@@ -119,7 +120,6 @@
     },
 
     "discovery": {
-        "enabled": true,
         "poll_seconds": 60
     },
 

@@ -10,7 +10,7 @@
 // is utils/attributes.js serviceToggle; this only draws it.
 //
 // ★ HELD, NEVER TAPPED. It fires once held for the house's hold delay
-// (useHoldToFire — System Settings › Advanced), with the fill-bar every hold
+// (useHoldToFire — System Settings › User Interface), with the fill-bar every hold
 // button shows across its card or the page header (.hold-btn), so a stray
 // touch never opens a garage.
 //

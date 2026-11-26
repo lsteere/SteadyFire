@@ -162,7 +162,6 @@ function advancedFromConfig(c, settings) {
         max_repeat_seconds:         String(repeatLimits(c?.routines).seconds),
         offline_recheck_enabled:    c?.offline_recheck?.enabled !== false,   // default ON
         offline_recheck_seconds:    String(c?.offline_recheck?.interval_seconds ?? OFFLINE_RECHECK_SECONDS_DEFAULT),
-        discovery_enabled:          c?.discovery?.enabled !== false,   // default ON
         discovery_poll_seconds:     String(c?.discovery?.poll_seconds ?? 60),
     };
 }
@@ -856,7 +855,6 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                     parseInt(d.offline_recheck_seconds, 10) || OFFLINE_RECHECK_SECONDS_DEFAULT),
             },
             discovery: {
-                enabled:      !!d.discovery_enabled,
                 // Floor at 10s: the mDNS browse is a ~3s one-shot, so polling
                 // faster would stack overlapping scans.
                 poll_seconds: Math.max(10, parseInt(d.discovery_poll_seconds, 10) || 60),
@@ -1061,23 +1059,26 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                         <input type="number" min={0} max={5000} step={100} value={uiDraft.toggle_hold_ms}
                             onChange={e => setUiDraft(p => ({ ...p, toggle_hold_ms: e.target.value }))} />
                     </div>
+                </CollapseCard>
+                )}
 
-                    {/* Features — the advanced editor features, off on a fresh
-                        install so a new user is not offered them. A switch hides
-                        the OFFER only — anything already built with it still
-                        shows and still runs. Its own draft and save section. */}
-                    {featuresDraft && (<>
-                        <div className="drawer-divider" />
-                        <SectionHeading>{t('serverconfig.features')}</SectionHeading>
-                        <div className="drawer-item font-md dim">
-                            {t('serverconfig.features_hint')}
-                        </div>
-                        {FEATURES.map(k => (
-                            <ToggleRow key={k} labelKey={`serverconfig.feature_${k}`} descKey={`serverconfig.help_feature_${k}`}
-                                checked={featuresDraft[k]}
-                                onChange={e => setFeaturesDraft(p => ({ ...p, [k]: e.target.checked }))} />
-                        ))}
-                    </>)}
+                {/* ── Advanced Features ─────────────────────────────────────
+                    The Features switches: off on a fresh install so a new user
+                    is not offered them (the Organizer and device discovery
+                    excepted). An editor feature's switch hides the OFFER only —
+                    anything already built with it still shows and still runs;
+                    an activity's switch (backup, OS updates, discovery) stops
+                    it. Its own draft and save section. */}
+                {featuresDraft && (
+                <CollapseCard title={t('serverconfig.features')} persistKey="serverconfig.features">
+                    <div className="drawer-item font-md dim">
+                        {t('serverconfig.features_hint')}
+                    </div>
+                    {FEATURES.map(k => (
+                        <ToggleRow key={k} labelKey={`serverconfig.feature_${k}`} descKey={`serverconfig.help_feature_${k}`}
+                            checked={featuresDraft[k]}
+                            onChange={e => setFeaturesDraft(p => ({ ...p, [k]: e.target.checked }))} />
+                    ))}
                 </CollapseCard>
                 )}
 
@@ -1979,19 +1980,18 @@ export default function ServerConfigPage({ open, send, onClose, onOpenSecurityPo
                         </div>
                     )}
 
-                    {/* Device discovery */}
-                    <div className="drawer-divider" />
-                    <SectionHeading>{t('serverconfig.adv_discovery')}</SectionHeading>
-                    <ToggleRow labelKey="serverconfig.adv_discovery_enabled" descKey="serverconfig.help_discovery_enabled"
-                        checked={!!advancedDraft.discovery_enabled}
-                        onChange={e => setAdvancedDraft(p => ({ ...p, discovery_enabled: e.target.checked }))} />
-                    {advancedDraft.discovery_enabled && (
+                    {/* Device discovery — the switch is a Feature (Advanced
+                        Features card); the interval shows only while it is on,
+                        as the switch stands in the draft. */}
+                    {featuresDraft?.discovery && (<>
+                        <div className="drawer-divider" />
+                        <SectionHeading>{t('serverconfig.adv_discovery')}</SectionHeading>
                         <div className="drawer-item drawer-item--stack">
                             <FieldInfo labelKey="serverconfig.adv_discovery_poll" descKey="serverconfig.help_discovery_poll" />
                             <input type="number" min={10} value={advancedDraft.discovery_poll_seconds}
                                 onChange={e => setAdvancedDraft(p => ({ ...p, discovery_poll_seconds: e.target.value }))} />
                         </div>
-                    )}
+                    </>)}
                 </CollapseCard>
                 )}
 

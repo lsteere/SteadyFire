@@ -28,7 +28,7 @@
 // no device data; the client re-fetches discovery.list on receipt.
 // ============================================================================
 
-import { EVENTS } from '../../../shared/Shared.js';
+import { EVENTS, featureOn } from '../../../shared/Shared.js';
 import { log }    from '../../../shared/Utils.js';
 import { Periodic } from '../Periodic.js';
 
@@ -40,8 +40,10 @@ export class Discovery {
     constructor(app) {
         this.App = app;
 
+        // The switch is a Feature (`features.discovery`, absent reads ON); only
+        // the scan interval lives in the `discovery` section.
         const cfg = app.config?.discovery ?? {};
-        this._enabled = cfg.enabled !== false;   // default ON
+        this._enabled = featureOn(app.config?.features, 'discovery');
         this._Poll = new Periodic(app, {
             name:            'Discovery scan',
             run:             () => this._scan(),
@@ -69,7 +71,7 @@ export class Discovery {
 
     start() {
         if (!this._enabled) {
-            log(this.App, 'INFO', 'Discovery', 'Disabled by config — not started');
+            log(this.App, 'INFO', 'Discovery', 'Switched off in Features — not started');
             return;
         }
         // No discovery-capable adapter present → no timer, no log spam.
@@ -91,7 +93,7 @@ export class Discovery {
     reload() {
         this.stop();
         const cfg = this.App.config?.discovery ?? {};
-        this._enabled = cfg.enabled !== false;
+        this._enabled = featureOn(this.App.config?.features, 'discovery');
         this._Poll.setSeconds(cfg.poll_seconds);
         this.start();
     }

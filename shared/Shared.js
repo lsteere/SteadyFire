@@ -416,7 +416,7 @@ export const SWIPE_HOLD_MS_DEFAULT = 350;
 
 // How long past what it declares a routine step may run before it "looks
 // stuck", when config.routines.stuck_minutes says nothing (Routine.reportStuckRuns).
-// Shared so System Settings > Advanced shows the same fallback the engine uses.
+// Shared so System Settings > Advanced Tuning shows the same fallback the engine uses.
 export const STUCK_MINUTES_DEFAULT = 10;
 
 // When a bootable backup runs, when config.backup.time_spec says nothing: 3 AM
@@ -459,19 +459,19 @@ export function retentionDays(retentionConfig) {
 // before the command counts as confirmed; moving off it inside the window fails
 // the command. A lock can report Locked before the bolt moves and reverse when
 // it jams (an ULTRALOQ Bolt reversed ~3.4s after its first report).
-// config.state_verification_hold_seconds overrides it (System Settings > Advanced).
+// config.state_verification_hold_seconds overrides it (System Settings > Advanced Tuning).
 export const STATE_VERIFY_HOLD_SECONDS_DEFAULT = 8;
 
 // How often nodes already marked offline are re-pinged (SyncService). Every
 // ping is a live protocol read — a billed cloud API call on some protocols —
 // so the floor keeps a mis-typed value from hammering a vendor's API.
-// config.offline_recheck.interval_seconds overrides it (System Settings > Advanced).
+// config.offline_recheck.interval_seconds overrides it (System Settings > Advanced Tuning).
 export const OFFLINE_RECHECK_SECONDS_DEFAULT = 300;
 export const OFFLINE_RECHECK_MIN_SECONDS     = 60;
 
 // When this machine counts as strained — the memory, disk and temperature
 // subsystems (HealthMonitor). config.health overrides each (System Settings ›
-// Advanced › Health). 80 °C is where a Pi 5 starts slowing itself down; a
+// Advanced Tuning › Health). 80 °C is where a Pi 5 starts slowing itself down; a
 // sensor that states its own limit (an NVMe's max) is judged by that instead.
 export const HEALTH_TEMP_LIMIT_C_DEFAULT        = 80;
 export const HEALTH_MEMORY_LOW_PERCENT_DEFAULT  = 10;
@@ -522,6 +522,12 @@ export const FEATURES = [
     // (_ABSENT_OFF below): it changes the whole machine, so it never starts
     // unasked — not on an install that predates it, not on a fresh one.
     'os_updates',
+    // The third ACTIVITY: watching for nearby devices waiting to be added
+    // (App.Discovery, New Devices). Off stops the scan. ★ It ships ON on a
+    // fresh install too (user, 2026-11-25): with it off a new user never sees
+    // the devices they came to add. Was `discovery.enabled` until it moved here;
+    // Config.upgradeLegacyKeys carries an old false across once.
+    'discovery',
     'groups', 'kits', 'user_override', 'interlocks',
     // ★ Like modes, every install ships with some (migration 3083), so off
     // hides them until something USES one — Range.getAll `in_use`.
