@@ -58,8 +58,9 @@ export function notificationHandlers(app) {
         [COMMANDS.NOTIFICATION_SOUND_LIST]: async (_params, _user) => {
             await app.Sound.load();
             // Without `root`: where the server keeps its files is not a client's business.
-            const sounds = app.Sound.list().map(({ root: _root, ...Sound_ }) => Sound_);
-            return { sounds };
+            const sounds = app.Sound.list().map(Sound_ => app.Sound.shown(Sound_.sound_cid));
+            // How long a sound the house adds may be — the recorder stops there.
+            return { sounds, max_seconds: app.Sound.maxSeconds() };
         },
 
         // The routine editor's sample button: one sound, on the speakers the

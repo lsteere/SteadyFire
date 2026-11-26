@@ -26,6 +26,7 @@ import {
     InfoIcon,
     MenuIcon,
     SettingsIcon,
+    VolumeIcon,
     ServerConfigIcon,
     SystemMonitorIcon,
     UserAdminIcon,
@@ -33,7 +34,7 @@ import {
 
 export default function MenuHamburger() {
     const nav = useNav();
-    const { onSettingsManager, onAccount, onSystemMonitor, onServerConfig, onUserAdmin, onAbout } = nav;
+    const { onSettingsManager, onAccount, onSystemMonitor, onServerConfig, onUserAdmin, onAbout, onSounds } = nav;
     const { user } = useUser();
     const { t } = useT();
     const [open, setOpen] = useState(false);
@@ -64,6 +65,12 @@ export default function MenuHamburger() {
             ))}
             <div className="drawer-divider" />
             <div className="drawer-item" onClick={() => go(onSettingsManager)}><SettingsIcon />{t('menu.settings')}</div>
+            {/* The sound library — for whoever may write a routine, since they
+                are the ones who choose its sounds. Gated by pageAccess. Not a
+                top-level destination: it would join the bottom bar. */}
+            {pageAllowed(user, { page: 'sounds' }) && (
+                <div className="drawer-item" onClick={() => go(onSounds)}><VolumeIcon />{t('menu.sounds')}</div>
+            )}
             {/* Gated by pageAccess, like the seven above: read-level, so it sits
                 outside the admin block below rather than inside it. */}
             {pageAllowed(user, { page: 'system_monitor' }) && (

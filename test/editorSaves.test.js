@@ -73,6 +73,7 @@ const ACTIONS = [
     /^system\.remote\.(redeem|connect|disconnect|rotate|acceptName|remove)$/, // remote access
     /^session\.handoff$/,                                         // open the remote address signed in
     /^system\.reboot$/,                                           // reboot (a WiFi scan that did not run)
+    /^sound\.(add|update)$/,                                      // a sound into the library (user, 2026-11-26)
 ];
 const allowed = wire => isReadCommand(wire) || ACTIONS.some(re => re.test(wire));
 

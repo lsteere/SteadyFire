@@ -42,6 +42,7 @@ import IconPicker     from '../parts/pickerIcon.jsx';
 import ScheduleAllowPicker from '../parts/pickerScheduleAllow.jsx';
 import MessageInput   from '../parts/inputMessage.jsx';
 import Sheet from '../parts/sheet.jsx';
+import SheetSound from '../parts/sheetSound.jsx';
 import ConditionSheets from '../parts/sheetConditions.jsx';
 import { TokenScopeContext } from '../context/TokenScopeContext.js';
 import { BLOCK, STEP, STOP_WITH_ERROR, stopMessage, opensBlock, blockStructure, invalidBlocksReason, TEST_KIND,
@@ -584,6 +585,10 @@ export default function RoutineEditPage({
     // speaker's Play schema land in the Control form's arguments.
     const [annunciators,     setAnnunciators]     = useState([]);
     const [soundNames,       setSoundNames]       = useState(null);
+    const [soundMax,         setSoundMax]         = useState(30);
+    // Which list a "＋ New sound…" was picked from — 'notify' (a Tell Someone
+    // speaker) or 'command' (a Play step) — while its sheet is open.
+    const [newSoundFor,      setNewSoundFor]      = useState(null);
     // Channels this SERVER cannot deliver on, { channel: reason }, from the same
     // response the annunciator list arrives in. A hint beside the buttons, never
     // a gate on Save — see the note on the server side.
@@ -761,7 +766,11 @@ export default function RoutineEditPage({
             .catch(() => { annunciatorListRef.current = null; });
         // A step stores its sound as a cid; the step rows print its name.
         send(COMMANDS.NOTIFICATION_SOUND_LIST)
-            .then(r => { if (!cancelled) setSoundNames(new Map((r.sounds || []).map(s => [s.sound_cid, s.name]))); })
+            .then(r => {
+                if (cancelled) return;
+                setSoundNames(new Map((r.sounds || []).map(s => [s.sound_cid, s.name])));
+                if (r.max_seconds) setSoundMax(r.max_seconds);
+            })
             .catch(() => {});
         // Who an email can name. ⚠ ROLES ARE DERIVED FROM THE PEOPLE WHO HOLD
         // THEM, not listed separately, which answers two things at once: a role
@@ -1723,6 +1732,39 @@ export default function RoutineEditPage({
         };
     }
 
+    // A Sound list's "＋ New sound…": record or upload one without leaving the
+    // step, and it is chosen once saved. Only the Sound argument — a
+    // SpeakerHub's tones (Urgency) are the hub's own and cannot be added to.
+    function soundCreator(kind, arg_name) {
+        if (arg_name !== 'Sound' || !canRun(user, COMMANDS.SOUND_ADD)) return undefined;
+        return () => setNewSoundFor(kind);
+    }
+
+    // The new sound joins the list that is open, under its heading — the
+    // schema came from the server before it existed — and becomes the step's.
+    function newSoundSaved(sound) {
+        const option = { value: sound.sound_cid, label: sound.name, group: sound.heading,
+                         group_label: sound.heading_label, loops: !!sound.is_loopable, missing: false };
+        const withOption = (schema) => schema && ({
+            ...schema,
+            args: schema.args.map(arg => {
+                if (arg.name !== 'Sound' || !Array.isArray(arg.options)) return arg;
+                const at = arg.options.map(o => o.group).lastIndexOf(sound.heading);
+                const options = [...arg.options];
+                options.splice(at >= 0 ? at + 1 : options.length, 0, option);
+                return { ...arg, options };
+            }),
+        });
+        setSoundNames(prev => new Map([...(prev ?? []), [sound.sound_cid, sound.name]]));
+        if (newSoundFor === 'notify') {
+            setPlayArgSchema(withOption);
+            updateDraft('Sound', sound.sound_cid);
+        } else {
+            setArgSchema(withOption);
+            setArgValue('Sound', sound.sound_cid);
+        }
+    }
+
     function renderArgInputs() {
         if (argSchemaLoading) return <p className="status-loading">{t('routineedit.loading_params')}</p>;
         if (!argSchema) return null;
@@ -1746,6 +1788,8 @@ export default function RoutineEditPage({
                                    command: actionForm?.draft.command, args: { [arg.name]: PARAM_MARK } })}
                 onSample={actionForm?.draft.command === 'Play'
                     ? sampler(actionForm.draft.target_cid, arg.name, argValues.Volume) : undefined}
+                onCreateOption={actionForm?.draft.command === 'Play' ? soundCreator('command', arg.name) : undefined}
+                createNoun={t('noun.sound')}
             />
         ));
     }
@@ -1809,6 +1853,8 @@ export default function RoutineEditPage({
                     askedElsewhere={askedField(draft) !== null && askedField(draft) !== arg.name}
                     clash={markClash({ action_type: STEP.NOTIFY, args: { [arg.name]: PARAM_MARK } })}
                     onSample={sampler(draft.annunciator_cid, arg.name, draft.Volume)}
+                    onCreateOption={soundCreator('notify', arg.name)}
+                    createNoun={t('noun.sound')}
                 />
             ));
     }
@@ -3009,6 +3055,8 @@ export default function RoutineEditPage({
                 onSelect={v => updateDraft('target_routine_cid', v)}
                 onClose={() => setRoutineSheetOpen(false)}
             />
+            <SheetSound open={!!newSoundFor} maxSeconds={soundMax} send={send} showToast={showToast}
+                        onSaved={newSoundSaved} onClose={() => setNewSoundFor(null)} />
             <Sheet
                 open={annunciatorSheetOpen}
                 title={t('routineedit.annunciator')}

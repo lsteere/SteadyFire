@@ -34,6 +34,7 @@ const PAGE_COMMAND = {
     curves:            COMMANDS.CURVE_GET_ALL,
     curve_edit:        COMMANDS.CURVE_GET_ALL,
     ranges:            COMMANDS.RANGE_GET_ALL,
+    sounds:            COMMANDS.SOUND_ADD,
     range_edit:        COMMANDS.RANGE_CREATE,
     mode_edit:         COMMANDS.MODE_UPDATE,
     system_monitor:    COMMANDS.SYSTEM_STATUS,

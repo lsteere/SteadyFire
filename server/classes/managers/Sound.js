@@ -34,9 +34,11 @@
 
 import fs   from 'fs';
 import path from 'path';
-import { log, buildCid } from '../../../shared/Utils.js';
+import { log, buildCid, cidName } from '../../../shared/Utils.js';
 import { ENTITY } from '../../../shared/cid.js';
-import { isSoundFile, soundLabel, soundLoops, soundCategory, soundHeadingRank, headingLabel } from '../../../shared/Audio.js';
+import { isSoundFile, soundLabel, soundLoops, soundCategory, soundHeadingRank, headingLabel, SOUND_HEADINGS } from '../../../shared/Audio.js';
+import { ownersReferencing } from '../storage/CidReferences.js';
+import { REMOVED_HOW } from './RemovedNames.js';
 
 const _SOURCE_SHIPPED = 'shipped';
 const _SOURCE_HOUSE   = 'house';
@@ -320,8 +322,142 @@ export class Sound {
     }
 
     // ========================================================================
+    // THE HOUSE'S OWN — add, rename, delete (the Sounds page)
+    // ========================================================================
+
+    /**
+     * The longest sound the house may add, in seconds — config
+     * house_sound_max_seconds. The browser stops a recording here and refuses
+     * a longer upload; this side refuses it again, because a request is not
+     * the browser's word.
+     */
+    maxSeconds() {
+        const n = Number(this.App.config?.house_sound_max_seconds);
+        return Number.isFinite(n) && n > 0 ? n : Sound.MAX_SECONDS_DEFAULT;
+    }
+
+    /**
+     * Add a sound the house recorded or uploaded. The browser has already made
+     * it a mono 16-bit .wav (client/src/utils/soundPrep.js); this checks that
+     * it IS one — with the player's own parser, so a file that passes here is
+     * one the speaker can play — names it, and stores it as <uuid>.wav in the
+     * house library. Never loops (a recording does not join to itself).
+     *
+     * @returns {Promise<object>} the new sound, as the list shows it
+     */
+    async add({ name, heading, wav_base64 }) {
+        const clean = this._checkName(name);
+        this._checkHeading(heading);
+
+        const bytes = Buffer.from(String(wav_base64 ?? ''), 'base64');
+        // 16-bit stereo at 48 kHz is the most any length can cost; anything
+        // larger is refused before it is parsed.
+        if (bytes.length > this.maxSeconds() * 48000 * 2 * 2 + 4096) {
+            throw new Error(`That sound is longer than ${this.maxSeconds()} seconds`);
+        }
+        let Wav_;
+        try { Wav_ = this.App.Notification.Audio.parseWav(bytes, 'upload'); }
+        catch { throw new Error('That is not a sound file this server can play'); }
+        if (Wav_.bitDepth !== 16) throw new Error('That sound is not 16-bit audio');
+        const seconds = Wav_.pcm.length / (Wav_.channels * 2 * Wav_.sampleRate);
+        if (!(seconds > 0)) throw new Error('That sound is empty');
+        if (seconds > this.maxSeconds() + 0.5) throw new Error(`That sound is longer than ${this.maxSeconds()} seconds`);
+
+        const sound_cid = buildCid(ENTITY.SOUND);
+        const file_path = `${sound_cid.slice(ENTITY.SOUND.length + 1)}.wav`;
+        const dir       = this._houseDir();
+        await fs.promises.mkdir(dir, { recursive: true });
+        await fs.promises.writeFile(path.join(dir, file_path), bytes, { flag: 'wx' });
+        try {
+            await this.App.Database.run(
+                `INSERT INTO sound (sound_cid, name, file_path, source, heading, is_loopable, is_missing, created_at)
+                 VALUES (?, ?, ?, ?, ?, 0, 0, ?)`,
+                [sound_cid, clean, file_path, _SOURCE_HOUSE, heading, new Date().toISOString()]);
+        } catch (error) {
+            await fs.promises.unlink(path.join(dir, file_path)).catch(() => {});
+            throw error;
+        }
+        log(this.App, 'INFO', 'Sound', `Added sound "${clean}" (${seconds.toFixed(1)}s)`);
+        await this.load();
+        return this.shown(sound_cid);
+    }
+
+    /** Rename a house sound, or list it under another heading. The cid stays. */
+    async update(sound_cid, { name, heading }) {
+        const Sound_ = this._houseSound(sound_cid);
+        const clean  = name !== undefined ? this._checkName(name, sound_cid) : Sound_.name;
+        const next   = heading !== undefined ? (this._checkHeading(heading), heading) : Sound_.heading;
+        await this.App.Database.run(`UPDATE sound SET name = ?, heading = ? WHERE sound_cid = ?`,
+            [clean, next, sound_cid]);
+        await this.load();
+        return this.shown(sound_cid);
+    }
+
+    /**
+     * Delete a house sound — REFUSED while anything plays it, naming what does.
+     * Deleting it would not silence those steps (they fall back to the default
+     * chime), but a fire routine quietly changing from a siren to a chime is
+     * the wrong surprise; choosing another sound in each is the person's call.
+     * `force: false` is the probe (useDeleteConfirm): it refuses the same way,
+     * so the confirm only ever opens for a sound nothing uses.
+     */
+    async remove(sound_cid, { force = true } = {}) {
+        const Sound_ = this._houseSound(sound_cid);
+        const Owners_ = await ownersReferencing(this.App, sound_cid);
+        if (Owners_.length > 0) {
+            const names = [...new Set(await Promise.all(Owners_.map(O_ => cidName(this.App, O_.owner_cid))))];
+            throw new Error(`"${Sound_.name}" is played by ${names.join(', ')} — choose another sound there first`);
+        }
+        if (!force) return { ok: true };
+
+        // Its name outlives it, so a log line or a run report naming the cid
+        // still reads as the sound it was.
+        await this.App.RemovedNames.record([sound_cid], REMOVED_HOW.DELETED);
+        await this.App.Database.run(`DELETE FROM sound WHERE sound_cid = ?`, [sound_cid]);
+        await fs.promises.unlink(this.pathOf(Sound_)).catch(error => {
+            if (error.code !== 'ENOENT') log(this.App, 'WARN', 'Sound', `Could not delete ${this.pathOf(Sound_)}`, error);
+        });
+        log(this.App, 'INFO', 'Sound', `Deleted sound "${Sound_.name}"`);
+        await this.load();
+        return { ok: true };
+    }
+
+    /** A sound as a client sees it — without where the server keeps its file. */
+    shown(sound_cid) {
+        const { root: _root, ...Shown_ } = this.SOUNDS.get(sound_cid) ?? {};
+        return Shown_;
+    }
+
+    // ========================================================================
     // PRIVATE
     // ========================================================================
+
+    static MAX_SECONDS_DEFAULT = 30;
+    static MAX_NAME_LENGTH     = 60;
+
+    /** A house sound by cid — a shipped one is never changed by the app. */
+    _houseSound(sound_cid) {
+        const Sound_ = this.SOUNDS.get(sound_cid);
+        if (!Sound_) throw new Error('That sound is not in the library');
+        if (Sound_.source !== _SOURCE_HOUSE) throw new Error('A sound that ships with the server cannot be changed');
+        return Sound_;
+    }
+
+    /** A name to keep: trimmed, not empty, not too long, and nobody else's. */
+    _checkName(name, own_cid = null) {
+        const clean = String(name ?? '').trim();
+        if (!clean) throw new Error('A sound needs a name');
+        if (clean.length > Sound.MAX_NAME_LENGTH) throw new Error(`A sound's name can be at most ${Sound.MAX_NAME_LENGTH} characters`);
+        const lower = clean.toLowerCase();
+        if (this.list().some(S_ => S_.sound_cid !== own_cid && S_.name.toLowerCase() === lower)) {
+            throw new Error(`There is already a sound called "${clean}"`);
+        }
+        return clean;
+    }
+
+    _checkHeading(heading) {
+        if (!SOUND_HEADINGS.includes(heading)) throw new Error(`"${heading}" is not a heading`);
+    }
 
     /** The shipped library. One reader of the config key, so one default. */
     _shippedDir() {

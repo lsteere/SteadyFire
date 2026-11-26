@@ -637,7 +637,7 @@ export class AudioPlayer {
 
     /** Read a WAV file into { channels, sampleRate, bitDepth, pcm }. */
     async _readWav(file_path) {
-        return this._parseWav(await fs.promises.readFile(file_path), file_path);
+        return this.parseWav(await fs.promises.readFile(file_path), file_path);
     }
 
     /**
@@ -650,7 +650,7 @@ export class AudioPlayer {
      * identical for both. The header is also where the sample rate comes from,
      * which is why neither caller has to know what rate a voice was trained at.
      */
-    _parseWav(wav, source) {
+    parseWav(wav, source) {
         if (wav.length < 12
             || wav.toString('ascii', 0, 4) !== 'RIFF'
             || wav.toString('ascii', 8, 12) !== 'WAVE') {
@@ -712,7 +712,7 @@ export class AudioPlayer {
      * failure modes moved with the transport, that requirement did not.
      */
     async playTts(text, volume, alsa_device = null, piper_model = null, start_silence_ms = 0, Queued_ = null) {
-        const Wav_ = this._parseWav(
+        const Wav_ = this.parseWav(
             await this._synthesize(text, piper_model || this.App.config?.piper_model),
             'the speech service');
         return await this._playWav(Wav_, volume, alsa_device, start_silence_ms, Queued_);

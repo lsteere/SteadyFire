@@ -41,6 +41,7 @@
     "sounds_dir":        "./sounds",
     "house_sounds_dir":  "./house_sounds",
     "sound_sample_seconds": 5,
+    "house_sound_max_seconds": 30,
 
     "swipe_cancel_seconds": 3,
     "state_verification_hold_seconds": 8,

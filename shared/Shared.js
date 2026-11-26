@@ -351,6 +351,11 @@ export const COMMANDS = {
     NOTIFICATION_ANNUNCIATOR_LIST: 'notification.annunciator.list',
     NOTIFICATION_SOUND_SAMPLE: 'notification.sound.sample',
 
+    // The house's own sounds (the Sounds page) — App.Sound
+    SOUND_ADD:                 'sound.add',
+    SOUND_UPDATE:              'sound.update',
+    SOUND_DELETE:              'sound.delete',
+
     // Notification inbox (home-page ack card)
     NOTIFICATION_INBOX_LIST:   'notification.inbox.list',
     NOTIFICATION_ACK:          'notification.inbox.ack',

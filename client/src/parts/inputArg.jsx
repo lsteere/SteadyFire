@@ -38,7 +38,7 @@
 
 import { useState }   from 'react';
 import { formatPascalCase } from '../../../shared/Shared.js';
-import Sheet    from './sheet.jsx';
+import Sheet, { newItemOption } from './sheet.jsx';
 import MessageInput   from './inputMessage.jsx';
 import AskMark        from './askMark.jsx';
 import { RunIcon, LoopIcon, ICON_SIZE_SM } from '../utils/Icons.jsx';
@@ -128,12 +128,15 @@ function LoopMark({ t }) {
     );
 }
 
+// The "＋ New …" row's value — never an option's own.
+const CREATE_OPTION = '__create_option__';
+
 /**
  * What follows an option's name: ∞ for a sound that loops, and "missing" for
  * one whose file is gone — still listed, so a step that names it shows it
  * rather than an empty field, but marked so nobody picks it new.
  */
-function OptionMarks({ o, t }) {
+export function OptionMarks({ o, t }) {
     if (!o.loops && !o.missing) return null;
     return (
         <span className="row-inline gap-xs">
@@ -202,7 +205,7 @@ function isNumberArg(arg) {
  * another one carries it — `askedElsewhere` says so. Another STEP asking
  * something different is `clash`, passed on to AskMark.
  */
-export function AskableArg({ arg, value, onChange, askedElsewhere = false, clash = null, onSample }) {
+export function AskableArg({ arg, value, onChange, askedElsewhere = false, clash = null, onSample, onCreateOption, createNoun }) {
     const { t }        = useT();
     const { settings } = useUser();
     if (!arg || isHiddenArg(arg)) return null;
@@ -228,7 +231,8 @@ export function AskableArg({ arg, value, onChange, askedElsewhere = false, clash
         >
             {asking
                 ? <p className="font-sm dim">{t('routineedit.ask_when_used')}</p>
-                : <ArgInput arg={arg} value={value} onChange={onChange} onSample={onSample} bare />}
+                : <ArgInput arg={arg} value={value} onChange={onChange} onSample={onSample}
+                            onCreateOption={onCreateOption} createNoun={createNoun} bare />}
         </AskMark>
     );
 }
@@ -241,8 +245,11 @@ export function AskableArg({ arg, value, onChange, askedElsewhere = false, clash
  * @param onSample — fn(value): a picklist row gets a button that plays that
  *                option, so it can be heard before it is chosen (the sounds a
  *                speaker offers). Omitted, the list is a plain list.
+ * @param onCreateOption — fn(): a picklist gets a "＋ New <createNoun>…" row
+ *                that hands off to the caller (a new sound, recorded or
+ *                uploaded); the caller sets the value once it exists.
  */
-export default function ArgInput({ arg, value, onChange, label, bare = false, onSample }) {
+export default function ArgInput({ arg, value, onChange, label, bare = false, onSample, onCreateOption, createNoun }) {
     const { t } = useT();
     const { settings } = useUser();
     const [sheetOpen, setSheetOpen] = useState(false);
@@ -326,7 +333,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false, on
                     <Sheet
                         open={sheetOpen}
                         title={formatPascalCase(arg.name)}
-                        options={withGroupHeaders(arg.options, t).map(o => o.header ? o : ({
+                        options={[...newItemOption(CREATE_OPTION, createNoun, !!onCreateOption), ...withGroupHeaders(arg.options, t).map(o => o.header ? o : ({
                             value: String(o.value), label: optionLabel(o),
                             after: (o.loops || o.missing) ? <OptionMarks o={o} t={t} /> : null,
                             // Nothing to hear in "None" (the empty sound).
@@ -335,11 +342,12 @@ export default function ArgInput({ arg, value, onChange, label, bare = false, on
                                       title={t('routineedit.play_sample')} aria-label={t('routineedit.play_sample')}
                                       onClick={() => onSample(o.value)}><RunIcon /></button>
                                 : null,
-                        }))}
+                        }))]}
                         // null, never '' — the sheet compares with ===, so an
                         // untouched field must not light up an empty-valued row.
                         value={current}
                         onSelect={v => {
+                            if (v === CREATE_OPTION) { setSheetOpen(false); onCreateOption?.(); return; }
                             // The option's own value, not the sheet's string — this
                             // is what keeps an integer enum an integer and a mapped
                             // attribute value a string.

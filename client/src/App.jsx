@@ -80,6 +80,7 @@ const ScheduleManagerPage  = lazyPage(() => import('./pages/pageSchedules.jsx'))
 const ScheduleAllowEditPage = lazyPage(() => import('./pages/pageScheduleAllowEdit.jsx'));
 const CurveEditPage        = lazyPage(() => import('./pages/pageCurveEdit.jsx'));
 const RangesPage           = lazyPage(() => import('./pages/pageRanges.jsx'));
+const SoundsPage           = lazyPage(() => import('./pages/pageSounds.jsx'));
 const RangeEditPage        = lazyPage(() => import('./pages/pageRangeEdit.jsx'));
 const UserSettingsPage     = lazyPage(() => import('./pages/pageUserSettings.jsx'));
 const AccountPage          = lazyPage(() => import('./pages/pageAccount.jsx'));
@@ -1109,6 +1110,7 @@ export default function App() {
     const openScheduleEdit          = (opts = null) => pushPage({ page: 'schedule_edit', schedule: opts?.schedule ?? null, _editKey: Date.now() });
     const openCurveEdit             = (opts = null) => pushPage({ page: 'curve_edit', curve: opts?.curve ?? null, _editKey: Date.now() });
     const openRangesManager         = () => pushPage({ page: 'ranges' });
+    const openSounds                = () => pushPage({ page: 'sounds' });
     // `preset` and `attachTo` come from a reading's Range picker ("＋ New range…").
     const openRangeEdit             = (opts = null) => pushPage({
         page: 'range_edit', range: opts?.range ?? null, preset: opts?.preset ?? null,
@@ -1451,6 +1453,7 @@ export default function App() {
         onWatchesManager:    guardedNav(openWatchesManager,    'watches'),
         onSchedulesManager:  guardedNav(openSchedulesManager,  'schedules'),
         onRangesManager:     guardedNav(openRangesManager,     'ranges'),
+        onSounds:            guardedNav(openSounds,            'sounds'),
         onRoutineManager:    guardedNav(openRoutineManager,    'routine'),
         onSettingsManager:   guardedNav(openSettingsManager,   'settings'),
         onAccount:           guardedNav(openAccount,           'account'),
@@ -1901,6 +1904,9 @@ export default function App() {
                         onClose={popPage}
                     />
                 );
+
+            case 'sounds':
+                return <SoundsPage open send={send} showToast={showToast} onClose={popPage} />;
 
             case 'range_edit':
                 return (
