@@ -13,7 +13,6 @@
 //   open        — whether the page is visible
 //   send        — WebSocket send function
 //   onClose     — called when the page is dismissed
-//   adapterInfo — live adapter status from ADAPTER_INFO_UPDATED events
 //   focus       — deep-link section to scroll to on open (e.g. 'thread')
 //   showToast   — App toast ("Saved", or why a Save was refused)
 //
@@ -40,7 +39,7 @@ import { CancelIcon }          from '../utils/Icons.jsx';
 
 // ---- Main component ---------------------------------------------------------
 
-export default function MatterConfigPage({ open, send, onClose, adapterInfo, focus = null, navGuardRef, active, showToast, onNavigateToCid }) {
+export default function MatterConfigPage({ open, send, onClose, focus = null, navGuardRef, active, showToast, onNavigateToCid }) {
     const { t } = useT();
 
     const [loading,   setLoading]   = useState(true);
@@ -94,16 +93,6 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
             });
     }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Keep credential flags in sync when the adapter's info changes
-    useEffect(() => {
-        if (!adapterInfo) return;
-        setEnvFlags(prev => ({
-            ...prev,
-            wifi_credentials_set:   adapterInfo.wifi_credentials_set   ?? prev.wifi_credentials_set,
-            wifi_ssid:              adapterInfo.wifi_ssid               ?? prev.wifi_ssid,
-        }));
-    }, [adapterInfo]);
-
     // ---- Dirty check + unsaved-changes guard --------------------------------
     // (Above the `open` early-return: hooks must run every render.)
 
@@ -148,7 +137,13 @@ export default function MatterConfigPage({ open, send, onClose, adapterInfo, foc
         // devices in the same save, and can tell each one to drop this hub.
         const write = async () => {
             if (wifiTyped) {
-                await send(COMMANDS.MATTER_SET_WIFI, { ssid: wifiDraft.ssid.trim(), password: wifiDraft.password });
+                // The reply is the adapter's report after the save, so the card
+                // shows what the server now holds rather than what was typed.
+                const Info = await send(COMMANDS.MATTER_SET_WIFI, { ssid: wifiDraft.ssid.trim(), password: wifiDraft.password });
+                setEnvFlags({
+                    wifi_credentials_set:   !!Info?.wifi_credentials_set,
+                    wifi_ssid:              Info?.wifi_ssid ?? null,
+                });
                 setWifiEditing(false);
                 setWifiDraft({ ssid: '', password: '' });
             }

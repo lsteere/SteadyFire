@@ -592,9 +592,11 @@ export const EVENTS = {
     // renders. Announcing it twice, once debounced and once not, could only
     // disagree.
     //
-    // What remains is genuinely a client event: the adapter's own reported
-    // details changed and the System Settings screen has to redraw them.
-    ADAPTER_INFO_UPDATED:   'adapter.infoUpdated',
+    // ⚠ Nor is 'adapter.infoUpdated' any more (retired 2026-11-25). Only
+    // matterjs-server's push ever sent it, and that went with the move in
+    // process (0e91d4bd); the Matter page waited on it after a Wi-Fi save and
+    // showed "not set" until a refresh. A command that changes what an adapter
+    // reports returns the new report instead (matter.setWifi).
 
     // Discovery (protocol-agnostic — commissionable set changed; payload empty,
     // client re-fetches discovery.list)

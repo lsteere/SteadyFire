@@ -68,7 +68,6 @@
 // startup rather than silently producing wrong results at runtime.
 // ============================================================================
 
-import { EVENTS } from '../../../shared/Shared.js';
 import { log }   from '../../../shared/Utils.js';
 import { nodeCidOf } from '../../../shared/cid.js';
 
@@ -139,14 +138,6 @@ export class ProtocolAdapter {
                 // and its fields from the catalog; routing is protocol-blind
                 // from here.
                 safe('onClusterEvent', this.app.Event?.onClusterEvent(Normalized));
-                break;
-
-            case 'server_info_updated':
-                this.app.broadcastEvent(EVENTS.ADAPTER_INFO_UPDATED, {
-                    wifi_credentials_set:   Normalized.wifi_credentials_set,
-                    thread_credentials_set: Normalized.thread_credentials_set,
-                    bluetooth_enabled:      Normalized.bluetooth_enabled,
-                });
                 break;
 
             default:

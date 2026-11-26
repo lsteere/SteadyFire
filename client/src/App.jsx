@@ -315,7 +315,6 @@ export default function App() {
     const [connected, setConnected] = useState(false);
     const [connStatus, setConnStatus] = useState('connecting');
     const Connection_ = useConnectionNotice(connStatus);
-    const [adapterInfo, setAdapterInfo] = useState(null);
 
     // ---- Domain data -------------------------------------------------------
     const [devices,       setDevices]       = useState(() => readCache('devices',   []));
@@ -854,8 +853,6 @@ export default function App() {
                         allowed_commands: data.allowed_commands ?? prev.allowed_commands }
                     : prev
             );
-        } else if (event === EVENTS.ADAPTER_INFO_UPDATED) {
-            setAdapterInfo(data);
         } else if (event === EVENTS.DISCOVERY_CHANGED) {
             // Commissionable set changed — refetch (effect keys on the tick).
             setDiscoveryTick(t => t + 1);
@@ -2047,7 +2044,6 @@ export default function App() {
                         send={send}
                         onClose={popPage}
                         onNavigateToCid={navigateToCid}
-                        adapterInfo={adapterInfo}
                         focus={d.once?.focus ?? null}
                         navGuardRef={navGuardRef}
                         active={active}

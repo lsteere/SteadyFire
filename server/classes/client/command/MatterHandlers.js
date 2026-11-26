@@ -15,7 +15,10 @@ export function matterHandlers(app) {
             requireMatter(app);
             requireParams(params, ['ssid', 'password']);
             await app.Matter.setWifiCredentials(params.ssid, params.password);
-            return { success: true };
+            // What the adapter now reports, so the page draws the saved state
+            // without a reload (no event announces it; see EVENTS in Shared.js).
+            const Info = app.Matter.getServerInfo();
+            return { success: true, wifi_credentials_set: Info.wifi_credentials_set, wifi_ssid: Info.wifi_ssid };
         },
 
         [COMMANDS.MATTER_COMMISSION]: async (params, user, token, onProgress) => {

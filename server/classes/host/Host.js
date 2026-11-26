@@ -378,7 +378,7 @@ export class Host {
      * The WiFi networks this machine hears: one row per network name, the one
      * in use first, then strongest first.
      *
-     *   { networks: [{ ssid, signal, on_24ghz, in_use }] | null, scanned }
+     *   { networks: [{ ssid, signal, on_24ghz, in_use }] | null, scanned, only_own_network }
      *
      * `signal` is NetworkManager's 0–100, the best of every access point
      * broadcasting that name. `on_24ghz` is whether any of them was heard on
@@ -397,6 +397,18 @@ export class Host {
      * only when it is true: a cached list can show the house's own network on
      * 5 GHz alone because the 2.4 GHz access point aged out. A refused scan
      * (no sudoers rule yet) still answers, from the cache.
+     *
+     * ★★ nmcli's exit code does not prove a scan ran. On a Pi 3 B+ (pi3,
+     * 2026-11-25) the WiFi driver refused every scan until a reboot — `dmesg`:
+     * "Scanning suppressed", wpa_supplicant: SCAN-FAILED — while
+     * `--rescan yes` exited 0 every time. The list was the cache, holding only
+     * the 5 GHz access point in use, and the picklist said the house's network
+     * was not on 2.4 GHz while the router served it there at full strength.
+     * A real scan always hears the access point in use, so a list that holds
+     * that one alone is treated as NOT scanned, and `only_own_network` says
+     * so, for the client to suggest the reboot that cleared it. A house with a
+     * single single-band access point and no neighbour in range reads the same
+     * way; the client's words hold for both.
      *
      * Hidden networks (no name broadcast) are left out, since there is nothing
      * to pick. `networks` is null when this machine cannot list networks at
@@ -418,9 +430,13 @@ export class Host {
             return { networks: null, scanned: false };
         }
         const BySsid = new Map();
+        let heard = 0;          // access points, before they are merged by name
+        let heard_in_use = 0;
         for (const line of out.split('\n')) {
             const [in_use, ssid, signal, freq] = _splitTerse(line);
             if (!ssid) continue;
+            heard++;
+            if (in_use === '*') heard_in_use++;
             const mhz      = parseInt(freq, 10);
             const Network_ = BySsid.get(ssid) ?? { ssid, signal: 0, on_24ghz: false, in_use: false };
             Network_.signal   = Math.max(Network_.signal, parseInt(signal, 10) || 0);
@@ -429,7 +445,8 @@ export class Host {
             BySsid.set(ssid, Network_);
         }
         const networks = [...BySsid.values()].sort((a, b) => (b.in_use - a.in_use) || (b.signal - a.signal));
-        return { networks, scanned };
+        const only_own_network = scanned && heard === 1 && heard_in_use === 1;
+        return { networks, scanned: scanned && !only_own_network, only_own_network };
     }
 
     /**

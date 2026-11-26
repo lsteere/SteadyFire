@@ -19,6 +19,13 @@
 // dual-band network's 2.4 GHz half (Host.listWifiNetworks), and a warning
 // built on that would be wrong about the house's own network.
 //
+// ★ A "scan" that heard only this server's own access point is the cache too
+// (`only_own_network`): a WiFi driver can refuse every scan while nmcli
+// reports success, until the machine reboots. The list keeps that network,
+// since it is usually the one wanted, and a note under the box says what was
+// seen and offers the reboot — under the box rather than in the sheet,
+// because a sheet shows a list or free content, never both.
+//
 // Props:
 //   value, onChange — controlled value; onChange receives the string
 //   send            — WebSocket send function
@@ -28,6 +35,8 @@ import { useState, useRef } from 'react';
 import { COMMANDS }         from '../../../shared/Shared.js';
 import { useT }             from '../context/I18nContext.jsx';
 import Sheet                from './sheet.jsx';
+import Gate                 from './gate.jsx';
+import ModalConfirm         from './modalConfirm.jsx';
 import { WifiListIcon }     from '../utils/Icons.jsx';
 
 export default function WifiNetworkInput({ value, onChange, send, autoFocus = false }) {
@@ -38,6 +47,9 @@ export default function WifiNetworkInput({ value, onChange, send, autoFocus = fa
     // A sheet closed and opened again sends a second scan; only the newest
     // answer may land.
     const askRef = useRef(0);
+    // The reboot offered when the scan heard only this server's own network.
+    const [confirmReboot, setConfirmReboot] = useState(false);
+    const [reboot,        setReboot]        = useState(null);   // null | 'started' | { error }
 
     function openSheet() {
         const ask = ++askRef.current;
@@ -58,6 +70,18 @@ export default function WifiNetworkInput({ value, onChange, send, autoFocus = fa
         return bandKnown && !n.on_24ghz ? t('wifi.not_24ghz', { name }) : name;
     }
 
+    const onlyOwn = list?.only_own_network === true;
+
+    async function runReboot() {
+        setConfirmReboot(false);
+        try {
+            await send(COMMANDS.SYSTEM_REBOOT);
+            setReboot('started');
+        } catch (e) {
+            setReboot({ error: tError(e) });
+        }
+    }
+
     // What the sheet says instead of a list, when there is no list to show.
     const message =
           list === null                              ? t('wifi.scanning')
@@ -67,7 +91,7 @@ export default function WifiNetworkInput({ value, onChange, send, autoFocus = fa
         : null;
 
     const options = message ? [] : [
-        ...(list.scanned ? [] : [{ header: true, label: t('wifi.not_scanned') }]),
+        ...(list.scanned ? [] : [{ header: true, label: t(onlyOwn ? 'wifi.only_own_network' : 'wifi.not_scanned') }]),
         ...list.networks.map(n => ({ value: n.ssid, label: label(n) })),
     ];
 
@@ -89,6 +113,21 @@ export default function WifiNetworkInput({ value, onChange, send, autoFocus = fa
                 </button>
             </div>
             {offBand && <span className="font-sm text-warning">{t('wifi.not_24ghz_warning')}</span>}
+            {onlyOwn && !open && (
+                <div className="col gap-sm">
+                    <span className="font-sm text-warning">{t('wifi.only_own_network_note')}</span>
+                    <Gate run={COMMANDS.SYSTEM_REBOOT}>
+                        {reboot === 'started'
+                            ? <span className="font-sm text-warning">{t('serverconfig.power_rebooting')}</span>
+                            : <button type="button" className="btn btn-secondary font-md py-xs px-lg"
+                                      style={{ alignSelf: 'flex-start' }}
+                                      onClick={() => setConfirmReboot(true)}>
+                                  {t('serverconfig.power_reboot')}
+                              </button>}
+                        {reboot?.error && <span className="font-sm text-danger">{reboot.error}</span>}
+                    </Gate>
+                </div>
+            )}
 
             <Sheet
                 open={open}
@@ -100,6 +139,16 @@ export default function WifiNetworkInput({ value, onChange, send, autoFocus = fa
             >
                 {message && <div className="font-md dim py-md px-lg">{message}</div>}
             </Sheet>
+
+            <ModalConfirm
+                open={confirmReboot}
+                title={t('serverconfig.power_reboot_title')}
+                body={t('wifi.reboot_body')}
+                confirmLabel={t('serverconfig.power_reboot')}
+                danger
+                onConfirm={runReboot}
+                onCancel={() => setConfirmReboot(false)}
+            />
         </div>
     );
 }
