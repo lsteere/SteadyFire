@@ -93,6 +93,7 @@ import { Maintenance }        from './classes/storage/Maintenance.js';
 import { Firmware }           from './classes/monitor/Firmware.js';
 import { Backup }             from './classes/host/Backup.js';
 import { OsUpdates }          from './classes/host/OsUpdates.js';
+import { Upkeep }             from './classes/host/Upkeep.js';
 import { TelemetryPoller }    from './classes/log/TelemetryPoller.js';
 import { Discovery }          from './classes/managers/Discovery.js';
 import { FavoriteService }   from './classes/managers/FavoriteService.js';
@@ -648,15 +649,21 @@ class AutoServer {
             this.Backup = new Backup(this);
             await this.Backup.start();
 
-            // The operating system's own updates — after each scheduled backup,
-            // or at their own time when none is scheduled. Off unless switched
-            // on; picks up a run a restart interrupted (needrestart restarts us).
+            // The operating system's own updates. Off unless switched on;
+            // picks up a run a restart interrupted (needrestart restarts us).
+            // Started by the nightly upkeep below, never by a timer of its own.
             this.OsUpdates = new OsUpdates(this);
             await this.OsUpdates.start();
 
             // Start self-maintaining log retention (data-driven purge sweep).
             this.Maintenance = new Maintenance(this);
             this.Maintenance.start();
+
+            // The nightly upkeep, in its one order: after each scheduled backup
+            // (or at its own time with none), the database's check, then the
+            // operating system's updates. See host/Upkeep.js.
+            this.Upkeep = new Upkeep(this);
+            this.Upkeep.start();
 
             // Start pull-only telemetry sampling (e.g. Matter Wi-Fi RSSI, which
             // the device never pushes — see TelemetryPoller).
@@ -812,7 +819,7 @@ class AutoServer {
         await this.ScheduleDoEngine?.reloadAll();
         this.CurveFollower?.reloadAll();
         this.Backup?.rearm();
-        this.OsUpdates?.rearm();
+        this.Upkeep?.rearm();
         // An owed When waits for an Allow's next opening, which moves too —
         // and may be now.
         await this.Watch?.gateMayHaveOpened();
@@ -910,7 +917,7 @@ class AutoServer {
         this.Discovery?.stop();
         this.Firmware?.stop();
         this.Backup?.stop();
-        this.OsUpdates?.stop();
+        this.Upkeep?.stop();
         this.ScheduleDoEngine?.shutdown();
         this.CurveFollower?.shutdown();
         this.Timer?.shutdown();

@@ -314,6 +314,9 @@ export function systemHandlers(app) {
                 schema_version:       app.Migrator?.schemaVersionLabel ?? null,
                 source_repo:          repo,
                 device_counts:        await deviceCounts(app),
+                // The database's health: its last nightly check, with the
+                // size and free space read now (Maintenance.databaseReport).
+                database:             await app.Maintenance?.databaseReport() ?? null,
             };
         },
 

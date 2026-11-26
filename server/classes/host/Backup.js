@@ -31,9 +31,10 @@
 // location, the holiday sets or the special dates change. Nothing about the
 // next run is stored; a missed edge is skipped.
 //
-// OS UPDATES: the operating system's updates follow each scheduled run
-// (_thenUpdate, OsUpdates.js), and the two never overlap — a backup waits for
-// an update in progress, or refuses when started by hand.
+// NIGHTLY UPKEEP: each scheduled run starts the rest of the night's upkeep
+// when it ends (_thenUpkeep, host/Upkeep.js) — the database's check, then the
+// operating system's updates. A backup and an update never overlap: a backup
+// waits for an update in progress, or refuses when started by hand.
 //
 // HEALTH: health() is the `backup` subsystem's probe, asked every health
 // check, so it runs NOTHING — it reads the cached recent runs and tests that the
@@ -285,8 +286,8 @@ export class Backup {
     _runScheduled() {
         if (this._running) {
             log(this.App, 'WARN', 'Backup', 'Scheduled backup skipped — one is already running');
-            // The run in progress stands in for this one, so the updates follow it.
-            this._thenUpdate();
+            // The run in progress stands in for this one, so the upkeep follows it.
+            this._thenUpkeep();
             return;
         }
         try {
@@ -297,15 +298,16 @@ export class Backup {
         }
         if (!this.target) return;
         this._start('run', null);
-        this._thenUpdate();
+        this._thenUpkeep();
     }
 
-    // ★★ The operating system's updates follow each SCHEDULED backup, whatever
-    // its outcome (user decision, 2026-11-25; OsUpdates.js). After the run's
-    // own finally, so the update sees no backup running. A missed run, and one
-    // started by hand, never get here.
-    _thenUpdate() {
-        this._running?.then(() => this.App.OsUpdates?.afterBackup());
+    // ★★ The rest of the nightly upkeep — the database, then the operating
+    // system's updates — follows each SCHEDULED backup, whatever its outcome
+    // (user decision, 2026-11-25; host/Upkeep.js). After the run's own finally,
+    // so nothing after it sees a backup running. A missed run, and one started
+    // by hand, never get here.
+    _thenUpkeep() {
+        this._running?.then(() => this.App.Upkeep?.afterBackup());
     }
 
     // ========================================================================

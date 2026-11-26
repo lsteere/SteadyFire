@@ -16,6 +16,17 @@
 // config.retention_days (System Settings > Data Retention), read at every sweep,
 // so an edit applies at the next one with no reload.
 //
+// NIGHTLY (nightly(), started by App.Upkeep after each scheduled backup, or
+// at its own time): the database's health — its size and free space, its own
+// consistency check, how many rows each log table holds — written as one
+// event_log row (LOG_EVENT.DB_CHECK) and shown on System Maintenance's System
+// card. ★ It COMPACTS only when that has been earned: free pages at least
+// _COMPACT_FREE_SHARE of the file and _COMPACT_MIN_FREE_BYTES, never on a
+// database whose check found a problem — which says so to the admins every
+// night it is still there (_notify). Nightly, not in this sweep, because
+// the SQLite driver is synchronous: the whole server waits while a database
+// is checked or compacted, and at night nobody does.
+//
 // Config (config.json "maintenance", all optional):
 //   interval_hours        sweep cadence            (default 6)
 //   run_on_start          sweep shortly after boot (default true)
@@ -24,7 +35,7 @@
 // ============================================================================
 
 import { log } from '../../../shared/Utils.js';
-import { retentionDays } from '../../../shared/Shared.js';
+import { retentionDays, LOG_EVENT, ORIGIN } from '../../../shared/Shared.js';
 import { Periodic } from '../Periodic.js';
 import { sweepCidReferences } from './CidReferences.js';
 
@@ -39,6 +50,11 @@ const _LOG_TABLES = [
     { table: 'telemetry_rollup', ts_column: 'bucket'      },
     { table: 'timer',            ts_column: 'created_at', keep: "status = 'active'" },
 ];
+
+// Compacting rewrites the whole database, so it waits until there is enough
+// to give back: a quarter of the file, and at least 20 MB of it.
+const _COMPACT_FREE_SHARE     = 0.25;
+const _COMPACT_MIN_FREE_BYTES = 20 * 1024 * 1024;
 
 export class Maintenance {
     // A sweep costs 48 full-table scans plus the retention deletes, so asking for
@@ -59,6 +75,9 @@ export class Maintenance {
 
         this._initialTimer = null;
         this._readConfig();
+
+        // The last nightly database check, as its event_log row's metadata.
+        this._Last_Check_ = null;
     }
 
     // The cadence is configured in HOURS here and in seconds everywhere else, so
@@ -84,6 +103,9 @@ export class Maintenance {
 
         log(this.App, 'INFO', 'Maintenance',
             `Started - log retention sweep every ${this._Sweep.seconds / 3600}h`);
+
+        this._loadLastCheck().catch(err =>
+            log(this.App, 'ERROR', 'Maintenance', 'Could not read the last database check', err));
     }
 
     stop() {
@@ -176,6 +198,150 @@ export class Maintenance {
             }
         } catch (error) {
             log(this.App, 'ERROR', 'Maintenance', 'Telemetry rollup failed', error);
+        }
+    }
+
+    // ========================================================================
+    // NIGHTLY — the database's health, and compaction when it is due
+    // ========================================================================
+
+    /**
+     * Check the database, compact it if it has earned it, refresh its planner
+     * statistics, and record what was found. Called by App.Upkeep. Never
+     * throws for a failed step: each says so in the record instead.
+     */
+    async nightly() {
+        const Database = this.App.Database;
+        const started  = Date.now();
+        const Prior_   = this._Last_Check_ ?? {};
+
+        const Space_     = await this._safely('measure the database', () => Database.spaceReport());
+        const Integrity_ = await this._safely('check the database', () => Database.checkIntegrity());
+        const tables     = await this._rowCounts();
+
+        // Carried forward, so the newest row always says when the last
+        // compaction was, however long ago: rows age out of event_log.
+        let compacted_at    = Prior_.compacted_at ?? null;
+        let reclaimed_bytes = Prior_.reclaimed_bytes ?? null;
+        let compact_error   = null;
+        let After_          = Space_;
+
+        if (Integrity_?.ok !== false && this._compactDue(Space_)) {
+            try {
+                const t0 = Date.now();
+                await Database.compact();
+                After_ = await Database.spaceReport();
+                compacted_at    = new Date().toISOString();
+                reclaimed_bytes = Math.max(0, Space_.size_bytes - (After_?.size_bytes ?? Space_.size_bytes));
+                log(this.App, 'INFO', 'Maintenance',
+                    `Database compacted in ${Date.now() - t0} ms: ${Math.round(reclaimed_bytes / 1048576)} MB freed`);
+            } catch (err) {
+                compact_error = err.message;
+                log(this.App, 'WARN', 'Maintenance', 'Database not compacted', err);
+            }
+        }
+
+        await this._safely('refresh the database statistics', () => Database.optimize());
+
+        const Check_ = {
+            checked_at:      new Date().toISOString(),
+            dialect:         Database.dialect,
+            size_bytes:      After_?.size_bytes ?? null,
+            free_bytes:      After_?.free_bytes ?? null,
+            integrity:       Integrity_ ? (Integrity_.ok ? 'ok' : 'problem') : null,
+            integrity_detail: Integrity_?.detail ?? null,
+            tables,
+            compacted_at,
+            reclaimed_bytes,
+            compact_error,
+            duration_ms:     Date.now() - started,
+        };
+        this._Last_Check_ = Check_;
+        if (Check_.integrity === 'problem') {
+            log(this.App, 'ERROR', 'Maintenance', `The database check found a problem: ${Check_.integrity_detail}`);
+        }
+        this._notify(Check_, Prior_);
+        this.App.EventLog?.record({
+            event_type:   LOG_EVENT.DB_CHECK,
+            source:       'system',
+            target_cid:   null,
+            new_value:    Check_.integrity ?? 'unchecked',
+            initiated_by: ORIGIN.TIMER,
+            metadata:     Check_,
+        });
+        return Check_;
+    }
+
+    // ★ EVERY NIGHT THE CHECK FINDS A PROBLEM SAYS SO, with what it found —
+    // database.integrity, "Database Problem Found" (migration 5019) — and the
+    // first night it passes after one sends database.integrity_ok. A warning
+    // on the Monitor alone is seen only by someone who looks. Backup's rule.
+    _notify(Check_, Prior_) {
+        const key = Check_.integrity === 'problem' ? 'database.integrity'
+                  : Check_.integrity === 'ok' && Prior_.integrity === 'problem' ? 'database.integrity_ok'
+                  : null;
+        if (!key) return;
+        // quick_check's own words carry no full stop; the notice's sentence goes on.
+        const detail = (Check_.integrity_detail ?? '').replace(/[.\s]*$/, '.');
+        this.App.Notification?.fireSystem(key, key === 'database.integrity' ? { message: detail } : {})
+            .catch(err => log(this.App, 'ERROR', 'Maintenance', `Could not send the ${key} notice`, err));
+    }
+
+    /**
+     * What System Maintenance's System card shows: the last nightly check, with
+     * the size and free space read now (two PRAGMAs — cheap) and whether
+     * tonight would compact.
+     */
+    async databaseReport() {
+        const Database = this.App.Database;
+        const Space_   = await this._safely('measure the database', () => Database.spaceReport(), 'DEBUG');
+        return {
+            dialect:      Database?.dialect ?? null,
+            can_compact:  !!Database?.can_compact,
+            size_bytes:   Space_?.size_bytes ?? null,
+            free_bytes:   Space_?.free_bytes ?? null,
+            compact_due:  this._compactDue(Space_),
+            last_check:   this._Last_Check_,
+        };
+    }
+
+    /** Gaps for the `database` subsystem: a check that found a problem. */
+    databaseGaps() {
+        return this._Last_Check_?.integrity === 'problem' ? ['database_integrity'] : [];
+    }
+
+    _compactDue(Space_) {
+        if (!this.App.Database?.can_compact || Space_?.free_bytes == null || !Space_.size_bytes) return false;
+        return Space_.free_bytes >= _COMPACT_MIN_FREE_BYTES
+            && Space_.free_bytes / Space_.size_bytes >= _COMPACT_FREE_SHARE;
+    }
+
+    // Rows in every table the sweep ages out — what grows, and what retention
+    // keeps in check. A table that cannot be counted is left out.
+    async _rowCounts() {
+        const Counts_ = [];
+        for (const { table } of _LOG_TABLES) {
+            const Row = await this._safely(`count ${table}`, () =>
+                this.App.Database.get(`SELECT COUNT(*) AS n FROM ${table}`));
+            if (Row) Counts_.push({ table, rows: Number(Row.n) });
+        }
+        return Counts_;
+    }
+
+    async _loadLastCheck() {
+        const Row = await this.App.Database.get(
+            `SELECT metadata FROM event_log WHERE event_type = ? ORDER BY timestamp DESC LIMIT 1`,
+            [LOG_EVENT.DB_CHECK]);
+        if (!Row) return;
+        try { this._Last_Check_ = JSON.parse(Row.metadata); } catch { /* unreadable: checked again tonight */ }
+    }
+
+    async _safely(what, fn, level = 'WARN') {
+        try {
+            return await fn();
+        } catch (err) {
+            log(this.App, level, 'Maintenance', `Could not ${what}`, err);
+            return null;
         }
     }
 

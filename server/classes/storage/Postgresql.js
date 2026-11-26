@@ -42,6 +42,14 @@ export class Database extends SqlAdapter {
     // Dialect tag used by the migration runner to pick dialect-specific files.
     get dialect() { return 'postgres'; }
 
+    // Its size only. Free space is autovacuum's to give back, and the server
+    // checks its own consistency, so the other nightly upkeep calls keep
+    // SqlAdapter's answers.
+    async spaceReport() {
+        const Row = await this.get('SELECT pg_database_size(current_database()) AS size');
+        return { size_bytes: Number(Row?.size ?? 0), free_bytes: null };
+    }
+
     // ========================================================================
     // CONNECTION
     // ========================================================================

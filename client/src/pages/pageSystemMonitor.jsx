@@ -39,6 +39,7 @@ import OsUpdatesCard           from '../cards/cardOsUpdates.jsx';
 import { subsystemRoute }      from '../utils/subsystemRoutes.js';
 import { useSystemStatus }     from '../hooks/useSystemStatus.js';
 import { ResourceTable }       from '../parts/hostResources.jsx';
+import DatabaseTable           from '../parts/tableDatabase.jsx';
 import { useT }                from '../context/I18nContext.jsx';
 
 // ---- Helpers ----------------------------------------------------------------
@@ -153,6 +154,9 @@ export default function SystemMonitorPage({ open, send, onClose, onOpenSubsystem
                                 Monitor's own read, judged by it. Blank until the
                                 first tick answers. */}
                             <ResourceTable subsystems={systemStatus?.subsystems} />
+                            {/* The database: its last nightly check, and its
+                                size and free space as the page opened. */}
+                            <DatabaseTable database={info.database} />
                             {info.device_counts?.length > 0 && <DeviceCounts rows={info.device_counts} />}
                         </div>
                     </div>

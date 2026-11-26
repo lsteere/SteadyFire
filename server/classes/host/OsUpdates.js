@@ -17,18 +17,18 @@
 // Update now, as Back up now is refused with backups off — and nothing on the
 // machine changes: the packages it needs are installed by its first run.
 //
-// WHEN (user decision, 2026-11-25):
-//   ★★ AFTER EACH SCHEDULED BACKUP, while a backup is scheduled. Backup.js calls
-//      afterBackup() once its scheduled run has ended, whatever the outcome — a
-//      disk left unplugged must not leave the house unpatched for as long as it
-//      stays unplugged, and "Backups Not Working" already says so. The copy just
-//      made is then the way back from a bad update, by construction rather than
-//      by two clocks agreeing. A backup run BY HAND is never followed: pressing
-//      Back up now must not reboot the machine under the person who pressed it.
-//   Otherwise at config.os_updates.time_spec (OS_UPDATES_TIME_SPEC_DEFAULT,
-//      3:00 AM). That timer stays armed either way and does nothing at its edge
-//      while a backup is scheduled, so turning backups on or off needs no
-//      re-arming here.
+// WHEN (user decision, 2026-11-25): the LAST step of the nightly upkeep, which
+// App.Upkeep runs in its one order (host/Upkeep.js) and starts here through
+// runScheduled():
+//   ★★ AFTER EACH SCHEDULED BACKUP, while a backup is scheduled, whatever its
+//      outcome — a disk left unplugged must not leave the house unpatched for
+//      as long as it stays unplugged, and "Backups Not Working" already says
+//      so. The copy just made is then the way back from a bad update, by
+//      construction rather than by two clocks agreeing. A backup run BY HAND is
+//      never followed: pressing Back up now must not reboot the machine under
+//      the person who pressed it.
+//   Otherwise at config.os_updates.time_spec (UPKEEP_TIME_SPEC_DEFAULT,
+//      3:00 AM) — the time Upkeep arms while these are on.
 //
 // NEVER WITH A BACKUP: an update never starts while a backup runs (it waits,
 // or Update now refuses), and Backup.js refuses or waits for a backup while an
@@ -58,12 +58,8 @@
 
 import os                  from 'os';
 import { log }             from '../../../shared/Utils.js';
-import { LOG_EVENT, ORIGIN, OS_UPDATES_TIME_SPEC_DEFAULT, featureOn } from '../../../shared/Shared.js';
-import { isMissedEdge }    from '../../../shared/Day.js';
+import { LOG_EVENT, ORIGIN, UPKEEP_TIME_SPEC_DEFAULT, featureOn } from '../../../shared/Shared.js';
 import { parseSpec }       from '../../../shared/TimeSpec.js';
-
-// The Timer countdown key for the time it runs at when no backup is scheduled.
-const _TIMER_KEY = 'os_updates.schedule';
 
 // How many past runs the card lists, and health() reads.
 const _HISTORY_LIMIT = 10;
@@ -101,10 +97,9 @@ export class OsUpdates {
 
         // Finished runs, newest first, as _history() returns them.
         this._Recent_ = [];
-        this._next_at = null;
     }
 
-    /** Read past runs, pick up a run a restart interrupted, arm the timer. Once, at boot. */
+    /** Read past runs, and pick up a run a restart interrupted. Once, at boot. */
     async start() {
         try {
             this._Recent_ = await this._history();
@@ -116,11 +111,6 @@ export class OsUpdates {
         } catch (err) {
             log(this.App, 'ERROR', 'OsUpdates', 'Could not read past update runs', err);
         }
-        this.rearm();
-    }
-
-    stop() {
-        this.App.Timer?.cancelCountdown(_TIMER_KEY);
     }
 
     // ========================================================================
@@ -139,7 +129,7 @@ export class OsUpdates {
 
     /** The time it runs at when no backup is scheduled: the saved one, or the default. */
     get time_spec() {
-        return parseSpec(this.App.config?.os_updates?.time_spec) ?? OS_UPDATES_TIME_SPEC_DEFAULT;
+        return parseSpec(this.App.config?.os_updates?.time_spec) ?? UPKEEP_TIME_SPEC_DEFAULT;
     }
 
     /**
@@ -161,44 +151,13 @@ export class OsUpdates {
     }
 
     /**
-     * Arm the fallback time, or nothing while switched off or unavailable. Safe
-     * to call any time: arming over the same key replaces it.
+     * The nightly upkeep's last step (App.Upkeep): after a scheduled backup
+     * ('backup'), or at the updates' own time ('schedule'). Never for a backup
+     * started by hand, nor for one recorded as missed.
      */
-    rearm() {
-        this.App.Timer?.cancelCountdown(_TIMER_KEY);
-        this._next_at = null;
+    runScheduled(trigger) {
         if (!this.enabled || !this.available) return;
-
-        const next = this.App.ScheduleDoEngine?.nextMomentEdge(this.time_spec, new Date());
-        if (!next) {
-            log(this.App, 'WARN', 'OsUpdates', 'The update schedule has no upcoming time — not armed');
-            return;
-        }
-        this._next_at = this.App.Timer.startCountdown(_TIMER_KEY, next.at, Fire_ => this._scheduled(Fire_));
-        log(this.App, 'INFO', 'OsUpdates', `Next update time ${this._next_at}`);
-    }
-
-    // The fallback time. While a backup is scheduled it is the backup's end that
-    // starts a run, so this edge does nothing. A time reached long after it came
-    // (a stale clock put right) is skipped: tomorrow's run catches up, and an
-    // update with a reboot in the middle of the day is the worse outcome.
-    _scheduled({ late_ms = 0 } = {}) {
-        this.rearm();
-        if (this._backupNextAt()) return;
-        if (isMissedEdge(late_ms)) {
-            log(this.App, 'INFO', 'OsUpdates', 'Scheduled update skipped — the server reached its time late');
-            return;
-        }
-        this._begin(TRIGGER.SCHEDULE, null);
-    }
-
-    /**
-     * Called by Backup.js once a SCHEDULED backup has ended, whatever its outcome.
-     * Never for a backup started by hand, nor for one recorded as missed.
-     */
-    afterBackup() {
-        if (!this.enabled || !this.available) return;
-        this._begin(TRIGGER.BACKUP, null);
+        this._begin(trigger === TRIGGER.BACKUP ? TRIGGER.BACKUP : TRIGGER.SCHEDULE, null);
     }
 
     /** Install updates now. */
@@ -220,10 +179,11 @@ export class OsUpdates {
             time_spec:       this.time_spec,
             follows_backup:  !!backup_next_at,
             // When the next run will be: after the next scheduled backup, or at
-            // its own time. Null while switched off.
+            // its own time (Upkeep's armed edge). Null while switched off, or
+            // with no day picked and no backup.
             next_at:         !this.enabled ? null
                            : backup_next_at ? backup_next_at.toISOString()
-                           : this._next_at,
+                           : this.App.Upkeep?.updates_next_at ?? null,
             running:         !!this._running,
             trigger:         this._trigger,
             started_at:      this._started_at,

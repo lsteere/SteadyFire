@@ -76,6 +76,10 @@ SteadyFire can also keep the operating system itself up to date, every package i
 
 This needs a system that installs its software with `apt`. Elsewhere the card says it is not available.
 
+## Nightly upkeep
+
+Each night SteadyFire looks after itself in one order: the bootable backup (if you have one scheduled), then the database, then the operating system updates (if switched on). The database step checks its consistency, counts what each log keeps, and compacts it, giving deleted rows' space back to the disk, but only once at least a quarter of the file, and 20 MB, is free space. With no backup scheduled, the upkeep runs at the operating system updates' time, or 3:00 AM. The results are on the **System** card of the **System Maintenance** page.
+
 ## Uninstall
 
 ```bash

@@ -73,4 +73,38 @@ export class SqlAdapter {
         err.code  = 'BACKUP_UNSUPPORTED';
         throw err;
     }
+
+    // ========================================================================
+    // NIGHTLY UPKEEP (storage/Maintenance.js nightly) — what each database
+    // can say about its own health, and do about its free space. The defaults
+    // are the answer for a database that looks after itself.
+    // ========================================================================
+
+    /**
+     * Can compact() give free space back? False for a server-type database,
+     * which reclaims its own (PostgreSQL's autovacuum).
+     */
+    get can_compact() {
+        return false;
+    }
+
+    /** { size_bytes, free_bytes } — free_bytes null when it cannot say — or null. */
+    async spaceReport() {
+        return null;
+    }
+
+    /** { ok, detail } from the database's own consistency check, or null when it has none. */
+    async checkIntegrity() {
+        return null;
+    }
+
+    /** Rewrite the database so its free space goes back to the disk. */
+    async compact() {
+        const err = new Error(`${this.dialect} databases reclaim their own free space`);
+        err.code  = 'COMPACT_UNSUPPORTED';
+        throw err;
+    }
+
+    /** Refresh what the database knows about its tables, for its query planner. */
+    async optimize() {}
 }

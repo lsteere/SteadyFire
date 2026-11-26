@@ -540,6 +540,9 @@ export class HealthMonitor {
             case 'network':
                 return await this._isNetworkReachable();
             case 'database':
+                // Connected is the answer; a problem the nightly check found
+                // (Maintenance.nightly) rides on gaps, so it reads degraded.
+                this._Gaps.database = this.App.Maintenance?.databaseGaps() ?? [];
                 return this.App.Database ? this.App.Database.isConnected() : null;
             case 'local_audio':
                 return this._areSpeakersPresent();

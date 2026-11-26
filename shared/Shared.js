@@ -425,12 +425,12 @@ export const STUCK_MINUTES_DEFAULT = 10;
 // server arms.
 export const BACKUP_TIME_SPEC_DEFAULT = Object.freeze({ type: 'fixed', time: '03:00' });
 
-// When the operating system's updates are installed, when config.os_updates
-// .time_spec says nothing — and only while no backup is scheduled: with one,
-// the updates follow each scheduled backup instead (App.OsUpdates). Same shape
-// as BACKUP_TIME_SPEC_DEFAULT. Shared so System Settings shows the fallback the
-// server arms.
-export const OS_UPDATES_TIME_SPEC_DEFAULT = Object.freeze({ type: 'fixed', time: '03:00' });
+// When the nightly upkeep runs while no backup is scheduled (App.Upkeep): the
+// operating system's updates' own time when config.os_updates.time_spec says
+// nothing, and the database's nightly check while those updates are off. With
+// a backup scheduled, the upkeep follows each scheduled backup instead. Same
+// shape as BACKUP_TIME_SPEC_DEFAULT.
+export const UPKEEP_TIME_SPEC_DEFAULT = Object.freeze({ type: 'fixed', time: '03:00' });
 
 // How many days each log table keeps, when config.retention_days says nothing
 // (System Settings > Data Retention). Keyed by table — the Maintenance sweep owns
@@ -744,6 +744,14 @@ export const LOG_EVENT = Object.freeze({
     // of a run (needrestart restarts it) reads to pick the run back up. No
     // target_cid: it is the house's, not a device's.
     OS_UPDATE:        'os_update',
+    // One row per nightly database check (Maintenance.nightly). new_value is
+    // the consistency check's verdict, 'ok' | 'problem' | 'unchecked';
+    // metadata = { checked_at, dialect, size_bytes, free_bytes, integrity,
+    // integrity_detail, tables: [{ table, rows }], compacted_at,
+    // reclaimed_bytes, compact_error, duration_ms }. compacted_at and
+    // reclaimed_bytes carry forward from night to night, so the newest row
+    // always says when the last compaction was. No target_cid.
+    DB_CHECK:         'db_check',
     // The server got a stuck WiFi adapter back on its network (HealthMonitor
     // ._recoverWifi). Written once it is seen connected again, not when it
     // was asked. new_value 'connected'; metadata = { device, fault

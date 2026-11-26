@@ -25,7 +25,7 @@
 // ============================================================================
 
 import { DatabaseSync }        from 'node:sqlite';
-import { promises as fsp }     from 'fs';
+import { promises as fsp, existsSync } from 'fs';
 import path                    from 'path';
 import { log }          from '../../../shared/Utils.js';
 import { SqlAdapter }   from './SqlAdapter.js';
@@ -238,6 +238,90 @@ export class Database extends SqlAdapter {
             throw err;
         }
         return { snapshot: snapshot_path, source: path.resolve(this.config.path) };
+    }
+
+    // ========================================================================
+    // NIGHTLY UPKEEP — see SqlAdapter. Each of these runs on the one
+    // synchronous connection, so the whole server waits for it: Maintenance
+    // asks for them only in the nightly upkeep, never in the day.
+    // ========================================================================
+
+    get can_compact() {
+        return true;
+    }
+
+    // Pages, not the file's length: a deleted row leaves its page on the free
+    // list, inside the file, until a VACUUM gives it back.
+    async spaceReport() {
+        this.ensureConnected();
+        const pragma = (name) => Object.values(this.database.prepare(`PRAGMA ${name}`).get())[0];
+        const page   = Number(pragma('page_size'));
+        return {
+            size_bytes: page * Number(pragma('page_count')),
+            free_bytes: page * Number(pragma('freelist_count')),
+        };
+    }
+
+    // quick_check, not integrity_check: the same page and row checks without
+    // matching every index entry to its row, at a fraction of the time — the
+    // server is stopped while it runs.
+    async checkIntegrity() {
+        this.ensureConnected();
+        const Rows_ = this.database.prepare('PRAGMA quick_check').all();
+        const lines = Rows_.map(Row => Object.values(Row)[0]);
+        const ok    = lines.length === 1 && lines[0] === 'ok';
+        return { ok, detail: ok ? null : lines.slice(0, 3).join('; ') };
+    }
+
+    /**
+     * VACUUM, then empty the WAL it was written through. Queued behind any
+     * write in progress (it cannot run inside a transaction), and refused with
+     * COMPACT_NO_ROOM when the disk cannot hold what it writes on the way.
+     */
+    async compact() {
+        this.ensureConnected();
+        return this._serialize(async () => {
+            const { size_bytes } = await this.spaceReport();
+            await this._requireRoomToCompact(size_bytes);
+            this._execRaw('VACUUM');
+            this._execRaw('PRAGMA wal_checkpoint(TRUNCATE)');
+        });
+    }
+
+    async optimize() {
+        this.ensureConnected();
+        this.database.exec('PRAGMA optimize');
+    }
+
+    // VACUUM writes the whole database twice on its way: a temporary copy in
+    // SQLite's temp directory, and every rewritten page into the WAL beside the
+    // database. Each needs up to the database's size free, on whichever
+    // filesystem it lands on, with a tenth to spare.
+    async _requireRoomToCompact(size_bytes) {
+        const Dirs_ = [path.dirname(path.resolve(this.config.path)), Database._tempDir()];
+        const Need_ = new Map();   // filesystem (st_dev) → { dir, bytes }
+        for (const dir of Dirs_) {
+            const dev = (await fsp.stat(dir)).dev;
+            const Entry_ = Need_.get(dev) ?? { dir, bytes: 0 };
+            Entry_.bytes += size_bytes;
+            Need_.set(dev, Entry_);
+        }
+        for (const { dir, bytes } of Need_.values()) {
+            const Fs_  = await fsp.statfs(dir);
+            const free = Number(Fs_.bavail) * Number(Fs_.bsize);
+            if (free < bytes * 1.1) {
+                const err = new Error(`Not enough free disk space to compact the database (${dir} has ${Math.round(free / 1048576)} MB, it needs about ${Math.round(bytes * 1.1 / 1048576)} MB)`);
+                err.code  = 'COMPACT_NO_ROOM';
+                throw err;
+            }
+        }
+    }
+
+    // Where SQLite puts a temporary database on Unix: the first of these that
+    // exists, in its own order (os_unix.c unixTempFileDir).
+    static _tempDir() {
+        const Candidates_ = [process.env.SQLITE_TMPDIR, process.env.TMPDIR, '/var/tmp', '/usr/tmp', '/tmp', '.'];
+        return Candidates_.find(dir => dir && existsSync(dir)) ?? '.';
     }
 
     // ========================================================================

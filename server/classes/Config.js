@@ -757,10 +757,11 @@ export class Config {
             reloaded.push('backup');
         }
 
-        // The operating system's updates: the switch (a feature), or their own time.
+        // The nightly upkeep's own time follows the OS updates' switch (a
+        // feature) and their time.
         if (patch.os_updates || patch.features) {
-            this.App.OsUpdates?.rearm();
-            reloaded.push('os_updates');
+            this.App.Upkeep?.rearm();
+            reloaded.push('upkeep');
         }
 
         if (patch.health) {
