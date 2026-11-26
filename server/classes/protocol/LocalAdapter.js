@@ -455,7 +455,7 @@ export class LocalAdapter extends ProtocolAdapter {
         const soundJob = (rpt) => ({
             ...Base_,
             kind:        'file',
-            file_path:   this.app.Notification._soundPath(Sound_),
+            file_path:   this.app.Sound.pathOf(Sound_),
             is_loopable: !!Sound_.is_loopable,
             repeat:      rpt,
             duration_ms: seconds != null ? Number(seconds) * 1000 : null,
@@ -553,10 +553,10 @@ export class LocalAdapter extends ProtocolAdapter {
      * empty sounds directory must not leave a Play with no way to say "twice".
      */
     _soundsThatLoop(loops) {
-        const Sounds_ = [...this.app.Notification.SOUNDS.values()];
-        const values  = Sounds_.filter(s => !!s.is_loopable === loops).map(s => s.sound_id);
+        const Sounds_ = this.app.Sound.list();
+        const values  = Sounds_.filter(s => !!s.is_loopable === loops).map(s => s.sound_cid);
 
-        const Default_ = this.app.Notification.SOUNDS.get(this._defaultSound());
+        const Default_ = this.app.Sound.get(this._defaultSound());
         if (!!Default_?.is_loopable === loops) values.push(null);
 
         // ★ "None" KEEPS Repeat AND LOSES Duration, and it is the only value for
@@ -581,31 +581,31 @@ export class LocalAdapter extends ProtocolAdapter {
      * was written for. A Play that names no sound is `On` — the power button,
      * and an alert path that only speaks never gets here — so it must still make
      * a noise. A Play that names a sound the directory no longer has is the
-     * dangerous case: a file renamed months after a routine stored it. Falling
-     * back is what keeps the alarm audible; the log line is what makes the
-     * rename findable.
+     * dangerous case: a sound whose file was deleted from the disk months
+     * after a routine stored it. Falling back is what keeps the alarm audible;
+     * the log line, and the routine's own report (Sound.routinesWithMissingSound),
+     * are what make it findable.
      *
-     * ★ A NAME THAT IS NOT IN THE MAP NEVER BECOMES A PATH. `_lookupSound`
-     * resolves against the scan, so the fallback below is also the boundary that
-     * stops a crafted Sound argument from naming a file outside the directory.
+     * ★ A CID THAT IS NOT IN THE MAP NEVER BECOMES A PATH. The map holds only
+     * rows the scan matched to a file, so the fallback below is also the
+     * boundary that stops a crafted Sound argument naming a file elsewhere.
      */
-    _resolveSound(name) {
-        const Sounds_ = this.app.Notification.SOUNDS;
+    _resolveSound(sound_cid) {
+        const Sound = this.app.Sound;
 
-        if (name) {
-            const Named_ = Sounds_.get(String(name));
-            if (Named_) return Named_;
-            log(this.app, 'WARN', 'LocalAdapter.play',
-                `Sound "${name}" is not in the sounds directory — falling back to the default`);
+        if (sound_cid) {
+            const Named_ = Sound.get(String(sound_cid));
+            if (Named_ && !Named_.is_missing) return Named_;
+            log(this.app, 'WARN', 'LocalAdapter.play', Named_
+                ? `Sound "${Named_.name}" has no file — playing the default instead`
+                : `Sound ${sound_cid} is not in the library — playing the default instead`);
         }
 
-        const Default_ = Sounds_.get(this._defaultSound());
+        // The default is never a missing sound (Sound.defaultCid), and is null
+        // only when every sound is.
+        const Default_ = Sound.get(Sound.defaultCid());
         if (Default_) return Default_;
-
-        // The configured default is missing too. Anything audible beats silence.
-        const First_ = Sounds_.values().next().value;
-        if (!First_) throw new Error('Local: the sounds directory is empty');
-        return First_;
+        throw new Error('Local: there is no sound to play — every sound in the library is missing');
     }
 
     /**
@@ -616,11 +616,11 @@ export class LocalAdapter extends ProtocolAdapter {
      * shows is BY CONSTRUCTION what the speaker will sound.
      *
      * The answer itself belongs to `Notification`, which owns the library the
-     * name has to exist in — see `Notification.defaultSound()` for why it is
+     * name has to exist in — see `Sound.defaultCid()` for why it is
      * chime.wav. Local is one of three callers, not the definition.
      */
     _defaultSound() {
-        return this.app.Notification.defaultSound();
+        return this.app.Sound.defaultCid();
     }
 
     /**
@@ -664,10 +664,13 @@ export class LocalAdapter extends ProtocolAdapter {
         // `group` is the heading the list draws each sound under (its folder —
         // soundCategory); the map is already in heading order. `loops` marks a
         // sound that plays for a Duration rather than a count.
-        return [...this.app.Notification.SOUNDS.values()]
-            .map(Sound_ => ({ value: Sound_.sound_id, label: Sound_.name,
-                              group: Sound_.category, group_label: Sound_.category_label,
-                              loops: !!Sound_.is_loopable }));
+        //
+        // A MISSING sound is still listed, so a step that names one shows it
+        // rather than an empty field — marked, so nobody picks it new.
+        return this.app.Sound.list()
+            .map(Sound_ => ({ value: Sound_.sound_cid, label: Sound_.name,
+                              group: Sound_.heading, group_label: Sound_.heading_label,
+                              loops: !!Sound_.is_loopable, missing: !!Sound_.is_missing }));
     }
 
     /**
@@ -676,7 +679,7 @@ export class LocalAdapter extends ProtocolAdapter {
      * the file IS adding the sound — so the editor opening is the event.
      */
     async refreshArgOptions() {
-        await this.app.Notification?._loadSounds();
+        await this.app.Sound?.load();
     }
 
     /** Report a change in whether this output is making a noise. */

@@ -1,38 +1,34 @@
 # Sounds
 
-**This directory IS the shipped sound library.** Every `.wav` in it is offered
-wherever a sound is chosen — a Pi annunciator's `Play`, a Tell Someone step's
-speaker — and adding one is exactly copying it in. There is no table, no import
-step and no id: the filename is the name the system stores and the name the
-user sees.
+**This directory holds the shipped sound files.** The sound *library* is the
+`sound` table (migration 5021, `server/classes/managers/Sound.js`): one row
+per sound, with a cid. What a routine stores is the cid, so a sound's name can
+change and nothing that plays it breaks. The file is storage.
 
-The rules, all enforced in `shared/Audio.js`:
-
-- **`.wav` only.** The player parses RIFF/WAVE itself, so an `.mp3` here is a
-  sound this system cannot play and is not offered. Dotfiles are skipped.
-- **A `_loop` suffix means the sound loops seamlessly** — `siren_loop.wav`.
-  Only such a sound is offered a Duration; everything else sounds a whole
-  number of times via Repeat. ⚠ The marker is load-bearing: renaming
-  `siren_loop.wav` to `siren.wav` breaks every routine that stored the old name
-  *and* silently stops the looping.
-- **A folder is a heading, and nothing more.** Sounds sit one folder deep, and
-  the folder is the heading the picker lists them under. A leading number orders
-  the headings and is not shown (`10_attention` → "Attention"). The stored name
-  is still the bare filename, so moving a file to another folder changes its
-  heading and breaks nothing — which is also why **a filename may appear only
-  once** across every folder; a second copy is not offered and is named in the
-  log.
-
-The name shown in a picker is the filename without its extension or marker, so
-`front_door_loop.wav` reads as "Front door".
+- **A sound shipped here needs its row in a migration** — its fixed cid, name,
+  heading and whether it loops — so every install gives it the same cid. A
+  file found with no row is still registered at boot (with a cid of its own,
+  and a WARN naming the omission).
+- **`.wav` only.** The player parses RIFF/WAVE itself, so an `.mp3` is a sound
+  this system cannot play and is not offered. Dotfiles are skipped.
+- **Files sit one folder deep.** The folders (`10_attention`, …) and the
+  `_loop` suffix are for whoever browses the files, and for a file registered
+  at boot: its heading is taken from its folder (the number is dropped) and
+  its looping from the suffix, once. After that the row decides both.
+- **A row whose file is gone stays, marked missing.** It is listed dimmed in
+  the Sound picker, anything that plays it plays the default sound with a
+  WARN, and every routine that uses it says so (Broken.js) until the file is
+  back or the step is changed. A file moved to another folder by hand is
+  re-linked to its row by filename.
 
 ## The house's own sounds
 
 Sounds a house adds go in **`<prefix>/sounds`** (`/opt/steadyfire/sounds`), not
 here. This directory is inside the release, and every update unpacks a new
 release — a sound copied in here stays behind in the old one. The installer
-links each release's `server/house_sounds` to that folder; it follows the same
-rules (one folder deep for headings, names unique across both libraries). In a
+links each release's `server/house_sounds` to that folder. A `.wav` copied
+into it by hand is registered at boot like any other: its name from the
+filename, its heading from its folder ("My sounds" at the top level). In a
 working checkout `server/house_sounds/` is a plain, git-ignored folder.
 
 ## What ships

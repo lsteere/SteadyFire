@@ -367,6 +367,13 @@ export function recordSituations(record, devices, routines, howOf = null) {
         // limit is a server setting, not a fact about the record.
         if (record.repeat_over_limit === 1 || record.repeat_over_limit === true)
             return _doesNothing('cardroutine.repeat_over_limit', response);
+
+        // A step plays a sound whose file is gone from the disk. It still runs
+        // — the default sound plays instead — so it sits beside the Repeat
+        // above. Server-decided (Sound.routinesWithMissingSound): the files are
+        // the server's to see.
+        if (record.sound_missing === 1 || record.sound_missing === true)
+            return _doesNothing('cardroutine.sound_missing', response);
     } else if (record.curve_cid) {
         // A curve is neither a watch nor a routine: it has no sources, nothing
         // to run, and no targets of its own — it is a shape that something else

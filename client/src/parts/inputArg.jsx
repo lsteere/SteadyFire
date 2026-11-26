@@ -129,6 +129,21 @@ function LoopMark({ t }) {
 }
 
 /**
+ * What follows an option's name: ∞ for a sound that loops, and "missing" for
+ * one whose file is gone — still listed, so a step that names it shows it
+ * rather than an empty field, but marked so nobody picks it new.
+ */
+function OptionMarks({ o, t }) {
+    if (!o.loops && !o.missing) return null;
+    return (
+        <span className="row-inline gap-xs">
+            {o.loops && <LoopMark t={t} />}
+            {o.missing && <span className="dim font-sm">{t('routineedit.sound_missing')}</span>}
+        </span>
+    );
+}
+
+/**
  * A picklist's options with a heading row wherever the GROUP changes — the
  * sounds a speaker offers, listed under the folder each sits in. The server
  * sends them already in order; this only draws the breaks. One group (or none)
@@ -300,7 +315,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false, on
                 <>
                     <button className="sheet-trigger" onClick={() => setSheetOpen(true)}>
                         {selected
-                            ? <span className="row-inline gap-xs">{optionLabel(selected)}{selected.loops && <LoopMark t={t} />}</span>
+                            ? <span className="row-inline gap-xs">{optionLabel(selected)}<OptionMarks o={selected} t={t} /></span>
                             : <span className="sheet-trigger-placeholder">
                                   {Parked_
                                       ? t('routineedit.parked_default', { label: optionLabel(Parked_) })
@@ -313,7 +328,7 @@ export default function ArgInput({ arg, value, onChange, label, bare = false, on
                         title={formatPascalCase(arg.name)}
                         options={withGroupHeaders(arg.options, t).map(o => o.header ? o : ({
                             value: String(o.value), label: optionLabel(o),
-                            after: o.loops ? <LoopMark t={t} /> : null,
+                            after: (o.loops || o.missing) ? <OptionMarks o={o} t={t} /> : null,
                             // Nothing to hear in "None" (the empty sound).
                             trailing: onSample && o.value !== '' && o.value != null
                                 ? <button type="button" className="btn btn-icon btn-icon--small"

@@ -47,6 +47,7 @@ export const ENTITY = Object.freeze({
     ROUTINE:      'Rout',
     SCHEDULE_ALLOW: 'SchAllow', // the reusable predicate that gates a watch
     SEGMENT:      'Seg',       // one segment of an Allow schedule
+    SOUND:        'Sound',     // a sound in the library — shipped or the house's own (sound)
     TIMER:        'Timer',
     TOKEN:        'Token',
     USER:         'User',

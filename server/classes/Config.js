@@ -842,13 +842,13 @@ export class Config {
 
         // ★ sounds_dir NOW DECIDES WHAT THE SOUND LIST CONTAINS. It used to be
         // read at call time and needed no reinit; since the directory replaced
-        // the sound_library table, the list is SCANNED into Notification.SOUNDS
+        // the sound_library table, the list is SCANNED into App.Sound
         // and pointing the key somewhere else leaves every sound in the picker
         // naming a file that is no longer there. Same shape as the audio_devices
         // case above: a config key that used to be a value read on demand became
         // one that defines a set.
         if (Object.prototype.hasOwnProperty.call(patch, 'sounds_dir') && this.App.Notification) {
-            await this.App.Notification._loadSounds();
+            await this.App.Sound?.load();
             reloaded.push('sounds_dir');
         }
 

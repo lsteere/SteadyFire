@@ -638,12 +638,14 @@ export class AutoName {
                                      this._attrValueText(action));
             }
             case STEP.COMMAND: {
-                const detail = Object.entries(action.args ?? {}).map(([k, v]) => {
-                    // A curve argument is a lookup table, not a value to print.
-                    const shown = (v && typeof v === 'object' && Array.isArray(v.curve))
-                        ? 'By time of day' : v;
+                const detail = (await Promise.all(Object.entries(action.args ?? {}).map(async ([k, v]) => {
+                    // A curve argument is a lookup table, not a value to print;
+                    // a sound is stored as its cid, and printed as its name.
+                    const shown = (v && typeof v === 'object' && Array.isArray(v.curve)) ? 'By time of day'
+                        : (typeof v === 'string' && v.startsWith(`${ENTITY.SOUND}.`)) ? await cidName(this.App, v)
+                        : v;
                     return `${_toWords(k)}: ${shown}`;
-                }).join(', ');
+                }))).join(', ');
                 return await compose(_toWords(action.command || '?'), detail);
             }
             case STEP.DELAY: {

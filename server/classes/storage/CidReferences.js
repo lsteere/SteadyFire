@@ -219,6 +219,7 @@ const AUTHORITIES = Object.freeze({
     calc:     { table: 'calc_reading',   column: 'calc_cid'          },
     range:    { table: 'range_',         column: 'range_cid'         },
     mode:     { table: 'mode',           column: 'mode_cid'          },
+    sound:    { table: 'sound',          column: 'sound_cid'         },
     special_date: { table: 'special_date', column: 'special_date_cid' },
     schedule_allow: { table: 'schedule_allow', column: 'schedule_allow_cid' },
     // The account's key is named user_id but holds a cid ('User.…').
@@ -241,6 +242,7 @@ const _AUTHORITY_BY_PREFIX = Object.freeze({
     [ENTITY.CALC]:           'calc',
     [ENTITY.RANGE]:          'range',
     [ENTITY.MODE]:           'mode',
+    [ENTITY.SOUND]:          'sound',
     [ENTITY.SPECIAL_DATE]:   'special_date',
     [ENTITY.SCHEDULE_ALLOW]: 'schedule_allow',
     [ENTITY.USER]:           'user',
@@ -653,10 +655,14 @@ export const CID_REFERENCES = Object.freeze([
     // this table: a step switching into a deleted mode one hop away is the same
     // break. A number or a word names nothing an authority vouches for, so the
     // sweep passes over it.
+    // A sound answer (migration 5021) — the routine asks WHICH SOUND — is
+    // accepted too. A sound is never deleted while something names it (the
+    // Sounds card refuses), so `flag` here is the mode's policy, unexercised
+    // by sounds.
     { table: 'routine_action', column: 'answer',
       keys: ['routine_cid', 'execution_order'],
       owner: 'routine_cid',
-      policy: 'flag', accepts: ['mode'],
+      policy: 'flag', accepts: ['mode', 'sound'],
       used_by: { shown_by: "the mode editor's Used By — Change mode to" },
       flag_column: 'is_dangling', broken_column: 'dangling_cid',
       note: 'Run Routine step answering with a mode that was removed' },
@@ -784,10 +790,11 @@ export const CID_REFERENCES = Object.freeze([
     // `flag`: a link has no flag of its own, and a cleared answer is visibly
     // unanswered in its editor and reported as skipped when it runs. `owner` is
     // the When or the mode; Mode.usedBy names the watch a When belongs to.
+    // …or a sound (migration 5021), never removed while named — see above.
     { table: 'action',         column: 'answer',
       keys: ['owner_cid', 'action_cid', 'on_event'],
       owner: 'owner_cid',
-      policy: 'null_out', accepts: ['mode'],
+      policy: 'null_out', accepts: ['mode', 'sound'],
       used_by: { shown_by: "the mode editor's Used By — Change mode to" },
       note: 'link answering with a mode that was removed — now unanswered' },
 
@@ -807,6 +814,16 @@ export const CID_REFERENCES = Object.freeze([
       policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
     { table: 'routine_action_arg', column: 'routine_cid',
       policy: 'keep', used_by: false, note: 'owned — deleted with its routine' },
+    // The sound a Play plays (migration 5021) — the one argument whose value
+    // is a cid. `keep`: a sound is never deleted while a step names it (the
+    // Sounds card refuses and names the routines), and a sound whose FILE is
+    // gone keeps its row, so there is nothing for a sweep to repair.
+    { table: 'routine_action_arg', column: 'value', where: "name = 'Sound'",
+      keys: ['routine_cid', 'execution_order', 'seq'],
+      owner: 'routine_cid',
+      policy: 'keep', accepts: ['sound'],
+      used_by: { shown_by: 'the Sound field of the step that plays it' },
+      note: 'a step playing a sound — refused deletion while named' },
     { table: 'watch',          column: 'dangling_cid',
       policy: 'keep', used_by: false, note: 'records WHAT broke — deliberately outlives its target' },
     { table: 'watch_source',   column: 'source_cid',
@@ -1613,9 +1630,17 @@ function _cidPathsIn(value, path, out) {
 export async function auditJsonCids(App, db = App.Database) {
     const found = [];
     for (const { table, column, json } of JSON_VALUE_COLUMNS) {
+        // ★ WHAT THE REGISTRY ALREADY SEES IS NOT HIDDEN. A step's Sound
+        // argument holds a sound's cid (migration 5021) and is declared above,
+        // `where` and all — so it is a reference with an entry, which is what
+        // this audit asks every cid to become. Read from the registry, so a
+        // second declared argument needs no edit here.
+        const Declared_ = CID_REFERENCES.filter(R_ => R_.table === table && R_.column === column);
+        if (Declared_.some(R_ => !R_.where)) continue;
+        const unseen = Declared_.map(R_ => ` AND NOT (${R_.where})`).join('');
         let rows;
         try {
-            rows = await db.all(`SELECT ${column} AS blob FROM ${table} WHERE ${column} IS NOT NULL`);
+            rows = await db.all(`SELECT ${column} AS blob FROM ${table} WHERE ${column} IS NOT NULL${unseen}`);
         } catch { continue; }   // a table this database has not migrated yet
 
         const paths = new Set();

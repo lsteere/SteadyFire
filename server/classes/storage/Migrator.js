@@ -74,6 +74,7 @@ const ENTITY_ID_COLUMNS = [
     ['organizer_item', 'item_id',          ENTITY.ITEM],
     ['routine',        'routine_cid',       ENTITY.ROUTINE],
     ['service_interlock', 'interlock_cid',  ENTITY.INTERLOCK],
+    ['sound',          'sound_cid',         ENTITY.SOUND],
     ['timer',          'timer_cid',         ENTITY.TIMER],
     ['user_account',   'user_id',           ENTITY.USER],
     ['watch',          'watch_cid',         ENTITY.WATCH],

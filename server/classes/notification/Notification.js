@@ -13,7 +13,6 @@
 // Memory maps loaded at startup (nothing queries these tables again at runtime):
 //   SYSTEM_ROUTINES — system_key        → routine_cid  (what fireSystem reads)
 //   PREFS          — user_id            → [ notification_pref rows ]
-//   SOUNDS         — file name          → sound scanned from sounds_dir
 //   USERS          — user_id            → user_account row (and the ONLY place
 //                    an email address is read from — see emailAddressOf)
 //
@@ -31,11 +30,8 @@
 //   - Watch evaluation or routine sequencing
 // ============================================================================
 
-import fs                    from 'fs';
-import path                  from 'path';
 import nodemailer            from 'nodemailer';
 import { AudioPlayer }       from './AudioPlayer.js';
-import { isSoundFile, soundLabel, soundLoops, soundCategory } from '../../../shared/Audio.js';
 import { log, buildCid, scrubCids, nameList, cidName, qualifyLabel } from '../../../shared/Utils.js';
 import { ENTITY, baseCid, isGroupCid, nodeCidOf } from '../../../shared/cid.js';
 import { EVENTS, EVENT_TYPE, DEFAULT_EVENT_TYPE, TEMPLATE_TOKENS } from '../../../shared/Shared.js';
@@ -153,7 +149,6 @@ export class Notification {
         // In-memory maps — populated by initialize()
         this.SYSTEM_ROUTINES = new Map();   // key → routine_cid (what fireSystem reads)
         this.PREFS         = new Map();
-        this.SOUNDS        = new Map();
         this.USERS         = new Map();
 
         // Sender dispatch table — keyed by action_type
@@ -204,7 +199,6 @@ export class Notification {
             await Promise.all([
                 this._loadSystemRoutines(),
                 this._loadPrefs(),
-                this._loadSounds(),
                 this._loadUsers(),
             ]);
 
@@ -267,144 +261,6 @@ export class Notification {
         return this._loadTable('notification pref(s)',
             `SELECT * FROM notification_pref`,
             this.PREFS, r => r.user_id, { grouped: true });
-    }
-
-    /**
-     * The sounds directory IS the sound library.
-     *
-     * ★ THERE IS NO TABLE BEHIND THIS ANY MORE, and the argument that ended it
-     * is the foreign key it used to have: `alert_action.sound_id` referenced
-     * `sound_library(sound_id) ON DELETE SET NULL`, which protected against a
-     * library ROW vanishing — something only a hand-edit of the database could
-     * do — while the failure that actually happens, somebody deleting the FILE,
-     * went straight through unnoticed. It guarded the impossible case and
-     * permitted the real one. Everything else the table held is derivable from
-     * the directory (the name from the filename, looping from the `_loop`
-     * marker) or served an import screen that no longer needs to exist: drop a
-     * .wav in and it is playable, which is what a user expected all along.
-     *
-     * ⚠ SCANNED ONCE, NOT PER PLAY. A readdir is cheap but the alert path is not
-     * the place to spend it, and a directory read that fails mid-alarm must not
-     * be what decides whether the house makes a noise. Re-scanned on the same
-     * reload that re-reads the tables.
-     *
-     * ⚠ THE MAP IS CLEARED ONLY AFTER THE READ SUCCEEDS, which is what makes a
-     * rescan safe to run from a picker. A transient failure then leaves the
-     * PREVIOUS list standing rather than emptying the library out from under an
-     * alarm that is about to need it; at boot there is nothing to keep, so the
-     * same code leaves it empty. Either way the server still starts, every other
-     * channel still delivers, and the failure is one line in the log.
-     */
-    //
-    // ★ TWO ROOTS: the library that ships (sounds_dir, inside the release) and
-    // the HOUSE's own (house_sounds_dir, outside it — an update unpacks a new
-    // release folder, so a sound copied into the shipped one was gone at the
-    // next update). Each holds sounds at its top and one level of folders,
-    // and a folder is only a HEADING — see soundCategory.
-    //
-    // ★ A NAME MEANS ONE FILE. The stored name is the bare filename, so the
-    // same name in two places is refused at the scan: the first found (the
-    // shipped library first) plays and the other is named in the log, rather
-    // than which one sounds depending on directory order.
-    async _loadSounds() {
-        const Found_ = [];
-        try {
-            Found_.push(...await this._scanSounds(this._soundsDir()));
-        } catch (error) {
-            log(this.App, 'ERROR', 'Notification', `Failed to read sounds directory ${this._soundsDir()}`, error);
-            return;
-        }
-        // The house folder may simply not exist yet — nothing has been added.
-        try {
-            Found_.push(...await this._scanSounds(this._houseSoundsDir()));
-        } catch (error) {
-            if (error.code !== 'ENOENT') {
-                log(this.App, 'ERROR', 'Notification', `Failed to read house sounds directory ${this._houseSoundsDir()}`, error);
-            }
-        }
-
-        // Heading order, then the heading, then the name — the order every
-        // picker lists them in, so the map's own order is the list's.
-        Found_.sort((a, b) => a.category_rank - b.category_rank
-            || a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
-
-        this.SOUNDS.clear();
-        for (const Sound_ of Found_) {
-            const Have_ = this.SOUNDS.get(Sound_.sound_id);
-            if (Have_) {
-                log(this.App, 'WARN', 'Notification',
-                    `Sound "${Sound_.sound_id}" is in ${path.join(Have_.root, Have_.file_path)} and `
-                    + `${path.join(Sound_.root, Sound_.file_path)} — a name can mean only one sound, so the second is not offered`);
-                continue;
-            }
-            this.SOUNDS.set(Sound_.sound_id, Sound_);
-        }
-        log(this.App, 'INFO', 'Notification', `Loaded ${this.SOUNDS.size} sound(s)`);
-    }
-
-    /** One root's sounds: those at its top, and one level of heading folders. */
-    async _scanSounds(root) {
-        const entry = (file_name, dir_name) => {
-            const Cat_ = soundCategory(dir_name);
-            return {
-                sound_id:       file_name,
-                name:           soundLabel(file_name),
-                root,
-                file_path:      dir_name ? path.join(dir_name, file_name) : file_name,
-                is_loopable:    soundLoops(file_name) ? 1 : 0,
-                category:       Cat_.key,
-                category_label: Cat_.label,
-                category_rank:  Cat_.rank,
-            };
-        };
-        const Out_ = [];
-        for (const Ent_ of await fs.promises.readdir(root, { withFileTypes: true })) {
-            if (Ent_.isFile() && isSoundFile(Ent_.name)) Out_.push(entry(Ent_.name, null));
-            if (Ent_.isDirectory() && !Ent_.name.startsWith('.')) {
-                for (const file_name of await fs.promises.readdir(path.join(root, Ent_.name))) {
-                    if (isSoundFile(file_name)) Out_.push(entry(file_name, Ent_.name));
-                }
-            }
-        }
-        return Out_;
-    }
-
-    /** Where the shipped sounds live. One reader of the config key, so one default. */
-    _soundsDir() {
-        return this.App.config?.sounds_dir || './sounds';
-    }
-
-    /**
-     * Where the house's own sounds live — outside the release, so an update
-     * keeps them. The installer links ./house_sounds to <prefix>/sounds; a
-     * working checkout has it as a plain (ignored) folder.
-     */
-    _houseSoundsDir() {
-        return this.App.config?.house_sounds_dir || './house_sounds';
-    }
-
-    /**
-     * The sound to play when nobody named one — `default_sound` in config, and
-     * the shipped chime only if there is no configuration at all.
-     *
-     * Lives here, with the library it names, because everything that needs a
-     * sound without being told which one asks the same question: an untouched
-     * `Play` (Local), the Sound picker's resting value, and the speaker test
-     * button, whose whole point is "make a noise on THIS device" and which has
-     * no business caring which noise.
-     *
-     * ★ chime.wav BECAUSE THAT IS WHAT `On` ALREADY PLAYED, not because it is
-     * the nicer noise. The old ladder resolved an unstated urgency to SERIOUS
-     * and then to the loudest sound at or below it, which with alarm.wav sitting
-     * at EMERGENCY meant the chime. Picking the klaxon here would have been a
-     * silent behaviour change on every existing On — a power button that started
-     * shrieking — smuggled in under a refactor.
-     *
-     * ★ A FILENAME, NOT A SHORTHAND. Migration 2020 made the file name the only
-     * way to name a sound; a caller that still says 'chime' names nothing.
-     */
-    defaultSound() {
-        return this.App.config?.default_sound ?? 'chime.wav';
     }
 
     /**
@@ -1168,8 +1024,12 @@ export class Notification {
             // request, and the configured default is the answer to it. Before
             // this, the button carried a hardcoded name of its own — a pre-2020
             // shorthand — and every test failed with "Sound not found".
-            const Sound_    = this._lookupSound(sound_id);
-            const file_path = this._soundPath(Sound_);
+            //
+            // A sound named that is not in the library — or whose file is gone —
+            // throws: a test that cannot find its sound has to say so.
+            const Sound_ = this.App.Sound.get(sound_id || this.App.Sound.defaultCid());
+            if (!Sound_ || Sound_.is_missing) throw new Error(`Sound not found: ${sound_id || 'the default sound'}`);
+            const file_path = this.App.Sound.pathOf(Sound_);
             log(this.App, 'INFO', 'Notification', `Audio test: playing "${Sound_.name}" (${file_path})`);
             await this.Audio.playFile(file_path, volume, alsa_device, start_silence_ms);
             return {};
@@ -1697,56 +1557,6 @@ export class Notification {
         const Device_ = (this.App.config?.audio_devices ?? [])
             .find(d => d.alsa_device === alsa_device);
         return Device_?.start_silence_ms ?? 0;
-    }
-
-    /**
-     * Resolve a sound's name to a scanned sound.
-     *
-     * ★ THE NAME IS THE FILENAME. Migration 2020 rewrote the last shorthands
-     * ('chime', 'alarm') into the filenames they always stood for, so there is
-     * exactly one way to name a sound and no path is built from a sound_type
-     * anywhere.
-     *
-     * ⚠ IT TAKES A NAME, AND NEVER A KIND. This used to fall back
-     * `sound_id || sound_type`, from the days when sound_type WAS the name. After
-     * 2020 that column only ever holds 'file' or 'tts', so the fallback could
-     * produce exactly one thing — the literal string 'file' — and an audio action
-     * whose sound was never picked failed with "Sound not found in ./sounds:
-     * file". A kind is not a name. Do not reintroduce the parameter.
-     *
-     * ⚠ NOTHING NAMED MEANS THE DEFAULT, NOT AN ERROR — one place to change what
-     * the house sounds, rather than the name copied onto every row that might
-     * want it. By the time anything asks this question, a sound is already
-     * wanted.
-     *
-     * Throws rather than falling back to silence when a name IS given and misses:
-     * an alert that cannot find its sound has to say so, or a house goes quiet
-     * with nothing in the log.
-     */
-    _lookupSound(sound_id) {
-        const id = sound_id || this.defaultSound();
-        const Sound_ = this.SOUNDS.get(id);
-        if (!Sound_) throw new Error(`Sound not found in ${this._soundsDir()}: ${id}`);
-        return Sound_;
-    }
-
-    /**
-     * Path of a scanned sound, resolved against sounds_dir.
-     *
-     * ★ THE ONLY SAFE INPUT IS ONE THAT CAME OUT OF `SOUNDS`. A sound name is
-     * now CLIENT INPUT — it arrives as a Play argument and as an alert action's
-     * sound — so a name joined straight onto a directory is a file read waiting
-     * to happen (`../../etc/shadow`). Every caller therefore goes through
-     * `_lookupSound` first, which can only return an entry the scan itself put
-     * in the map; this function joins a name the filesystem already gave us
-     * back, never one a request supplied. Do not add a string overload.
-     *
-     * Absolute paths are no longer honoured. A sound is a file in the sounds
-     * directory, and accepting a path from anywhere would reopen exactly the
-     * hole the lookup closes.
-     */
-    _soundPath(Sound_) {
-        return path.join(Sound_.root, Sound_.file_path);
     }
 
     // ⚠ QUIET HOURS LIVED HERE AND IS GONE (migration 2035). It gated email and

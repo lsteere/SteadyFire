@@ -101,6 +101,7 @@ import { Authz }             from './classes/client/Authz.js';
 import { Severity }          from './classes/managers/Severity.js';
 import { AutoName }          from './classes/managers/AutoName.js';
 import { Notification }      from './classes/notification/Notification.js';
+import { Sound }             from './classes/managers/Sound.js';
 import { Config, RUNTIME_SECRETS, applyTimezone, isDebugForced, remoteAccessOffered } from './classes/Config.js';
 import { Host }              from './classes/host/Host.js';
 import { acquireInstanceLock, releaseInstanceLock } from './classes/host/InstanceLock.js';
@@ -325,6 +326,7 @@ class AutoServer {
         this.User            = null;
         this.Favorites       = null;
         this.Notification    = null;
+        this.Sound           = null;
         this.Session         = null;
         this.SetupCode       = null;
         this.Config          = null;
@@ -458,6 +460,13 @@ class AutoServer {
             // because it must land before anything reads a renamed key, and
             // before a client can save over the file from the config editor.
             await this.Config.upgradeLegacyKeys();
+
+            // The sound library. After Config, because it converts a
+            // default_sound still stored by filename (Sound._convertStoredNames)
+            // and writes the file back; before the protocol adapters, whose
+            // first sync builds the speakers' Play arguments from it.
+            this.Sound = new Sound(this);
+            await this.Sound.load();
 
             // Reboot/shutdown of the machine itself — no initialize() either.
             this.Host = new Host(this);

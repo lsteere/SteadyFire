@@ -595,6 +595,11 @@ export function routineHandlers(app) {
         // A Repeat saved under a limit since lowered. It runs, capped — see
         // shared/RoutineBlocks.js — and Broken.js reports it until edited.
         routine.repeat_over_limit = repeatsOverLimit(routine.actions, repeatLimits(app.config?.routines)) ? 1 : 0;
+        // A step playing a sound whose file is gone. It plays the default
+        // instead — and Broken.js says so until the file is back or the step
+        // is changed. Same contract as needs_home_location above.
+        const soundMissing = ctx?.soundMissing ?? (await app.Sound?.routinesWithMissingSound()) ?? new Set();
+        routine.sound_missing = soundMissing.has(routine.routine_cid) ? 1 : 0;
 
         // Enough for a picker to show the "?" and know it must ask. The
         // descriptor behind it costs dictionary lookups per routine and is
@@ -617,6 +622,7 @@ export function routineHandlers(app) {
     async function routineListContext() {
         return {
             needLocation: (await app.Sun?.routinesNeedingLocation()) ?? new Set(),
+            soundMissing: (await app.Sound?.routinesWithMissingSound()) ?? new Set(),
             unavailable:  await buildUnavailableContext(app),
             param:        {},
         };

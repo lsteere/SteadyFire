@@ -295,6 +295,7 @@ async function _broken(App) {
     // the loop below costs nothing on a configured box — same contract, and the
     // same failure, as the watch pass further down.
     const needRoutineLocation = (await App.Sun?.routinesNeedingLocation()) ?? new Set();
+    const soundMissing        = (await App.Sound?.routinesWithMissingSound()) ?? new Set();
 
     for (const routine of routines) {
         routine.actions = actionsByRoutine.get(routine.routine_cid) ?? [];
@@ -306,6 +307,7 @@ async function _broken(App) {
         // The same computer the routine's own card uses — see notifyGap.
         routine.notify_gap = notifyGap(App, routine.actions);
         routine.repeat_over_limit = repeatsOverLimit(routine.actions, repeatLimits(App.config?.routines)) ? 1 : 0;
+        routine.sound_missing = soundMissing.has(routine.routine_cid) ? 1 : 0;
     }
     const routineByCid = new Map(routines.map(r => [r.routine_cid, r]));
 

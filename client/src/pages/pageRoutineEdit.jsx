@@ -273,7 +273,7 @@ function toWords(str) {
 //                 different rooms stay apart. Falls back to the base name.
 //   deviceFirst — put the device before the action ("Lamp (Kitchen) — On"
 //                 instead of "On — Lamp (Kitchen)").
-function actionSummary(action, devices, routines, groups, modes, { labelFor = null, deviceFirst = false, audienceOptions = [], settings = null } = {}, t) {
+function actionSummary(action, devices, routines, groups, modes, { labelFor = null, deviceFirst = false, audienceOptions = [], settings = null, soundNames = null } = {}, t) {
     function targetLabel() {
         if (action.target_cid?.startsWith('Group.')) {
             return (groups || []).find(g => g.cluster_group_cid === action.target_cid)?.name ?? labelFor?.(action.target_cid)?.qualified ?? '';
@@ -335,6 +335,8 @@ function actionSummary(action, devices, routines, groups, modes, { labelFor = nu
                     if (v.hue_deg != null)       return `${label}: ${Math.round(v.hue_deg)}°, ${Math.round(v.sat_pct)}%`;
                     return `${label}: ${JSON.stringify(v)}`;
                 }
+                // A sound is stored as its cid; the row says its name.
+                if (soundNames?.has(v)) return `${label}: ${soundNames.get(v)}`;
                 return `${label}: ${argToDisplay(Arg_, v, settings)}${argUnit(Arg_, settings)}`;
             }).join(', ');
             return compose(cmd, paramStr);
@@ -581,6 +583,7 @@ export default function RoutineEditPage({
     // Someone step can both be open across an edit, and sharing one slot let the
     // speaker's Play schema land in the Control form's arguments.
     const [annunciators,     setAnnunciators]     = useState([]);
+    const [soundNames,       setSoundNames]       = useState(null);
     // Channels this SERVER cannot deliver on, { channel: reason }, from the same
     // response the annunciator list arrives in. A hint beside the buttons, never
     // a gate on Save — see the note on the server side.
@@ -756,6 +759,10 @@ export default function RoutineEditPage({
             // schema the '@speaker' resolution it awaits. Dropped so the next
             // ask re-requests instead of re-failing.
             .catch(() => { annunciatorListRef.current = null; });
+        // A step stores its sound as a cid; the step rows print its name.
+        send(COMMANDS.NOTIFICATION_SOUND_LIST)
+            .then(r => { if (!cancelled) setSoundNames(new Map((r.sounds || []).map(s => [s.sound_cid, s.name]))); })
+            .catch(() => {});
         // Who an email can name. ⚠ ROLES ARE DERIVED FROM THE PEOPLE WHO HOLD
         // THEM, not listed separately, which answers two things at once: a role
         // nobody holds is an audience of nobody, and the `ai` role disappears
@@ -2732,7 +2739,7 @@ export default function RoutineEditPage({
                                                             ? <span className={styles.broken}>{brokenRefsText(action.dangling_cid ? [action.dangling_cid] : [], labeler, t)}</span>
                                                             : action.action_type !== BLOCK.END && action.action_type !== BLOCK.ELSE
                                                                 && action.action_type !== BLOCK.END_REPEAT
-                                                                && <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid, audienceOptions, settings }, t)}</span>
+                                                                && <span className="font-sm dim">{actionSummary(action, devices, routines, groups, modes, { labelFor: fromCid, audienceOptions, settings, soundNames }, t)}</span>
                                                         }
                                                         {action.on_error === 'abort' && !action.is_parallel && <span className={styles.onErrorBadge}>{t('routineedit.stops_on_error')}</span>}
                                                         {/* Structural, not color-coded — the badge says

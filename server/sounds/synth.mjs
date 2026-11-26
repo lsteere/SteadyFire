@@ -736,15 +736,17 @@ const looped  = (dry) => finish(dry, { wrap: true,  ...ROOM_ });
 // for the real alarm, or learn to shrug at. Nothing here repeats one pitch in
 // threes or fours: the triple beep rises, and the pulsed warning alternates.
 
-// ⚠ THE `_loop` MARKER IN THE FILENAME IS THE WHOLE DECLARATION. shared/Audio.js
-// reads it and nothing else — there is no table and no id — so a sound built to
-// loop must be named to loop, and a name changed here changes the sound's
-// identity everywhere it is stored. See server/sounds/README.md.
+// ★ A SOUND ADDED HERE NEEDS ITS ROW IN A MIGRATION (see 5021): its cid, its
+// name, its heading and whether it loops. The row is the sound's identity —
+// what routines store — and a fixed cid is what makes every install agree. A
+// file with no row is still registered at boot, with a cid of its own and a
+// WARN saying the row was left out.
 //
-// The FOLDER is only the heading the sound is listed under, and can change
-// freely: the stored name is the bare filename (shared/Audio.js soundCategory).
-// A loop here that has gaps in it — a reminder, a wake-up — begins and ends in
-// silence, which joins to itself as seamlessly as the siren's waveform does.
+// The `_loop` suffix and the folder are kept so a file reads as what it is
+// when browsed, and so a registration-at-boot gets them right; neither is
+// read again once the row exists. A loop here that has gaps in it — a
+// reminder, a wake-up — begins and ends in silence, which joins to itself as
+// seamlessly as the siren's waveform does.
 const Sounds_ = {
     // ── The first three (stereo, unchanged) ─────────────────────────────────
     '10_attention/chime.wav': {

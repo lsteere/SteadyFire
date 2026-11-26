@@ -100,19 +100,14 @@ export function isSoundFile(file_name) {
 }
 
 /**
- * Does this sound loop seamlessly? The FILENAME says so.
+ * Does a file copied in by hand loop seamlessly? Its FILENAME says so.
  *
- * ⚠ THE FILENAME IS THE METADATA, which is the whole reason there is no longer a
- * table here. Looping is a property of the sound — a siren authored with
- * continuous phase across its own seam can honestly run for ten minutes, a
- * struck chime would just replay its strike with a seam every cycle — and a
- * property of the sound travels with the file when it is copied, backed up or
- * dropped in by hand. A column could not.
- *
- * ★ THE COST, STATED PLAINLY: renaming `siren_loop.wav` to `siren.wav` both
- * breaks every stored reference to it AND silently stops the looping. That is
- * the price of the convention and it was accepted deliberately. Nothing else in
- * the system may invent a second filename rule; this is the only one.
+ * ★ READ ONCE, WHEN THE FILE IS REGISTERED. Since migration 5021 a sound's
+ * looping is its row's (sound.is_loopable): the shipped sounds are seeded with
+ * it, and a sound the app adds sets it. This marker is how a .wav dropped into
+ * a library by hand says what it is, because a row cannot travel with a file —
+ * so `siren_loop.wav` registers as a loop, and renaming the file afterwards
+ * changes nothing (the row keeps its cid, its name and its loop).
  */
 export function soundLoops(file_name) {
     return _soundStem(file_name).endsWith(_LOOP_SUFFIX);
@@ -135,28 +130,46 @@ export function soundLabel(file_name) {
 }
 
 /**
- * The heading a folder of sounds is listed under, from the folder's name.
+ * The headings a sound can be listed under, in the order the list shows them.
  *
- * ★ THE FOLDER IS THE HEADING AND NOTHING ELSE. A sound's identity stays its
- * bare filename — what a routine stores — so moving a file to another folder
- * moves it to another heading and breaks nothing. That is also why a name may
- * appear only once across every folder (Notification._loadSounds).
- *
- * A leading number orders the headings and is not shown: `10_attention` is the
- * heading "attention", listed before `20_arrival`. A folder with no number
- * sorts after every numbered one. `key` is what the client translates
- * (sound.category.<key>); `label` is the folder's own words, for a heading no
- * translation names — a house folder somebody made.
- *
- * @param   {string|null} dir_name  null for a sound at the top of its folder
- * @returns {{ key: string, rank: number, label: string }}
+ * ★ A SOUND'S HEADING IS ITS ROW'S (sound.heading), not its folder's. A folder
+ * only SEEDS it, once, when the scan registers a file it has no row for (a
+ * sound copied in by hand) — see soundCategory. A heading not named here (a
+ * house folder somebody made) sorts after these, and 'other' — a file at the
+ * top of the shipped library — last of all.
  */
-export function soundCategory(dir_name) {
-    if (!dir_name) return { key: 'other', rank: Infinity, label: 'Other' };
-    const m    = /^(\d+)_(.+)$/.exec(dir_name);
-    const key  = (m ? m[2] : dir_name).toLowerCase();
-    const words = key.replace(/[_-]+/g, ' ').trim() || key;
-    return { key, rank: m ? Number(m[1]) : Number.MAX_SAFE_INTEGER, label: words.charAt(0).toUpperCase() + words.slice(1) };
+export const SOUND_HEADINGS = Object.freeze([
+    'attention', 'arrival', 'confirmation', 'reminder', 'warning', 'emergency', 'wake', 'mine',
+]);
+
+/** Where a heading sorts: SOUND_HEADINGS order, then any other, then 'other'. */
+export function soundHeadingRank(key) {
+    if (key === 'other') return SOUND_HEADINGS.length + 2;
+    const i = SOUND_HEADINGS.indexOf(key);
+    return i >= 0 ? i : SOUND_HEADINGS.length + 1;
+}
+
+/**
+ * The heading a folder's name gives a newly registered sound, and its words.
+ *
+ * A leading number is ordering for the person browsing the files and is not
+ * part of the heading: `10_attention` is "attention". `label` is the folder's
+ * own words, for a heading no translation names (option_group.<key>).
+ *
+ * @param   {string|null} dir_name  null for a file at the top of its library
+ * @param   {string}      top       the heading such a file gets
+ * @returns {{ key: string, label: string }}
+ */
+export function soundCategory(dir_name, top = 'other') {
+    const raw   = dir_name ? dir_name.replace(/^\d+_/, '') : top;
+    const key   = raw.toLowerCase();
+    return { key, label: headingLabel(key) };
+}
+
+/** A heading's own words — "my_sounds" → "My sounds". */
+export function headingLabel(key) {
+    const words = String(key ?? '').replace(/[_-]+/g, ' ').trim();
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : '';
 }
 
 /** Filename minus its extension, lowercased — the form both readers above want. */
