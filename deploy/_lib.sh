@@ -309,8 +309,19 @@ EOF
 # `manual` and `link-local` are somebody's decision and are left alone. A host
 # without NetworkManager is not affected by this and is skipped.
 #
-# The connection's interface gets the change now (`device reapply`, which does
-# not drop the link), so a server already stranded comes back without a reboot.
+# A WIRED connection gets the change now (`device reapply`, which does not
+# drop the link), so a server already stranded comes back without a reboot.
+#
+# ★★ NEVER `device reapply` A WI-FI CONNECTION. Re-running IPv6 setup on a link
+# that is already up makes NetworkManager tell the Wi-Fi driver "addressing
+# running, do not scan" (nl80211 crit_proto DHCP, act_stage3_ip_config), and it
+# says "done" only on a state change, which a reapply never makes. Broadcom's
+# brcmfmac — every Raspberry Pi from the 3 B+ on — then refuses EVERY scan
+# ("Scanning suppressed: status (4)") until the link next drops. Both fresh
+# installs on pi3 (2026-11-25) did this: the Wi-Fi chooser saw only the access
+# point in use, and the Pi could not roam. So a Wi-Fi connection keeps its saved
+# `auto` for its next connect, and gets IPv6 back now from the kernel switch the
+# same way a failed reapply always did.
 #
 # ⚠ Not under --no-systemd: like the units, this belongs to whatever install
 # owns this MACHINE, not to a scratch prefix.
@@ -332,12 +343,13 @@ ensure_lan_ipv6() {
         fi
         say "Turned on IPv6 for network connection $uuid (it was left to the system, and lost after any link drop)."
 
-        # Applied now on the interface it is up on, if it is up at all.
+        # Applied now on the interface it is up on, if it is up at all — by a
+        # reapply on a wired link only (see the header). The profile is saved
+        # either way; the kernel switch only restores IPv6 until the next time
+        # the connection comes up, which then uses `auto`.
         dev=$(nmcli -g GENERAL.DEVICES connection show "$uuid" 2>/dev/null </dev/null)
         [ -n "$dev" ] || continue
-        if ! nmcli device reapply "$dev" >/dev/null 2>&1 </dev/null; then
-            # The profile is saved either way; this only restores IPv6 until
-            # the next time the connection comes up.
+        if [ "$type" = "802-11-wireless" ] || ! nmcli device reapply "$dev" >/dev/null 2>&1 </dev/null; then
             [ -w "/proc/sys/net/ipv6/conf/$dev/disable_ipv6" ] \
                 && echo 0 > "/proc/sys/net/ipv6/conf/$dev/disable_ipv6" || true
         fi
