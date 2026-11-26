@@ -102,6 +102,7 @@ import { Severity }          from './classes/managers/Severity.js';
 import { AutoName }          from './classes/managers/AutoName.js';
 import { Notification }      from './classes/notification/Notification.js';
 import { Sound }             from './classes/managers/Sound.js';
+import { Pairing }           from './classes/managers/Pairing.js';
 import { Config, RUNTIME_SECRETS, applyTimezone, isDebugForced, remoteAccessOffered } from './classes/Config.js';
 import { Host }              from './classes/host/Host.js';
 import { acquireInstanceLock, releaseInstanceLock } from './classes/host/InstanceLock.js';
@@ -327,6 +328,7 @@ class AutoServer {
         this.Favorites       = null;
         this.Notification    = null;
         this.Sound           = null;
+        this.Pairing         = null;   // pairings in progress (managers/Pairing.js)
         this.Session         = null;
         this.SetupCode       = null;
         this.Config          = null;
@@ -467,6 +469,10 @@ class AutoServer {
             // first sync builds the speakers' Play arguments from it.
             this.Sound = new Sound(this);
             await this.Sound.load();
+
+            // Pairings in progress. Memory only, so nothing to load; here so it
+            // exists before any client can send a pairing command.
+            this.Pairing = new Pairing(this);
 
             // Reboot/shutdown of the machine itself — no initialize() either.
             this.Host = new Host(this);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Larry Steere
 
-import { requireParams, requireMatter } from './_shared.js';
+import { requireParams, requireMatter, actingPerson } from './_shared.js';
 import { COMMANDS, EVENTS } from '../../../../shared/Shared.js';
 
 // ============================================================================
@@ -21,11 +21,15 @@ export function matterHandlers(app) {
             return { success: true, wifi_credentials_set: Info.wifi_credentials_set, wifi_ssid: Info.wifi_ssid };
         },
 
+        // Runs through App.Pairing, so Home lists it while it runs and keeps a
+        // failure. A setup code names no product, so it has no label.
         [COMMANDS.MATTER_COMMISSION]: async (params, user, token, onProgress) => {
             requireMatter(app);
             requireParams(params, ['setupCode']);
             onProgress?.('Commissioning device...');
-            const result  = await app.Matter.commissionWithCode(params.setupCode);
+            const result  = await app.Pairing.run(
+                { protocol: app.Matter.protocol, label: null, by: actingPerson(user), token },
+                Hooks_ => app.Matter.commissionWithCode(params.setupCode, Hooks_));
             const node_id = result.node_id;
             // syncNodeById is NOT called here — the adapter fires node_added
             // immediately after commissioning, which fires the sync via the event handler.

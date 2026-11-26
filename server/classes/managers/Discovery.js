@@ -192,7 +192,7 @@ export class Discovery {
     //
     // On success the entry is dropped immediately so the "waiting" card clears
     // without waiting for IP-suppression to catch it on the next scan.
-    async commissionDiscovered(discovery_id, opts) {
+    async commissionDiscovered(discovery_id, opts, Hooks_) {
         const entry = this._SEEN.get(discovery_id);
         if (!entry) {
             const err = new Error('This device is no longer waiting to be added.');
@@ -204,7 +204,7 @@ export class Discovery {
             throw new Error(`No adapter available for protocol ${entry.device.protocol}`);
         }
 
-        const result = await adapter.commissionDiscovered(entry.device.protocol_ref, opts);
+        const result = await adapter.commissionDiscovered(entry.device.protocol_ref, opts, Hooks_);
 
         // Paired now — stop advertising it as waiting.
         this._SEEN.delete(discovery_id);

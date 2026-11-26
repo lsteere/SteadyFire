@@ -33,7 +33,7 @@
 //   isStateless(cluster_cid)                  takes commands, reports no state
 //
 // Pairing interface -- adding and removing a node from the fabric:
-//   commissionDiscovered(protocol_ref, opts)   pair a discovered device
+//   commissionDiscovered(protocol_ref, opts, Hooks_)   pair a discovered device
 //   can_remove_node / removeNode(node_id)      unpair, IF this protocol owns pairing
 //
 // Firmware interface -- the DEVICE's own firmware, IF this protocol updates it:
@@ -292,14 +292,22 @@ export class ProtocolAdapter {
      * — the adapter alone knows how to interpret it. `opts` carries the user's
      * secret (e.g. { passcode }); discovery only adds targeting, never the code.
      *
+     * `Hooks_` comes from App.Pairing, which every pairing runs through:
+     * `signal` is aborted when a person presses Stop, and an adapter that can
+     * stop a pairing still searching rejects with `signal.reason`;
+     * `onSuperseded()` is called when a newer request for the same device takes
+     * this one's place, so Home does not list one pairing twice. An adapter that
+     * ignores both still works — Stop then waits for the pairing's own end.
+     *
      * @param {object} protocol_ref  opaque, adapter-defined
      * @param {object} opts          { passcode, ... }
+     * @param {object} [Hooks_]      { signal?: AbortSignal, onSuperseded?: Function }
      * @returns {Promise<object>} commissioning result ({ node_id, ... }). Throws
      *   ERRORS.COMMISSION_UNFINISHED (not COMMISSION_FAILED) when the pairing ran
      *   past COMMISSION_TIMEOUT_MS without an answer — it may still arrive later
      *   as an ordinary node_added.
      */
-    async commissionDiscovered(protocol_ref, opts) {
+    async commissionDiscovered(protocol_ref, opts, Hooks_) {
         throw new Error(`${this.constructor.name}.commissionDiscovered() not implemented`);
     }
 

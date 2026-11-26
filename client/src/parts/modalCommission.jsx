@@ -123,7 +123,8 @@ function firstBleGap(Status_) {
     return null;
 }
 
-export default function Commission({ open, onClose, onCommission, onCommissionTarget, send, target = null, devices = [] }) {
+export default function Commission({ open, onClose, onCommission, onCommissionTarget, send, target = null, devices = [],
+                                     pairings = [], onStopPairing }) {
     const { t, tError } = useT();
     const { user } = useUser();
     const overlayRef = useRef(null);
@@ -183,8 +184,8 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
     // Devices" section, not here.
     const [commissioned, setCommissioned] = useState(false);
     // The reply was lost but the pairing may not be over — waiting on the
-    // device itself. A second Commission is not offered: it would only join the
-    // one the server is still running.
+    // device itself. A second Commission is not offered: it would take over from
+    // the one the server is still running, which may be about to finish.
     const [stillPairing, setStillPairing] = useState(false);
     // Unconfigured devices when the attempt started; a cid outside it is ours.
     const knownRef = useRef(null);
@@ -408,6 +409,13 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
             if (!knownRef.current) return;
             if (OUTCOME_UNKNOWN.has(err?.code)) { waitForDevice(); return; }
             knownRef.current = null;
+            if (err?.code === ERRORS.PAIRING_STOPPED) {
+                setStatusMsg(t('commission.stopped'));
+                setStatusType('');
+                setStillPairing(false);
+                setBusy(false);
+                return;
+            }
             // Unfinished is not refused — its own words say what to check.
             setStatusMsg(err?.code === ERRORS.COMMISSION_UNFINISHED
                 ? tError(err)
@@ -473,6 +481,11 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
 
     // The code-entry UI, hidden once there is nothing left to enter.
     const entering     = !commissioned && !stillPairing;
+    // This window's own pairing, to stop: the newest one this session started
+    // that the server is still running (App.Pairing marks it `mine`).
+    const pairing      = (busy || stillPairing)
+        ? pairings.filter(Row => Row.mine).sort((a, b) => Number(b.pairing_id) - Number(a.pairing_id))[0] ?? null
+        : null;
     const confirmLabel = busy ? t('commission.commissioning') : t('commission.commission');
     const offerLast    = !!lastCode && !busy && (activeTab === 'scan' ? !scannedCode
         : activeTab === 'manual' && manualCode.trim() !== lastCode);
@@ -615,7 +628,7 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                     to say rather than holding a blank band above the buttons. */}
                 {statusMsg && (
                     <p className={`font-md ${styles.statusMsg} ${statusType ? styles[statusType] : 'dim'}`}>
-                        {statusMsg}
+                        {pairing?.stopping ? t('pairing.stopping') : statusMsg}
                     </p>
                 )}
 
@@ -628,13 +641,22 @@ export default function Commission({ open, onClose, onCommission, onCommissionTa
                 <div className="modal-buttons">
                     {!commissioned ? (
                         <>
-                            {/* Never disabled: closing does not stop a pairing
-                                — the device still lands on Home. */}
+                            {/* Never disabled: closing does not stop a pairing.
+                                Home lists it while it runs, and keeps its
+                                failure; Stop is the button that stops it. */}
                             <button
                                 className="btn btn-icon"
-                                title={busy || stillPairing ? t('common.close') : t('common.cancel')}
+                                title={busy || stillPairing ? t('commission.close_continues') : t('common.cancel')}
                                 onClick={handleClose}
                             ><CancelIcon /></button>
+                            {pairing && onStopPairing && !pairing.stopping && (
+                                <button
+                                    className="btn btn-secondary"
+                                    onClick={() => onStopPairing(pairing.pairing_id)}
+                                >
+                                    {t('pairing.stop')}
+                                </button>
+                            )}
                             {canCommit && !stillPairing && (
                                 <button
                                     className="btn btn-primary"

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Larry Steere
 
 import { COMMANDS, EVENTS, ERRORS } from '../../../../shared/Shared.js';
-import { CommandError, requireParams } from './_shared.js';
+import { CommandError, requireParams, actingPerson } from './_shared.js';
 
 // ============================================================================
 // DISCOVERY HANDLERS — commissionable devices "waiting to be added"
@@ -50,7 +50,10 @@ export function discoveryHandlers(app) {
         // user's 8-digit setup PIN, setup_code the longer code on the device or its
         // box — discovery supplies the target, never the secret. Broadcasts DEVICE_ADDED exactly like MATTER_COMMISSION so the
         // client's device-list refresh + post-commission naming panel are reused.
-        [COMMANDS.DISCOVERY_COMMISSION]: async (params, _user, _token, onProgress) => {
+        //
+        // Runs through App.Pairing, labelled with the card's name, so Home lists
+        // it while it runs and keeps a failure.
+        [COMMANDS.DISCOVERY_COMMISSION]: async (params, user, token, onProgress) => {
             requireParams(params, ['discovery_id']);
             const { setup_pin_code, setup_code } = params;
             const has_code = typeof setup_code === 'string' && setup_code !== '';
@@ -61,8 +64,11 @@ export function discoveryHandlers(app) {
                 throw new CommandError(ERRORS.INVALID_REQUEST, 'Discovery is not available');
             }
             onProgress?.('Commissioning device...');
-            const result  = await app.Discovery.commissionDiscovered(
-                params.discovery_id, has_code ? { setup_code } : { passcode: setup_pin_code });
+            const Card = app.Discovery.getSeen().find(d => d.discovery_id === params.discovery_id);
+            const result  = await app.Pairing.run(
+                { protocol: Card?.protocol ?? null, label: Card?.display_name ?? null, by: actingPerson(user), token },
+                Hooks_ => app.Discovery.commissionDiscovered(
+                    params.discovery_id, has_code ? { setup_code } : { passcode: setup_pin_code }, Hooks_));
             const node_id = result.node_id;
             // The adapter fires node_added itself; broadcasting here mirrors
             // MATTER_COMMISSION and drives the immediate list refresh.

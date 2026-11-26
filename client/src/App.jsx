@@ -581,6 +581,13 @@ export default function App() {
     const [discovered,    setDiscovered]    = useState([]);
     const [discoveryTick, setDiscoveryTick] = useState(0);
 
+    // ---- Pairings in progress (App.Pairing) --------------------------------
+    // { active: [...], failed: [...] }. Held here so Home lists a pairing, and
+    // the pairing window finds its own to stop, whichever opened it.
+    // PAIRING_CHANGED bumps the tick; the effect below refetches.
+    const [pairings,    setPairings]    = useState({ active: [], failed: [] });
+    const [pairingTick, setPairingTick] = useState(0);
+
     // ── Re-pair offer ───────────────────────────────────────────────────────
     // A newly commissioned device carries the identity of one already on file:
     // the same unit, factory-reset, back under a new node id. The server fires
@@ -857,6 +864,8 @@ export default function App() {
         } else if (event === EVENTS.DISCOVERY_CHANGED) {
             // Commissionable set changed — refetch (effect keys on the tick).
             setDiscoveryTick(t => t + 1);
+        } else if (event === EVENTS.PAIRING_CHANGED) {
+            setPairingTick(t => t + 1);
         } else if (event === EVENTS.CALC_CHANGED) {
             setDevices(prev => applyCalcValueToDevices(prev, data));
         } else if (event === EVENTS.BAND_CHANGED) {
@@ -1034,6 +1043,23 @@ export default function App() {
 
     const dismissDiscovered = useCallback((discovery_id) => {
         send(COMMANDS.DISCOVERY_DISMISS, { discovery_id }).catch(() => {});
+    }, [send]);
+
+    // Same gate and shape as the commissionable set above. A restart ends every
+    // pairing, and the reconnect's fetch is what clears them from Home.
+    useEffect(() => {
+        if (!connected || !canRun(user, COMMANDS.PAIRING_GET_ALL)) { setPairings({ active: [], failed: [] }); return; }
+        send(COMMANDS.PAIRING_GET_ALL, {})
+            .then(r => setPairings({ active: r?.active || [], failed: r?.failed || [] }))
+            .catch(() => {});
+    }, [connected, pairingTick, user, send]);
+
+    const stopPairing = useCallback((pairing_id) => {
+        send(COMMANDS.PAIRING_STOP, { pairing_id }).catch(() => {});
+    }, [send]);
+
+    const dismissPairing = useCallback((pairing_id) => {
+        send(COMMANDS.PAIRING_DISMISS, { pairing_id }).catch(() => {});
     }, [send]);
 
     // ---- Login -------------------------------------------------------------
@@ -1536,6 +1562,9 @@ export default function App() {
                         discovered={discovered}
                         onAddDiscovered={canRun(user, COMMANDS.DISCOVERY_COMMISSION) ? (device) => pushPage({ page: 'commission', target: { discovery_id: device.discovery_id, display_name: device.display_name } }) : undefined}
                         onDismissDiscovered={dismissDiscovered}
+                        pairings={pairings}
+                        onStopPairing={canRun(user, COMMANDS.PAIRING_STOP) ? stopPairing : undefined}
+                        onDismissPairing={canRun(user, COMMANDS.PAIRING_DISMISS) ? dismissPairing : undefined}
                         onAckCommission={canRun(user, COMMANDS.DEVICE_ACK_COMMISSION) ? (node_cid) => send(COMMANDS.DEVICE_ACK_COMMISSION, { node_cid }).catch(() => {}) : undefined}
                     />
                 </>);
@@ -1578,6 +1607,8 @@ export default function App() {
                         send={send}
                         target={d.target ?? null}
                         devices={devices}
+                        pairings={pairings.active}
+                        onStopPairing={canRun(user, COMMANDS.PAIRING_STOP) ? stopPairing : undefined}
                     />
                 );
 

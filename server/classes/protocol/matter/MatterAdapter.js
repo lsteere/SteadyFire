@@ -38,7 +38,7 @@ import { promisify }              from 'util';
 import { MATTER_STORE_NAME, MatterFabric } from './MatterFabric.js';
 import { MatterTime }             from './MatterTime.js';
 import { MatterFirmware }         from './MatterFirmware.js';
-import { decodeSetupCode, pairingFailure, pairingOptions } from './MatterCommissioning.js';
+import { decodeSetupCode, pairingFailure, pairingKey, pairingOptions, shortDiscriminatorOf } from './MatterCommissioning.js';
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
 import { CONFIG_PATH }            from '../../Config.js';
 import { log }                    from '../../../../shared/Utils.js';
@@ -54,8 +54,10 @@ const execAsync = promisify(exec);
 // How long start-up waits for devices before its first sync, so a device still
 // connecting does not read as offline and raise a notice. Measured: 5 seconds.
 const _PEER_SETTLE_MS = 10000;
-// A short discriminator is the top 4 bits of the 12-bit long one.
-const _SHORT_DISCRIMINATOR_SHIFT = 8;
+// Why an attempt was stopped when a newer request for the same device took its
+// place. Never reaches a caller: every caller of the old attempt is handed the
+// new one's answer.
+const _SUPERSEDED = 'PAIRING_SUPERSEDED';
 
 export class MatterAdapter extends ProtocolAdapter {
     // The switch on the Matter settings page. ON unless switched off — an
@@ -314,9 +316,9 @@ export class MatterAdapter extends ProtocolAdapter {
         // _countFirmwareAttempt.
         this._FIRMWARE_ATTEMPTS = new Map();
 
-        // Commissions in flight, keyed by what identifies the device being paired
-        // (its setup code, or discriminator + PIN) -> the promise every caller for
-        // that device shares. See _commissionOnce. Discovery scans short-circuit
+        // Commissions in flight, keyed by pairingKey (PIN + short discriminator,
+        // whichever way the device was asked for) -> the newest request's slot.
+        // See _commissionOnce. Discovery scans short-circuit
         // while it is non-empty: a commissionable browse must not run across an
         // active PASE handshake. A single 0/1 flag used to do this, and the first of
         // two overlapping attempts to finish cleared it while the other was still
@@ -3092,41 +3094,77 @@ export class MatterAdapter extends ProtocolAdapter {
     /**
      * Run one commission per device, however many times it is asked for.
      *
-     * ★ A SECOND REQUEST JOINS THE FIRST. A phone that reconnects mid-pairing
-     * loses the reply to its request, and a person who sees nothing happen taps
-     * again — on 2026-09-27 four overlapping commissions for one lock were sent,
-     * each pairing the same device while the others did.
-     * Joining hands every caller the one answer instead.
+     * ★ A NEWER REQUEST FOR THE SAME DEVICE TAKES OVER. It stops the older
+     * attempt's search and runs instead, so a retry — by the same route or
+     * another: the device's card, its QR code, a typed code — is never left
+     * waiting on an attempt that was stuck (2026-11-26: a Bluetooth pairing at
+     * the edge of range ran its full 15 minutes beside a retry by code). The
+     * device is recognised by pairingKey, which every route produces alike.
+     *
+     * ★ ONLY ONE ATTEMPT EVER TALKS TO THE DEVICE. An older attempt that has
+     * already reached it cannot be stopped — the library ignores a cancel once
+     * PASE has won — so its pairing is the answer and nothing new starts.
+     * Overlapping attempts each pairing the device is what this exists to
+     * prevent (2026-09-27: four for one lock).
+     *
+     * ★ Every caller, old and new, gets the answer of the request that ran last.
      *
      * ★ THE LIBRARY'S ANSWER IS THE ANSWER, and it is waited for. The only
      * limit is COMMISSION_TIMEOUT_MS, a safety cap for the one way it can fail to
      * reply at all (see there); reaching it is COMMISSION_UNFINISHED, not a
      * pairing that was refused.
      *
-     * @param {string}   key    identifies the device being paired
+     * @param {object}   Find_  what finds the device (decodeSetupCode's shape)
      * @param {string}   where  log function name
-     * @param {string}   what   log message for a NEW attempt
-     * @param {Function} run    () => Promise — the pairing itself
+     * @param {string}   what   log message for a new attempt
+     * @param {Function} run    (AbortSignal) => Promise — the pairing itself
+     * @param {object}   [Hooks_] from App.Pairing: { signal, onSuperseded }
      * @returns {Promise<object>} its result
      */
-    _commissionOnce(key, where, what, run) {
-        const running = this._COMMISSIONS.get(key);
-        if (running) {
-            log(this.app, 'INFO', where, 'Already pairing this device — joining the attempt in progress');
-            return running;
+    _commissionOnce(Find_, where, what, run, Hooks_ = {}) {
+        const key = pairingKey(Find_);
+        const Earlier = this._COMMISSIONS.get(key);
+        const Slot = { Abort: new AbortController(), Next: null, Hooks_ };
+        const signal = Hooks_.signal;
+        if (signal) {
+            if (signal.aborted) Slot.Abort.abort(signal.reason);
+            else signal.addEventListener('abort', () => Slot.Abort.abort(signal.reason), { once: true });
         }
-        log(this.app, 'INFO', where, what);
-        const attempt = run()
-            .catch((error) => {
+
+        Slot.run = (async () => {
+            if (Earlier) {
+                Earlier.Next = Slot;
+                Earlier.Hooks_.onSuperseded?.();
+                log(this.app, 'INFO', where, 'Already pairing this device — stopping that search so this request runs instead');
+                const superseded = new Error('A newer request for this device took over');
+                superseded.code = _SUPERSEDED;
+                Earlier.Abort.abort(superseded);
+                // Waited on as the raw pairing, never Earlier.attempt: that is
+                // now forwarded to this one, and waiting on it would deadlock.
+                const Done = await Earlier.run.then(Result => ({ Result }), () => null);
+                if (Done) return Done.Result;
+            }
+            if (Slot.Abort.signal.aborted) throw Slot.Abort.signal.reason;
+            log(this.app, 'INFO', where, what);
+            return run(Slot.Abort.signal).catch((error) => {
                 if (error?.code !== 'REQUEST_TIMEOUT') throw error;
                 const unfinished = new Error(
                     `Pairing did not finish within ${COMMISSION_TIMEOUT_MS / 60000} minutes`);
                 unfinished.code = ERRORS.COMMISSION_UNFINISHED;
                 throw unfinished;
+            });
+        })();
+
+        Slot.attempt = Slot.run
+            .catch((error) => {
+                if (Slot.Next) return Slot.Next.attempt;
+                throw error;
             })
-            .finally(() => this._COMMISSIONS.delete(key));
-        this._COMMISSIONS.set(key, attempt);
-        return attempt;
+            .finally(() => {
+                if (this._COMMISSIONS.get(key) === Slot) this._COMMISSIONS.delete(key);
+            });
+        this._COMMISSIONS.set(key, Slot);
+        return Slot.attempt;
     }
 
     // ========================================================================
@@ -3213,7 +3251,7 @@ export class MatterAdapter extends ProtocolAdapter {
                 // 4 bits of the 12-bit discriminator (not sent separately).
                 protocol_ref: {
                     long_discriminator:  Raw.long_discriminator,
-                    short_discriminator: Number.isInteger(Raw.long_discriminator) ? (Raw.long_discriminator >> 8) & 0x0f : null,
+                    short_discriminator: Number.isInteger(Raw.long_discriminator) ? shortDiscriminatorOf(Raw.long_discriminator) : null,
                     vendor_id,
                     product_id,
                     addresses:           Array.isArray(Raw.addresses) ? Raw.addresses : [],
@@ -3450,7 +3488,7 @@ export class MatterAdapter extends ProtocolAdapter {
         return node_id;
     }
 
-    async _pair(Find_) {
+    async _pair(Find_, abort) {
         const node_id = await this._claimNodeId();
         const Lib_ = this._Link.library;
         const Options_ = pairingOptions(Lib_, Find_, {
@@ -3460,6 +3498,7 @@ export class MatterAdapter extends ProtocolAdapter {
             wifi_password:  this._Settings.wifi_password,
             thread_dataset: this._Settings.thread_dataset,
             timeout_ms:     COMMISSION_TIMEOUT_MS,
+            abort,
             onRefusal: refusal => log(this.app, 'WARN', 'MatterAdapter._pair', refusal),
         });
         const Peer = await this._Link.commission(Options_).catch(error => {
@@ -3473,10 +3512,12 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     // The code itself is never logged: it proves ownership of the device.
-    async commissionWithCode(setup_code) {
-        return this._commissionOnce(`code:${setup_code}`, 'MatterAdapter.commissionWithCode',
+    // Hooks_ comes from App.Pairing (see _commissionOnce).
+    async commissionWithCode(setup_code, Hooks_ = {}) {
+        const Find_ = decodeSetupCode(this._Link.library, setup_code);
+        return this._commissionOnce(Find_, 'MatterAdapter.commissionWithCode',
             'Commissioning with a setup code',
-            () => this._pair(decodeSetupCode(this._Link.library, setup_code)));
+            abort => this._pair(Find_, abort), Hooks_);
     }
 
     /**
@@ -3486,7 +3527,7 @@ export class MatterAdapter extends ProtocolAdapter {
      * different unit of the same model. A code whose short discriminator disagrees
      * with the card is for some other device, and is refused.
      */
-    async commissionDiscovered(protocol_ref, { passcode, setup_code }) {
+    async commissionDiscovered(protocol_ref, { passcode, setup_code }, Hooks_ = {}) {
         const long_discriminator = protocol_ref?.long_discriminator;
         const has_long = Number.isInteger(long_discriminator);
         let pin = passcode;
@@ -3495,15 +3536,15 @@ export class MatterAdapter extends ProtocolAdapter {
             const { longDiscriminator: code_long, shortDiscriminator: code_short } = Code;
             const differs = has_long && (code_long !== undefined
                 ? code_long !== long_discriminator
-                : code_short !== undefined && code_short !== long_discriminator >> _SHORT_DISCRIMINATOR_SHIFT);
+                : code_short !== undefined && code_short !== shortDiscriminatorOf(long_discriminator));
             if (differs) throw new Error('That code is for a different device');
             pin = Code.passcode;
         }
         const Find_ = has_long ? { passcode: pin, longDiscriminator: long_discriminator } : { passcode: pin };
-        return this._commissionOnce(`disc:${long_discriminator ?? '?'}:${pin}`,
+        return this._commissionOnce(Find_,
             'MatterAdapter.commissionDiscovered',
             `Commissioning discovered device (D=${long_discriminator ?? '?'})`,
-            () => this._pair(Find_));
+            abort => this._pair(Find_, abort), Hooks_);
     }
 
     async removeNode(node_id) {

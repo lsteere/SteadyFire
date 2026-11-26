@@ -11,6 +11,36 @@
 
 const _REGULATORY_COUNTRY_ANY = 'XX';
 const _ATTESTATION_ERROR      = 'error';
+// A short discriminator is the top 4 bits of the 12-bit long one.
+const _SHORT_DISCRIMINATOR_SHIFT = 8;
+const _SHORT_DISCRIMINATOR_MASK  = 0x0f;
+
+/**
+ * The short discriminator a long one contains.
+ *
+ * @param {number} long_discriminator - 12 bits
+ * @returns {number} 4 bits
+ */
+export function shortDiscriminatorOf(long_discriminator) {
+    return (long_discriminator >> _SHORT_DISCRIMINATOR_SHIFT) & _SHORT_DISCRIMINATOR_MASK;
+}
+
+/**
+ * What identifies the device a pairing is for, whichever way it was asked: its
+ * PIN and its short discriminator. A device's card and a QR code give the long
+ * discriminator, a manual code only the short one, so the short one is all
+ * every route shares. Two units would also need the same PIN to be confused,
+ * and a PIN is per unit.
+ *
+ * @param {{passcode: number, longDiscriminator?: number, shortDiscriminator?: number}} Find_
+ * @returns {string}
+ */
+export function pairingKey(Find_) {
+    const short = Find_.longDiscriminator !== undefined
+        ? shortDiscriminatorOf(Find_.longDiscriminator)
+        : Find_.shortDiscriminator;
+    return `${short ?? '?'}:${Find_.passcode}`;
+}
 
 /**
  * A typed code can arrive with the dashes printed on the label.
@@ -113,13 +143,17 @@ function _pairingFailureMessage(Lib_, error) {
  *
  * @param {object} Lib_
  * @param {object} Find_     - from decodeSetupCode, or a passcode + long discriminator
- * @param {object} Settings_ - { node_id, use_ble, wifi_ssid, wifi_password, thread_dataset, timeout_ms, onRefusal }
+ * ★ `abort` stops a pairing that is still searching. Once the device has
+ * answered (PASE has won) the library ignores it and the pairing finishes.
+ *
+ * @param {object} Settings_ - { node_id, use_ble, wifi_ssid, wifi_password, thread_dataset, timeout_ms, abort, onRefusal }
  * @returns {object}
  */
 export function pairingOptions(Lib_, Find_, Settings_) {
-    const { node_id, use_ble, wifi_ssid, wifi_password, thread_dataset, timeout_ms, onRefusal } = Settings_;
+    const { node_id, use_ble, wifi_ssid, wifi_password, thread_dataset, timeout_ms, abort, onRefusal } = Settings_;
     return {
         ...Find_,
+        ...(abort ? { abort } : {}),
         discoveryCapabilities: { ble: use_ble, onIpNetwork: true },
         nodeId:       Lib_.NodeId(BigInt(node_id)),
         autoSubscribe: true,

@@ -47,6 +47,7 @@ import { useConnection } from '../context/ConnectionContext.js';
 import { NeedsServer } from '../parts/bannerConnection.jsx';
 import ActiveTimerCard, { buildReminders } from '../cards/cardActiveTimers.jsx';
 import DiscoverySection from '../cards/cardDiscovery.jsx';
+import PairingSection from '../cards/cardPairing.jsx';
 import { useRoutineRun } from '../parts/routineValue.jsx';
 import { isEnabled } from '../../../shared/Utils.js';
 import { kitProblemText } from '../utils/kitTypes.js';
@@ -148,6 +149,9 @@ export default function HomePage({
     discovered,
     onAddDiscovered,
     onDismissDiscovered,
+    pairings,
+    onStopPairing,
+    onDismissPairing,
     onAckCommission,
 }) {
     const { settings } = useUser();
@@ -568,6 +572,7 @@ export default function HomePage({
         || issueGroups.otherKits.length > 0;
 
     const hasDiscovered = (discovered?.length ?? 0) > 0;
+    const hasPairings   = (pairings?.active?.length ?? 0) + (pairings?.failed?.length ?? 0) > 0;
 
     // Newly-commissioned devices awaiting setup (server-set is_new flag, cleared
     // by Ack). Real devices only — groups/kits aren't commissioned. Sorted newest
@@ -581,7 +586,7 @@ export default function HomePage({
     const hasNewlyCommissioned = newlyCommissioned.length > 0;
 
     const hasAny = favDevices.length > 0 || favRoutines.length > 0 || favNotes.length > 0 || showHighPriority
-                || comingUp.length > 0 || hasIssues || hasDiscovered || hasNewlyCommissioned;
+                || comingUp.length > 0 || hasIssues || hasDiscovered || hasPairings || hasNewlyCommissioned;
 
     // A favourited routine that asks for a value is asked here too, and the run
     // reports itself exactly as it does on the Routines page — same hook, same
@@ -966,6 +971,16 @@ export default function HomePage({
                     />
                 </Gate>
             )}
+
+            {/* ── Pairing ──
+                Pairings the server is running, and failures until dismissed
+                (cardPairing.jsx). Directly above Newly Commissioned, where a
+                pairing that succeeds lands. */}
+            <PairingSection
+                pairings={pairings}
+                onStop={onStopPairing}
+                onDismiss={onDismissPairing}
+            />
 
             {/* ── Newly Commissioned Devices ──
                 Devices just added to the fabric that haven't been acknowledged

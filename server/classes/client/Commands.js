@@ -27,6 +27,7 @@ import { osUpdatesHandlers }     from './command/OsUpdates.js';
 import { remoteHandlers }        from './command/Remote.js';
 import { matterHandlers }        from './command/MatterHandlers.js';
 import { discoveryHandlers }     from './command/Discovery.js';
+import { pairingHandlers }       from './command/Pairing.js';
 import { nodeHandlers }          from './command/Node.js';
 import { endpointHandlers }      from './command/Endpoint.js';
 import { deviceHandlers }        from './command/Device.js';
@@ -87,6 +88,7 @@ export class Commands {
         this.register(remoteHandlers(this.app));
         this.register(matterHandlers(this.app));
         this.register(discoveryHandlers(this.app));
+        this.register(pairingHandlers(this.app));
         this.register(nodeHandlers(this.app));
         this.register(endpointHandlers(this.app));
         this.register(deviceHandlers(this.app));

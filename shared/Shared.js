@@ -111,6 +111,13 @@ export const COMMANDS = {
     DISCOVERY_DISMISS:      'discovery.dismiss',
     DISCOVERY_COMMISSION:   'discovery.commission',
 
+    // Pairings in progress (protocol-agnostic — App.Pairing). Every pairing
+    // command runs through it, so a pairing can be seen and stopped from Home
+    // whether or not the window that started it is still open.
+    PAIRING_GET_ALL:        'pairing.getAll',
+    PAIRING_STOP:           'pairing.stop',
+    PAIRING_DISMISS:        'pairing.dismiss',
+
     // Nodes (protocol-agnostic)
     //
     // ⚠ There is no node.getAll / node.get. Both existed, both went unused the
@@ -608,6 +615,11 @@ export const EVENTS = {
     // client re-fetches discovery.list)
     DISCOVERY_CHANGED:      'discovery.changed',
 
+    // A pairing started, ended or is stopping (App.Pairing). Payload empty: the
+    // client re-fetches pairing.getAll, which is gated, because a broadcast
+    // reaches every signed-in socket.
+    PAIRING_CHANGED:        'pairing.changed',
+
     // Device structural changes (protocol-agnostic)
     DEVICE_ADDED:           'device.added',
     DEVICE_REMOVED:         'device.removed',
@@ -773,6 +785,12 @@ export const LOG_EVENT = Object.freeze({
     // the house's, not a device's. Nothing reads
     // it yet — written now so the planned event log viewer has the history.
     WIFI_RECONNECT:   'wifi_reconnect',
+    // A pairing that did not add a device (App.Pairing), written when it ends.
+    // new_value 'failed' | 'unfinished' | 'stopped'; metadata = { protocol,
+    // label, code, message, duration_ms, by }. A pairing that succeeds writes
+    // nothing here: the device being added is its record. No target_cid —
+    // there is no node yet. Nothing reads it yet.
+    PAIRING:          'pairing',
     // A reading moved between bands of its Range. target_cid is the reading
     // (an attribute cid or a calculated reading's cid); old_value / new_value
     // are the band NAMES; metadata = { range_cid, band_id, level, value,
@@ -1022,6 +1040,8 @@ export const ERRORS = {
     // Ran past COMMISSION_TIMEOUT_MS without an answer — not refused, and the
     // device may still turn up (see COMMISSION_TIMEOUT_MS).
     COMMISSION_UNFINISHED:  'COMMISSION_UNFINISHED',
+    // A person pressed Stop and the pairing ended before it reached the device.
+    PAIRING_STOPPED:        'PAIRING_STOPPED',
 
     // Mode / Watch
     MODE_NOT_FOUND:         'MODE_NOT_FOUND',
