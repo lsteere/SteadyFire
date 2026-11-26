@@ -2805,9 +2805,11 @@ export default function RoutineEditPage({
                         draws nothing at all. Same rule, same reason, as the
                         impact rows in editorFooter.jsx.
 
-                        Hidden when created from a Watch/Mode picker — that
-                        owner is open behind this editor, so the routine's own
-                        answer to "who runs this" is noise. */}
+                        Hidden only when CREATED from a Watch/Mode picker:
+                        nothing links it until it is saved and that picker takes
+                        it, so it would read "None" until then. An existing
+                        routine opened from a Run list shows it — the other
+                        callers are what an edit from there also changes. */}
                     {!hideWatches && (
                         <div className="separator-line">
                             <div className="section-header">

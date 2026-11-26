@@ -1213,10 +1213,13 @@ export default function App() {
     // Open what ONE run-list row points at in its own editor. Every row is a
     // routine now — the fork that made this take an ITEM rather than a cid was
     // the alert rows in a watch's Run list, which Phase 5 removed.
+    //
+    // ★ Run by STAYS SHOWN here. The watch or mode behind the editor is one of
+    // its rows, but the others are exactly what an edit made from here also
+    // changes — and the same routine looked different by the path taken to it.
+    // Only CREATING hides it (actionPickerProps): nothing is linked until save.
     const openRunItem = (item) => {
-        // hideWatches: the watch/mode that runs this routine is open behind the
-        // editor, so the routine's own "Fired by" list is noise.
-        openRoutineEdit(itemId(item), { hideWatches: true });
+        openRoutineEdit(itemId(item));
     };
 
     const openServiceBehaviors      = (node_cid, service) => pushPage({ page: 'service_behaviors', node_cid, service });
