@@ -348,6 +348,9 @@ export class MatterAdapter extends ProtocolAdapter {
         // The last time another machine's border router was heard, for the
         // network in use: { network_id, at, Routers_ }. See borderRouterHealth.
         this._Heard_Routers = null;
+        // otbr-agent's NRestarts at the last health check; null until the
+        // first. See borderRouterHealth.
+        this._otbr_restarts = null;
     }
 
     // ========================================================================
@@ -2547,7 +2550,7 @@ export class MatterAdapter extends ProtocolAdapter {
                                      rank(a) - rank(b) || String(a.network).localeCompare(String(b.network))),
             elsewhere,
             can_start_network:   !Own.error && !Own.Network,
-            setup_command:       await this._otbrServiceUp() === null ? ThreadBorderRouter.SETUP_COMMAND : null,
+            setup_command:       await this._otbrService() === null ? ThreadBorderRouter.SETUP_COMMAND : null,
         };
     }
 
@@ -3292,8 +3295,22 @@ export class MatterAdapter extends ProtocolAdapter {
      * cannot be tested, so hearing it has to do.
      */
     async borderRouterHealth() {
-        const own = await this._otbrServiceUp();
-        if (own !== null) return { reachable: own, gaps: [] };
+        const Own = await this._otbrService();
+        if (Own) {
+            // ★ ACTIVE IS NOT RUNNING. otbr-agent exits when its radio stops
+            // answering, and Restart=always brings it back: a crash loop that
+            // reads `active` for ~8 s of every ~11 s cycle. Asked only for
+            // ActiveState, the health check caught it up now and then and
+            // announced "Border Router Restored" ~6 times an hour for a radio
+            // that never came back (pi3, 2026-11-27, 8 h). NRestarts counts
+            // AUTOMATIC restarts only — a person's `systemctl restart` does not
+            // move it — so any climb since the last look is a crash. It is
+            // compared HERE and nowhere else: a second reader would take the
+            // climb the health check needs to see.
+            const crashed = this._otbr_restarts !== null && Own.restarts > this._otbr_restarts;
+            this._otbr_restarts = Own.restarts;
+            return { reachable: Own.active && !crashed, gaps: [] };
+        }
 
         const Selected = this.selectedNetwork();
         if (!Selected) return { reachable: null, gaps: [] };
@@ -3338,18 +3355,21 @@ export class MatterAdapter extends ProtocolAdapter {
      *
      * LoadState separates them for free, in the same call that reads the state.
      *
-     * @returns {Promise<boolean|null>} true = reachable, false = down,
+     * @returns {Promise<{active: boolean, restarts: number}|null>} active is
+     *   false for inactive | failed | activating; restarts is systemd's count of
+     *   automatic restarts (borderRouterHealth reads its climb as a crash).
      *   null = no border router of our own (no systemctl, or OTBR was never
      *   installed); borderRouterHealth decides what that means.
      */
-    async _otbrServiceUp() {
-        let load, active;
+    async _otbrService() {
+        let load, active, restarts;
         try {
             const { stdout } = await execAsync(
-                `systemctl show ${MatterAdapter.OTBR_SERVICE} -p LoadState -p ActiveState`,
+                `systemctl show ${MatterAdapter.OTBR_SERVICE} -p LoadState -p ActiveState -p NRestarts`,
                 { timeout: 4000 });
-            load   = stdout.match(/^LoadState=(.*)$/m)?.[1].trim();
-            active = stdout.match(/^ActiveState=(.*)$/m)?.[1].trim();
+            load     = stdout.match(/^LoadState=(.*)$/m)?.[1].trim();
+            active   = stdout.match(/^ActiveState=(.*)$/m)?.[1].trim();
+            restarts = Number(stdout.match(/^NRestarts=(\d+)$/m)?.[1] ?? 0);
         } catch {
             return null;   // no systemctl at all — a non-systemd host
         }
@@ -3359,7 +3379,7 @@ export class MatterAdapter extends ProtocolAdapter {
         if (!load || load === 'not-found' || load === 'masked') return null;
         if (!active) return null;
 
-        return active === 'active';   // inactive | failed | activating → down
+        return { active: active === 'active', restarts };
     }
 
     getFabricId() {
