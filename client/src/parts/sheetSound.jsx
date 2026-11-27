@@ -142,7 +142,10 @@ export default function SheetSound({ open, sound = null, maxSeconds = 30, send, 
         if (!url) return;
         audioRef.current?.pause();
         audioRef.current = new Audio(url);
-        audioRef.current.play().catch(() => {});
+        // A refusal is shown, not swallowed: a ▶ that does nothing says nothing.
+        setProblem(null);
+        audioRef.current.play()
+            .catch(err => setProblem(t('common.error', { error: err?.message ?? '' })));
     }
 
     const canSave = !saving && name.trim() !== '' && (isNew ? phase === 'ready' : (name.trim() !== sound.name || heading !== sound.heading));

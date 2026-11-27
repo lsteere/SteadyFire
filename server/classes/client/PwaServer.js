@@ -229,6 +229,10 @@ const _POLICY_HOST = /^[a-z0-9.-]+(:\d{1,5})?$/i;
  *                        silently. No foreign source: the font is bundled
  *                        (client/src/fonts/), so a phone contacts nothing
  *                        but the house.
+ *   media-src blob:    — the New Sound sheet plays a recording before it is
+ *                        saved, from an object URL in the page's own memory.
+ *                        Without it, default-src refuses it, and the sheet's ▶
+ *                        plays nothing.
  *   connect-src        — the socket is named explicitly: not every browser reads
  *                        'self' as covering ws:/wss:, and a refused socket is the
  *                        whole app gone.
@@ -249,6 +253,7 @@ function _securityHeaders(req, secure) {
         "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob:",
+        "media-src 'self' blob:",
         `connect-src 'self'${socket}`,
         "object-src 'none'",
         "base-uri 'none'",
