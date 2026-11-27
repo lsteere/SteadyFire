@@ -4,9 +4,10 @@
 // ============================================================================
 // pageSounds.jsx — every sound the speakers can play, and the house's own
 // ============================================================================
-// One card per heading, in the order the Sound lists use. Every sound can be
-// heard (▶ plays it on the default speaker — this page names no step, so it
-// has no speaker of its own). The house's own sounds open to be renamed,
+// Reached from a speaker's page, under Behaviors, on any service that plays
+// the library (`plays_sound_library`). One card per heading, in the order the
+// Sound lists use. Every sound can be heard: ▶ plays it on the speaker the page
+// was opened from, or the default speaker when it names none. The house's own sounds open to be renamed,
 // filed under another heading, or deleted; the ones that ship cannot change.
 // "+" records or uploads a new one (sheetSound.jsx).
 //
@@ -25,7 +26,7 @@ import { useDeleteConfirm } from '../parts/editorFooter.jsx';
 import { RunIcon } from '../utils/Icons.jsx';
 import { useT } from '../context/I18nContext.jsx';
 
-export default function SoundsPage({ open, onClose, send, showToast }) {
+export default function SoundsPage({ open, onClose, send, showToast, speaker_cid = null }) {
     const { t } = useT();
     const [sounds,     setSounds]     = useState(null);
     const [maxSeconds, setMaxSeconds] = useState(30);
@@ -47,7 +48,7 @@ export default function SoundsPage({ open, onClose, send, showToast }) {
     });
 
     function sample(sound) {
-        send(COMMANDS.NOTIFICATION_SOUND_SAMPLE, { target_cid: TARGET.SPEAKER, args: { Sound: sound.sound_cid } })
+        send(COMMANDS.NOTIFICATION_SOUND_SAMPLE, { target_cid: speaker_cid ?? TARGET.SPEAKER, args: { Sound: sound.sound_cid } })
             .catch(e => showToast?.(t('common.error', { error: e?.message ?? '' })));
     }
 

@@ -41,7 +41,8 @@ import { TelemetrySection } from '../parts/telemetryChart.jsx';
 import { SignalSheet, BatterySheet, unitCharts, hasSignalHistory, hasBatteryHistory } from '../parts/sheetUnitHistory.jsx';
 import DurationPicker                  from '../parts/pickerDuration.jsx';
 import styles                          from './pageDeviceDetail.module.css';
-import { LocationIcon, TimerIcon, ForwardIcon, KitIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton, ICON_SIZE_SM, CancelIcon, SaveIcon } from '../utils/Icons.jsx';
+import { LocationIcon, TimerIcon, ForwardIcon, KitIcon, EditIcon, SettingsIcon, DeveloperIcon, FavoriteButton, ICON_SIZE_SM, CancelIcon, SaveIcon, ChevyRightIcon } from '../utils/Icons.jsx';
+import { pageAllowed } from '../utils/pageAccess.js';
 import CollapseCard                 from '../parts/cardCollapse.jsx';
 import HelpButton, { HelpBody, HelpItem } from '../parts/helpBody.jsx';
 import PageHero                     from '../parts/pageHero.jsx';
@@ -150,6 +151,7 @@ export default function ServiceDetailPage({
     onOpenDeviceCatalog,
     onOpenWatchEdit,
     onOpenServiceBehaviors,
+    onOpenSounds,
     onOpenGroup,
     onOpenKit,
     favorites,
@@ -693,6 +695,11 @@ export default function ServiceDetailPage({
         && (device?.services || []).some(s => s.endpoint_cid === activeEp);
     const scopedServices = (device?.services || [])
         .filter(s => !serviceScoped || s.endpoint_cid === activeEp);
+
+    // The speakers shown here that play the sound library get a Sounds link
+    // under Behaviors. With exactly one, the Sounds page's ▶ plays on it;
+    // with several (an unscoped page) it plays on the default speaker.
+    const soundSpeakers = (device?.is_group ? [] : scopedServices).filter(s => s.plays_sound_library);
 
     const chartable = a => a.is_telemetry && a.cluster_cid && a.attribute_id != null;
     const toChart   = a => ({
@@ -1559,6 +1566,16 @@ export default function ServiceDetailPage({
                             ep_filter={serviceScoped ? activeEp : null}
                             onOpenServiceBehaviors={svc => onOpenServiceBehaviors?.(node_cid, svc)}
                         />
+                    )}
+
+                    {soundSpeakers.length > 0 && pageAllowed(user, { page: 'sounds' }) && (
+                        <div className="card">
+                            <div className="row pointer"
+                                 onClick={() => onOpenSounds?.(soundSpeakers.length === 1 ? soundSpeakers[0].on_off_cluster_cid : null)}>
+                                <span className="font-lg dim grow">{t('sounds.title')}</span>
+                                <ChevyRightIcon />
+                            </div>
+                        </div>
                     )}
 
                     {/* Active Timers — same card as the home page, filtered to this

@@ -1250,11 +1250,17 @@ export class Device {
             //     routine editor's "Don't wait" flag, because a per-output queue
             //     serialises plays and parallelism there would be a lie.
             //
-            // ⚠ Both are absent from the minimal (unindexed endpoint) shape
+            // plays_sound_library is the adapter's answer, not the type's
+            // (ProtocolAdapter.playsSoundLibrary): a noise-maker may have no
+            // Sound choice, or its own tones. It puts the Sounds link on the
+            // service's page.
+            //
+            // ⚠ All three are absent from the minimal (unindexed endpoint) shape
             // above, which is safe only because that shape also carries
             // on_off_cluster_cid: null — every consumer gates on that first.
             is_overridable:         !!dict_type_entry?.is_overridable,
             is_annunciator:         !!dict_type_entry?.is_annunciator,
+            plays_sound_library:    !!this.App.adapterFor(ep.protocol)?.playsSoundLibrary?.(ep.endpoint_cid),
             ...override,
         };
     }
@@ -1844,6 +1850,7 @@ export class Device {
             // device page), never to the kit.
             is_overridable:          false,
             is_annunciator:          false,
+            plays_sound_library:     false,
             user_override_seconds:   null,
             override_engages_hold:   false,
             override_indicator_cid:  null,

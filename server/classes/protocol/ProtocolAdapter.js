@@ -1408,6 +1408,22 @@ export class ProtocolAdapter {
     async refreshArgOptions() {}
 
     /**
+     * Does this service play the house's sound library (App.Sound)?
+     *
+     * Not the same question as `is_annunciator`, which says the service makes
+     * noise. A siren has no Sound choice at all, and some speakers carry a few
+     * built-in tones of their own instead of the library. Only the adapter knows
+     * which kind its speaker is. The client uses the answer to decide whether a
+     * service's page links to the Sounds page.
+     *
+     * @param {string} endpoint_cid
+     * @returns {boolean}
+     */
+    playsSoundLibrary(endpoint_cid) {
+        return false;
+    }
+
+    /**
      * What to CALL this argument, when its protocol name is not the whole story.
      *
      * The last member of the same family as getArgHint / getArgOptions /

@@ -1136,7 +1136,8 @@ export default function App() {
     const openScheduleEdit          = (opts = null) => pushPage({ page: 'schedule_edit', schedule: opts?.schedule ?? null, _editKey: Date.now() });
     const openCurveEdit             = (opts = null) => pushPage({ page: 'curve_edit', curve: opts?.curve ?? null, _editKey: Date.now() });
     const openRangesManager         = () => pushPage({ page: 'ranges' });
-    const openSounds                = () => pushPage({ page: 'sounds' });
+    // From a speaker's page: ▶ plays on that speaker (null = the default one).
+    const openSounds                = (speaker_cid = null) => pushPage({ page: 'sounds', speaker_cid });
     // `preset` and `attachTo` come from a reading's Range picker ("＋ New range…").
     const openRangeEdit             = (opts = null) => pushPage({
         page: 'range_edit', range: opts?.range ?? null, preset: opts?.preset ?? null,
@@ -1479,7 +1480,6 @@ export default function App() {
         onWatchesManager:    guardedNav(openWatchesManager,    'watches'),
         onSchedulesManager:  guardedNav(openSchedulesManager,  'schedules'),
         onRangesManager:     guardedNav(openRangesManager,     'ranges'),
-        onSounds:            guardedNav(openSounds,            'sounds'),
         onRoutineManager:    guardedNav(openRoutineManager,    'routine'),
         onSettingsManager:   guardedNav(openSettingsManager,   'settings'),
         onAccount:           guardedNav(openAccount,           'account'),
@@ -1691,6 +1691,7 @@ export default function App() {
                         })}
                         onOpenWatchEdit={openWatchEdit}
                         onOpenServiceBehaviors={openServiceBehaviors}
+                        onOpenSounds={openSounds}
                         onOpenGroup={g => openDeviceOrService(null, null, g.cluster_group_cid)}
                         onOpenKit={k => openDeviceOrService(null, null, k.device_cid)}
                         ranges={ranges}
@@ -1937,7 +1938,7 @@ export default function App() {
                 );
 
             case 'sounds':
-                return <SoundsPage open send={send} showToast={showToast} onClose={popPage} />;
+                return <SoundsPage open send={send} showToast={showToast} speaker_cid={d.speaker_cid ?? null} onClose={popPage} />;
 
             case 'range_edit':
                 return (

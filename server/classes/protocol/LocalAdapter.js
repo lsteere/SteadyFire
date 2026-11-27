@@ -682,6 +682,12 @@ export class LocalAdapter extends ProtocolAdapter {
         await this.app.Sound?.load();
     }
 
+    /** Every output this host presents plays the library — getArgOptions above. */
+    playsSoundLibrary(endpoint_cid) {
+        const { node_id, endpoint_id } = parseId(endpoint_cid);
+        return !!this._output(node_id, endpoint_id);
+    }
+
     /** Report a change in whether this output is making a noise. */
     _emitSounding(endpoint_id, sounding) {
         this.dispatchEvent({
