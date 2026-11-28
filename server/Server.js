@@ -49,7 +49,7 @@ import { fileURLToPath } from 'url';
 import { log, setDebug }     from '../shared/Utils.js';
 import { NAME as BRAND, SLUG } from '../shared/Brand.js';
 import { MatterAdapter }     from './classes/protocol/matter/MatterAdapter.js';
-import { YoLinkAdapter }     from './classes/protocol/YoLinkAdapter.js';
+import { YoLinkAdapter }     from './classes/protocol/yolink/YoLinkAdapter.js';
 import { LocalAdapter }      from './classes/protocol/LocalAdapter.js';
 import { DeviceService }     from './classes/domain/DeviceService.js';
 import { SyncService }       from './classes/domain/SyncService.js';

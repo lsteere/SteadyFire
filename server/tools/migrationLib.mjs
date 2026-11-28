@@ -21,7 +21,7 @@ export const LIVE_DB        = path.join(__dirname, '..', 'data', 'auto.db');
 // dump-and-reload-migration's --catalog convenience and to document intent.
 // NOTE: YoLink's device definitions are NOT here. They ship as committed JSON,
 // one file per device type (server/data/yolink/types/<Type>.json), rather than
-// catalog tables — see those files and YoLinkAdapter._loadCatalog.
+// catalog tables — see those files and YoLinkCatalog.load.
 export const CATALOG_TABLES = [
     'cluster_dict', 'cluster_adapter_dict', 'cluster_bit_dict', 'cluster_command_dict',
     'cluster_command_arg_dict', 'cluster_event_dict', 'cluster_event_field_dict',

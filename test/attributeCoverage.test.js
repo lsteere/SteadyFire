@@ -35,7 +35,7 @@ const MIGRATIONS = join(ROOT, 'server/data/migrations');
 const YOLINK     = join(ROOT, 'server/data/yolink/types');
 
 // Emitted by the adapter for every cluster-6 endpoint, declared in no
-// definition file — see YoLinkAdapter.FEATURE_MAP_ATTRIBUTE_ID / _featureMaps.
+// definition file — see YoLinkCatalog.FEATURE_MAP_ATTRIBUTE_ID / _featureMaps.
 const FEATURE_MAP     = 65532;
 const ONOFF_CLUSTER   = 6;
 
