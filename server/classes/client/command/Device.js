@@ -403,10 +403,10 @@ export function deviceHandlers(app) {
                     throw new CommandError(ERRORS.INVALID_REQUEST, `Invalid user_override_seconds: ${secs}`);
                 }
                 await writeServiceSettings(endpoint_cid, { user_override_seconds: secs });
-                const engages = app.DeviceService.overrideEngagesHold(endpoint_cid, secs);
+                const engages = app.UserOverride.engagesHold(endpoint_cid, secs);
                 // A mode that holds nothing takes its indicator with it — one left
                 // behind is inert but still reported as a used-by elsewhere.
-                const dropped = !engages && await app.DeviceService.dropOverrideIndicator(endpoint_cid);
+                const dropped = !engages && await app.UserOverride.dropIndicator(endpoint_cid);
                 announce(params, {
                     endpoint_cid,
                     user_override_seconds: secs,

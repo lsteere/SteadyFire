@@ -303,7 +303,7 @@ export class SyncService {
         // hold whose on/off cluster couldn't be resolved was dropped. Tying the
         // restore to the index being populated, rather than to boot ordering,
         // removes the race and covers reconnects for free.
-        await this.App.DeviceService.loadOverrideHolds();
+        await this.App.UserOverride.load();
 
         // The mesh, the moment there is an index to place it on. The walk is
         // memory-only, so a restart forgot every Thread signal until the

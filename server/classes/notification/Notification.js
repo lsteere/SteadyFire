@@ -839,7 +839,7 @@ export class Notification {
      * Announce, on its own, a safety interlock refusing a command that no run
      * and no person asked for — a curve, a hold indicator, anything added later.
      * Everything else a refusal reaches is a run, and says it in that run's
-     * report. See DeviceService.interlockRefusal.
+     * report. See Interlocks.refusal.
      *
      * @param {string} cid      - the refused service
      * @param {string} message  - the refusal, naming devices, never cids

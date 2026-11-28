@@ -417,10 +417,10 @@ export class DeviceProjection {
             // icon and gate the hold-indicator row without re-deriving any of it:
             // true for the toggle latch and every timed window on a service that
             // can hold, false otherwise.
-            override_engages_hold:   this.App.DeviceService.overrideEngagesHold(s.endpoint_cid, s.user_override_seconds ?? null),
+            override_engages_hold:   this.App.UserOverride.engagesHold(s.endpoint_cid, s.user_override_seconds ?? null),
             // The service or group lit while a hold lasts, as picked.
             override_indicator_cid:  s.override_indicator_cid ?? null,
-            has_interlock:           this.App.DeviceService.hasInterlock(s.endpoint_cid),
+            has_interlock:           this.App.Interlocks.has(s.endpoint_cid),
             level_curve_cid,
             level_curve_name,
             // Opt-in state verification ("Layer 3"): await the state-change echo
@@ -542,7 +542,7 @@ export class DeviceProjection {
             //
             //   is_overridable — may a user override hold against autonomous
             //     control here? Gates the User Override card. The card is only
-            //     the polite half; DeviceService._isSuppressedByOverride is what
+            //     the polite half; UserOverride.isSuppressed is what
             //     actually enforces it, so a stale client cannot grant an
             //     override the server will not honour.
             //   is_annunciator — does this service make noise? Suppresses the
@@ -1153,7 +1153,7 @@ export class DeviceProjection {
             user_override_seconds:   null,
             override_engages_hold:   false,
             override_indicator_cid:  null,
-            has_interlock:           parts.some(p => p.svc.has_interlock) || this.App.DeviceService.hasInterlock(Kit_.kit_cid),
+            has_interlock:           parts.some(p => p.svc.has_interlock) || this.App.Interlocks.has(Kit_.kit_cid),
             level_curve_cid:         null,
             level_curve_name:        null,
             state_verification:      false,

@@ -52,6 +52,8 @@ import { MatterAdapter }     from './classes/protocol/matter/MatterAdapter.js';
 import { YoLinkAdapter }     from './classes/protocol/yolink/YoLinkAdapter.js';
 import { LocalAdapter }      from './classes/protocol/LocalAdapter.js';
 import { DeviceService }     from './classes/domain/DeviceService.js';
+import { UserOverride }      from './classes/domain/UserOverride.js';
+import { Interlocks }        from './classes/domain/Interlocks.js';
 import { SyncService }       from './classes/domain/SyncService.js';
 import { RemapService }      from './classes/domain/RemapService.js';
 import { ProtocolSwitch }    from './classes/managers/ProtocolSwitch.js';
@@ -299,6 +301,8 @@ class AutoServer {
         this.Event           = null;
         this.ValueResolver   = null;
         this.DeviceService   = null;
+        this.UserOverride    = null;
+        this.Interlocks      = null;
 
         // Routine classes
         this.Watch         = null;
@@ -392,6 +396,10 @@ class AutoServer {
 
             // Initialize device service — protocol-agnostic service layer
             this.DeviceService = new DeviceService(this);
+            // Its two command chokepoints ask both of these, so they are built
+            // beside it — before anything can send a command.
+            this.UserOverride  = new UserOverride(this);
+            this.Interlocks    = new Interlocks(this);
 
             // What removed records were called. Before every manager that can
             // remove one — Kit.loadKits below already dissolves a kit that fits
@@ -592,7 +600,7 @@ class AutoServer {
             // refuse — it is simply absent — so the window between "commands
             // are possible" and "the rules are in memory" is a window in which
             // a lock is unguarded. Keep this ahead of everything that commands.
-            await this.DeviceService.loadInterlocks();
+            await this.Interlocks.load();
 
             // Every reading wearing a Range, put in its band now that the index
             // holds current values. Silent — the server started, nothing changed.

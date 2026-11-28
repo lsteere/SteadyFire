@@ -22,7 +22,7 @@ export function interlockHandlers(app) {
 
         [COMMANDS.INTERLOCK_GET_ALL]: async (params, _user) => {
             requireParams(params, ['endpoint_cid']);
-            return { interlocks: await app.DeviceService.getInterlocksFor(params.endpoint_cid) };
+            return { interlocks: await app.Interlocks.getFor(params.endpoint_cid) };
         },
 
         [COMMANDS.INTERLOCK_SET]: async (params, _user) => {
@@ -34,7 +34,7 @@ export function interlockHandlers(app) {
             const invalid = invalidInterlockReason(params);
             if (invalid) throw new CommandError(ERRORS.INVALID_REQUEST, invalid);
 
-            const interlock_cid = await app.DeviceService.saveInterlock({
+            const interlock_cid = await app.Interlocks.save({
                 ...params,
                 guard_kind:          params.guard_kind ?? 'command',
                 comparison_operator: params.comparison_operator ?? 'eq',
@@ -44,7 +44,7 @@ export function interlockHandlers(app) {
 
         [COMMANDS.INTERLOCK_DELETE]: async (params, _user) => {
             requireParams(params, ['interlock_cid']);
-            await app.DeviceService.deleteInterlock(params.interlock_cid);
+            await app.Interlocks.delete(params.interlock_cid);
             return { interlock_cid: params.interlock_cid };
         },
 

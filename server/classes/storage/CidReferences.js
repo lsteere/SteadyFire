@@ -333,7 +333,7 @@ export const CID_REFERENCES = Object.freeze([
       note: 'settings for a removed service' },
 
     // ★ The service named here is SWITCHED — on while the owner is held by a
-    //   user override, off when the hold ends (DeviceService._fireIndicator).
+    //   user override, off when the hold ends (UserOverride._fireIndicator).
     //   That is a driver with no watch, no routine and no mode in the loop, so
     //   until this was declared the indicator's own behaviors page showed
     //   nothing at all for it.
@@ -398,7 +398,7 @@ export const CID_REFERENCES = Object.freeze([
     //   disarm the guard; the reference is nonetheless one of the most important
     //   things a person can learn about that sensor — it is standing between a
     //   door and a thrown bolt — and its page used to say nothing, because
-    //   getInterlocksFor matches on the GUARDED service only.
+    //   Interlocks.getFor matches on the GUARDED service only.
     //
     //   The lens is 'watches', not 'controls': an interlock READS this service.
     //   Filing it under what CONTROLS the sensor would state the reverse of what
@@ -1427,7 +1427,7 @@ const _MEMORY_MIRRORS = [
     { name: 'placements',  tables: ['reading_placement'],
       reload: App => App.Placement?.reload() },
     { name: 'interlocks',  tables: ['service_interlock'],
-      reload: App => App.DeviceService?.loadInterlocks() },
+      reload: App => App.Interlocks?.load() },
     // The follower arms only the curves a service follows, so it re-arms from
     // the assignments just read.
     { name: 'service settings', tables: ['service_settings'],

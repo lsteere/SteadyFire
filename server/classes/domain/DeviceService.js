@@ -23,11 +23,9 @@
 // ============================================================================
 
 import { EVENTS, ORIGIN, COMMAND_STATUS, LOG_EVENT, STATE_VERIFY_HOLD_SECONDS_DEFAULT, formatDurationWords } from '../../../shared/Shared.js';
-import { evaluateInterlocks, interlockKey, guardOp } from '../../../shared/Interlock.js';
-import { log, buildCid, markReported, cidName, enabledFlag, isEnabled } from '../../../shared/Utils.js';
-import { ENTITY, parseId, isKitCid, isGroupCid, nodeCidOf, buildId, TARGET } from '../../../shared/cid.js';
+import { log, buildCid, markReported, cidName, isEnabled } from '../../../shared/Utils.js';
+import { ENTITY, parseId, nodeCidOf, buildId } from '../../../shared/cid.js';
 import { levelOfResponse, LEVEL, DEFAULT_RESPONSE } from '../../../shared/Severity.js';
-import { STEP } from '../../../shared/RoutineBlocks.js';
 import { isTimeable } from '../../../shared/Ranges.js';
 import { CATALOG_NAME } from '../storage/Dictionaries.js';
 import { DELIVERY }     from '../protocol/ProtocolAdapter.js';
@@ -44,10 +42,6 @@ export class DeviceService {
         this.ENDPOINTS = {};  // endpoint_cid -> Endpoint (flat index)
         this.CLUSTERS  = {};  // clusters_cid -> Cluster (flat index)
         this._fireAndForgetInFlight = new Set();  // cluster_cid keys for commands with no confirmation
-
-        // User override — toggle (latch) mode. See the USER OVERRIDE section.
-        this.OVERRIDE_HELD   = {};  // on/off cluster_cid -> { held_state, held_since } (active toggle holds)
-        this.LAST_AUTO_STATE = {};  // on/off cluster_cid -> 'on'|'off' last set by watch/routine/mode
 
         // Per-service "brightness by time of day" config (Level only).
         this.LEVEL_CURVE_CIDS = {};  // endpoint_cid -> curve_cid (App.Curve library)
@@ -1183,84 +1177,6 @@ export class DeviceService {
         return context?.origin ?? ORIGIN.ROUTINE;
     }
 
-    // ------------------------------------------------------------------------
-    // USER OVERRIDE
-    // ------------------------------------------------------------------------
-    // Don't fight the user: when someone sets an on/off service by hand, routine/
-    // watch/mode control of that service is suppressed. Enforcement lives at the
-    // two command chokepoints below (processClusterCommand + writeClusterAttribute),
-    // the sole callers of the adapter's send/write. Origin is read from
-    // initiated_by: {watch, routine, mode} are suppressed; {ui, physical, timer}
-    // pass. Two modes, selected per service (and resolved from user_override_seconds):
-    //
-    //   TIMER  (> 0 seconds): suppression for a fixed window, then auto-release.
-    //                         Rides the 'override' timer in App.Timer.
-    //   TOGGLE (OVERRIDE_TOGGLE sentinel): an indefinite latch armed only when the
-    //                         user COUNTERMANDS the last routine state, released
-    //                         when they flip the service back. No clock; the latch
-    //                         lives in OVERRIDE_HELD and persists across restart.
-    //
-    // A toggle hold can also drive a per-service indicator (e.g. a night light) on
-    // while held and off on release, and broadcasts OVERRIDE_HOLD_CHANGED so the
-    // home screen and any future watch can react to it.
-
-    /** initiated_by values that a user override suppresses. 'curve-follow' is the
-     *  standing curve re-assertion (App.CurveFollower) — an autonomous actor, so it
-     *  yields to a held service. (The one-shot activation swap uses 'curve', which
-     *  is NOT suppressed: it only ever completes a manual/routine on the user just
-     *  asked for.)
-     *
-     *  ⚠ 'alert' IS DELIBERATELY ABSENT, and it is the one omission worth stating.
-     *  The override exists so routine control does not fight a user over a
-     *  service's ongoing STATE — a light they turned off staying off. An alert is
-     *  not control of a device; it is the system telling a person something they
-     *  asked to be told, and it reaches them THROUGH a device. Suppressing it
-     *  would mean someone who once silenced a speaker never hears the smoke
-     *  alarm. Alerts already carry their own policy — severity, quiet hours,
-     *  channels — and that is where "should this be heard now" is decided.
-     *
-     *  ★ THAT EXCLUSION IS NOW A BELT BESIDE BRACES, not the mechanism. It said
-     *  "a speaker is not the kind of thing an override protects" using the only
-     *  vocabulary available at the time — WHO sent the command. Migration 2032
-     *  states the same fact where it belongs, on the TYPE
-     *  (endpoint_type_dict.is_overridable, checked by _isOverridableService
-     *  below), so the answer no longer depends on an alert being recognisable as
-     *  an alert. That is what lets alerts become routines without a held speaker
-     *  swallowing the leak alarm. */
-    static _AUTONOMOUS_ORIGINS = [ORIGIN.WATCH, ORIGIN.SCHEDULE_DO, ORIGIN.ROUTINE, ORIGIN.MODE, ORIGIN.CURVE_FOLLOW];
-
-    /** user_override_seconds sentinel selecting the indefinite toggle latch. */
-    static OVERRIDE_TOGGLE = -1;
-
-    /**
-     * Whether a command from `initiated_by` to `cluster_cid` should be skipped
-     * because the service is under a user override — either an active toggle hold
-     * or a timer window. Logs the skip.
-     *
-     * @param {string} cluster_cid
-     * @param {string} initiated_by
-     * @returns {boolean}
-     */
-    _isSuppressedByOverride(cluster_cid, initiated_by) {
-        if (!DeviceService._AUTONOMOUS_ORIGINS.includes(initiated_by)) return false;
-        if (!this.isOverridableService(cluster_cid)) return false;
-
-        // The override is keyed on the service's on/off cluster, but an autonomous
-        // command can land on a sibling cluster of the same service — e.g. Matter
-        // swaps an "On" into MoveToLevelWithOnOff on the LevelControl cluster, which
-        // would still turn the service on. Resolve back to the on/off cluster so the
-        // held state is found no matter which cluster of the service is targeted.
-        const { endpoint_cid } = parseId(cluster_cid);
-        const onOffCid = this.getOnOffClusterCid(endpoint_cid) ?? cluster_cid;
-
-        const held = !!this.OVERRIDE_HELD[onOffCid];
-        if (!held && !this.app.Timer?.getActiveOverride(onOffCid)) return false;
-
-        log(this.app, 'INFO', 'DeviceService',
-            `Command to ${cluster_cid} suppressed — user override ${held ? 'hold' : 'window'} active (origin: ${initiated_by})`);
-        return true;
-    }
-
     /**
      * The endpoint type behind any protocol cid at endpoint depth or deeper, as
      * `{ protocol, endpoint_type_id }`, or null when the cid names no indexed
@@ -1288,7 +1204,7 @@ export class DeviceService {
      *
      * ★ THIS IS THE RULE THAT KEEPS AN ALARM AUDIBLE. An override protects a
      * durable state a person chose; a speaker has none, so an override must
-     * never suppress a command to one. See the _AUTONOMOUS_ORIGINS comment for
+     * never suppress a command to one. See UserOverride._AUTONOMOUS_ORIGINS for
      * why that used to be expressed as an origin exclusion instead.
      *
      * ⚠ FALSE FOR ANYTHING UNRESOLVABLE, and that is the safe direction: a cid
@@ -1430,223 +1346,9 @@ export class DeviceService {
     }
 
     /** Normalise a resolved on/off value to 'on' | 'off', or null if neither. */
-    _onOffState(new_value) {
+    onOffState(new_value) {
         const s = String(new_value).toLowerCase();
         return (s === 'on' || s === 'off') ? s : null;
-    }
-
-    /**
-     * Resolve a service's override setting (seconds). NULL — never set — is Off:
-     * there is no house-wide default, so a service holds only when someone
-     * chose that for it.
-     *   0 → off · OVERRIDE_TOGGLE → toggle latch · > 0 → timer window seconds
-     *
-     * @param {string} cluster_cid
-     * @returns {Promise<number>}
-     */
-    async _resolveOverrideSeconds(cluster_cid) {
-        const { endpoint_cid } = parseId(cluster_cid);
-        const row = await this.app.Database.get(
-            `SELECT user_override_seconds FROM service_settings WHERE endpoint_cid = ?`,
-            [endpoint_cid]
-        );
-        return row?.user_override_seconds ?? 0;
-    }
-
-    /**
-     * Would a manual change to this service engage a hold? True only when all
-     * three hold: it is an on/off service, its TYPE is overridable, and its mode
-     * is anything but Off (NULL, never set, is Off — as in _resolveOverrideSeconds).
-     *
-     * ★ THE SERVICE, NOT JUST THE VALUE. This used to look at the mode alone, so
-     * with the (since removed) house-wide default on it answered true for a
-     * speaker or a sensor that can never hold. Its only consumer then was a row inside a card that had
-     * already gated on type, so nothing showed it; once the device page drew a
-     * hold icon from it, the loose answer would have put the icon on everything.
-     * Same two gates handleUserOnOffChange arms behind, so the projection and the
-     * runtime cannot disagree.
-     *
-     * @param {string}      endpoint_cid
-     * @param {number|null} user_override_seconds  the raw per-service setting
-     * @returns {boolean}
-     */
-    overrideEngagesHold(endpoint_cid, user_override_seconds) {
-        if (!this.getOnOffClusterCid(endpoint_cid)) return false;
-        if (!this.isOverridableService(endpoint_cid)) return false;
-        return (user_override_seconds ?? 0) !== 0;
-    }
-
-    /**
-     * Is anything autonomous wired to control this service? The user override only
-     * exists to stop an routine from undoing a manual change, so if nothing can
-     * act on this service there is nothing to suppress and no override should arm.
-     *
-     * Counts (inclusive — under-counting would silently drop the user's protection):
-     *  1. an assigned level curve — App.CurveFollower re-asserts it on the clock
-     *     (and a 0% row switches the service off), which is exactly the fight the
-     *     override exists to stop, with no routine or watch involved,
-     *  2. a routine action targeting this on/off cluster or any cluster on its
-     *     endpoint (target_cid = cluster_cid or endpoint_cid.%),
-     *  3. a routine action targeting a group this cluster belongs to, and
-     *  4. a watch on this service, or on a group it belongs to, whose Run reaches
-     *     an action on '@watch' — "if it's left on, turn IT off" drives the
-     *     service without any routine naming it. Through Run Routine too: the
-     *     nested routine inherits the firing source.
-     *
-     * ★ A watch that only READS the service is not a driver: "when it turns on,
-     *   notify me" has nothing to suppress, and counting it armed a hold that sat
-     *   on Active Timers and lit its indicator while holding nothing back.
-     * ★ Disabled routines and watches COUNT. Switching off the thing the override
-     *   protects against for a while is not the same as it not existing.
-     * ★ The behaviors page asks the same question to decide whether to show the
-     *   User Override card (its Controls lens, behavior.js) — change both.
-     *
-     * @param {string} cluster_cid  the on/off cluster the user just set
-     * @returns {Promise<boolean>}
-     */
-    async _serviceHasRoutineTarget(cluster_cid) {
-        const { endpoint_cid } = parseId(cluster_cid);
-        const endpointLike = `${endpoint_cid}.%`;
-
-        // 1. A level curve the service follows. Checked first — it's an in-memory
-        //    lookup, and it's the one autonomous actor that needs no wiring at all.
-        if (this.LEVEL_CURVE_CIDS?.[endpoint_cid]) return true;
-
-        // 2. A routine action targeting this service directly.
-        const directRoutine = await this.app.Database.get(
-            `SELECT 1 FROM routine_action
-             WHERE target_cid = ? OR target_cid LIKE ?
-             LIMIT 1`,
-            [cluster_cid, endpointLike]
-        );
-        if (directRoutine) return true;
-
-        // 3. A routine action targeting a group this cluster is a member of.
-        const groupCids = this.app.Group.getGroupsContaining(cluster_cid)
-            .map(g => g.cluster_group_cid);
-        if (groupCids.length > 0) {
-            const placeholders = groupCids.map(() => '?').join(', ');
-            const groupRoutine = await this.app.Database.get(
-                `SELECT 1 FROM routine_action
-                 WHERE target_cid IN (${placeholders})
-                 LIMIT 1`,
-                groupCids
-            );
-            if (groupRoutine) return true;
-        }
-
-        // 4. A watch fired by this service (or a group it is in) whose Run
-        //    reaches an '@watch' action, following run_routine links.
-        const sourceMatch = ['(s.target_cid LIKE ?)'];
-        const sourceArgs  = [endpointLike];
-        for (const g of groupCids) {
-            sourceMatch.push(`(s.target_type = 'group' AND (s.target_cid = ? OR s.target_cid LIKE ?))`);
-            sourceArgs.push(g, `${g}:%`);
-        }
-        const firerRoutine = await this.app.Database.get(
-            `WITH RECURSIVE reach(routine_cid) AS (
-                 SELECT a.action_cid
-                 FROM action a
-                 JOIN watch_source s ON s.source_cid = a.owner_cid
-                 WHERE s.fire_mode <> 'schedule_do'
-                   AND (${sourceMatch.join(' OR ')})
-                 UNION
-                 SELECT ra.target_routine_cid
-                 FROM routine_action ra
-                 JOIN reach r ON r.routine_cid = ra.routine_cid
-                 WHERE ra.action_type = ? AND ra.target_routine_cid IS NOT NULL
-             )
-             SELECT 1 FROM routine_action ra
-             JOIN reach r ON r.routine_cid = ra.routine_cid
-             WHERE ra.target_cid = ?
-             LIMIT 1`,
-            [...sourceArgs, STEP.RUN_ROUTINE, TARGET.WATCH]
-        );
-        return !!firerRoutine;
-    }
-
-    /**
-     * Record the on/off state an autonomous actor (watch/routine/mode) just set.
-     * This is the reference toggle mode countermands against. Called from Event on
-     * autonomous on/off changes.
-     *
-     * @param {string} cluster_cid
-     * @param {*}      new_value
-     */
-    recordAutoOnOffState(cluster_cid, new_value) {
-        const state = this._onOffState(new_value);
-        if (state) this.LAST_AUTO_STATE[cluster_cid] = state;
-    }
-
-    /**
-     * Handle a user (physical/ui) on/off change: release an active toggle hold if
-     * the user flipped back, otherwise arm the configured override (timer window
-     * or toggle latch). Called from Event BEFORE watch evaluation so a routine
-     * this very change would fire can't beat the suppression.
-     *
-     * @param {string} cluster_cid   the on/off cluster the user just set
-     * @param {*}      new_value     resolved new state
-     * @param {string} [initiated_by='physical']  the acting origin ('physical' | 'ui'),
-     *                 recorded on the hold's audit event
-     */
-    async handleUserOnOffChange(cluster_cid, new_value, initiated_by = ORIGIN.PHYSICAL) {
-        if (!this.isOnOffCluster(cluster_cid)) return;
-
-        const state = this._onOffState(new_value);
-        if (!state) return;
-
-        // An active toggle hold releases the moment the user flips the service off
-        // its held state (the "toggle it back" gesture). While held, we leave
-        // arming/timers alone — the user is already in control.
-        const held = this.OVERRIDE_HELD[cluster_cid];
-        if (held) {
-            if (state !== held.held_state) await this.releaseHold(cluster_cid, 'user');
-            return;
-        }
-
-        // A type that cannot be overridden never arms. Suppression already
-        // refuses it (_isSuppressedByOverride), so a hold armed here would sit
-        // on Active Timers and light its indicator while suppressing nothing.
-        // Below the release above on purpose: a latch stranded by a type flip
-        // must still let go when the user flips it back.
-        if (!this.isOverridableService(cluster_cid)) return;
-
-        // Nothing autonomous can fight the user on this service — no curve,
-        // routine, group routine, or '@watch' Run reaches it — so there is
-        // nothing to suppress. Skip
-        // arming the override entirely (no timer window, no toggle latch).
-        if (!(await this._serviceHasRoutineTarget(cluster_cid))) return;
-
-        const seconds = await this._resolveOverrideSeconds(cluster_cid);
-
-        if (seconds === DeviceService.OVERRIDE_TOGGLE) {
-            // Toggle mode arms only on a COUNTERMAND — a manual flip contradicting
-            // the last state an routine set. With no prior routine state
-            // there is nothing to fight, so a plain manual touch never latches
-            // (this is what prevents a one-time touch locking routines out).
-            //
-            // A 0 curve is itself a STANDING automatic "off" assertion (presence
-            // etc. will keep sending Off), so a manual on during a 0 window is
-            // always a countermand even before any Off has fired — treat the
-            // curve's intent as the last-auto state so the latch engages and
-            // routine can't immediately undo the user.
-            const { endpoint_cid } = parseId(cluster_cid);
-            const curveIntent = this.getConfiguredLevel(endpoint_cid) === 0 ? 'off' : null;
-            const lastAuto    = this.LAST_AUTO_STATE[cluster_cid] ?? curveIntent;
-            if (lastAuto && state !== lastAuto) await this.engageHold(cluster_cid, state, initiated_by);
-            return;
-        }
-
-        if (seconds > 0) {
-            await this.app.Timer.armOverride(cluster_cid, seconds, state);
-            // A timed window is a hold too, so it drives the same indicator as a
-            // toggle latch — on for the duration, off when the window ends (see
-            // onOverrideWindowEnded, called back from Timer on expiry/cancel).
-            const { endpoint_cid } = parseId(cluster_cid);
-            await this._fireIndicator(endpoint_cid, true);
-            this._logHoldEvent(cluster_cid, true, { mode: 'timer', held_state: state, seconds, initiated_by });
-        }
-        // seconds === 0 → override disabled for this service.
     }
 
     /**
@@ -1662,7 +1364,7 @@ export class DeviceService {
      */
     async applyConfiguredLevelOnPhysicalOn(cluster_cid, new_value, initiated_by) {
         if (!this.isOnOffCluster(cluster_cid)) return;
-        if (this._onOffState(new_value) !== 'on') return;
+        if (this.onOffState(new_value) !== 'on') return;
 
         const { endpoint_cid } = parseId(cluster_cid);
         const level = this.getConfiguredLevelForActivation(endpoint_cid, initiated_by);
@@ -1752,220 +1454,6 @@ export class DeviceService {
     }
 
     /**
-     * Engage an indefinite toggle hold: latch the held state, persist it (survives
-     * restart), switch the configured indicator on, and broadcast the change.
-     *
-     * @param {string} cluster_cid
-     * @param {string} state  'on' | 'off' the user is being held at
-     */
-    /**
-     * Record an override-hold transition in the audit log so it appears in the
-     * per-service event timeline alongside the value changes. One writer for both
-     * hold modes (toggle latch + timed window); fire-and-forget via EventLog.
-     *
-     * The hold is keyed on the on/off cluster, so target_cid = cluster_cid — it
-     * matches the endpoint prefix the event-log query scopes by.
-     *
-     * @param {string}  cluster_cid       on/off cluster the hold is keyed on
-     * @param {boolean} engaged           true = engaged, false = released
-     * @param {object}  [info]
-     * @param {string}  [info.mode]         'toggle' | 'timer'
-     * @param {string}  [info.held_state]   'on' | 'off' (engage)
-     * @param {number}  [info.seconds]      window length (timed engage)
-     * @param {string}  [info.reason]       release reason ('expired' | 'cancelled' | 'user')
-     * @param {string}  [info.initiated_by] acting origin for an engage ('physical' | 'ui')
-     */
-    _logHoldEvent(cluster_cid, engaged, info = {}) {
-        const { mode, held_state = null, seconds = null, reason = null, initiated_by = null } = info;
-        // Timer expiry is the system letting go; every other transition is the user.
-        const byTimer = reason === 'expired';
-        const metadata = { mode };
-        if (held_state) metadata.held_state = held_state;
-        if (seconds)    metadata.seconds    = seconds;
-        if (reason)     metadata.reason     = reason;
-        this.app.EventLog?.record({
-            event_type:   LOG_EVENT.OVERRIDE_HOLD,
-            source:       byTimer ? 'system' : 'user',
-            target_cid:   cluster_cid,
-            new_value:    engaged ? 'engaged' : 'released',
-            initiated_by: engaged ? (initiated_by ?? ORIGIN.PHYSICAL) : (byTimer ? ORIGIN.TIMER : ORIGIN.PHYSICAL),
-            metadata,
-        });
-    }
-
-    async engageHold(cluster_cid, state, initiated_by = ORIGIN.PHYSICAL) {
-        const { endpoint_cid } = parseId(cluster_cid);
-        const held_since = new Date().toISOString();
-        this.OVERRIDE_HELD[cluster_cid] = { held_state: state, held_since };
-
-        await this.app.Database.run(
-            `INSERT INTO service_settings (endpoint_cid, override_held, override_held_state, override_held_since)
-             VALUES (?, 1, ?, ?)
-             ON CONFLICT(endpoint_cid) DO UPDATE SET
-                 override_held       = 1,
-                 override_held_state = excluded.override_held_state,
-                 override_held_since = excluded.override_held_since`,
-            [endpoint_cid, state, held_since]
-        );
-
-        log(this.app, 'INFO', 'DeviceService',
-            `User override hold engaged on ${cluster_cid} (held ${state}) — routines suppressed until the user flips it back`);
-
-        await this._fireIndicator(endpoint_cid, true);
-        this._logHoldEvent(cluster_cid, true, { mode: 'toggle', held_state: state, initiated_by });
-
-        this.app.broadcastEvent(EVENTS.OVERRIDE_HOLD_CHANGED, {
-            cluster_cid, endpoint_cid, active: true, held_state: state, held_since,
-        });
-    }
-
-    /**
-     * Release an active toggle hold (user flipped back, or manual release from the
-     * home screen): clear the latch, persist, switch the indicator off, broadcast.
-     *
-     * @param {string} cluster_cid
-     * @param {string} [reason='user']
-     * @returns {Promise<boolean>} true if a hold was active and cleared
-     */
-    async releaseHold(cluster_cid, reason = 'user') {
-        if (!this.OVERRIDE_HELD[cluster_cid]) return false;
-
-        const { endpoint_cid } = parseId(cluster_cid);
-        delete this.OVERRIDE_HELD[cluster_cid];
-
-        await this.app.Database.run(
-            `UPDATE service_settings SET override_held = 0, override_held_state = NULL, override_held_since = NULL
-             WHERE endpoint_cid = ?`,
-            [endpoint_cid]
-        );
-
-        log(this.app, 'INFO', 'DeviceService',
-            `User override hold released on ${cluster_cid} (reason: ${reason}) — routines may control it again`);
-
-        await this._fireIndicator(endpoint_cid, false);
-        this._logHoldEvent(cluster_cid, false, { mode: 'toggle', reason });
-
-        this.app.broadcastEvent(EVENTS.OVERRIDE_HOLD_CHANGED, {
-            cluster_cid, endpoint_cid, active: false,
-        });
-        return true;
-    }
-
-    /**
-     * A timed override window on `cluster_cid` has ended (expired or cancelled) —
-     * switch its hold indicator off. The timer window is the suppression state for
-     * timed mode (there is no OVERRIDE_HELD latch), so this only mirrors the
-     * indicator; Timer calls it back from the two window-end paths. A re-arm is
-     * skipped there so the indicator stays on across it.
-     *
-     * @param {string} cluster_cid  the on/off cluster the window was keyed on
-     * @param {string} [reason='expired']  'expired' (ran out) | 'cancelled' (ended early)
-     */
-    async onOverrideWindowEnded(cluster_cid, reason = 'expired') {
-        const { endpoint_cid } = parseId(cluster_cid);
-        await this._fireIndicator(endpoint_cid, false);
-        this._logHoldEvent(cluster_cid, false, { mode: 'timer', reason });
-    }
-
-    /**
-     * Forget a service's hold indicator — called when its override is saved to a
-     * mode that engages no hold (overrideEngagesHold false: Off, or a type that
-     * cannot be held). An indicator only means something while a hold can run;
-     * left saved it did nothing, yet still listed as a used-by on the indicator
-     * service's page, with no card left to clear it from (migration 3022).
-     *
-     * ★ A hold or window already running when the mode goes Off keeps running
-     * until it ends, as before. Its indicator is switched off FIRST: the release
-     * reads the indicator from the table, so clearing it unlit would leave the
-     * light on for good.
-     *
-     * @param {string} endpoint_cid
-     * @returns {Promise<boolean>} true if an indicator was set and is now cleared
-     */
-    async dropOverrideIndicator(endpoint_cid) {
-        const row = await this.app.Database.get(
-            `SELECT override_indicator_cid FROM service_settings WHERE endpoint_cid = ?`,
-            [endpoint_cid]
-        );
-        if (!row?.override_indicator_cid) return false;
-
-        const onOffCid = this.getOnOffClusterCid(endpoint_cid);
-        if (onOffCid && (this.OVERRIDE_HELD[onOffCid] || this.app.Timer?.getActiveOverride(onOffCid))) {
-            await this._fireIndicator(endpoint_cid, false);
-        }
-        await this.app.Database.run(
-            `UPDATE service_settings SET override_indicator_cid = NULL WHERE endpoint_cid = ?`,
-            [endpoint_cid]
-        );
-        return true;
-    }
-
-    /**
-     * Switch a service's configured hold indicator on or off. No-op when none is
-     * set. Commanded with a non-autonomous origin so it is never itself suppressed.
-     *
-     * ★ The column names the SERVICE (or group) that was picked; its on/off
-     * cluster is found here, now. It once held the cluster, so the app could name
-     * the choice only by finding that cluster in the live device list, and a
-     * device missing from memory showed as a raw cid (migration 4013).
-     *
-     * @param {string}  endpoint_cid  the held service
-     * @param {boolean} on
-     */
-    async _fireIndicator(endpoint_cid, on) {
-        const row = await this.app.Database.get(
-            `SELECT override_indicator_cid FROM service_settings WHERE endpoint_cid = ?`,
-            [endpoint_cid]
-        );
-        const target_cid = row?.override_indicator_cid;
-        if (!target_cid) return;
-
-        const command = on ? 'On' : 'Off';
-
-        // Never the held service itself: switching it would undo what the hold
-        // protects. Saving refuses it, but a group can gain the service as a member
-        // after it was picked, and a row may predate the refusal. Silent: nothing is
-        // left for anyone to fix.
-        const isHeld = cid => parseId(cid).endpoint_cid === endpoint_cid;
-
-        try {
-            if (isGroupCid(target_cid)) {
-                for (const member_cid of this.app.Group?.getGroup(target_cid)?.members ?? []) {
-                    if (isHeld(member_cid)) continue;
-                    await this.processClusterCommand(member_cid, command, null, 'override', { origin: ORIGIN.INDICATOR });
-                }
-                return;
-            }
-            if (isHeld(target_cid)) return;
-            const on_off_cid = this.getOnOffClusterCid(target_cid);
-            if (!on_off_cid) {
-                log(this.app, 'WARN', 'DeviceService',
-                    `Override hold indicator ${target_cid} cannot be switched ${command}: it is not available`);
-                return;
-            }
-            await this.processClusterCommand(on_off_cid, command, null, 'override', { origin: ORIGIN.INDICATOR });
-        } catch (error) {
-            log(this.app, 'ERROR', 'DeviceService',
-                `Override hold indicator ${command} failed on ${target_cid}: ${error.message}`);
-        }
-    }
-
-    /**
-     * Active toggle holds, projected for the client (home screen "manual hold"
-     * rows). Names are resolved client-side from the cid, as for timers.
-     *
-     * @returns {Array<{cluster_cid: string, endpoint_cid: string, held_state: string, held_since: string}>}
-     */
-    listManualHolds() {
-        return Object.entries(this.OVERRIDE_HELD).map(([cluster_cid, h]) => ({
-            cluster_cid,
-            endpoint_cid: parseId(cluster_cid).endpoint_cid,
-            held_state:   h.held_state,
-            held_since:   h.held_since,
-        }));
-    }
-
-    /**
      * Every in-memory index that mirrors `service_settings`, read again: override
      * holds, level curves, state verification and out-of-service flags. Boot
      * calls it once the device index is populated, and so does a cid sweep or a
@@ -1974,53 +1462,10 @@ export class DeviceService {
      * a re-pair.
      */
     async loadServiceSettings() {
-        await this.loadOverrideHolds();
+        await this.app.UserOverride.load();
         await this.loadLevelCurves();
         await this.loadStateVerification();
         await this.loadDisabledServices();
-    }
-
-    /**
-     * Restore persisted toggle holds into memory at startup. Must run after device
-     * sync so the on/off cluster of each held service can be resolved. Called by
-     * Server.js alongside Timer.load().
-     */
-    async loadOverrideHolds() {
-        const rows = await this.app.Database.all(
-            `SELECT endpoint_cid, override_held_state, override_held_since
-             FROM service_settings WHERE override_held = 1`,
-            []
-        );
-
-        let restored   = 0;
-        const unresolved = [];
-        for (const row of rows) {
-            const cluster_cid = this.getOnOffClusterCid(row.endpoint_cid);
-            if (!cluster_cid) {
-                // The service is gone, is no longer on/off, or its fabric is not
-                // in the index yet. Dropping it silently was indistinguishable
-                // from the user's hold never having been saved, so say it —
-                // a later sync re-runs this and will pick it up if it resolves.
-                unresolved.push(row.endpoint_cid);
-                continue;
-            }
-            this.OVERRIDE_HELD[cluster_cid] = {
-                held_state: row.override_held_state,
-                held_since: row.override_held_since,
-            };
-            restored++;
-        }
-
-        if (unresolved.length) {
-            log(this.app, 'WARN', 'DeviceService',
-                `${unresolved.length} user-override hold(s) could not be resolved to an on/off ` +
-                `service — not restored: ${unresolved.join(', ')}`);
-        }
-
-        // Quiet on the common no-op: this now re-runs after every adapter sync,
-        // and an unchanging "0 restored" every time would be noise.
-        log(this.app, restored > 0 ? 'INFO' : 'DEBUG', 'DeviceService',
-            `${restored} user-override hold(s) restored`);
     }
 
     // ── Level curves (brightness by time of day) ────────────────────────────
@@ -2129,134 +1574,6 @@ export class DeviceService {
         const { node_cid, endpoint_cid } = parseId(cid);
         if (!isEnabled(this.getNode(node_cid)?.enabled)) return true;
         return this.isServiceDisabled(endpoint_cid);
-    }
-
-    // ── Safety interlocks (migration 2044) ───────────────────────────────────
-    // A rule that REFUSES a command unless another service's condition holds:
-    // never lock a door that is not closed, never open the valve while the leak
-    // sensor is wet. See shared/Interlock.js for why this cannot live on a
-    // watch, and migration 2044 for the shape of a rule.
-    //
-    // Held in memory for the same reason DISABLED_SERVICES is: the gate sits on
-    // the command hot path and a per-command SELECT to decide whether to send a
-    // command is not a trade worth making. Absence of a key means nothing
-    // guards that command, which is also what a house with no rules at all
-    // must mean.
-    //
-    // ★ BOTH CHOKEPOINTS ARE GUARDED — processClusterCommand and
-    // writeClusterAttribute — because a service can be driven either way and a
-    // guard with one door open is not a guard. Migration 2044 shipped the
-    // command half alone and said so here; 2045 added `guard_kind` once the
-    // editor showed how a write could be NAMED (ROUTINE_GET_ENDPOINT_ACTIONS
-    // already offers commands and writable attributes as one list, each tagged
-    // with its kind, so the rule just records which one the user chose).
-    //
-    // ⚠ THE TWO KINDS ARE SEPARATE NAMESPACES IN THE MAP. That is what stops an
-    // interlock on LockDoor from also refusing an attribute write, and it is
-    // the reason _interlockKey takes the kind rather than just the name.
-
-    /** Load every interlock rule, at startup, keyed by what it guards. */
-    async loadInterlocks() {
-        const rows = await this.app.Database.all(
-            `SELECT interlock_cid, cluster_cid, guard_kind, command_name, attribute_id,
-                    target_cid, comparison_operator, internal_value, threshold_value, enabled
-               FROM service_interlock
-              ORDER BY evaluation_order, interlock_cid`,
-            []
-        );
-
-        // Rows are AND-ed, so this ordering is COSMETIC — it decides only which
-        // refusal gets reported when more than one rule would block, never
-        // whether the command is blocked. That is why the dialects disagreeing
-        // about where NULLs sort does not matter here.
-        this.INTERLOCKS = {};
-        for (const row of rows) {
-            const key = interlockKey(row.cluster_cid, row.guard_kind, guardOp(row));
-            (this.INTERLOCKS[key] ??= []).push(row);
-        }
-
-        log(this.app, 'INFO', 'DeviceService',
-            `${rows.length} safety interlock(s) loaded`);
-    }
-
-    /**
-     * True when any rule guards this service, enabled or not — the device
-     * page's Behaviors card shows a lock for it. Read from the in-memory map,
-     * which save and delete reload before answering.
-     *
-     * @param {string} endpoint_cid
-     * @returns {boolean}
-     */
-    hasInterlock(endpoint_cid) {
-        const prefix = `${endpoint_cid}.`;
-        return Object.values(this.INTERLOCKS ?? {})
-            .some(rows => rows.some(r => r.cluster_cid === endpoint_cid || r.cluster_cid?.startsWith(prefix)));
-    }
-
-    /**
-     * Every rule guarding one service, for its editor. A service's rules are
-     * keyed on its clusters; a KIT's Open / Close on the kit cid itself, so
-     * both the exact cid and anything under it are its own.
-     */
-    async getInterlocksFor(endpoint_cid) {
-        return await this.app.Database.all(
-            `SELECT * FROM service_interlock
-              WHERE cluster_cid = ? OR cluster_cid LIKE ? || '.%'
-              ORDER BY evaluation_order, interlock_cid`,
-            [endpoint_cid, endpoint_cid]
-        );
-    }
-
-    /**
-     * Write a rule and put it into effect, or remove one.
-     *
-     * ★★ BOTH GO THROUGH loadInterlocks() RATHER THAN PATCHING THE MAP. Patching
-     * is what every other in-memory index here does, and it is wrong for this
-     * one: the map is keyed by what a rule GUARDS, so editing a rule can move it
-     * between keys, and a patch that removes it from the old key and fails to
-     * add it to the new one leaves a lock unguarded with the row still sitting
-     * in the table looking correct. A full reload is a single small query on a
-     * table with one row per rule in the house, and it cannot half-apply.
-     *
-     * ⚠ THE RELOAD IS AWAITED BEFORE RETURNING, so the client that saved a rule
-     * cannot command the service back before the rule it just wrote is live.
-     */
-    async saveInterlock(row) {
-        const interlock_cid = row.interlock_cid ?? buildCid(ENTITY.INTERLOCK);
-        await this.app.Database.run(
-            `INSERT INTO service_interlock
-                 (interlock_cid, cluster_cid, guard_kind, command_name, attribute_id,
-                  target_cid, target_type, comparison_operator, internal_value,
-                  threshold_value, enabled, evaluation_order, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (interlock_cid) DO UPDATE SET
-                 cluster_cid         = excluded.cluster_cid,
-                 guard_kind          = excluded.guard_kind,
-                 command_name        = excluded.command_name,
-                 attribute_id        = excluded.attribute_id,
-                 target_cid          = excluded.target_cid,
-                 target_type         = excluded.target_type,
-                 comparison_operator = excluded.comparison_operator,
-                 internal_value      = excluded.internal_value,
-                 threshold_value     = excluded.threshold_value,
-                 enabled             = excluded.enabled,
-                 evaluation_order    = excluded.evaluation_order`,
-            [interlock_cid, row.cluster_cid, row.guard_kind ?? 'command',
-             row.command_name ?? null, row.attribute_id ?? null,
-             row.target_cid, row.target_type ?? 'cluster',
-             row.comparison_operator ?? 'eq', row.internal_value ?? null,
-             row.threshold_value ?? null, enabledFlag(row.enabled),
-             row.evaluation_order ?? null, new Date().toISOString()]
-        );
-        await this.loadInterlocks();
-        return interlock_cid;
-    }
-
-    /** Remove a rule and stop enforcing it. */
-    async deleteInterlock(interlock_cid) {
-        await this.app.Database.run(
-            `DELETE FROM service_interlock WHERE interlock_cid = ?`, [interlock_cid]);
-        await this.loadInterlocks();
     }
 
     /**
@@ -2382,204 +1699,6 @@ export class DeviceService {
         }
         return (this.app.Group?.memberReadings(target_cid) ?? [])
             .map(cid => ({ cid, ...this.readConditionValue(cid) }));
-    }
-
-    /**
-     * Is a safety interlock refusing this command right now?
-     *
-     * ★★ IT ALSO DECIDES WHO HEARS ABOUT IT, because this is the one place that
-     * knows a refusal happened at all. Both chokepoints — the command path and
-     * the attribute write — ask here, so telling somebody from here covers both
-     * by construction; doing it at the two call sites would be the same decision
-     * written twice, and the copy that drifts is the one guarding the door.
-     *
-     * Three ways a refusal reaches somebody, decided here and nowhere else:
-     *   · a tap in the app — the status object below is what the card toasts
-     *   · part of a RUN (the context carries its report) — the refused step
-     *     fails, and the run's report says it: to the person who pressed Run, or
-     *     in the run's one `run.failed` notice. Announcing it here as well was
-     *     how pressing Run got both a toast and a notice for one refusal.
-     *   · anything else — a curve, a hold indicator, whatever is added later — is
-     *     announced on its own (Notification.reportInterlock). Deciding it HERE
-     *     is what covers a caller nobody has written yet.
-     *
-     * ORIGIN.UI is exactly the set with a live caller waiting on the answer,
-     * which is why the test is on the origin rather than on a list of the things
-     * that are allowed to be quiet.
-     *
-     * @param {string} cluster_cid  - PRE-swap cluster, matching how rules are keyed
-     * @param {string} guard_kind   - 'command' | 'attribute'
-     * @param {string} op           - the command's name, or the attribute's id
-     * @param {string} initiated_by - ORIGIN.*, who asked for this
-     * @param {object} [context]    - the caller's; a run's carries its report
-     * @returns {Promise<{status: string, message: string}|null>} null when permitted
-     */
-    async interlockRefusal(cluster_cid, guard_kind, op, initiated_by = ORIGIN.ROUTINE, context = null) {
-        const rules = this.INTERLOCKS?.[interlockKey(cluster_cid, guard_kind, op)];
-        if (!rules?.length) return null;
-
-        const verdict = evaluateInterlocks(rules, cid => this.readConditionValue(cid).value ?? null);
-        if (!verdict.blocked) return null;
-
-        // A kit's rule names the state it was asked to reach — "Closed on" a
-        // door reads as nonsense, "to Closed" does not.
-        const message = isKitCid(cluster_cid)
-            ? `Moving ${await cidName(this.app, cluster_cid)} to ${op} was refused — ` +
-              `${await this._interlockReason(verdict.target_cid)}`
-            : `${await this._interlockOpLabel(cluster_cid, guard_kind, op)} on ` +
-              `${await cidName(this.app, parseId(cluster_cid).endpoint_cid)} was refused — ` +
-              `${await this._interlockReason(verdict.target_cid)}`;
-
-        if (initiated_by !== ORIGIN.UI && !context?.report) {
-            // ⚠ NOT AWAITED, DELIBERATELY. The refusal is the answer to a command
-            // in flight, and a notice can reach a mail server or a routine
-            // carrying a delay — neither of which the door should wait on to be
-            // told it stayed locked.
-            this.app.Notification?.reportInterlock(cluster_cid, message)
-                .catch(error => log(this.app, 'ERROR', 'DeviceService.interlockRefusal',
-                    `Could not announce a blocked command: ${error.message}`));
-        }
-
-        return { status: COMMAND_STATUS.SUPPRESSED_INTERLOCK, message };
-    }
-
-    /**
-     * Every (cluster, command) a command must be checked under — the rules that
-     * guard what it will DO, not only the one that shares its name.
-     *
-     *   · the command as sent, and as resolved (YoLink and Local turn Toggle into
-     *     On/Off; a level curve turns On into MoveToLevelWithOnOff), plus any side
-     *     effect the resolution declares
-     *   · a resolved command the dictionary says INVERTS an attribute (Toggle,
-     *     where the adapter leaves it as one): the static commands on that attribute it
-     *     will act as, judged from the current reading
-     *   · MoveToLevelWithOnOff: On on the sibling on/off cluster for a level
-     *     above 0, Off for 0
-     *   · a press of a kit's opener: the state it moves the kit to, on the kit
-     *
-     * ★ FAIL-CLOSED, like every interlock reading: when the current state or the
-     * level cannot be told, the command is checked as EVERY outcome it could
-     * have, so any rule that might apply refuses it.
-     *
-     * @param {string} cluster_cid   - as sent
-     * @param {string} command_name  - as sent
-     * @param {*}      value         - as sent
-     * @param {object} resolved      - resolveCommand + _applyLevelCurve result
-     * @returns {Array<{cluster_cid: string, op: string}>}
-     */
-    async _interlockGuards(cluster_cid, command_name, value, resolved) {
-        const guards = [];
-        const add = (cid, op) => {
-            if (!guards.some(g => g.cluster_cid === cid && g.op === op)) guards.push({ cluster_cid: cid, op });
-        };
-        add(cluster_cid, command_name);
-        add(resolved.cluster_cid, resolved.command_name);
-        for (const se of resolved.side_effects ?? []) add(se.cluster_cid, se.command_name);
-
-        // Only the RESOLVED command: an adapter that already turned Toggle into
-        // On/Off knows which it will be, and a second guess from the reading
-        // could disagree with it and refuse for nothing.
-        for (const op of this._invertedOutcomes(resolved.cluster_cid, resolved.command_name)) add(resolved.cluster_cid, op);
-        for (const Guard_ of this._levelOnOffOutcomes(cluster_cid, command_name, value)) add(Guard_.cluster_cid, Guard_.op);
-        for (const Guard_ of await this._kitPressOutcomes(cluster_cid)) add(Guard_.cluster_cid, Guard_.op);
-        return guards;
-    }
-
-    /**
-     * What a press of a kit's opener will DO: move the kit's headline to its
-     * other state — checked on the KIT, where a rule on Open or Closed is keyed
-     * (the same cid and state a routine's kit step stores). Covers every way
-     * the opener is pressed, the kit's own toggle and a raw Toggle alike,
-     * because both arrive here.
-     *
-     * ★ FAIL-CLOSED: when the headline cannot be read, or the kit can no longer
-     * say what a press does (a part gone), the press is checked as every state
-     * the kit's rules name.
-     */
-    async _kitPressOutcomes(cluster_cid) {
-        const endpoint_cid = parseId(cluster_cid).endpoint_cid;
-        const Kit_ = endpoint_cid ? this.app.Kit?.kitOf(endpoint_cid) : null;
-        if (!Kit_ || !this.hasInterlock(Kit_.kit_cid)) return [];
-        if (this.getPressClusterCid(endpoint_cid) !== cluster_cid) return [];
-
-        const named = Object.values(this.INTERLOCKS)
-            .flat()
-            .filter(r => r.cluster_cid === Kit_.kit_cid)
-            .map(r => r.command_name);
-        const Op_ = await this.app.Kit.operable(Kit_.kit_cid);
-        const now = Op_ ? this.readState(Op_.head_cid) : null;
-        const ops = now == null ? named : Op_.states.filter(s => s !== String(now));
-        return [...new Set(ops)].map(op => ({ cluster_cid: Kit_.kit_cid, op }));
-    }
-
-    /**
-     * The commands an inverting command (result_type 'inverted' — Toggle) will
-     * act as: the static commands driving the same attribute to a value other
-     * than the current one. All of them when the current value is unknown.
-     */
-    _invertedOutcomes(cluster_cid, op) {
-        const { protocol, cluster_id } = parseId(cluster_cid);
-        const cmds = Object.values(this.app.Dictionaries.CLUSTER_COMMAND_DICT?.[protocol]?.[cluster_id] ?? {});
-        const Cmd_ = cmds.find(c => c.name === op);
-        if (Cmd_?.result_type !== 'inverted' || Cmd_.result_attribute_id == null) return [];
-
-        const statics = cmds.filter(c => c.result_type === 'static'
-                                      && c.result_attribute_id === Cmd_.result_attribute_id);
-        const reading = this.readConditionValue(buildId(cluster_cid, Cmd_.result_attribute_id));
-        if (!('value' in reading)) return statics.map(c => c.name);
-
-        const current = String(reading.value);
-        return statics
-            .filter(c => this.resolveCommandExpectedValue(cluster_cid, c.name)?.expected_value !== current)
-            .map(c => c.name);
-    }
-
-    /**
-     * The on/off outcome of a MoveToLevelWithOnOff: On for a level above 0, Off
-     * for 0, both when the level cannot be read — checked on the service's on/off
-     * cluster, where a rule on On or Off is keyed.
-     */
-    _levelOnOffOutcomes(cluster_cid, op, value) {
-        if (op !== 'MoveToLevelWithOnOff' || !this.isLevelCluster(cluster_cid)) return [];
-        const onOffCid = this.getOnOffClusterCid(parseId(cluster_cid).endpoint_cid);
-        if (!onOffCid) return [];
-
-        let raw = value;
-        if (value && typeof value === 'object') {
-            const key = Object.keys(value).find(k => k.toLowerCase() === 'level');
-            raw = key == null ? null : value[key];
-        }
-        const level = raw == null || raw === '' ? NaN : Number(raw);
-        const ops   = Number.isNaN(level) ? ['On', 'Off'] : level > 0 ? ['On'] : ['Off'];
-        return ops.map(o => ({ cluster_cid: onOffCid, op: o }));
-    }
-
-    /**
-     * What the house was asked to do, named the way the rule names it.
-     *
-     * A command is its own label; an attribute is an id, and an id in a sentence
-     * a person reads is a cid by another name.
-     */
-    async _interlockOpLabel(cluster_cid, guard_kind, op) {
-        if (guard_kind !== 'attribute') return op;
-        const { protocol, cluster_id } = parseId(cluster_cid);
-        const name = this.app.Dictionaries?.ATTRIBUTE_DICT?.[protocol]?.[cluster_id]?.[op]?.name;
-        return `Setting ${name ?? op}`;
-    }
-
-    /**
-     * Why the guard said no, as a sentence naming the sensor and what it says.
-     *
-     * ★ "NOT REPORTING" IS ITS OWN ANSWER. Offline, out of service, never
-     * reported and deleted all read as null here — one path, exactly as the
-     * fail-closed design intends — but "the sensor is not reporting" and "the
-     * door is open" send a person to two different places, and a message that
-     * collapsed them would send them to the wrong one half the time.
-     */
-    async _interlockReason(target_cid) {
-        const name  = await cidName(this.app, parseId(target_cid).endpoint_cid);
-        const { value } = this.readConditionValue(target_cid);
-        return value == null ? `${name} is not reporting` : `${name} is ${value}`;
     }
 
     // ── Reachability, per target ─────────────────────────────────────────────
@@ -2854,11 +1973,13 @@ export class DeviceService {
         //
         // ★★ A RULE GUARDS WHAT A COMMAND DOES, NOT WHAT IT IS CALLED. A card's
         // power button sends Toggle, so a rule on On matched by name alone let a
-        // tap open a valve the rule was written to keep shut. _interlockGuards
+        // tap open a valve the rule was written to keep shut. Interlocks.guards
         // asks under the original, the resolved command, its side effects, the
         // command a Toggle will act as, and the On/Off a dim-with-on/off implies.
-        for (const Guard_ of await this._interlockGuards(cluster_cid, command_name, value, resolved)) {
-            const refusal = await this.interlockRefusal(Guard_.cluster_cid, 'command', Guard_.op, initiated_by, context);
+        // ★ App.Interlocks is called WITHOUT ?. — a missing interlock component
+        // must fail the command, never wave it through unguarded.
+        for (const Guard_ of await this.app.Interlocks.guards(cluster_cid, command_name, value, resolved)) {
+            const refusal = await this.app.Interlocks.refusal(Guard_.cluster_cid, 'command', Guard_.op, initiated_by, context);
             if (refusal) {
                 log(this.app, 'INFO', 'DeviceService.processClusterCommand',
                     `Command "${command_name}" on ${cluster_cid} — ${refusal.message}`);
@@ -2871,7 +1992,7 @@ export class DeviceService {
         // swap can retarget the command to a sibling cluster (On →
         // MoveToLevelWithOnOff on LevelControl), which would slip past an override
         // keyed on the on/off cluster. Suppress on the original target instead.
-        if (this._isSuppressedByOverride(cluster_cid, initiated_by)) {
+        if (this.app.UserOverride.isSuppressed(cluster_cid, initiated_by)) {
             return { status: COMMAND_STATUS.SUPPRESSED_OVERRIDE };
         }
 
@@ -3242,12 +2363,12 @@ export class DeviceService {
         // its id, because that is what this method is given — the guarded
         // COMMANDS of the same cluster are a separate namespace in the map, so
         // an interlock on LockDoor cannot leak onto a write and refuse the
-        // unlock that gets somebody out (see _interlockKey).
+        // unlock that gets somebody out (see interlockKey, shared/Interlock.js).
         //
         // Asked before the node-offline throw on purpose: both end the call, and
         // "the door is open" is a more useful answer than "that device is
         // unreachable" when the rule would have refused either way.
-        const writeRefusal = await this.interlockRefusal(
+        const writeRefusal = await this.app.Interlocks.refusal(
             cluster_cid, 'attribute', String(attribute_id), initiated_by, context);
         if (writeRefusal) {
             log(this.app, 'INFO', 'DeviceService.writeClusterAttribute',
@@ -3272,7 +2393,7 @@ export class DeviceService {
 
         // User override: on/off can also be driven by writing the attribute (not
         // just the On/Off command), so the same suppression applies here.
-        if (this._isSuppressedByOverride(cluster_cid, initiated_by)) {
+        if (this.app.UserOverride.isSuppressed(cluster_cid, initiated_by)) {
             return { status: COMMAND_STATUS.SUPPRESSED_OVERRIDE };
         }
 

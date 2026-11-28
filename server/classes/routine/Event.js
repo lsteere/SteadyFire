@@ -646,13 +646,13 @@ export class Event {
         // routine sets the state, record it as the reference toggle mode
         // countermands against.
         if (initiated_by === ORIGIN.PHYSICAL || initiated_by === ORIGIN.UI) {
-            await this.app.DeviceService.handleUserOnOffChange(cluster_cid, new_value, initiated_by);
+            await this.app.UserOverride.handleUserOnOffChange(cluster_cid, new_value, initiated_by);
             // A physical/in-app ON also brings the light up at its configured
             // brightness-by-time-of-day (the server couldn't pre-set it; follow up).
             await this.app.DeviceService.applyConfiguredLevelOnPhysicalOn(cluster_cid, new_value, initiated_by);
         } else if (initiated_by === ORIGIN.WATCH || initiated_by === ORIGIN.SCHEDULE_DO
                 || initiated_by === ORIGIN.ROUTINE || initiated_by === ORIGIN.MODE) {
-            this.app.DeviceService.recordAutoOnOffState(cluster_cid, new_value);
+            this.app.UserOverride.recordAutoOnOffState(cluster_cid, new_value);
         }
 
         const target_cid  = `${cluster_cid}.${attribute_id}`;

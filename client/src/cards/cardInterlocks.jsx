@@ -33,7 +33,7 @@
 // language here.
 //
 // Writes are not optimistic — the server reloads its whole rule map before
-// answering (DeviceService.saveInterlock), so a row appearing here means the
+// answering (Interlocks.save), so a row appearing here means the
 // guard is live, not that a request was sent.
 // ============================================================================
 
@@ -139,7 +139,7 @@ export default function InterlockSection({ service, devices, send, active, membe
     function cancel() { setStep(STEP.NONE); setDraft(null); setEditing(null); }
 
     // ★ The draft starts from the rule's own cid, so the save UPDATES that row
-    // (saveInterlock upserts on it) rather than adding a second rule beside it.
+    // (Interlocks.save upserts on it) rather than adding a second rule beside it.
     // `enabled` is carried for the same reason: an edit must not quietly switch
     // a rule back on just because the draft never mentioned it.
     function openEdit(rule) {

@@ -296,7 +296,7 @@ export class Timer {
         // internal re-arm delete (armOverride replacing its own active window) —
         // the fresh window keeps the indicator on, so skip the off there.
         if (timer.timer_type === 'override' && reason !== 'auto') {
-            await this.app.DeviceService.onOverrideWindowEnded(timer.target_cid, 'cancelled');
+            await this.app.UserOverride.onWindowEnded(timer.target_cid, 'cancelled');
         }
 
         this.app.broadcastEvent(EVENTS.TIMER_CANCELLED, {
@@ -794,7 +794,7 @@ export class Timer {
                 await this.app.Notification?.closeRunReport(report);
             } else {
                 // Window elapsed — DeviceService clears the hold indicator (if any).
-                await this.app.DeviceService.onOverrideWindowEnded(timer.target_cid);
+                await this.app.UserOverride.onWindowEnded(timer.target_cid);
             }
         } finally {
             delete this.TIMER_MAP[timer_cid];
@@ -833,7 +833,7 @@ export class Timer {
         }
 
         // The report rides the context so a refusing interlock leaves the saying
-        // to this run (DeviceService.interlockRefusal).
+        // to this run (Interlocks.refusal).
         const result = await this.app.DeviceService.processClusterCommand(
             target_cid, command, null, 'timer', { report }
         );

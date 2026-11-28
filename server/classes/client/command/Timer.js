@@ -82,7 +82,7 @@ export function timerHandlers(app) {
             // Manual (toggle) holds ride the same home-screen card but aren't timer
             // rows — fold them into the same response so the home screen reads both
             // from one fetch. Scoped to target_cid when given.
-            let manual_holds = app.DeviceService.listManualHolds();
+            let manual_holds = app.UserOverride.listManualHolds();
             if (params.target_cid) {
                 manual_holds = manual_holds.filter(h => h.cluster_cid === params.target_cid);
             }
@@ -93,7 +93,7 @@ export function timerHandlers(app) {
         // Manually release an active toggle hold from the home screen.
         [COMMANDS.OVERRIDE_HOLD_RELEASE]: async (params, _user) => {
             requireParams(params, ['cluster_cid']);
-            const released = await app.DeviceService.releaseHold(params.cluster_cid, 'user');
+            const released = await app.UserOverride.releaseHold(params.cluster_cid, 'user');
             return { success: released };
         },
 

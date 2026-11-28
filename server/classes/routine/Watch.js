@@ -603,7 +603,7 @@ export class Watch {
             new_value:  fired_label,
             // A clock-driven fire is attributed to SCHEDULE_DO (not WATCH), so
             // the event log shows the schedule icon on the routine's device
-            // changes. It is an autonomous origin — DeviceService._AUTONOMOUS_ORIGINS.
+            // changes. It is an autonomous origin — UserOverride._AUTONOMOUS_ORIGINS.
             initiated_by: ORIGIN.SCHEDULE_DO,
             metadata:     { schedule: fired_label },
         });
@@ -1411,7 +1411,7 @@ export class Watch {
      *
      * initiated_by defaults to ORIGIN.WATCH; a Do source overrides it with
      * SCHEDULE_DO so the log shows the schedule icon on the resulting device
-     * changes (an autonomous origin — see DeviceService._AUTONOMOUS_ORIGINS).
+     * changes (an autonomous origin — see UserOverride._AUTONOMOUS_ORIGINS).
      */
     _recordWatchFire(watch, { parent_event_id = null, source, target_cid, new_value,
                               initiated_by = ORIGIN.WATCH, metadata = {} }) {
