@@ -30,6 +30,7 @@ import { levelOfResponse, LEVEL, DEFAULT_RESPONSE } from '../../../shared/Severi
 import { STEP } from '../../../shared/RoutineBlocks.js';
 import { isTimeable } from '../../../shared/Ranges.js';
 import { CATALOG_NAME } from '../storage/Dictionaries.js';
+import { DELIVERY }     from '../protocol/ProtocolAdapter.js';
 
 // How long a verified command waits for the device's state-change echo before it
 // declares the command unconfirmed. Must stay under the origin-stamp TTL (15s in
@@ -2948,9 +2949,7 @@ export class DeviceService {
                                                     VERIFY_TIMEOUT_MS, holdSeconds * 1000)
             : null;
 
-        try {
-            await Adapter.sendClusterCommand(cluster_cid, command_name, value);
-        } catch (error) {
+        const sendFailed = (error) => {
             this.app.Event.clearStampEffects(effects);
             if (undeclared) this.app.Event.clearCommandMark(cluster_cid);
             if (verify) this.app.Event.clearVerifyWaiter(cluster_cid, expected.attribute_id);
@@ -2959,12 +2958,17 @@ export class DeviceService {
             // re-throws to the client without logging the same failure again.
             log(this.app, 'ERROR', 'DeviceService.processClusterCommand',
                 `Command "${command_name}" failed on ${cluster_cid}: ${error.message}`);
-            throw markReported(error);
+            return markReported(error);
+        };
+
+        let delivery = null;
+        try {
+            delivery = (await Adapter.sendClusterCommand(cluster_cid, command_name, value))?.delivery ?? null;
+        } catch (error) {
+            throw sendFailed(error);
         } finally {
             this._fireAndForgetInFlight.delete(cluster_cid);
         }
-        // The device's window to report starts now that it has the command.
-        if (verify) this.app.Event.restartVerifyClock(cluster_cid, expected.attribute_id);
 
         this.app.EventLog.record({
             event_id,
@@ -2985,6 +2989,25 @@ export class DeviceService {
                 ...(context?.by ? { by: context.by } : {}),
             },
         });
+
+        // A coalescing adapter handed the send off and delivers it in the
+        // background (see ProtocolAdapter.sendClusterCommand). Awaited HERE, with
+        // the in-flight guard already released, so the next command can reach
+        // the adapter and replace this one — and AFTER the log row, because the
+        // device's echo arrives before the delivery resolves. A command a newer
+        // one replaced was coalesced, not failed; one the adapter gave up on
+        // fails like any send (a routine's step, a slider's error).
+        if (delivery) {
+            let outcome;
+            try {
+                outcome = await delivery;
+            } catch (error) {
+                throw sendFailed(error);
+            }
+            if (outcome === DELIVERY.SUPERSEDED) return { status: COMMAND_STATUS.COMMAND_PENDING };
+        }
+        // The device's window to report starts now that it has the command.
+        if (verify) this.app.Event.restartVerifyClock(cluster_cid, expected.attribute_id);
 
         // Success is the adapter ack above — the device received and accepted the
         // command. The state-change echo is tracked separately by the origin stamp

@@ -71,6 +71,12 @@
 import { log }   from '../../../shared/Utils.js';
 import { nodeCidOf } from '../../../shared/cid.js';
 
+/** How a coalesced send ended — see sendClusterCommand's `delivery`. */
+export const DELIVERY = Object.freeze({
+    DELIVERED:  'delivered',
+    SUPERSEDED: 'superseded',
+});
+
 export class ProtocolAdapter {
 
     // ========================================================================
@@ -978,11 +984,22 @@ export class ProtocolAdapter {
     }
 
     /**
-     * Send a cluster command to a device.
+     * Send a cluster command to a device. Resolves once the device has it;
+     * throws when it could not be sent.
+     *
+     * An adapter that COALESCES a stream of commands (YoLink brightness) may
+     * instead resolve at once with `{ delivery }`: a promise that resolves
+     * DELIVERY.DELIVERED when the command is sent, DELIVERY.SUPERSEDED when a
+     * newer command for the same target replaced it unsent, and rejects when
+     * the adapter gave up on it. Returning early is what lets the next command
+     * reach the adapter to replace this one; DeviceService awaits `delivery`
+     * after it has let that next command through, so a caller is still told
+     * the truth.
      *
      * @param {string}  cluster_cid  - Composite cluster ID
      * @param {string}  command_name - Protocol command name (e.g. 'Toggle', 'On')
      * @param {*|null}  value        - Optional value parameter
+     * @returns {Promise<object>} the adapter's reply; may carry `delivery`
      */
     async sendClusterCommand(cluster_cid, command_name, value) {
         throw new Error(`${this.constructor.name}.sendClusterCommand() not implemented`);

@@ -48,7 +48,7 @@ import mqtt from 'mqtt';
 import { readFile, readdir } from 'node:fs/promises';
 import path                from 'node:path';
 import { fileURLToPath }   from 'node:url';
-import { ProtocolAdapter } from './ProtocolAdapter.js';
+import { ProtocolAdapter, DELIVERY } from './ProtocolAdapter.js';
 import { playCount, playLevel } from '../../../shared/Audio.js';
 import { LEVEL }           from '../../../shared/Severity.js';
 import { log }             from '../../../shared/Utils.js';
@@ -1424,12 +1424,19 @@ export class YoLinkAdapter extends ProtocolAdapter {
         // Brightness (LevelControl): a slider produces a stream of MoveToLevel
         // commands and YoLink caps ~6 req/device/min. Coalesce to the latest level
         // and send it in the BACKGROUND, throttled — so only the final position is
-        // sent and the slider never surfaces a "busy" error. On/Off and other
-        // commands send inline (a single meaningful action; a real failure should
-        // surface), with a short busy-retry.
+        // sent and a transient "busy" is retried rather than shown. On/Off and
+        // other commands send inline (a single meaningful action; a real failure
+        // should surface), with a short busy-retry.
+        //
+        // ★ RETURNS AT ONCE, BUT NOT SILENTLY. Returning before the send is what
+        // lets the slider's next move reach the queue and replace this one; the
+        // `delivery` promise is how the caller still learns what happened (see
+        // ProtocolAdapter.sendClusterCommand). Until 2026-11-28 it returned `{}`
+        // and a given-up level was a WARN nobody read: the Counter dimmer's
+        // motion "On" (MoveToLevelWithOnOff) could fail without a notice while
+        // its Off, sent inline, raised Routine Failed for the same cause.
         if (cluster_id === 8) {
-            this._enqueueLevel(Device, command);
-            return {};
+            return { delivery: this._enqueueLevel(Device, command) };
         }
 
         const result = await this._sendCommand(Device, command);
@@ -1601,16 +1608,28 @@ export class YoLinkAdapter extends ProtocolAdapter {
      * the background sender deliver it, throttled (first send immediate). A fresh
      * slider move resets the busy budget. Coalescing collapses a slider sweep to
      * one send; throttling keeps repeated moves under YoLink's command rate.
+     *
+     * Returns this command's delivery: DELIVERED once sent, SUPERSEDED when a
+     * newer level replaced it before it went out, rejected when the sender gave
+     * up on it. A target already on the wire when a newer one arrives is not
+     * superseded — its own send decides it.
      */
     _enqueueLevel(Device, command) {
         let sender = this._levelSenders.get(Device.deviceId);
         if (!sender) {
-            sender = { target: null, running: false, lastSentAt: 0, busy: 0 };
+            sender = { target: null, inflight: null, running: false, lastSentAt: 0, busy: 0 };
             this._levelSenders.set(Device.deviceId, sender);
         }
-        sender.target = command;   // latest wins
+        const Prev_ = sender.target;
+        if (Prev_ && Prev_ !== sender.inflight) Prev_.resolve(DELIVERY.SUPERSEDED);
+
+        let resolve, reject;
+        const delivery = new Promise((res, rej) => { resolve = res; reject = rej; });
+        delivery.catch(() => {});   // the caller reads it; never an unhandled rejection
+        sender.target = { command, resolve, reject };   // latest wins
         sender.busy   = 0;         // fresh user intent — reset the busy budget
         if (!sender.running) this._runLevelSender(Device, sender);
+        return delivery;
     }
 
     async _runLevelSender(Device, sender) {
@@ -1620,22 +1639,30 @@ export class YoLinkAdapter extends ProtocolAdapter {
                 const wait = YoLinkAdapter.LEVEL_MIN_INTERVAL_MS - (Date.now() - sender.lastSentAt);
                 if (wait > 0) await new Promise(r => setTimeout(r, wait));
 
-                const command = sender.target;
+                const Entry_ = sender.target;
+                sender.inflight   = Entry_;
                 sender.lastSentAt = Date.now();
                 try {
-                    await this._sendCommandOnce(Device, command);
-                    if (sender.target === command) sender.target = null;   // delivered (unless superseded)
+                    await this._sendCommandOnce(Device, Entry_.command);
+                    Entry_.resolve(DELIVERY.DELIVERED);
+                    if (sender.target === Entry_) sender.target = null;
                 } catch (err) {
-                    const transient = YoLinkAdapter._isTransient(err);
-                    if (transient && ++sender.busy < YoLinkAdapter.LEVEL_MAX_BUSY) {
+                    if (sender.target !== Entry_) {
+                        // A newer level arrived while this one was on the wire;
+                        // it goes next, and this one's outcome no longer matters.
+                        Entry_.resolve(DELIVERY.SUPERSEDED);
+                    } else if (YoLinkAdapter._isTransient(err) && ++sender.busy < YoLinkAdapter.LEVEL_MAX_BUSY) {
                         // Keep the target — the throttle interval doubles as the
                         // backoff; the latest level is retried next cycle.
                         log(this.app, 'DEBUG', 'YoLinkAdapter.level', `${Device.deviceId} transient (${err.message}) — retry latest (${sender.busy})`);
                     } else {
-                        log(this.app, 'WARN', 'YoLinkAdapter.level',
-                            `Brightness set failed for ${Device.deviceId}: ${err.message}`);
-                        if (sender.target === command) sender.target = null;   // give up on this one
+                        // Given up. The caller is told and logs it with the
+                        // device's name (DeviceService.processClusterCommand).
+                        sender.target = null;
+                        Entry_.reject(err);
                     }
+                } finally {
+                    sender.inflight = null;
                 }
             }
         } finally {
