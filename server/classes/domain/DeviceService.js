@@ -1577,30 +1577,6 @@ export class DeviceService {
     }
 
     /**
-     * The current value of a condition's target, or the reason it cannot be
-     * trusted. THE one reader for every predicate that asks "what does this
-     * sensor say right now": safety interlocks, a watch's AND conditions, and
-     * (next) a routine's If.
-     *
-     * ★★ THIS IS WHERE FAIL-CLOSED IS EARNED. The last value a sensor reported
-     * stays in CLUSTERS after the sensor goes offline or is taken out of
-     * service, so reading the index alone hands the caller a STALE answer — an
-     * interlock permitting a lock on the strength of a contact sensor that has
-     * been dead for a week, or a watch's AND condition passing on it. Not
-     * knowing must read as unknown.
-     *
-     * ★ THE REASON IS KEPT, not collapsed to null, because "the sensor is not
-     * reporting" and "the door is open" send a person to two different places,
-     * and a routine's run report has to say which.
-     *
-     * ⚠ The node offline check further down processClusterCommand is about the
-     * WRONG NODE — the lock's, not the sensor's. Nothing else asks whether the
-     * condition's own sensor is alive.
-     *
-     * @param {string} target_cid - attribute cid
-     * @returns {{value: *}|{unknown: 'offline'|'out_of_service'|'not_reporting'}}
-     */
-    /**
      * An attribute's current value as a number, or null when it has none — never
      * reported, offline (an offline node's clusters are dropped from the index),
      * or not a number. For READINGS: a calculated reading's input and a Range's
@@ -1661,6 +1637,30 @@ export class DeviceService {
         return states.length ? states : null;
     }
 
+    /**
+     * The current value of a condition's target, or the reason it cannot be
+     * trusted. THE one reader for every predicate that asks "what does this
+     * sensor say right now": safety interlocks, a watch's AND conditions, and
+     * (next) a routine's If.
+     *
+     * ★★ THIS IS WHERE FAIL-CLOSED IS EARNED. The last value a sensor reported
+     * stays in CLUSTERS after the sensor goes offline or is taken out of
+     * service, so reading the index alone hands the caller a STALE answer — an
+     * interlock permitting a lock on the strength of a contact sensor that has
+     * been dead for a week, or a watch's AND condition passing on it. Not
+     * knowing must read as unknown.
+     *
+     * ★ THE REASON IS KEPT, not collapsed to null, because "the sensor is not
+     * reporting" and "the door is open" send a person to two different places,
+     * and a routine's run report has to say which.
+     *
+     * ⚠ The node offline check further down processClusterCommand is about the
+     * WRONG NODE — the lock's, not the sensor's. Nothing else asks whether the
+     * condition's own sensor is alive.
+     *
+     * @param {string} target_cid - attribute cid
+     * @returns {{value: *}|{unknown: 'offline'|'out_of_service'|'not_reporting'}}
+     */
     readConditionValue(target_cid) {
         if (!target_cid) return { unknown: 'not_reporting' };
         // A CALCULATED attribute (dew point gap) is read from its inputs, and
