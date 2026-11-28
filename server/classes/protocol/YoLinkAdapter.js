@@ -132,8 +132,27 @@ export class YoLinkAdapter extends ProtocolAdapter {
     //   020104 "Device is busy"          — a command landed mid-operation
     //   000201 "Cannot connect to the device" — cloud momentarily couldn't reach it
     //                                           (radio drop / hub congestion / waking)
-    // Both usually clear on a second attempt a moment later.
-    static RETRYABLE_RE            = /\b(020104|000201)\b|busy|cannot connect/i;
+    //   010301 "Access denied due to limits reached" — the ACCOUNT is over its
+    //          request rate; refused before anything is done, so asking again is
+    //          safe for every command. Waits longer (LIMIT_RETRY_MS): it says
+    //          slow down. Five of the Counter dimmer's ten failed Offs on prd
+    //          (2026-10-06 → 11-27) were this, each dropped on the first refusal.
+    // All usually clear on a second attempt a moment later. A connection that
+    // never opened is the fourth transient — see _neverConnected.
+    static RETRYABLE_RE            = /\b(020104|000201|010301)\b|busy|cannot connect/i;
+    static LIMIT_RE                = /\b010301\b/;
+    static LIMIT_RETRY_MS          = 3_000;
+    // fetch() failures that happen while OPENING the connection, before a byte
+    // of the request is sent — so YoLink cannot have acted on it, and a retry
+    // cannot do anything twice. ⚠ ONLY these: a connection that drops AFTER the
+    // request went out (ECONNRESET, our own 15s abort) may already have pressed
+    // the garage opener, which is a stateless button — sending it again would
+    // press it twice. undici's own connect timeout is 10s, which is the 10.5s
+    // gap prd logged on 2026-11-27 before "fetch failed".
+    static CONNECT_FAILED_CODES    = new Set([
+        'UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN',
+        'ENETUNREACH', 'EHOSTUNREACH',
+    ]);
     // ⚠ THE BACKOFF DOUBLES, AND THE REASON IS MEASURED. A flat 1.2s x 3 gave up
     // 2.4s after the first attempt, and five live "Device is busy" failures on
     // the SpeakerHub (2026-08-09/10, in system_log) all cleared on their own
@@ -1514,8 +1533,8 @@ export class YoLinkAdapter extends ProtocolAdapter {
             try {
                 return await this._sendCommandOnce(Device, command);
             } catch (err) {
-                if (YoLinkAdapter.RETRYABLE_RE.test(err.message) && attempt < max_attempts) {
-                    await new Promise(r => setTimeout(r, YoLinkAdapter.busyBackoffMs(attempt)));
+                if (YoLinkAdapter._isTransient(err) && attempt < max_attempts) {
+                    await new Promise(r => setTimeout(r, YoLinkAdapter._retryDelayMs(err, attempt)));
                     continue;
                 }
                 throw err;
@@ -1523,15 +1542,40 @@ export class YoLinkAdapter extends ProtocolAdapter {
         }
     }
 
+    /** True for a failure worth asking again: one YoLink calls transient, or a
+     *  connection that never opened. The one rule both senders share. */
+    static _isTransient(err) {
+        return YoLinkAdapter.RETRYABLE_RE.test(err.message) || YoLinkAdapter._neverConnected(err);
+    }
+
+    /** True when fetch() failed while opening the connection — every cause it
+     *  names is in CONNECT_FAILED_CODES (see there for why ONLY those). */
+    static _neverConnected(err) {
+        const codes = YoLinkAdapter._networkCodes(err);
+        return codes.length > 0 && codes.every(code => YoLinkAdapter.CONNECT_FAILED_CODES.has(code));
+    }
+
+    /** The system error codes under a fetch() failure. undici throws a bare
+     *  "fetch failed" and puts the reason in `cause`; when Node tried several
+     *  addresses, `cause` is an AggregateError holding one error per address. */
+    static _networkCodes(err) {
+        const cause = err?.cause;
+        if (!cause) return [];
+        const inner = Array.isArray(cause.errors) && cause.errors.length ? cause.errors : [cause];
+        return inner.map(e => e?.code ?? null);
+    }
+
     /**
-     * How long to wait before retry number `attempt + 1`, in ms.
-     *
-     * Kept pure and separate from the loop that uses it so the schedule can be
-     * asserted without a test spending the eight seconds it describes. See
-     * BUSY_MAX_ATTEMPTS for why it doubles rather than repeating.
+     * How long to wait before retry number `attempt + 1`, in ms. A rate-limit
+     * refusal starts from LIMIT_RETRY_MS (3 / 6 / 12s), anything else from
+     * BUSY_RETRY_MS. See BUSY_MAX_ATTEMPTS for why it doubles rather than
+     * repeating.
      */
-    static busyBackoffMs(attempt) {
-        return YoLinkAdapter.BUSY_RETRY_MS * 2 ** (attempt - 1);
+    static _retryDelayMs(err, attempt) {
+        const base = YoLinkAdapter.LIMIT_RE.test(err.message)
+            ? YoLinkAdapter.LIMIT_RETRY_MS
+            : YoLinkAdapter.BUSY_RETRY_MS;
+        return base * 2 ** (attempt - 1);
     }
 
     /** One YoLink API call; emit the echoed state so the write confirmation
@@ -1582,7 +1626,7 @@ export class YoLinkAdapter extends ProtocolAdapter {
                     await this._sendCommandOnce(Device, command);
                     if (sender.target === command) sender.target = null;   // delivered (unless superseded)
                 } catch (err) {
-                    const transient = YoLinkAdapter.RETRYABLE_RE.test(err.message);
+                    const transient = YoLinkAdapter._isTransient(err);
                     if (transient && ++sender.busy < YoLinkAdapter.LEVEL_MAX_BUSY) {
                         // Keep the target — the throttle interval doubles as the
                         // backoff; the latest level is retried next cycle.
@@ -1788,6 +1832,13 @@ export class YoLinkAdapter extends ProtocolAdapter {
         try {
             const res = await fetch(url, { ...options, signal: ctrl.signal });
             return await res.json();
+        } catch (err) {
+            // undici's message is a bare "fetch failed" whatever went wrong; the
+            // reason lives only in `cause`, which no log line prints. Name it in
+            // the message, so the log and the failure notice say WHY.
+            const codes = [...new Set(YoLinkAdapter._networkCodes(err).filter(Boolean))];
+            if (codes.length) err.message = `${err.message} (${codes.join(', ')})`;
+            throw err;
         } finally {
             clearTimeout(t);
         }
