@@ -35,6 +35,29 @@
 // ============================================================================
 
 export class SqlAdapter {
+    // ========================================================================
+    // PARAMETER BINDING — what a bound value means, on every database
+    // ========================================================================
+    // The codebase binds looser values than either driver takes as-is, and the
+    // two drivers loosen them DIFFERENTLY: pg sends a boolean as true/false,
+    // which an integer column refuses, and a Date in the server's local time
+    // with an offset rather than the ISO-8601 UTC text every timestamp column
+    // holds. Normalized here once, so a value means the same on both.
+    //
+    // undefined -> null, boolean -> 1/0, Date -> ISO string. An adapter whose
+    // driver needs more overrides _bindValue and calls super first.
+
+    _bind(params) {
+        return params.map(v => this._bindValue(v));
+    }
+
+    _bindValue(v) {
+        if (v === undefined)        return null;
+        if (typeof v === 'boolean') return v ? 1 : 0;
+        if (v instanceof Date)      return v.toISOString();
+        return v;
+    }
+
     /**
      * Every column in the schema that stores a cid — named "cid" or "*_cid".
      * Read by the CidReferences coverage audit.

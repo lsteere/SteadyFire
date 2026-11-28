@@ -116,24 +116,15 @@ export class Database extends SqlAdapter {
     }
 
     // ========================================================================
-    // PARAMETER BINDING
+    // PARAMETER BINDING — SqlAdapter._bind, plus what node:sqlite alone needs
     // ========================================================================
-    // node:sqlite binds only null/number/bigint/string/Uint8Array. Normalize the
-    // looser values the codebase may pass: undefined -> null, boolean -> 1/0,
-    // Date -> ISO string.
-    //
     // A whole number binds as a bigint. node:sqlite binds every JS number as a
     // REAL, and a TEXT column stores a REAL as text, so a node_id of 39 was
     // stored as '39.0' and matched neither its own cid nor a string '39'.
 
-    _bind(params) {
-        return params.map(v => {
-            if (v === undefined)        return null;
-            if (typeof v === 'boolean') return v ? 1 : 0;
-            if (v instanceof Date)      return v.toISOString();
-            if (Number.isSafeInteger(v)) return BigInt(v);
-            return v;
-        });
+    _bindValue(v) {
+        const bound = super._bindValue(v);
+        return Number.isSafeInteger(bound) ? BigInt(bound) : bound;
     }
 
     // ========================================================================

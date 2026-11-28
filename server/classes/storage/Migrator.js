@@ -389,9 +389,36 @@ export class Migrator {
     // Group files by version, resolve one file per version for this dialect.
 
     _discoverMigrations() {
-        return readMigrations(this.dir, this.db.dialect,
-            (v, n, d) => log(this.app, 'DEBUG', 'Migrator',
-                `Skipping v${v} (${n}) — no ${d} or generic variant`));
+        const skipped = [];
+        const files = readMigrations(this.dir, this.db.dialect, (v, n, d) => {
+            skipped.push({ version: v, name: n });
+            log(this.app, 'DEBUG', 'Migrator', `Skipping v${v} (${n}) — no ${d} or generic variant`);
+        });
+        this._refuseWithoutBaseline(files, skipped);
+        return files;
+    }
+
+    /**
+     * ★ A STREAM WHOSE BASELINE THIS DATABASE CANNOT RUN IS REFUSED BY NAME.
+     *
+     * Skipping a version is right for a dialect-only fix further down the
+     * stream. Skipping the FIRST one is not: it builds every table, and every
+     * migration after it assumes them. Unrefused, the next generic file ran
+     * against an empty database and failed on "relation does not exist" — a
+     * message about a table, when what is wrong is which database config.json
+     * chose (README "PostgreSQL is not supported during alpha").
+     */
+    _refuseWithoutBaseline(files, skipped) {
+        if (skipped.length === 0) return;
+        const first = Math.min(...skipped.map(s => s.version), ...files.map(m => m.version));
+        const baseline = skipped.find(s => s.version === first);
+        if (!baseline) return;
+
+        const shipped = fs.readdirSync(this.dir).filter(f => parseInt(f, 10) === first);
+        throw new Error(
+            `This release has no ${this.db.dialect} schema: its baseline, ` +
+            `v${formatSchemaVersion(first)} (${baseline.name}), ships only as ${shipped.join(', ')}. ` +
+            `Set "db.type" in config.json to a database this release supports.`);
     }
 
     // ========================================================================

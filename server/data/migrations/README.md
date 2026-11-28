@@ -220,7 +220,10 @@ The whole stream ships **SQLite only** — a deliberate alpha decision. Every
 initial install is SQLite; anyone wanting a different backend gets a migration
 path later.
 
-A fresh PostgreSQL install does **not** work today: the runner finds no
-`postgres` or generic variant for the baseline, logs a DEBUG skip, and leaves an
-empty database. Consolidation keeps reviving PG cheap — it needs one translated
-`<N>001_baseline.postgres.sql` per epoch, not a dialect-parallel stream.
+A PostgreSQL server does **not** start today: the runner finds no `postgres` or
+generic variant for the baseline and refuses to boot, naming the file it does
+ship (`Migrator._refuseWithoutBaseline`). Consolidation keeps reviving PG cheap
+— it needs one translated `<N>001_baseline.postgres.sql` per epoch, not a
+dialect-parallel stream. The runtime SQL is kept portable, and the PostgreSQL
+adapter returns int8/numeric as numbers so code written against SQLite reads
+the same values.

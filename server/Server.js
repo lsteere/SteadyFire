@@ -733,7 +733,9 @@ class AutoServer {
 
     async initializeDatabase() {
         const db   = this.config.db;
-        const type = String(db.type || 'postgres').toLowerCase();
+        // Absent reads as SQLite: the database every install is given
+        // (config.example.json), and the only one this release ships a schema for.
+        const type = String(db.type || 'sqlite').toLowerCase();
 
         const adapterPath = AutoServer._DB_ADAPTERS[type];
         if (!adapterPath) {

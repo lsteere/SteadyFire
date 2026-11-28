@@ -23,6 +23,45 @@ import { SqlAdapter } from './SqlAdapter.js';
 
 const { Pool } = pg;
 
+// ============================================================================
+// RESULT TYPES — a number reads back as a number, as it does on SQLite
+// ============================================================================
+// pg returns int8 and numeric as TEXT, because neither always fits a JS
+// number. That is every COUNT(*), every SUM of an integer, every AVG of one,
+// and every bigint column — and node:sqlite returns all of them as numbers.
+// Code written against SQLite then reads "0" where it expects 0: `!row.n` is
+// false, `n === 0` is false, `typeof n === 'number'` is false. Nothing throws;
+// the answer is just wrong.
+//
+// So the adapter keeps the contract instead of every caller wrapping Number():
+// a value that a JS number holds EXACTLY reads back as one. An int8 past 2^53
+// stays its decimal text — the same rule MatterValues.js applies to a bigint —
+// because rounding an identifier is worse than handing back a string.
+//
+// Scoped to this pool (Pool `types`), not set on pg.types globally, so nothing
+// else in the process that loads pg is changed by it.
+const _EXACT_NUMBER_OIDS = new Set([pg.types.builtins.INT8, pg.types.builtins.NUMERIC]);
+
+function _toNumber(text) {
+    const n = Number(text);
+    return Number.isInteger(n) && !Number.isSafeInteger(n) ? text : n;
+}
+
+const _TYPES = {
+    getTypeParser(oid, format) {
+        if (format !== 'binary' && _EXACT_NUMBER_OIDS.has(oid)) return _toNumber;
+        return pg.types.getTypeParser(oid, format);
+    },
+};
+
+// What run / get / all each take off a pg result — one definition for the pool
+// and for a transaction's client, so the two cannot answer differently.
+const _SHAPE = {
+    run: result => ({ lastID: result.rows[0]?.id ?? null, changes: result.rowCount || 0 }),
+    get: result => result.rows[0],
+    all: result => result.rows || [],
+};
+
 export class Database extends SqlAdapter {
     constructor(app, config = {}) {
         super();
@@ -64,7 +103,8 @@ export class Database extends SqlAdapter {
             port:     this.config.port,
             user:     this.config.user,
             password: this.config.password,
-            database: this.config.database
+            database: this.config.database,
+            types:    _TYPES,
         });
 
         this.pool.on('error', (err) => {
@@ -121,25 +161,24 @@ export class Database extends SqlAdapter {
     /**
      * One parameterised query, three ways of reading the answer.
      *
-     * run/get/all differ only in what they pull off the result — everything
-     * before that (connection check, `?` → $1 conversion, and an error that
-     * names the operation AND the original SQL) was written out three times.
+     * run/get/all differ only in what they pull off the result (_SHAPE) —
+     * everything before that (`?` → $1 conversion, binding, and an error that
+     * names the operation AND the original SQL) is here once, for the pool and
+     * for a transaction's client alike.
      *
      * ⚠ THE SQL IN THE ERROR IS THE PRE-CONVERSION STRING, deliberately: that is
      * the one the caller wrote and can search for. Reporting the $1 form sends
      * whoever is reading the log looking for a statement that appears nowhere in
      * the codebase.
      *
-     * @param {string}   label  the operation name, for the error message
-     * @param {string}   sql    with `?` placeholders, as everywhere else here
-     * @param {Array}    params
-     * @param {Function} shape  turns a pg result into this method's return value
+     * @param {pg.Pool|pg.PoolClient} on  where the query runs
+     * @param {'run'|'get'|'all'}     label
+     * @param {string}                sql     with `?` placeholders, as everywhere else here
+     * @param {Array}                 params
      */
-    async _query(label, sql, params, shape) {
-        this.ensureConnected();
-
+    async _query(on, label, sql, params) {
         try {
-            return shape(await this.pool.query(this._convertPlaceholders(sql), params));
+            return _SHAPE[label](await on.query(this._convertPlaceholders(sql), this._bind(params)));
         } catch (err) {
             throw new Error(`Database ${label} error: ${err.message}\nSQL: ${sql}`);
         }
@@ -151,10 +190,8 @@ export class Database extends SqlAdapter {
      * For INSERT ... RETURNING id, lastID will be populated.
      */
     async run(sql, params = []) {
-        return this._query('run', sql, params, result => ({
-            lastID:  result.rows.length > 0 ? (result.rows[0].id || null) : null,
-            changes: result.rowCount || 0,
-        }));
+        this.ensureConnected();
+        return this._query(this.pool, 'run', sql, params);
     }
 
     /**
@@ -175,14 +212,16 @@ export class Database extends SqlAdapter {
      * Fetch a single row. Returns the row object or undefined.
      */
     async get(sql, params = []) {
-        return this._query('get', sql, params, result => result.rows[0]);
+        this.ensureConnected();
+        return this._query(this.pool, 'get', sql, params);
     }
 
     /**
      * Fetch all matching rows. Returns an array (empty if none).
      */
     async all(sql, params = []) {
-        return this._query('all', sql, params, result => result.rows || []);
+        this.ensureConnected();
+        return this._query(this.pool, 'all', sql, params);
     }
 
     // ========================================================================
@@ -203,31 +242,32 @@ export class Database extends SqlAdapter {
         this.ensureConnected();
         const client = await this.pool.connect();
 
+        // ★ ONE QUERY AT A TIME ON THE CLIENT. A transaction is one connection,
+        // and pg deprecates (and pg@9 removes) starting a query on a client that
+        // is still running one — which is exactly what a caller does when it
+        // reads three tables through Promise.all (deriveWatchDangling). On SQLite
+        // that is harmless, because its transaction runs synchronously, so the
+        // order is kept here rather than asked of every caller. A failed query
+        // rejects its own caller; it never stops the chain.
+        let chain = Promise.resolve();
+        const inOrder = (fn) => {
+            const step = chain.then(fn);
+            chain = step.catch(() => {});
+            return step;
+        };
+
         try {
             await client.query('BEGIN');
 
             const tx = {
-                run:  async (sql, params = []) => {
-                    const converted = this._convertPlaceholders(sql);
-                    const result    = await client.query(converted, params);
-                    return { lastID: result.rows[0]?.id || null, changes: result.rowCount || 0 };
-                },
-                get:  async (sql, params = []) => {
-                    const converted = this._convertPlaceholders(sql);
-                    const result    = await client.query(converted, params);
-                    return result.rows[0];
-                },
-                all:  async (sql, params = []) => {
-                    const converted = this._convertPlaceholders(sql);
-                    const result    = await client.query(converted, params);
-                    return result.rows || [];
-                },
-                exec: async (sql) => {
-                    await client.query(sql);
-                }
+                run:  (sql, params = []) => inOrder(() => this._query(client, 'run', sql, params)),
+                get:  (sql, params = []) => inOrder(() => this._query(client, 'get', sql, params)),
+                all:  (sql, params = []) => inOrder(() => this._query(client, 'all', sql, params)),
+                exec: (sql)              => inOrder(async () => { await client.query(sql); }),
             };
 
             const result = await callback(tx);
+            await chain;   // a query the callback started but did not await
             await client.query('COMMIT');
             return result;
         } catch (error) {
@@ -237,6 +277,7 @@ export class Database extends SqlAdapter {
             // "Connection terminated" instead of the failure that started it.
             // The server has already lost the transaction either way; what it
             // must not also lose is why.
+            await chain;   // never rejects: let a straggler finish before ROLLBACK
             try { await client.query('ROLLBACK'); }
             catch (rollback_error) {
                 log(this.app, 'WARN', 'Database',
