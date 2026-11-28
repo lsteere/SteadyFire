@@ -46,7 +46,8 @@ import { MatterTime }             from './MatterTime.js';
 import { MatterFirmware }         from './MatterFirmware.js';
 import { MatterCommands }         from './MatterCommands.js';
 import { MatterCredentials }      from './MatterCredentials.js';
-import { decodeSetupCode, pairingFailure, pairingKey, pairingOptions, shortDiscriminatorOf } from './MatterCommissioning.js';
+import { decodeSetupCode, isSetupCode, pairingFailure, pairingKey, pairingOptions, shortDiscriminatorOf } from './MatterCommissioning.js';
+import { matterReadiness }        from './MatterReadiness.js';
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
 import { CONFIG_PATH }            from '../../Config.js';
 import { log }                    from '../../../../shared/Utils.js';
@@ -166,6 +167,7 @@ export class MatterAdapter extends ProtocolAdapter {
             BASIC_COMMISSIONING_INFO: 1,  // { failSafeExpiryLengthSeconds, maxCumulativeFailsafeSeconds }
         },
         THREAD_DIAGNOSTICS: {
+            ROUTING_ROLE: 1,  // RoutingRoleEnum, resolved by the catalog to its name — see repeaterRole
             NETWORK_NAME: 2,  // string
         },
         OTA_REQUESTOR: {
@@ -177,6 +179,7 @@ export class MatterAdapter extends ProtocolAdapter {
             MULTI_PRESS_MAX:     2,  // uint8, fixed — most presses one multi-press counts
         },
         UNIVERSAL: {
+            ATTRIBUTE_LIST:   65531,  // the ids of every attribute this cluster has
             CLUSTER_REVISION: 65533,  // present on every cluster
         },
     };
@@ -1068,6 +1071,44 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     /**
+     * On the Thread mesh: the node reported a ThreadNetworkDiagnostics cluster
+     * on any endpoint at its last sync.
+     */
+    isMeshNode(node_cid) {
+        return this._indexedClusters(node_cid, MatterAdapter.CLUSTER.THREAD_DIAGNOSTICS).length > 0;
+    }
+
+    /**
+     * From ThreadNetworkDiagnostics RoutingRole, as the catalog names it:
+     *   'active'  — Router or Leader: actively forwarding traffic for the mesh.
+     *   'standby' — REED (Router-Eligible End Device): mains-powered and capable
+     *               of routing, promoted to Router by the mesh only when needed.
+     *   null      — not a repeater ((Sleepy)EndDevice), or the role is unknown.
+     *
+     * Captured at node sync and not pushed live, so it reflects the role as of
+     * the last sync — sufficient for a badge.
+     */
+    repeaterRole(node_cid) {
+        for (const Cluster of this._indexedClusters(node_cid, MatterAdapter.CLUSTER.THREAD_DIAGNOSTICS)) {
+            const role = Cluster.getAttribute(MatterAdapter.ATTRIBUTE.THREAD_DIAGNOSTICS.ROUTING_ROLE);
+            if (role == null) continue;
+            return MatterAdapter._REPEATER_ROLE[role] ?? null;
+        }
+        return null;
+    }
+
+    static _REPEATER_ROLE = { Router: 'active', Leader: 'active', REED: 'standby' };
+
+    // A node's indexed clusters of one id, on any endpoint — the index's copy,
+    // so the answer matches what every other surface shows for the node.
+    _indexedClusters(node_cid, cluster_id) {
+        const DS = this.app.DeviceService;
+        return DS.getEndpointsByNode(node_cid)
+            .map(Endpoint => DS.getCluster(`${Endpoint.endpoint_cid}.${cluster_id}`))
+            .filter(Boolean);
+    }
+
+    /**
      * Thread, Wi-Fi or Ethernet, from the node's own NetworkInterfaces list
      * (GeneralDiagnostics 51/0) as of the last sync — the first operational
      * interface of a kind we name. A node not synced since boot (offline,
@@ -1739,6 +1780,15 @@ export class MatterAdapter extends ProtocolAdapter {
     // directly from protocol-agnostic code.
 
     /**
+     * Every cluster carries an AttributeList — the ids of the attributes the
+     * Properties page is already listing, one by one. Printed beside them it
+     * is a column of numbers that says nothing the page does not.
+     */
+    listsProperty(cluster_id, attribute_id) {
+        return attribute_id !== MatterAdapter.ATTRIBUTE.UNIVERSAL.ATTRIBUTE_LIST;
+    }
+
+    /**
      * The unit a concentration reading is in, as this device reports it.
      *
      * Which clusters carry one is the catalog's to say, not a list here: a
@@ -2324,10 +2374,6 @@ export class MatterAdapter extends ProtocolAdapter {
         return { active: active === 'active', restarts };
     }
 
-    getFabricId() {
-        return this.Fabric?.fabric_cid || null;
-    }
-
     getFabric() {
         return this.Fabric;
     }
@@ -2473,6 +2519,10 @@ export class MatterAdapter extends ProtocolAdapter {
         return { node_id: this._Link.nodeIdOf(Peer) };
     }
 
+    acceptsSetupCode(setup_code) {
+        return isSetupCode(setup_code);
+    }
+
     // The code itself is never logged: it proves ownership of the device.
     // Hooks_ comes from App.Pairing (see _commissionOnce).
     async commissionWithCode(setup_code, Hooks_ = {}) {
@@ -2533,6 +2583,18 @@ export class MatterAdapter extends ProtocolAdapter {
     // NETWORK CREDENTIALS: this server's own settings now
     // ========================================================================
 
+    // A Wi-Fi Matter device is handed the house's network as it pairs.
+    get can_onboard_wifi() {
+        return true;
+    }
+
+    wifiCredentials() {
+        return {
+            wifi_credentials_set: !!(this._Settings.wifi_ssid && this._Settings.wifi_password),
+            wifi_ssid:            this._Settings.wifi_ssid ?? null,
+        };
+    }
+
     async setWifiCredentials(ssid, password) {
         await this._saveState({ wifi_ssid: ssid, wifi_password: password });
     }
@@ -2566,29 +2628,52 @@ export class MatterAdapter extends ProtocolAdapter {
         return Package_.dependencies['@matter/main'] ?? null;
     }
 
-    getServerInfo() {
-        return {
-            compressed_fabric_id:   this._Link.compressed_id,
-            bluetooth_enabled:      this._Link.ble_enabled,
-            wifi_credentials_set:   !!(this._Settings.wifi_ssid && this._Settings.wifi_password),
-            thread_credentials_set: !!this._Settings.thread_dataset,
-            wifi_ssid:              this._Settings.wifi_ssid ?? null,
-        };
-    }
-
     // ========================================================================
     // BLUETOOTH: inside this process, so nothing to ask of a unit
     // ========================================================================
 
+    // Commissioning finds and proves a new device over the host's radio.
+    get pairs_over_bluetooth() {
+        return true;
+    }
+
     async getCommissionFacts() {
-        const Info = this.getServerInfo();
+        const ble_enabled = this._Link.ble_enabled;
         return {
             can_scan:           await canOpenRawBluetooth(),
-            adapter_chosen:     Info.bluetooth_enabled,
-            adapter_present:    Info.bluetooth_enabled ? true : null,
-            ble_enabled:        Info.bluetooth_enabled,
-            wifi_credentials:   Info.wifi_credentials_set,
-            thread_credentials: Info.thread_credentials_set,
+            adapter_chosen:     ble_enabled,
+            adapter_present:    ble_enabled ? true : null,
+            ble_enabled,
+            wifi_credentials:   this.wifiCredentials().wifi_credentials_set,
+            thread_credentials: !!this._Settings.thread_dataset,
+        };
+    }
+
+    /**
+     * Matter's row on the System Monitor (ProtocolAdapter.health): reachable
+     * only while it could commission, degraded with the reason named when it
+     * cannot — see MatterReadiness.js.
+     *
+     * Missing credentials come back reachable on purpose — the link IS up and
+     * every commissioned device still works, so nothing may fire an outage
+     * alert; the gaps render it degraded, the honest word for "working, but it
+     * cannot do one of its jobs".
+     */
+    async health() {
+        // ⚠ SAY WHY IT FAILED. This catch used to be bare, and it swallowed a
+        // TypeError in getCommissionFacts for every cycle of its life: the facts
+        // silently became {}, Bluetooth went red, and there was not one line
+        // anywhere to say so. Degrading to "unknown" is right, degrading in
+        // silence is what made it undebuggable.
+        const Facts = await this.getCommissionFacts().catch(err => {
+            log(this.app, 'ERROR', 'MatterAdapter', 'Commission facts unreadable', err);
+            return {};
+        });
+        const { state, gaps } = matterReadiness({ ...Facts, link_up: !!this.isConnected() });
+        return {
+            reachable:  state === 'not_configured' ? null : state !== 'down',
+            gaps,
+            ble_in_use: Facts.ble_enabled === true,
         };
     }
 
@@ -2604,7 +2689,7 @@ export class MatterAdapter extends ProtocolAdapter {
     }
 
     // Reads the Bluetooth setting again by reopening the library.
-    async restartServer() {
+    async reopenBluetooth() {
         await this.disconnect();
         await this.connect();
     }

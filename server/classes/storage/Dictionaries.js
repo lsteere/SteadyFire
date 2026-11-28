@@ -54,16 +54,17 @@ const _DICT_FILTER = {
 // only lacks that thing — Local has no battery.
 //
 // ★ RESOLVED PER PROTOCOL. These were once cached for whichever protocol asked
-// first, so a Local or YoLink device asked first switched Wi-Fi, battery or
-// Thread off for every protocol until the next restart.
+// first, so a Local or YoLink device asked first switched Wi-Fi or battery off
+// for every protocol until the next restart.
+//
+// A name only one protocol has is not shared vocabulary and does not belong
+// here: whether a node is on a Thread mesh is MatterAdapter's (isMeshNode).
 export const CATALOG_NAME = Object.freeze({
     POWER_SOURCE:     { cluster: 'PowerSource' },
     BAT_PERCENT:      { cluster: 'PowerSource', attribute: 'BatPercentRemaining' },
     BAT_CHARGE_LEVEL: { cluster: 'PowerSource', attribute: 'BatChargeLevel' },
     WIFI_DIAG:        { cluster: 'Wi-FiNetworkDiagnostics' },
     WIFI_RSSI:        { cluster: 'Wi-FiNetworkDiagnostics', attribute: 'RSSI' },
-    THREAD_DIAG:      { cluster: 'ThreadNetworkDiagnostics' },
-    THREAD_ROLE:      { cluster: 'ThreadNetworkDiagnostics', attribute: 'RoutingRole' },
     // The cluster AND the command sent to it — the audit checks the pair.
     IDENTIFY:         { cluster: 'Identify', command: 'Identify' },
     AGGREGATOR:       { endpoint_type: 'Aggregator' },

@@ -9,7 +9,7 @@ import { CommandError, requireParams, USER_AGENT } from './_shared.js';
 import { sudoersRule } from '../../host/Host.js';
 import { currentTimezone, isValidTimezone, isDebugForced, RUNTIME_SECRETS } from '../../Config.js';
 import { listAdapters, findAdapter, readBlock, powerOn } from '../../host/Bluetooth.js';
-import { chooseBluetoothAdapter } from '../../host/BluetoothChoice.js';
+import { chooseBluetoothAdapter, bluetoothConsumers } from '../../host/BluetoothChoice.js';
 import { isBleGap, orderGaps } from '../../../../shared/CommissionReadiness.js';
 import { COMMANDS, ERRORS } from '../../../../shared/Shared.js';
 import { log } from '../../../../shared/Utils.js';
@@ -27,20 +27,31 @@ function _requireSwitchable(app, protocol) {
     }
 }
 
+// Each switchable protocol's block of SYSTEM_CONFIG_GET, by CONFIG_SECTION. A
+// protocol not running (switched off, or refused at start for want of its
+// secret) still has a block: its page must still say whether its secrets are
+// set, which is exactly what it needs to know to start.
+//   secrets_set      { key: boolean } for each RUNTIME_SECRET in its section
+//   library_version  the library that speaks it (ProtocolAdapter.libraryVersion)
+//   wifi             the Wi-Fi it hands new devices (wifiCredentials), or null
+function _protocolReports(app) {
+    return Object.fromEntries(app.SwitchableAdapters.map(Class => {
+        const Adapter = app.adapterFor(Class.PROTOCOL);
+        const section = Class.CONFIG_SECTION;
+        return [section, {
+            secrets_set: Object.fromEntries(RUNTIME_SECRETS
+                .filter(Secret_ => Secret_.section === section)
+                .map(Secret_ => [Secret_.key, !!app.config?.[section]?.[Secret_.key]])),
+            library_version: Adapter?.libraryVersion() ?? null,
+            wifi:            Adapter?.wifiCredentials() ?? null,
+        }];
+    }));
+}
+
 export function systemConfigHandlers(app) {
     return {
 
         [COMMANDS.SYSTEM_CONFIG_GET]: async (_params, user) => {
-            let thread_credentials_set  = false;
-            let wifi_credentials_set    = false;
-            let wifi_ssid = null;
-            try {
-                const info = await app.Matter?.getServerInfo();
-                thread_credentials_set  = !!info?.thread_credentials_set;
-                wifi_credentials_set    = !!info?.wifi_credentials_set;
-                wifi_ssid               = info?.wifi_ssid ?? null;
-            } catch { /* Matter not connected — leave defaults */ }
-
             // Redact EVERY runtime secret — Server.js copies each one from .env
             // into the live config at boot, so all of them are sitting in
             // app.config. Only the YoLink one used to be blanked here, and the
@@ -49,7 +60,7 @@ export function systemConfigHandlers(app) {
             // set, so the page renders a write-only field; a blank one sent
             // back on save is dropped by Config.write (withoutBlankSecrets).
             const safe_config = JSON.parse(JSON.stringify(app.config));
-            const yolink_secret_is_set = !!safe_config.yolink?.uac_secret;
+            const protocols   = _protocolReports(app);
             for (const { section, key } of RUNTIME_SECRETS) {
                 if (safe_config[section]) safe_config[section][key] = '';
             }
@@ -79,19 +90,17 @@ export function systemConfigHandlers(app) {
                 debug_forced_by_env:      isDebugForced(),
                 email_password_is_set:    !!process.env.EMAIL_PASSWORD,
                 db_password_is_set:       !!process.env.DB_PASSWORD,
-                yolink_secret_is_set,
-                thread_credentials_set,
-                wifi_credentials_set,
-                wifi_ssid,
+                // Each protocol's settings page reads its own block, by the
+                // config section it is saved under.
+                protocols,
                 os_user:          os.userInfo().username,
                 // The one sudoers rule this install needs, composed from the
-                // commands the code actually runs (Host's, plus whatever the
-                // Matter adapter declares). The page prints it verbatim as the
+                // commands the code actually runs (Host's, plus whatever each
+                // protocol declares). The page prints it verbatim as the
                 // repair step for any PERMISSION_DENIED, so it cannot drift
                 // from what sudo is being asked to allow.
                 sudoers_rule:     sudoersRule(os.userInfo().username,
-                                              app.Matter?.sudoCommands?.() ?? []),
-                matter_library_version:  app.Matter?.libraryVersion?.() ?? null,
+                                              (app.Adapters ?? []).flatMap(Adapter => Adapter.sudoCommands())),
             };
         },
 
@@ -277,19 +286,23 @@ export function systemConfigHandlers(app) {
             // cannot be discovered by saving — it makes discovery return empty
             // rather than fail, so nothing ever raises an error to react to.
             //
-            // ★ BOTH subsystems, because REPAIRS LIVE IN ONE PLACE even though
-            // reporting is split by owner. The strip files a capability gap
-            // under Matter (which uses it) and a dead radio under
-            // Bluetooth (whose hardware it is) — but the person fixing them does
-            // both on this one card, in one sitting, and sending them to two
-            // screens to do it would be a worse app for a tidier model.
+            // ★ The radio's row AND every protocol's, because REPAIRS LIVE IN
+            // ONE PLACE even though reporting is split by owner. The strip
+            // files a capability gap under the protocol that uses the radio and
+            // a dead radio under Bluetooth (whose hardware it is) — but the
+            // person fixing them does both on this one card, in one sitting,
+            // and sending them to two screens to do it would be a worse app for
+            // a tidier model.
             const Status  = app.Health?.getStatus?.() ?? [];
             const gapsFor = key => Status.find(Row => Row.key === key)?.detail?.gaps ?? [];
-            const gaps    = orderGaps([...gapsFor('bluetooth'), ...gapsFor('matter').filter(isBleGap)]);
+            const gaps    = orderGaps([
+                ...gapsFor('bluetooth'),
+                ...app.SwitchableAdapters.flatMap(Class => gapsFor(Class.CONFIG_SECTION)).filter(isBleGap),
+            ]);
 
             // Enumerated in Bluetooth.js so the picker and HealthMonitor read
-            // one list. Each entry carries hci_id — the number Matter
-            // wants — so the client never has to infer it from row position.
+            // one list. Each entry carries hci_id — the number a protocol
+            // pairs through — so the client never has to infer it from row position.
             return { adapters: await listAdapters() ?? [], gaps };
         },
 
@@ -334,13 +347,14 @@ export function systemConfigHandlers(app) {
             log(app, 'INFO', 'SystemConfig',
                 `Bluetooth turned on (${Targets_.map(Adapter_ => Adapter_.name).join(', ')}) by ${user?.email || user?.user_id || 'unknown'}`);
 
-            // ★ Reopen Matter onto the radio rather than leave it to notice. On the
-            // dev Pi (2026-10-25), switching the radio off and on under the program
-            // that used to run Matter wedged it three seconds later —
-            // main thread parked in a netlink recvmsg, every Matter device
-            // unreachable until systemd killed it. The cause is not pinned down;
-            // a restart is ~10s of Matter and can never leave it wedged.
-            if (app.Matter) await app.Matter.restartServer();
+            // ★ Reopen every protocol pairing over the radio rather than leave it
+            // to notice. On the dev Pi (2026-10-25), switching the radio off and
+            // on under the program that used to run Matter wedged it three
+            // seconds later — main thread parked in a netlink recvmsg, every
+            // Matter device unreachable until systemd killed it. The cause is
+            // not pinned down; a reopen is ~10s of Matter and can never leave it
+            // wedged.
+            for (const Consumer of bluetoothConsumers(app)) await Consumer.reopenBluetooth();
 
             // Read back by NUMBER: a radio blocked since boot has only now read
             // its address, so the address it was found by may not match yet.

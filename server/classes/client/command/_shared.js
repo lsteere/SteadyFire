@@ -118,15 +118,6 @@ export function validateNewPassword(new_password) {
     }
 }
 
-// Guard for Matter-only operations (commissioning, Wi-Fi / Thread credentials).
-// When the Matter adapter is disabled via config, app.Matter is null — throw a
-// clean, typed error instead of a raw TypeError.
-export function requireMatter(app) {
-    if (!app.Matter) {
-        throw new CommandError(ERRORS.MATTER_NOT_ENABLED, 'Matter adapter is not enabled');
-    }
-}
-
 // Row-level ownership gate: the caller may act on their own user_id; anyone
 // with the user-admin capability may act on anyone. (The command→capability
 // map can't express per-row rules.) `user.caps` is the Set resolved by

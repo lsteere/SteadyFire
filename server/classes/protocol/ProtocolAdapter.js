@@ -31,9 +31,13 @@
 //   sendClusterCommand(cluster_cid, command_name, value)
 //   reportedUnit(cluster_cid, attribute_id)   the unit this device reports in
 //   isStateless(cluster_cid)                  takes commands, reports no state
+//   listsProperty(cluster_id, attribute_id)   shown on the device's Properties page
+//   signal_radio                              the band table a node's own RSSI reads on
 //
 // Pairing interface -- adding and removing a node from the fabric:
 //   commissionDiscovered(protocol_ref, opts, Hooks_)   pair a discovered device
+//   acceptsSetupCode(setup_code)               is this code one of ours
+//   commissionWithCode(setup_code, Hooks_)     pair the device a code names
 //   can_remove_node / removeNode(node_id)      unpair, IF this protocol owns pairing
 //
 // Firmware interface -- the DEVICE's own firmware, IF this protocol updates it:
@@ -45,6 +49,8 @@
 // Mesh interface -- the radio network's own map, IF this protocol has one:
 //   can_map_mesh                               can this protocol draw its mesh
 //   getMeshTopology()                          devices, links, signal per link
+//   isMeshNode(node_cid)                       is this node on that mesh
+//   repeaterRole(node_cid)                     does it relay for the mesh
 //
 // Network interface -- choosing the radio network, IF this protocol runs one:
 //   can_choose_network                         can this server choose its network
@@ -56,9 +62,26 @@
 //   moveNodeNetwork(node_id)                   move one device onto it
 //   switchBorderRouter()                       move our own radio onto it, last
 //   startNetwork(name)                         our own radio, running none: start one
+//   can_onboard_wifi / wifiCredentials()       the Wi-Fi a new device is handed, IF any
+//   setWifiCredentials(ssid, password)
+//
+// Bluetooth interface -- IF this protocol pairs over the host's radio:
+//   pairs_over_bluetooth                       does it use the radio at all
+//   bluetoothAdapterInUse()                    the hci number it uses now
+//   prepareBluetoothAdapter(hci_id)            use this one from now on
+//   reopenBluetooth()                          let go of the radio and take it again
+//
+// Host interface:
+//   sudoCommands()                             root commands it runs (the sudoers rule)
+//   libraryVersion()                           the protocol library's version, for a person
 //
 // Lifecycle interface:
+//   static startRefusal(config)                switched on, but cannot start: why
 //   connect() / disconnect() / isConnected() / getFabric()
+//
+// Health interface -- this protocol's rows on the System Monitor:
+//   health()                                   its own row: reachable + gaps
+//   borderRouterHealth()                       the border router its mesh runs on
 //
 // Connection recovery — concrete here, NOT reimplemented per protocol:
 //   connectWithRetry()   what startup calls; retries until the link comes up
@@ -325,6 +348,34 @@ export class ProtocolAdapter {
     }
 
     /**
+     * Is this a setup code this protocol pairs with — by its FORM, before
+     * anything is decoded? Asked of every adapter by pairing.withCode, which
+     * hands the code to the one that says yes, so the client never has to name
+     * a protocol to pair a device from its label. Cheap and local: it must
+     * answer while the protocol is still connecting.
+     *
+     * @param {string} setup_code
+     * @returns {boolean}
+     */
+    acceptsSetupCode(setup_code) {
+        return false;
+    }
+
+    /**
+     * Pair the device a setup code names. The code proves ownership of the
+     * device and is never logged. Hooks_ comes from App.Pairing.
+     *
+     * Mandatory-IF-you-declare-it (acceptsSetupCode).
+     *
+     * @param {string} setup_code
+     * @param {object} Hooks_
+     * @returns {Promise<{node_id: number}>}
+     */
+    async commissionWithCode(setup_code, Hooks_) {
+        throw new Error(`${this.constructor.name}.commissionWithCode() not implemented`);
+    }
+
+    /**
      * Whether this protocol owns pairing, and can therefore unpair a node on
      * request. Default false — overridden to true by an adapter that implements
      * removeNode() below.
@@ -573,6 +624,31 @@ export class ProtocolAdapter {
         throw new Error(`${this.constructor.name}.getMeshTopology() not implemented`);
     }
 
+    /**
+     * Is this node on the mesh this protocol maps (can_map_mesh)? What a device
+     * card's mesh badge, its mesh signal and the mesh poller all ask. Read from
+     * what the node reported at its last sync.
+     *
+     * @param {string} node_cid
+     * @returns {boolean}
+     */
+    isMeshNode(node_cid) {
+        return false;
+    }
+
+    /**
+     * A mesh node's part in carrying the mesh, as of its last sync:
+     *   'active'  — relaying traffic for the mesh now
+     *   'standby' — able to relay, promoted by the mesh only when needed
+     *   null      — never relays, or the role is unknown
+     *
+     * @param {string} node_cid
+     * @returns {'active'|'standby'|null}
+     */
+    repeaterRole(node_cid) {
+        return null;
+    }
+
     // ========================================================================
     // NETWORK
     // ========================================================================
@@ -674,6 +750,108 @@ export class ProtocolAdapter {
         throw new Error(`${this.constructor.name}.startNetwork() not implemented`);
     }
 
+    /**
+     * Whether this protocol hands a new device the house's Wi-Fi as it pairs —
+     * so this server must hold that network's name and password. A cloud
+     * protocol (YoLink) pairs in its vendor's app and holds none.
+     *
+     * @returns {boolean}
+     */
+    get can_onboard_wifi() {
+        return false;
+    }
+
+    /**
+     * What this protocol holds of that Wi-Fi, for its settings page — never the
+     * password, only whether one is kept: { wifi_credentials_set, wifi_ssid },
+     * or null when it onboards no Wi-Fi.
+     *
+     * @returns {{wifi_credentials_set: boolean, wifi_ssid: string|null}|null}
+     */
+    wifiCredentials() {
+        return null;
+    }
+
+    /**
+     * Keep the Wi-Fi a new device is handed.
+     *
+     * Mandatory-IF-you-declare-it (can_onboard_wifi).
+     *
+     * @param {string} ssid
+     * @param {string} password
+     */
+    async setWifiCredentials(ssid, password) {
+        throw new Error(`${this.constructor.name}.setWifiCredentials() not implemented`);
+    }
+
+    // ========================================================================
+    // BLUETOOTH — IF this protocol pairs over the host's radio
+    // ========================================================================
+    // The radio is the host's (host/Bluetooth.js) and the choice of it is the
+    // house's (host/BluetoothChoice.js); a protocol that pairs over it is told
+    // which one, by hci number, and asked to take it again when it changes.
+
+    /**
+     * Does this protocol pair over the host's Bluetooth radio? Only one that
+     * does is handed the chosen radio, or reopened when it is switched on.
+     *
+     * @returns {boolean}
+     */
+    get pairs_over_bluetooth() {
+        return false;
+    }
+
+    /**
+     * The hci number this protocol pairs through now, or null for none.
+     *
+     * @returns {Promise<number|null>}
+     */
+    async bluetoothAdapterInUse() {
+        return null;
+    }
+
+    /**
+     * Pair through this radio from now on. True when that is a change — the
+     * caller then reopens it (reopenBluetooth), since it takes effect only
+     * when the radio is taken again.
+     *
+     * @param {number} hci_id
+     * @returns {Promise<boolean>}
+     */
+    async prepareBluetoothAdapter(hci_id) {
+        return false;
+    }
+
+    /**
+     * Let go of the radio and take it again: after a new choice, or after the
+     * radio was switched back on underneath it.
+     */
+    async reopenBluetooth() {}
+
+    // ========================================================================
+    // HOST
+    // ========================================================================
+
+    /**
+     * The root commands this protocol runs, for the one sudoers rule the
+     * install needs (Host.sudoersRule).
+     *
+     * @returns {string[]}
+     */
+    sudoCommands() {
+        return [];
+    }
+
+    /**
+     * The version of the library that speaks this protocol, for a person
+     * reading its settings page, or null when there is none to name.
+     *
+     * @returns {string|null}
+     */
+    libraryVersion() {
+        return null;
+    }
+
     // ========================================================================
     // CONNECTION
     // ========================================================================
@@ -695,6 +873,19 @@ export class ProtocolAdapter {
      */
     connectionOf(node_row) {
         return null;
+    }
+
+    /**
+     * The radio a node's OWN signal reading (the device's `wifi_rssi`) is
+     * measured on, naming the band table the client judges it against:
+     * 'WiFi' | 'LoRa' | 'Thread', the same names as networkSegment's `radio`.
+     * A reading at -95 dBm is a good LoRa link and a weak Wi-Fi one, so the
+     * client must be told which it is rather than guess from the protocol.
+     *
+     * @returns {string}
+     */
+    get signal_radio() {
+        return 'WiFi';
     }
 
     /**
@@ -768,6 +959,55 @@ export class ProtocolAdapter {
      */
     getFabric() {
         throw new Error(`${this.constructor.name}.getFabric() not implemented`);
+    }
+
+    /**
+     * Why this protocol, switched on, cannot be started with `config` as it
+     * stands — one sentence for the log — or null when it can. Asked by
+     * Server.js before constructing the adapter. A refusal skips the adapter
+     * for this boot rather than ending the process, and leaves the switch as
+     * the person set it: the moment the missing piece is entered, the next
+     * start succeeds with no second trip to the switch.
+     *
+     * @param {object} config
+     * @returns {string|null}
+     */
+    static startRefusal(config) {
+        return null;
+    }
+
+    // ========================================================================
+    // HEALTH — this protocol's rows on the System Monitor
+    // ========================================================================
+
+    /**
+     * This protocol's own subsystem row (the subsystem whose key is its
+     * CONFIG_SECTION), read by HealthMonitor once per check cycle:
+     *
+     *   reachable   true | false | null — null is "cannot tell"
+     *   gaps        string[] — why it is degraded though reachable
+     *   ble_in_use  true when it holds a Bluetooth adapter right now: evidence
+     *               for the host radio's own row, which BlueZ may not give
+     *               while another process holds the radio
+     *
+     * The default is the link alone: a protocol with nothing more to say about
+     * itself is up while it is connected.
+     *
+     * @returns {Promise<{reachable: boolean|null, gaps: string[], ble_in_use: boolean}>}
+     */
+    async health() {
+        return { reachable: this.isConnected(), gaps: [], ble_in_use: false };
+    }
+
+    /**
+     * The border router this protocol's mesh runs through, for the
+     * 'border_router' subsystem: { reachable, gaps }, or null when this
+     * protocol has none.
+     *
+     * @returns {Promise<{reachable: boolean|null, gaps: string[]}|null>}
+     */
+    async borderRouterHealth() {
+        return null;
     }
 
     // ========================================================================
@@ -1028,6 +1268,20 @@ export class ProtocolAdapter {
      */
     reportedUnit(cluster_cid, attribute_id) {
         return null;
+    }
+
+    /**
+     * Whether a device's Properties page lists this attribute. The page shows
+     * everything a device reported, so the default is yes; a protocol answers
+     * no for bookkeeping that would only bury the readings — a list of the
+     * attribute ids printed beside the attributes themselves.
+     *
+     * @param {number} cluster_id
+     * @param {number} attribute_id
+     * @returns {boolean}
+     */
+    listsProperty(cluster_id, attribute_id) {
+        return true;
     }
 
     /**

@@ -492,7 +492,7 @@ export function BatteryIndicator({ percent, size = ICON_SIZE, title }) {
 // Signal-strength bands per radio technology. RSSI (dBm) is negative; higher
 // (closer to 0) is stronger. Each entry is [floor, glyph, color?]; the first
 // floor the value meets wins, otherwise the WifiZero fallback. WiFi bottoms out
-// around -90, but LoRa (YoLink) carries much further — down to about -110 — so
+// around -90, but LoRa carries much further — down to about -110 — so
 // it gets its own, wider band spread instead of being squeezed into the WiFi
 // thresholds. The weakest band strokes red like a low battery.
 const _RSSI_BANDS = {
@@ -503,9 +503,6 @@ const _RSSI_BANDS = {
     // -100 dBm, so the bars agree with the Mesh card's Strong / Good / Weak.
     Thread: [[-80, 'Wifi'], [-90, 'WifiHigh'], [-98, 'WifiLow', 'danger']],
 };
-
-// The radios that report RSSI. Anything not listed here maps to WiFi bands.
-const _PROTOCOL_RADIO = { YoLink: 'LoRa' };
 
 // A reading's band as a 3 (strongest) … 0 (below the weakest) quality — the
 // Network card's line style, read from the same table the badge is, so a line
@@ -519,24 +516,25 @@ export function rssiQuality(rssi, radio) {
 // The signal a device's badge shows, and the band table it is read against:
 // its own radio's RSSI, else — on a mesh — the weakest hop to the border
 // router. A device has one or the other. THE rule, so a kit's weakest member
-// is chosen by the same reading its own badge draws.
-export function signalOf(protocol, wifiRssi, meshRssi) {
-    if (wifiRssi != null) return { rssi: wifiRssi, radio: _PROTOCOL_RADIO[protocol] ?? 'WiFi', mesh: false };
+// is chosen by the same reading its own badge draws. `radio` is the device's
+// `signal_radio`: which radio its own RSSI is measured on is its adapter's to
+// say, never the client's to guess from the protocol.
+export function signalOf(radio, wifiRssi, meshRssi) {
+    if (wifiRssi != null) return { rssi: wifiRssi, radio: radio ?? 'WiFi', mesh: false };
     if (meshRssi != null) return { rssi: meshRssi, radio: 'Thread', mesh: true };
     return null;
 }
 
 // WifiIcon — signal-strength indicator mapping RSSI (dBm) to one of four glyphs.
-// The band table is chosen by protocol so LoRa isn't judged on WiFi thresholds.
+// The band table is chosen by radio so LoRa isn't judged on WiFi thresholds.
 // Identity-row sibling of BatteryIndicator; defaults to ICON_SIZE.
 // `title` defaults to the RSSI readout; pass null where the caller already
 // labels the icon (a nested title would mask the outer one on hover).
-// `radio` names the band table outright, for a reading that is not the
-// protocol's own radio (a Thread mesh path under Matter).
-export function WifiIcon({ rssi, protocol, radio: radio_ = null, size = ICON_SIZE, title }) {
+// `radio` names the band table ('WiFi' when absent — this machine's own link).
+export function WifiIcon({ rssi, radio: radio_ = null, size = ICON_SIZE, title }) {
     if (rssi == null) return null;
     const n = Number(rssi);
-    const radio = radio_ ?? _PROTOCOL_RADIO[protocol] ?? 'WiFi';
+    const radio = radio_ ?? 'WiFi';
     const band = _RSSI_BANDS[radio].find(([floor]) => n >= floor);
     const glyph = band?.[1] ?? 'WifiZero';    // below the weakest band → no signal
     const tone = band ? band[2] : 'danger';   // weakest band and no-signal stroke danger

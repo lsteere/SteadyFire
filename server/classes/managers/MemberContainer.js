@@ -94,10 +94,6 @@ export class MemberContainer {
         return this.ITEMS;
     }
 
-    count() {
-        return Object.keys(this.ITEMS).length;
-    }
-
     /** Every container holding this member. */
     containing(member_cid) {
         return Object.values(this.ITEMS).filter(c => c.members.includes(member_cid));

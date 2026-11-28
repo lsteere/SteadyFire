@@ -400,15 +400,16 @@ export function ReadingTags({ items }) {
 // plain badges.
 // The signal shown is the device's own radio: Wi-Fi RSSI, or for a mesh device
 // the weakest hop on its path to the border router (meshRssi) — signalOf.
-// A KIT has no protocol of its own and shows its weakest member's signal, so it
-// names that member's band table with `radio` and says whose it is in the titles.
+// `radio` is the band table the device's own RSSI reads on (its signal_radio).
+// A KIT has no radio of its own and shows its weakest member's signal, so it
+// passes that member's radio and says whose it is in the titles.
 export function DeviceBadges({ protocol, isThread = false, repeaterRole = null, meshNetwork = null, wifiRssi = null, meshRssi = null, radio = null, battery = null, online = true, onWifiClick = null, onBatteryClick = null, signalTitle, batteryTitle }) {
     const { t } = useT();
-    const reading     = online ? signalOf(protocol, wifiRssi, meshRssi) : null;
+    const reading     = online ? signalOf(radio, wifiRssi, meshRssi) : null;
     const showBattery = online && battery != null;
     if (!protocol && !isThread && !reading && !showBattery) return null;
     const signal = reading && (
-        <WifiIcon rssi={reading.rssi} radio={radio ?? reading.radio}
+        <WifiIcon rssi={reading.rssi} radio={reading.radio}
                   title={signalTitle ?? (reading.mesh ? t('detail.mesh_signal_title', { rssi: reading.rssi }) : undefined)} />
     );
     const batteryIcon = showBattery && <BatteryIndicator percent={battery} title={batteryTitle} />;

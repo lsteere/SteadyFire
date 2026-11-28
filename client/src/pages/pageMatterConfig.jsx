@@ -79,11 +79,12 @@ export default function MatterConfigPage({ open, send, onClose, focus = null, na
             .then(result => {
                 const c = result.config;
                 setConfigRef(JSON.parse(JSON.stringify(c)));
+                const Ours_ = result.protocols?.matter;
                 setEnvFlags({
-                    wifi_credentials_set:   result.wifi_credentials_set   ?? false,
-                    wifi_ssid:              result.wifi_ssid               ?? null,
+                    wifi_credentials_set:   Ours_?.wifi?.wifi_credentials_set ?? false,
+                    wifi_ssid:              Ours_?.wifi?.wifi_ssid            ?? null,
                 });
-                setLibraryVersion(result.matter_library_version ?? null);
+                setLibraryVersion(Ours_?.library_version ?? null);
                 setEnabledDraft(c.matter?.enabled !== false);
                 setLoading(false);
             })
@@ -139,7 +140,7 @@ export default function MatterConfigPage({ open, send, onClose, focus = null, na
             if (wifiTyped) {
                 // The reply is the adapter's report after the save, so the card
                 // shows what the server now holds rather than what was typed.
-                const Info = await send(COMMANDS.MATTER_SET_WIFI, { ssid: wifiDraft.ssid.trim(), password: wifiDraft.password });
+                const Info = await send(COMMANDS.NETWORK_SET_WIFI, { protocol: 'Matter', ssid: wifiDraft.ssid.trim(), password: wifiDraft.password });
                 setEnvFlags({
                     wifi_credentials_set:   !!Info?.wifi_credentials_set,
                     wifi_ssid:              Info?.wifi_ssid ?? null,

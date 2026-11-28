@@ -458,6 +458,7 @@ export class DeviceProjection {
                 on_off_cluster_cid: null,
                 press_cluster_cid:  null,
                 headline_cluster_id: null,
+                control:            null,
                 service_image,
                 // No indexed endpoint, so no type entry to read a default from.
                 // Present anyway: the field's absence and its null must not be
@@ -503,8 +504,11 @@ export class DeviceProjection {
             // service is unplugged. Reachability, never intent: a service the
             // user switched off is `enabled: 0` and still perfectly available.
             available:              this.App.DeviceService.isServiceAvailable(ep.endpoint_cid),
-            // Canonical type key for CONTROL_REGISTRY lookup and type tests
-            // (pageContainerDetail's 'Aggregator' skip). NOT an image name — see
+            // The custom control this type wears (endpoint_type_dict.control,
+            // the CONTROL_REGISTRY key), or null for the generic image.
+            control:                dict_type_entry?.control ?? null,
+            // Canonical type key for type tests (pageContainerDetail's
+            // 'Aggregator' skip). NOT an image name — see
             // Icons.serviceImageKey for why the type key stopped standing in for
             // one; `service_image_default` below is the type's image, or null.
             icon_name:              dict_type_name,
@@ -668,7 +672,11 @@ export class DeviceProjection {
         const Hardware_ = this.App.Device.hardwareIdentity(
             primary?.endpoint_cid ?? services?.[0]?.endpoint_cid ?? dev.node_cid
         );
-        const is_thread = node ? this.App.DeviceService.isThread(dev.node_cid, protocol) : false;
+        // The mesh and the radio are the adapter's to name (ProtocolAdapter
+        // isMeshNode / repeaterRole / signal_radio).
+        const Adapter   = protocol ? this.App.adapterFor(protocol) : null;
+        const is_thread = node ? !!Adapter?.isMeshNode(dev.node_cid) : false;
+        const wifi_rssi = node ? this.App.DeviceService.getWifiRssi(dev.node_cid, protocol) : null;
         const battery_cid = node ? this.App.DeviceService.batteryCid(dev.node_cid, protocol) : null;
 
         return {
@@ -727,7 +735,10 @@ export class DeviceProjection {
             // offline_since (migration 0007), so a re-offline always re-surfaces.
             offline_acked:        offline_since != null
                                   && node_row?.offline_acked_since === offline_since,
-            wifi_rssi:            node ? this.App.DeviceService.getWifiRssi(dev.node_cid, protocol) : null,
+            wifi_rssi,
+            // The band table that reading is judged on ('WiFi' | 'LoRa'):
+            // -95 dBm is a good LoRa link and a weak Wi-Fi one.
+            signal_radio:         wifi_rssi != null ? Adapter?.signal_radio ?? null : null,
             // Chartable telemetry the NODE carries rather than any of its
             // services. Device-level for exactly the reason wifi_rssi and
             // battery above are: it describes the unit, not one of the things
@@ -743,7 +754,7 @@ export class DeviceProjection {
                                         this.App.Dictionaries?.ATTRIBUTE_DICT)
                                   : [],
             is_thread,
-            repeater_role:        is_thread ? this.App.DeviceService.threadRepeaterRole(dev.node_cid, protocol) : null,
+            repeater_role:        is_thread ? Adapter.repeaterRole(dev.node_cid) : null,
             // Which radio network it is on, and whether that is the one this
             // server chose: { name, selected, moving }. `selected` null is
             // "cannot tell" — no warning shown for it. The node-owning device
@@ -929,6 +940,7 @@ export class DeviceProjection {
                 mesh_network:  dev.mesh_network ?? null,
                 battery:       dev.battery ?? null,
                 wifi_rssi:     dev.wifi_rssi ?? null,
+                signal_radio:  dev.signal_radio ?? null,
                 mesh_rssi:     dev.mesh_rssi ?? null,
                 offline_since: dev.offline_since ?? null,
                 protocol_down: dev.protocol_down ?? null,
@@ -1129,6 +1141,7 @@ export class DeviceProjection {
             provided_name:          null,
             available:              parts.some(p => p.svc.available !== false),
             icon_name:              Type_?.name ?? null,
+            control:                Type_?.control ?? null,
             primary_attrs,
             calc_readings:          [
                 ...(this.App.Calc?.forHost(Kit_.kit_cid) ?? []),

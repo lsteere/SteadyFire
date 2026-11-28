@@ -19,7 +19,7 @@ import { COMMANDS, canRun, userCan, CAP } from '../../../shared/Shared.js';
 // are open to every signed-in user. UI-only — the server still rejects every
 // command the page would send.
 const PAGE_COMMAND = {
-    commission:        COMMANDS.MATTER_COMMISSION,
+    commission:        COMMANDS.PAIRING_WITH_CODE,
     container:         COMMANDS.GROUP_UPDATE,
     control:           COMMANDS.NODE_GET_CONTROL,
     properties:        COMMANDS.NODE_GET_DETAILS,

@@ -113,11 +113,15 @@ const newDeviceCids = (devices) => (devices || [])
     .map(d => d.device_cid);
 
 // The first thing stopping Bluetooth pairing, from the System Monitor's rows —
-// the radio's own subsystem, then Matter's use of it. Null when nothing is.
+// the radio's own subsystem, then each protocol's use of it. Null when nothing is.
 function firstBleGap(Status_) {
     const Rows_ = Status_?.subsystems ?? [];
-    for (const key of ['bluetooth', 'matter']) {
-        const gap = Rows_.find(Row => Row.key === key)?.detail?.gaps?.find(isBleGap);
+    const Ordered_ = [
+        ...Rows_.filter(Row => Row.key === 'bluetooth'),
+        ...Rows_.filter(Row => Row.group === 'protocol'),
+    ];
+    for (const Row of Ordered_) {
+        const gap = Row.detail?.gaps?.find(isBleGap);
         if (gap) return gap;
     }
     return null;

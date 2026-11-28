@@ -59,7 +59,6 @@ export class Group extends MemberContainer {
     async loadGroups()                 { return this.load(); }
     getGroup(cluster_group_cid)        { return this.get(cluster_group_cid); }
     getAllGroups()                     { return this.getAll(); }
-    getGroupCount()                    { return this.count(); }
     getGroupsContaining(cluster_cid)   { return this.containing(cluster_cid); }
 
     getDisplayName(cluster_group_cid) {

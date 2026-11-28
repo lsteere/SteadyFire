@@ -13,7 +13,7 @@
 // so the adapter reconnects, and the header Save asks first (useConfigSave).
 //
 // The Secret Key is write-only: the server redacts it from CONFIG_GET and sends
-// only a `yolink_secret_is_set` flag, so it is shown masked and only written
+// only whether it is set (`protocols.yolink.secrets_set`), so it is shown masked and only written
 // when the user enters a new value.
 //
 // Props:
@@ -68,7 +68,7 @@ export default function YoLinkConfigPage({ open, send, onClose, navGuardRef, act
             .then(result => {
                 const y = result.config?.yolink ?? {};
                 setConfigRef(JSON.parse(JSON.stringify(y)));
-                setSecretIsSet(!!result.yolink_secret_is_set);
+                setSecretIsSet(!!result.protocols?.yolink?.secrets_set?.uac_secret);
                 setDraft({
                     enabled:   !!y.enabled,
                     uac_id:    y.uac_id    ?? '',

@@ -77,7 +77,7 @@ export function weakestSignal(units) {
     let worst = null;
     for (const dev of units) {
         if (dev.status !== 1) continue;
-        const signal = signalOf(dev.protocol, dev.wifi_rssi, dev.mesh_rssi);
+        const signal = signalOf(dev.signal_radio, dev.wifi_rssi, dev.mesh_rssi);
         if (!signal) continue;
         const quality = rssiQuality(signal.rssi, signal.radio);
         const weaker = !worst || quality < worst.quality

@@ -54,6 +54,21 @@ function _bareCode(setup_code) {
 }
 
 /**
+ * Is this, by its form, a Matter setup code — the QR payload (MT:…) or the
+ * 11- or 21-digit manual code? Only the form: the library that decodes it is
+ * loaded on connect, and the question is asked before that. A code of the right
+ * form that does not decode is still Matter's to refuse, in Matter's words.
+ *
+ * @param {string} setup_code
+ * @returns {boolean}
+ */
+export function isSetupCode(setup_code) {
+    if (typeof setup_code !== 'string') return false;
+    const code = _bareCode(setup_code);
+    return code.startsWith('MT:') || /^(\d{11}|\d{21})$/.test(code);
+}
+
+/**
  * Decode a setup code into what finds and proves a device.
  *
  * A QR code carries the full 12-bit discriminator; a typed manual code carries

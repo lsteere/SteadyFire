@@ -500,11 +500,12 @@ export default function SubsystemStatusStrip({
 // same way — two copies of this markup is two places for the accessibility
 // rules below to be half-applied.
 function SubsystemPip({ Row_, name, onOpenSubsystem, user, t }) {
-    const { key, state, detail } = Row_;
+    const { key, group, state, detail } = Row_;
     const clickable = hasSubsystemRoute(key, user) && typeof onOpenSubsystem === 'function';
     const openIt = () => onOpenSubsystem(key);
-    // Matter carries the BLE gaps now — see CommissionReadiness.
-    const bleTrouble = key === 'matter' && (detail?.gaps ?? []).some(isBleGap);
+    // A protocol carries the BLE gaps of its own use of the radio — see
+    // CommissionReadiness.
+    const bleTrouble = group === 'protocol' && (detail?.gaps ?? []).some(isBleGap);
 
     return (
         <span

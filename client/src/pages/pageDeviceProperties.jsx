@@ -145,9 +145,8 @@ function AttributeRow({ attr, cluster_cid, commands, settings }) {
 
 function ClusterSection({ cluster, settings }) {
     const { t } = useT();
-    const protocol = cluster.cluster_cid ? parseId(cluster.cluster_cid).protocol : undefined;
-    const attrs = (cluster.attributes || [])
-        .filter(attr => !(protocol === 'Matter' && attr.attribute_id === 65531));
+    // Already trimmed to what the page lists — the server asks the protocol.
+    const attrs = cluster.attributes || [];
     return (
         <div className="editor-section">
             <h4 className={`${styles.endpointTitle}`}>

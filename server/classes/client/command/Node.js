@@ -56,6 +56,8 @@ export function nodeHandlers(app) {
             const attrDict      = app.Dictionaries?.ATTRIBUTE_DICT;
             const epTypeDict    = app.Dictionaries?.ENDPOINT_TYPE_DICT;
             const bitDict       = app.Dictionaries?.CLUSTER_BIT_DICT;
+            // What the page leaves out is the protocol's to say (listsProperty).
+            const adapter       = app.adapterFor(node.protocol);
 
             const endpoints = Object.values(allEndpoints)
                 .filter(ep => ep.endpoint_cid.startsWith(node.node_cid + '.'))
@@ -67,6 +69,7 @@ export function nodeHandlers(app) {
                             const epAttrDict   = attrDict?.[node.protocol]?.[cl.cluster_id] ?? {};
                             const bitRows      = bitDict?.[`${node.protocol}_${cl.cluster_id}`] ?? [];
                             const attributes   = Array.from(cl.Attributes.entries())
+                                .filter(([attribute_id]) => adapter?.listsProperty(cl.cluster_id, attribute_id) ?? true)
                                 .sort((a, b) => a[0] - b[0])
                                 .map(([attribute_id, value]) => {
                                     const ad = epAttrDict[attribute_id];

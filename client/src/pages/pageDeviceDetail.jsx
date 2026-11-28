@@ -897,6 +897,7 @@ export default function ServiceDetailPage({
                             repeaterRole={device.repeater_role}
                             meshNetwork={device.mesh_network}
                             wifiRssi={device.wifi_rssi}
+                            radio={device.signal_radio}
                             meshRssi={device.mesh_rssi}
                             onWifiClick={hasSignalHistory(device, t) ? () => setWifiSheetOpen(true) : null}
                             battery={device.battery}

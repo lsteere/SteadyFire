@@ -42,10 +42,10 @@ export const COMMANDS = {
     NETWORK_SELECT:           'network.select',
     NETWORK_SWITCH_BORDER_ROUTER: 'network.switchBorderRouter',
     NETWORK_START:            'network.start',
+    NETWORK_SET_WIFI:         'network.setWifi',
     // A crash in a client, for the server's log: what a bug report reads.
     // Queued on the device and sent once it is signed in (crashReports.js).
     SYSTEM_CLIENT_ERROR:      'system.clientError',
-    SYSTEM_DUMP:              'system.dump',
     SYSTEM_BOOTSTRAP_STATUS:  'system.bootstrapStatus',
 
     // System config (admin only)
@@ -102,10 +102,6 @@ export const COMMANDS = {
     SYSTEM_REMOTE_ACCEPT_NAME: 'system.remote.acceptName',
     SYSTEM_REMOTE_REMOVE:      'system.remote.remove',
 
-    // Matter (commissioning only — everything else is protocol-agnostic)
-    MATTER_SET_WIFI:        'matter.setWifi',
-    MATTER_COMMISSION:      'matter.commission',
-
     // Discovery (protocol-agnostic — devices "waiting to be added")
     DISCOVERY_LIST:         'discovery.list',
     DISCOVERY_DISMISS:      'discovery.dismiss',
@@ -114,6 +110,7 @@ export const COMMANDS = {
     // Pairings in progress (protocol-agnostic — App.Pairing). Every pairing
     // command runs through it, so a pairing can be seen and stopped from Home
     // whether or not the window that started it is still open.
+    PAIRING_WITH_CODE:      'pairing.withCode',
     PAIRING_GET_ALL:        'pairing.getAll',
     PAIRING_STOP:           'pairing.stop',
     PAIRING_DISMISS:        'pairing.dismiss',
@@ -609,7 +606,7 @@ export const EVENTS = {
     // matterjs-server's push ever sent it, and that went with the move in
     // process (0e91d4bd); the Matter page waited on it after a Wi-Fi save and
     // showed "not set" until a refresh. A command that changes what an adapter
-    // reports returns the new report instead (matter.setWifi).
+    // reports returns the new report instead (network.setWifi).
 
     // Discovery (protocol-agnostic — commissionable set changed; payload empty,
     // client re-fetches discovery.list)
@@ -1034,8 +1031,6 @@ export const ERRORS = {
     COMMAND_FAILED:         'COMMAND_FAILED',
 
     // Matter
-    MATTER_NOT_ENABLED:     'MATTER_NOT_ENABLED',
-    MATTER_NOT_CONNECTED:   'MATTER_NOT_CONNECTED',
     COMMISSION_FAILED:      'COMMISSION_FAILED',
     // Ran past COMMISSION_TIMEOUT_MS without an answer — not refused, and the
     // device may still turn up (see COMMISSION_TIMEOUT_MS).

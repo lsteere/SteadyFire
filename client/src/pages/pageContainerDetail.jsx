@@ -440,6 +440,7 @@ export default function ContainerDetailPage({
                                         repeaterRole: svc.repeater_role,
                                         meshNetwork:  svc.mesh_network,
                                         wifiRssi:     svc.wifi_rssi,
+                                        radio:        svc.signal_radio,
                                         meshRssi:     svc.mesh_rssi,
                                         battery:      svc.battery,
                                         offlineSince: svc.offline_since,

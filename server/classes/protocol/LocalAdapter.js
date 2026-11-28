@@ -125,7 +125,6 @@ export class LocalAdapter extends ProtocolAdapter {
     }
 
     getFabric()   { return this.Fabric; }
-    getFabricId() { return this.Fabric?.fabric_id ?? null; }
 
     /**
      * Read config.audio_devices into the endpoint map.

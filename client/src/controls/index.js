@@ -4,31 +4,25 @@
 // ============================================================================
 // controls/index.js
 // ============================================================================
-// Device page registry — maps an endpoint TYPE to a custom rendering component
-// for the service card and the service detail page.
+// Device page registry — maps the control a service TYPE wears to a custom
+// rendering component for the service card and the service detail page.
 //
-// ★ KEYED BY `Protocol.endpoint_type_id`, NOT by type name.
+// ★ KEYED BY THE CATALOG'S `endpoint_type_dict.control`, which the service
+// carries as `svc.control` (DeviceProjection). The type row says which control
+// it wears, so no protocol name is written here, and a type two protocols serve
+// (a temperature sensor) wears the same control because each row says so — a
+// table keyed `Protocol.type_id` had to list every protocol by hand, and a
+// second one serving a type got the generic icon until somebody noticed.
 //
-// The name is not unique across protocols, and the collisions are not
-// hypothetical — they are on the three most numerous sensor types in the field:
-//
-//     type 67   Matter 'WaterLeakDetector'  vs  YoLink 'LeakSensor'
-//     type 21   Matter 'ContactSensor'      vs  YoLink 'DoorSensor'
-//     type 263  Matter 'OccupancySensor'    vs  YoLink 'MotionSensor'
-//
-// Keyed by name, a leak-sensor control registered as 'LeakSensor' works on every
-// YoLink leak sensor and does NOTHING on a Matter one: no error, no warning,
-// just the generic icon on half the fleet. (protocol, endpoint_type_id) is the
-// primary key of endpoint_type_dict itself, so it is the only key that can't be
-// ambiguous. A type serviced by both protocols is registered twice, on purpose —
-// see TemperatureSensor.
-//
-// controlRegistry.test.js asserts every key here resolves to a real seeded type,
-// so a typo or a retired type id fails the suite rather than the device page.
+// controlRegistry.test.js holds the two halves together: every key here is a
+// control the migration stream names, and every control it names has a key —
+// either mismatch is silent, the generic icon on that type with nothing said.
 //
 // To add a custom control for a new device type:
-//   1. Create a component in this directory (e.g. MyDevice.jsx)
-//   2. Import it here and add one line per protocol that serves the type
+//   1. Create a component in this directory (e.g. _MyDevice.jsx)
+//   2. Import it here under a control name
+//   3. A migration sets endpoint_type_dict.control to that name on each type
+//      (every protocol) that wears it
 //
 // ── The component contract ───────────────────────────────────────────────────
 // Custom components receive:
@@ -53,36 +47,25 @@
 // would be a module cycle, since this is the file that imports the controls.
 // ============================================================================
 
-import { parseId } from '../../../shared/cid.js';
-
 import Thermostat        from './_Thermostat.jsx';
 import TemperatureSensor from './_TemperatureSensor.jsx';
 
 export const CONTROL_REGISTRY = {
-    'Matter.769': Thermostat,
-    // Type 770 is served by both protocols and both spell it the same way —
-    // which is exactly the coincidence the old name key was relying on.
-    'Matter.770': TemperatureSensor,
-    'YoLink.770': TemperatureSensor,
+    thermostat:         Thermostat,
+    temperature_sensor: TemperatureSensor,
 };
 
 /**
  * The custom control a service wears, or null for the generic icon treatment.
  *
- * THE one lookup — both call sites (cardService and pageDeviceDetail) go
- * through this, so the key can never be built two ways. The protocol comes from
- * the endpoint_cid, which always leads with it, rather than from a `protocol`
- * field that not every service POJO shape carries.
+ * THE one lookup — every call site goes through this. A kit wears what its kit
+ * type names, the same way.
  *
  * @param {object|null} svc - service POJO
  * @returns {Function|null} React component, or null
  */
 export function controlFor(svc) {
-    if (!svc?.endpoint_cid || svc.endpoint_type_id == null) return null;
-    // A kit's cid ("Kit.<uuid>") reads as the protocol its type is under.
-    const protocol = parseId(svc.endpoint_cid).protocol;
-    if (!protocol) return null;
-    return CONTROL_REGISTRY[`${protocol}.${svc.endpoint_type_id}`] ?? null;
+    return (svc?.control && CONTROL_REGISTRY[svc.control]) || null;
 }
 
 // The controls that draw the service's readings THEMSELVES — the thermostat's

@@ -548,16 +548,12 @@ class AutoServer {
             // configured. Same adapter contract as Matter — SyncService.syncAdapter
             // and adapterFor(protocol) routing handle it generically. Opt-in via
             // config.yolink.enabled so deployments without YoLink are unaffected.
-            //
-            // ★ The secret is checked HERE, at the point of use, and a missing
-            // one skips the adapter instead of ending the process. `enabled` is
-            // left exactly as the user stored it — self-healing it to false
-            // would silently rewrite their setting, and the moment they add the
-            // secret this starts working with no second trip to the UI.
-            if (YoLinkAdapter.isSwitchedOn(this.config) && !this.config.yolink?.uac_secret) {
-                this.log('WARN', 'Server',
-                    'YoLink is enabled but YOLINK_UAC_SECRET is not set — adapter not started. '
-                    + 'Enter the account secret in YoLink settings to activate it.');
+            // Switched on but missing what it needs to start, it says why and
+            // is skipped for this boot (ProtocolAdapter.startRefusal).
+            const yolink_refusal = YoLinkAdapter.isSwitchedOn(this.config)
+                ? YoLinkAdapter.startRefusal(this.config) : null;
+            if (yolink_refusal) {
+                this.log('WARN', 'Server', yolink_refusal);
             } else if (YoLinkAdapter.isSwitchedOn(this.config)) {
                 this.YoLink = new YoLinkAdapter(this, {
                     ...this.config.yolink,

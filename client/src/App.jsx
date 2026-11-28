@@ -1401,7 +1401,7 @@ export default function App() {
     const COMMISSION_WAIT = { timeout_ms: COMMISSION_TIMEOUT_MS + 30_000 };
 
     function handleCommission(setupCode) {
-        return send(COMMANDS.MATTER_COMMISSION, { setupCode }, COMMISSION_WAIT);
+        return send(COMMANDS.PAIRING_WITH_CODE, { setup_code: setupCode }, COMMISSION_WAIT);
     }
 
     // Phase 1b: pair a specific discovered device by id. The server resolves the
@@ -1527,7 +1527,7 @@ export default function App() {
             // always looked like it was doing behind a fixed page layer.
             case 'favorites':
                 return (<>
-                    <Header onAdd={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined} />
+                    <Header onAdd={canRun(user, COMMANDS.PAIRING_WITH_CODE) ? () => pushPage({ page: 'commission' }) : undefined} />
                     <HomePage
                         active={active}
                         devices={devices}
@@ -1584,7 +1584,7 @@ export default function App() {
                         locations={locations}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
-                        onAddDevice={canRun(user, COMMANDS.MATTER_COMMISSION) ? () => pushPage({ page: 'commission' }) : undefined}
+                        onAddDevice={canRun(user, COMMANDS.PAIRING_WITH_CODE) ? () => pushPage({ page: 'commission' }) : undefined}
                         // A just-made group opens with its member picker up:
                         // members are an empty group's first job.
                         onOpenContainer={(device_cid, { pickMembers = false } = {}) => pushPage({

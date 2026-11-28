@@ -204,14 +204,6 @@ export class DeviceService {
         return this.NODES;
     }
 
-    /**
-     * Get the total number of indexed nodes.
-     * @returns {number}
-     */
-    getNodeCount() {
-        return Object.keys(this.NODES).length;
-    }
-
     // ========================================================================
     // ENDPOINT ACCESS
     // ========================================================================
@@ -350,7 +342,7 @@ export class DeviceService {
     }
 
     // ========================================================================
-    // NODE-LEVEL READINGS — signal, Thread, battery
+    // NODE-LEVEL READINGS — signal, battery
     // ========================================================================
     // Each cluster is found by its catalog name (Dictionaries CATALOG_NAME),
     // per protocol, on whichever endpoint the protocol keeps it: Matter puts
@@ -397,40 +389,6 @@ export class DeviceService {
      */
     getWifiRssi(node_cid, protocol) {
         return this._nodeAttribute(node_cid, protocol, CATALOG_NAME.WIFI_RSSI)?.value ?? null;
-    }
-
-    /**
-     * True when a node communicates over Thread, detected by the presence of a
-     * ThreadNetworkDiagnostics cluster.
-     *
-     * @param {string} node_cid
-     * @param {string} protocol
-     * @returns {boolean}
-     */
-    isThread(node_cid, protocol) {
-        return this._nodeClusters(node_cid, protocol, CATALOG_NAME.THREAD_DIAG).length > 0;
-    }
-
-    /**
-     * Classify a Thread node's part in the mesh from its
-     * ThreadNetworkDiagnostics RoutingRole attribute:
-     *   'active'  — Router or Leader: actively forwarding traffic for the mesh.
-     *   'standby' — REED (Router-Eligible End Device): mains-powered and capable
-     *               of routing, promoted to Router by the mesh only when needed.
-     *   null      — not a repeater ((Sleepy)EndDevice), or the role is unknown.
-     *
-     * The value is captured at node sync and is not pushed live, so it reflects
-     * the role as of the last sync — sufficient for a badge.
-     *
-     * @param {string} node_cid
-     * @param {string} protocol
-     * @returns {'active'|'standby'|null}
-     */
-    threadRepeaterRole(node_cid, protocol) {
-        const role = this._nodeAttribute(node_cid, protocol, CATALOG_NAME.THREAD_ROLE)?.value;
-        if (role === 'Router' || role === 'Leader') return 'active';
-        if (role === 'REED') return 'standby';
-        return null;
     }
 
     /**
@@ -584,8 +542,9 @@ export class DeviceService {
      * @returns {boolean}
      */
     hasMeshNodes(protocol) {
-        if (!this.app.adapterFor(protocol)?.can_map_mesh) return false;
-        return Object.values(this.NODES).some(N => N.protocol === protocol && this.isThread(N.node_cid, protocol));
+        const Adapter = this.app.adapterFor(protocol);
+        if (!Adapter?.can_map_mesh) return false;
+        return Object.values(this.NODES).some(N => N.protocol === protocol && Adapter.isMeshNode(N.node_cid));
     }
 
     /**

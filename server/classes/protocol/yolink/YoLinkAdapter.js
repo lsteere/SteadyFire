@@ -58,11 +58,21 @@ import { Node }            from '../../domain/Node.js';
 export class YoLinkAdapter extends ProtocolAdapter {
     // The switch on the YoLink settings page. OFF unless switched on. The
     // account secret is a separate question: switched on without one, the
-    // adapter is simply not started (Server.js).
+    // adapter is simply not started (startRefusal).
     static PROTOCOL       = 'YoLink';
     static CONFIG_SECTION = 'yolink';
     static isSwitchedOn(config) {
         return !!config?.yolink?.enabled;
+    }
+
+    // ★ The secret is checked at start, and a missing one skips the adapter
+    // instead of ending the process. `enabled` is left exactly as the user
+    // stored it — self-healing it to false would silently rewrite their
+    // setting, and the moment they add the secret this starts working.
+    static startRefusal(config) {
+        if (config?.yolink?.uac_secret) return null;
+        return 'YoLink is enabled but YOLINK_UAC_SECRET is not set — adapter not started. '
+             + 'Enter the account secret in YoLink settings to activate it.';
     }
 
     static PING_TIMEOUT_MS         = 8_000;
@@ -240,10 +250,6 @@ export class YoLinkAdapter extends ProtocolAdapter {
 
     getFabric() {
         return this.Fabric;
-    }
-
-    getFabricId() {
-        return this.Fabric?.fabric_id ?? null;
     }
 
     // ========================================================================
@@ -532,7 +538,12 @@ export class YoLinkAdapter extends ProtocolAdapter {
     // ========================================================================
 
     // Every YoLink device talks to its hub over LoRa, with YoLink's own
-    // protocol on top.
+    // protocol on top. LoRa carries much further than Wi-Fi — down to about
+    // -110 dBm — so its readings are judged on their own bands.
+    get signal_radio() {
+        return 'LoRa';
+    }
+
     connectionOf() {
         return 'lora';
     }
@@ -595,7 +606,7 @@ export class YoLinkAdapter extends ProtocolAdapter {
                 continue;
             }
             const rssi = this.app.DeviceService.getWifiRssi(Row.node_cid, this.protocol) ?? Row.last_wifi_rssi ?? null;
-            links.push({ from: hub, to: Row.device_cid, kind: 'lora', radio: 'LoRa', rssi, measured: rssi != null });
+            links.push({ from: hub, to: Row.device_cid, kind: 'lora', radio: this.signal_radio, rssi, measured: rssi != null });
         }
         return { nodes, devices, links };
     }

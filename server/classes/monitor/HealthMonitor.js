@@ -24,22 +24,23 @@
 //                    reason with its own notices, that route's interface
 //                    losing IPv6 while a protocol needs it (_checkLanIpv6).
 //   bluetooth      — THE HOST RADIO, and nothing else: is a controller present
-//                    and powered? Whether Matter can USE it (capability,
-//                    adapter, unit) belongs to matter below. Splitting the two
-//                    is why a healthy Pi no longer reports a Bluetooth fault
-//                    for a Matter setup problem.
+//                    and powered? Whether a protocol can USE it (capability,
+//                    adapter, unit) belongs to that protocol's row below.
+//                    Splitting the two is why a healthy Pi no longer reports a
+//                    Bluetooth fault for a Matter setup problem.
 //                    ★ IT SITS BESIDE network, on the links row, because the
 //                    two are routes to the devices and the eye groups adjacent
 //                    icons whether or not anything meant it to — database
 //                    between them once read as a member of a set it is not.
 //   database       — SQL adapter connection.
-//   matter         — whether Matter is open, the network credentials it would
-//                    hand a new device, AND its own use of Bluetooth.
-//   border_router  — Thread border router; delegated to Matter (OTBR service, or
-//                    another machine's border router and the route to it),
-//                    keeping the Thread-specific detail inside MatterAdapter.js.
-//   yolink         — YoLink cloud MQTT link (adapter isConnected; not_configured
-//                    when the adapter isn't enabled).
+//   matter, yolink — each protocol's own row, keyed by its adapter's
+//                    CONFIG_SECTION and answered by the adapter (health): the
+//                    link by default; for Matter also the network credentials
+//                    it would hand a new device AND its own use of Bluetooth.
+//                    not_configured when the adapter isn't running.
+//   border_router  — the border router a protocol's mesh runs through;
+//                    delegated to that adapter (borderRouterHealth), keeping
+//                    the Thread-specific detail inside MatterAdapter.js.
 //   local_audio    — the host's own speakers: is every configured audio output
 //                    still reported by ALSA? not_configured when none are
 //                    configured, which on most installs is the normal state.
@@ -95,7 +96,7 @@ import { promises as fsp } from 'fs';
 import { log }             from '../../../shared/Utils.js';
 import { SITUATIONS }     from '../../../shared/Severity.js';
 import { offeredSubsystems } from '../../../shared/Subsystems.js';
-import { bleReadiness, matterReadiness } from '../../../shared/CommissionReadiness.js';
+import { bleReadiness } from '../../../shared/CommissionReadiness.js';
 import { readRadio, listAdapters, findAdapter } from '../host/Bluetooth.js';
 import { hasIpv6Address } from '../host/Network.js';
 import { reconcileBluetoothChoice } from '../host/BluetoothChoice.js';
@@ -198,14 +199,15 @@ export class HealthMonitor {
             this._status[key] = { failures: 0, down: false, configured: true };
         }
 
-        // Per-subsystem reasons, from shared/CommissionReadiness.js. Kept beside
+        // Per-subsystem reasons (gaps). Kept beside
         // the debounce state rather than inside it because a gap is not a
         // failure count — it is the answer to "why", and a subsystem can be
         // reachable and still have one.
         this._Gaps = {};
 
-        // Matter deployment facts, re-read once per check cycle (see _check).
-        this._Commission = {};
+        // Each protocol's own health, by CONFIG_SECTION — re-read once per
+        // check cycle (see _check).
+        this._Protocol_Health = new Map();
 
         // When a device report last arrived, from any protocol. Null until the
         // first one lands. See noteDeviceTraffic.
@@ -273,24 +275,13 @@ export class HealthMonitor {
         // _recoverWifi — the monitor repairs what it can and reports the rest.
         await reconcileBluetoothChoice(this.App);
 
-        // ONE read of the Matter deployment facts per cycle, shared by the
-        // bluetooth and matter probes. Both describe halves of the same failure
-        // — can we reach a new device, and do we have a network to give it — so
+        // ONE read of each protocol's own health per cycle, shared by its own
+        // row and the Bluetooth row. Both describe halves of the same failure —
+        // can we reach a new device, and do we have a network to give it — so
         // reading them separately would let the two pips disagree about the same
-        // instant. It also keeps the shell-outs (getcap, grep) to one per cycle.
-        //
-        // ⚠ SAY WHY IT FAILED. This catch used to be bare, and it swallowed a
-        // TypeError in getCommissionFacts for every cycle of its life: the facts
-        // silently became {}, Bluetooth went red, and there was not one line
-        // anywhere to say so. A probe that cannot run is news — degrading to
-        // "unknown" is right, degrading in silence is what made it undebuggable.
-        this._Commission = this.App.Matter
-            ? await this.App.Matter.getCommissionFacts()
-                  .catch(err => {
-                      log(this.App, 'ERROR', 'HealthMonitor', 'Commission facts unreadable', err);
-                      return {};
-                  })
-            : {};
+        // instant. It also keeps each protocol's shell-outs (getcap, grep) to
+        // one per cycle.
+        this._Protocol_Health = await this._readProtocolHealth();
 
         // ONE read of this machine's figures per cycle, for the three resource
         // subsystems — and the System card, which shows the same read.
@@ -510,18 +501,47 @@ export class HealthMonitor {
         });
     }
 
+    /**
+     * Every running protocol's own health (ProtocolAdapter.health), by the
+     * CONFIG_SECTION its subsystem row is keyed on. A protocol with no section
+     * (Local) has no row of its own — its speakers are `local_audio`.
+     *
+     * ⚠ SAY WHY IT FAILED. A read that throws is logged and reads "cannot
+     * tell": a probe that cannot run is news, and degrading in silence is what
+     * once hid a TypeError for every cycle of its life.
+     *
+     * @returns {Promise<Map<string, {reachable: boolean|null, gaps: string[], ble_in_use: boolean}>>}
+     */
+    async _readProtocolHealth() {
+        const Health_ = new Map();
+        for (const Adapter of this.App.Adapters ?? []) {
+            const section = Adapter.constructor.CONFIG_SECTION;
+            if (!section) continue;
+            Health_.set(section, await Adapter.health().catch(err => {
+                log(this.App, 'ERROR', 'HealthMonitor', `${Adapter.protocol} health unreadable`, err);
+                return { reachable: null, gaps: [], ble_in_use: false };
+            }));
+        }
+        return Health_;
+    }
+
+    // The border router a protocol's mesh runs through — the first protocol
+    // that has one (ProtocolAdapter.borderRouterHealth), or null.
+    async _borderRouterHealth() {
+        for (const Adapter of this.App.Adapters ?? []) {
+            const Health_ = await Adapter.borderRouterHealth();
+            if (Health_) return Health_;
+        }
+        return null;
+    }
+
     // Reachability probe for one subsystem.
     // Returns true = up, false = down, null = not applicable / indeterminate.
     async _probe(key) {
         switch (key) {
-            case 'matter':
-                return await this._isMatterReady();
-            case 'yolink':
-                // Absent adapter = YoLink not enabled → not_configured.
-                return this.App.YoLink ? this.App.YoLink.isConnected() : null;
             case 'border_router': {
                 // Degraded rides on gaps, like Backup below.
-                const { reachable, gaps } = (await this.App.Matter?.borderRouterHealth?.()) ?? { reachable: null, gaps: [] };
+                const { reachable, gaps } = (await this._borderRouterHealth()) ?? { reachable: null, gaps: [] };
                 this._Gaps.border_router = gaps;
                 return reachable;
             }
@@ -569,8 +589,15 @@ export class HealthMonitor {
                 this._Gaps.os_updates = gaps;
                 return reachable;
             }
-            default:
-                return null;
+            default: {
+                // A protocol's own row, keyed by its CONFIG_SECTION, from this
+                // cycle's read. No adapter running — switched off, or refused at
+                // start — has nothing to report: not_configured. Degraded rides
+                // on gaps (Matter without credentials).
+                const Health_ = this._Protocol_Health.get(key);
+                this._Gaps[key] = Health_?.gaps ?? [];
+                return Health_ ? Health_.reachable : null;
+            }
         }
     }
 
@@ -1024,15 +1051,15 @@ export class HealthMonitor {
     // every host that has ever failed this way.
     //
     // The radio is now only the FIRST of the facts; the rest come from the
-    // Matter adapter (it owns Matter's use of the radio)
-    // and the verdict is resolved by the shared rule, so the pip and the
+    // protocol that uses it (MatterAdapter.health owns Matter's use of the
+    // radio) and the verdict is resolved by the shared rule, so the pip and the
     // Bluetooth card can never tell different stories. See
     // shared/CommissionReadiness.js for what each fact means and why.
     //
     // Returns the debounce axis (true | false | null) and records the gaps for
     // getStatus() to hand the UI.
-    // ★ THE HOST RADIO ONLY. Matter's capability and adapter facts
-    // are NOT read here — they belong to Matter and are reported there. This
+    // ★ THE HOST RADIO ONLY. A protocol's capability and adapter facts
+    // are NOT read here — they belong to it and are reported there. This
     // subsystem answers one question: does this machine have a working Bluetooth
     // controller? Mixing in Matter's problems is what made a healthy
     // radio report a fault under a heading that named the wrong owner.
@@ -1047,10 +1074,10 @@ export class HealthMonitor {
         const { state, gaps } = bleReadiness({
             radio_powered: Radio.powered,
             radio_tooling: Radio.tooling,
-            // Corroborating EVIDENCE, not a Matter gap: a Matter visibly
+            // Corroborating EVIDENCE, not a protocol gap: a protocol visibly
             // holding an adapter proves a radio exists even when BlueZ will not
             // say so — which happens precisely because that process holds it.
-            ble_in_use:    this._Commission.ble_enabled === true,
+            ble_in_use:    [...this._Protocol_Health.values()].some(Health_ => Health_.ble_in_use === true),
         });
 
         this._Gaps.bluetooth = gaps;
@@ -1097,32 +1124,5 @@ export class HealthMonitor {
                 log(this.App, 'ERROR', 'HealthMonitor', 'Speech service probe failed', err);
                 return null;
             });
-    }
-
-    // ⚠ ALSO USED TO BE A LIE, for the same reason: `isConnected()` is true on a
-    // server that cannot onboard a single device. Being open says nothing about having a network to hand a
-    // device once BLE has reached it.
-    //
-    // Missing credentials come back as `true` here on purpose — the link IS up
-    // and every commissioned device still works, so nothing may fire an outage
-    // alert. getStatus() reads the recorded gaps and renders it degraded, which
-    // is the honest word for "working, but it cannot do one of its jobs".
-    async _isMatterReady() {
-        if (!this.App.Matter) { this._Gaps.matter = []; return null; }
-
-        // ★ The BLE facts ride in here now, not on the Bluetooth subsystem —
-        // every one of them is about Matter, not the radio. They come
-        // back DEGRADED, never down, for the same reason missing credentials do:
-        // commissioned devices keep working, only adding new ones is lost.
-        const { state, gaps } = matterReadiness({
-            ...this._Commission,
-            link_up:            !!this.App.Matter.isConnected(),
-            wifi_credentials:   this._Commission.wifi_credentials   ?? null,
-            thread_credentials: this._Commission.thread_credentials ?? null,
-        });
-
-        this._Gaps.matter = gaps;
-        if (state === 'not_configured') return null;
-        return state !== 'down';
     }
 }

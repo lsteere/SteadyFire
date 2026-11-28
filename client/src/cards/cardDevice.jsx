@@ -318,6 +318,7 @@ export default function DeviceSummary({ device, devices = null, send, locations,
                         repeaterRole: device.repeater_role,
                         meshNetwork: device.mesh_network,
                         wifiRssi: device.wifi_rssi,
+                        radio:    device.signal_radio,
                         meshRssi: device.mesh_rssi,
                         battery: device.battery,
                         offlineSince: device.offline_since,
@@ -395,7 +396,7 @@ export default function DeviceSummary({ device, devices = null, send, locations,
                             so a wrapping device title can't drag them onto a second line. */}
                         {((isMemberContainer && onToggleFavorite) || dragHandle || device.protocol || device.is_thread || (online && device.wifi_rssi != null) || (online && device.mesh_rssi != null) || (online && device.battery != null)) && (
                             <div className="row-actions gap-xs card-flow-actions">
-                                <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} meshNetwork={device.mesh_network} wifiRssi={device.wifi_rssi} meshRssi={device.mesh_rssi} battery={device.battery} online={online} />
+                                <DeviceBadges protocol={device.protocol} isThread={device.is_thread} repeaterRole={device.repeater_role} meshNetwork={device.mesh_network} wifiRssi={device.wifi_rssi} radio={device.signal_radio} meshRssi={device.mesh_rssi} battery={device.battery} online={online} />
                                 {isMemberContainer && onToggleFavorite && (
                                     <span className="icon-slot">
                                         {/* CONTAINER star only — a group or kit is favourited as
@@ -502,6 +503,7 @@ export default function DeviceSummary({ device, devices = null, send, locations,
                                     repeaterRole: svc.repeater_role,
                                     meshNetwork:  svc.mesh_network,
                                     wifiRssi:     svc.wifi_rssi,
+                                    radio:        svc.signal_radio,
                                     meshRssi:     svc.mesh_rssi,
                                     battery:      svc.battery,
                                     offlineSince: svc.offline_since,
