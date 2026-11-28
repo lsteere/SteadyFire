@@ -71,6 +71,19 @@
 import { log }   from '../../../shared/Utils.js';
 import { nodeCidOf } from '../../../shared/cid.js';
 
+/**
+ * The camelCase spelling of a catalog name ("NewPosition" -> "newPosition").
+ * Wire payloads use it; the dictionaries store the PascalCase original.
+ * Exported for an adapter's own parts that are not adapters themselves
+ * (MatterCommands), so the rule has one copy.
+ *
+ * @param {string} name
+ * @returns {string}
+ */
+export function camelKey(name) {
+    return name.charAt(0).toLowerCase() + name.slice(1);
+}
+
 /** How a coalesced send ended — see sendClusterCommand's `delivery`. */
 export const DELIVERY = Object.freeze({
     DELIVERED:  'delivered',
@@ -153,15 +166,9 @@ export class ProtocolAdapter {
         }
     }
 
-    /**
-     * The camelCase spelling of a catalog name ("NewPosition" -> "newPosition").
-     * Wire payloads use it; the dictionaries store the PascalCase original.
-     *
-     * @param {string} name
-     * @returns {string}
-     */
+    /** The camelCase spelling of a catalog name — see camelKey. */
     _camelKey(name) {
-        return name.charAt(0).toLowerCase() + name.slice(1);
+        return camelKey(name);
     }
 
     /**

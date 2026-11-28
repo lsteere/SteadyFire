@@ -364,8 +364,8 @@ export function ColorControl({ color, online, send }) {
         return send(COMMANDS.CLUSTER_TOGGLE, {
             cluster_cid: color.cluster_cid,
             command:     'MoveToColorTemperature',
-            // Kelvin, deliberately. MatterAdapter.js turns it into the mireds the
-            // command declares — see _applyColorTemperature.
+            // Kelvin, deliberately. The Matter adapter turns it into the mireds
+            // the command declares — see MatterCommands._applyColorTemperature.
             value:       { kelvin, ...AT_ONCE },
         });
     }

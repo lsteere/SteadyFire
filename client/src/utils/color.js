@@ -21,9 +21,9 @@
 // ============================================================================
 
 // Mireds are reciprocal megakelvin: K = MIRED_SCALE / mireds, and the same
-// expression inverts. MatterAdapter.js holds the identical constant for the SEND path,
-// where a control that speaks Kelvin has its value turned into the mireds the
-// command declares — see _applyColorTemperature.
+// expression inverts. MatterCommands.js holds the identical constant for the
+// SEND path, where a control that speaks Kelvin has its value turned into the
+// mireds the command declares — see MatterCommands._applyColorTemperature.
 //
 // ⚠ THIS FILE IS THE ONE PLACE ON THE CLIENT THAT MAY SAY "MIREDS", and only
 // because a stored value can be in them: a routine's MoveToColorTemperature

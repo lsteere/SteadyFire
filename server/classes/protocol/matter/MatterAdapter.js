@@ -9,10 +9,16 @@
 // the library. Extends ProtocolAdapter, so SyncService can drive the sync
 // hierarchy without knowing anything about Matter.
 //
+// Its parts, beside it in this folder:
+//   MatterFabric        the library itself — the only file that imports it
+//   MatterCommands      a command's arguments shaped for the wire, replies named
+//   MatterCredentials   a lock's users and access codes
+//   MatterCommissioning, MatterTime, MatterFirmware, MatterValues
+//
 // Responsibilities:
 // - Opening and closing the fabric
 // - Reports from the library -> clean typed events
-// - Outbound command translation (generic attribute -> Matter cluster command)
+// - Sending commands (shaped by MatterCommands)
 // - ProtocolAdapter sync interface:
 //     getNodeList()                   lists the devices, primes _SYNC_CACHE
 //     getEndpointList(node_id)        reads from _SYNC_CACHE
@@ -38,6 +44,8 @@ import { promisify }              from 'util';
 import { MATTER_STORE_NAME, MatterFabric } from './MatterFabric.js';
 import { MatterTime }             from './MatterTime.js';
 import { MatterFirmware }         from './MatterFirmware.js';
+import { MatterCommands }         from './MatterCommands.js';
+import { MatterCredentials }      from './MatterCredentials.js';
 import { decodeSetupCode, pairingFailure, pairingKey, pairingOptions, shortDiscriminatorOf } from './MatterCommissioning.js';
 import { ProtocolAdapter }        from '../ProtocolAdapter.js';
 import { CONFIG_PATH }            from '../../Config.js';
@@ -164,11 +172,6 @@ export class MatterAdapter extends ProtocolAdapter {
             UPDATE_STATE:          2,  // OtaUpdateStateEnum — see _FIRMWARE_STATE
             UPDATE_STATE_PROGRESS: 3,  // uint8 0–100, nullable while not downloading
         },
-        DOOR_LOCK: {
-            TOTAL_USERS:    17,  // uint16 — how many user slots exist at all
-            MAX_PIN_LENGTH: 23,  // uint8 — longest PIN this lock will accept
-            MIN_PIN_LENGTH: 24,  // uint8 — shortest PIN this lock will accept
-        },
         SWITCH: {
             NUMBER_OF_POSITIONS: 0,  // uint8, fixed — 2 for a plain button
             MULTI_PRESS_MAX:     2,  // uint8, fixed — most presses one multi-press counts
@@ -189,22 +192,6 @@ export class MatterAdapter extends ProtocolAdapter {
         MULTI_PRESS: 1 << 4,  // MSM — counts presses into MultiPressComplete
     };
 
-    // Commands that must BOTH be accepted before a service is treated as holding
-    // credentials. Named rather than inferred from the cluster id: a device that
-    // implements DoorLock without the USR feature answers neither, and the
-    // AcceptedCommandList half catches a lock whose FeatureMap over-promises.
-    static CREDENTIAL_COMMAND = {
-        LIST: 'GetUser',
-        SET:  'SetUser',
-    };
-
-    // Mireds are reciprocal megakelvin: K = MIRED_SCALE / mireds, and the same
-    // expression inverts. Named once because both directions of one conversion
-    // live in this file — resolveConversion reads it, _applyColorTemperature
-    // writes it — and a scale that differed between them would be a bulb that
-    // reports one temperature and lands on another.
-    static MIRED_SCALE = 1000000;
-
     // The Concentration Measurement clusters (CO₂, PM2.5, TVOC …) let the DEVICE
     // pick the unit, and say which in MeasurementUnit — the same attribute id in
     // every one of them. Indexed by MeasurementUnitEnum, spelled for printing.
@@ -213,39 +200,6 @@ export class MatterAdapter extends ProtocolAdapter {
     static MEASURED_VALUE_ATTR = 0;
     static LEVEL_VALUE_ATTR    = 10;
     static MEASUREMENT_UNITS = ['ppm', 'ppb', 'ppt', 'mg/m³', 'µg/m³', 'ng/m³', 'particles/m³', 'Bq/m³'];
-
-    // ColorControl carries hue and saturation as BYTES — 0-254 across a full
-    // turn of the color wheel, and 0-254 from grey to full strength. Nothing
-    // outside this file says color that way: the app says degrees and percent,
-    // which is what a color picker produces and what a swatch is painted from.
-    // The scaling is Matter's own encoding, so it lives here with the rest of
-    // the wire, beside the mired scale for the same reason.
-    static HUE_MAX = 254;
-    static SAT_MAX = 254;
-
-    // ── The Options bits, in words ───────────────────────────────────────────
-    // LevelControl and ColorControl both carry an Options bitmap, and both spell
-    // it on the wire as a MASK and an OVERRIDE: the bit takes effect only when
-    // it is set in both, and the mask alone decides whether the device consults
-    // its own stored Options attribute instead. That is a sound wire encoding
-    // and an unusable form — see reviseArgList, which turns each bit into one
-    // checkbox and composes the pair on the way out.
-    //
-    // Only the WORDS are here. Which bits a cluster has, and which commands
-    // carry the pair, are read from the dictionary at startup (_loadCommandMaps)
-    // rather than repeated here, so a bit cannot exist in one place and not the
-    // other. A bit with no entry below still works; it just gets its spaced name.
-    static OPTION_BIT_TEXT = {
-        ExecuteIfOff: {
-            label: 'Apply even when off',
-            hint:  'Normally a device that is off ignores this command. Tick to change the ' +
-                   'setting anyway, without switching it on — it comes on this way next time.',
-        },
-        CoupleColorTempToLevel: {
-            label: 'Dimming shifts color temperature',
-            hint:  'Let a change in brightness also warm the light, on devices that support it.',
-        },
-    };
 
     constructor(app, config = {}) {
         super();
@@ -290,15 +244,19 @@ export class MatterAdapter extends ProtocolAdapter {
         });
         this._Time = new MatterTime(app, this._Link);
         this._Firmware = new MatterFirmware(this._Link);
+        this._Commands = new MatterCommands(app, this.protocol);
+        // A lock's users and codes. It reaches the device only through these
+        // two calls, so it never holds a peer.
+        this._Credentials = new MatterCredentials(app, this.protocol, {
+            Commands: this._Commands,
+            read:     (node_id, endpoint_id, cluster_id, attribute_id) =>
+                          this.readAttribute(node_id, endpoint_id, cluster_id, attribute_id),
+            command:  (node_id, endpoint_id, cluster_id, command_name, payload) =>
+                          this._deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload),
+        });
         // Nothing is passed on until the first sync has built the index it needs.
         this._synced = 0;
         this._CHANGED_DURING_SYNC = new Set();
-
-        // cluster_cid → Map(slot → name) for access codes. Filled by
-        // listCredentials, invalidated by the lock's own LockUserChange events,
-        // and read when a timeline row needs to say WHO opened the door rather
-        // than paying a device round-trip per row.
-        this._credentialNames = new Map();
 
         // Called after every successful connect (initial and reconnect).
         // Assigned by the orchestrator (Server.js) so Matter doesn't need to
@@ -414,7 +372,7 @@ export class MatterAdapter extends ProtocolAdapter {
         // rather than re-read: the next reader pays for the refresh, and
         // an event burst then costs one read instead of one per event.
         if (Resolved.event_name === 'LockUserChange') {
-            this._credentialNames.delete(buildId(this.Fabric.fabric_cid, node_id, endpoint_id, cluster_id));
+            this._Credentials.forget(buildId(this.Fabric.fabric_cid, node_id, endpoint_id, cluster_id));
         }
 
         // ⚠ cluster_cid, NOT event_cid, is what travels as the ADDRESS.
@@ -445,602 +403,29 @@ export class MatterAdapter extends ProtocolAdapter {
     // COMMAND SENDING
     // ========================================================================
 
-    // ========================================================================
-    // ENDPOINT COMMANDS (outbound translation boundary)
-    // ========================================================================
-
     /**
-     * Convert PascalCase object keys to camelCase.
-     * python-matter-server expects command payload fields in camelCase
-     * (matching Python dataclass field names), but the Matter XML spec and
-     * our database store arg names in PascalCase.
-     */
-    _toCamelCaseKeys(obj) {
-        const result = {};
-        for (const [key, val] of Object.entries(obj)) {
-            result[this._camelKey(key)] = val;
-        }
-        return result;
-    }
-
-    /**
-     * Shape the command vocabulary for the send path: every command's argument
-     * names, and which Options bits each cluster defines. Built from the
-     * dictionaries App.Dictionaries loaded at start-up (no table is queried
-     * here), because the send path may not wait on one.
-     *
-     * Read rather than declared because the same two tables already state it —
-     * one of them is what builds the checkboxes — and a second copy here would
-     * be free to disagree. A bit or an argument the dictionary gains is honoured
-     * with no edit to this file.
-     */
-    async _loadCommandMaps() {
-        try {
-            const Dict = this.app.Dictionaries;
-            const Bits = {};
-            for (const [cluster_id, Types_] of Object.entries(Dict.CLUSTER_TYPE_VALUE_DICT?.[this.protocol] ?? {})) {
-                for (const Row of Object.values(Types_?.OptionsBitmap ?? {})) {
-                    (Bits[cluster_id] ??= {})[Row.name] = Row.item_id;
-                }
-            }
-
-            // Keyed per COMMAND, not per cluster: MoveToClosestFrequency sits on
-            // LevelControl and takes no Options, and a device rejects a payload
-            // carrying a field its command never declared.
-            //
-            // Stored camelCased — the form a payload key actually arrives in,
-            // so the check is a lookup rather than a conversion per send. The
-            // value is what the argument OBLIGES a caller to do: a Map, not a
-            // Set, because knowing an argument exists is only half of what the
-            // send path has to check.
-            //
-            // The shape of the ANSWER, for the commands that have one, is the
-            // same read in the opposite direction: a reply's fields are argument
-            // rows on the reply command, reached through the pairing the catalog
-            // states (migration 2067) rather than by matching command ids —
-            // DoorLock pairs GetWeekDaySchedule 12 with reply 12 but GetUser 27
-            // with reply 28, so no id rule is right twice.
-            const Args = {};
-            const Replies = {};
-            for (const [cluster_id, Commands_] of Object.entries(Dict.CLUSTER_COMMAND_DICT?.[this.protocol] ?? {})) {
-                for (const Cmd of Object.values(Commands_)) {
-                    const key = `${cluster_id}.${Cmd.name}`;
-                    for (const Arg of Dict.commandArgs(this.protocol, cluster_id, Cmd.command_id)) {
-                        (Args[key] ??= new Map()).set(this._camelKey(Arg.name), {
-                            is_optional: !!Arg.is_optional,
-                            is_nullable: !!Arg.is_nullable,
-                            is_secret:   !!Arg.is_secret,
-                            type:        Arg.type ?? null,
-                        });
-                    }
-                    if (Cmd.response_command_id == null) continue;
-                    const Reply = Dict.CLUSTER_REPLY_DICT?.[this.protocol]?.[cluster_id]?.[Cmd.response_command_id];
-                    if (!Reply) continue;
-                    Replies[key] = {
-                        name:   Reply.name,
-                        fields: Dict.commandArgs(this.protocol, cluster_id, Reply.command_id, 'server')
-                            .map(Arg => ({
-                                argument_id: Arg.argument_id,
-                                name:        Arg.name,
-                                key:         this._camelKey(Arg.name),
-                                type:        Arg.type ?? null,
-                            })),
-                    };
-                }
-            }
-
-            this.OPTION_BITS     = Bits;
-            this.COMMAND_ARGS    = Args;
-            this.COMMAND_REPLIES = Replies;
-
-            log(this.app, 'INFO', 'MatterAdapter._loadCommandMaps',
-                `Loaded ${Object.keys(Args).length} command signatures, ` +
-                `${Object.keys(Replies).length} reply shapes, ` +
-                `Options bits for ${Object.keys(Bits).length} cluster(s)`);
-
-        } catch (error) {
-            // Leaving both unset is the honest failure: reviseArgList shows the
-            // raw pair again, _applyOptionBits stops composing so commands still
-            // carry the fields they must, and the unknown-key check goes quiet
-            // rather than warning about everything. Worse form, working commands.
-            this.OPTION_BITS     = null;
-            this.COMMAND_ARGS    = null;
-            this.COMMAND_REPLIES = null;
-            log(this.app, 'ERROR', 'MatterAdapter._loadCommandMaps', 'Failed to load command maps', error);
-        }
-    }
-
-    /**
-     * Name the fields of a command's REPLY, and name their enum values.
-     *
-     * The mirror of ProtocolAdapter._resolveEventPayload, deliberately: an event payload and a
-     * command reply are the same problem — a bag of values whose meaning lives
-     * in the catalog — and they resolve through the same type dictionary. What
-     * differs is only where the field list comes from, so that is the only part
-     * written twice.
-     *
-     * ★ THE REPLY IS FOUND BY WHAT THE COMMAND DECLARES, never by its id.
-     * `response_command_id` (migration 2067) carries the spec's own pairing:
-     * DoorLock answers GetWeekDaySchedule (12) with command 12 and GetUser (27)
-     * with command 28, and Thermostat answers GetWeeklySchedule (2) with
-     * command 0. An id rule would be right on one and wrong on the next.
-     *
-     * ⚠ THE VALUES ARRIVE ALREADY NAMED. The library hands back camelCased
-     * keys, so this does not have to reconstruct the payload — it says which of
-     * those keys the reply DECLARES, in declared order, and what each one
-     * means. A key the catalog does not declare is passed through untouched
-     * under `extra` rather than dropped: a device that answers with more than
-     * the spec promises is reporting something, and silently discarding it is
-     * how the last class of bug in this file stayed invisible.
-     *
-     * @returns {{reply_name: string|null, fields: object[], extra: object}}
-     *   fields: [{ argument_id, name, type, value, display }] in declared order.
-     */
-    _resolveCommandReply(cluster_id, command_name, data) {
-        const Reply_ = this.COMMAND_REPLIES?.[`${cluster_id}.${command_name}`];
-        if (!Reply_) return { reply_name: null, fields: [], extra: { ...(data ?? {}) } };
-
-        const Values = this.app.Dictionaries?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id] ?? {};
-        const payload = data ?? {};
-        const claimed = new Set();
-        const fields  = [];
-
-        for (const Field_ of Reply_.fields) {
-            claimed.add(Field_.key);
-            if (!(Field_.key in payload)) continue;   // optional field the device omitted
-
-            const value = payload[Field_.key];
-            // ⚠ ONLY A SCALAR GETS A NAME — the same rule as the event path, for
-            // the same reason: a dictionary lookup coerces its key to a string,
-            // so a LIST would resolve as though it were its first element, and a
-            // STRUCT has no enum row at all. Both keep their raw value.
-            const scalar  = typeof value === 'number' || typeof value === 'string';
-            const display = scalar ? (Values?.[Field_.type]?.[value]?.name ?? null) : null;
-            fields.push({
-                argument_id: Field_.argument_id,
-                name:        Field_.name,
-                type:        Field_.type,
-                value,
-                display,
-            });
-        }
-
-        const extra = {};
-        for (const [key, value] of Object.entries(payload)) {
-            if (!claimed.has(key)) extra[key] = value;
-        }
-
-        return { reply_name: Reply_.name, fields, extra };
-    }
-
-    /**
-     * Compare a composed payload against the command's declared signature, both
-     * ways: keys the command never declared, and mandatory arguments nobody
-     * supplied.
-     *
-     * ⚠ NEITHER MISTAKE IS REJECTED. Nothing between here and the device
-     * compares a payload against a signature, so both travel the whole way and
-     * simply do not happen — the command still acks, and the part the caller
-     * asked for is silently absent.
-     *
-     * ★ THE TWO HALVES FAIL DIFFERENTLY AND BOTH ARE SILENT.
-     *  · A WRONG KEY is ignored. That is how `transition_time` (for
-     *    `transitionTime`) sat in the dimmer slider unnoticed: it was always
-     *    null, so nothing visibly broke.
-     *  · A MISSING MANDATORY ARGUMENT is the one that bites, and it bites
-     *    unevenly, which is why it needs a detector rather than a habit.
-     *    LevelControl's TransitionTime is NULLABLE, so MoveToLevel has always
-     *    worked without it and taught everyone that leaving it out is fine.
-     *    ColorControl's is NOT — MoveToColorTemperature and
-     *    MoveToHueAndSaturation both require a real number. The same omission
-     *    is harmless on one cluster and fatal on the next.
-     *
-     * A nullable argument never reaches here missing — _applyMandatoryNulls has
-     * already written the null that says "not specified", because the wire does
-     * NOT read an absent field as one. That is the distinction separating the
-     * two clusters above: one has a null to fall back on, the other does not.
-     *
-     * ★ WARNS, NEVER DROPS AND NEVER FILLS IN. The dictionary is not complete —
-     * three ColorControl commands were missing their Options pair until
-     * migration 2048 — so an unrecognised key is not proof the DEVICE would have
-     * refused it, and inventing a value for a missing one would send a command
-     * nobody wrote. Say what is wrong; send what was asked.
-     */
-    _warnPayloadMismatch(cluster_id, command_name, payload) {
-        if (!this.COMMAND_ARGS) return;
-
-        const Declared = this.COMMAND_ARGS[`${cluster_id}.${command_name}`];
-        if (!Declared) return;
-
-        const unknown = Object.keys(payload).filter(key => !Declared.has(key));
-        const missing = [...Declared.entries()]
-            .filter(([name, Arg]) =>
-                !Arg.is_optional && !Arg.is_nullable && payload[name] === undefined)
-            .map(([name]) => name);
-
-        if (unknown.length === 0 && missing.length === 0) return;
-
-        const parts = [];
-        if (missing.length) {
-            parts.push(`mandatory argument(s) NOT SENT — the device will reject or ignore ` +
-                       `the command: ${missing.join(', ')}`);
-        }
-        if (unknown.length) {
-            parts.push(`payload key(s) the command does not declare — sent anyway, and the ` +
-                       `device will ignore them: ${unknown.join(', ')}`);
-        }
-
-        log(this.app, 'WARN', 'MatterAdapter.sendClusterCommand',
-            `${cluster_id}.${command_name}: ${parts.join('; ')}. ` +
-            `Declared: ${[...Declared.keys()].join(', ') || '(none)'}`);
-    }
-
-    /**
-     * Replace the Options mask/override pair with one checkbox per bit.
-     *
-     * ⚠ THE OBVIOUS ACTION ON THE RAW PAIR IS A NO-OP. Two identically labelled
-     * checkbox groups, where ticking ExecuteIfOff under Override and not under
-     * Mask means "consult the device's own setting" — i.e. nothing. The routine
-     * saves, runs, reports success, and the option it names never applied.
-     *
-     * The bit's own name is kept as the argument name, so a routine's stored
-     * params still read against the form that produced them; only the wire
-     * fields go, and _applyOptionBits puts those back.
+     * The catalog's arguments as a person fills them in
+     * (ProtocolAdapter.reviseArgList) — see MatterCommands.reviseArgList.
      */
     reviseArgList(cluster_id, args) {
-        return this._offerTransitionTime(
-            this._collapseHueSaturation(this._collapseOptionBits(cluster_id, args)));
-    }
-
-    /**
-     * Offer Matter's TransitionTime as the ramp duration the SYSTEM speaks.
-     *
-     * ★ transition_ms IS NOT A NEW IDEA HERE — it is the one this codebase has
-     * been using all along, and this is the last caller to reach it. A curve
-     * fades a lamp with `transition_ms: 5000` (DeviceService._levelCurveValue)
-     * and every interactive slider sends `AT_ONCE` ({ transition_ms: 0 }); both
-     * arrive as milliseconds and _applyTransitionTime renders them to the
-     * tenths-of-a-second the wire wants. Only the routine editor was still
-     * reading the raw dictionary argument, which is why a step could not say
-     * "fade over two seconds" while a curve could.
-     *
-     * ⚠ THE TENTHS STAY IN THIS FILE, and that is the whole reason the swap
-     * happens here rather than in the editor. 1/10 of a second is a Matter unit;
-     * a routine step that stored 20 to mean two seconds would be a protocol
-     * detail written into the database, waiting for the first adapter that
-     * counts in something else. Milliseconds are what every other duration in
-     * the system is in.
-     *
-     * OPTIONAL, WHERE THE WIRE FIELD IS MANDATORY. Nobody should have to answer
-     * "how long" to set a color, so the form does not ask — the routine editor
-     * stores 0 when the field is untouched, exactly as it has always sent 0 for
-     * the hidden argument this replaces. ColorControl's TransitionTime is
-     * mandatory and NOT nullable, so something must always supply it; the
-     * difference is that now it can be a number the user chose.
-     */
-    _offerTransitionTime(args) {
-        const Transition = args.find(Arg => Arg.name === 'TransitionTime');
-        if (!Transition) return args;
-
-        const revised = args.filter(Arg => Arg !== Transition);
-        revised.push({
-            argument_id:  Transition.argument_id,
-            name:         'transition_ms',
-            input_type:   'duration_ms',
-            label:        'Transition',
-            unit:         null,     // derived from the input type — see argUnit
-            is_optional:  true,
-            is_nullable:  false,
-            hint:         'How long the change takes. Blank or 0 happens at once.',
-            applies_when: null,
-            default:      0,
-            min:          0,
-            // The wire field is a 16-bit count of tenths, so 6553.5 seconds is
-            // the ceiling however the value is spelled above it.
-            max:          65535 * 100,
-        });
-        return revised.sort((a, b) => a.argument_id - b.argument_id);
-    }
-
-    /** @see reviseArgList — the Options half of it. */
-    _collapseOptionBits(cluster_id, args) {
-        const Bits = this.OPTION_BITS?.[cluster_id];
-        if (!Bits) return args;
-
-        const Pair = args.filter(Arg => Arg.name === 'OptionsMask' || Arg.name === 'OptionsOverride');
-        if (Pair.length === 0) return args;
-
-        // The vacated ids, so the checkboxes land where the pair stood rather
-        // than after arguments the user fills in first.
-        const spare_ids = Pair.map(Arg => Arg.argument_id).sort((a, b) => a - b);
-        const revised   = args.filter(Arg => !Pair.includes(Arg));
-
-        Object.entries(Bits)
-            .sort((a, b) => a[1] - b[1])
-            .forEach(([bit_name, bit_value], index) => {
-                const Text = this.constructor.OPTION_BIT_TEXT[bit_name] ?? {};
-                revised.push({
-                    argument_id:  spare_ids[index] ?? (spare_ids[spare_ids.length - 1] + index),
-                    name:         bit_name,
-                    input_type:   'boolean',
-                    label:        Text.label ?? null,
-                    unit:         null,
-                    // Unticked is a complete answer — see _applyOptionBits for
-                    // why it is a real "no" rather than an absence.
-                    is_optional:  true,
-                    is_nullable:  false,
-                    hint:         Text.hint ?? null,
-                    applies_when: null,
-                });
-            });
-
-        return revised.sort((a, b) => a.argument_id - b.argument_id);
-    }
-
-    /**
-     * Replace Hue and Saturation with the one thing they mean: a color.
-     *
-     * ⚠ NEITHER HALF MEANS ANYTHING ALONE. Hue 85 is not a color; it is a
-     * direction round a wheel, and the color it names depends entirely on the
-     * saturation beside it. Offered as two boxes of 0-254 the pair is not an
-     * argument a person can answer — which is the same complaint the raw
-     * Options pair answers, and this is the same fix: one control for one
-     * decision, and the wire fields composed back on the way out.
-     *
-     * ★ IDENTIFIED BY THE PAIR, NOT BY THE COMMAND. reviseArgList is handed one
-     * command's arguments and not its name, and it does not need it: only
-     * MoveToHueAndSaturation declares both, so MoveToHue and MoveToSaturation —
-     * which set one axis on purpose — are left exactly as they are.
-     *
-     * The composed argument travels in DEGREES and PERCENT, so nothing above
-     * this file has to know that Matter counts color in bytes.
-     * _applyHueSaturation is the half that puts the bytes back.
-     */
-    _collapseHueSaturation(args) {
-        const Hue = args.find(Arg => Arg.name === 'Hue');
-        const Sat = args.find(Arg => Arg.name === 'Saturation');
-        if (!Hue || !Sat) return args;
-
-        const revised = args.filter(Arg => Arg !== Hue && Arg !== Sat);
-        revised.push({
-            // The earlier of the two ids, so the color lands where the pair
-            // stood rather than after the arguments filled in around it.
-            argument_id:  Math.min(Hue.argument_id, Sat.argument_id),
-            name:         'Color',
-            input_type:   'color_hs',
-            label:        null,
-            unit:         null,
-            // Both halves are mandatory on the wire and the composed argument
-            // inherits that: there is no color with the hue left out.
-            is_optional:  false,
-            is_nullable:  false,
-            hint:         null,
-            applies_when: null,
-        });
-        return revised.sort((a, b) => a.argument_id - b.argument_id);
-    }
-
-    /**
-     * Compose the color the picker chose back into the hue/saturation pair the
-     * command actually takes — the other half of _collapseHueSaturation.
-     *
-     * Keyed on what the DICTIONARY says the command declares, so a caller that
-     * already speaks hue and saturation is never second-guessed and a command
-     * that takes neither is left alone.
-     */
-    _applyHueSaturation(cluster_id, command_name, payload) {
-        if (payload.color == null || typeof payload.color !== 'object') return payload;
-
-        const out = { ...payload };
-        const { hue_deg, sat_pct } = out.color;
-        delete out.color;
-
-        // ⚠ A LOADED MAP WITH NO ENTRY IS PROOF OF ABSENCE; a map that never
-        // loaded is not. Without the first half a stray `color` would compose
-        // hue and saturation onto a command that takes neither; without the
-        // second, a failed load would silently drop the color the user asked
-        // for. The two cases need different answers, so both are tested.
-        const Loaded   = this.COMMAND_ARGS;
-        const Declared = Loaded?.[`${cluster_id}.${command_name}`];
-        if (Loaded && !(Declared?.has('hue') && Declared?.has('saturation'))) return payload;
-        if (!Number.isFinite(Number(hue_deg)) || !Number.isFinite(Number(sat_pct))) return out;
-
-        const { HUE_MAX, SAT_MAX } = this.constructor;
-        // Hue wraps: 360° and 0° are the same red, and the wire has one byte for
-        // it. Modulo rather than clamp, so a picker that lands on the far edge
-        // does not stick at the last byte short of the turn.
-        out.hue        = Math.round(((Number(hue_deg) % 360) / 360) * HUE_MAX);
-        out.saturation = Math.round(Math.max(0, Math.min(100, Number(sat_pct))) / 100 * SAT_MAX);
-        return out;
-    }
-
-    /**
-     * Compose the checkboxes reviseArgList offered back into the mask/override
-     * pair the command actually takes.
-     *
-     * ★ ALWAYS SENT, EVEN WHEN NOTHING WAS TICKED. The fields are mandatory, and
-     * this is the half that makes hiding them safe — the reason an earlier
-     * attempt to simply suppress them broke every MoveToLevel.
-     *
-     * ★ EVERY OFFERED BIT IS MASKED, so an unticked box is a decision and not a
-     * shrug. The wire encoding also allows "defer to whatever the device has
-     * stored", which would make a routine's behaviour depend on a vendor default
-     * this system never reads or writes — the same routine doing different
-     * things on two bulbs, with nothing on screen to say so. The checkbox is the
-     * truth: ticked does it, unticked does not.
-     */
-    _applyOptionBits(cluster_id, command_name, payload) {
-        if (!this.COMMAND_ARGS?.[`${cluster_id}.${command_name}`]?.has('optionsMask')) return payload;
-
-        const Bits = this.OPTION_BITS?.[cluster_id] ?? {};
-        const out  = { ...payload };
-        let mask = 0, override = 0;
-
-        for (const [bit_name, bit_value] of Object.entries(Bits)) {
-            mask |= bit_value;
-            // Keys arrive camelCased (_toCamelCaseKeys); the stored param is the
-            // bit's own PascalCase name.
-            const key = this._camelKey(bit_name);
-            if (out[key] === true || out[key] === 1 || out[key] === 'true') override |= bit_value;
-            delete out[key];
-        }
-
-        out.optionsMask     = mask;
-        out.optionsOverride = override;
-        return out;
-    }
-
-    /**
-     * Render a protocol-neutral ramp duration (transition_ms) onto Matter's
-     * TransitionTime, whose unit is 1/10 of a second — the tenths conversion is
-     * a Matter detail and stays here. Also supplies the mandatory Options fields
-     * when the caller left them out. Routine actions carry an explicit
-     * TransitionTime from the arg dict and never set transition_ms, so they pass
-     * through untouched.
-     *
-     * Not a LevelControl idea, despite arriving as one from the curve path:
-     * ColorControl times its fades the same way, and its TransitionTime is
-     * MANDATORY and NOT NULLABLE where LevelControl's may be omitted. A caller
-     * that wants a color to land at once says so with transition_ms 0 rather
-     * than by saying nothing.
-     */
-    _applyTransitionTime(payload) {
-        if (payload.transition_ms == null) return payload;
-        const out = { ...payload };
-        out.transitionTime   = Math.round(out.transition_ms / 100);
-        out.optionsMask    ??= 0;
-        out.optionsOverride ??= 0;
-        delete out.transition_ms;
-        return out;
-    }
-
-    /**
-     * Render a color temperature the system speaks — Kelvin — onto the mireds
-     * argument the command actually declares.
-     *
-     * ★ THE UNIT INVERTS, AND ONLY THIS FILE SHOULD KNOW IT. Every reader in
-     * the system has been handed Kelvin, because attribute_dict marks
-     * ColorTemperatureMireds and both physical limits conversion_type
-     * 'color_temp' and resolveConversion turns them at the door. The write side
-     * had no such door: ColorTemperatureMireds is is_writable=0, so the only
-     * way to set it is MoveToColorTemperature, whose argument is raw mireds. A
-     * caller that sent its Kelvin straight through would ask a 2700 K bulb for
-     * 2700 mireds — 370 K, off the bottom of every physical range there is.
-     *
-     * Keyed on the argument the DICTIONARY says the command takes, so a command
-     * that does not declare it is left alone and a caller that already speaks
-     * mireds is never second-guessed.
-     */
-    _applyColorTemperature(cluster_id, command_name, payload) {
-        if (payload.kelvin == null) return payload;
-
-        const out = { ...payload };
-        const kelvin = Number(out.kelvin);
-        delete out.kelvin;
-
-        const Declared = this.COMMAND_ARGS?.[`${cluster_id}.${command_name}`];
-        // No loaded signature is not proof of absence — the maps may have
-        // failed to load — so fall back to naming the argument outright rather
-        // than silently dropping the temperature the user asked for.
-        if (Declared && !Declared.has('colorTemperatureMireds')) return payload;
-        if (!Number.isFinite(kelvin) || kelvin <= 0) return out;
-
-        out.colorTemperatureMireds = Math.round(this.constructor.MIRED_SCALE / kelvin);
-        return out;
-    }
-
-    /**
-     * Supply an explicit null for every argument the command declares as
-     * MANDATORY and NULLABLE that the caller left out.
-     *
-     * ★ ABSENT AND NULL ARE NOT THE SAME ANSWER ON THE WIRE, and believing they
-     * were is what silently broke the brightness slider. A device checks
-     * PRESENCE before it checks type: a mandatory field that is missing is
-     * refused outright (ValidationMandatoryFieldMissingError), while the same
-     * field sent as null is accepted and means what its absence was meant to
-     * mean — a MoveToLevel with a null TransitionTime rides the lamp's own
-     * default ramp. Every field the slider named was correct; the one it did not
-     * name is the one that failed it.
-     *
-     * Writing a null is not inventing a value — null IS the encoding of "not
-     * specified", which is precisely what the caller said. A mandatory argument
-     * that is NOT nullable has no such encoding, so it is still only warned
-     * about below: any number chosen for it would be a command nobody wrote.
-     */
-    _applyMandatoryNulls(cluster_id, command_name, payload) {
-        const Declared = this.COMMAND_ARGS?.[`${cluster_id}.${command_name}`];
-        if (!Declared) return payload;
-
-        const out = { ...payload };
-        for (const [name, Arg] of Declared) {
-            if (!Arg.is_optional && Arg.is_nullable && out[name] === undefined) {
-                out[name] = null;
-            }
-        }
-        return out;
+        return this._Commands.reviseArgList(cluster_id, args);
     }
 
     async sendClusterCommand(cluster_cid, command_name, value = null) {
         const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
-
-        let payload = value === null          ? {}
-                   : typeof value === 'object' ? this._toCamelCaseKeys(value)
-                   : { value };
-        // Options first: it SETS the pair, and the transition defaults below
-        // only fill them in when nobody has.
-        payload = this._applyOptionBits(cluster_id, command_name, payload);
-        payload = this._applyTransitionTime(payload);
-        payload = this._applyColorTemperature(cluster_id, command_name, payload);
-        payload = this._applyHueSaturation(cluster_id, command_name, payload);
-        // Last of the transforms: it fills only what nothing above supplied, so a
-        // caller's own transition or color survives and only the genuinely
-        // unspoken arguments become an explicit null.
-        payload = this._applyOctetStrings(cluster_id, command_name, payload);
-        payload = this._applyMandatoryNulls(cluster_id, command_name, payload);
-        // Checked AFTER every transform, so what is verified is what is sent —
-        // including the fields this adapter composed itself.
-        this._warnPayloadMismatch(cluster_id, command_name, payload);
+        const payload = this._Commands.compose(cluster_id, command_name, value);
 
         // ⚠ THE LOG LINE IS A RECORDER LIKE ANY OTHER. DEBUG is on in normal
         // operation and system_log is readable, so a PIN printed here would be
         // a stored PIN. Redacted by the catalog's own marker, which covers any
         // secret argument added later without touching this line.
-        const logged     = this._redactSecrets(cluster_id, command_name, payload);
+        const logged     = this._Commands.redact(cluster_id, command_name, payload);
         const payloadStr = Object.keys(payload).length > 0
             ? JSON.stringify(logged)
             : '(none)';
         log(this.app, 'DEBUG', 'MatterAdapter.sendClusterCommand', `Sending command: ${cluster_cid} command=${command_name} payload=${payloadStr}`);
 
         return await this._deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload);
-    }
-
-    /**
-     * Replace every argument the catalog marks `is_secret` with a placeholder.
-     *
-     * The catalog decides, not this function: a door PIN is a secret because
-     * cluster_command_arg_dict says CredentialData is one (migration 2059), so
-     * an argument marked later is covered here with no code change. The keys
-     * stay — an audit line saying which command ran on which slot is worth
-     * having; only the value that would open the door goes.
-     *
-     * @param {number} cluster_id
-     * @param {string} command_name
-     * @param {*}      payload      - Command arguments, or any non-object value
-     * @returns {*} the payload with secret values replaced
-     */
-    _redactSecrets(cluster_id, command_name, payload) {
-        if (!payload || typeof payload !== 'object') return payload;
-
-        const Declared = this.COMMAND_ARGS?.[`${cluster_id}.${command_name}`];
-        if (!Declared) return payload;
-
-        let redacted = null;
-        for (const key of Object.keys(payload)) {
-            if (!Declared.get(key)?.is_secret) continue;
-            redacted ??= { ...payload };
-            redacted[key] = '[redacted]';
-        }
-        return redacted ?? payload;
     }
 
     /**
@@ -1056,189 +441,24 @@ export class MatterAdapter extends ProtocolAdapter {
      */
     redactParams(cluster_cid, command_name, value) {
         const { cluster_id } = parseId(cluster_cid);
-        return this._redactSecrets(cluster_id, command_name, value);
+        return this._Commands.redact(cluster_id, command_name, value);
     }
 
     // ========================================================================
-    // ACCESS CREDENTIALS
+    // ACCESS CREDENTIALS — see MatterCredentials (ProtocolAdapter contract)
     // ========================================================================
 
-    /**
-     * Whether this cluster holds credentials we can read and write.
-     *
-     * Asks eligibleCommands, which already filters by the FeatureMap AND the
-     * AcceptedCommandList — the same two declarations that decide whether a
-     * command would work at all. Nothing here knows a lock's model or vendor,
-     * so a lock that declares users gets the surface and one that does not
-     * never shows it.
-     */
-    supportsCredentials(cluster_cid) {
-        const accepted = new Set(
-            this.app.DeviceService.eligibleCommands(cluster_cid).map(c => c.name)
-        );
-        return accepted.has(MatterAdapter.CREDENTIAL_COMMAND.LIST)
-            && accepted.has(MatterAdapter.CREDENTIAL_COMMAND.SET);
-    }
+    supportsCredentials(cluster_cid)                 { return this._Credentials.supports(cluster_cid); }
+    async listCredentials(cluster_cid, include_codes = true) { return this._Credentials.list(cluster_cid, include_codes); }
+    async credentialNames(cluster_cid, refresh = false)      { return this._Credentials.names(cluster_cid, refresh); }
+    describeClusterEvent(cluster_cid, event_name, fields)    { return this._Credentials.describeEvent(cluster_cid, event_name, fields); }
+    async addCredential(cluster_cid, code)                   { return this._Credentials.add(cluster_cid, code); }
+    async changeCredentialPin(cluster_cid, index, pin)       { return this._Credentials.changePin(cluster_cid, index, pin); }
+    async removeCredential(cluster_cid, index)               { return this._Credentials.remove(cluster_cid, index); }
 
-    /**
-     * Read every occupied user slot on a lock.
-     *
-     * ★ SEQUENTIAL, NEVER PARALLEL. Ten concurrent GetUsers to a Thread lock
-     * had the last two answer "Operation aborted" — the device services these
-     * one at a time, and firing them together simply loses the tail.
-     *
-     * ★ The walk follows NextUserIndex when the lock offers one (O(occupied)
-     * rather than O(capacity), which matters on a 250-slot lock) and steps by
-     * one when it does not. Measured: an EMPTY lock answers null, so a walk
-     * that trusted NextUserIndex alone would stop at slot 1 and report an empty
-     * lock as empty — right by accident. A lock that names a NextUserIndex at
-     * or behind the current slot is not trusted either; that would loop.
-     *
-     * A PIN never appears here. Matter returns credential INDICES, not their
-     * data, so the list can say a slot holds two credentials and can never say
-     * what they are — which is the correct behaviour anyway.
-     */
-    async listCredentials(cluster_cid, include_codes = true) {
-        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
-        const A = MatterAdapter.ATTRIBUTE.DOOR_LOCK;
-
-        const [capacity, max_length, min_length] = await Promise.all([
-            this.readAttribute(node_id, endpoint_id, cluster_id, A.TOTAL_USERS),
-            this.readAttribute(node_id, endpoint_id, cluster_id, A.MAX_PIN_LENGTH),
-            this.readAttribute(node_id, endpoint_id, cluster_id, A.MIN_PIN_LENGTH),
-        ]);
-
-        const slots  = Number(capacity) || 0;
-        const limits = {
-            capacity:   slots,
-            min_length: min_length == null ? null : Number(min_length),
-            max_length: max_length == null ? null : Number(max_length),
-        };
-        if (!include_codes) return limits;
-
-        const codes = [];
-
-        // Bounded by the slot count however the walk moves, so a lock that
-        // misreports NextUserIndex costs one wasted pass and not a hang.
-        for (let index = 1, visited = 0; index <= slots && visited < slots; visited++) {
-            const User_ = await this._getUserSlot(node_id, endpoint_id, cluster_id, index);
-            if (User_?.occupied) codes.push(User_.code);
-
-            const next = Number(User_?.next_index);
-            if (Number.isInteger(next) && next > index) { index = next; continue; }
-
-            // ★ A NULL NextUserIndex MEANS TWO DIFFERENT THINGS, and which one
-            // is told apart by the slot it came from. From an OCCUPIED slot it
-            // is the spec's "no more occupied users" — stop, because walking the
-            // remaining slots is a second of lock traffic each to be told what
-            // the lock already said. From an EMPTY slot it is ambiguous: an
-            // empty lock answers exactly this at slot 1 (measured), and so does
-            // a lock that does not implement the chain at all. Keep stepping
-            // there, because a code that is not listed is a code nobody can
-            // revoke, and that is the worse failure of the two.
-            if (User_?.occupied) break;
-            index += 1;
-        }
-
-        // Warm the name cache from the same read. A timeline that says who
-        // opened the door needs slot → name, and this is the one place that
-        // pairing is already in hand.
-        this._credentialNames.set(cluster_cid, new Map(codes.map(c => [c.index, c.name])));
-
-        return { ...limits, used: codes.length, codes };
-    }
-
-    /**
-     * Slot → name for a service's credentials, from cache unless refreshed.
-     *
-     * ★ The cache is not a guess about staleness: the lock REPORTS every add
-     * and clear as a LockUserChange event, and that is what invalidates it (see
-     * normalizeEvent). So a name is wrong only between a change made on the
-     * lock's own keypad — which this protocol cannot see at all — and the next
-     * explicit read.
-     */
-    async credentialNames(cluster_cid, refresh = false) {
-        if (!refresh && this._credentialNames.has(cluster_cid)) {
-            return this._credentialNames.get(cluster_cid);
-        }
-        if (!this.supportsCredentials(cluster_cid)) return new Map();
-
-        await this.listCredentials(cluster_cid);          // fills the cache
-        return this._credentialNames.get(cluster_cid) ?? new Map();
-    }
-
-    /**
-     * Turn a lock event into the two strings a timeline row is made of.
-     *
-     * ★ WHO, NOT JUST HOW. A `UserIndex` on the event is the slot whose code was
-     * used, and the cache turns that into the name it was issued under — so the
-     * row reads "Cynthia" rather than "Keypad".
-     *
-     * ⚠ THE ACTOR IS A PERSON OR IT IS NOTHING. It used to fall back to the
-     * OperationSource, so an unattributable unlock read "Biometric" — but the
-     * method now travels in its own field and the timeline draws it as a glyph,
-     * so the word only said a second time what the picture already said. An
-     * event that names nobody names nobody, and the reader still sees how.
-     *
-     * ⚠ Only credentials issued OVER MATTER carry a UserIndex. A code living in
-     * the lock vendor's own store reports `Button` with no index and can never
-     * be attributed — see the events project note. The silence is not a bug.
-     */
-    describeClusterEvent(cluster_cid, event_name, fields) {
-        const by    = Object.fromEntries((fields ?? []).map(f => [f.name, f]));
-        const index = by.UserIndex?.value;
-        const name  = index == null ? null : this._credentialNames.get(cluster_cid)?.get(Number(index));
-        const who   = name || (index == null ? null : `Slot ${index}`);
-
-        // The door was operated. Named only if the credential was issued through
-        // us — a code kept in the lock vendor's own store arrives with no index
-        // and nothing here can turn it into a person.
-        if (by.LockOperationType?.display) {
-            return {
-                label:  by.LockOperationType.display,
-                actor:  who,
-                // ★ THE OPERATION AND THE STATE ARE ONE HAPPENING. The lock
-                // reports an unlock TWICE — once as this event, once as
-                // LockState going Locked → Unlocked milliseconds either side of
-                // it — and a timeline that prints both says the door opened
-                // twice. Saying which attribute this event EXPLAINS, and what it
-                // moved that attribute TO, lets the reader fold the pair into the
-                // single line it always was. Which attribute a lock operation
-                // moves is DoorLock's vocabulary, so the answer belongs here and
-                // nowhere else.
-                //
-                // ⚠ THE VALUE IS WHAT KEEPS THE PAIRING HONEST. An unlock of an
-                // ALREADY-unlocked door moves nothing, so it has no partner, and
-                // proximity alone would let it claim the next real change — the
-                // timeline would then name the wrong person for locking the
-                // door. A `value` we cannot name (an operation type this map
-                // does not cover) pairs on proximity alone, as before.
-                annotates: {
-                    attribute: 'LockState',
-                    value:     { Lock: 'Locked', Unlock: 'Unlocked', Unlatch: 'Unlatched' }
-                                   [by.LockOperationType.display] ?? null,
-                },
-                // ★ THE METHOD TRAVELS SEPARATELY FROM THE ACTOR. Once a slot
-                // resolves to a person the actor says "Cynthia", and HOW she
-                // opened the door would be lost — but that is exactly what a
-                // reader wants to see beside the name. A neutral token, not an
-                // icon name: which picture means "keypad" is the client's
-                // business, and this file has no opinion about artwork.
-                method: (by.OperationSource?.display ?? '').toLowerCase() || null,
-            };
-        }
-
-        // The codes themselves changed. Two rows arrive per add — one for the
-        // slot, one for the code in it — so the label says WHICH, rather than
-        // printing the same sentence twice a second apart.
-        const op = { Add: 'added', Clear: 'removed', Modify: 'changed' }[by.DataOperationType?.display];
-        if (op) {
-            const subject = by.LockDataType?.display === 'PIN' ? 'Access code' : 'Access code slot';
-            return { label: `${subject} ${op}`, actor: who };
-        }
-
-        return null;
-    }
+    // ========================================================================
+    // SWITCH EVENTS (ProtocolAdapter contract)
+    // ========================================================================
 
     /**
      * Exact choices for a Switch event field, from the button's own fixed
@@ -1296,284 +516,6 @@ export class MatterAdapter extends ProtocolAdapter {
         return (features & MatterAdapter.SWITCH_FEATURE.MULTI_PRESS)
             ? { every_press: true, use_event: 'MultiPressComplete' }
             : null;
-    }
-
-    /**
-     * Read one user slot and name what it holds.
-     *
-     * An unoccupied slot answers with every field null rather than with a
-     * status of Available, so emptiness is read from the status being absent OR
-     * naming Available — locks do both.
-     */
-    async _getUserSlot(node_id, endpoint_id, cluster_id, index) {
-        let raw;
-        try {
-            raw = await this._deviceCommand(node_id, endpoint_id, cluster_id,
-                MatterAdapter.CREDENTIAL_COMMAND.LIST, { userIndex: index });
-        } catch (error) {
-            // One unreadable slot must not lose the slots after it: a sleepy
-            // lock can abort a single request under load. Reported, skipped.
-            log(this.app, 'WARN', 'MatterAdapter.listCredentials',
-                `Slot ${index} on ${node_id}/${endpoint_id}/${cluster_id} unreadable: ${error.message}`);
-            return null;
-        }
-
-        // The catalog knows this reply's shape and that UserStatus is a
-        // UserStatusEnum — it used to be named here by hand, which was a second
-        // copy of what _resolveCommandReply now reads off the dictionary.
-        const { fields } = this._resolveCommandReply(cluster_id, MatterAdapter.CREDENTIAL_COMMAND.LIST, raw);
-        const Field_ = new Map(fields.map(f => [f.name, f]));
-        const valueOf   = (name) => Field_.get(name)?.value ?? null;
-        const displayOf = (name) => Field_.get(name)?.display ?? null;
-
-        const status      = valueOf('UserStatus');
-        const credentials = Array.isArray(raw?.credentials) ? raw.credentials : [];
-        // `Credentials` is a CredentialStruct list, so the resolver hands it
-        // back unnamed and by value — the scalar rule. Read from the payload for
-        // exactly that reason.
-        const occupied    = status != null && displayOf('UserStatus') !== 'Available';
-
-        return {
-            occupied,
-            next_index: valueOf('NextUserIndex'),
-            // The credential list itself, for callers that must address one
-            // (changing a PIN). The listing below deliberately carries only its
-            // COUNT — see the method contract.
-            credentials,
-            code: {
-                index,
-                // A slot created outside our UI can carry no name at all; the
-                // client decides what to call a nameless slot, not this adapter.
-                name:             valueOf('UserName'),
-                status:           displayOf('UserStatus') ?? status,
-                type:             displayOf('UserType') ?? valueOf('UserType'),
-                // Count only. See the method contract: never the credential data.
-                credential_count: credentials.length,
-            },
-        };
-    }
-
-    /**
-     * Turn any argument the catalog declares as an octet string into bytes: a PIN
-     * typed as "1234" reaches the lock as those four characters.
-     */
-    _applyOctetStrings(cluster_id, command_name, payload) {
-        const Declared = this.COMMAND_ARGS?.[`${cluster_id}.${command_name}`];
-        if (!Declared || !payload || typeof payload !== 'object') return payload;
-
-        let encoded = null;
-        for (const [key, value] of Object.entries(payload)) {
-            if (typeof value !== 'string') continue;
-            if (!/octet/i.test(Declared.get(key)?.type ?? '')) continue;
-            encoded ??= { ...payload };
-            encoded[key] = this._octetArgument(value);
-        }
-        return encoded ?? payload;
-    }
-
-    /**
-     * Look a catalog enum value up BY NAME.
-     *
-     * The reverse of what _resolveEventPayload does with the same dictionary.
-     * Sending needs the number, and writing `1` for PIN in this file would be a
-     * spec constant nobody could grep for — the catalog already names them all.
-     */
-    _enumValue(cluster_id, type, name) {
-        const Values = this.app.Dictionaries?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id]?.[type] ?? {};
-        for (const [item_id, Row] of Object.entries(Values)) {
-            if (Row?.name === name) return Number(item_id);
-        }
-        throw new Error(`Matter catalog has no ${type} named "${name}" on cluster ${cluster_id}`);
-    }
-
-    /**
-     * Add a PIN credential, in the two steps the protocol actually requires.
-     *
-     * ★ SetUser THEN SetCredential, not SetCredential alone. SetCredential can
-     * create its own user by passing a null UserIndex, which is one round-trip
-     * fewer and leaves the slot with NO NAME — and a list of nameless codes is
-     * exactly what this feature exists to avoid. The name is the reason for the
-     * extra call.
-     *
-     * ★ IF THE SECOND STEP FAILS THE FIRST IS UNDONE. Otherwise a failed add
-     * leaves an occupied, named, credential-less slot that looks like a working
-     * code in every listing and opens nothing.
-     *
-     * The lock is the authority on whether the code is acceptable — a duplicate
-     * PIN or an exhausted slot comes back as a status, and is reported as what
-     * it is rather than retried or smoothed over.
-     */
-    async addCredential(cluster_cid, code) {
-        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
-
-        // The PIN feature is what makes a PIN credential meaningful; a lock
-        // holding users without it takes RFID or nothing.
-        const Cluster = this.app.DeviceService.getCluster(cluster_cid);
-        if (!(Cluster?.active_features ?? []).includes('PIN')) {
-            throw new Error('This lock does not accept PIN codes');
-        }
-
-        const { codes, capacity } = await this.listCredentials(cluster_cid);
-        const taken = new Set(codes.map(c => c.index));
-
-        // A named slot is checked and used; an unnamed one means "anywhere", and
-        // the lowest free slot is the answer that keeps a lock's numbering
-        // readable. Free is checked against what the WALK found — a code living
-        // in the lock vendor's own store is invisible to it, so the lock itself
-        // remains the last word and its refusal is reported as it comes.
-        let index = Number(code.index) || 0;
-        if (index) {
-            if (index < 1 || index > capacity) {
-                throw new Error(`This lock has slots 1 to ${capacity}`);
-            }
-            if (taken.has(index)) throw new Error(`Slot ${index} already holds a code`);
-        } else {
-            for (let i = 1; i <= capacity; i++) {
-                if (!taken.has(i)) { index = i; break; }
-            }
-            if (!index) throw new Error('This lock has no free slots');
-        }
-
-        const ADD = this._enumValue(cluster_id, 'DataOperationTypeEnum', 'Add');
-
-        await this._userCommand(node_id, endpoint_id, cluster_id, 'SetUser', {
-            operationType:  ADD,
-            userIndex:      index,
-            userName:       code.name || null,
-            userUniqueId:   null,
-            userStatus:     this._enumValue(cluster_id, 'UserStatusEnum', 'OccupiedEnabled'),
-            userType:       this._enumValue(cluster_id, 'UserTypeEnum',   'UnrestrictedUser'),
-            credentialRule: this._enumValue(cluster_id, 'CredentialRuleEnum', 'Single'),
-        });
-
-        try {
-            const result = await this._userCommand(node_id, endpoint_id, cluster_id, 'SetCredential', {
-                operationType: ADD,
-                credential: {
-                    credentialType:  this._enumValue(cluster_id, 'CredentialTypeEnum', 'PIN'),
-                    credentialIndex: index,
-                },
-                credentialData: code.pin,
-                userIndex:      index,
-                // Null for BOTH on purpose: the spec reads these as "set the
-                // user's status/type" and the user was just created with the
-                // ones we want. Sending them again re-states a decision already
-                // made, and a lock is entitled to refuse the restatement.
-                userStatus: null,
-                userType:   null,
-            });
-
-            this._assertCredentialAccepted(result, cluster_id);
-        } catch (error) {
-            // Best-effort: if the undo fails too, the original failure is still
-            // the one worth reporting.
-            try {
-                await this.removeCredential(cluster_cid, index);
-            } catch (undoError) {
-                log(this.app, 'ERROR', 'MatterAdapter.addCredential',
-                    `Slot ${index} on ${cluster_cid} was created but neither filled nor removed: ${undoError.message}`);
-            }
-            throw error;
-        }
-
-        return { index, name: code.name || null };
-    }
-
-    /**
-     * Replace the PIN on a slot that already exists, keeping its name.
-     *
-     * ★ MODIFY, NOT CLEAR-THEN-ADD. Removing and re-adding would free the slot
-     * between the two calls — a failure in the middle leaves the person with no
-     * code at all, and even a success would renumber nothing but would report
-     * itself to the lock's own log as a removal followed by an addition. Modify
-     * is one operation and reads as one.
-     *
-     * ★ THE CREDENTIAL INDEX IS READ, NOT ASSUMED. It usually matches the user
-     * slot because that is how addCredential assigns it, but a code added by
-     * another controller need not follow that, and writing to the wrong
-     * credential index would silently change someone else's code.
-     */
-    async changeCredentialPin(cluster_cid, index, pin) {
-        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
-
-        const User_ = await this._getUserSlot(node_id, endpoint_id, cluster_id, Number(index));
-        if (!User_?.occupied) throw new Error('There is no code in that slot');
-
-        const PIN_TYPE   = this._enumValue(cluster_id, 'CredentialTypeEnum', 'PIN');
-        const credential = (User_.credentials ?? []).find(c => Number(c?.credentialType) === PIN_TYPE);
-        if (!credential) throw new Error('That code has no PIN to change');
-
-        const result = await this._userCommand(node_id, endpoint_id, cluster_id, 'SetCredential', {
-            operationType: this._enumValue(cluster_id, 'DataOperationTypeEnum', 'Modify'),
-            credential: {
-                credentialType:  PIN_TYPE,
-                credentialIndex: Number(credential.credentialIndex),
-            },
-            credentialData: pin,
-            userIndex:      Number(index),
-            // Null for both: this changes the CODE, and re-stating the slot's
-            // status and type would be asking for a decision nobody made here.
-            userStatus: null,
-            userType:   null,
-        });
-
-        this._assertCredentialAccepted(result, cluster_id);
-    }
-
-    /**
-     * Turn a SetCredential reply into a thrown refusal, or nothing.
-     *
-     * ★ THE LOCK'S OWN WORD FOR WHY, not one we would invent. DlStatus 0 is
-     * Success; anything else is the device declining, and the catalog already
-     * carries the name for each code — "DuplicateCode" tells a person what to do
-     * next in a way "status 2" never will. An unknown code still reports its
-     * number rather than being swallowed.
-     *
-     * Shared by the add and the change paths, which is the point: the two are
-     * the only writers that can be refused, they were checking it identically,
-     * and a refusal reported by one and ignored by the other would read as a
-     * code that saved and then did not work.
-     */
-    _assertCredentialAccepted(result, cluster_id) {
-        const status = Number(result?.status ?? 0);
-        if (status === 0) return;
-
-        const named = this.app.Dictionaries?.CLUSTER_TYPE_VALUE_DICT?.[this.protocol]?.[cluster_id]
-            ?.DlStatus?.[status]?.name ?? `status ${status}`;
-        throw new Error(`The lock refused the code (${named})`);
-    }
-
-    /**
-     * Clear a user slot and everything in it.
-     *
-     * ClearUser rather than ClearCredential: a slot whose only credential is
-     * gone still reads as occupied in every listing, so clearing the credential
-     * alone would look like a code that cannot be used and cannot be removed.
-     */
-    async removeCredential(cluster_cid, index) {
-        const { node_id, endpoint_id, cluster_id } = parseId(cluster_cid);
-        await this._userCommand(node_id, endpoint_id, cluster_id, 'ClearUser', {
-            userIndex: Number(index),
-        });
-    }
-
-    /**
-     * Send one user-management command and hand back its response.
-     *
-     * Separate from sendClusterCommand because these are the only commands we
-     * send whose ANSWER is the point — SetCredential's status is how a duplicate
-     * PIN is discovered. Nothing here reaches the echo-verification or
-     * origin-stamp machinery: a user slot is not a device state, and there is no
-     * attribute for it to land on.
-     */
-    async _userCommand(node_id, endpoint_id, cluster_id, command_name, payload) {
-        payload = this._applyOctetStrings(cluster_id, command_name, payload);
-
-        log(this.app, 'DEBUG', 'MatterAdapter._userCommand',
-            `Sending ${command_name} to ${node_id}/${endpoint_id}/${cluster_id} ` +
-            `payload=${JSON.stringify(this._redactSecrets(cluster_id, command_name, payload))}`);
-
-        return await this._deviceCommand(node_id, endpoint_id, cluster_id, command_name, payload);
     }
 
     /**
@@ -2864,7 +1806,7 @@ export class MatterAdapter extends ProtocolAdapter {
                 const precision = Attr_Def.precision ?? 0;
                 const new_value = raw_value === 0
                     ? 0
-                    : parseFloat((this.constructor.MIRED_SCALE / raw_value).toFixed(precision));
+                    : parseFloat((MatterCommands.MIRED_SCALE / raw_value).toFixed(precision));
                 return { new_value, display_name: `${new_value}K` };
             }
 
@@ -3422,7 +2364,7 @@ export class MatterAdapter extends ProtocolAdapter {
 
         this._connected = 1;
 
-        await this._loadCommandMaps();
+        await this._Commands.load();
         await this._refreshThreadSelection();
         if (this._onConnected) await this._onConnected();
 
@@ -3794,11 +2736,6 @@ export class MatterAdapter extends ProtocolAdapter {
 
     async _writeAttribute(node_id, endpoint_id, cluster_id, attribute_id, value) {
         return this._Link.writeAttribute(this._requirePeer(node_id), endpoint_id, cluster_id, attribute_id, value);
-    }
-
-    // The library takes the bytes themselves.
-    _octetArgument(value) {
-        return new Uint8Array(Buffer.from(value, 'utf8'));
     }
 
     // ========================================================================
