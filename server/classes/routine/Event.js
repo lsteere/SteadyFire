@@ -329,10 +329,27 @@ export class Event {
                 waiter.timer = setTimeout(() => settle(outcome), ms);
                 if (waiter.timer.unref) waiter.timer.unref();   // must not keep the process alive
             };
-            const waiter = { expected_value: String(expected_value), matched: false, holdMs, settle, arm, timer: null };
+            const waiter = { expected_value: String(expected_value), matched: false, holdMs, timeoutMs, settle, arm, timer: null };
             this._verifyWaiters.set(key, waiter);
             arm(timeoutMs, { result: 'timeout' });
         });
+    }
+
+    /**
+     * Start a waiter's timeout again from NOW. Called once the send that armed it
+     * has been accepted, because the time a device gets to report should begin
+     * when the command reached it, not before the first attempt: an adapter that
+     * retries a refused or unopened request (YoLink: up to ~20s on a rate limit)
+     * otherwise spends the device's whole window on its own retries, and the
+     * command ends "could not confirm" although it landed.
+     *
+     * The timer is still ARMED before the send — a send that hangs must still
+     * time out. A waiter whose value has already arrived is left alone: its
+     * clock is the hold now, and restarting would turn the hold into a timeout.
+     */
+    restartVerifyClock(cluster_cid, attribute_id) {
+        const waiter = this._verifyWaiters.get(`${cluster_cid}.${attribute_id}`);
+        if (waiter && !waiter.matched) waiter.arm(waiter.timeoutMs, { result: 'timeout' });
     }
 
     /**

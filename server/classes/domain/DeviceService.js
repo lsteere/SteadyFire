@@ -2963,6 +2963,8 @@ export class DeviceService {
         } finally {
             this._fireAndForgetInFlight.delete(cluster_cid);
         }
+        // The device's window to report starts now that it has the command.
+        if (verify) this.app.Event.restartVerifyClock(cluster_cid, expected.attribute_id);
 
         this.app.EventLog.record({
             event_id,

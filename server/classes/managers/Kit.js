@@ -352,6 +352,7 @@ export class Kit extends MemberContainer {
             this.app.Event.clearVerifyWaiter(cluster_cid, attribute_id);
             return sent;
         }
+        this.app.Event.restartVerifyClock(cluster_cid, attribute_id);   // the door's time starts at the press
         const outcome = await proof;
         if (outcome.result !== 'verified') {
             throw new Error(`${this._nameOf(kit_cid)} did not reach ${want} — `
