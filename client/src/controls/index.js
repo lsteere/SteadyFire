@@ -34,7 +34,7 @@
 // Custom components receive:
 //   service     — service POJO from DEVICE_GET (carries primary_attrs, which
 //                 holds EVERY non-metadata attribute of every cluster, not just
-//                 the headline one — see Device.buildPrimaryAttrs)
+//                 the headline one — see DeviceProjection.buildPrimaryAttrs)
 //   online      — boolean
 //   send        — WebSocket send fn; returns a Promise
 //   variant     — 'card' | 'detail'

@@ -87,6 +87,7 @@ import { Placement }         from './classes/managers/Placement.js';
 import { Range }             from './classes/managers/Range.js';
 import { StateClock }        from './classes/domain/StateClock.js';
 import { Device }            from './classes/managers/Device.js';
+import { DeviceProjection }  from './classes/managers/DeviceProjection.js';
 import { UserService }       from './classes/managers/UserService.js';
 import { HealthMonitor }      from './classes/monitor/HealthMonitor.js';
 import { Maintenance }        from './classes/storage/Maintenance.js';
@@ -323,6 +324,7 @@ class AutoServer {
         this.Calendar        = null;
         this.RemovedNames    = null;   // what removed records were called (managers/RemovedNames.js)
         this.Device          = null;
+        this.DeviceProjection = null;
         this.AutoName        = null;   // derives "*"-marked names/descriptions (managers/AutoName.js)
         this.User            = null;
         this.Favorites       = null;
@@ -432,6 +434,8 @@ class AutoServer {
             this.Placement = new Placement(this);
             await this.Placement.load();
             this.Device   = new Device(this);
+            // The shapes a client receives (DEVICE_GET_ALL, the single fetch).
+            this.DeviceProjection = new DeviceProjection(this);
             // Auto-name deriver. Reads through DeviceService/Group/Mode/Location
             // (via cidName), so it is constructed after them; it holds no state
             // of its own and needs no load.

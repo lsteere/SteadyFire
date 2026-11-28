@@ -123,7 +123,7 @@ export const COMMANDS = {
     // ⚠ There is no node.getAll / node.get. Both existed, both went unused the
     // moment the UI became device- and service-shaped, and each carried its OWN
     // copy of primary_attrs and has_commands — stale copies, because the real
-    // ones (Device.buildPrimaryAttrs / Device.hasCommands) had moved on without
+    // ones (DeviceProjection.buildPrimaryAttrs / .hasCommands) had moved on without
     // them. Retired in migration 2089. A node listing is DEVICE_GET_ALL.
     NODE_GET_DETAILS:       'node.getDetails',
     NODE_REMOVE:            'node.remove',

@@ -3,7 +3,7 @@
 
 import { CommandError, requireParams, eventSubjectWhere, tidyEventWhere } from './_shared.js';
 // Beside buildServicePojo, which is the shape these columns exist to feed.
-import { SERVICE_POJO_COLUMNS } from '../../managers/Device.js';
+import { SERVICE_POJO_COLUMNS } from '../../managers/DeviceProjection.js';
 import { referencesTo } from '../../storage/CidReferences.js';
 import { COMMANDS, ERRORS, EVENTS, LOG_EVENT, formatPascalCase } from '../../../../shared/Shared.js';
 import { parseId, isGroupCid, isProtocolCid } from '../../../../shared/cid.js';
@@ -139,8 +139,8 @@ export function deviceHandlers(app) {
         // Order services primary-first (hero = services[0]) and identify the
         // primary, which supplies primary_endpoint_cid. It does NOT supply the
         // device's name — see the `name` key below. Shared rule with
-        // Device.getAll() so the list and single-device paths stay consistent.
-        const { services: ordered_rows, primary } = app.Device.orderServicesPrimaryFirst(service_rows);
+        // DeviceProjection.getAll() so the list and single-device paths stay consistent.
+        const { services: ordered_rows, primary } = app.DeviceProjection.orderServicesPrimaryFirst(service_rows);
 
         const node        = app.DeviceService.getNode(dev.node_cid);
         const allClusters = app.DeviceService.getAllClusters();
@@ -164,42 +164,42 @@ export function deviceHandlers(app) {
                 [LOG_EVENT.NODE_STATUS, dev.node_cid]))?.ts ?? null
             : null;
 
-        // Shared builder — keeps this single-device shape identical to Device.getAll().
-        const services = ordered_rows.map(s => app.Device.buildServicePojo(s, allClusters, attrDict));
+        // Shared builder — keeps this single-device shape identical to DeviceProjection.getAll().
+        const services = ordered_rows.map(s => app.DeviceProjection.buildServicePojo(s, allClusters, attrDict));
 
-        // Attach last_changed timestamp to each service (shared with Device.getAll)
+        // Attach last_changed timestamp to each service (shared with DeviceProjection.getAll)
         const epCids = services.filter(s => s.endpoint_id > 0 && s.endpoint_cid).map(s => s.endpoint_cid);
-        const { byEndpoint, byAttr } = await app.Device.getLastChangedMap(epCids);
+        const { byEndpoint, byAttr } = await app.DeviceProjection.getLastChangedMap(epCids);
         const first_seen = node_row?.date_commissioned ?? null;
         for (const svc of services) {
             svc.last_changed = byEndpoint.get(svc.endpoint_cid) ?? null;
             // Node-level first-seen on every service — the card's fallback
-            // timestamp source (same as Device.getAll()).
+            // timestamp source (same as DeviceProjection.getAll()).
             svc.date_commissioned = first_seen;
-            app.Device.stampPrimaryAttrTimestamps(svc.primary_attrs, byAttr);
+            app.DeviceProjection.stampPrimaryAttrTimestamps(svc.primary_attrs, byAttr);
         }
 
         // ★ ONE SHAPE, TWO GATHERERS. Everything above this line is the part that
-        // legitimately differs from Device.getAll() — this path queries for one
+        // legitimately differs from DeviceProjection.getAll() — this path queries for one
         // device where the list batches over every row. The SHAPE is not ours to
         // decide, and it used to be: six fields drifted between the two, and the
         // one that bit was a single-device refresh dropping is_new, which took a
         // freshly-commissioned device out of the home page's setup queue the
         // first time anybody renamed it.
-        return app.Device.buildDevicePojo({ dev, node, node_row, services, primary, offline_since });
+        return app.DeviceProjection.buildDevicePojo({ dev, node, node_row, services, primary, offline_since });
     }
 
     return {
 
         [COMMANDS.DEVICE_GET_ALL]: async (_params, _user) => {
-            const devices = app.Device ? await app.Device.getAll() : [];
+            const devices = app.DeviceProjection ? await app.DeviceProjection.getAll() : [];
             // Surface each group of services as a synthetic device so the client
             // renders it through the same card path as a multi-service device.
             const groups = app.Group ? Object.values(app.Group.getAllGroups()) : [];
-            const groupDevices = groups.map(g => app.Device.buildGroupDevice(g, devices));
+            const groupDevices = groups.map(g => app.DeviceProjection.buildGroupDevice(g, devices));
             // Kits are likewise surfaced as synthetic devices (co-location viewports).
             const kits = app.Kit ? Object.values(app.Kit.getAllKits()) : [];
-            const kitDevices = kits.map(k => app.Device.buildKitDevice(k, devices));
+            const kitDevices = kits.map(k => app.DeviceProjection.buildKitDevice(k, devices));
             return { devices: [...devices, ...groupDevices, ...kitDevices] };
         },
 
@@ -208,15 +208,15 @@ export function deviceHandlers(app) {
             // A group of services is synthetic — assemble it from the live device list.
             if (params.device_cid && app.Group?.getGroup(params.device_cid)) {
                 const group   = app.Group.getGroup(params.device_cid);
-                const devices = await app.Device.getAll();
-                return { device: app.Device.buildGroupDevice(group, devices) };
+                const devices = await app.DeviceProjection.getAll();
+                return { device: app.DeviceProjection.buildGroupDevice(group, devices) };
             }
 
             // A kit is likewise synthetic — assemble it from the live device list.
             if (params.device_cid && app.Kit?.getKit(params.device_cid)) {
                 const kit     = app.Kit.getKit(params.device_cid);
-                const devices = await app.Device.getAll();
-                return { device: app.Device.buildKitDevice(kit, devices) };
+                const devices = await app.DeviceProjection.getAll();
+                return { device: app.DeviceProjection.buildKitDevice(kit, devices) };
             }
 
             let device_cid;
@@ -781,7 +781,7 @@ export function deviceHandlers(app) {
             for (const ep of Object.values(allEndpoints)) {
                 if (app.Dictionaries?.isNodeEndpointType(ep.protocol, ep.endpoint_type_id)) continue;  // skip administrative root — not user-facing
 
-                for (const attr of app.Device.buildPrimaryAttrs(ep, attrDict)) {
+                for (const attr of app.DeviceProjection.buildPrimaryAttrs(ep, attrDict)) {
                     if (attr.value === null || attr.value === undefined) continue;
                     states.push({
                         endpoint_cid:  ep.endpoint_cid,
@@ -799,7 +799,7 @@ export function deviceHandlers(app) {
             // refreshes the card timestamp too — not just the value — and pairs
             // it with the exact attribute shown, never a sibling's. Without this
             // the client keeps the stale cached last_changed on every reconnect.
-            const { byAttr } = await app.Device.getLastChangedMap([...new Set(states.map(s => s.endpoint_cid))]);
+            const { byAttr } = await app.DeviceProjection.getLastChangedMap([...new Set(states.map(s => s.endpoint_cid))]);
             for (const s of states) {
                 s.last_changed = byAttr.get(`${s.cluster_cid}.${s.attribute_id}`) ?? null;
             }

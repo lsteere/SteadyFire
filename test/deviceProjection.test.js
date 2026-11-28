@@ -76,7 +76,7 @@ test('a record NEVER takes its name from how many children it has', () => {
 // ============================================================================
 // ★ ONE SHAPE, TWO GATHERERS.
 //
-// A device reaches a client two ways: the LIST (Device.getAll, batched over
+// A device reaches a client two ways: the LIST (DeviceProjection.getAll, batched over
 // every row) and the SINGLE fetch (_assembleDevice, one device with its own
 // queries). Their gathering differs on purpose and always will. Their SHAPE
 // must not, and for a long time it did — in six fields:
@@ -113,7 +113,8 @@ const PROJECTION_MARKERS = ['can_remove:', 'vendor_name:'];
 test('exactly ONE function builds the device POJO', () => {
     const offenders = [];
 
-    for (const rel of ['server/classes/managers/Device.js',
+    for (const rel of ['server/classes/managers/DeviceProjection.js',
+                       'server/classes/managers/Device.js',
                        'server/classes/client/command/Device.js']) {
         const src   = fs.readFileSync(path.join(ROOT, rel), 'utf8');
         const lines = src.split('\n');
