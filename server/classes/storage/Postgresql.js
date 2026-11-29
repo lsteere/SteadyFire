@@ -126,9 +126,13 @@ export class Database extends SqlAdapter {
     async close() {
         if (!this.connected || !this.pool) return;
 
+        // Refuse new work before draining, as SQLite.close() does and for the
+        // same reason: log() stops writing once isConnected() is false, so the
+        // line below is not written into the pool it reports as closed.
+        // pool.end() waits for the clients still out.
+        this.connected = false;
         await this.pool.end();
         this.pool      = null;
-        this.connected = false;
         log(this.app, 'INFO', 'Database', 'PostgreSQL connection closed');
     }
 

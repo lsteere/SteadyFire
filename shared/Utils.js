@@ -856,8 +856,10 @@ function _emitLog(app, level, category, at, message, dataStr, data) {
 
     // Write to database once the schema is guaranteed (Server.js sets
     // schema_ready after migrations run — on a fresh install system_log
-    // doesn't exist before that). Earlier lines still reach the console.
-    if (level !== 'FLOW' && app?.Database?.schema_ready) {
+    // doesn't exist before that) and only while it is open: schema_ready
+    // stays true after close(), and the lines logged during and after the
+    // close have nowhere to be stored. Both reach the console regardless.
+    if (level !== 'FLOW' && app?.Database?.schema_ready && app.Database.isConnected()) {
         return app.Database.run(
             'INSERT INTO system_log (timestamp, level, function, message, data) VALUES (?, ?, ?, ?, ?)',
             [

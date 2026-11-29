@@ -85,11 +85,28 @@ export class Database extends SqlAdapter {
         }
     }
 
+    /**
+     * ★ REFUSE, THEN DRAIN, THEN CLOSE — the order is the fix.
+     *
+     * close() used to shut the handle at once, but a write is not done when
+     * run() returns: it waits its turn on _writeChain. Anything queued a moment
+     * earlier — the "Shutdown complete" line Server.shutdown logs right before
+     * calling this, every time — then ran against a null handle and was lost
+     * (80 shutdowns, never once stored). And the "connection closed" line below
+     * tried to write itself to the database it had just closed: the
+     * "LOG WRITE FAILED: Database not connected" at the end of every shutdown.
+     *
+     * So `connected` drops FIRST: new work is refused, and log() stops writing
+     * (it asks isConnected()). Then what was already queued lands. A write
+     * cannot be queued after the flag drops, since run/exec/transaction check
+     * it, and a transaction already running finishes through its own handle.
+     */
     async close() {
         if (!this.connected) return;
-        this.database.close();
-        this.database  = null;
         this.connected = false;
+        await this._writeChain;
+        this.database.close();
+        this.database = null;
         log(this.app, 'INFO', 'Database', 'SQLite connection closed');
     }
 
