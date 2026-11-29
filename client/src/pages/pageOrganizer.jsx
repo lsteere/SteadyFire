@@ -37,7 +37,7 @@ import { useOrganizer }  from '../context/OrganizerContext.jsx';
 import { useUser }   from '../context/UserContext.js';
 import NoteCard      from '../cards/cardNote.jsx';
 import HighPriorityCard, { HP_COLLAPSE_KEY } from '../cards/cardHighPriority.jsx';
-import { AddIcon }       from '../utils/Icons.jsx';
+import { AddIcon, NotesIcon, TodoListIcon } from '../utils/Icons.jsx';
 import ArchivedButton    from '../parts/buttonArchived.jsx';
 import RemindersSection  from '../parts/sectionReminders.jsx';
 import DateSheet         from '../parts/sheetDate.jsx';
@@ -350,8 +350,8 @@ export default function OrganizerPage({ open, connected, user, onClose, showToas
                 open={typeSheetOpen}
                 title={t('fab.new_note')}
                 options={[
-                    { value: 'text', label: t('notes.type_text'), action: true },
-                    { value: 'todo', label: t('notes.type_todo'), action: true },
+                    { value: 'text', label: t('notes.type_text'), icon: <NotesIcon />,    action: true },
+                    { value: 'todo', label: t('notes.type_todo'), icon: <TodoListIcon />, action: true },
                 ]}
                 onSelect={type => { addEntry(type); setTypeSheetOpen(false); }}
                 onClose={() => setTypeSheetOpen(false)}
