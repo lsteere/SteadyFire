@@ -93,7 +93,7 @@
 
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { flushSync } from 'react-dom';
-import { isControlTarget } from '../utils/helpers.js';
+import { isControlTarget, isOwnPressTarget } from '../utils/helpers.js';
 import { useUser } from '../context/UserContext.js';
 import { SWIPE_CANCEL_SECONDS_DEFAULT, SWIPE_HOLD_MS_DEFAULT } from '../../../shared/Shared.js';
 import { MOVE_SLOP as _ARM_SLOP } from './useLongPress.js';
@@ -216,6 +216,9 @@ export function useSwipeRow(
         onBlockedClose = null,
         holdMs: holdMsOverride = null,
         handleSelector = null,
+        // A hold that starts on a button arms the slide too (Notes): only a
+        // drag handle or a field keeps its press (isOwnPressTarget).
+        holdOnControls = false,
         onSlide = null,
         follow = null,
     } = {},
@@ -352,7 +355,9 @@ export function useSwipeRow(
         // out: a child must never blanket-stopPropagation pointerdown, because
         // that also kills the gesture over the empty space it happens to span
         // (the right-hand badge/power column is a full-height strip).
-        if (isControlTarget(e)) { startRef.current = null; return; }
+        // With holdOnControls a button is not in that list: its tap stays its
+        // own (a hold's release click is eaten by SwipeRow's guard).
+        if (holdOnControls ? isOwnPressTarget(e) : isControlTarget(e)) { startRef.current = null; return; }
         // Scoped to a handle: a press anywhere else on the moving element is not
         // this gesture's to claim. Checked AFTER isControlTarget so a control
         // sitting inside the handle (the favorite star on a card header) still
@@ -402,7 +407,7 @@ export function useSwipeRow(
             // open the row. (Same flag the swipe-end uses — see wasSwipe.)
             swipedRef.current = true;
         }, holdMs);
-    }, [restAt, holdMs, handleSelector]);
+    }, [restAt, holdMs, handleSelector, holdOnControls]);
 
     const onPointerMove = useCallback((e) => {
         if (pointerRef.current !== e.pointerId) return;

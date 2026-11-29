@@ -46,6 +46,7 @@ function ArchivedSwipe({ onDelete, onBlockedDelete, onUnarchive, children }) {
     return (
         <SwipeRow
             className="card"
+            holdOnControls
             onDelete={onDelete}
             onBlockedDelete={onDelete ? null : onBlockedDelete}
             onSwipeRight={onUnarchive}

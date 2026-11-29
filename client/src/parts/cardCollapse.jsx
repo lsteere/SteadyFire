@@ -57,9 +57,10 @@ import { useT } from '../context/I18nContext.jsx';
 // Shared chevron toggle button — the one collapse affordance reused by this
 // card and by the Organizer page's bespoke cards (NoteCard / HighPriorityCard /
 // archived cards), which can't adopt CollapseCard wholesale (swipe wrapper,
-// rich always-visible headers). `open` drives the rotation; both click and
-// pointer-down stop propagation so the button is safe inside a clickable header
-// (CollapseCard) and inside a swipe-to-dismiss card (notes) alike.
+// rich always-visible headers). `open` drives the rotation; the click stops
+// propagation so a clickable header (CollapseCard) does not toggle twice. Its
+// pointer-down is left to bubble: a sliding row decides for itself whether a
+// press on a button is its own (isControlTarget / holdOnControls in useSwipeRow).
 export function CollapseChevron({ open, onToggle }) {
     const { t } = useT();
     return (
@@ -67,7 +68,6 @@ export function CollapseChevron({ open, onToggle }) {
             className="btn btn-icon"
             title={open ? t('common.collapse') : t('common.expand')}
             onClick={e => { e.stopPropagation(); onToggle(); }}
-            onPointerDown={e => e.stopPropagation()}
             style={{ flexShrink: 0, transition: 'transform var(--t)', transform: open ? 'rotate(90deg)' : 'none' }}
         ><ChevyRightIcon /></button>
     );

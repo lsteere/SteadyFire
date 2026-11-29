@@ -120,6 +120,7 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                 className={styles.todoRow}
                 background="var(--surface2)"
                 disabled={editing || !(onRemove || onArchive || onBlockedArchive)}
+                holdOnControls
                 onDelete={onRemove}
                 onSwipeRight={onArchive}
                 rightLabel="notes.archiving"
@@ -151,7 +152,6 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                         <button
                             className="btn btn-icon"
                             onMouseDown={_noFocus}
-                            onPointerDown={e => e.stopPropagation()}
                             onClick={() => taRef.current?.blur()}
                             title={t('common.save')}
                         >
@@ -163,7 +163,6 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                         <button
                             className="btn btn-icon"
                             onClick={() => _beginItemEdit(taRef.current, setEditing)}
-                            onPointerDown={e => e.stopPropagation()}
                             title={t('common.edit')}
                         >
                             <EditIcon />
@@ -172,7 +171,6 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                             <button
                                 className="btn btn-icon"
                                 onClick={onMove}
-                                onPointerDown={e => e.stopPropagation()}
                                 title={t('notes.move')}
                             >
                                 <MoveIcon />
@@ -182,7 +180,6 @@ export function TodoItem({ item, index, dataAttr, dnd, canReorder, onToggle, onT
                             <button
                                 className="btn btn-icon"
                                 onClick={onStar}
-                                onPointerDown={e => e.stopPropagation()}
                                 title={item.high_priority ? t('notes.remove_priority') : t('notes.mark_priority')}
                             >
                                 {item.high_priority ? <StarFilledIcon tone="accent-amber" /> : <StarIcon tone="muted" />}
@@ -322,8 +319,9 @@ export default function NoteCard({ card, index, isOwner, cardDnd, canReorderCard
                 to-do row slides on its own. */}
             <SwipeRow
                 className={`card ${styles.noteCard}`}
-                disabled={!swipeActive}
+                disabled={!swipeActive || editing}
                 handle="[data-note-handle]"
+                holdOnControls
                 onDelete={canDelete ? onDelete : null}
                 onBlockedDelete={blockedDelete ? onBlockedDelete : null}
                 onSwipeRight={canArchive ? onArchive : null}

@@ -124,6 +124,9 @@ export default function SwipeRow({
     // that holds its own swipeable rows grabs by its header and slides whole;
     // see the note in useSwipeRow.js.
     handle     = null,
+    // A hold on a button arms the slide too — for rows whose hold has one
+    // meaning (Notes). A drag handle or a field still keeps its press.
+    holdOnControls = false,
     // Rows that slide as one — see `onSlide` / `follow` in useSwipeRow.js.
     onSlide    = null,
     follow     = null,
@@ -147,6 +150,7 @@ export default function SwipeRow({
         onBlockedRight: detent ? onBlockedDisable : onBlockedSwipeRight,
         onBlockedClose: onBlockedEnable,
         handleSelector: handle,
+        holdOnControls,
         onSlide,
         follow,
     });

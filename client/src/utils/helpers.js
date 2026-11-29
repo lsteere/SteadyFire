@@ -200,6 +200,13 @@ const _CONTROL_SELECTOR = 'button, input, textarea, select, a, .drag-handle, [da
 // whose name spans the full width: the gesture never armed anywhere.
 const _OWN_TAP_SELECTOR = '[data-own-tap]';
 
+// The controls that own a HELD press, not just a tap — a drag handle's hold is
+// its drag, a field's is placing the caret. Narrower than _CONTROL_SELECTOR for
+// a row whose hold has ONE meaning (Notes): there a button's tap is still the
+// button's, but holding it arms the row's slide, and the release click is eaten
+// by SwipeRow's guard. Never for rows with hold-to-fire buttons (useHoldToFire).
+const _OWN_PRESS_SELECTOR = 'input, textarea, select, .drag-handle, [data-no-activate]';
+
 // Does this event start on a nested control rather than on the card itself?
 // Shared by BOTH row-level gestures — the tap (cardActivate below) and the
 // swipe (useSwipeRow's pointerdown). Keeping one selector for both is what lets
@@ -210,6 +217,12 @@ export function isControlTarget(e) {
     // SVG/text targets still answer closest(); the guard is a no-op when the
     // event landed on plain card content.
     return !!e?.target?.closest?.(_CONTROL_SELECTOR);
+}
+
+// Does this press start on a control that keeps even a HELD press for itself?
+// The swipe's opt-out on a row that takes holds on its buttons (holdOnControls).
+export function isOwnPressTarget(e) {
+    return !!e?.target?.closest?.(_OWN_PRESS_SELECTOR);
 }
 
 export function cardActivate(handler) {
